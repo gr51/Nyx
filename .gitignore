@@ -47,4 +47,5 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 .ace-tool/
+.claude/
 .test-artifacts/
