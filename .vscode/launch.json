@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flutter: Android (emulator-5590)",
+      "type": "dart",
+      "request": "launch",
+      "program": "${workspaceFolder}/lib/main.dart",
+      "cwd": "${workspaceFolder}",
+      "deviceId": "emulator-5590",
+      "flutterMode": "debug",
+      "toolArgs": ["--host-vmservice-port=8181"]
+    }
+  ]
+}
