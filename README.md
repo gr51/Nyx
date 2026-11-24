@@ -37,7 +37,8 @@ lib/
     smart_import/presentation/      # 通用导入说明面板
     studio/presentation/            # 工坊导航汇总
     appearance/presentation/        # 外观快捷设置及四个子页
-    lorebooks/、presets/、regex/、plugins/
+    chat_resources/                # domain/ + data/ + presentation/：预设、世界书、正则、快捷短语目录与工坊编辑
+    plugins/                       # domain/ + data/ + presentation/：插件包校验、授权与安装
     personas/、memory/、local_assets/
     settings/presentation/          # 本次运行内的明暗主题选择
 android/                            # 唯一平台工程

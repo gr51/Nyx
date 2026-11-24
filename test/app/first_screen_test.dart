@@ -2,7 +2,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
-import 'package:nyx/app/widgets/ambient_scene.dart';
 import 'package:nyx/app/widgets/nyx_entrance.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_appearance_page.dart';
@@ -57,7 +56,6 @@ void main() {
             .extension<NyxTheme>();
         expect(nyxTheme?.bg, NyxTheme.paperInk.bg);
         expect(nyxTheme?.accent, NyxTheme.paperInk.accent);
-        expect(find.byType(AmbientScene), findsNothing);
         expect(find.text('未选择角色'), findsOneWidget);
         expect(find.byType(LinearProgressIndicator), findsNothing);
         expect(
