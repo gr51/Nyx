@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
@@ -80,7 +81,77 @@ void main() {
         'openingMessage',
         'format',
         'hasLorebook',
+        'systemPrompt',
+        'postHistoryInstructions',
+        'messageExample',
+        'alternateGreetings',
+        'depthPrompt',
       ]),
+    );
+  });
+
+  test('round trips the card prompt fields a conversation depends on', () {
+    final result = ChatSessionMapper.decode(
+      ChatSessionMapper.encodeBytes(
+        storageSnapshot(
+          character: const CharacterCard(
+            id: 'synthetic-character',
+            name: '合成角色',
+            description: '',
+            tags: [],
+            openingMessage: '第一种开场。',
+            systemPrompt: '{{original}} 保持简短。',
+            postHistoryInstructions: '只写一段。',
+            messageExample: '<START>\n{{char}}: 示例。',
+            alternateGreetings: ['第二种开场。', '第三种开场。'],
+            depthPrompt: CharacterDepthPrompt(
+              prompt: '记住雨还在下。',
+              depth: 2,
+              role: CharacterPromptRole.user,
+            ),
+            creatorNotes: '只给读卡的人看。',
+            creator: '合成作者',
+            characterVersion: '1.2',
+          ),
+        ),
+      ),
+      fileId: _id,
+    ).character;
+    expect(result.systemPrompt, '{{original}} 保持简短。');
+    expect(result.postHistoryInstructions, '只写一段。');
+    expect(result.messageExample, '<START>\n{{char}}: 示例。');
+    expect(result.alternateGreetings, ['第二种开场。', '第三种开场。']);
+    expect(result.alternateGreetings.clear, throwsUnsupportedError);
+    expect(
+      result.depthPrompt,
+      const CharacterDepthPrompt(
+        prompt: '记住雨还在下。',
+        depth: 2,
+        role: CharacterPromptRole.user,
+      ),
+    );
+    // Reader-facing card metadata is not part of a conversation.
+    expect(result.creatorNotes, isEmpty);
+    expect(result.creator, isEmpty);
+    expect(result.characterVersion, isEmpty);
+  });
+
+  test('v5 documents read without card prompts and upgrade on write', () {
+    final legacy = _document()..['version'] = 5;
+    stripCharacterPromptFields(legacy);
+    final character = _decode(legacy).character;
+    expect(character.systemPrompt, isEmpty);
+    expect(character.postHistoryInstructions, isEmpty);
+    expect(character.messageExample, isEmpty);
+    expect(character.alternateGreetings, isEmpty);
+    expect(character.depthPrompt, isNull);
+    final written = ChatSessionMapper.encode(_decode(legacy));
+    expect(written['version'], 6);
+    expect((written['character'] as Map)['alternateGreetings'], isEmpty);
+    // A field from a newer version never passes as an older document.
+    expect(
+      () => _decode(_document()..['version'] = 5),
+      _failure(ChatSessionFailureKind.invalidRecord),
     );
   });
 
@@ -221,7 +292,7 @@ void main() {
   });
 
   final invalid = <String, void Function(Map<String, dynamic>)>{
-    'unsupported version': (d) => d['version'] = 6,
+    'unsupported version': (d) => d['version'] = 7,
     'noninteger version': (d) => d['version'] = 1.0,
     'missing required null': (d) => d.remove('failure'),
     'unknown field': (d) => d['apiKey'] = 'synthetic-secret',
@@ -236,6 +307,27 @@ void main() {
     'bad character': (d) => d['character'] = [],
     'unknown format': (d) => d['character']['format'] = 'unknown',
     'bad lorebook flag': (d) => d['character']['hasLorebook'] = 1,
+    'missing card prompt': (d) =>
+        (d['character'] as Map).remove('systemPrompt'),
+    'bad card prompt': (d) => d['character']['messageExample'] = null,
+    'bad greetings': (d) => d['character']['alternateGreetings'] = '开场',
+    'blank greeting': (d) => d['character']['alternateGreetings'] = [' '],
+    'bad depth prompt': (d) => d['character']['depthPrompt'] = '提示',
+    'empty depth prompt': (d) => d['character']['depthPrompt'] = {
+      'prompt': '',
+      'depth': 4,
+      'role': 'system',
+    },
+    'negative depth': (d) => d['character']['depthPrompt'] = {
+      'prompt': '提示',
+      'depth': -1,
+      'role': 'system',
+    },
+    'unknown depth role': (d) => d['character']['depthPrompt'] = {
+      'prompt': '提示',
+      'depth': 4,
+      'role': 'narrator',
+    },
     'missing opening template': (d) =>
         (d['character'] as Map).remove('openingMessage'),
     'injected portrait path': (d) =>

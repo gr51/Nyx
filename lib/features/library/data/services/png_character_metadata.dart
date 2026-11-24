@@ -67,7 +67,8 @@ Uint8List? inspectCharacterPng(Uint8List bytes, {bool readMetadata = true}) {
     }
     final separator = _separator(bytes, start, end, maxLength: 80);
     if (separator == -1) continue;
-    final key = String.fromCharCodes(bytes, start, separator);
+    // Writers disagree on keyword casing; match the way SillyTavern reads it.
+    final key = String.fromCharCodes(bytes, start, separator).toLowerCase();
     if (key == 'ccv3') v3 ??= (type, separator + 1, end);
     if (key == 'chara') legacy ??= (type, separator + 1, end);
   }

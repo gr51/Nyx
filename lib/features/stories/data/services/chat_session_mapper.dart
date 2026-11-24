@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_resource_selection.dart';
@@ -49,6 +50,14 @@ abstract final class ChatSessionMapper {
     'format',
     'hasLorebook',
   };
+  static const _promptCharacterKeys = {
+    'systemPrompt',
+    'postHistoryInstructions',
+    'messageExample',
+    'alternateGreetings',
+    'depthPrompt',
+  };
+  static const maxGreetings = 128;
   static const _turnKeys = {
     'id',
     'userText',
@@ -72,7 +81,7 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 5,
+      'version': 6,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
       'modelTarget': ChatSessionTargetMapper.encode(value.modelTarget),
@@ -91,6 +100,18 @@ abstract final class ChatSessionMapper {
         'openingMessage': value.character.openingMessage,
         'format': value.character.format.name,
         'hasLorebook': value.character.hasLorebook,
+        'systemPrompt': value.character.systemPrompt,
+        'postHistoryInstructions': value.character.postHistoryInstructions,
+        'messageExample': value.character.messageExample,
+        'alternateGreetings': value.character.alternateGreetings,
+        'depthPrompt': switch (value.character.depthPrompt) {
+          null => null,
+          final note => <String, Object?>{
+            'prompt': note.prompt,
+            'depth': note.depth,
+            'role': note.role.name,
+          },
+        },
       },
       // The rendered greeting and the original character template are distinct.
       'opening': value.opening,
@@ -149,7 +170,7 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 5) _invalid();
+    if (version is! int || version < 1 || version > 6) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -165,7 +186,7 @@ abstract final class ChatSessionMapper {
     final created = _date(root, 'createdAt');
     final updated = _date(root, 'updatedAt');
     if (updated.isBefore(created)) _invalid();
-    final character = _character(root['character']);
+    final character = _character(root['character'], version);
     final entries = root['turns'];
     if (entries is! List) _invalid();
     if (entries.length > maxTurns) _tooLarge();
@@ -257,8 +278,12 @@ abstract final class ChatSessionMapper {
     );
   }
 
-  static CharacterCard _character(Object? value) {
-    final fields = _object(value, _characterKeys);
+  static CharacterCard _character(Object? value, int version) {
+    final prompts = version >= 6;
+    final fields = _object(value, {
+      ..._characterKeys,
+      if (prompts) ..._promptCharacterKeys,
+    });
     final tags = fields['tags'];
     if (tags is! List) _invalid();
     if (tags.length > 64) _tooLarge();
@@ -267,6 +292,15 @@ abstract final class ChatSessionMapper {
       if (tag.length > 120) _tooLarge();
     }
     if (fields['hasLorebook'] is! bool) _invalid();
+    final greetings = prompts ? fields['alternateGreetings'] : const <String>[];
+    if (greetings is! List) _invalid();
+    if (greetings.length > maxGreetings) _tooLarge();
+    for (final greeting in greetings) {
+      if (greeting is! String || greeting.trim().isEmpty) _invalid();
+      if (greeting.length > maxCharacterText) _tooLarge();
+    }
+    String prompt(String key) =>
+        prompts ? _text(fields, key, maxCharacterText) : '';
     return CharacterCard(
       id: _text(fields, 'id', 256, nonempty: true),
       name: _text(fields, 'name', 160, nonempty: true),
@@ -278,6 +312,25 @@ abstract final class ChatSessionMapper {
       format: _enum(CharacterCardFormat.values, fields['format']),
       source: TestCharacterSource.builtIn,
       hasLorebook: fields['hasLorebook'] as bool,
+      systemPrompt: prompt('systemPrompt'),
+      postHistoryInstructions: prompt('postHistoryInstructions'),
+      messageExample: prompt('messageExample'),
+      alternateGreetings: List<String>.unmodifiable(greetings.cast<String>()),
+      depthPrompt: prompts ? _depthPrompt(fields['depthPrompt']) : null,
+    );
+  }
+
+  static CharacterDepthPrompt? _depthPrompt(Object? value) {
+    if (value == null) return null;
+    final fields = _object(value, const {'prompt', 'depth', 'role'});
+    final depth = fields['depth'];
+    if (depth is! int || depth < 0 || depth > CharacterDepthPrompt.maxDepth) {
+      _invalid();
+    }
+    return CharacterDepthPrompt(
+      prompt: _text(fields, 'prompt', maxCharacterText, nonempty: true),
+      depth: depth,
+      role: _enum(CharacterPromptRole.values, fields['role']),
     );
   }
 

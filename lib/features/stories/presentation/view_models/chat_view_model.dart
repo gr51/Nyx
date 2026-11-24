@@ -20,6 +20,7 @@ import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
+import '../../domain/services/chat_context_builder.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
@@ -370,7 +371,11 @@ final class ChatViewModel extends ChangeNotifier {
       } else {
         attempt.replace((_) => pending);
       }
-      attempt.messages = compiled.messages;
+      // Card notes go in last, so resource matching never sees them.
+      attempt.messages = applyCharacterInjections(
+        character: session.character,
+        messages: compiled.messages,
+      );
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';

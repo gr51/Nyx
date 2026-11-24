@@ -22,6 +22,16 @@ CharacterCard storageCharacter({
   portraitPath: portraitPath,
 );
 
+/// Rewrites an encoded document's character the way versions 1-5 stored it.
+void stripCharacterPromptFields(Map<String, dynamic> document) {
+  (document['character'] as Map)
+    ..remove('systemPrompt')
+    ..remove('postHistoryInstructions')
+    ..remove('messageExample')
+    ..remove('alternateGreetings')
+    ..remove('depthPrompt');
+}
+
 ChatSessionSnapshot storageSnapshot({
   String id = 'session-synthetic-1',
   int revision = 1,

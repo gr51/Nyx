@@ -3,9 +3,11 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
@@ -102,6 +104,35 @@ void main() {
     expect(connections.saveAttempts, 0);
     expect(connections.fetchAttempts, 0);
     expect(connections.loadAttempts, 2);
+  });
+
+  test('request carries card examples, depth note and closing instructions', () async {
+    model.selectCharacter(
+      const CharacterCard(
+        id: 'prompted',
+        name: 'P',
+        description: '',
+        tags: [],
+        openingMessage: 'Hello {{char}}',
+        systemPrompt: 'Speak as {{char}}.',
+        messageExample: '<START>\n{{char}}: sample',
+        postHistoryInstructions: 'One paragraph.',
+        depthPrompt: CharacterDepthPrompt(prompt: 'Rain.', depth: 1),
+      ),
+    );
+    model.send('first');
+    await tick();
+    expect(transport.calls.single.messages.map((m) => (m.role, m.content)), [
+      (ChatMessageRole.system, 'Speak as P.\n\n角色：P'),
+      (ChatMessageRole.system, '[示例对话]\nP: sample'),
+      (ChatMessageRole.system, '[开始新的对话]'),
+      (ChatMessageRole.assistant, 'Hello P'),
+      (ChatMessageRole.system, 'Rain.'),
+      (ChatMessageRole.user, 'first'),
+      (ChatMessageRole.system, 'One paragraph.'),
+    ]);
+    // Injected notes are request-only; the stored turn keeps the raw prompt.
+    expect(model.turns.single.userText, 'first');
   });
 
   test(

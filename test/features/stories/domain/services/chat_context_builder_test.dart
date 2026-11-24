@@ -1,6 +1,7 @@
 // 验证聊天上下文的回合顺序、状态过滤、角色展开与不可变边界。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_context_builder.dart';
@@ -41,6 +42,8 @@ const _pending = ChatTurn(
 );
 
 void main() {
+  group('applyCharacterInjections', _injectionTests);
+
   group('buildChatContext', () {
     test(
       'orders three complete turns before a pending turn absent from history',
@@ -238,6 +241,75 @@ void main() {
       ]);
     });
 
+    test('a card system prompt replaces the default and can wrap it', () {
+      List<ChatMessage> build(String prompt) => buildChatContext(
+        character: CharacterCard(
+          id: 'own-instruction',
+          name: '青禾',
+          description: '',
+          tags: const [],
+          openingMessage: '',
+          systemPrompt: prompt,
+        ),
+        opening: '',
+        turns: const [],
+        pending: _pending,
+      );
+
+      expect(build(' 只用{{char}}的口吻回答。 ').first.content, '只用青禾的口吻回答。\n\n角色：青禾');
+      expect(
+        build('{{original}}\n保持简短。 {{ORIGINAL}}').first.content,
+        '$_instruction\n保持简短。 $_instruction\n\n角色：青禾',
+      );
+      expect(build(' \n').first.content, _system);
+    });
+
+    test('places example blocks between the definition and the history', () {
+      List<ChatMessage> build(String example) => buildChatContext(
+        character: CharacterCard(
+          id: 'examples',
+          name: '青禾',
+          description: '',
+          tags: const [],
+          openingMessage: '',
+          messageExample: example,
+        ),
+        opening: _opening,
+        turns: const [_first],
+        pending: _pending,
+      );
+
+      expect(
+        _messageValues(
+          build(
+            '<START>\n{{user}}: 你好\n{{char}}: 晚上好。\n<start>\n{{char}}: 又见面了。\n',
+          ),
+        ),
+        [
+          (ChatMessageRole.system, _system),
+          (
+            ChatMessageRole.system,
+            '[示例对话]\n{{user}}: 你好\n青禾: 晚上好。\n\n[示例对话]\n青禾: 又见面了。',
+          ),
+          (ChatMessageRole.system, '[开始新的对话]'),
+          (ChatMessageRole.assistant, _opening),
+          (ChatMessageRole.user, _first.userText),
+          (ChatMessageRole.assistant, _first.assistantText),
+          (ChatMessageRole.user, _pending.userText),
+        ],
+      );
+      expect(build('{{char}}: 没有分隔符。')[1].content, '[示例对话]\n青禾: 没有分隔符。');
+      for (final empty in ['', ' \n', '<START>', '<START>\n \n<START>']) {
+        expect(_messageValues(build(empty)), [
+          (ChatMessageRole.system, _system),
+          (ChatMessageRole.assistant, _opening),
+          (ChatMessageRole.user, _first.userText),
+          (ChatMessageRole.assistant, _first.assistantText),
+          (ChatMessageRole.user, _pending.userText),
+        ], reason: empty);
+      }
+    });
+
     test('returns a list that cannot be extended, replaced or shortened', () {
       final context = buildChatContext(
         character: _character,
@@ -296,6 +368,105 @@ void main() {
       turns.clear();
       expect(_messageValues(context), snapshot);
     });
+  });
+}
+
+void _injectionTests() {
+  const system = ChatMessage(role: ChatMessageRole.system, content: '定义');
+  const examples = ChatMessage(role: ChatMessageRole.system, content: '示例');
+  const opening = ChatMessage(role: ChatMessageRole.assistant, content: '开场');
+  const question = ChatMessage(role: ChatMessageRole.user, content: '问题');
+  const answer = ChatMessage(role: ChatMessageRole.assistant, content: '回答');
+  const prompt = ChatMessage(role: ChatMessageRole.user, content: '当前');
+  const messages = [system, examples, opening, question, answer, prompt];
+
+  CharacterCard card({CharacterDepthPrompt? note, String closing = ''}) =>
+      CharacterCard(
+        id: 'injections',
+        name: '青禾',
+        description: '',
+        tags: const [],
+        openingMessage: '',
+        depthPrompt: note,
+        postHistoryInstructions: closing,
+      );
+
+  List<(ChatMessageRole, String)> apply(CharacterCard character) =>
+      _messageValues(
+        applyCharacterInjections(character: character, messages: messages),
+      );
+
+  test('returns the same request when the card adds nothing', () {
+    expect(
+      applyCharacterInjections(character: card(), messages: messages),
+      same(messages),
+    );
+    expect(
+      applyCharacterInjections(
+        character: card(
+          note: const CharacterDepthPrompt(prompt: ' \n'),
+          closing: ' {{original}} ',
+        ),
+        messages: messages,
+      ),
+      same(messages),
+    );
+  });
+
+  test('counts depth from the end of the history, the prompt included', () {
+    List<(ChatMessageRole, String)> at(int depth) => apply(
+      card(
+        note: CharacterDepthPrompt(prompt: ' {{char}}的提示 ', depth: depth),
+      ),
+    );
+    const note = (ChatMessageRole.system, '青禾的提示');
+    final base = _messageValues(messages);
+
+    expect(at(0), [...base, note]);
+    expect(at(1), [...base.take(5), note, base[5]]);
+    expect(at(3), [...base.take(3), note, ...base.skip(3)]);
+    // Deeper than the history: above its first message, below definitions.
+    expect(at(4), [...base.take(2), note, ...base.skip(2)]);
+    expect(at(999), [...base.take(2), note, ...base.skip(2)]);
+  });
+
+  test('keeps the note role and ends with post-history instructions', () {
+    final result = apply(
+      card(
+        note: const CharacterDepthPrompt(
+          prompt: '提示',
+          depth: 0,
+          role: CharacterPromptRole.assistant,
+        ),
+        closing: ' {{original}}只写{{char}}的一段话。 ',
+      ),
+    );
+    expect(result.sublist(messages.length), [
+      (ChatMessageRole.assistant, '提示'),
+      (ChatMessageRole.system, '只写青禾的一段话。'),
+    ]);
+    expect(
+      apply(
+        card(
+          note: const CharacterDepthPrompt(
+            prompt: '提示',
+            depth: 1,
+            role: CharacterPromptRole.user,
+          ),
+        ),
+      )[5],
+      (ChatMessageRole.user, '提示'),
+    );
+  });
+
+  test('never changes its input and returns an unmodifiable request', () {
+    final input = List<ChatMessage>.of(messages);
+    final result = applyCharacterInjections(
+      character: card(closing: '结束'),
+      messages: input,
+    );
+    expect(input, orderedEquals(messages));
+    expect(() => result.add(prompt), throwsUnsupportedError);
   });
 }
 

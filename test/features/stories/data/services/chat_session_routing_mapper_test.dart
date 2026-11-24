@@ -63,6 +63,7 @@ void main() {
     () {
       final legacy = _document()..['version'] = 1;
       legacy.remove('routingCursors');
+      stripCharacterPromptFields(legacy);
       legacy.remove('pluginGrants');
       legacy.remove('modelTarget');
       legacy.remove('appearance');
@@ -76,7 +77,7 @@ void main() {
       expect(result.routingCursors, isEmpty);
       expect(result.turns.single.routing, isNull);
       final written = ChatSessionMapper.encode(result);
-      expect(written['version'], 5);
+      expect(written['version'], 6);
       expect(written['routingCursors'], isEmpty);
       expect((written['turns'] as List).single['routing'], isNull);
       legacy['routingCursors'] = [];
@@ -90,6 +91,7 @@ void main() {
       final document = _document()..['version'] = 2;
       document.remove('modelTarget');
       document.remove('pluginGrants');
+      stripCharacterPromptFields(document);
       document.remove('appearance');
       document.remove('resources');
       for (final turn in document['turns'] as List) {
@@ -108,7 +110,7 @@ void main() {
       );
       final memory = ChatSession.fromSnapshot(result);
       expect(memory.snapshot().routingCursors.single.groupVersion, 3);
-      expect(ChatSessionMapper.encode(memory.snapshot())['version'], 5);
+      expect(ChatSessionMapper.encode(memory.snapshot())['version'], 6);
     },
   );
 

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/character_import_limits.dart';
 
@@ -71,6 +72,145 @@ void main() {
     expect(draft.card.name, '优先角色');
     expect(draft.card.format, CharacterCardFormat.v3);
     expect(draft.sourceDocument, orderedEquals(document));
+  });
+
+  test('matches card keywords whatever their letter case', () {
+    final preferred = cardDocument(name: '优先角色');
+    final png = testPng(
+      chunks: [
+        ('tEXt', cardText(cardDocument(version: 2), keyword: 'Chara')),
+        ('tEXt', cardText(preferred, keyword: 'CCv3')),
+      ],
+    );
+    expect(decodeCharacterFile(png).card.name, '优先角色');
+    final legacy = testPng(
+      chunks: [('tEXt', cardText(cardDocument(version: 2), keyword: 'CHARA'))],
+    );
+    expect(decodeCharacterFile(legacy).card.format, CharacterCardFormat.v2);
+  });
+
+  test('maps prompt overrides, examples, greetings and the depth note', () {
+    final card = decodeCharacterFile(
+      jsonBytes({
+        'spec': 'chara_card_v2',
+        'data': {
+          ...cardFields(),
+          'system_prompt': '{{original}} 保持简短。',
+          'post_history_instructions': '只写一段。',
+          'mes_example': '<START>\n{{char}}: 示例。',
+          'alternate_greetings': ['第二种开场。', null, ' ', 7, '第三种开场。'],
+          'creator_notes': '适合慢节奏对话。',
+          'creator': ' 合成作者 ',
+          'character_version': 1.2,
+          'extensions': {
+            'depth_prompt': {'prompt': '记住雨还在下。', 'depth': 2, 'role': 'user'},
+          },
+        },
+      }),
+    ).card;
+    expect(card.systemPrompt, '{{original}} 保持简短。');
+    expect(card.postHistoryInstructions, '只写一段。');
+    expect(card.messageExample, '<START>\n{{char}}: 示例。');
+    expect(card.alternateGreetings, ['第二种开场。', '第三种开场。']);
+    expect(card.creatorNotes, '适合慢节奏对话。');
+    expect(card.creator, '合成作者');
+    expect(card.characterVersion, '1.2');
+    expect(
+      card.depthPrompt,
+      const CharacterDepthPrompt(
+        prompt: '记住雨还在下。',
+        depth: 2,
+        role: CharacterPromptRole.user,
+      ),
+    );
+    final moved = card.withPortraitPath('local.png');
+    expect(moved.alternateGreetings, card.alternateGreetings);
+    expect(moved.depthPrompt, card.depthPrompt);
+    expect(moved.withSource(TestCharacterSource.test).systemPrompt, isNotEmpty);
+  });
+
+  test('tolerates absent, null and mistyped optional prompt fields', () {
+    final plain = decodeCharacterFile(cardDocument()).card;
+    expect(plain.systemPrompt, isEmpty);
+    expect(plain.alternateGreetings, isEmpty);
+    expect(plain.depthPrompt, isNull);
+    final loose = decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'system_prompt': null,
+        'post_history_instructions': 3,
+        'mes_example': ['示例'],
+        'alternate_greetings': '只有一条备选开场。',
+        'creator_notes': null,
+        'creatorcomment': '旧版备注。',
+        'creator': {'name': '作者'},
+        'extensions': {
+          'depth_prompt': {'prompt': '提示', 'depth': '7', 'role': 'narrator'},
+        },
+      }),
+    ).card;
+    expect(loose.systemPrompt, isEmpty);
+    expect(loose.postHistoryInstructions, isEmpty);
+    expect(loose.messageExample, isEmpty);
+    expect(loose.alternateGreetings, ['只有一条备选开场。']);
+    expect(loose.creatorNotes, '旧版备注。');
+    expect(loose.creator, isEmpty);
+    expect(loose.depthPrompt!.depth, 7);
+    expect(loose.depthPrompt!.role, CharacterPromptRole.system);
+
+    CharacterDepthPrompt? note(Object? value) => decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'extensions': {'depth_prompt': value},
+      }),
+    ).card.depthPrompt;
+    expect(note({'prompt': ' ', 'depth': 1}), isNull);
+    expect(note('提示'), isNull);
+    expect(note({'prompt': '提示'})!.depth, CharacterDepthPrompt.defaultDepth);
+    expect(note({'prompt': '提示', 'depth': -3})!.depth, 0);
+    expect(
+      note({'prompt': '提示', 'depth': 1e9})!.depth,
+      CharacterDepthPrompt.maxDepth,
+    );
+  });
+
+  test('bounds prompt fields and alternate greetings', () {
+    for (final key in ['system_prompt', 'mes_example', 'creator_notes']) {
+      expect(
+        () => decodeCharacterFile(
+          jsonBytes({...cardFields(), key: 'x' * (64 * 1024 + 1)}),
+        ),
+        _fails(CharacterImportIssue.fileTooLarge),
+        reason: key,
+      );
+    }
+    expect(
+      () => decodeCharacterFile(
+        jsonBytes({
+          ...cardFields(),
+          'alternate_greetings': List.filled(129, '开场'),
+        }),
+      ),
+      _fails(CharacterImportIssue.fileTooLarge),
+    );
+    expect(
+      () => decodeCharacterFile(
+        jsonBytes({
+          ...cardFields(),
+          'alternate_greetings': List.filled(9, 'x' * (60 * 1024)),
+        }),
+      ),
+      _fails(CharacterImportIssue.fileTooLarge),
+    );
+    expect(
+      decodeCharacterFile(
+        jsonBytes({
+          ...cardFields(),
+          'alternate_greetings': List.filled(128, '开场'),
+        }),
+      ).card.alternateGreetings,
+      hasLength(128),
+    );
   });
 
   test('reads JSON V1/V2 and treats paths and URLs as data, not images', () {

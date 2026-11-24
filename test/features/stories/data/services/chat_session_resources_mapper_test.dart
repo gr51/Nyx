@@ -11,6 +11,8 @@ import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 
+import '../../../../support/chat_session_storage_fixture.dart';
+
 const _card = CharacterCard(
   id: 'mapper-card',
   name: '合成',
@@ -64,18 +66,24 @@ void main() {
       original.resources,
     );
     expect(decoded.wasInterrupted, isTrue);
-    expect(utf8.decode(bytes), isNot(contains('systemPrompt')));
+    final written = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    // The card keeps its own system prompt; resource bodies stay out.
+    expect(
+      jsonEncode([written['resources'], written['turns']]),
+      isNot(contains('systemPrompt')),
+    );
     expect(
       () => decoded.turns.single.resourcePins!.clear(),
       throwsUnsupportedError,
     );
   });
   for (final version in [1, 2, 3]) {
-    test('v$version 沿用全局选择但历史 pin 为未知，写回升级 v5', () {
+    test('v$version 沿用全局选择但历史 pin 为未知，写回升级 v6', () {
       final doc = _document()
         ..['version'] = version
         ..remove('pluginGrants')
         ..remove('resources');
+      stripCharacterPromptFields(doc);
       if (version < 3) {
         doc
           ..remove('modelTarget')
@@ -96,12 +104,13 @@ void main() {
       );
       expect(restored.resources, const ChatResourceSelection.empty());
       expect(restored.turns.single.resourcePins, isNull);
-      expect(ChatSessionMapper.encode(restored)['version'], 5);
+      expect(ChatSessionMapper.encode(restored)['version'], 6);
     });
   }
   test('v4 plugins 只迁短语引用，顺序保留且可反复读取', () {
     final document = _document()..['version'] = 4;
     document.remove('pluginGrants');
+    stripCharacterPromptFields(document);
     final resources = document['resources'] as Map<String, dynamic>;
     resources['plugins'] = resources.remove('quickPhrases');
     final bytes = utf8.encode(jsonEncode(document));
@@ -114,7 +123,7 @@ void main() {
       expect(restored.pluginGrants, isEmpty);
       expect(restored.resources.worldbookIds, ['book-b', 'book-a']);
       final written = ChatSessionMapper.encode(restored);
-      expect(written['version'], 5);
+      expect(written['version'], 6);
       final selection = written['resources'] as Map;
       expect(selection['quickPhrases'], ['phrase-a']);
       expect(selection.containsKey('plugins'), isFalse);

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 
 import '../../domain/models/character_card.dart';
+import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'png_character_metadata.dart';
@@ -98,6 +99,10 @@ Map<String, dynamic> _jsonObject(Uint8List bytes) {
   return (format, fields);
 }
 
+const _maxFieldLength = 64 * 1024;
+const _maxGreetings = 128;
+const _maxGreetingsLength = 512 * 1024;
+
 CharacterCard _mapCard(
   Map<String, dynamic> fields, {
   required String id,
@@ -109,12 +114,24 @@ CharacterCard _mapCard(
   final opening = _text(fields, 'first_mes');
   final personality = _text(fields, 'personality');
   final scenario = _text(fields, 'scenario');
+  final systemPrompt = _optionalText(fields, 'system_prompt');
+  final postHistory = _optionalText(fields, 'post_history_instructions');
+  final example = _optionalText(fields, 'mes_example');
+  // V1 files written by SillyTavern keep the notes under `creatorcomment`.
+  final notes = _optionalText(fields, 'creator_notes');
+  final creatorNotes = notes.isEmpty
+      ? _optionalText(fields, 'creatorcomment')
+      : notes;
   if ([
     description,
     opening,
     personality,
     scenario,
-  ].any((text) => text.length > 64 * 1024)) {
+    systemPrompt,
+    postHistory,
+    example,
+    creatorNotes,
+  ].any((text) => text.length > _maxFieldLength)) {
     _tooLarge();
   }
   final tags = fields['tags'];
@@ -127,6 +144,14 @@ CharacterCard _mapCard(
     openingMessage: opening,
     personality: personality,
     scenario: scenario,
+    systemPrompt: systemPrompt,
+    postHistoryInstructions: postHistory,
+    messageExample: example,
+    alternateGreetings: _greetings(fields['alternate_greetings']),
+    depthPrompt: _depthPrompt(fields['extensions']),
+    creatorNotes: creatorNotes,
+    creator: _label(fields['creator']),
+    characterVersion: _label(fields['character_version']),
     tags: tags is List
         ? List.unmodifiable(
             tags
@@ -147,6 +172,73 @@ String _text(Map<String, dynamic> fields, String key) {
   if (value == null) return '';
   if (value is! String) _invalidCard();
   return value;
+}
+
+/// Fields added after V1 are often null or mistyped in shared cards; a wrong
+/// type there must not make the whole card unreadable.
+String _optionalText(Map<String, dynamic> fields, String key) {
+  final value = fields[key];
+  return value is String ? value : '';
+}
+
+/// Short display metadata. Version numbers are frequently written as numbers.
+String _label(Object? value) {
+  final text = switch (value) {
+    String() => value.trim(),
+    num() => '$value',
+    _ => '',
+  };
+  return text.length > 160 ? text.substring(0, 160) : text;
+}
+
+/// An array is expected; a lone string is accepted as a single greeting.
+List<String> _greetings(Object? value) {
+  final source = switch (value) {
+    List() => value,
+    String() => [value],
+    _ => const <Object?>[],
+  };
+  final greetings = <String>[];
+  var length = 0;
+  for (final greeting in source) {
+    if (greeting is! String || greeting.trim().isEmpty) continue;
+    length += greeting.length;
+    if (greeting.length > _maxFieldLength ||
+        length > _maxGreetingsLength ||
+        greetings.length == _maxGreetings) {
+      _tooLarge();
+    }
+    greetings.add(greeting);
+  }
+  return List.unmodifiable(greetings);
+}
+
+CharacterDepthPrompt? _depthPrompt(Object? extensions) {
+  final value = extensions is Map<String, dynamic>
+      ? extensions['depth_prompt']
+      : null;
+  if (value is! Map<String, dynamic>) return null;
+  final prompt = value['prompt'];
+  if (prompt is! String || prompt.trim().isEmpty) return null;
+  if (prompt.length > _maxFieldLength) _tooLarge();
+  final rawDepth = value['depth'];
+  final depth = switch (rawDepth) {
+    num() when rawDepth.isFinite => rawDepth.toInt(),
+    String() => int.tryParse(rawDepth.trim()),
+    _ => null,
+  };
+  return CharacterDepthPrompt(
+    prompt: prompt,
+    depth: (depth ?? CharacterDepthPrompt.defaultDepth).clamp(
+      0,
+      CharacterDepthPrompt.maxDepth,
+    ),
+    role: switch (value['role']) {
+      'user' => CharacterPromptRole.user,
+      'assistant' => CharacterPromptRole.assistant,
+      _ => CharacterPromptRole.system,
+    },
+  );
 }
 
 Uint8List? _embeddedPortrait(Object? avatar) {

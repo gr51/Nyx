@@ -11,6 +11,8 @@ import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 
+import '../../../../support/chat_session_storage_fixture.dart';
+
 const _card = CharacterCard(
   id: 'synthetic',
   name: 'Synthetic',
@@ -35,7 +37,7 @@ void main() {
           readingSize: 17,
         );
       final document = ChatSessionMapper.encode(value.snapshot());
-      expect(document['version'], 5);
+      expect(document['version'], 6);
       final restored = ChatSessionMapper.decode(
         utf8.encode(jsonEncode(document)),
         fileId: value.id,
@@ -58,6 +60,7 @@ void main() {
         ..remove('modelTarget')
         ..remove('appearance')
         ..remove('resources');
+      stripCharacterPromptFields(doc);
       if (version == 1) doc.remove('routingCursors');
       final restored = ChatSessionMapper.decode(
         utf8.encode(jsonEncode(doc)),
