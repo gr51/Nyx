@@ -1,6 +1,6 @@
 // 加载和管理独立会话目录、选择状态与身份，不读取模型连接或发起生成。
-import 'dart:math';
 
+import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_session.dart';
@@ -12,7 +12,6 @@ final class ChatSessionCatalog {
   final ChatSessionRepository repository;
   final void Function() onChanged;
   final Map<String, ChatSession> _sessions = {};
-  final _random = Random.secure();
   bool loading = true;
   bool loadFailed = false;
   bool hasUnreadableRecords = false;
@@ -28,8 +27,7 @@ final class ChatSessionCatalog {
   bool get ready => !loading && !loadFailed;
   ChatSession? find(String id) => _sessions[id];
 
-  String nextId(String prefix) =>
-      '$prefix-${List.generate(16, (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+  String nextId(String prefix) => '$prefix-${newOpaqueId()}';
 
   Future<void> load() {
     if (_disposed) return Future.value();

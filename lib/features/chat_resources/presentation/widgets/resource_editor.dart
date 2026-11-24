@@ -1,6 +1,7 @@
 // 用同一套草稿表单编辑四类共享资源，并复用安全匹配器预览正则结果。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -27,7 +28,7 @@ class ResourceEditor extends StatefulWidget {
 
 class _ResourceEditorState extends State<ResourceEditor> {
   final _form = GlobalKey<FormState>();
-  late final _id = widget.resource?.id ?? newResourceId();
+  late final _id = widget.resource?.id ?? newOpaqueId();
   late final _revision = widget.resource?.revision ?? 0;
   late final _name = TextEditingController(text: widget.resource?.name);
   late final _body = TextEditingController(

@@ -1,18 +1,8 @@
 // 定义不含平台依赖的共享聊天资源及某一修订的不可变目录快照。
-import 'dart:math';
-
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
 
 /// IDs are opaque: changing a name never changes identity, and a new item with
 /// the same name does not inherit any session bindings.
-String newResourceId() {
-  final random = Random.secure();
-  return List.generate(
-    16,
-    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
-}
-
 sealed class CatalogResource {
   const CatalogResource({
     required this.id,

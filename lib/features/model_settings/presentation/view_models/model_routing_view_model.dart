@@ -2,12 +2,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:nyx/domain/services/opaque_id.dart';
+
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/repositories/model_connection_repository.dart';
-import '../../domain/services/model_configuration_ids.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 
@@ -24,7 +25,7 @@ final class ModelRoutingViewModel extends ChangeNotifier {
     required ModelConfiguration configuration,
     ModelRoutingGroup? group,
   }) : _base = configuration,
-       id = group?.id ?? ModelConfigurationIds.next('route') {
+       id = group?.id ?? 'route-${newOpaqueId()}' {
     _assign(group);
     name.addListener(_edit);
   }

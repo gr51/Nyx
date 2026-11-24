@@ -2,7 +2,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../../domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
+
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'resource_catalog_mapper.dart';
 
@@ -70,7 +71,7 @@ class ResourceCatalogFileStore {
     }
     await _checkDirectory(directory);
     final pending = File.fromUri(
-      directory.uri.resolve('.pending-resources-${newResourceId()}.tmp'),
+      directory.uri.resolve('.pending-resources-${newOpaqueId()}.tmp'),
     );
     await pending.create(exclusive: true);
     await pending.writeAsBytes(nextBytes, flush: true);

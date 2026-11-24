@@ -1,5 +1,6 @@
 // 编辑一条世界书词条，在保存书之前保留稳定身份、关键词和启用状态。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -14,7 +15,7 @@ class WorldbookEntryEditor extends StatefulWidget {
 
 class _WorldbookEntryEditorState extends State<WorldbookEntryEditor> {
   final _form = GlobalKey<FormState>();
-  late final String _id = widget.entry?.id ?? newResourceId();
+  late final String _id = widget.entry?.id ?? newOpaqueId();
   late final _keys = TextEditingController(text: widget.entry?.keys.join('\n'));
   late final _content = TextEditingController(text: widget.entry?.content);
   late bool _constant = widget.entry?.constant ?? false;

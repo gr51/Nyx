@@ -2,6 +2,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import 'package:nyx/domain/services/opaque_id.dart';
+
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_connection_failure.dart';
@@ -11,7 +13,6 @@ import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
-import '../../domain/services/model_configuration_ids.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 import 'model_connection_feedback.dart';
@@ -22,7 +23,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     required ModelConfiguration configuration,
     ModelProvider? provider,
   }) : _base = configuration,
-       id = provider?.id ?? ModelConfigurationIds.next('provider') {
+       id = provider?.id ?? 'provider-${newOpaqueId()}' {
     _assign(provider);
     name.addListener(_edit);
     baseUrl.addListener(_edit);
