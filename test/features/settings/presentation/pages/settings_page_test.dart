@@ -39,7 +39,26 @@ void main() {
     }
 
     expect(changes, [ThemeMode.system, ThemeMode.light, ThemeMode.dark]);
-    expect(find.textContaining('暂不保存到本地'), findsOneWidget);
+    expect(find.text('外观未能保存'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+  });
+
+  testWidgets('保存失败时才显示原因和重试入口', (tester) async {
+    var retries = 0;
+    await _pumpContent(
+      tester,
+      SettingsPage(
+        themeMode: ThemeMode.light,
+        onThemeModeChanged: (_) {},
+        saveFailed: true,
+        onRetrySave: () => retries++,
+      ),
+    );
+    await _pumpUi(tester);
+    expect(find.text('外观未能保存'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await _pumpUi(tester);
+    expect(retries, 1);
   });
 }
 

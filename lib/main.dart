@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import 'app/app.dart';
 import 'core/platform/nyx_splash_handoff.dart';
+import 'features/appearance/data/repositories/local_appearance_repository.dart';
 
 export 'app/app.dart' show NyxApp;
 
@@ -14,6 +15,7 @@ void main() {
       : Future<void>.value();
   runApp(
     NyxApp(
+      appearanceRepository: const LocalAppearanceRepository(),
       entranceReady: Future.wait([
         binding.waitUntilFirstFrameRasterized,
         nativeSplashExit,

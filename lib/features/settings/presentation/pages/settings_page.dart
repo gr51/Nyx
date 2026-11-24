@@ -8,10 +8,16 @@ class SettingsPage extends StatelessWidget {
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.saveFailed = false,
+    this.onRetrySave,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+
+  /// 外观未能写入本机时才显示原因与重试入口，正常保存不提示。
+  final bool saveFailed;
+  final VoidCallback? onRetrySave;
 
   @override
   Widget build(BuildContext context) {
@@ -89,15 +95,28 @@ class SettingsPage extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                    child: Text(
-                      '切换立即生效，仅在本次运行中保留，暂不保存到本地。',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
+                  if (saveFailed)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 8, 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '外观未能保存',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.error,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: onRetrySave,
+                            child: const Text('重试'),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
+                    )
+                  else
+                    const SizedBox(height: 12),
                 ],
               ),
             ),

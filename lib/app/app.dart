@@ -1,5 +1,6 @@
 // 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
 import 'package:flutter/services.dart';
+import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -42,6 +43,7 @@ class NyxApp extends StatefulWidget {
     this.chatSessionRepository = const LocalChatSessionRepository(),
     this.resourceRepository,
     this.pluginPackageRepository,
+    this.appearanceRepository,
   });
 
   final Future<void>? entranceReady;
@@ -54,12 +56,17 @@ class NyxApp extends StatefulWidget {
   final ResourceCatalogRepository? resourceRepository;
   final PluginPackageRepository? pluginPackageRepository;
 
+  /// 为空时外观只在本次运行内生效。
+  final AppearanceRepository? appearanceRepository;
+
   @override
   State<NyxApp> createState() => _NyxAppState();
 }
 
 class _NyxAppState extends State<NyxApp> {
-  final _appearance = NyxAppearanceController();
+  late final _appearance = NyxAppearanceController(
+    repository: widget.appearanceRepository,
+  );
   late final _resources =
       widget.resourceRepository ?? LocalResourceCatalogRepository();
   late final _plugins =
@@ -80,11 +87,12 @@ class _NyxAppState extends State<NyxApp> {
   @override
   void initState() {
     super.initState();
-    final loaded = _onboarding.load();
-    final nativeReady = widget.entranceReady;
-    _entranceReady = nativeReady == null
-        ? loaded
-        : Future.wait<void>([nativeReady, loaded]).then<void>((_) {});
+    // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
+    _entranceReady = Future.wait<void>([
+      _onboarding.load(),
+      _appearance.ready,
+      ?widget.entranceReady,
+    ]).then<void>((_) {});
   }
 
   @override

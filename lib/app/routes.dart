@@ -59,11 +59,13 @@ abstract final class NyxRoutes {
     final resources = resourceRepository;
 
     return {
-      settings: (context) => ValueListenableBuilder<NyxAppearance>(
-        valueListenable: appearance,
-        builder: (context, current, child) => SettingsPage(
-          themeMode: current.mode,
+      settings: (context) => ListenableBuilder(
+        listenable: Listenable.merge([appearance, appearance.failure]),
+        builder: (context, child) => SettingsPage(
+          themeMode: appearance.value.mode,
           onThemeModeChanged: appearance.setMode,
+          saveFailed: appearance.failure.value != null,
+          onRetrySave: appearance.retrySave,
         ),
       ),
       characters: (context) => LibraryPage(
