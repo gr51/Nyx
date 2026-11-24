@@ -1,0 +1,24 @@
+// 统一工坊表单和目录持久化的数量、字段长度与身份约束。
+abstract final class ResourceCatalogLimits {
+  static const resourcesPerKind = 32;
+  static const entries = 128;
+  static const keys = 16;
+  static const keyLength = 64;
+  static const name = 96;
+  static const systemPrompt = 8192;
+  static const content = 8192;
+  static const pattern = 64;
+  static const replacement = 4096;
+  static const sample = 4096;
+  static const phrase = 4096;
+  static const order = 9999;
+  static const revision = 0x1fffffffffffff;
+
+  static final _id = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
+  static final _controls = RegExp(r'[\x00-\x1f\x7f]');
+  static bool validId(String value) => _id.stringMatch(value) == value;
+  static bool validLabel(String value, int max) =>
+      value.length <= max &&
+      value.trim().isNotEmpty &&
+      !value.contains(_controls);
+}

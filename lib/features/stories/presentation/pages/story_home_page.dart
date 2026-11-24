@@ -1,6 +1,7 @@
+// 组装故事首页和开始对话的入口，由应用壳承接导航操作。
 import 'package:material_ui/material_ui.dart';
-import 'package:yetan/app/widgets/ambient_scene.dart';
-import 'package:yetan/features/stories/presentation/widgets/story_empty_state.dart';
+import 'package:nyx/app/widgets/ambient_scene.dart';
+import 'package:nyx/features/stories/presentation/widgets/story_empty_state.dart';
 
 /// Story-first content for the host scaffold and its bottom navigation.
 class StoryHomePage extends StatelessWidget {
@@ -39,7 +40,7 @@ class StoryHomePage extends StatelessWidget {
                     child: Semantics(
                       header: true,
                       child: Text(
-                        '夜谈',
+                        'Nyx',
                         style: theme.textTheme.titleMedium?.copyWith(
                           color: theme.colorScheme.onSurface,
                           letterSpacing: 2,

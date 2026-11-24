@@ -1,0 +1,601 @@
+// 组装聊天与本机会话侧栏，连接选角、生命周期保存和应用导航。
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/core/platform/local_image_provider.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+
+import '../../domain/repositories/chat_generation_repository.dart';
+import '../../domain/repositories/chat_session_repository.dart';
+import '../services/chat_message_presenter.dart';
+import '../services/chat_quick_phrase_draft_actions.dart';
+import '../services/chat_session_settings_routes.dart';
+import '../view_models/chat_model_selection_view_model.dart';
+import '../widgets/chat_appearance_scope.dart';
+import '../view_models/chat_view_model.dart';
+import '../widgets/chat_action_sheet.dart';
+import '../widgets/chat_conversation.dart';
+import '../widgets/chat_empty_state.dart';
+import '../widgets/chat_header.dart';
+import '../widgets/chat_history_drawer.dart';
+import '../widgets/chat_session_status.dart';
+import '../widgets/current_session_drawer.dart';
+import '../widgets/in_chat_search_bar.dart';
+
+/// Chat presentation and overlays; the app owns all destination navigation.
+class ChatPage extends StatefulWidget {
+  const ChatPage({
+    super.key,
+    required this.onOpenHistory,
+    required this.onOpenSessionContext,
+    required this.onOpenCharacters,
+    required this.onOpenStudio,
+    this.onOpenAppearance,
+    this.onOpenModelSettings,
+    this.onOpenPresets,
+    this.onOpenPlugins,
+    this.onOpenQuickPhrases,
+    this.onOpenLorebooks,
+    this.onOpenRegex,
+    this.appearanceDefaults,
+    required this.onOpenComposerActions,
+    required this.onOpenImport,
+    this.onSelectTheme,
+    this.onLayoutChanged,
+    this.onReadingSizeChanged,
+    this.title = '对话',
+    this.characterName,
+    this.initialCharacter,
+    this.messages = const [],
+    this.draftController,
+    this.stageBackground,
+    this.stageSprite,
+    this.onSend,
+    this.onSearchQueryChanged,
+    this.connectionRepository,
+    this.generationRepository,
+    this.sessionRepository,
+    this.resourceRepository,
+  }) : assert((connectionRepository == null) == (generationRepository == null)),
+       assert((connectionRepository == null) == (sessionRepository == null)),
+       assert(
+         connectionRepository == null ||
+             (messages.length == 0 &&
+                 onSend == null &&
+                 draftController == null),
+       );
+
+  final VoidCallback onOpenHistory;
+  final VoidCallback onOpenSessionContext;
+  final Future<CharacterCard?> Function() onOpenCharacters;
+  final VoidCallback onOpenStudio;
+  final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenModelSettings;
+  final VoidCallback? onOpenPresets;
+  final VoidCallback? onOpenPlugins;
+  final VoidCallback? onOpenQuickPhrases;
+  final VoidCallback? onOpenLorebooks;
+  final VoidCallback? onOpenRegex;
+  final NyxAppearance? appearanceDefaults;
+  final VoidCallback onOpenComposerActions;
+  final VoidCallback onOpenImport;
+  final ValueChanged<NyxTheme>? onSelectTheme;
+  final ValueChanged<NyxLayoutMode>? onLayoutChanged;
+  final ValueChanged<double>? onReadingSizeChanged;
+  final String title;
+  final String? characterName;
+  final CharacterCard? initialCharacter;
+
+  /// Legacy presentation fixtures; never used as generation history.
+  final List<Widget> messages;
+  final TextEditingController? draftController;
+  final ImageProvider? stageBackground;
+  final ImageProvider? stageSprite;
+  final ValueChanged<String>? onSend;
+  final ValueChanged<String>? onSearchQueryChanged;
+
+  /// Real chat requires all three repositories; fixtures require none.
+  final ModelConnectionRepository? connectionRepository;
+  final ChatGenerationRepository? generationRepository;
+  final ChatSessionRepository? sessionRepository;
+  final ResourceCatalogRepository? resourceRepository;
+
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _historyKey = GlobalKey();
+  final _draft = TextEditingController();
+  ChatViewModel? _model;
+  ChatModelSelectionViewModel? _modelChoices;
+  CharacterCard? _fixtureCharacter;
+  bool _syncingDraft = false;
+  bool _searchOpen = false;
+  bool _navigatingHistory = false;
+
+  CharacterCard? get _character => _model?.character ?? _fixtureCharacter;
+  bool get _ready =>
+      !(_model?.loading ?? false) && !(_model?.loadFailed ?? false);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.connectionRepository != null) {
+      _model = ChatViewModel(
+        connections: widget.connectionRepository!,
+        generation: widget.generationRepository!,
+        sessions: widget.sessionRepository!,
+        resources: widget.resourceRepository,
+        initialCharacter: widget.initialCharacter,
+      )..addListener(_onModelChanged);
+      _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
+        ..addListener(_onChoicesChanged);
+      _draft.addListener(_onDraftChanged);
+    } else {
+      _fixtureCharacter = widget.initialCharacter;
+    }
+  }
+
+  @override
+  void didUpdateWidget(ChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final character = widget.initialCharacter;
+    if (character != null && oldWidget.initialCharacter?.id != character.id) {
+      if (_model != null) {
+        _model!.selectCharacter(character);
+      } else {
+        _fixtureCharacter = character;
+      }
+    }
+  }
+
+  void _onChoicesChanged() {
+    if (mounted) setState(() {});
+  }
+
+  NyxAppearance get _appearanceDefaults {
+    if (widget.appearanceDefaults case final defaults?) return defaults;
+    final tokens = context.nyx;
+    final dark = tokens.brightness == Brightness.dark;
+    return (
+      mode: dark ? ThemeMode.dark : ThemeMode.light,
+      lightPreset: dark ? NyxTheme.paperInk : tokens,
+      darkPreset: dark ? tokens : NyxTheme.darkStar,
+      layout: tokens.layoutMode,
+      readingSize: tokens.readingSize,
+    );
+  }
+
+  Future<void> _openModelPicker() async {
+    final model = _model;
+    if (model == null) {
+      widget.onOpenModelSettings?.call();
+      return;
+    }
+    await ChatSessionSettingsRoutes.openModel(
+      context: context,
+      model: model,
+      repository: widget.connectionRepository!,
+      defaults: _appearanceDefaults,
+    );
+    if (mounted) await _modelChoices?.load();
+  }
+
+  void _useGlobalModel() {
+    final token = _model?.captureSettings();
+    if (token != null) _model!.setModelTarget(token, null);
+  }
+
+  void _openSessionAppearance() {
+    final model = _model;
+    if (model == null) {
+      widget.onOpenAppearance?.call();
+      return;
+    }
+    unawaited(
+      ChatSessionSettingsRoutes.openAppearance(
+        context: context,
+        model: model,
+        defaults: _appearanceDefaults,
+      ),
+    );
+  }
+
+  void _setTheme(NyxTheme preset) {
+    final token = _model?.captureSettings();
+    if (token == null) {
+      if (_model == null) widget.onSelectTheme?.call(preset);
+      return;
+    }
+    unawaited(
+      _model!.setAppearance(
+        token,
+        ChatAppearanceAdapter.selectPreset(
+          _model!.currentSession!.appearanceOverrides,
+          _appearanceDefaults,
+          preset,
+          MediaQuery.platformBrightnessOf(context),
+        ),
+      ),
+    );
+  }
+
+  void _setLayout(NyxLayoutMode layout) {
+    final token = _model?.captureSettings();
+    if (token == null) {
+      if (_model == null) widget.onLayoutChanged?.call(layout);
+      return;
+    }
+    unawaited(
+      _model!.setAppearance(
+        token,
+        ChatAppearanceAdapter.setLayout(
+          _model!.currentSession!.appearanceOverrides,
+          layout,
+        ),
+      ),
+    );
+  }
+
+  void _setReadingSize(double size) {
+    final token = _model?.captureSettings();
+    if (token == null) {
+      if (_model == null) widget.onReadingSizeChanged?.call(size);
+      return;
+    }
+    unawaited(
+      _model!.setAppearance(
+        token,
+        ChatAppearanceAdapter.setReadingSize(
+          _model!.currentSession!.appearanceOverrides,
+          size,
+        ),
+      ),
+    );
+  }
+
+  void _openSessionResource(
+    ResourceKind kind,
+    String title,
+    VoidCallback? fixture,
+  ) {
+    final model = _model;
+    if (model == null) {
+      fixture?.call();
+      return;
+    }
+    final token = model.captureSettings();
+    if (token == null) return;
+    unawaited(
+      ChatSessionSettingsRoutes.openResource(
+        context: context,
+        model: model,
+        kind: kind,
+        title: title,
+        defaults: _appearanceDefaults,
+        onInsertQuickPhrase: (id) => ChatQuickPhraseDraftActions.insert(
+          model: model,
+          token: token,
+          controller: _draft,
+          phraseId: id,
+        ),
+      ),
+    );
+  }
+
+  void _onDraftChanged() {
+    if (!_syncingDraft) _model?.setDraft(_draft.text);
+  }
+
+  void _onModelChanged() {
+    if (!mounted) return;
+    final text = _model!.draft;
+    if (_draft.text != text) {
+      _syncingDraft = true;
+      _draft.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      _syncingDraft = false;
+    }
+    setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused) {
+      final model = _model;
+      if (model != null) unawaited(model.flush());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _model?.removeListener(_onModelChanged);
+    // The model captures a final stable snapshot before disposing its listeners.
+    _model?.dispose();
+    _modelChoices?.removeListener(_onChoicesChanged);
+    _modelChoices?.dispose();
+    _draft.dispose();
+    super.dispose();
+  }
+
+  void _openHistory() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    widget.onOpenHistory();
+    _scaffoldKey.currentState?.openDrawer();
+  }
+
+  Future<void> _closeHistory() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_historyKey.currentContext == null) return;
+    _scaffoldKey.currentState?.closeDrawer();
+    // onDrawerChanged reports the start, not the end, of Flutter's animation.
+    // Wait for the drawer subtree to unmount instead of guessing a duration.
+    do {
+      await WidgetsBinding.instance.endOfFrame;
+    } while (mounted && _historyKey.currentContext != null);
+  }
+
+  Future<void> _openCharacters({bool newSession = false}) async {
+    if (_navigatingHistory || !_ready) return;
+    _navigatingHistory = true;
+    try {
+      await _closeHistory();
+      if (!mounted) return;
+      final character = await widget.onOpenCharacters();
+      if (!mounted || character == null) return;
+      if (_model != null) {
+        if (newSession) {
+          _model!.newSession(character);
+        } else {
+          _model!.selectCharacter(character);
+        }
+      } else {
+        setState(() => _fixtureCharacter = character);
+      }
+    } finally {
+      _navigatingHistory = false;
+    }
+  }
+
+  Future<void> _newSession() async {
+    if (_navigatingHistory || !_ready) return;
+    if (_model?.character == null) {
+      await _openCharacters(newSession: true);
+      return;
+    }
+    _navigatingHistory = true;
+    try {
+      await _closeHistory();
+      if (mounted) _model?.newSession();
+    } finally {
+      _navigatingHistory = false;
+    }
+  }
+
+  Future<void> _openSession(String id) async {
+    if (_navigatingHistory || !_ready) return;
+    _navigatingHistory = true;
+    try {
+      await _closeHistory();
+      if (mounted) _model?.openSession(id);
+    } finally {
+      _navigatingHistory = false;
+    }
+  }
+
+  Future<void> _openHistoryDestination(VoidCallback open) async {
+    if (_navigatingHistory) return;
+    _navigatingHistory = true;
+    try {
+      await _closeHistory();
+      if (mounted) open();
+    } finally {
+      _navigatingHistory = false;
+    }
+  }
+
+  void _openComposerActions(BuildContext context) {
+    final model = _model;
+    if (model == null) {
+      widget.onOpenComposerActions();
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => const ChatActionSheet(),
+      );
+      return;
+    }
+    final token = model.captureSettings();
+    if (token == null) return;
+    final defaults = _appearanceDefaults;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final current = model.isSettingsCurrent(token);
+          return ChatAppearanceScope(
+            overrides: current
+                ? model.currentSession!.appearanceOverrides
+                : initialAppearance,
+            defaults: defaults,
+            child: current
+                ? ChatActionSheet(
+                    repository: model.resources,
+                    enabledQuickPhraseIds:
+                        model.currentSession!.resources.quickPhraseIds,
+                    onInsertQuickPhrase: (id) =>
+                        ChatQuickPhraseDraftActions.insert(
+                          model: model,
+                          token: token,
+                          controller: _draft,
+                          phraseId: id,
+                        ),
+                  )
+                : const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('会话已切换'),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_model == null) return _buildChat(context);
+    return ChatAppearanceScope(
+      overrides: _model?.currentSession?.appearanceOverrides,
+      defaults: _appearanceDefaults,
+      child: Builder(builder: _buildChat),
+    );
+  }
+
+  Widget _buildChat(BuildContext context) {
+    final model = _model;
+    final character = _character;
+    final name = (character?.name ?? widget.characterName)?.trim();
+    final portraitPath = character?.portraitPath;
+    final status = model == null
+        ? null
+        : ChatSessionStatus(
+            model: model,
+            onConfigure: _openModelPicker,
+            onNewResourceSend: model.sendWithCurrentResources,
+          );
+    return Scaffold(
+      key: _scaffoldKey,
+      resizeToAvoidBottomInset: true,
+      drawer: ChatHistoryDrawer(
+        key: _historyKey,
+        onOpenCharacters: _openCharacters,
+        onOpenStudio: () => _openHistoryDestination(widget.onOpenStudio),
+        onImport: () => _openHistoryDestination(widget.onOpenImport),
+        sessions: model?.sessions ?? const [],
+        selectedSessionId: model?.sessionId,
+        loading: model?.loading ?? false,
+        loadFailed: model?.loadFailed ?? false,
+        hasUnreadableRecords: model?.hasUnreadableRecords ?? false,
+        onNewSession: model == null ? null : _newSession,
+        onOpenSession: _openSession,
+        onRetryLoad: model?.loadSessions,
+        onRetrySave: (id) => model?.retrySave(id),
+      ),
+      endDrawer: CurrentSessionDrawer(
+        onOpenAppearance: _openSessionAppearance,
+        onSelectTheme: _setTheme,
+        onLayoutChanged: _setLayout,
+        onReadingSizeChanged: _setReadingSize,
+        onOpenModelSettings: _openModelPicker,
+        onUseGlobalModel: _useGlobalModel,
+        modelLabel:
+            _modelChoices?.label(model?.currentSession?.modelTarget) ?? '模型',
+        followsGlobalModel: model?.currentSession?.modelTarget == null,
+        hasSession: model == null ? character != null : model.sessionId != null,
+        canChangeModel: model?.canChangeModel ?? true,
+        onOpenPresets: () => _openSessionResource(
+          ResourceKind.preset,
+          '预设',
+          widget.onOpenPresets,
+        ),
+        canUsePlugins: model == null && widget.onOpenPlugins != null,
+        onOpenPlugins: widget.onOpenPlugins ?? () {},
+        onOpenQuickPhrases: () => _openSessionResource(
+          ResourceKind.quickPhrase,
+          '快捷短语',
+          widget.onOpenQuickPhrases,
+        ),
+        onOpenLorebooks: () => _openSessionResource(
+          ResourceKind.worldbook,
+          '世界书',
+          widget.onOpenLorebooks,
+        ),
+        onOpenRegex: () =>
+            _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
+        onOpenSearch: () => setState(() => _searchOpen = true),
+        onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: ChatConversation(
+          key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
+          header: ChatHeader(
+            title: widget.title,
+            subtitle: name == null || name.isEmpty ? '未选择角色' : name,
+            portrait: portraitPath == null
+                ? null
+                : CharacterPortrait(
+                    name: character!.name,
+                    width: 40,
+                    height: 40,
+                    radius: 20,
+                    showZoomIcon: false,
+                    image: localImageProvider(portraitPath),
+                  ),
+            onOpenHistory: _openHistory,
+            onOpenSessionContext: () {
+              widget.onOpenSessionContext();
+              unawaited(_modelChoices?.load() ?? Future<void>.value());
+              _scaffoldKey.currentState?.openEndDrawer();
+            },
+          ),
+          searchBar: _searchOpen
+              ? InChatSearchBar(
+                  onQueryChanged: widget.onSearchQueryChanged ?? (_) {},
+                  onClose: () => setState(() => _searchOpen = false),
+                )
+              : null,
+          messages: presentChatMessages(
+            character: character,
+            opening: model?.opening ?? character?.openingForChat ?? '',
+            turns: model?.turns ?? const [],
+            fixtures: model == null ? widget.messages : const [],
+          ),
+          emptyState: !_ready && status != null
+              ? status
+              : ChatEmptyState(
+                  onOpenCharacters: _openCharacters,
+                  onOpenImport: widget.onOpenImport,
+                  hasCharacter: character != null,
+                  onOpenHistory:
+                      model != null &&
+                          model.sessionId == null &&
+                          model.sessions.isNotEmpty
+                      ? _openHistory
+                      : null,
+                ),
+          draftController: model == null ? widget.draftController : _draft,
+          inputEnabled: _ready,
+          onOpenActions: () => _openComposerActions(context),
+          stageBackground: widget.stageBackground,
+          stageSprite: widget.stageSprite,
+          onSend: model == null ? widget.onSend : null,
+          onSubmit: model?.canSend == true ? model!.send : null,
+          onStop: model?.busy == true ? model!.stop : null,
+          status: _ready ? status : null,
+        ),
+      ),
+    );
+  }
+}

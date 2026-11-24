@@ -1,0 +1,288 @@
+// 展示舞台聊天排版，并传递会话保存反馈与输入可用状态。
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+
+import 'galgame_dialogue_box.dart';
+import 'galgame_replies.dart';
+import 'galgame_reply_input.dart';
+import 'galgame_scene.dart';
+
+class NyxGalgameStage extends StatefulWidget {
+  const NyxGalgameStage({
+    super.key,
+    required this.header,
+    required this.speaker,
+    required this.text,
+    required this.replyIndex,
+    required this.replyCount,
+    required this.draft,
+    required this.onOpenBacklog,
+    this.background,
+    this.sprite,
+    this.onPreviousReply,
+    this.onNextReply,
+    this.onSend,
+    this.onSubmit,
+    this.onStop,
+    this.onContinue,
+    this.messageId,
+    this.status,
+    this.statusLabel,
+    this.inputEnabled = true,
+  });
+
+  final Widget header;
+  final String speaker;
+  final String text;
+  final int replyIndex;
+  final int replyCount;
+  final TextEditingController draft;
+  final VoidCallback onOpenBacklog;
+  final ImageProvider? background;
+  final ImageProvider? sprite;
+  final VoidCallback? onPreviousReply;
+  final VoidCallback? onNextReply;
+  final ValueChanged<String>? onSend;
+  final bool Function(String)? onSubmit;
+  final VoidCallback? onStop;
+  final VoidCallback? onContinue;
+  final Object? messageId;
+  final Widget? status;
+  final String? statusLabel;
+  final bool inputEnabled;
+
+  @override
+  State<NyxGalgameStage> createState() => _NyxGalgameStageState();
+}
+
+class _NyxGalgameStageState extends State<NyxGalgameStage> {
+  final _replyFocus = FocusNode();
+  bool _hidden = false;
+  bool _replyOpen = false;
+
+  @override
+  void dispose() {
+    _replyFocus.dispose();
+    super.dispose();
+  }
+
+  void _toggleChrome() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _hidden = !_hidden);
+  }
+
+  void _toggleReply() {
+    setState(() => _replyOpen = !_replyOpen);
+    if (!_replyOpen) {
+      _replyFocus.unfocus();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _replyOpen && !_hidden) _replyFocus.requestFocus();
+    });
+  }
+
+  void _sendReply(String text) {
+    widget.onSend?.call(text);
+    if (!mounted) return;
+    _replyFocus.unfocus();
+    setState(() => _replyOpen = false);
+  }
+
+  bool _submitReply(String text) {
+    if (!(widget.onSubmit?.call(text) ?? false)) return false;
+    if (mounted) {
+      _replyFocus.unfocus();
+      setState(() => _replyOpen = false);
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final buttonStyle = TextButton.styleFrom(
+      backgroundColor: nyx.surface.withValues(alpha: 0.78),
+      foregroundColor: nyx.text,
+      minimumSize: const Size(44, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      textStyle: Theme.of(context).textTheme.labelMedium,
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GalgameScene(background: widget.background, sprite: widget.sprite),
+        Semantics(
+          label: _hidden ? '恢复对话界面' : '隐藏对话界面',
+          button: true,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: _toggleChrome,
+              splashColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+            ),
+          ),
+        ),
+        if (_hidden)
+          PositionedDirectional(
+            end: 16,
+            bottom: 16,
+            child: SafeArea(
+              top: false,
+              child: TextButton(
+                style: buttonStyle,
+                onPressed: _toggleChrome,
+                child: const Text('轻点恢复对话'),
+              ),
+            ),
+          )
+        else ...[
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 320,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      (nyx.brightness == Brightness.dark
+                              ? Colors.black
+                              : nyx.bg)
+                          .withValues(alpha: 0.72),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Column(
+            children: [
+              widget.header,
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Align(
+                    alignment: Alignment.bottomCenter,
+                    child: SafeArea(
+                      top: false,
+                      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+                      child: SingleChildScrollView(
+                        primary: false,
+                        reverse: true,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [
+                            GalgameDialogueBox(
+                              speaker: widget.speaker,
+                              actions: [
+                                TextButton(
+                                  style: buttonStyle,
+                                  onPressed: () {
+                                    _replyFocus.unfocus();
+                                    widget.onOpenBacklog();
+                                  },
+                                  child: const Text('对话履历'),
+                                ),
+                                TextButton(
+                                  style: buttonStyle,
+                                  onPressed: _toggleReply,
+                                  child: Text(_replyOpen ? '收起' : '回复'),
+                                ),
+                              ],
+                              dialogue: GalgameReplySwipe(
+                                onPrevious: widget.onPreviousReply,
+                                onNext: widget.onNextReply,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxHeight: math.min(
+                                      168.0,
+                                      math.max(
+                                        52.0,
+                                        constraints.maxHeight * 0.36,
+                                      ),
+                                    ),
+                                  ),
+                                  child: SingleChildScrollView(
+                                    key: ValueKey((
+                                      widget.messageId ?? widget.speaker,
+                                      widget.replyIndex,
+                                    )),
+                                    primary: false,
+                                    child: Text(
+                                      widget.text,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(
+                                            color: nyx.text,
+                                            fontSize: nyx.readingSize,
+                                            height: 1.65,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              footer: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (widget.replyCount > 1)
+                                    GalgameReplyPager(
+                                      index: widget.replyIndex,
+                                      total: widget.replyCount,
+                                      onPrevious: widget.onPreviousReply,
+                                      onNext: widget.onNextReply,
+                                    ),
+                                  if (widget.onStop != null)
+                                    TextButton.icon(
+                                      onPressed: widget.onStop,
+                                      icon: const Icon(Icons.stop_rounded),
+                                      label: const Text('停止生成'),
+                                    ),
+                                  TextButton(
+                                    onPressed: widget.onContinue,
+                                    child: const Text('继续剧情'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (widget.statusLabel != null)
+                              Text(
+                                widget.statusLabel!,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ?widget.status,
+                            if (_replyOpen)
+                              GalgameReplyInput(
+                                controller: widget.draft,
+                                inputEnabled: widget.inputEnabled,
+                                focusNode: _replyFocus,
+                                onSubmit: widget.onSubmit == null
+                                    ? null
+                                    : _submitReply,
+                                onSend: widget.onSend == null
+                                    ? null
+                                    : _sendReply,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}

@@ -1,0 +1,177 @@
+// 提供聊天草稿输入、发送和停止操作，并在会话读取期间禁止编辑。
+import 'dart:ui' show ImageFilter;
+
+import 'package:material_ui/material_ui.dart';
+
+class ChatComposer extends StatelessWidget {
+  const ChatComposer({
+    super.key,
+    required this.onOpenActions,
+    required this.controller,
+    this.onSend,
+    this.onSubmit,
+    this.onStop,
+    this.inputEnabled = true,
+  });
+
+  final VoidCallback onOpenActions;
+  final TextEditingController controller;
+  final ValueChanged<String>? onSend;
+  final bool Function(String)? onSubmit;
+  final VoidCallback? onStop;
+  final bool inputEnabled;
+
+  bool get _canSend => inputEnabled && (onSubmit != null || onSend != null);
+
+  void _submit() {
+    final text = controller.text.trim();
+    if (text.isEmpty || !_canSend) return;
+    if (onSubmit != null) {
+      onSubmit!(text); // The ViewModel owns draft clearing and error recovery.
+    } else {
+      onSend!(text);
+      controller.clear();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface.withValues(alpha: 0.84),
+            border: Border(top: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.only(bottom: 4),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: colors.outline.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _ComposerButton(
+                        tooltip: '快捷动作',
+                        onPressed: onOpenActions,
+                        background: colors.surfaceContainerLow,
+                        foreground: colors.onSurface,
+                        icon: Icons.add_rounded,
+                      ),
+                      Expanded(
+                        child: Semantics(
+                          label: '消息',
+                          child: TextField(
+                            controller: controller,
+                            enabled: inputEnabled,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            minLines: 1,
+                            maxLines: 4,
+                            onTapOutside: (_) =>
+                                FocusManager.instance.primaryFocus?.unfocus(),
+                            decoration: InputDecoration(
+                              hintText: '输入对话或 *动作*…',
+                              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant.withValues(
+                                  alpha: 0.78,
+                                ),
+                                fontSize: 13.5,
+                              ),
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                                vertical: 7,
+                              ),
+                              isDense: true,
+                            ),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                      ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: controller,
+                        builder: (context, draft, child) => _ComposerButton(
+                          tooltip: onStop != null
+                              ? '停止生成'
+                              : (_canSend ? '发送' : '发送（暂不可用）'),
+                          onPressed:
+                              onStop ??
+                              (_canSend && draft.text.trim().isNotEmpty
+                                  ? _submit
+                                  : null),
+                          background: colors.primary,
+                          foreground: colors.onPrimary,
+                          icon: onStop != null
+                              ? Icons.stop_rounded
+                              : Icons.auto_awesome_rounded,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ComposerButton extends StatelessWidget {
+  const _ComposerButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.background,
+    required this.foreground,
+    required this.icon,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? background;
+  final Color? foreground;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+    padding: EdgeInsets.zero,
+    style: IconButton.styleFrom(
+      backgroundColor: background,
+      foregroundColor: foreground,
+      disabledBackgroundColor: Theme.of(context).colorScheme.onSurface
+          .withValues(alpha: 0.08),
+      disabledForegroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+      shape: const CircleBorder(),
+    ),
+    icon: Icon(icon, size: 18),
+  );
+}

@@ -1,0 +1,253 @@
+// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合。
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/models/model_provider.dart';
+import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+
+import '../../../../support/memory_chat_generation_repository.dart';
+import '../../../../support/memory_chat_session_repository.dart';
+import '../../../../support/memory_model_connection_repository.dart';
+import '../../../../support/memory_resource_catalog_repository.dart';
+
+const _card = CharacterCard(
+  id: 'resource-card',
+  name: '角色',
+  description: '角色指令',
+  tags: [],
+  openingMessage: '开场',
+);
+const _preset = Preset(
+  id: 'preset-a',
+  name: '预设',
+  systemPrompt: '合成系统指令',
+  revision: 1,
+);
+ResourceCatalogSnapshot _catalog({int revision = 1}) => ResourceCatalogSnapshot(
+  revision: revision,
+  defaultPresetId: _preset.id,
+  presets: [_preset.withRevision(revision)],
+  worldbooks: [
+    Worldbook(
+      id: 'book-a',
+      name: '世界书',
+      revision: 1,
+      entries: [
+        WorldbookEntry(id: 'entry-a', keys: ['dock'], content: '合成码头资料'),
+      ],
+    ),
+  ],
+  regexRules: const [
+    RegexRule(
+      id: 'rule-a',
+      name: '规则',
+      pattern: 'dock',
+      replacement: 'pier',
+      revision: 1,
+    ),
+  ],
+);
+Future<void> _tick() async {
+  for (var i = 0; i < 5; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  late MemoryModelConnectionRepository connections;
+  late MemoryChatGenerationRepository transport;
+  late MemoryChatSessionRepository storage;
+  late MemoryResourceCatalogRepository resources;
+  late ChatViewModel model;
+  setUp(() async {
+    connections = MemoryModelConnectionRepository()
+      ..configuration = ModelConfiguration(
+        providers: [
+          ModelProvider(
+            id: 'provider-a',
+            name: '合成',
+            baseUrl: 'https://example.invalid/v1',
+            apiKey: 'synthetic-resource-test-key',
+            modelIds: const ['model-a'],
+          ),
+        ],
+        currentTarget: const DirectModelTarget(
+          ModelReference(providerId: 'provider-a', modelId: 'model-a'),
+        ),
+      );
+    transport = MemoryChatGenerationRepository();
+    storage = MemoryChatSessionRepository();
+    resources = MemoryResourceCatalogRepository(_catalog());
+    model = ChatViewModel(
+      connections: connections,
+      generation: transport,
+      sessions: storage,
+      resources: resources,
+      initialCharacter: _card,
+    );
+    await model.ready;
+    await model.flush();
+  });
+  tearDown(() async {
+    model.dispose();
+    await model.flush();
+    await transport.dispose();
+  });
+
+  test('资源进入单个 system 与 user 请求副本，原文和目录不变', () async {
+    model.setResources(
+      model.captureSettings()!,
+      ChatResourceSelection(worldbookIds: ['book-a'], regexRuleIds: ['rule-a']),
+    );
+    model.setDraft('dock');
+    model.send(model.draft);
+    await _tick();
+    final sent = transport.calls.single;
+    expect(sent.messages.first.content, contains('角色指令'));
+    expect(sent.messages.first.content, contains('合成系统指令'));
+    expect(sent.messages.first.content, contains('合成码头资料'));
+    expect(sent.messages.last.content, 'pier');
+    expect(model.turns.single.userText, 'dock');
+    expect(model.turns.single.resourcePins!.map((p) => p.id), [
+      'preset-a',
+      'book-a',
+      'rule-a',
+    ]);
+    expect(storage.records[model.sessionId]!.turns.single.userText, 'dock');
+    expect(resources.catalog.defaultPresetId, 'preset-a');
+    expect(connections.saveAttempts, 0);
+    model.stop();
+  });
+
+  test('A/B 独立、旧 token 失效、选择可冷恢复', () async {
+    final token = model.captureSettings()!;
+    final selected = ChatResourceSelection(
+      presetMode: ChatPresetMode.none,
+      quickPhraseIds: ['phrase-a'],
+    );
+    model.setResources(token, selected);
+    model.newSession();
+    expect(
+      model.currentSession!.resources,
+      const ChatResourceSelection.empty(),
+    );
+    model.openSession(token.sessionId);
+    expect(
+      model.setResources(token, const ChatResourceSelection.empty()),
+      isFalse,
+    );
+    expect(model.currentSession!.resources, selected);
+    await model.flush();
+    final cold = ChatViewModel(
+      connections: connections,
+      generation: transport,
+      sessions: storage,
+      resources: resources,
+    );
+    await cold.ready;
+    cold.openSession(token.sessionId);
+    expect(cold.currentSession!.resources, selected);
+    expect(transport.calls, isEmpty);
+    cold.dispose();
+    await cold.flush();
+  });
+
+  test('重试保留原资源；改版阻止请求且保留回合，新发使用当前设置', () async {
+    model.setDraft('dock');
+    model.send(model.draft);
+    await _tick();
+    model.stop();
+    final old = model.turns.single;
+    resources.catalog = _catalog(revision: 2);
+    model.setResources(
+      model.captureSettings()!,
+      ChatResourceSelection(presetMode: ChatPresetMode.none),
+    );
+    model.retryLast();
+    await _tick();
+    expect(model.failure, ChatFailureKind.resourcesChanged);
+    expect(transport.calls, hasLength(1));
+    expect(model.turns.single, same(old));
+    expect(model.draft, 'dock');
+    model.sendWithCurrentResources();
+    await _tick();
+    expect(transport.calls, hasLength(2));
+    expect(
+      transport.calls.last.messages.first.content,
+      isNot(contains('合成系统指令')),
+    );
+    expect(model.turns.last.resourcePins, isEmpty);
+    model.stop();
+  });
+
+  test('旧回合无资源时重试不补入今天的全局默认', () async {
+    model.setResources(
+      model.captureSettings()!,
+      ChatResourceSelection(presetMode: ChatPresetMode.none),
+    );
+    model.send('old');
+    await _tick();
+    model.stop();
+    model.setResources(
+      model.captureSettings()!,
+      const ChatResourceSelection.empty(),
+    );
+    resources.failLoad = true;
+    model.retryLast();
+    await _tick();
+    expect(transport.calls, hasLength(2));
+    expect(
+      transport.calls.last.messages.first.content,
+      isNot(contains('合成系统指令')),
+    );
+    model.stop();
+  });
+
+  test('缺失资源在接受前失败，不消耗游标、不落回合、不清草稿', () async {
+    model.setResources(
+      model.captureSettings()!,
+      ChatResourceSelection(worldbookIds: ['removed']),
+    );
+    model.setDraft('draft');
+    final cursors = model.currentSession!.routingCursors;
+    model.send(model.draft);
+    await _tick();
+    expect(model.failure, ChatFailureKind.resourcesUnavailable);
+    expect(model.turns, isEmpty);
+    expect(model.draft, 'draft');
+    expect(transport.calls, isEmpty);
+    expect(model.currentSession!.routingCursors, same(cursors));
+    await model.flush();
+    expect(storage.records[model.sessionId]!.turns, isEmpty);
+  });
+
+  test('资源读取门禁期间停止不迟到发送；接受保存失败完整回滚', () async {
+    final gate = Completer<ResourceCatalogSnapshot>();
+    resources.loadBarrier = gate.future;
+    model.setDraft('draft');
+    model.send(model.draft);
+    await _tick();
+    expect(model.canChangeResources, isFalse);
+    model.stop();
+    gate.complete(_catalog());
+    await _tick();
+    expect(transport.calls, isEmpty);
+    expect(model.turns, isEmpty);
+    expect(model.draft, 'draft');
+    resources.loadBarrier = null;
+    storage.failSave = true;
+    model.send(model.draft);
+    await _tick();
+    expect(transport.calls, isEmpty);
+    expect(model.turns, isEmpty);
+    expect(model.draft, 'draft');
+    storage.failSave = false;
+  });
+}

@@ -1,0 +1,361 @@
+// 组装模型、路由和供应商三类列表，显式提交当前目标与安全删除关联更新。
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+
+import '../../data/repositories/local_model_connection_repository.dart';
+import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_routing_group.dart';
+import '../../domain/models/model_target.dart';
+import '../../domain/repositories/model_connection_repository.dart';
+import '../view_models/model_settings_view_model.dart';
+import '../widgets/model_choices.dart';
+import '../widgets/model_connection_failure_notice.dart';
+import '../widgets/model_delete_dialog.dart';
+import '../widgets/model_editor_scaffold.dart';
+import '../widgets/model_management_lists.dart';
+import 'model_provider_page.dart';
+import 'model_routing_page.dart';
+
+class ModelSettingsPage extends StatefulWidget {
+  const ModelSettingsPage({super.key, this.repository, this.onChanged});
+  final ModelConnectionRepository? repository;
+  final ValueChanged<ModelConfiguration>? onChanged;
+  @override
+  State<ModelSettingsPage> createState() => _ModelSettingsPageState();
+}
+
+class _ModelSettingsPageState extends State<ModelSettingsPage>
+    with SingleTickerProviderStateMixin {
+  late final _repository =
+      widget.repository ?? const LocalModelConnectionRepository();
+  late final _model = ModelSettingsViewModel(repository: _repository);
+  late final _tabs = TabController(length: 3, vsync: this)
+    ..addListener(_tabChanged);
+  final _search = TextEditingController();
+  bool _opening = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_model.load());
+  }
+
+  void _tabChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _notify(Future<ModelConfiguration?> operation) async {
+    final saved = await operation;
+    if (mounted && saved != null) widget.onChanged?.call(saved);
+  }
+
+  bool get _hasModels => configuredModels(_model.configuration).isNotEmpty;
+
+  String get _modelSetupAction =>
+      switch (_model.configuration.providers.length) {
+        0 => '添加供应商',
+        1 => '添加模型',
+        _ => '管理供应商',
+      };
+
+  Future<void> _prepareModels() async {
+    final providers = _model.configuration.providers;
+    if (providers.length > 1) {
+      _tabs.animateTo(2);
+    } else {
+      await _open(provider: providers.isEmpty ? null : providers.single);
+    }
+  }
+
+  Future<void> _clearCurrent() async {
+    final result = await confirmModelDeletion(
+      context,
+      title: '清除当前选择？',
+      affectsCurrent: false,
+      remaining: _model.configuration,
+      clearOnly: true,
+    );
+    if (mounted && result != null) await _notify(_model.select(null));
+  }
+
+  Future<void> _open({
+    ModelProvider? provider,
+    ModelRoutingGroup? group,
+    bool routing = false,
+  }) async {
+    if (_opening || _model.busy || !_model.loaded) return;
+    if (routing && group == null && !_hasModels) return _prepareModels();
+    _opening = true;
+    final result = await Navigator.of(context).push<ModelEditorResult>(
+      MaterialPageRoute(
+        builder: (_) => routing
+            ? ModelRoutingPage(
+                repository: _repository,
+                configuration: _model.configuration,
+                group: group,
+              )
+            : ModelProviderPage(
+                repository: _repository,
+                configuration: _model.configuration,
+                provider: provider,
+              ),
+      ),
+    );
+    _opening = false;
+    if (!mounted) return;
+    if (result?.configuration case final value?) widget.onChanged?.call(value);
+    await _model.load();
+    if (!mounted) return;
+    if (result?.editGroupId case final id?) {
+      final referenced = _model.configuration.group(id);
+      if (referenced != null) await _open(group: referenced, routing: true);
+    }
+  }
+
+  Future<void> _deleteProvider(ModelProvider provider) async {
+    final configuration = _model.configuration;
+    final groups = configuration.groups
+        .where(
+          (group) => group.members.any((ref) => ref.providerId == provider.id),
+        )
+        .toList();
+    if (groups.isNotEmpty) {
+      final id = await showModelReferences(context, groups);
+      if (mounted && id != null) {
+        await _open(group: configuration.group(id), routing: true);
+      }
+      return;
+    }
+    final affects = switch (configuration.currentTarget) {
+      DirectModelTarget(:final reference) =>
+        reference.providerId == provider.id,
+      _ => false,
+    };
+    final remaining = configuration.removeProvider(provider.id);
+    final deletion = await confirmModelDeletion(
+      context,
+      title: '删除供应商？',
+      affectsCurrent: affects,
+      remaining: remaining,
+    );
+    if (mounted && deletion != null) {
+      await _notify(
+        _model.commit(
+          affects ? remaining.select(deletion.replacement) : remaining,
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteGroup(ModelRoutingGroup group) async {
+    final configuration = _model.configuration;
+    final remaining = configuration.removeGroup(group.id);
+    final affects = configuration.currentTarget == RoutingModelTarget(group.id);
+    final deletion = await confirmModelDeletion(
+      context,
+      title: '删除路由？',
+      affectsCurrent: affects,
+      remaining: remaining,
+    );
+    if (mounted && deletion != null) {
+      await _notify(
+        _model.commit(
+          affects ? remaining.select(deletion.replacement) : remaining,
+        ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    _tabs.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  Widget _empty(String text, String action, VoidCallback onTap) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(text),
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: onTap, child: Text(action)),
+        ],
+      ),
+    ),
+  );
+
+  Widget _targets() {
+    final choices = configuredTargets(_model.configuration);
+    final visible = choices
+        .where((choice) => choice.matches(_search.text))
+        .toList();
+    if (choices.isEmpty) {
+      return _empty('还没有模型', _modelSetupAction, () => _prepareModels());
+    }
+    final groupedChoices = <Widget>[];
+    String? previousGroup;
+    for (final choice in visible) {
+      final group = choice.providerId ?? 'routing-groups';
+      if (group != previousGroup) {
+        groupedChoices.add(
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(28, 16, 20, 4),
+            child: Text(
+              choice.providerId == null ? '路由组' : choice.source,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
+          ),
+        );
+        previousGroup = group;
+      }
+      groupedChoices.add(
+        ModelChoiceTile(
+          choice: choice,
+          showSource: false,
+          contentPadding: const EdgeInsetsDirectional.only(start: 36, end: 16),
+          selected: choice.value == _model.configuration.currentTarget,
+          onTap: _model.busy
+              ? null
+              : () => _notify(_model.select(choice.value)),
+        ),
+      );
+    }
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          child: TextField(
+            key: const Key('model-settings-search'),
+            controller: _search,
+            decoration: const InputDecoration(
+              labelText: '搜索模型或路由',
+              prefixIcon: Icon(Icons.search_rounded),
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            children: visible.isEmpty
+                ? const [
+                    Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text('没有匹配模型或路由'),
+                    ),
+                  ]
+                : groupedChoices,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => PopScope<void>(
+      canPop: !_model.saving,
+      child: NyxPageScaffold(
+        title: '模型配置',
+        actions: [
+          if (_tabs.index > 0)
+            IconButton(
+              key: const Key('model-settings-add'),
+              tooltip: _tabs.index == 1
+                  ? (_hasModels ? '添加路由' : _modelSetupAction)
+                  : '添加供应商',
+              onPressed: _model.busy || !_model.loaded
+                  ? null
+                  : () => _open(routing: _tabs.index == 1),
+              icon: const Icon(Icons.add_rounded),
+            ),
+          if (_tabs.index == 0 && _model.configuration.currentTarget != null)
+            PopupMenuButton<String>(
+              key: const Key('model-settings-actions'),
+              tooltip: '模型操作',
+              enabled: !_model.busy,
+              popUpAnimationStyle: AnimationStyle.noAnimation,
+              onSelected: (_) => _clearCurrent(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'clear', child: Text('清除当前选择')),
+              ],
+            ),
+        ],
+        body: Column(
+          children: [
+            TabBar(
+              controller: _tabs,
+              tabs: const [
+                Tab(text: '模型'),
+                Tab(text: '路由'),
+                Tab(text: '供应商'),
+              ],
+            ),
+            if (_model.busy)
+              const LinearProgressIndicator(semanticsLabel: '正在处理模型配置'),
+            if (_model.error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ModelConnectionFailureNotice(message: _model.error),
+                    TextButton(
+                      key: const Key('connection-retry-load'),
+                      onPressed: _model.busy ? null : _model.load,
+                      child: const Text('重新读取'),
+                    ),
+                  ],
+                ),
+              ),
+            if (_model.loaded)
+              Expanded(
+                child: TabBarView(
+                  controller: _tabs,
+                  children: [
+                    _targets(),
+                    _model.configuration.groups.isEmpty
+                        ? _hasModels
+                              ? _empty(
+                                  '还没有路由',
+                                  '添加路由',
+                                  () => _open(routing: true),
+                                )
+                              : _empty(
+                                  '先添加模型，再创建路由',
+                                  _modelSetupAction,
+                                  () => _prepareModels(),
+                                )
+                        : ModelRoutingList(
+                            configuration: _model.configuration,
+                            busy: _model.busy,
+                            onEdit: (group) =>
+                                _open(group: group, routing: true),
+                            onDelete: _deleteGroup,
+                            onPick: (group, ref) =>
+                                _notify(_model.pickMember(group, ref)),
+                          ),
+                    _model.configuration.providers.isEmpty
+                        ? _empty('还没有供应商', '添加供应商', () => _open())
+                        : ModelProviderList(
+                            providers: _model.configuration.providers,
+                            busy: _model.busy,
+                            onEdit: (provider) => _open(provider: provider),
+                            onDelete: _deleteProvider,
+                          ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}

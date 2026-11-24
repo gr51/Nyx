@@ -1,0 +1,296 @@
+// 管理供应商独立草稿、显式模型目录和端点修订，失败与迟到响应不覆盖编辑。
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_configuration_failure.dart';
+import '../../domain/models/model_connection_failure.dart';
+import '../../domain/models/model_connection_validation.dart';
+import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_reference.dart';
+import '../../domain/models/model_routing_group.dart';
+import '../../domain/models/model_target.dart';
+import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/services/model_configuration_ids.dart';
+import '../../domain/services/model_configuration_validation.dart';
+import 'model_configuration_feedback.dart';
+import 'model_connection_feedback.dart';
+
+final class ModelProviderViewModel extends ChangeNotifier {
+  ModelProviderViewModel({
+    required this.repository,
+    required ModelConfiguration configuration,
+    ModelProvider? provider,
+  }) : _base = configuration,
+       id = provider?.id ?? ModelConfigurationIds.next('provider') {
+    _assign(provider);
+    name.addListener(_edit);
+    baseUrl.addListener(_edit);
+    apiKey.addListener(_edit);
+  }
+
+  final ModelConnectionRepository repository;
+  final String id;
+  final name = TextEditingController();
+  final baseUrl = TextEditingController();
+  final apiKey = TextEditingController();
+  ModelConfiguration _base;
+  ModelTarget? _target;
+  List<String> _modelIds = [];
+  List<String>? _catalog;
+  (String, String, String) _original = ('', '', '');
+  (String, String, String) _last = ('', '', '');
+  List<String> _originalModels = [];
+  int _endpointRevision = 0;
+  int? _fetchingRevision;
+  bool _disposed = false, _assigning = false, _saving = false, _showKey = false;
+  String? nameError,
+      addressError,
+      keyError,
+      modelsError,
+      saveError,
+      catalogError;
+  bool conflict = false;
+
+  ModelConfiguration get configuration => _base;
+  List<String> get modelIds => List.unmodifiable(_modelIds);
+  List<String> get catalog => _catalog ?? const [];
+  bool get hasCatalog => _catalog != null;
+  bool get saving => _saving;
+  bool get showKey => _showKey;
+  int get endpointRevision => _endpointRevision;
+  bool get fetching => _fetchingRevision == _endpointRevision;
+  (String, String, String) get _input => (name.text, baseUrl.text, apiKey.text);
+  bool get dirty =>
+      _input != _original ||
+      !listEquals(_modelIds, _originalModels) ||
+      _target != _base.currentTarget;
+
+  void _assign(ModelProvider? provider) {
+    _assigning = true;
+    name.text = provider?.name ?? '';
+    baseUrl.text = provider?.baseUrl ?? '';
+    apiKey.text = provider?.apiKey ?? '';
+    _modelIds = [...?provider?.modelIds];
+    _target = _base.currentTarget;
+    _original = _last = _input;
+    _originalModels = [..._modelIds];
+    _endpointRevision++;
+    _catalog = null;
+    catalogError = null;
+    _assigning = false;
+  }
+
+  void _edit() {
+    if (_disposed || _assigning || _last == _input) return;
+    if (_last.$2 != baseUrl.text || _last.$3 != apiKey.text) {
+      _endpointRevision++;
+      _catalog = null;
+      catalogError = null;
+    }
+    nameError = addressError = keyError = saveError = null;
+    _last = _input;
+    notifyListeners();
+  }
+
+  void toggleKeyVisibility() {
+    if (_disposed || saving) return;
+    _showKey = !_showKey;
+    notifyListeners();
+  }
+
+  List<ModelRoutingGroup> references(String modelId) => [
+    for (final group in _base.groups)
+      if (group.members.contains(
+        ModelReference(providerId: id, modelId: modelId),
+      ))
+        group,
+  ];
+
+  bool isCurrent(String modelId) =>
+      _target ==
+      DirectModelTarget(ModelReference(providerId: id, modelId: modelId));
+
+  bool removeModel(
+    String modelId, {
+    bool clearCurrent = false,
+    ModelTarget? replacement,
+  }) {
+    if (_disposed || saving || references(modelId).isNotEmpty) return false;
+    if (isCurrent(modelId)) {
+      if (!clearCurrent && replacement == null) return false;
+      _target = replacement;
+    }
+    _modelIds.remove(modelId);
+    modelsError = saveError = null;
+    notifyListeners();
+    return true;
+  }
+
+  bool addModels(List<String> ids, {required int expectedRevision}) {
+    if (_disposed || saving || expectedRevision != _endpointRevision) {
+      return false;
+    }
+    try {
+      final next = <String>{
+        ..._modelIds,
+        ...ids.map(ModelConnectionValidation.normalizeModelId),
+      };
+      if (next.length > ModelConfigurationValidation.maxModels) {
+        modelsError = '每个供应商最多添加 512 个模型。';
+        notifyListeners();
+        return false;
+      }
+      _modelIds = next.toList();
+      modelsError = saveError = null;
+      notifyListeners();
+      return true;
+    } on ModelConnectionFailure catch (error) {
+      modelsError = error.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  (String, String)? _endpoint() {
+    addressError = keyError = null;
+    String? address, key;
+    try {
+      address = ModelConnectionValidation.normalizeBaseUrl(baseUrl.text);
+    } on ModelConnectionFailure catch (error) {
+      addressError = error.message;
+    }
+    try {
+      key = ModelConnectionValidation.normalizeApiKey(apiKey.text);
+    } on ModelConnectionFailure catch (error) {
+      keyError = error.message;
+    }
+    return address == null || key == null ? null : (address, key);
+  }
+
+  Future<void> fetchModels({bool refresh = false}) async {
+    if (_disposed || saving || fetching || (!refresh && hasCatalog)) return;
+    final endpoint = _endpoint();
+    if (endpoint == null) {
+      catalogError = '检查接口地址和 API Key 后重试。';
+      notifyListeners();
+      return;
+    }
+    final revision = _endpointRevision;
+    _fetchingRevision = revision;
+    catalogError = null;
+    notifyListeners();
+    try {
+      final items = await repository.fetchModels(
+        baseUrl: endpoint.$1,
+        apiKey: endpoint.$2,
+      );
+      if (!_disposed && revision == _endpointRevision) {
+        _catalog = List.unmodifiable(items);
+      }
+    } catch (error) {
+      if (!_disposed && revision == _endpointRevision) {
+        catalogError =
+            (error is ModelConnectionFailure
+                    ? error
+                    : const ModelConnectionFailure(
+                        ModelConnectionFailureKind.request,
+                      ))
+                .message;
+      }
+    } finally {
+      if (!_disposed && _fetchingRevision == revision) {
+        _fetchingRevision = null;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<ModelConfiguration?> save() async {
+    if (_disposed || saving) return null;
+    saveError = nameError = null;
+    final endpoint = _endpoint();
+    String? normalizedName;
+    try {
+      normalizedName = ModelConfigurationValidation.name(name.text);
+    } catch (_) {
+      nameError = '填写名称，最多 80 字符。';
+    }
+    if (endpoint == null || normalizedName == null) {
+      notifyListeners();
+      return null;
+    }
+    final provider = ModelProvider(
+      id: id,
+      name: normalizedName,
+      baseUrl: endpoint.$1,
+      apiKey: endpoint.$2,
+      modelIds: _modelIds,
+    );
+    final draft = _base.putProvider(provider).select(_target);
+    final input = _input;
+    final models = [..._modelIds];
+    _saving = true;
+    notifyListeners();
+    try {
+      ModelConfigurationValidation.check(draft);
+      final saved = await repository.commitConfiguration(
+        draft,
+        expectedRevision: _base.revision,
+      );
+      if (_disposed) return null;
+      _base = saved;
+      _original = (provider.name, provider.baseUrl, provider.apiKey);
+      _originalModels = [...provider.modelIds];
+      if (_input == input && listEquals(models, _modelIds)) _assign(provider);
+      conflict = false;
+      return saved;
+    } catch (error) {
+      if (!_disposed) {
+        saveError = configurationMessage(error);
+        conflict =
+            error is ModelConfigurationFailure &&
+            error.kind == ModelConfigurationFailureKind.conflict;
+      }
+      return null;
+    } finally {
+      if (!_disposed) {
+        _saving = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Used only after explicit confirmation to discard the old draft.
+  Future<void> reload() async {
+    if (_disposed || saving) return;
+    _saving = true;
+    notifyListeners();
+    try {
+      final next = await repository.loadConfiguration();
+      ModelConfigurationValidation.check(next);
+      if (!_disposed) {
+        _base = next;
+        _assign(next.provider(id));
+        saveError = null;
+        conflict = false;
+      }
+    } catch (error) {
+      if (!_disposed) saveError = configurationMessage(error, loading: true);
+    } finally {
+      if (!_disposed) {
+        _saving = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    name.dispose();
+    baseUrl.dispose();
+    apiKey.dispose();
+    super.dispose();
+  }
+}

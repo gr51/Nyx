@@ -1,0 +1,50 @@
+// 记录当前会话对精确插件包摘要的显式能力授权，不包含脚本或共享安装权限。
+final class ChatPluginGrant {
+  ChatPluginGrant({
+    required this.id,
+    required this.digest,
+    required Iterable<String> capabilities,
+  }) : capabilities = Set.unmodifiable(capabilities) {
+    if (!validId(id) || !validDigest(digest) ||
+        this.capabilities.length != capabilities.length ||
+        !this.capabilities.every(supportedCapabilities.contains)) {
+      throw const FormatException('Invalid session plugin grant');
+    }
+  }
+
+  static final _idPattern = RegExp(r'^[a-z][a-z0-9_-]{0,63}$');
+  static final _digestPattern = RegExp(r'^[a-f0-9]{64}$');
+  static final _reservedPattern = RegExp(r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$');
+  // Only capabilities implemented by the v1 local runtime may be granted.
+  static const supportedCapabilities = {'storage.local', 'ui.render', 'chat.read'};
+  static bool validId(String value) => _idPattern.stringMatch(value) == value &&
+      !_reservedPattern.hasMatch(value);
+  static bool validDigest(String value) => _digestPattern.stringMatch(value) == value;
+  static const maxPerSession = 16;
+
+  static List<ChatPluginGrant> validated(Iterable<ChatPluginGrant> values) {
+    final result = List<ChatPluginGrant>.unmodifiable(values);
+    if (result.length > maxPerSession ||
+        result.map((value) => value.id).toSet().length != result.length) {
+      throw const FormatException('Invalid session plugin grants');
+    }
+    return result;
+  }
+
+  final String id;
+  final String digest;
+  final Set<String> capabilities;
+
+  @override
+  bool operator ==(Object other) => other is ChatPluginGrant &&
+      other.id == id && other.digest == digest &&
+      other.capabilities.length == capabilities.length &&
+      other.capabilities.containsAll(capabilities);
+  @override
+  int get hashCode {
+    final ordered = capabilities.toList()..sort();
+    return Object.hash(id, digest, Object.hashAll(ordered));
+  }
+  @override
+  String toString() => 'ChatPluginGrant($id, <digest>, <capabilities>)';
+}

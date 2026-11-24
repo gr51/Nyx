@@ -1,0 +1,237 @@
+// 定义应用主题令牌、配色预设及阅读布局和字号常量。
+import 'dart:ui' show lerpDouble;
+
+import 'package:material_ui/material_ui.dart';
+
+enum NyxLayoutMode { bubble, novel, galgame }
+
+const nyxDefaultReadingSize = 14.5;
+const nyxMinReadingSize = 12.0;
+const nyxMaxReadingSize = 19.0;
+const nyxReadingSizeStep = 0.5;
+
+enum NyxThemePresetId { paperInk, darkStar, parchment, indigoMist }
+
+/// Theme values from the supplied Nyx Dart prototype.
+class NyxTheme extends ThemeExtension<NyxTheme> {
+  const NyxTheme({
+    required this.presetId,
+    required this.name,
+    required this.brightness,
+    required this.bg,
+    required this.surface,
+    required this.surfaceAlt,
+    required this.text,
+    required this.muted,
+    required this.border,
+    required this.accent,
+    required this.accentText,
+    required this.bubbleAi,
+    required this.bubbleUser,
+    required this.bubbleUserText,
+    required this.quoteColor,
+    required this.emColor,
+    this.layoutMode = NyxLayoutMode.bubble,
+    this.fontScale = 1,
+    this.bubbleRadius = 18,
+    this.blurSigma = 10,
+    this.htmlPassthrough = true,
+    this.customCss = '',
+    this.customJs = '',
+  });
+
+  final NyxThemePresetId presetId;
+  final String name;
+  final Brightness brightness;
+  final Color bg;
+  final Color surface;
+  final Color surfaceAlt;
+  final Color text;
+  final Color muted;
+  final Color border;
+  final Color accent;
+  final Color accentText;
+  final Color bubbleAi;
+  final Color bubbleUser;
+  final Color bubbleUserText;
+  final Color quoteColor;
+  final Color emColor;
+  final NyxLayoutMode layoutMode;
+  final double fontScale;
+  double get readingSize => fontScale * nyxDefaultReadingSize;
+
+  final double bubbleRadius;
+  final double blurSigma;
+  final bool htmlPassthrough;
+  final String customCss;
+  final String customJs;
+
+  static const paperInk = NyxTheme(
+    presetId: NyxThemePresetId.paperInk,
+    name: '纸墨星芒',
+    brightness: Brightness.light,
+    bg: Color(0xFFF7F7F8),
+    surface: Color(0xFFFFFFFF),
+    surfaceAlt: Color(0xFFF0F0F3),
+    text: Color(0xFF111114),
+    muted: Color(0xFF6E6E77),
+    border: Color(0xFFE5E5EA),
+    accent: Color(0xFF111114),
+    accentText: Color(0xFFFFFFFF),
+    bubbleAi: Color(0xFFFFFFFF),
+    bubbleUser: Color(0xFF141418),
+    bubbleUserText: Color(0xFFFFFFFF),
+    quoteColor: Color(0xFF111114),
+    emColor: Color(0xFF6E6E77),
+  );
+
+  static const darkStar = NyxTheme(
+    presetId: NyxThemePresetId.darkStar,
+    name: '暗夜星穹',
+    brightness: Brightness.dark,
+    bg: Color(0xFF0A0A0C),
+    surface: Color(0xFF151519),
+    surfaceAlt: Color(0xFF1D1D24),
+    text: Color(0xFFF2F2F5),
+    muted: Color(0xFF8E8E98),
+    border: Color(0xFF26262F),
+    accent: Color(0xFFF2F2F5),
+    accentText: Color(0xFF0A0A0C),
+    bubbleAi: Color(0xFF151519),
+    bubbleUser: Color(0xFF25252E),
+    bubbleUserText: Color(0xFFF2F2F5),
+    quoteColor: Color(0xFFFFFFFF),
+    emColor: Color(0xFFA0A0AC),
+  );
+
+  static const parchment = NyxTheme(
+    presetId: NyxThemePresetId.parchment,
+    name: '旧纸典藏',
+    brightness: Brightness.light,
+    bg: Color(0xFFF4EFE6),
+    surface: Color(0xFFFAF6EE),
+    surfaceAlt: Color(0xFFEBE3D5),
+    text: Color(0xFF2C241B),
+    muted: Color(0xFF7A6D5E),
+    border: Color(0xFFDFD5C5),
+    accent: Color(0xFF3E3022),
+    accentText: Color(0xFFFAF6EE),
+    bubbleAi: Color(0xFFFAF6EE),
+    bubbleUser: Color(0xFF3E3022),
+    bubbleUserText: Color(0xFFFAF6EE),
+    quoteColor: Color(0xFF5C3D1E),
+    emColor: Color(0xFF7D6E5D),
+  );
+
+  static const indigoMist = NyxTheme(
+    presetId: NyxThemePresetId.indigoMist,
+    name: '靛青薄雾',
+    brightness: Brightness.dark,
+    bg: Color(0xFF0E151D),
+    surface: Color(0xFF16202C),
+    surfaceAlt: Color(0xFF1E2B3B),
+    text: Color(0xFFE8F0F8),
+    muted: Color(0xFF8CA0B5),
+    border: Color(0xFF27384B),
+    accent: Color(0xFFA9C8E8),
+    accentText: Color(0xFF0E151D),
+    bubbleAi: Color(0xFF16202C),
+    bubbleUser: Color(0xFF243548),
+    bubbleUserText: Color(0xFFE8F0F8),
+    quoteColor: Color(0xFFC2DCF5),
+    emColor: Color(0xFF91A7BD),
+  );
+
+  static const allPresets = [paperInk, darkStar, parchment, indigoMist];
+
+  @override
+  NyxTheme copyWith({
+    NyxThemePresetId? presetId,
+    String? name,
+    Brightness? brightness,
+    Color? bg,
+    Color? surface,
+    Color? surfaceAlt,
+    Color? text,
+    Color? muted,
+    Color? border,
+    Color? accent,
+    Color? accentText,
+    Color? bubbleAi,
+    Color? bubbleUser,
+    Color? bubbleUserText,
+    Color? quoteColor,
+    Color? emColor,
+    NyxLayoutMode? layoutMode,
+    double? fontScale,
+    double? bubbleRadius,
+    double? blurSigma,
+    bool? htmlPassthrough,
+    String? customCss,
+    String? customJs,
+  }) => NyxTheme(
+    presetId: presetId ?? this.presetId,
+    name: name ?? this.name,
+    brightness: brightness ?? this.brightness,
+    bg: bg ?? this.bg,
+    surface: surface ?? this.surface,
+    surfaceAlt: surfaceAlt ?? this.surfaceAlt,
+    text: text ?? this.text,
+    muted: muted ?? this.muted,
+    border: border ?? this.border,
+    accent: accent ?? this.accent,
+    accentText: accentText ?? this.accentText,
+    bubbleAi: bubbleAi ?? this.bubbleAi,
+    bubbleUser: bubbleUser ?? this.bubbleUser,
+    bubbleUserText: bubbleUserText ?? this.bubbleUserText,
+    quoteColor: quoteColor ?? this.quoteColor,
+    emColor: emColor ?? this.emColor,
+    layoutMode: layoutMode ?? this.layoutMode,
+    fontScale: fontScale ?? this.fontScale,
+    bubbleRadius: bubbleRadius ?? this.bubbleRadius,
+    blurSigma: blurSigma ?? this.blurSigma,
+    htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
+    customCss: customCss ?? this.customCss,
+    customJs: customJs ?? this.customJs,
+  );
+
+  @override
+  NyxTheme lerp(covariant NyxTheme? other, double t) {
+    if (other == null) return this;
+    return NyxTheme(
+      presetId: t < 0.5 ? presetId : other.presetId,
+      name: t < 0.5 ? name : other.name,
+      brightness: t < 0.5 ? brightness : other.brightness,
+      bg: Color.lerp(bg, other.bg, t)!,
+      surface: Color.lerp(surface, other.surface, t)!,
+      surfaceAlt: Color.lerp(surfaceAlt, other.surfaceAlt, t)!,
+      text: Color.lerp(text, other.text, t)!,
+      muted: Color.lerp(muted, other.muted, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      accentText: Color.lerp(accentText, other.accentText, t)!,
+      bubbleAi: Color.lerp(bubbleAi, other.bubbleAi, t)!,
+      bubbleUser: Color.lerp(bubbleUser, other.bubbleUser, t)!,
+      bubbleUserText: Color.lerp(bubbleUserText, other.bubbleUserText, t)!,
+      quoteColor: Color.lerp(quoteColor, other.quoteColor, t)!,
+      emColor: Color.lerp(emColor, other.emColor, t)!,
+      layoutMode: t < 0.5 ? layoutMode : other.layoutMode,
+      fontScale: lerpDouble(fontScale, other.fontScale, t)!,
+      bubbleRadius: lerpDouble(bubbleRadius, other.bubbleRadius, t)!,
+      blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
+      htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,
+      customCss: t < 0.5 ? customCss : other.customCss,
+      customJs: t < 0.5 ? customJs : other.customJs,
+    );
+  }
+}
+
+extension NyxThemeContext on BuildContext {
+  NyxTheme get nyx {
+    final theme = Theme.of(this);
+    return theme.extension<NyxTheme>() ??
+        (theme.brightness == Brightness.dark
+            ? NyxTheme.darkStar
+            : NyxTheme.paperInk);
+  }
+}

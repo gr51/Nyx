@@ -1,0 +1,54 @@
+// 验证会话外观的稀疏 JSON 编解码及严格非法值拒绝。
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/stories/data/services/chat_appearance_mapper.dart';
+import 'package:nyx/features/stories/domain/models/chat_appearance_overrides.dart';
+
+void main() {
+  test('空覆盖保持 null，非空仅编码明确选择', () {
+    expect(ChatAppearanceMapper.encode(null), isNull);
+    expect(
+      ChatAppearanceMapper.encode(const ChatAppearanceOverrides.empty()),
+      isEmpty,
+    );
+    final value = ChatAppearanceOverrides(
+      mode: ChatAppearanceMode.system,
+      darkPreset: ChatDarkPreset.indigoMist,
+      readingSize: 16.5,
+    );
+    final encoded = ChatAppearanceMapper.encode(value);
+    expect(encoded, {
+      'mode': 'system',
+      'darkPreset': 'indigoMist',
+      'readingSize': 16.5,
+    });
+    expect(ChatAppearanceMapper.read(encoded), value);
+  });
+
+  test('null 字段与空映射解码为空覆盖', () {
+    expect(ChatAppearanceMapper.read(null), isNull);
+    expect(
+      ChatAppearanceMapper.read({}),
+      const ChatAppearanceOverrides.empty(),
+    );
+    expect(
+      ChatAppearanceMapper.read({'mode': null, 'layout': null}),
+      const ChatAppearanceOverrides.empty(),
+    );
+  });
+
+  test('未知键、枚举与无效字号均抛 FormatException', () {
+    for (final data in [
+      {'unexpected': 1},
+      {'mode': 'automatic'},
+      {'lightPreset': 'darkStar'},
+      {'layout': 1},
+      {'readingSize': 11},
+      {'readingSize': 19.1},
+      {'readingSize': double.nan},
+      {'readingSize': double.infinity},
+      {'readingSize': '16'},
+    ]) {
+      expect(() => ChatAppearanceMapper.read(data), throwsFormatException);
+    }
+  });
+}

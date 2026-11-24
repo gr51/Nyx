@@ -1,3 +1,4 @@
+// 定位 Flutter SDK，配置 Android 构建插件版本和仓库并纳入应用模块。
 pluginManagement {
     val flutterSdkPath =
         run {

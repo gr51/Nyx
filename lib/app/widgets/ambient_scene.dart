@@ -1,3 +1,4 @@
+// 绘制雨夜村落氛围背景，并按减少动态效果偏好控制天气动画。
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,9 @@ import 'package:material_ui/material_ui.dart';
 /// padding, or safe-area insets are imposed on the child.
 class AmbientScene extends StatefulWidget {
   const AmbientScene({super.key, required this.child});
+
+  // Kept in sync with Android's launch_background color resource.
+  static const backgroundColor = Color(0xFF0C1628);
 
   final Widget child;
 
@@ -36,7 +40,9 @@ class _AmbientSceneState extends State<AmbientScene>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
 
     if (reduceMotion) {
@@ -523,13 +529,44 @@ class _WeatherPainter extends CustomPainter {
     if (size.isEmpty) return;
     final scene = _SceneGeometry(size);
     final phase = weather.value * math.pi * 2;
-    final breath = 0.92 + 0.06 * math.sin(phase);
+    // Three light breaths per weather loop: visible within a few seconds,
+    // without pulsing the text, controls, or the entire scene's brightness.
+    final breath = 0.78 + 0.22 * math.sin(phase * 3);
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    _paintMist(canvas, scene, phase);
     _paintWindows(canvas, scene, breath);
     _paintReflections(canvas, scene, phase, breath);
     _paintRain(canvas, scene);
     canvas.restore();
+  }
+
+  void _paintMist(Canvas canvas, _SceneGeometry scene, double phase) {
+    // Low mist follows the river banks, leaving the upper reading area clear.
+    // A stretched radial shader softens it without offscreen blur layers.
+    for (var i = 0; i < 2; i++) {
+      final drift = math.sin(phase + i * math.pi * 0.7);
+      final center = scene.at(0.42 + i * 0.22 + drift * 0.035, 0.58 + i * 0.06);
+      final height = scene.size.height * 0.075;
+      final width = scene.size.width * (0.95 - i * 0.2);
+      final radius = height / 2;
+      final bounds = Rect.fromCircle(center: Offset.zero, radius: radius);
+      canvas.save();
+      canvas.translate(center.dx, center.dy);
+      canvas.scale(width / height, 1);
+      canvas.drawCircle(
+        Offset.zero,
+        radius,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              _wetLight.withValues(alpha: 0.045 + 0.012 * drift),
+              _wetLight.withValues(alpha: 0),
+            ],
+          ).createShader(bounds),
+      );
+      canvas.restore();
+    }
   }
 
   void _paintWindows(Canvas canvas, _SceneGeometry scene, double breath) {
@@ -586,15 +623,16 @@ class _WeatherPainter extends CustomPainter {
         0.65 + 0.08 * math.sin(t * math.pi * 1.7) - 0.08 * t,
         0.65 + t * 0.35,
       );
-      final shimmer = math.sin(phase + i * 0.67);
-      final halfWidth = scene.size.width * (0.002 + t * t * 0.038);
-      final y = center.dy + shimmer * scene.unit * 0.55;
+      final shimmer = math.sin(phase * 3 + i * 0.67);
+      final halfWidth =
+          scene.size.width * (0.003 + t * t * 0.048) * (1 + shimmer * 0.14);
+      final y = center.dy + shimmer * scene.unit * (1.3 + t * 1.6);
       final warm = i == 4 || i == 9 || i == 14;
       stroke
         ..strokeWidth = scene.unit * (0.6 + t * 0.8)
         ..color = (warm ? _warmLight : _wetLight).withValues(
           alpha:
-              (warm ? 0.12 : 0.16) * breath * (0.8 + 0.2 * math.sin(i * 2.1)),
+              (warm ? 0.23 : 0.25) * breath * (0.8 + 0.2 * math.sin(i * 2.1)),
         );
       canvas.drawPath(
         Path()

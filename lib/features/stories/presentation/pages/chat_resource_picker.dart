@@ -1,0 +1,281 @@
+// 只在当前会话选择资源引用，取消不提交，缺失引用可移除，快捷短语只插入草稿。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+
+import '../../domain/models/chat_resource_selection.dart';
+import '../widgets/chat_resource_catalog.dart';
+
+class ChatResourcePicker extends StatefulWidget {
+  const ChatResourcePicker({
+    super.key,
+    required this.kind,
+    required this.title,
+    required this.repository,
+    required this.initialSelection,
+    required this.enabledQuickPhraseIds,
+    required this.canChange,
+    required this.onConfirm,
+    this.onInsertQuickPhrase,
+  });
+
+  final ResourceKind kind;
+  final String title;
+  final ResourceCatalogRepository? repository;
+  final ChatResourceSelection initialSelection;
+  final List<String> enabledQuickPhraseIds;
+  final bool canChange;
+  final bool Function(ChatResourceSelection) onConfirm;
+  final Future<bool> Function(String)? onInsertQuickPhrase;
+
+  @override
+  State<ChatResourcePicker> createState() => _ChatResourcePickerState();
+}
+
+class _ChatResourcePickerState extends State<ChatResourcePicker> {
+  late ChatResourceSelection _selected = widget.initialSelection;
+  bool _inserting = false;
+
+  void _preset(ChatPresetMode mode, [String? id]) {
+    setState(() => _selected = _selected.withPreset(mode, id));
+  }
+
+  void _toggle(String id) {
+    final ids = [..._selected.idsFor(widget.kind)];
+    if (ids.contains(id)) {
+      ids.remove(id);
+    } else if (ids.length < 32) {
+      ids.add(id);
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('最多选择 32 项')));
+      return;
+    }
+    setState(() => _selected = _selected.withIds(widget.kind, ids));
+  }
+
+  void _move(String id, int delta) {
+    final ids = [..._selected.idsFor(widget.kind)];
+    final index = ids.indexOf(id);
+    final next = index + delta;
+    if (index < 0 || next < 0 || next >= ids.length) return;
+    ids.removeAt(index);
+    ids.insert(next, id);
+    setState(() => _selected = _selected.withIds(widget.kind, ids));
+  }
+
+  void _remove(String id) {
+    if (widget.kind == ResourceKind.preset) {
+      _preset(ChatPresetMode.none);
+    } else {
+      _toggle(id);
+    }
+  }
+
+  Future<void> _insert(String id) async {
+    if (_inserting || widget.onInsertQuickPhrase == null) return;
+    setState(() => _inserting = true);
+    final inserted = await widget.onInsertQuickPhrase!(id);
+    if (!mounted) return;
+    setState(() => _inserting = false);
+    if (inserted) {
+      Navigator.of(context).pop();
+    } else {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('短语不可用，请重新读取或检查会话选择')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      leading: IconButton(
+        tooltip: '取消选择',
+        onPressed: () => Navigator.of(context).pop(),
+        icon: const Icon(Icons.close_rounded),
+      ),
+      title: Text('会话${widget.title}'),
+    ),
+    body: SafeArea(
+      top: false,
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          if (widget.kind == ResourceKind.preset) ...[
+            _presetOption('沿用全局', ChatPresetMode.inherit),
+            _presetOption('不使用预设', ChatPresetMode.none),
+          ] else
+            ListTile(
+              key: const Key('chat-resource-off'),
+              title: const Text('全部关闭'),
+              selected: _selected.idsFor(widget.kind).isEmpty,
+              trailing: _selected.idsFor(widget.kind).isEmpty
+                  ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
+                  : null,
+              onTap: widget.canChange
+                  ? () => setState(() {
+                      _selected = _selected.withIds(widget.kind, const []);
+                    })
+                  : null,
+            ),
+          ChatResourceCatalog(repository: widget.repository, builder: _catalog),
+        ],
+      ),
+    ),
+    bottomNavigationBar: SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+      child: FilledButton(
+        key: const Key('chat-resource-confirm'),
+        onPressed: widget.canChange && !_inserting
+            ? () {
+                if (widget.onConfirm(_selected)) Navigator.of(context).pop();
+              }
+            : null,
+        child: const Text('使用此选择'),
+      ),
+    ),
+  );
+
+  Widget _presetOption(String label, ChatPresetMode mode) => ListTile(
+    key: ValueKey('chat-resource-preset-${mode.name}'),
+    title: Text(label),
+    selected: _selected.presetMode == mode,
+    trailing: _selected.presetMode == mode
+        ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
+        : null,
+    onTap: widget.canChange ? () => _preset(mode) : null,
+  );
+
+  Widget _catalog(BuildContext context, ResourceCatalogSnapshot? catalog) {
+    final entries = catalog == null
+        ? <({String id, String name})>[]
+        : switch (widget.kind) {
+            ResourceKind.preset => [
+              for (final value in catalog.presets)
+                (id: value.id, name: value.name),
+            ],
+            ResourceKind.worldbook => [
+              for (final value in catalog.worldbooks)
+                (id: value.id, name: value.name),
+            ],
+            ResourceKind.regex => [
+              for (final value in catalog.regexRules)
+                (id: value.id, name: value.name),
+            ],
+            ResourceKind.quickPhrase => [
+              for (final value in catalog.quickPhrases)
+                (id: value.id, name: value.name),
+            ],
+          };
+    final availableIds = {for (final entry in entries) entry.id};
+    final selectedIds = _selected.idsFor(widget.kind);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (catalog != null && widget.kind == ResourceKind.preset)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: Text(
+              _globalPresetLabel(catalog),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        for (final id in selectedIds.where((id) => !availableIds.contains(id)))
+          ListTile(
+            title: Text(catalog == null ? '已选引用' : '资源已失效'),
+            subtitle: Text(id),
+            trailing: IconButton(
+              tooltip: '移除引用',
+              onPressed: widget.canChange ? () => _remove(id) : null,
+              icon: const Icon(Icons.link_off_rounded),
+            ),
+          ),
+        if (catalog != null && entries.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text('暂无${widget.title}，可在工坊创建'),
+          ),
+        for (final entry in entries)
+          if (widget.kind == ResourceKind.preset)
+            ListTile(
+              key: ValueKey('chat-resource-${entry.id}'),
+              title: Text(entry.name),
+              selected:
+                  _selected.presetMode == ChatPresetMode.selected &&
+                  _selected.presetId == entry.id,
+              trailing: _selected.presetId == entry.id
+                  ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
+                  : null,
+              onTap: widget.canChange
+                  ? () => _preset(ChatPresetMode.selected, entry.id)
+                  : null,
+            )
+          else
+            CheckboxListTile(
+              key: ValueKey('chat-resource-${entry.id}'),
+              title: Text(entry.name),
+              subtitle: selectedIds.contains(entry.id)
+                  ? Text('顺序 ${selectedIds.indexOf(entry.id) + 1}')
+                  : null,
+              value: selectedIds.contains(entry.id),
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: widget.canChange ? (_) => _toggle(entry.id) : null,
+            ),
+        if (widget.kind == ResourceKind.regex && selectedIds.isNotEmpty)
+          for (var index = 0; index < selectedIds.length; index++)
+            ListTile(
+              title: Text('执行顺序 ${index + 1}'),
+              subtitle: Text(
+                entries
+                        .where((entry) => entry.id == selectedIds[index])
+                        .firstOrNull
+                        ?.name ??
+                    '资源已失效',
+              ),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '上移规则',
+                    onPressed: widget.canChange && index > 0
+                        ? () => _move(selectedIds[index], -1)
+                        : null,
+                    icon: const Icon(Icons.arrow_upward),
+                  ),
+                  IconButton(
+                    tooltip: '下移规则',
+                    onPressed:
+                        widget.canChange && index + 1 < selectedIds.length
+                        ? () => _move(selectedIds[index], 1)
+                        : null,
+                    icon: const Icon(Icons.arrow_downward),
+                  ),
+                ],
+              ),
+            ),
+        if (catalog != null && widget.kind == ResourceKind.quickPhrase)
+          for (final id in widget.enabledQuickPhraseIds)
+            for (final plugin in catalog.quickPhrases.where((p) => p.id == id))
+              ListTile(
+                leading: const Icon(Icons.add_comment_outlined),
+                title: Text(plugin.actionName),
+                subtitle: const Text('插入当前草稿'),
+                onTap: !_inserting && widget.onInsertQuickPhrase != null
+                    ? () => _insert(plugin.id)
+                    : null,
+              ),
+      ],
+    );
+  }
+
+  String _globalPresetLabel(ResourceCatalogSnapshot catalog) {
+    final id = catalog.defaultPresetId;
+    if (id == null) return '全局未设预设';
+    for (final preset in catalog.presets) {
+      if (preset.id == id) return '全局预设：${preset.name}';
+    }
+    return '全局预设已失效';
+  }
+}

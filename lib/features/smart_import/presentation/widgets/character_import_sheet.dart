@@ -1,0 +1,120 @@
+// 组装角色卡导入弹层，连接文件选择、草稿预览与确认保存流程。
+import 'dart:typed_data';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+
+import '../view_models/character_import_view_model.dart';
+import 'character_import_preview.dart';
+import 'smart_import_header.dart';
+import 'smart_import_layout.dart';
+import 'smart_import_preview.dart';
+import 'smart_import_source.dart';
+
+class CharacterImportSheet extends StatefulWidget {
+  const CharacterImportSheet({
+    super.key,
+    required this.pickCard,
+    required this.pickPortrait,
+    required this.repository,
+  });
+
+  final Future<CharacterImportDraft?> Function() pickCard;
+  final Future<Uint8List?> Function() pickPortrait;
+  final CharacterRepository repository;
+
+  @override
+  State<CharacterImportSheet> createState() => _CharacterImportSheetState();
+}
+
+class _CharacterImportSheetState extends State<CharacterImportSheet> {
+  late final _model = CharacterImportViewModel(
+    pickCard: widget.pickCard,
+    pickPortrait: widget.pickPortrait,
+    repository: widget.repository,
+  );
+
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
+  }
+
+  void _close() => Navigator.of(context).maybePop();
+
+  Future<void> _confirm() async {
+    final saved = await _model.confirm();
+    if (mounted && saved != null && ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop(saved);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) {
+      final draft = _model.draft;
+      final saving = _model.phase == CharacterImportPhase.saving;
+      return PopScope<SavedCharacter>(
+        canPop: !saving,
+        child: SmartImportLayout(
+          footer: OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 8,
+            children: [
+              TextButton(
+                onPressed: saving ? null : _close,
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: draft == null || _model.busy ? null : _confirm,
+                child: Text(saving ? '正在保存…' : '确认导入'),
+              ),
+            ],
+          ),
+          children: [
+            SmartImportHeader(
+              title: '导入角色卡',
+              formats: '支持格式：PNG 角色卡、JSON',
+              onClose: saving ? null : _close,
+            ),
+            const SizedBox(height: 16),
+            SmartImportSource(
+              action: OutlinedButton.icon(
+                onPressed: _model.busy ? null : _model.chooseCard,
+                icon: const Icon(Icons.file_open_outlined),
+                label: Text(draft == null ? '选择文件' : '换一张角色卡'),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_model.phase == CharacterImportPhase.reading) ...[
+              const LinearProgressIndicator(semanticsLabel: '正在读取文件'),
+              const SizedBox(height: 12),
+            ],
+            if (_model.error case final error?) ...[
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (draft == null)
+              const SmartImportPreview(emptyHint: '选择角色卡后查看预览。')
+            else
+              CharacterImportPreview(
+                draft: draft,
+                onChoosePortrait: _model.busy ? null : _model.choosePortrait,
+                allowViewingPortrait: !saving,
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}

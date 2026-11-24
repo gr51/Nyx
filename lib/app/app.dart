@@ -1,142 +1,316 @@
+// 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
 import 'package:flutter/services.dart';
+import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:yetan/app/widgets/night_navigation_bar.dart';
-import 'package:yetan/features/library/presentation/pages/library_page.dart';
-import 'package:yetan/features/library/presentation/widgets/import_preview_sheet.dart';
-import 'package:yetan/features/settings/presentation/pages/settings_page.dart';
-import 'package:yetan/features/stories/presentation/pages/story_home_page.dart';
+import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
+import 'package:nyx/features/library/data/services/character_import_files.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/model_settings/data/repositories/local_model_connection_repository.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/services/model_configuration_validation.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repository.dart';
+import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
+import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
+import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
+import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
+import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
+import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 
+import 'routes.dart';
 import 'theme/app_theme.dart';
+import 'theme/nyx_appearance_controller.dart';
+import 'widgets/nyx_entrance.dart';
 
-class YetanApp extends StatefulWidget {
-  const YetanApp({super.key});
+class NyxApp extends StatefulWidget {
+  const NyxApp({
+    super.key,
+    this.entranceReady,
+    this.characterRepository = const LocalCharacterRepository(),
+    this.characterImportFiles = const CharacterImportFiles(),
+    this.onboardingRepository = const LocalOnboardingRepository(),
+    this.modelConnectionRepository = const LocalModelConnectionRepository(),
+    this.chatGenerationRepository = const HttpChatGenerationRepository(),
+    this.chatSessionRepository = const LocalChatSessionRepository(),
+    this.resourceRepository,
+    this.pluginPackageRepository,
+  });
+
+  final Future<void>? entranceReady;
+  final CharacterRepository characterRepository;
+  final CharacterImportFiles characterImportFiles;
+  final OnboardingRepository onboardingRepository;
+  final ModelConnectionRepository modelConnectionRepository;
+  final ChatGenerationRepository chatGenerationRepository;
+  final ChatSessionRepository chatSessionRepository;
+  final ResourceCatalogRepository? resourceRepository;
+  final PluginPackageRepository? pluginPackageRepository;
 
   @override
-  State<YetanApp> createState() => _YetanAppState();
+  State<NyxApp> createState() => _NyxAppState();
 }
 
-class _YetanAppState extends State<YetanApp> {
-  ThemeMode _themeMode = ThemeMode.dark;
+class _NyxAppState extends State<NyxApp> {
+  final _appearance = NyxAppearanceController();
+  late final _resources =
+      widget.resourceRepository ?? LocalResourceCatalogRepository();
+  late final _plugins =
+      widget.pluginPackageRepository ?? LocalPluginPackageRepository();
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  bool _importSheetOpen = false;
+  late final _onboarding = OnboardingViewModel(
+    repository: widget.onboardingRepository,
+    loadConfiguredModel: () async {
+      final configuration = await widget.modelConnectionRepository
+          .loadConfiguration();
+      ModelConfigurationValidation.check(configuration);
+      return configuration.label(configuration.currentTarget);
+    },
+  );
+  late final Future<void> _entranceReady;
 
-  void _changeThemeMode(ThemeMode mode) {
-    if (mode == _themeMode) return;
-    setState(() => _themeMode = mode);
+  @override
+  void initState() {
+    super.initState();
+    final loaded = _onboarding.load();
+    final nativeReady = widget.entranceReady;
+    _entranceReady = nativeReady == null
+        ? loaded
+        : Future.wait<void>([nativeReady, loaded]).then<void>((_) {});
+  }
+
+  @override
+  void dispose() {
+    _onboarding.dispose();
+    _appearance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _browseForOnboarding() => _onboarding.runSetup(() async {
+    final character = await _navigatorKey.currentState
+        ?.pushNamed<CharacterCard>(NyxRoutes.characters);
+    if (mounted && character != null) _onboarding.selectCharacter(character);
+  });
+
+  Future<void> _importForOnboarding() => _onboarding.runSetup(() async {
+    final saved = await _showCharacterImport();
+    if (!mounted || saved == null) return;
+    // Importing is not selecting. Show the library for an explicit choice.
+    final character = await _navigatorKey.currentState
+        ?.pushNamed<CharacterCard>(NyxRoutes.characters);
+    if (mounted && character != null) _onboarding.selectCharacter(character);
+  });
+
+  Future<void> _configureModelForOnboarding() => _onboarding.runSetup(() async {
+    await _navigatorKey.currentState?.pushNamed<void>(NyxRoutes.modelSettings);
+    if (mounted) await _onboarding.refreshModel();
+  });
+
+  void _onModelConfigurationChanged(ModelConfiguration configuration) {
+    if (!mounted || _onboarding.phase != OnboardingPhase.welcome) return;
+    final label = configuration.label(configuration.currentTarget);
+    if (label != null) {
+      _onboarding.setConfiguredModel(label);
+    } else {
+      _onboarding.refreshModel();
+    }
+  }
+
+  void _showImportPreview() {
+    _showImportSheet<void>(const SmartImportSheet());
+  }
+
+  Future<SavedCharacter?> _showCharacterImport() async {
+    final context = _navigatorKey.currentContext;
+    if (context == null) return null;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final saved = await _showImportSheet<SavedCharacter>(
+      CharacterImportSheet(
+        pickCard: widget.characterImportFiles.pickCard,
+        pickPortrait: widget.characterImportFiles.pickPortrait,
+        repository: widget.characterRepository,
+      ),
+      enableDrag: false,
+    );
+    if (saved != null && mounted && (messenger?.mounted ?? false)) {
+      messenger!.showSnackBar(
+        SnackBar(
+          content: Text(saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中'),
+        ),
+      );
+    }
+    return saved;
+  }
+
+  Future<T?> _showImportSheet<T>(Widget child, {bool enableDrag = true}) async {
+    final context = _navigatorKey.currentContext;
+    if (context == null || _importSheetOpen) return null;
+    _importSheetOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final reduceMotion =
+        MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context);
+    try {
+      return await showModalBottomSheet<T>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        enableDrag: enableDrag,
+        showDragHandle: enableDrag,
+        barrierLabel: '关闭导入预览',
+        constraints: const BoxConstraints(maxWidth: 560),
+        sheetAnimationStyle: reduceMotion ? AnimationStyle.noAnimation : null,
+        builder: (context) => child,
+      );
+    } finally {
+      _importSheetOpen = false;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '夜谈',
-      debugShowCheckedModeBanner: false,
-      theme: buildYetanTheme(Brightness.light),
-      darkTheme: buildYetanTheme(Brightness.dark),
-      themeMode: _themeMode,
-      home: _YetanHome(
-        themeMode: _themeMode,
-        onThemeModeChanged: _changeThemeMode,
+    return ValueListenableBuilder<NyxAppearance>(
+      valueListenable: _appearance,
+      child: _NyxHome(
+        appearance: _appearance,
+        entranceReady: _entranceReady,
+        onboarding: _onboarding,
+        onImport: _showCharacterImport,
+        onOnboardingImport: _importForOnboarding,
+        onOnboardingBrowse: _browseForOnboarding,
+        onOnboardingModel: _configureModelForOnboarding,
+        connections: widget.modelConnectionRepository,
+        generation: widget.chatGenerationRepository,
+        sessions: widget.chatSessionRepository,
+        resources: _resources,
+      ),
+      builder: (context, appearance, home) => MaterialApp(
+        navigatorKey: _navigatorKey,
+        title: 'Nyx',
+        debugShowCheckedModeBanner: false,
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: buildNyxTheme(appearance.tokensFor(Brightness.light)),
+        darkTheme: buildNyxTheme(appearance.tokensFor(Brightness.dark)),
+        themeMode: appearance.mode,
+        themeAnimationDuration: Duration.zero,
+        routes: NyxRoutes.builders(
+          appearance: _appearance,
+          onImport: _showImportPreview,
+          onImportCharacter: _showCharacterImport,
+          characterRepository: widget.characterRepository,
+          resourceRepository: _resources,
+          pluginPackageRepository: _plugins,
+          modelConnectionRepository: widget.modelConnectionRepository,
+          onModelConfigurationChanged: _onModelConfigurationChanged,
+          onSelectCharacter: (character) =>
+              _navigatorKey.currentState?.pop<CharacterCard>(character),
+        ),
+        home: home,
       ),
     );
   }
 }
 
-class _YetanHome extends StatefulWidget {
-  const _YetanHome({required this.themeMode, required this.onThemeModeChanged});
+class _NyxHome extends StatelessWidget {
+  const _NyxHome({
+    required this.appearance,
+    required this.onboarding,
+    required this.onImport,
+    required this.onOnboardingImport,
+    required this.onOnboardingBrowse,
+    required this.onOnboardingModel,
+    required this.connections,
+    required this.generation,
+    required this.sessions,
+    required this.resources,
+    this.entranceReady,
+  });
 
-  final ThemeMode themeMode;
-  final ValueChanged<ThemeMode> onThemeModeChanged;
+  final NyxAppearanceController appearance;
+  final OnboardingViewModel onboarding;
+  final Future<void>? entranceReady;
+  final VoidCallback onImport;
+  final VoidCallback onOnboardingImport;
+  final VoidCallback onOnboardingBrowse;
+  final VoidCallback onOnboardingModel;
+  final ModelConnectionRepository connections;
+  final ChatGenerationRepository generation;
+  final ChatSessionRepository sessions;
+  final ResourceCatalogRepository resources;
 
-  @override
-  State<_YetanHome> createState() => _YetanHomeState();
-}
-
-class _YetanHomeState extends State<_YetanHome> {
-  int _selectedIndex = 0;
-
-  void _selectDestination(int index) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    if (index == _selectedIndex) return;
-    setState(() => _selectedIndex = index);
-  }
-
-  void _showImportPreview() {
-    FocusManager.instance.primaryFocus?.unfocus();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      builder: (context) => const ImportPreviewSheet(),
-    );
-  }
-
-  Widget _buildTab(int index, Widget child) {
-    final isActive = index == _selectedIndex;
-
-    return TickerMode(
-      enabled: isActive,
-      child: ExcludeFocus(excluding: !isActive, child: child),
-    );
+  void _go(BuildContext context, String route) {
+    Navigator.of(context).pushNamed(route);
   }
 
   @override
   Widget build(BuildContext context) {
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final overlayStyle =
         (theme.brightness == Brightness.dark
                 ? SystemUiOverlayStyle.light
                 : SystemUiOverlayStyle.dark)
             .copyWith(
               statusBarColor: Colors.transparent,
-              systemNavigationBarColor: colors.surfaceContainerLow,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
             );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        body: SafeArea(
-          // The bottom navigation owns the system navigation inset.
-          bottom: false,
-          child: IndexedStack(
-            index: _selectedIndex,
-            sizing: StackFit.expand,
-            children: [
-              _buildTab(
-                0,
-                StoryHomePage(
-                  key: const PageStorageKey<String>('stories'),
-                  onBrowseCharacters: () => _selectDestination(1),
-                  onImportCharacter: _showImportPreview,
-                ),
+        body: TickerMode(
+          enabled: isCurrent,
+          child: ExcludeFocus(
+            excluding: !isCurrent,
+            child: NyxEntrance(
+              ready: entranceReady,
+              backgroundColor: theme.scaffoldBackgroundColor,
+              background: const SizedBox.expand(),
+              child: ListenableBuilder(
+                listenable: onboarding,
+                builder: (context, _) => switch (onboarding.phase) {
+                  OnboardingPhase.loading => const SizedBox.expand(),
+                  OnboardingPhase.welcome => OnboardingPage(
+                    viewModel: onboarding,
+                    onImport: onOnboardingImport,
+                    onBrowse: onOnboardingBrowse,
+                    onConfigureModel: onOnboardingModel,
+                  ),
+                  OnboardingPhase.complete => _buildChat(context),
+                },
               ),
-              _buildTab(
-                1,
-                LibraryPage(
-                  key: const PageStorageKey<String>('characters'),
-                  onImport: _showImportPreview,
-                  onOpenSettings: () => _selectDestination(2),
-                ),
-              ),
-              _buildTab(
-                2,
-                SettingsPage(
-                  key: const PageStorageKey<String>('settings'),
-                  themeMode: widget.themeMode,
-                  onThemeModeChanged: widget.onThemeModeChanged,
-                ),
-              ),
-            ],
+            ),
           ),
-        ),
-        bottomNavigationBar: NightNavigationBar(
-          selectedIndex: _selectedIndex,
-          onDestinationSelected: _selectDestination,
         ),
       ),
     );
   }
+
+  Widget _buildChat(BuildContext context) => ChatPage(
+    initialCharacter: onboarding.selectedCharacter,
+    connectionRepository: connections,
+    generationRepository: generation,
+    sessionRepository: sessions,
+    resourceRepository: resources,
+    onOpenHistory: () {},
+    onOpenSessionContext: () {},
+    onOpenCharacters: () =>
+        Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
+    onOpenStudio: () => _go(context, NyxRoutes.studio),
+    appearanceDefaults: appearance.value,
+    onOpenComposerActions: () {},
+    onOpenImport: onImport,
+  );
 }

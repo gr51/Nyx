@@ -1,0 +1,622 @@
+// 协调会话选择、发送前落盘和可取消生成，保持草稿、历史与保存状态的一致性。
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+
+import '../../domain/models/chat_appearance_overrides.dart';
+
+import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_plugin_grant.dart';
+import '../../domain/models/chat_resource_selection.dart';
+import '../../domain/models/chat_routing.dart';
+import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_turn.dart';
+import '../../domain/repositories/chat_generation_repository.dart';
+import '../../domain/repositories/chat_session_repository.dart';
+import '../../domain/services/chat_route_allocation.dart';
+import 'chat_generation_attempt.dart';
+import 'chat_generation_runner.dart';
+import 'chat_session_catalog.dart';
+import 'chat_session_persistence.dart';
+import 'chat_session_settings_token.dart';
+
+final class ChatViewModel extends ChangeNotifier {
+  ChatViewModel({
+    required this._connections,
+    required ChatGenerationRepository generation,
+    required ChatSessionRepository sessions,
+    CharacterCard? initialCharacter,
+    this.resources,
+    Duration checkpointInterval = const Duration(milliseconds: 500),
+  }) : _runner = ChatGenerationRunner(generation) {
+    _catalog = ChatSessionCatalog(repository: sessions, onChanged: _notify);
+    _persistence = ChatSessionPersistence(
+      repository: sessions,
+      onChanged: _notify,
+      checkpointInterval: checkpointInterval,
+    );
+    _pendingInitialCharacter = initialCharacter;
+    ready = _load();
+  }
+
+  final ModelConnectionRepository _connections;
+  final ResourceCatalogRepository? resources;
+  final ChatGenerationRunner _runner;
+  late final ChatSessionCatalog _catalog;
+  late final ChatSessionPersistence _persistence;
+  late final Future<void> ready;
+  ChatGenerationAttempt? _attempt;
+  final Map<String, Future<bool>> _acceptanceSaves = {};
+  final Map<String, Future<bool>> _pluginGrantSaves = {};
+  bool _disposed = false;
+  String _unselectedDraft = '';
+  CharacterCard? _pendingInitialCharacter;
+  int _settingsEpoch = 0;
+
+  ChatSessionSettingsToken? captureSettings() {
+    final session = currentSession;
+    if (_disposed || !_catalog.ready || session == null) return null;
+    return ChatSessionSettingsToken(
+      sessionId: session.id,
+      epoch: _settingsEpoch,
+    );
+  }
+
+  bool isSettingsCurrent(ChatSessionSettingsToken token) =>
+      !_disposed &&
+      _catalog.ready &&
+      token.epoch == _settingsEpoch &&
+      token.sessionId == sessionId;
+
+  bool get canChangeModel =>
+      captureSettings() != null &&
+      !busy &&
+      !_acceptanceSaves.containsKey(sessionId) &&
+      !_pluginGrantSaves.containsKey(sessionId);
+
+  bool get canChangeResources => canChangeModel;
+
+  bool setResources(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value,
+  ) {
+    if (!isSettingsCurrent(token) || !canChangeResources) return false;
+    final session = currentSession!;
+    if (session.resources == value) return true;
+    session.resources = value;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  bool isPluginGrantActive(ChatSessionSettingsToken token, ChatPluginGrant grant) =>
+      isSettingsCurrent(token) && !_pluginGrantSaves.containsKey(token.sessionId) &&
+      currentSession!.pluginGrants.contains(grant);
+
+  Future<bool> setPluginGrants(
+    ChatSessionSettingsToken token,
+    Iterable<ChatPluginGrant> values,
+  ) async {
+    if (!isSettingsCurrent(token) || !canChangeResources) return false;
+    final next = ChatPluginGrant.validated(values);
+    final session = currentSession!;
+    final previous = session.pluginGrants;
+    if (listEquals(previous, next)) return !session.saveFailed;
+    final completion = Completer<bool>();
+    _pluginGrantSaves[session.id] = completion.future;
+    session.pluginGrants = next;
+    _changed(session);
+    var saved = false;
+    try {
+      saved = await _persistence.save(session);
+      if (!saved) {
+        session.pluginGrants = previous;
+        session.changed(DateTime.now().toUtc());
+      }
+    } finally {
+      _pluginGrantSaves.remove(session.id);
+      completion.complete(saved);
+      if (saved && session.dirty && !_disposed) _persistence.checkpoint(session);
+      _notify();
+    }
+    return saved && isSettingsCurrent(token);
+  }
+
+  bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) {
+    if (!isSettingsCurrent(token) || !canChangeModel) return false;
+    final session = currentSession!;
+    if (session.modelTarget == target) return true;
+    session.modelTarget = target;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  Future<bool> setAppearance(
+    ChatSessionSettingsToken token,
+    ChatAppearanceOverrides? overrides,
+  ) async {
+    if (!isSettingsCurrent(token)) return false;
+    final session = currentSession!;
+    final acceptance = _acceptanceSaves[session.id];
+    if (acceptance != null) {
+      if (!await acceptance || !isSettingsCurrent(token)) return false;
+    }
+    if (session.appearanceOverrides == overrides) return true;
+    session.appearanceOverrides = overrides;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  ChatSession? get currentSession => _catalog.current;
+  String? get sessionId => currentSession?.id;
+  CharacterCard? get character => currentSession?.character;
+  String get opening => currentSession?.opening ?? '';
+  String get draft => currentSession?.draft ?? _unselectedDraft;
+  List<ChatTurn> get turns => List.unmodifiable(currentSession?.turns ?? []);
+  List<ChatSession> get sessions => _catalog.sessions;
+  bool get loading => _catalog.loading;
+  bool get loadFailed => _catalog.loadFailed;
+  bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
+  bool get busy => _attempt != null;
+  bool get canSend =>
+      !_disposed && _catalog.ready && !busy && character != null &&
+      !_pluginGrantSaves.containsKey(sessionId);
+  ChatFailureKind? get failure => currentSession?.failure;
+  ChatTurn? get retryableTurn {
+    final turns = currentSession?.turns;
+    if (turns == null || turns.isEmpty) return null;
+    final last = turns.last;
+    return switch (last.status) {
+      ChatTurnStatus.failed ||
+      ChatTurnStatus.stopped ||
+      ChatTurnStatus.truncated => last,
+      _ => null,
+    };
+  }
+
+  Future<void> _load() async {
+    _settingsEpoch++;
+    await _catalog.load();
+    if (_disposed || !_catalog.ready) return;
+    for (final session in sessions) {
+      if (session.dirty) unawaited(_persistence.save(session));
+    }
+    final initialCharacter = _pendingInitialCharacter;
+    if (initialCharacter != null) {
+      _pendingInitialCharacter = null;
+      // A selection made after loading became ready wins over the constructor hint.
+      if (character == null) selectCharacter(initialCharacter);
+    }
+  }
+
+  Future<void> loadSessions() => _load();
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void setDraft(String value) {
+    if (_disposed || !_catalog.ready || value == draft) return;
+    final session = currentSession;
+    if (session == null) {
+      _unselectedDraft = value;
+    } else {
+      session.draft = value;
+      session.draftRevision++;
+      session.restoredTurnId = null;
+      _changed(session);
+    }
+    _notify();
+  }
+
+  void selectCharacter(CharacterCard character) {
+    if (_disposed || !_catalog.ready || character.id == this.character?.id) {
+      return;
+    }
+    final existing = _catalog.latestFor(character);
+    if (existing != null) {
+      openSession(existing.id);
+    } else {
+      _startNewSession(character, consumeUnselectedDraft: false);
+    }
+  }
+
+  void openSession(String id) {
+    final next = _catalog.find(id);
+    if (_disposed ||
+        !_catalog.ready ||
+        next == null ||
+        next == currentSession) {
+      return;
+    }
+    _settingsEpoch++;
+    final previous = currentSession;
+    _stop(notify: false);
+    if (previous != null) unawaited(_saveStable(previous));
+    _catalog.current = next;
+    _notify();
+  }
+
+  void newSession([CharacterCard? character]) =>
+      _startNewSession(character, consumeUnselectedDraft: true);
+
+  void _startNewSession(
+    CharacterCard? requestedCharacter, {
+    required bool consumeUnselectedDraft,
+  }) {
+    final selected = requestedCharacter ?? character;
+    if (_disposed || !_catalog.ready || selected == null) return;
+    _settingsEpoch++;
+    final previous = currentSession;
+    _stop(notify: false);
+    if (previous != null) unawaited(_saveStable(previous));
+    final next = _catalog.create(selected);
+    if (consumeUnselectedDraft) _transferDraft(next, true);
+    unawaited(_persistence.save(next));
+    _notify();
+  }
+
+  void _transferDraft(ChatSession session, bool wasUnselected) {
+    if (!wasUnselected || _unselectedDraft.isEmpty) return;
+    // Selecting an existing chat must not silently discard its stored draft.
+    if (session.draft.isEmpty) {
+      session.draft = _unselectedDraft;
+      session.draftRevision++;
+      session.restoredTurnId = null;
+      _unselectedDraft = '';
+      _changed(session);
+    }
+  }
+
+  bool send(String text) {
+    if (!canSend || text.trim().isEmpty) return false;
+    final session = currentSession!;
+    final retry = retryableTurn;
+    if (retry != null &&
+        session.restoredTurnId == retry.id &&
+        text.trim() == retry.userText.trim()) {
+      return retryLast();
+    }
+    return _start(session, text.trim(), null);
+  }
+
+  bool sendWithCurrentResources() {
+    if (!canSend) return false;
+    final text = draft.trim().isNotEmpty
+        ? draft.trim()
+        : retryableTurn?.userText;
+    if (text == null || text.isEmpty) return false;
+    return _start(currentSession!, text, null);
+  }
+
+  bool retryLast() {
+    final turn = retryableTurn;
+    if (!canSend || turn == null) return false;
+    return _start(currentSession!, turn.userText, turn.id);
+  }
+
+  bool _start(ChatSession session, String text, String? retryId) {
+    final attempt = ChatGenerationAttempt(
+      session: session,
+      text: text,
+      retryId: retryId,
+    );
+    _attempt = attempt; // Synchronous: no double taps before load/save awaits.
+    if (session.failure != null) {
+      session.failure = null;
+      _changed(session);
+    }
+    _notify();
+    unawaited(_loadAndGenerate(attempt));
+    return true;
+  }
+
+  bool _current(ChatGenerationAttempt attempt) =>
+      !_disposed &&
+      identical(_attempt, attempt) &&
+      identical(currentSession, attempt.session);
+
+  Future<void> _loadAndGenerate(ChatGenerationAttempt attempt) async {
+    try {
+      // A stopped pending save still owns its tentative routing allocation.
+      final earlierSave = _acceptanceSaves[attempt.session.id];
+      if (earlierSave != null) await earlierSave;
+      if (!_current(attempt)) return;
+      final configuration = await _connections.loadConfiguration();
+      if (!_current(attempt)) return;
+      final session = attempt.session;
+      final previous = attempt.retryId == null ? null : session.turns.last;
+      final target =
+          previous?.routing?.target ??
+          session.modelTarget ??
+          configuration.currentTarget;
+      final allocation = ChatRouteAllocation.prepare(
+        configuration: configuration.select(target),
+        cursors: session.routingCursors,
+        retry: previous?.routing,
+      );
+      if (allocation == null) {
+        _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
+        return;
+      }
+      final compiled = await _compileResources(session, attempt, previous);
+      if (!_current(attempt)) return;
+      // Resolve the whole plan before accepting a user turn, then freeze once.
+      attempt.plan = allocation.plan;
+      attempt.previousCursors = session.routingCursors;
+      attempt.allocatedCursors = allocation.cursors;
+      session.routingCursors = allocation.cursors;
+      final id = attempt.retryId ?? _catalog.nextId('turn');
+      attempt.turnId = id;
+      attempt.previousTurn = previous;
+      attempt.previousRestoredTurnId = session.restoredTurnId;
+      final pending = ChatTurn(
+        id: id,
+        userText: attempt.text,
+        routing: ChatTurnRouting.fromPlan(allocation.plan),
+        resourcePins: compiled.pins,
+      );
+      if (attempt.previousTurn == null) {
+        session.turns.add(pending);
+      } else {
+        attempt.replace((_) => pending);
+      }
+      attempt.messages = compiled.messages;
+      if (attempt.mayClearDraft &&
+          session.draftRevision == attempt.draftRevision) {
+        session.draft = '';
+        session.draftRevision++;
+        session.restoredTurnId = null;
+        attempt.restoreRevision = session.draftRevision;
+      }
+      session.changed(DateTime.now().toUtc());
+      // Install the gate before save() notifies reentrant stop/switch listeners.
+      final acceptance = Completer<bool>();
+      _acceptanceSaves[session.id] = acceptance.future;
+      final saved = _persistence.save(session);
+      _notify();
+      // Paid requests start only after the accepted user turn is durable.
+      final accepted = await saved;
+      if (!accepted) _saveBlocked(attempt);
+      _acceptanceSaves.remove(session.id);
+      acceptance.complete(accepted);
+      if (!accepted) return;
+      // Stop/switch while saving cannot send late.
+      if (!_current(attempt)) {
+        return;
+      }
+      await _runner.run(
+        attempt: attempt,
+        isCurrent: () => _current(attempt),
+        onDelta: () {
+          _changed(session);
+          _notify();
+        },
+        onComplete: () => _finish(attempt),
+        onFailure: (kind, status) => _fail(attempt, kind, status),
+      );
+    } on ChatResourceCompileException catch (failure) {
+      if (_current(attempt)) {
+        final kind = switch (failure.kind) {
+          ChatResourceCompileFailureKind.missing =>
+            ChatFailureKind.resourcesUnavailable,
+          ChatResourceCompileFailureKind.changed =>
+            ChatFailureKind.resourcesChanged,
+          _ => ChatFailureKind.resourceProcessing,
+        };
+        _fail(attempt, kind, ChatTurnStatus.failed);
+      }
+    } on ModelConfigurationFailure catch (failure) {
+      if (_current(attempt)) {
+        final kind = switch (failure.kind) {
+          ModelConfigurationFailureKind.referenced ||
+          ModelConfigurationFailureKind.invalid =>
+            ChatFailureKind.notConfigured,
+          _ => ChatFailureKind.connectionLoad,
+        };
+        _fail(attempt, kind, ChatTurnStatus.failed);
+      }
+    } catch (_) {
+      if (_current(attempt)) {
+        _fail(attempt, ChatFailureKind.connectionLoad, ChatTurnStatus.failed);
+      }
+    }
+  }
+
+  Future<ChatResourceCompileResult> _compileResources(
+    ChatSession session,
+    ChatGenerationAttempt attempt,
+    ChatTurn? previous,
+  ) async {
+    final messageBoundary = ChatTurn(
+      id: previous?.id ?? '__pending-resources__',
+      userText: attempt.text,
+    );
+    final messages = session.messagesFor(messageBoundary);
+    final pins = attempt.retryId == null
+        ? null
+        : previous?.resourcePins ?? const [];
+    if (pins != null && pins.isEmpty) {
+      return ChatResourceCompileResult(messages: messages, pins: const []);
+    }
+    ResourceCatalogSnapshot catalog;
+    try {
+      if (resources == null) {
+        if (session.resources.presetMode == ChatPresetMode.selected ||
+            session.resources.worldbookIds.isNotEmpty ||
+            session.resources.regexRuleIds.isNotEmpty ||
+            (pins?.isNotEmpty ?? false)) {
+          throw const ChatResourceCompileException(
+            ChatResourceCompileFailureKind.missing,
+            'Resource catalog unavailable',
+          );
+        }
+        return ChatResourceCompileResult(messages: messages, pins: const []);
+      }
+      catalog = await resources!.load();
+    } on ChatResourceCompileException {
+      rethrow;
+    } catch (_) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.missing,
+        'Resource catalog unavailable',
+      );
+    }
+    return const ChatResourceCompiler().compile(
+      catalog: catalog,
+      selection: session.resources,
+      messages: messages,
+      retryPins: pins,
+    );
+  }
+
+  void _saveBlocked(ChatGenerationAttempt attempt) {
+    final session = attempt.session;
+    attempt.rollbackAllocation();
+    if (attempt.previousTurn == null) {
+      final index = session.turns.indexWhere(
+        (turn) => turn.id == attempt.turnId,
+      );
+      if (index >= 0) session.turns.removeAt(index);
+    } else {
+      attempt.replace((_) => attempt.previousTurn!);
+    }
+    if (attempt.turnId != null && session.restoredTurnId == attempt.turnId) {
+      session.restoredTurnId =
+          attempt.previousRestoredTurnId != null &&
+              session.turns.any(
+                (turn) => turn.id == attempt.previousRestoredTurnId,
+              )
+          ? attempt.previousRestoredTurnId
+          : null;
+    }
+    attempt.restoreDraft();
+    if (session.restoredTurnId != null &&
+        !session.turns.any((turn) => turn.id == session.restoredTurnId)) {
+      session.restoredTurnId = null;
+    }
+    session.changed(DateTime.now().toUtc());
+    if (identical(_attempt, attempt)) _attempt = null;
+    _notify(); // Explicit retry-save only; never auto-generates or retries IO.
+  }
+
+  void _fail(
+    ChatGenerationAttempt attempt,
+    ChatFailureKind kind,
+    ChatTurnStatus status,
+  ) {
+    if (!_current(attempt)) return;
+    attempt.session.failure = kind;
+    attempt.replace(
+      (turn) => turn.withReply(
+        text: turn.assistantText,
+        status: status,
+        failure: kind,
+      ),
+    );
+    attempt.restoreDraft();
+    _finish(attempt);
+  }
+
+  void _finish(ChatGenerationAttempt attempt) {
+    if (!_current(attempt)) return;
+    _attempt = null;
+    attempt.operation?.cancel();
+    _changed(attempt.session, immediate: true);
+    _notify();
+  }
+
+  void stop() => _stop(notify: true);
+
+  void _stop({required bool notify}) {
+    final attempt = _attempt;
+    if (attempt == null) return;
+    _attempt = null;
+    attempt.replace(
+      (turn) => turn
+          .withReply(text: turn.assistantText, status: ChatTurnStatus.stopped)
+          .withRouting(turn.routing?.stopPending()),
+    );
+    attempt.restoreDraft();
+    attempt.operation?.cancel();
+    final pendingSave = _acceptanceSaves[attempt.session.id];
+    if (pendingSave == null) {
+      _changed(attempt.session, immediate: true);
+    } else {
+      attempt.session.changed(DateTime.now().toUtc());
+      unawaited(
+        _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
+      );
+    }
+    if (notify) _notify();
+  }
+
+  Future<void> _saveAfterAcceptance(
+    ChatSession session,
+    String? pendingTurnId,
+    Future<bool> saved,
+  ) async {
+    if (await saved) {
+      // A stopped turn only survives if its original acceptance was durable.
+      if (pendingTurnId != null &&
+          session.turns.any((turn) => turn.id == pendingTurnId)) {
+        await _persistence.save(session);
+      }
+    }
+  }
+
+  Future<bool> _saveStable(ChatSession session) async {
+    final acceptance = _acceptanceSaves[session.id];
+    if (acceptance != null && !await acceptance) return false;
+    final grantSave = _pluginGrantSaves[session.id];
+    if (grantSave != null && !await grantSave) return false;
+    return _persistence.save(session);
+  }
+
+  void _changed(ChatSession session, {bool immediate = false}) {
+    session.changed(DateTime.now().toUtc());
+    if (_acceptanceSaves.containsKey(session.id) ||
+        _pluginGrantSaves.containsKey(session.id)) {
+      // Do not enqueue a tentative/stopped snapshot behind the acceptance save.
+      return;
+    }
+    if (immediate) {
+      unawaited(_persistence.save(session));
+    } else {
+      _persistence.checkpoint(session);
+    }
+  }
+
+  Future<bool> retrySave([String? id]) async {
+    final session = id == null ? currentSession : _catalog.find(id);
+    if (_disposed || !_catalog.ready || session == null) return false;
+    final saved = _saveStable(session);
+    _notify();
+    return saved;
+  }
+
+  Future<void> flush() async {
+    await Future.wait([for (final session in sessions) _saveStable(session)]);
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _stop(notify: false);
+    _catalog.dispose();
+    _persistence.dispose(
+      sessions.where((session) => !_acceptanceSaves.containsKey(session.id) &&
+          !_pluginGrantSaves.containsKey(session.id)),
+    );
+    super.dispose();
+  }
+}

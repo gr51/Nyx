@@ -1,0 +1,77 @@
+// 组装工作室入口页，汇总模型设置、高级资产与备份占位入口。
+import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../widgets/studio_backup_unavailable.dart';
+import '../widgets/studio_model_summary.dart';
+import '../widgets/studio_module_navigation.dart';
+import '../widgets/studio_module_tile.dart';
+
+/// Studio entry page. All destinations are supplied by the app as callbacks.
+class StudioPage extends StatelessWidget {
+  const StudioPage({
+    super.key,
+    required this.onImport,
+    required this.onOpenModelSettings,
+    required this.onOpenLorebooks,
+    required this.onOpenPresets,
+    required this.onOpenRegex,
+    required this.onOpenPlugins,
+    this.onOpenQuickPhrases,
+    required this.onOpenPersonas,
+    required this.onOpenMemory,
+    required this.onOpenLocalAssets,
+    this.onOpenAppearance,
+  });
+
+  final VoidCallback onImport;
+  final VoidCallback onOpenModelSettings;
+  final VoidCallback onOpenLorebooks;
+  final VoidCallback onOpenPresets;
+  final VoidCallback onOpenRegex;
+  final VoidCallback onOpenPlugins;
+  final VoidCallback? onOpenQuickPhrases;
+  final VoidCallback onOpenPersonas;
+  final VoidCallback onOpenMemory;
+  final VoidCallback onOpenLocalAssets;
+  final VoidCallback? onOpenAppearance;
+
+  @override
+  Widget build(BuildContext context) {
+    final modules = <StudioModuleTile>[
+      if (onOpenAppearance case final open?)
+        StudioModuleTile(title: '默认外观', subtitle: '主题、排版与字号', onTap: open),
+      StudioModuleTile(
+        title: '世界书',
+        subtitle: '词条与触发关键词',
+        onTap: onOpenLorebooks,
+      ),
+      StudioModuleTile(
+        title: '预设',
+        subtitle: '系统指令与全局默认',
+        onTap: onOpenPresets,
+      ),
+      StudioModuleTile(title: '正则', subtitle: '消息替换规则', onTap: onOpenRegex),
+      StudioModuleTile(title: '插件', onTap: onOpenPlugins),
+      if (onOpenQuickPhrases case final open?)
+        StudioModuleTile(title: '快捷短语', onTap: open),
+      StudioModuleTile(title: '人设', onTap: onOpenPersonas),
+      StudioModuleTile(title: '长期记忆', onTap: onOpenMemory),
+      StudioModuleTile(title: '本地资源管理器', onTap: onOpenLocalAssets),
+    ];
+
+    return NyxPageScaffold(
+      title: '工坊',
+      actions: [TextButton(onPressed: onImport, child: const Text('+ 导入'))],
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        children: [
+          StudioModelSummary(onOpenModelSettings: onOpenModelSettings),
+          const SizedBox(height: 24),
+          StudioModuleNavigation(modules: modules),
+          const StudioBackupUnavailable(),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,119 @@
+// 呈现单条本机会话摘要、当前选中状态与独立保存失败恢复入口。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/chat_session.dart';
+import 'chat_session_save_status.dart';
+
+class ChatHistoryTile extends StatelessWidget {
+  const ChatHistoryTile({
+    super.key,
+    required this.session,
+    required this.selected,
+    required this.onOpen,
+    required this.onRetrySave,
+  });
+
+  final ChatSession session;
+  final bool selected;
+  final VoidCallback onOpen;
+  final VoidCallback onRetrySave;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final fullText = [
+      session.character.name,
+      session.title,
+      if (session.preview.isNotEmpty) session.preview,
+    ].join('\n');
+    return Material(
+      color: selected ? colors.secondaryContainer : colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Tooltip(
+            message: fullText,
+            excludeFromSemantics: true,
+            child: Semantics(
+              container: true,
+              selected: selected,
+              button: true,
+              label: fullText,
+              excludeSemantics: true,
+              onTap: onOpen,
+              child: InkWell(
+                key: ValueKey('open-session:${session.id}'),
+                onTap: onOpen,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              session.character.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              session.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                            if (session.preview.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                session.preview,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      if (selected) ...[
+                        const SizedBox(width: 8),
+                        Icon(
+                          Icons.check_circle_outline,
+                          color: colors.primary,
+                          semanticLabel: '当前对话',
+                          size: 20,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (session.saveFailed)
+            Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),
+              child: ChatSessionSaveStatus(
+                session: session,
+                compact: true,
+                onRetry: onRetrySave,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

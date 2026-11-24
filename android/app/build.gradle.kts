@@ -1,3 +1,4 @@
+// 配置 Android 应用模块的 Flutter 插件、标识、SDK、编译目标与构建类型。
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "app.yetan.yetan"
+    namespace = "app.nyx.nyx"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +17,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "app.yetan.yetan"
+        applicationId = "app.nyx.nyx"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

@@ -1,6 +1,7 @@
-# Dot-source this file, then call Set-YetanFlutterEnvironment in the same shell.
+# 提供经工具链版本校验后配置当前进程 Flutter、Android 与 Java 开发环境的函数。
+# Dot-source this file, then call Set-NyxFlutterEnvironment in the same shell.
 # Loading the file does not change the environment or start any tools.
-function Set-YetanFlutterEnvironment {
+function Set-NyxFlutterEnvironment {
     [CmdletBinding()]
     param(
         [Parameter(Position = 0)]

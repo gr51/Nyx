@@ -1,0 +1,146 @@
+// 绑定当前会话身份的设置导航，不打开工坊的全局配置或资产编辑页。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+
+import '../pages/chat_resource_picker.dart';
+
+import '../pages/chat_appearance_page.dart';
+import '../view_models/chat_view_model.dart';
+import '../widgets/chat_appearance_scope.dart';
+import '../widgets/chat_model_picker.dart';
+
+abstract final class ChatSessionSettingsRoutes {
+  static Future<void> openModel({
+    required BuildContext context,
+    required ChatViewModel model,
+    required ModelConnectionRepository repository,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null || !model.canChangeModel) return;
+    final initialTarget = model.currentSession!.modelTarget;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    final result = await showDialog<ChatModelSelectionResult>(
+      context: context,
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final current = model.isSettingsCurrent(token);
+          return ChatAppearanceScope(
+            overrides: current
+                ? model.currentSession!.appearanceOverrides
+                : initialAppearance,
+            defaults: defaults,
+            child: current
+                ? ChatModelPicker(
+                    repository: repository,
+                    initialTarget: initialTarget,
+                  )
+                : const Scaffold(
+                    body: SafeArea(child: Center(child: Text('会话已切换'))),
+                  ),
+          );
+        },
+      ),
+    );
+    if (result != null) model.setModelTarget(token, result.target);
+  }
+
+  static Future<void> openAppearance({
+    required BuildContext context,
+    required ChatViewModel model,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ListenableBuilder(
+          listenable: model,
+          builder: (context, _) {
+            if (!model.isSettingsCurrent(token)) {
+              return const Scaffold(
+                body: SafeArea(child: Center(child: Text('会话已切换'))),
+              );
+            }
+            final overrides = model.currentSession!.appearanceOverrides;
+            return ChatAppearanceScope(
+              overrides: overrides,
+              defaults: defaults,
+              child: ChatAppearancePage(
+                overrides: overrides,
+                defaults: defaults,
+                onChanged: (value) => model.setAppearance(token, value),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static Future<void> openResource({
+    required BuildContext context,
+    required ChatViewModel model,
+    required String title,
+    required ResourceKind kind,
+    required NyxAppearance defaults,
+    Future<bool> Function(String)? onInsertQuickPhrase,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null) return;
+    final initialSelection = model.currentSession!.resources;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ListenableBuilder(
+          listenable: model,
+          builder: (context, _) {
+            final current = model.isSettingsCurrent(token);
+            return ChatAppearanceScope(
+              overrides: current
+                  ? model.currentSession!.appearanceOverrides
+                  : initialAppearance,
+              defaults: defaults,
+              child: current
+                  ? ChatResourcePicker(
+                      kind: kind,
+                      title: title,
+                      repository: model.resources,
+                      initialSelection: initialSelection,
+                      enabledQuickPhraseIds:
+                          model.currentSession!.resources.quickPhraseIds,
+                      canChange: model.canChangeResources,
+                      onConfirm: (value) {
+                        if (!model.isSettingsCurrent(token)) return false;
+                        // Commit only this selector, preserving changes to the
+                        // other resource kinds made while the page was open.
+                        final latest = model.currentSession!.resources;
+                        final next = kind == ResourceKind.preset
+                            ? latest.withPreset(
+                                value.presetMode,
+                                value.presetId,
+                              )
+                            : latest.withIds(kind, value.idsFor(kind));
+                        return model.setResources(token, next);
+                      },
+                      onInsertQuickPhrase: onInsertQuickPhrase == null
+                          ? null
+                          : (id) async {
+                              if (!model.isSettingsCurrent(token)) return false;
+                              return onInsertQuickPhrase(id);
+                            },
+                    )
+                  : Scaffold(
+                      appBar: AppBar(title: Text('会话$title')),
+                      body: const SafeArea(child: Center(child: Text('会话已切换'))),
+                    ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,265 @@
+// 定义局部插件的只读启动配置、会话租约和按视图隔离的 Android 平台协议。
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+const localPluginViewType = 'app.nyx/local_plugin';
+const localPluginCapabilities = {'ui.render', 'storage.local', 'chat.read'};
+final localPluginAssetPath = RegExp(
+  r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
+);
+
+class PluginRuntimeConfiguration {
+  PluginRuntimeConfiguration({
+    required this.sessionId,
+    required this.instanceId,
+    required this.epoch,
+    required this.entry,
+    List<String> css = const [],
+    required Map<String, Uint8List> files,
+    required Set<String> capabilities,
+    Map<String, Object?> contextSnapshot = const {},
+    Map<String, String> initialState = const {},
+  }) : css = List.unmodifiable(css),
+       files = Map.unmodifiable(
+         files.map(
+           (key, value) =>
+               MapEntry(key, Uint8List.fromList(value).asUnmodifiableView()),
+         ),
+       ),
+       capabilities = Set.unmodifiable(capabilities),
+       _contextJson = jsonEncode(
+         capabilities.contains('chat.read') ? contextSnapshot : const {},
+       ),
+       initialState = Map.unmodifiable(
+         capabilities.contains('storage.local')
+             ? initialState
+             : const <String, String>{},
+       ) {
+    if (sessionId.isEmpty ||
+        instanceId.isEmpty ||
+        epoch < 0 ||
+        !files.containsKey(entry) ||
+        !localPluginAssetPath.hasMatch(entry) ||
+        css.any(
+          (path) =>
+              !localPluginAssetPath.hasMatch(path) ||
+              !path.endsWith('.css') ||
+              !files.containsKey(path),
+        ) ||
+        css.toSet().length != css.length ||
+        !capabilities.contains('ui.render') ||
+        !localPluginCapabilities.containsAll(capabilities)) {
+      throw ArgumentError('Invalid plugin configuration or capability');
+    }
+  }
+
+  final String sessionId, instanceId, entry;
+  final int epoch;
+  final List<String> css;
+  final Map<String, Uint8List> files;
+  final Set<String> capabilities;
+  final String _contextJson;
+  final Map<String, String> initialState;
+
+  Map<String, Object?> _scope(int run) => {
+    'sessionId': sessionId,
+    'instanceId': instanceId,
+    'sessionEpoch': epoch,
+    'run': run,
+  };
+}
+
+/// 处理方须在真正的 KV 提交点检查 isCurrent()，并按插件实例、会话隔离键空间。
+class PluginStorageRequest {
+  const PluginStorageRequest._(
+    this.configuration,
+    this.operation,
+    this.key,
+    this.value,
+    this.isCurrent,
+  );
+  final PluginRuntimeConfiguration configuration;
+  final String operation, key;
+  final String? value;
+  final bool Function() isCurrent;
+}
+
+enum PluginRuntimeState { detached, loading, ready, failed, disposed }
+
+class LocalPluginRuntime {
+  LocalPluginRuntime({
+    required this.configuration,
+    required this.isCurrent,
+    required this.onStorage,
+  });
+  final PluginRuntimeConfiguration configuration;
+  final bool Function() isCurrent;
+  final Future<String?> Function(PluginStorageRequest) onStorage;
+  final _state = ValueNotifier(PluginRuntimeState.detached);
+  ValueListenable<PluginRuntimeState> get state => _state;
+  String? failure;
+  MethodChannel? _channel;
+  int _run = 0;
+  bool _disposed = false;
+
+  bool _live(int run) =>
+      !_disposed &&
+      _channel != null &&
+      _run == run &&
+      isCurrent() &&
+      (_state.value == PluginRuntimeState.loading ||
+          _state.value == PluginRuntimeState.ready);
+
+  /// 平台视图创建本身失败；原生 start 失败则由 reload 处理。
+  void reportViewFailure() {
+    if (_disposed || _channel != null) return;
+    failure = 'view_unavailable';
+    _state.value = PluginRuntimeState.failed;
+  }
+
+  /// 仅由可见 AndroidView 的创建回调调用。
+  Future<void> attach(int viewId) async {
+    if (_disposed || _channel != null || !isCurrent()) {
+      throw StateError('Plugin view is unavailable');
+    }
+    final channel = MethodChannel('$localPluginViewType/$viewId');
+    _channel = channel;
+    channel.setMethodCallHandler(_receive);
+    await reload();
+  }
+
+  /// 在现有可见宿主内新建 WebView；旧 run 的异步结果立即失效。
+  Future<void> reload() async {
+    final channel = _channel;
+    if (channel == null || _disposed || !isCurrent()) return;
+    final run = ++_run;
+    failure = null;
+    _state.value = PluginRuntimeState.loading;
+    try {
+      await channel.invokeMethod<void>('start', {
+        ...configuration._scope(run),
+        'entry': configuration.entry,
+        'css': configuration.css,
+        'files': configuration.files,
+        'capabilities': configuration.capabilities.toList(),
+        'contextJson': configuration._contextJson,
+        'initialState': configuration.initialState,
+      });
+    } on Exception {
+      if (_live(run)) {
+        failure = 'start_failed';
+        _state.value = PluginRuntimeState.failed;
+      }
+    }
+  }
+
+  Future<Object?> _receive(MethodCall call) async {
+    final run = _run;
+    final m = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+    final cap = m['capability'];
+    if (!_live(run) ||
+        !configuration.capabilities.contains(cap) ||
+        !configuration._scope(run).entries.every((e) => m[e.key] == e.value)) {
+      throw PlatformException(code: 'stale_or_denied');
+    }
+    if (call.method == 'state' && cap == 'ui.render') {
+      final status = m['state'];
+      if (status == 'ready') {
+        _state.value = PluginRuntimeState.ready;
+      } else {
+        failure =
+            const {
+              'activation_timeout',
+              'renderer_gone',
+              'load_failed',
+              'navigation_denied',
+            }.contains(status)
+            ? status as String
+            : 'plugin_failed';
+        _state.value = PluginRuntimeState.failed;
+      }
+      return null;
+    }
+    final op = m['method'], key = m['key'], value = m['value'];
+    if (call.method != 'storage' ||
+        cap != 'storage.local' ||
+        (op != 'get' && op != 'set') ||
+        key is! String ||
+        !RegExp(r'^[A-Za-z0-9_.-]{1,128}$').hasMatch(key) ||
+        (op == 'set' && (value is! String || value.length > 8192))) {
+      throw PlatformException(code: 'unsupported_request');
+    }
+    try {
+      final result = await onStorage(
+        PluginStorageRequest._(
+          configuration,
+          op as String,
+          key,
+          op == 'set' ? value as String : null,
+          () => _live(run),
+        ),
+      );
+      if (!_live(run) || (result?.length ?? 0) > 8192) {
+        throw StateError('invalid result');
+      }
+      return op == 'get' ? result : null;
+    } catch (_) {
+      throw PlatformException(code: 'storage_unavailable');
+    }
+  }
+
+  /// ready 前不投递；调用方可在 ready 时重发当前草稿。
+  Future<bool> publish(String name, Map<String, Object?> payload) async {
+    final run = _run;
+    if (!_live(run) ||
+        _state.value != PluginRuntimeState.ready ||
+        !configuration.capabilities.contains('chat.read')) {
+      return false;
+    }
+    if (!const {
+          'draft.changed',
+          'turn.saved',
+          'reply.completed',
+        }.contains(name) ||
+        (name == 'draft.changed' &&
+            (payload.length != 1 || payload['text'] is! String))) {
+      throw ArgumentError('Unsupported plugin event');
+    }
+    await _channel!.invokeMethod<void>(
+      'event',
+      jsonEncode({
+        ...configuration._scope(run),
+        'name': name,
+        'payload': payload,
+        'capability': 'chat.read',
+      }),
+    );
+    return _live(run);
+  }
+
+  void detach() {
+    final channel = _channel;
+    if (channel == null) return;
+    final scope = configuration._scope(_run++);
+    _channel = null;
+    channel.setMethodCallHandler(null);
+    // 平台视图若已先销毁，原生 dispose 已撤桥。
+    unawaited(
+      channel
+          .invokeMethod<void>('stop', jsonEncode(scope))
+          .catchError((Object _) {}),
+    );
+    if (!_disposed) _state.value = PluginRuntimeState.detached;
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    detach();
+    _state.value = PluginRuntimeState.disposed;
+    _state.dispose();
+  }
+}

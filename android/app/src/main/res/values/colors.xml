@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 定义与 Flutter 氛围场景及入场首帧保持一致的原生启动背景色。 -->
+<resources>
+    <!-- Matches AmbientScene.backgroundColor and the Flutter entrance frame. -->
+    <color name="launch_background">#0C1628</color>
+</resources>

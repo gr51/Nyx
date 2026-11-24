@@ -1,0 +1,131 @@
+// 展示对话标题、角色头像与左右侧栏入口，保持页头的统一布局。
+import 'dart:ui' show ImageFilter;
+
+import 'package:material_ui/material_ui.dart';
+
+class ChatHeader extends StatelessWidget {
+  const ChatHeader({
+    super.key,
+    required this.title,
+    required this.onOpenHistory,
+    required this.onOpenSessionContext,
+    this.subtitle = '未选择角色',
+    this.portrait,
+    this.progress,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget? portrait;
+  final double? progress;
+  final VoidCallback onOpenHistory;
+  final VoidCallback onOpenSessionContext;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: ColoredBox(
+          color: colors.surface.withValues(alpha: 0.84),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SafeArea(
+                bottom: false,
+                minimum: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+                child: Row(
+                  children: [
+                    _HeaderButton(
+                      tooltip: '打开对话抽屉',
+                      icon: Icons.menu_rounded,
+                      onPressed: onOpenHistory,
+                    ),
+                    if (portrait case final image?) ...[
+                      const SizedBox(width: 8),
+                      image,
+                    ],
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 2,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontSize: 14.5,
+                                  height: 1.3,
+                                  color: colors.onSurface,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _HeaderButton(
+                      tooltip: '打开当前会话侧栏',
+                      icon: Icons.tune_rounded,
+                      onPressed: onOpenSessionContext,
+                    ),
+                  ],
+                ),
+              ),
+              if (progress case final value?)
+                LinearProgressIndicator(
+                  semanticsLabel: '会话进度',
+                  value: value.clamp(0.0, 1.0),
+                  minHeight: 1.5,
+                  backgroundColor: colors.outlineVariant,
+                  color: colors.primary,
+                )
+              else
+                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeaderButton extends StatelessWidget {
+  const _HeaderButton({
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+    padding: EdgeInsets.zero,
+    style: IconButton.styleFrom(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+    ),
+    icon: Icon(icon, size: 20),
+  );
+}

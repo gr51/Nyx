@@ -1,3 +1,4 @@
+// 配置 Android 各模块的依赖仓库、统一构建输出目录与清理任务。
 allprojects {
     repositories {
         google()

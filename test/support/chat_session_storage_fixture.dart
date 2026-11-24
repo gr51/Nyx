@@ -1,0 +1,59 @@
+// 为会话存储测试提供不含真实资料的角色和完整快照。
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+
+CharacterCard storageCharacter({
+  String id = 'synthetic-character',
+  CharacterCardFormat format = CharacterCardFormat.v2,
+  List<String> tags = const ['合成', '测试'],
+  String? portraitPath,
+}) => CharacterCard(
+  id: id,
+  name: '合成角色',
+  description: '仅用于存储测试的描述。',
+  personality: '耐心、友善。',
+  scenario: '合成场景。',
+  tags: tags,
+  openingMessage: '你好，我是 {{char}}。',
+  format: format,
+  hasLorebook: true,
+  portraitPath: portraitPath,
+);
+
+ChatSessionSnapshot storageSnapshot({
+  String id = 'session-synthetic-1',
+  int revision = 1,
+  CharacterCard? character,
+  DateTime? createdAt,
+  DateTime? updatedAt,
+  String? opening,
+  String draft = '未发送草稿',
+  List<ChatTurn> turns = const [
+    ChatTurn(
+      id: 'turn-1',
+      userText: '合成问题',
+      assistantText: '合成回复',
+      status: ChatTurnStatus.complete,
+    ),
+  ],
+  String? restoredTurnId,
+  ChatFailureKind? failure,
+  bool wasInterrupted = false,
+}) {
+  final card = character ?? storageCharacter();
+  return ChatSessionSnapshot(
+    id: id,
+    character: card,
+    opening: opening ?? card.openingForChat,
+    createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
+    updatedAt: updatedAt ?? DateTime.utc(2026, 1, 1, 0, 0, revision),
+    revision: revision,
+    turns: turns,
+    draft: draft,
+    restoredTurnId: restoredTurnId,
+    failure: failure,
+    wasInterrupted: wasInterrupted,
+  );
+}

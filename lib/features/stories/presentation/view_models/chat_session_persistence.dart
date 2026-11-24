@@ -1,0 +1,116 @@
+// 调度每会话的合并检查点与串行写入，并维护独立的保存确认和失败状态。
+import 'dart:async';
+
+import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_session_snapshot.dart';
+import '../../domain/repositories/chat_session_repository.dart';
+
+final class ChatSessionPersistence {
+  ChatSessionPersistence({
+    required this.repository,
+    required this.onChanged,
+    this.checkpointInterval = const Duration(milliseconds: 500),
+  });
+
+  final ChatSessionRepository repository;
+  final void Function() onChanged;
+  final Duration checkpointInterval;
+  final Map<String, Timer> _timers = {};
+  final Map<String, _SaveSlot> _slots = {};
+  bool _disposed = false;
+
+  void checkpoint(ChatSession session) {
+    if (_disposed || session.saveFailed) return;
+    _timers.putIfAbsent(
+      session.id,
+      () => Timer(checkpointInterval, () {
+        _timers.remove(session.id);
+        if (!session.saveFailed) unawaited(save(session));
+      }),
+    );
+  }
+
+  Future<bool> save(ChatSession session) {
+    _timers.remove(session.id)?.cancel();
+    if (!session.dirty) return Future.value(true);
+    final slot = _slots.putIfAbsent(session.id, () => _SaveSlot(session));
+    // Freeze before enqueueing: later deltas must not mutate this write.
+    final snapshot = session.snapshot();
+    final waiter = _SaveWaiter(snapshot.revision);
+    slot.waiters.add(waiter);
+    if (snapshot.revision > slot.writingRevision &&
+        snapshot.revision >= (slot.pending?.revision ?? 0)) {
+      slot.pending = snapshot;
+    }
+    session.saving = true;
+    if (!slot.running) {
+      slot.running = true;
+      unawaited(_drain(slot));
+    }
+    if (!_disposed) onChanged();
+    return waiter.result.future;
+  }
+
+  Future<void> _drain(_SaveSlot slot) async {
+    while (slot.pending != null) {
+      final snapshot = slot.pending!;
+      slot.pending = null;
+      slot.writingRevision = snapshot.revision;
+      var succeeded = false;
+      try {
+        await repository.save(snapshot);
+        succeeded = true;
+        if (snapshot.revision > slot.session.savedRevision) {
+          slot.session.savedRevision = snapshot.revision;
+        }
+        // An older success must not hide a failure while newer state is dirty.
+        if (snapshot.revision >= slot.session.revision) {
+          slot.session.saveFailed = false;
+        }
+      } catch (_) {
+        slot.session.saveFailed = true;
+      }
+      final resolved = slot.waiters
+          .where((waiter) => waiter.revision <= snapshot.revision)
+          .toList();
+      slot.waiters.removeWhere((waiter) => resolved.contains(waiter));
+      for (final waiter in resolved) {
+        waiter.result.complete(succeeded);
+      }
+      slot.writingRevision = 0;
+      if (!_disposed) onChanged();
+    }
+    slot.running = false;
+    slot.session.saving = false;
+    if (!_disposed) onChanged();
+  }
+
+  Future<void> flush(Iterable<ChatSession> sessions) async {
+    await Future.wait([for (final session in sessions) save(session)]);
+  }
+
+  void dispose(Iterable<ChatSession> sessions) {
+    _disposed = true;
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    // Best effort only; normal operation already checkpoints and commits turns.
+    unawaited(flush(sessions));
+  }
+}
+
+final class _SaveSlot {
+  _SaveSlot(this.session);
+  final ChatSession session;
+  ChatSessionSnapshot? pending;
+  int writingRevision = 0;
+  bool running = false;
+  final List<_SaveWaiter> waiters = [];
+}
+
+final class _SaveWaiter {
+  _SaveWaiter(this.revision);
+  final int revision;
+  final result = Completer<bool>();
+}

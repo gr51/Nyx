@@ -1,0 +1,267 @@
+// 提供共享多选器，目录仅显式获取，手填与勾选暂存在弹窗内直到确认。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/model_connection_failure.dart';
+import '../../domain/models/model_connection_validation.dart';
+import '../../domain/models/model_reference.dart';
+import '../../domain/services/model_configuration_validation.dart';
+import '../view_models/model_connection_feedback.dart';
+import '../view_models/model_provider_view_model.dart';
+import 'model_choices.dart';
+import 'model_connection_failure_notice.dart';
+import 'model_picker_scaffold.dart';
+
+AnimationStyle? modelDialogAnimation(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context) ||
+        MediaQuery.accessibleNavigationOf(context)
+    ? AnimationStyle.noAnimation
+    : null;
+
+Future<List<String>?> showModelCatalog(
+  BuildContext context, {
+  required ModelProviderViewModel viewModel,
+  required int endpointRevision,
+}) => showDialog<List<String>>(
+  context: context,
+  animationStyle: modelDialogAnimation(context),
+  builder: (_) => _ModelPicker<String>(
+    title: '添加模型',
+    choices: () => [
+      for (final id in viewModel.catalog)
+        ModelChoice(value: id, label: id, keyValue: 'catalog-model:$id'),
+    ],
+    excluded: viewModel.modelIds.toSet(),
+    limit: ModelConfigurationValidation.maxModels,
+    current: () => viewModel.endpointRevision == endpointRevision,
+    provider: viewModel,
+    manual: ModelConnectionValidation.normalizeModelId,
+  ),
+);
+
+Future<List<ModelReference>?> showMemberPicker(
+  BuildContext context, {
+  required List<ModelChoice<ModelReference>> choices,
+  required List<ModelReference> selected,
+}) => showDialog<List<ModelReference>>(
+  context: context,
+  animationStyle: modelDialogAnimation(context),
+  builder: (_) => _ModelPicker<ModelReference>(
+    title: '添加成员',
+    choices: () => choices,
+    excluded: selected.toSet(),
+    limit: ModelConfigurationValidation.maxMembers,
+  ),
+);
+
+class _ModelPicker<T> extends StatefulWidget {
+  const _ModelPicker({
+    required this.title,
+    required this.choices,
+    required this.excluded,
+    required this.limit,
+    this.current,
+    this.provider,
+    this.manual,
+  });
+  final String title;
+  final List<ModelChoice<T>> Function() choices;
+  final Set<T> excluded;
+  final int limit;
+  final bool Function()? current;
+  final ModelProviderViewModel? provider;
+  final T Function(String)? manual;
+
+  @override
+  State<_ModelPicker<T>> createState() => _ModelPickerState<T>();
+}
+
+class _ModelPickerState<T> extends State<_ModelPicker<T>> {
+  final _search = TextEditingController();
+  final _manual = TextEditingController();
+  final _selected = <T, ModelChoice<T>>{};
+  final _manualChoices = <T, ModelChoice<T>>{};
+  String? _error;
+
+  bool get _current => widget.current?.call() ?? true;
+  bool get _full => widget.excluded.length + _selected.length >= widget.limit;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.provider?.addListener(_changed);
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.provider?.removeListener(_changed);
+    _search.dispose();
+    _manual.dispose();
+    super.dispose();
+  }
+
+  void _toggle(ModelChoice<T> choice) {
+    if (!_current) return;
+    setState(() {
+      if (_selected.containsKey(choice.value)) {
+        _selected.remove(choice.value);
+      } else if (_full) {
+        _error = '最多添加 ${widget.limit} 个模型。';
+        return;
+      } else {
+        _selected[choice.value] = choice;
+      }
+      _error = null;
+    });
+  }
+
+  void _addManual() {
+    if (!_current) return;
+    try {
+      final value = widget.manual!(_manual.text);
+      setState(() {
+        if (widget.excluded.contains(value)) {
+          _error = '此模型已添加。';
+          return;
+        }
+        if (!_selected.containsKey(value) && _full) {
+          _error = '最多添加 ${widget.limit} 个模型。';
+          return;
+        }
+        final choice = ModelChoice(
+          value: value,
+          label: _manual.text.trim(),
+          keyValue: 'catalog-manual:$value',
+        );
+        _manualChoices[value] = _selected[value] = choice;
+        _manual.clear();
+        _error = null;
+      });
+    } on ModelConnectionFailure catch (error) {
+      setState(() => _error = error.message);
+    }
+  }
+
+  List<ModelChoice<T>> _visibleChoices() {
+    if (!_current) return const [];
+    // Keep explicit picks across refresh, even if a new response omits them.
+    final choices = {
+      for (final choice in widget.choices())
+        if (!widget.excluded.contains(choice.value)) choice.value: choice,
+      ..._manualChoices,
+      ..._selected,
+    };
+    return choices.values
+        .where((choice) => choice.matches(_search.text))
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = widget.provider;
+    final current = _current;
+    final choices = _visibleChoices();
+    return ModelPickerScaffold(
+      title: widget.title,
+      selectedCount: _selected.length,
+      onCancel: () => Navigator.of(context).pop(),
+      onConfirm: current && _selected.isNotEmpty
+          ? () => Navigator.of(context).pop(_selected.keys.toList())
+          : null,
+      search: TextField(
+        key: const Key('model-picker-search'),
+        controller: _search,
+        decoration: const InputDecoration(
+          labelText: '搜索模型',
+          prefixIcon: Icon(Icons.search_rounded),
+        ),
+        onChanged: (_) => setState(() {}),
+        autocorrect: false,
+        enableSuggestions: false,
+      ),
+      body: CustomScrollView(
+        key: const Key('model-picker-list'),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (provider != null) ...[
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton.icon(
+                        key: const Key('model-picker-fetch'),
+                        onPressed:
+                            current && !provider.fetching && !provider.saving
+                            ? () => provider.fetchModels(refresh: true)
+                            : null,
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(provider.hasCatalog ? '刷新目录' : '获取目录'),
+                      ),
+                    ),
+                    if (provider.fetching)
+                      const LinearProgressIndicator(semanticsLabel: '正在获取目录'),
+                    ModelConnectionFailureNotice(
+                      message: provider.catalogError,
+                    ),
+                  ],
+                  if (widget.manual != null) ...[
+                    TextField(
+                      key: const Key('model-picker-manual'),
+                      controller: _manual,
+                      enabled: current,
+                      decoration: const InputDecoration(labelText: '模型 ID'),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onSubmitted: (_) => _addManual(),
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        key: const Key('model-picker-add-manual'),
+                        onPressed: current ? _addManual : null,
+                        child: const Text('添加 ID'),
+                      ),
+                    ),
+                  ],
+                  ModelConnectionFailureNotice(
+                    message: current ? _error : '连接已更改，请关闭后重新选择。',
+                  ),
+                  if (current &&
+                      choices.isEmpty &&
+                      provider?.fetching != true &&
+                      (provider == null || provider.hasCatalog))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        _search.text.trim().isEmpty ? '没有可添加的模型' : '没有匹配模型',
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          SliverList.builder(
+            itemCount: choices.length,
+            itemBuilder: (context, index) {
+              final choice = choices[index];
+              return ModelChoiceTile<T>(
+                choice: choice,
+                selected: _selected.containsKey(choice.value),
+                multiple: true,
+                onTap: () => _toggle(choice),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}

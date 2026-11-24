@@ -1,3 +1,4 @@
+// 展示故事列表为空时的角色浏览和导入入口，并尊重减少动画设置。
 import 'package:material_ui/material_ui.dart';
 
 /// A quiet invitation to begin a story. The caller owns both actions.

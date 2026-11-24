@@ -1,5 +1,5 @@
-name: yetan
-description: "夜谈：从空白开始的 Flutter Android 应用。"
+name: nyx
+description: "Nyx：从空白开始的 Flutter Android 应用。"
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -7,9 +7,15 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  archive: 3.6.1
+  crypto: ^3.0.6
+  file_selector: ^1.1.0
   flutter:
     sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
   material_ui: ^1.1.0
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -18,3 +24,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/brand/nyx_static_icon.png

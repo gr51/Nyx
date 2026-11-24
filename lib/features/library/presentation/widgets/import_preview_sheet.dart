@@ -1,3 +1,4 @@
+// 提供角色库导入预览弹层内容，并处理滚动、键盘与底部安全区。
 import 'package:material_ui/material_ui.dart';
 
 /// Preview-only content for the library's modal import sheet.
@@ -48,7 +49,7 @@ class ImportPreviewSheet extends StatelessWidget {
                             child: Semantics(
                               header: true,
                               child: Text(
-                                '导入角色卡',
+                                '角色卡导入说明',
                                 style: theme.textTheme.titleLarge?.copyWith(
                                   color: colors.onSurface,
                                   fontWeight: FontWeight.w600,

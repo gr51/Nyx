@@ -1,3 +1,4 @@
+// 提供随窗口宽度切换侧栏与底部导航的自适应应用外壳。
 import 'package:material_ui/material_ui.dart';
 
 /// Shared navigation chrome. The child owns its page title and content.
@@ -69,7 +70,7 @@ class AdaptiveShell extends StatelessWidget {
           child: Semantics(
             header: true,
             child: Text(
-              '夜谈',
+              'Nyx',
               style: theme.textTheme.titleLarge?.copyWith(
                 color: colors.onSurface,
                 fontWeight: FontWeight.w600,

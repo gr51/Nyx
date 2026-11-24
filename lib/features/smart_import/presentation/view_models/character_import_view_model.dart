@@ -1,0 +1,99 @@
+// 管理角色卡选择、头像替换、导入确认与读取保存状态及错误提示。
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart' show ChangeNotifier;
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+
+enum CharacterImportPhase { idle, reading, saving }
+
+class CharacterImportViewModel extends ChangeNotifier {
+  CharacterImportViewModel({
+    required this._pickCard,
+    required this._pickPortrait,
+    required this._repository,
+  });
+
+  final Future<CharacterImportDraft?> Function() _pickCard;
+  final Future<Uint8List?> Function() _pickPortrait;
+  final CharacterRepository _repository;
+  bool _disposed = false;
+  CharacterImportDraft? _draft;
+  CharacterImportPhase _phase = CharacterImportPhase.idle;
+  String? _error;
+
+  CharacterImportDraft? get draft => _draft;
+  CharacterImportPhase get phase => _phase;
+  String? get error => _error;
+  bool get busy => _phase != CharacterImportPhase.idle;
+
+  Future<void> chooseCard() => _read(_pickCard, replaceCard: true);
+
+  Future<void> choosePortrait() async {
+    final draft = _draft;
+    if (draft == null) return;
+    await _read(() async {
+      final portrait = await _pickPortrait();
+      return portrait == null ? null : draft.withPortrait(portrait);
+    });
+  }
+
+  Future<void> _read(
+    Future<CharacterImportDraft?> Function() pick, {
+    bool replaceCard = false,
+  }) async {
+    if (busy) return;
+    _begin(CharacterImportPhase.reading);
+    try {
+      final next = await pick();
+      if (next != null) _draft = next;
+    } on CharacterImportException catch (error) {
+      if (replaceCard) _draft = null;
+      _error = switch (error.issue) {
+        CharacterImportIssue.unsupported => '请选择 PNG 角色卡或 JSON 角色卡。',
+        CharacterImportIssue.missingCardMetadata =>
+          '这张 PNG 不含角色资料，请选择导出的 PNG 角色卡。',
+        CharacterImportIssue.invalidCard => '角色资料不完整或无法读取，请重新导出角色卡。',
+        CharacterImportIssue.invalidPortrait => '图片损坏或不是有效的 PNG，请换一张图片。',
+        CharacterImportIssue.fileTooLarge => '文件或图片尺寸超出限制，请选择较小的文件。',
+        CharacterImportIssue.unreadableFile => '无法读取文件，请重新选择。',
+      };
+    } on Exception {
+      if (replaceCard) _draft = null;
+      _error = '无法读取文件，请重新选择。';
+    } finally {
+      _end();
+    }
+  }
+
+  Future<SavedCharacter?> confirm() async {
+    final draft = _draft;
+    if (busy || draft == null) return null;
+    _begin(CharacterImportPhase.saving);
+    try {
+      return await _repository.saveImport(draft);
+    } on Exception {
+      _error = '无法保存角色卡，请检查设备存储后重试。';
+      return null;
+    } finally {
+      _end();
+    }
+  }
+
+  void _begin(CharacterImportPhase phase) {
+    _phase = phase;
+    _error = null;
+    notifyListeners();
+  }
+
+  void _end() {
+    _phase = CharacterImportPhase.idle;
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

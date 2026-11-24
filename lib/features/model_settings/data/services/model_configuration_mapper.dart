@@ -1,0 +1,181 @@
+// 映射有总大小限制的加密配置载荷，并只读迁移旧单连接记录。
+import 'dart:convert';
+
+import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_configuration_failure.dart';
+import '../../domain/models/model_connection.dart';
+import '../../domain/models/model_connection_validation.dart';
+import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_reference.dart';
+import '../../domain/models/model_routing_group.dart';
+import '../../domain/models/model_target.dart';
+import '../../domain/services/model_configuration_validation.dart';
+import 'model_reference_mapper.dart';
+
+abstract final class ModelConfigurationMapper {
+  static const maxBytes = 512 * 1024;
+  static const legacyProviderId = 'provider-legacy';
+
+  static ModelConfiguration fromLegacy(ModelConnection value) {
+    final normalized = ModelConnectionValidation.normalize(value);
+    return ModelConfiguration(
+      providers: [
+        ModelProvider(
+          id: legacyProviderId,
+          name: '连接 1',
+          baseUrl: normalized.baseUrl,
+          apiKey: normalized.apiKey,
+          modelIds: [normalized.modelId],
+        ),
+      ],
+      currentTarget: DirectModelTarget(
+        ModelReference(
+          providerId: legacyProviderId,
+          modelId: normalized.modelId,
+        ),
+      ),
+    );
+  }
+
+  static ModelConfiguration decode(String? record) {
+    if (record == null) return ModelConfiguration();
+    try {
+      _size(record);
+      final root = jsonDecode(record);
+      if (root is! Map<String, dynamic>) throw const FormatException();
+      if (root['version'] is int && root['version'] == 1) {
+        // Legacy writes always used these four fields. No read-time rewrite.
+        final v1 = ModelReferenceMapper.object(root, {
+          'version',
+          'baseUrl',
+          'apiKey',
+          'modelId',
+        });
+        if (record.length > 32 * 1024) throw const FormatException();
+        return fromLegacy(
+          ModelConnection(
+            baseUrl: ModelReferenceMapper.string(v1, 'baseUrl'),
+            apiKey: ModelReferenceMapper.string(v1, 'apiKey'),
+            modelId: ModelReferenceMapper.string(v1, 'modelId'),
+          ),
+        );
+      }
+      final v2 = ModelReferenceMapper.object(root, {
+        'version',
+        'revision',
+        'providers',
+        'groups',
+        'currentTarget',
+      });
+      if (v2['version'] is! int || v2['version'] != 2) {
+        throw const FormatException();
+      }
+      final result = ModelConfiguration(
+        revision: ModelReferenceMapper.integer(v2, 'revision'),
+        providers: ModelReferenceMapper.list(
+          v2,
+          'providers',
+        ).map(_readProvider).toList(),
+        groups: ModelReferenceMapper.list(
+          v2,
+          'groups',
+        ).map(_readGroup).toList(),
+        currentTarget: ModelReferenceMapper.readTarget(v2['currentTarget']),
+      );
+      ModelConfigurationValidation.check(result);
+      return result;
+    } catch (_) {
+      throw const ModelConfigurationFailure(ModelConfigurationFailureKind.load);
+    }
+  }
+
+  static String encode(ModelConfiguration value) {
+    ModelConfigurationValidation.check(value);
+    final record = jsonEncode({
+      'version': 2,
+      'revision': value.revision,
+      'providers': [
+        for (final p in value.providers)
+          {
+            'id': p.id,
+            'name': p.name,
+            'baseUrl': p.baseUrl,
+            'apiKey': p.apiKey,
+            'modelIds': p.modelIds,
+          },
+      ],
+      'groups': [
+        for (final g in value.groups)
+          {
+            'id': g.id,
+            'name': g.name,
+            'members': g.members.map(ModelReferenceMapper.reference).toList(),
+            'strategy': g.strategy.name,
+            'picked': g.picked == null
+                ? null
+                : ModelReferenceMapper.reference(g.picked!),
+            'maxAttempts': g.maxAttempts,
+            'version': g.version,
+          },
+      ],
+      'currentTarget': ModelReferenceMapper.target(value.currentTarget),
+    });
+    _size(record);
+    return record;
+  }
+
+  static ModelProvider _readProvider(Object? value) {
+    final map = ModelReferenceMapper.object(value, {
+      'id',
+      'name',
+      'baseUrl',
+      'apiKey',
+      'modelIds',
+    });
+    final ids = ModelReferenceMapper.list(map, 'modelIds');
+    if (ids.any((v) => v is! String)) throw const FormatException();
+    return ModelProvider(
+      id: ModelReferenceMapper.string(map, 'id'),
+      name: ModelReferenceMapper.string(map, 'name'),
+      baseUrl: ModelReferenceMapper.string(map, 'baseUrl'),
+      apiKey: ModelReferenceMapper.string(map, 'apiKey'),
+      modelIds: ids.cast<String>(),
+    );
+  }
+
+  static ModelRoutingGroup _readGroup(Object? value) {
+    final map = ModelReferenceMapper.object(value, {
+      'id',
+      'name',
+      'members',
+      'strategy',
+      'picked',
+      'maxAttempts',
+      'version',
+    });
+    return ModelRoutingGroup(
+      id: ModelReferenceMapper.string(map, 'id'),
+      name: ModelReferenceMapper.string(map, 'name'),
+      members: ModelReferenceMapper.list(
+        map,
+        'members',
+      ).map(ModelReferenceMapper.readReference).toList(),
+      strategy: ModelRoutingStrategy.values.byName(
+        ModelReferenceMapper.string(map, 'strategy'),
+      ),
+      picked: map['picked'] == null
+          ? null
+          : ModelReferenceMapper.readReference(map['picked']),
+      maxAttempts: ModelReferenceMapper.integer(map, 'maxAttempts'),
+      version: ModelReferenceMapper.integer(map, 'version'),
+    );
+  }
+
+  static void _size(String value) {
+    if (value.length > maxBytes || utf8.encode(value).length > maxBytes) {
+      throw const ModelConfigurationFailure(
+        ModelConfigurationFailureKind.tooLarge,
+      );
+    }
+  }
+}

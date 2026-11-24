@@ -1,0 +1,158 @@
+// 组装可滚动的本机会话列表、新建入口与角色、工坊和导入导航。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/chat_session.dart';
+import 'chat_history_state.dart';
+import 'chat_history_tile.dart';
+
+class ChatHistoryDrawer extends StatelessWidget {
+  const ChatHistoryDrawer({
+    super.key,
+    required this.onOpenCharacters,
+    required this.onOpenStudio,
+    required this.onImport,
+    this.sessions = const [],
+    this.selectedSessionId,
+    this.loading = false,
+    this.loadFailed = false,
+    this.hasUnreadableRecords = false,
+    this.onNewSession,
+    this.onOpenSession,
+    this.onRetrySave,
+    this.onRetryLoad,
+  });
+
+  final VoidCallback? onOpenCharacters;
+  final VoidCallback onOpenStudio;
+  final VoidCallback onImport;
+  final List<ChatSession> sessions;
+  final String? selectedSessionId;
+  final bool loading;
+  final bool loadFailed;
+  final bool hasUnreadableRecords;
+  final VoidCallback? onNewSession;
+  final ValueChanged<String>? onOpenSession;
+  final ValueChanged<String>? onRetrySave;
+  final VoidCallback? onRetryLoad;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ready = !loading && !loadFailed;
+    return Drawer(
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('对话', style: theme.textTheme.titleLarge),
+                  if (onNewSession != null) ...[
+                    const SizedBox(height: 12),
+                    FilledButton.icon(
+                      onPressed: ready ? onNewSession : null,
+                      icon: const Icon(Icons.add),
+                      label: const Text('新建对话'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Divider(height: 1, color: colors.outlineVariant),
+            Expanded(
+              child: CustomScrollView(
+                key: const ValueKey('chat-history-scroll'),
+                primary: false,
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: ChatHistoryState(
+                      loading: loading,
+                      loadFailed: loadFailed,
+                      hasUnreadableRecords: hasUnreadableRecords,
+                      empty: sessions.isEmpty,
+                      onRetryLoad: onRetryLoad,
+                    ),
+                  ),
+                  if (ready)
+                    SliverPadding(
+                      padding: const EdgeInsets.all(12),
+                      sliver: SliverList.separated(
+                        itemCount: sessions.length,
+                        itemBuilder: (context, index) {
+                          final session = sessions[index];
+                          return ChatHistoryTile(
+                            key: ValueKey('history-session:${session.id}'),
+                            session: session,
+                            selected: session.id == selectedSessionId,
+                            onOpen: () => onOpenSession?.call(session.id),
+                            onRetrySave: () => onRetrySave?.call(session.id),
+                          );
+                        },
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 8),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: colors.outlineVariant),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final vertical =
+                          MediaQuery.textScalerOf(context).scale(14) > 20 ||
+                          constraints.maxWidth < 250;
+                      final characters = OutlinedButton.icon(
+                        onPressed: ready ? onOpenCharacters : null,
+                        icon: const Icon(Icons.people_outline),
+                        label: const Text('角色', textAlign: TextAlign.center),
+                      );
+                      final studio = OutlinedButton.icon(
+                        onPressed: onOpenStudio,
+                        icon: const Icon(Icons.auto_awesome_outlined),
+                        label: const Text('工坊', textAlign: TextAlign.center),
+                      );
+                      return vertical
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                characters,
+                                const SizedBox(height: 8),
+                                studio,
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: characters),
+                                const SizedBox(width: 8),
+                                Expanded(child: studio),
+                              ],
+                            );
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  Tooltip(
+                    message: '智能导入',
+                    child: TextButton.icon(
+                      onPressed: onImport,
+                      icon: const Icon(Icons.file_upload_outlined),
+                      label: const Text('智能导入'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

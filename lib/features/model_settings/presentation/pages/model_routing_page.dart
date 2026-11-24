@@ -1,0 +1,234 @@
+// 组装跨供应商路由编辑，提供拖动和按钮排序以及显式手动模型选择。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_routing_group.dart';
+import '../../domain/repositories/model_connection_repository.dart';
+import '../view_models/model_routing_view_model.dart';
+import '../widgets/model_catalog_dialog.dart';
+import '../widgets/model_choices.dart';
+import '../widgets/model_connection_failure_notice.dart';
+import '../widgets/model_editor_scaffold.dart';
+import '../widgets/model_routing_member_tile.dart';
+
+class ModelRoutingPage extends StatefulWidget {
+  const ModelRoutingPage({
+    super.key,
+    required this.repository,
+    required this.configuration,
+    this.group,
+  });
+  final ModelConnectionRepository repository;
+  final ModelConfiguration configuration;
+  final ModelRoutingGroup? group;
+  @override
+  State<ModelRoutingPage> createState() => _ModelRoutingPageState();
+}
+
+class _ModelRoutingPageState extends State<ModelRoutingPage> {
+  late final _model = ModelRoutingViewModel(
+    repository: widget.repository,
+    configuration: widget.configuration,
+    group: widget.group,
+  );
+  final _nameFocus = FocusNode();
+  bool _pickerOpen = false;
+
+  Future<void> _add() async {
+    if (_pickerOpen || _model.saving) return;
+    _pickerOpen = true;
+    try {
+      final choices = configuredModels(_model.configuration);
+      if (choices.isEmpty) {
+        final goBack = await showDialog<bool>(
+          context: context,
+          animationStyle: modelDialogAnimation(context),
+          builder: (context) => AlertDialog(
+            title: const Text('先添加模型'),
+            content: const Text('在供应商中添加模型后，再创建路由。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('继续编辑'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('返回模型配置'),
+              ),
+            ],
+          ),
+        );
+        if (mounted && goBack == true) await Navigator.of(context).maybePop();
+        return;
+      }
+      final refs = await showMemberPicker(
+        context,
+        choices: choices,
+        selected: _model.members,
+      );
+      if (mounted && refs != null) _model.addMembers(refs);
+    } finally {
+      _pickerOpen = false;
+    }
+  }
+
+  Future<ModelConfiguration?> _save() async {
+    final saved = await _model.save();
+    if (mounted && _model.nameError != null) _nameFocus.requestFocus();
+    return saved;
+  }
+
+  Future<void> _reload() async {
+    if (!_model.dirty || await confirmModelDiscard(context)) {
+      await _model.reload();
+    }
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    _nameFocus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => ModelEditorScaffold(
+      title: widget.group == null ? '添加路由' : '编辑路由',
+      dirty: _model.dirty,
+      saving: _model.saving,
+      onSave: _save,
+      body: CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ModelConnectionFailureNotice(message: _model.saveError),
+                  if (_model.conflict)
+                    TextButton(
+                      onPressed: _model.saving ? null : _reload,
+                      child: const Text('重新读取'),
+                    ),
+                  TextField(
+                    key: const Key('routing-name'),
+                    controller: _model.name,
+                    focusNode: _nameFocus,
+                    enabled: !_model.saving,
+                    decoration: InputDecoration(
+                      labelText: '名称',
+                      errorText: _model.nameError,
+                      errorMaxLines: 4,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  DropdownButtonFormField<ModelRoutingStrategy>(
+                    key: ValueKey('routing-strategy-${_model.strategy.name}'),
+                    initialValue: _model.strategy,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: '策略'),
+                    items: [
+                      for (final strategy in ModelRoutingStrategy.values)
+                        DropdownMenuItem(
+                          value: strategy,
+                          child: Text(routingStrategyLabel(strategy)),
+                        ),
+                    ],
+                    onChanged: _model.saving
+                        ? null
+                        : (value) {
+                            if (value != null) _model.setStrategy(value);
+                          },
+                  ),
+                  if (_model.strategy == ModelRoutingStrategy.ordered) ...[
+                    const SizedBox(height: 20),
+                    DropdownButtonFormField<int>(
+                      key: ValueKey(
+                        'routing-attempts-${_model.maxAttempts}-${_model.attemptsLimit}',
+                      ),
+                      initialValue: _model.maxAttempts,
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: '最多请求',
+                        errorText: _model.attemptsError,
+                        errorMaxLines: 4,
+                      ),
+                      items: [
+                        for (var i = 1; i <= _model.attemptsLimit; i++)
+                          DropdownMenuItem(value: i, child: Text('$i')),
+                      ],
+                      onChanged: _model.saving
+                          ? null
+                          : (value) {
+                              if (value != null) _model.setMaxAttempts(value);
+                            },
+                    ),
+                    const SizedBox(height: 8),
+                    const Text('备用请求也可能计费'),
+                  ],
+                  const SizedBox(height: 24),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '模型',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                      TextButton(
+                        key: const Key('routing-add-members'),
+                        onPressed: _model.saving ? null : _add,
+                        child: const Text('添加成员'),
+                      ),
+                    ],
+                  ),
+                  ModelConnectionFailureNotice(message: _model.membersError),
+                ],
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverReorderableList(
+              itemCount: _model.members.length,
+              onReorderItem: _model.saving ? (_, _) {} : _model.move,
+              itemBuilder: (context, index) {
+                final ref = _model.members[index];
+                final providerName =
+                    _model.configuration.provider(ref.providerId)?.name ?? '';
+                final selected = _model.picked == ref;
+                return ModelRoutingMemberTile(
+                  key: ValueKey(ref),
+                  tileKey: ValueKey(
+                    'model-member:${ref.providerId}:${ref.modelId}',
+                  ),
+                  modelId: ref.modelId,
+                  providerName: providerName,
+                  index: index,
+                  manual: _model.strategy == ModelRoutingStrategy.manual,
+                  selected: selected,
+                  saving: _model.saving,
+                  onPick: _model.strategy == ModelRoutingStrategy.manual
+                      ? () => _model.pick(ref)
+                      : null,
+                  onMoveUp: index > 0
+                      ? () => _model.move(index, index - 1)
+                      : null,
+                  onMoveDown: index + 1 < _model.members.length
+                      ? () => _model.move(index, index + 1)
+                      : null,
+                  onRemove: () => _model.remove(ref),
+                );
+              },
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 32)),
+        ],
+      ),
+    ),
+  );
+}

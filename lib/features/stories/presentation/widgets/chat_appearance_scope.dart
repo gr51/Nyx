@@ -1,0 +1,67 @@
+// 将会话外观应用到当前子树，缓存主题以免流式更新扰动阅读位置。
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/app_theme.dart';
+import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+
+import '../../domain/models/chat_appearance_overrides.dart';
+import 'chat_appearance_adapter.dart';
+
+export 'chat_appearance_adapter.dart' show ChatAppearanceAdapter;
+
+class ChatAppearanceScope extends StatefulWidget {
+  const ChatAppearanceScope({
+    super.key,
+    required this.overrides,
+    required this.defaults,
+    required this.child,
+  });
+
+  final ChatAppearanceOverrides? overrides;
+  final NyxAppearance defaults;
+  final Widget child;
+
+  @override
+  State<ChatAppearanceScope> createState() => _ChatAppearanceScopeState();
+}
+
+class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
+  ChatAppearanceOverrides? _overrides;
+  NyxAppearance? _defaults;
+  Brightness? _brightness;
+  ThemeData? _theme;
+
+  @override
+  Widget build(BuildContext context) {
+    final appearance = ChatAppearanceAdapter.resolve(
+      widget.overrides,
+      widget.defaults,
+    );
+    final brightness = ChatAppearanceAdapter.brightnessFor(
+      appearance.mode,
+      MediaQuery.platformBrightnessOf(context),
+    );
+    if (_theme == null ||
+        _overrides != widget.overrides ||
+        _defaults != widget.defaults ||
+        _brightness != brightness) {
+      _overrides = widget.overrides;
+      _defaults = widget.defaults;
+      _brightness = brightness;
+      _theme = buildNyxTheme(appearance.tokensFor(brightness));
+    }
+    final overlay =
+        (brightness == Brightness.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+              systemNavigationBarContrastEnforced: false,
+            );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlay,
+      child: Theme(data: _theme!, child: widget.child),
+    );
+  }
+}

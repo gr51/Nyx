@@ -1,0 +1,133 @@
+// 集中定义应用二级路由，并为各功能页面注入导航回调与依赖。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/appearance/presentation/pages/appearance_hub_page.dart';
+import 'package:nyx/features/appearance/presentation/pages/bubble_layout_page.dart';
+import 'package:nyx/features/appearance/presentation/pages/canvas_settings_page.dart';
+import 'package:nyx/features/appearance/presentation/pages/custom_style_page.dart';
+import 'package:nyx/features/appearance/presentation/pages/typography_settings_page.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/library/presentation/pages/library_page.dart';
+import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
+import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
+import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
+import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
+import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
+
+import 'theme/nyx_appearance_controller.dart';
+
+/// The app owns all secondary destinations; features expose only callbacks.
+abstract final class NyxRoutes {
+  static const settings = '/settings';
+  static const characters = '/characters';
+  static const studio = '/studio';
+  static const modelSettings = '/model-settings';
+  static const appearance = '/appearance';
+  static const canvas = '/appearance/canvas';
+  static const bubbleLayout = '/appearance/bubble-layout';
+  static const typography = '/appearance/typography';
+  static const customStyle = '/appearance/custom-style';
+  static const lorebooks = '/lorebooks';
+  static const presets = '/presets';
+  static const regex = '/regex';
+  static const plugins = '/plugins';
+  static const quickPhrases = '/quick-phrases';
+  static const personas = '/personas';
+  static const memory = '/memory';
+  static const localAssets = '/local-assets';
+
+  static Map<String, WidgetBuilder> builders({
+    required NyxAppearanceController appearance,
+    required VoidCallback onImport,
+    required Future<SavedCharacter?> Function() onImportCharacter,
+    required ValueChanged<CharacterCard> onSelectCharacter,
+    CharacterRepository? characterRepository,
+    required ResourceCatalogRepository resourceRepository,
+    required PluginPackageRepository pluginPackageRepository,
+    ModelConnectionRepository? modelConnectionRepository,
+    ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
+  }) {
+    Widget page(Widget child) => child;
+    final resources = resourceRepository;
+
+    return {
+      settings: (context) => ValueListenableBuilder<NyxAppearance>(
+        valueListenable: appearance,
+        builder: (context, current, child) => SettingsPage(
+          themeMode: current.mode,
+          onThemeModeChanged: appearance.setMode,
+        ),
+      ),
+      characters: (context) => LibraryPage(
+        onImport: onImportCharacter,
+        repository: characterRepository,
+        onSelect: onSelectCharacter,
+        onOpenSettings: () => Navigator.of(context).pushNamed(settings),
+      ),
+      studio: (context) => StudioPage(
+        onImport: onImport,
+        onOpenModelSettings: () =>
+            Navigator.of(context).pushNamed(modelSettings),
+        onOpenLorebooks: () => Navigator.of(context).pushNamed(lorebooks),
+        onOpenPresets: () => Navigator.of(context).pushNamed(presets),
+        onOpenRegex: () => Navigator.of(context).pushNamed(regex),
+        onOpenPlugins: () => Navigator.of(context).pushNamed(plugins),
+        onOpenQuickPhrases: () => Navigator.of(context).pushNamed(quickPhrases),
+        onOpenPersonas: () => Navigator.of(context).pushNamed(personas),
+        onOpenMemory: () => Navigator.of(context).pushNamed(memory),
+        onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
+        onOpenAppearance: () =>
+            Navigator.of(context).pushNamed(NyxRoutes.appearance),
+      ),
+      modelSettings: (context) => ModelSettingsPage(
+        repository: modelConnectionRepository,
+        onChanged: onModelConfigurationChanged,
+      ),
+      NyxRoutes.appearance: (context) => AppearanceHubPage(
+        onSelectTheme: (preset) => appearance.selectPreset(
+          preset,
+          MediaQuery.platformBrightnessOf(context),
+        ),
+        onOpenCanvas: () => Navigator.of(context).pushNamed(canvas),
+        onOpenBubbleLayout: () => Navigator.of(context).pushNamed(bubbleLayout),
+        onOpenTypography: () => Navigator.of(context).pushNamed(typography),
+        onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
+      ),
+      canvas: (context) => page(const CanvasSettingsPage()),
+      bubbleLayout: (context) =>
+          BubbleLayoutPage(onLayoutChanged: appearance.setLayout),
+      typography: (context) => TypographySettingsPage(
+        onReadingSizeChanged: appearance.setReadingSize,
+      ),
+      customStyle: (context) => page(const CustomStylePage()),
+      lorebooks: (context) => WorkshopResourcesPage(
+        kind: ResourceKind.worldbook,
+        repository: resources,
+      ),
+      presets: (context) => WorkshopResourcesPage(
+        kind: ResourceKind.preset,
+        repository: resources,
+      ),
+      regex: (context) => WorkshopResourcesPage(
+        kind: ResourceKind.regex,
+        repository: resources,
+      ),
+      plugins: (context) => PluginsPage(repository: pluginPackageRepository),
+      quickPhrases: (context) => WorkshopResourcesPage(
+        kind: ResourceKind.quickPhrase,
+        repository: resources,
+      ),
+      personas: (context) => page(const PersonasPage()),
+      memory: (context) => page(const MemorySettingsPage()),
+      localAssets: (context) => LocalAssetsPage(onImport: onImport),
+    };
+  }
+}

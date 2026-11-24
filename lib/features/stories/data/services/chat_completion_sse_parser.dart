@@ -1,0 +1,217 @@
+// 有界解析流式聊天事件，处理字节分帧、完成证据和脱敏协议错误。
+import 'dart:convert';
+
+import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_generation_event.dart';
+
+/// Incremental, bounded parsing of a single OpenAI-compatible text choice.
+///
+/// Bytes are framed before decoding so neither split UTF-8 characters nor split
+/// CRLF delimiters need an unbounded decoder/line-splitter buffer. Call [close]
+/// at EOF: only a complete finish event or `[DONE]` proves completion.
+final class ChatCompletionSseParser {
+  ChatCompletionSseParser({
+    this.maxResponseBytes = 4 * 1024 * 1024,
+    this.maxEventBytes = 64 * 1024,
+    this.maxContentBytes = 512 * 1024,
+  }) : assert(maxResponseBytes > 0),
+       assert(maxEventBytes > 0),
+       assert(maxContentBytes > 0);
+
+  final int maxResponseBytes;
+  final int maxEventBytes;
+  final int maxContentBytes;
+
+  final _line = <int>[];
+  final _data = StringBuffer();
+  int _responseBytes = 0;
+  int _eventBytes = 0;
+  int _contentBytes = 0;
+  bool _afterCr = false;
+  bool _firstLine = true;
+  bool _hasData = false;
+  bool _hasRefusal = false;
+  bool _closed = false;
+  bool _complete = false;
+  String? _eventType;
+
+  bool get isComplete => _complete;
+
+  Iterable<ChatGenerationEvent> add(List<int> chunk) sync* {
+    if (_closed || _complete) return;
+    if (chunk.length > maxResponseBytes - _responseBytes) {
+      throw const ChatFailure(ChatFailureKind.responseTooLarge);
+    }
+    _responseBytes += chunk.length;
+    for (final byte in chunk) {
+      // CRLF is one logical newline, including when split across network chunks.
+      if (_afterCr) {
+        _afterCr = false;
+        if (byte == 10) continue;
+      }
+      if (++_eventBytes > maxEventBytes) {
+        throw const ChatFailure(ChatFailureKind.responseTooLarge);
+      }
+      if (byte == 13 || byte == 10) {
+        _afterCr = byte == 13;
+        final line = _decodeLine();
+        _line.clear();
+        if (line.isEmpty) {
+          yield* _dispatch();
+          if (_complete) return;
+        } else if (!line.startsWith(':')) {
+          final colon = line.indexOf(':');
+          final field = colon < 0 ? line : line.substring(0, colon);
+          var value = colon < 0 ? '' : line.substring(colon + 1);
+          if (value.startsWith(' ')) value = value.substring(1);
+          if (field == 'data') {
+            if (_hasData) _data.write('\n');
+            _hasData = true;
+            _data.write(value);
+          } else if (field == 'event') {
+            _eventType = value;
+          }
+        }
+      } else {
+        _line.add(byte);
+      }
+    }
+  }
+
+  Iterable<ChatGenerationEvent> close() sync* {
+    if (_closed || _complete) return;
+    _closed = true;
+    // Validate a trailing partial UTF-8 sequence, but do not dispatch an SSE
+    // event missing its blank-line terminator (even an unterminated [DONE]).
+    if (_line.isNotEmpty) _decodeLine();
+    throw const ChatFailure(ChatFailureKind.interrupted);
+  }
+
+  String _decodeLine() {
+    try {
+      var text = utf8.decode(_line);
+      if (_firstLine && text.isNotEmpty && text.codeUnitAt(0) == 0xfeff) {
+        text = text.substring(1);
+      }
+      _firstLine = false;
+      return text;
+    } catch (_) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+  }
+
+  Iterable<ChatGenerationEvent> _dispatch() sync* {
+    final data = _data.toString();
+    final hasData = _hasData;
+    final eventType = _eventType;
+    _data.clear();
+    _hasData = false;
+    _eventType = null;
+    _eventBytes = 0;
+    if (eventType == 'error') {
+      throw const ChatFailure(ChatFailureKind.request);
+    }
+    if (!hasData || data.trim().isEmpty) return;
+    if (data.trim() == '[DONE]') {
+      yield _finish(ChatFinishReason.stop);
+      return;
+    }
+
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(data);
+    } catch (_) {
+      // Never propagate parser diagnostics, which can contain response text.
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    if (decoded['error'] != null) {
+      throw const ChatFailure(ChatFailureKind.request);
+    }
+    final choices = decoded['choices'];
+    if (choices is! List) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    // A usage-only chunk has no choices. Role-only and empty deltas below also
+    // carry no text and must not be mistaken for the terminal event.
+    if (choices.isEmpty) return;
+    if (choices.length != 1) {
+      throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+    }
+    final choice = choices.single;
+    if (choice is! Map<String, dynamic>) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    if ((choice['index'] != null && choice['index'] != 0) ||
+        choice['message'] != null) {
+      throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+    }
+    final finish = choice['finish_reason'];
+    final ChatFinishReason? reason = switch (finish) {
+      null => null,
+      'stop' => ChatFinishReason.stop,
+      'length' => ChatFinishReason.length,
+      'content_filter' => ChatFinishReason.contentFilter,
+      String() => throw const ChatFailure(ChatFailureKind.unsupportedResponse),
+      _ => throw const ChatFailure(ChatFailureKind.invalidResponse),
+    };
+    final delta = choice['delta'];
+    if (delta == null && reason != null) {
+      yield _finish(reason);
+      return;
+    }
+    if (delta is! Map<String, dynamic>) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    if (delta['tool_calls'] != null || delta['function_call'] != null) {
+      throw const ChatFailure(ChatFailureKind.unsupportedResponse);
+    }
+    if (delta['role'] != null && delta['role'] != 'assistant') {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    final content = delta['content'];
+    final refusal = delta['refusal'];
+    if ((content != null && content is! String) ||
+        (refusal != null && refusal is! String)) {
+      throw const ChatFailure(ChatFailureKind.invalidResponse);
+    }
+    // Decode/validate the whole event before exposing either text field. Each
+    // field is already bounded by the event limit before its UTF-8 allocation.
+    final texts = [
+      if (content is String) content,
+      if (refusal is String) refusal,
+    ];
+    var addedBytes = 0;
+    for (final text in texts) {
+      addedBytes += utf8.encode(text).length;
+      if (addedBytes > maxContentBytes - _contentBytes) {
+        throw const ChatFailure(ChatFailureKind.responseTooLarge);
+      }
+    }
+    _contentBytes += addedBytes;
+    if (refusal is String && refusal.isNotEmpty) _hasRefusal = true;
+    for (final text in texts) {
+      if (text.isNotEmpty) yield ChatTextDelta(text);
+    }
+    if (reason != null) yield _finish(reason);
+  }
+
+  ChatCompleted _finish(ChatFinishReason reason) {
+    // Refusal text is visible output, but still a filtered result, not an
+    // ordinary successful answer. Preserve an explicit length/filter reason.
+    if (_hasRefusal && reason == ChatFinishReason.stop) {
+      reason = ChatFinishReason.contentFilter;
+    }
+    if (_contentBytes == 0) {
+      throw ChatFailure(switch (reason) {
+        ChatFinishReason.stop => ChatFailureKind.emptyResponse,
+        ChatFinishReason.length => ChatFailureKind.length,
+        ChatFinishReason.contentFilter => ChatFailureKind.contentFilter,
+      });
+    }
+    _complete = true;
+    return ChatCompleted(reason);
+  }
+}

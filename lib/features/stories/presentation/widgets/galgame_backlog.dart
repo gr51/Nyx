@@ -1,0 +1,85 @@
+// 以可滚动底部面板展示视觉小说模式的历史台词。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+
+typedef GalgameBacklogEntry = ({String speaker, String text});
+
+Future<void> showGalgameBacklog(
+  BuildContext context,
+  List<GalgameBacklogEntry> entries,
+) => showModalBottomSheet<void>(
+  context: context,
+  useSafeArea: true,
+  isScrollControlled: true,
+  constraints: const BoxConstraints(maxWidth: 560),
+  builder: (context) => FractionallySizedBox(
+    heightFactor: 0.74,
+    child: _GalgameBacklog(entries: entries),
+  ),
+);
+
+class _GalgameBacklog extends StatelessWidget {
+  const _GalgameBacklog({required this.entries});
+
+  final List<GalgameBacklogEntry> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return SafeArea(
+      top: false,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 8, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text('对话履历', style: theme.textTheme.titleMedium),
+                  ),
+                ),
+                IconButton(
+                  tooltip: '关闭履历',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.all(16),
+              itemCount: entries.length,
+              separatorBuilder: (context, index) => const Divider(height: 24),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    Text(
+                      entry.speaker,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: nyx.muted,
+                      ),
+                    ),
+                    Text(
+                      entry.text,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: nyx.readingSize,
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

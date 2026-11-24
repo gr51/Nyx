@@ -1,0 +1,37 @@
+// 约定共享目录读写与修订冲突的边界，不向调用方泄漏文档内容。
+import '../models/resource_catalog_snapshot.dart';
+
+enum ResourceCatalogIssue {
+  load,
+  save,
+  corrupt,
+  unsupported,
+  invalid,
+  tooLarge,
+  conflict,
+}
+
+final class ResourceCatalogException implements Exception {
+  const ResourceCatalogException(this.issue);
+  final ResourceCatalogIssue issue;
+}
+
+abstract class ResourceCatalogRepository {
+  Future<ResourceCatalogSnapshot> load();
+  Future<ResourceCatalogSnapshot> read() => load();
+
+  /// A fresh draft has a new opaque ID and revision zero. Always use the
+  /// returned snapshot: the repository, not the editor, assigns revisions.
+  Future<ResourceCatalogSnapshot> create(CatalogResource resource);
+
+  /// Both operations compare the ID, kind and revision of the opened resource.
+  /// Concurrent edits to unrelated resources need not invalidate this draft.
+  Future<ResourceCatalogSnapshot> update(CatalogResource resource);
+  Future<ResourceCatalogSnapshot> delete(CatalogResource resource);
+
+  /// Compares the snapshot revision. Null explicitly clears the default.
+  Future<ResourceCatalogSnapshot> setDefaultPreset(
+    String? id, {
+    required int expectedRevision,
+  });
+}

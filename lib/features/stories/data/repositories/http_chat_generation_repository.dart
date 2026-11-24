@@ -1,0 +1,382 @@
+// 使用独立 HTTP 客户端执行可取消、有限时和有界的兼容接口流式生成。
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
+import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
+
+import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_generation_event.dart';
+import '../../domain/models/chat_message.dart';
+import '../../domain/repositories/chat_generation_repository.dart';
+import '../services/chat_completion_sse_parser.dart';
+
+/// One owned HTTP client per generation, with no retries, discovery or fallback.
+final class HttpChatGenerationRepository implements ChatGenerationRepository {
+  const HttpChatGenerationRepository({
+    this._clientFactory,
+    this.headerTimeout = const Duration(seconds: 30),
+    this.idleTimeout = const Duration(seconds: 30),
+    this.totalTimeout = const Duration(minutes: 3),
+    this.maxTokens = 1024,
+    int maxRequestBytes = 256 * 1024,
+    this.maxResponseBytes = 4 * 1024 * 1024,
+    this.maxEventBytes = 64 * 1024,
+    this.maxContentBytes = 512 * 1024,
+  }) : // The request ceiling is a hard bound, even with assertions disabled.
+       maxRequestBytes = maxRequestBytes > 256 * 1024
+           ? 256 * 1024
+           : maxRequestBytes,
+       assert(maxTokens > 0),
+       assert(maxRequestBytes > 0),
+       assert(maxResponseBytes > 0),
+       assert(maxEventBytes > 0),
+       assert(maxContentBytes > 0);
+
+  final http.Client Function()? _clientFactory;
+  final Duration headerTimeout;
+  final Duration idleTimeout;
+  final Duration totalTimeout;
+  final int maxTokens;
+  final int maxRequestBytes;
+  final int maxResponseBytes;
+  final int maxEventBytes;
+  final int maxContentBytes;
+
+  @override
+  ChatGeneration generate({
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+  }) => _HttpChatGeneration(this, connection, messages);
+}
+
+final class _HttpChatGeneration implements ChatGeneration {
+  _HttpChatGeneration(
+    this._settings,
+    this._connection,
+    List<ChatMessage> messages,
+  )
+    // Even empty messages need more than 29 JSON bytes each. Check before
+    // copying a caller's potentially huge list; strings themselves stay shared.
+    : _messages = messages.length > _settings.maxRequestBytes ~/ 29
+          ? null
+          : List<ChatMessage>.unmodifiable(messages) {
+    _controller = StreamController<ChatGenerationEvent>(
+      sync: true,
+      onListen: () => scheduleMicrotask(_start),
+      onCancel: cancel,
+      onPause: () {
+        _paused = true;
+        _pauseBody();
+      },
+      onResume: () {
+        _paused = false;
+        _pump();
+        if (!_stopped && !_paused && _bodyPaused) {
+          _bodyPaused = false;
+          _body?.resume();
+        }
+        _closeOutput();
+      },
+    );
+  }
+
+  final HttpChatGenerationRepository _settings;
+  final ModelConnection _connection;
+  final List<ChatMessage>? _messages;
+  final _abort = Completer<void>();
+  late final StreamController<ChatGenerationEvent> _controller;
+  http.Client? _client;
+  StreamSubscription<List<int>>? _body;
+  ChatCompletionSseParser? _parser;
+  Iterator<ChatGenerationEvent>? _pending;
+  ChatFailure? _failure;
+  Timer? _headersTimer;
+  Timer? _idleTimer;
+  Timer? _totalTimer;
+  bool _stopped = false;
+  bool _cancelled = false;
+  bool _paused = false;
+  bool _bodyPaused = false;
+  bool _emitting = false;
+  bool _outputClosed = false;
+  bool _responseAccepted = false;
+
+  @override
+  Stream<ChatGenerationEvent> get events => _controller.stream;
+
+  @override
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _failure = null;
+    _stop();
+    _closeOutput();
+  }
+
+  Future<void> _start() async {
+    if (_stopped) return;
+    try {
+      final ModelConnection connection;
+      try {
+        connection = ModelConnectionValidation.normalize(_connection);
+      } catch (_) {
+        throw const ChatFailure(ChatFailureKind.invalidConnection);
+      }
+      final messages = _messages;
+      if (messages == null) {
+        throw const ChatFailure(ChatFailureKind.requestTooLarge);
+      }
+      final bytes = _encodeRequest(connection, messages);
+      final request =
+          http.AbortableRequest(
+              'POST',
+              Uri.parse('${connection.baseUrl}/chat/completions'),
+              abortTrigger: _abort.future,
+            )
+            ..followRedirects = false
+            ..maxRedirects = 0
+            ..headers['Accept'] = 'text/event-stream'
+            ..headers['Content-Type'] = 'application/json; charset=utf-8'
+            ..bodyBytes = bytes;
+      if (connection.apiKey.isNotEmpty) {
+        request.headers['Authorization'] = 'Bearer ${connection.apiKey}';
+      }
+      final client = _settings._clientFactory?.call() ?? http.Client();
+      // A supplied factory may synchronously cancel this generation.
+      if (_stopped) {
+        try {
+          client.close();
+        } catch (_) {
+          // Cleanup failures never cross the transport boundary.
+        }
+        return;
+      }
+      _client = client;
+      _headersTimer = Timer(_settings.headerTimeout, _timeout);
+      _totalTimer = Timer(_settings.totalTimeout, _timeout);
+      final response = await client.send(request);
+      _headersTimer?.cancel();
+      if (_stopped) {
+        _discard(response);
+        return;
+      }
+      _responseAccepted = response.statusCode == 200;
+      final failure = switch (response.statusCode) {
+        200 => null,
+        401 || 403 => ChatFailureKind.authentication,
+        404 => ChatFailureKind.endpointNotFound,
+        429 => ChatFailureKind.rateLimited,
+        >= 300 && < 400 => ChatFailureKind.redirect,
+        _ => ChatFailureKind.request,
+      };
+      final contentType = response.headers['content-type'];
+      if (failure != null ||
+          (response.contentLength ?? 0) > _settings.maxResponseBytes ||
+          (contentType != null &&
+              contentType.split(';').first.trim().toLowerCase() !=
+                  'text/event-stream')) {
+        _discard(response);
+        throw ChatFailure(
+          failure ??
+              ((response.contentLength ?? 0) > _settings.maxResponseBytes
+                  ? ChatFailureKind.responseTooLarge
+                  : ChatFailureKind.invalidResponse),
+          phase: _responseAccepted
+              ? ChatFailurePhase.responseAccepted
+              : ChatFailurePhase.responseRejected,
+          statusCode: response.statusCode >= 100 && response.statusCode <= 599
+              ? response.statusCode
+              : null,
+        );
+      }
+      _parser = ChatCompletionSseParser(
+        maxResponseBytes: _settings.maxResponseBytes,
+        maxEventBytes: _settings.maxEventBytes,
+        maxContentBytes: _settings.maxContentBytes,
+      );
+      _resetIdle();
+      final subscription = response.stream.listen(
+        (chunk) {
+          if (_stopped || chunk.isEmpty) return;
+          _resetIdle();
+          _pending = _parser!.add(chunk).iterator;
+          _pump();
+        },
+        onError: (Object _) =>
+            _fail(const ChatFailure(ChatFailureKind.interrupted)),
+        onDone: () {
+          if (_stopped) return;
+          _pending = _parser!.close().iterator;
+          _pump();
+        },
+      );
+      _body = subscription;
+      // Also cover a custom client whose stream completes during listen().
+      if (_stopped) {
+        _body = null;
+        _cancelBody(subscription);
+      } else if (_paused) {
+        _pauseBody();
+      }
+    } on ChatFailure catch (failure) {
+      _fail(failure);
+    } catch (_) {
+      // URLs, headers, JSON and underlying exceptions never cross the boundary.
+      _fail(const ChatFailure(ChatFailureKind.request));
+    }
+  }
+
+  Uint8List _encodeRequest(
+    ModelConnection connection,
+    List<ChatMessage> messages,
+  ) {
+    final sink = _BoundedBytes(_settings.maxRequestBytes);
+    void json(Object? value) {
+      final encoder = JsonUtf8Encoder().startChunkedConversion(sink);
+      encoder.add(value);
+      encoder.close();
+    }
+
+    sink.add(utf8.encode('{"model":'));
+    json(connection.modelId);
+    sink.add(utf8.encode(',"messages":['));
+    for (var i = 0; i < messages.length; i++) {
+      if (i > 0) sink.add(const [44]);
+      final message = messages[i];
+      json({'role': message.role.value, 'content': message.content});
+    }
+    sink.add(
+      utf8.encode('],"stream":true,"max_tokens":${_settings.maxTokens}}'),
+    );
+    return sink.bytes.takeBytes();
+  }
+
+  void _pump() {
+    if (_emitting) return;
+    try {
+      while (!_stopped && !_paused && _pending != null) {
+        final iterator = _pending!;
+        if (!iterator.moveNext()) {
+          _pending = null;
+          break;
+        }
+        final event = iterator.current;
+        _emitting = true;
+        try {
+          _controller.add(event);
+        } finally {
+          _emitting = false;
+        }
+        if (event is ChatCompleted) _stop();
+      }
+    } on ChatFailure catch (failure) {
+      _fail(failure);
+    } catch (_) {
+      _fail(const ChatFailure(ChatFailureKind.invalidResponse));
+    }
+    _closeOutput();
+  }
+
+  void _pauseBody() {
+    // A listener can pause again while _pump resumes the same network chunk.
+    // Match each upstream pause exactly once rather than stacking pause counts.
+    if (_body == null || _bodyPaused) return;
+    _bodyPaused = true;
+    _body!.pause();
+  }
+
+  void _resetIdle() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_settings.idleTimeout, _timeout);
+  }
+
+  void _timeout() => _fail(const ChatFailure(ChatFailureKind.timeout));
+
+  void _fail(ChatFailure failure) {
+    if (_stopped) return;
+    _failure = _responseAccepted
+        ? failure.atPhase(ChatFailurePhase.responseAccepted)
+        : failure;
+    _stop();
+    _closeOutput();
+  }
+
+  void _stop() {
+    if (_stopped) return;
+    _stopped = true;
+    _pending = null;
+    _parser = null;
+    _headersTimer?.cancel();
+    _idleTimer?.cancel();
+    _totalTimer?.cancel();
+    if (!_abort.isCompleted) _abort.complete();
+    final body = _body;
+    _body = null;
+    if (body != null) _cancelBody(body);
+    final client = _client;
+    _client = null;
+    try {
+      client?.close();
+    } catch (_) {
+      // A cleanup diagnostic must not leak or prevent stream completion.
+    }
+  }
+
+  void _closeOutput() {
+    if (!_stopped || _outputClosed) return;
+    // Synchronous delivery prevents queued content escaping after cancel().
+    // Do not buffer a failure while paused: cancel() may still suppress it.
+    if (_emitting || (_paused && !_cancelled)) return;
+    final failure = _failure;
+    _failure = null;
+    _emitting = true;
+    try {
+      if (!_cancelled && failure != null) _controller.addError(failure);
+    } finally {
+      _emitting = false;
+    }
+    _outputClosed = true;
+    unawaited(_controller.close());
+  }
+
+  void _discard(http.StreamedResponse response) {
+    try {
+      _cancelBody(response.stream.listen((_) {}, onError: (Object _) {}));
+    } catch (_) {
+      // No error/status body is read or retained, even after late headers.
+    }
+  }
+
+  void _cancelBody(StreamSubscription<List<int>> subscription) {
+    try {
+      unawaited(
+        subscription.cancel().then<void>((_) {}, onError: (Object _) {}),
+      );
+    } catch (_) {
+      // Cleanup is best-effort and cannot delay abort/client close/output close.
+    }
+  }
+}
+
+/// The JSON encoder emits small chunks, so a huge or heavily escaped input
+/// string is rejected before allocating its full encoded representation.
+final class _BoundedBytes implements Sink<List<int>> {
+  _BoundedBytes(this.limit);
+
+  final int limit;
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> data) {
+    if (data.length > limit - bytes.length) {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    }
+    bytes.add(data);
+  }
+
+  @override
+  void close() {}
+}

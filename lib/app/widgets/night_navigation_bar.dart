@@ -1,3 +1,4 @@
+// 构建故事、角色与我的底部导航，并保持系统安全区内的稳定布局。
 import 'package:material_ui/material_ui.dart';
 
 /// Quiet bottom navigation with a stable footprint above the system inset.

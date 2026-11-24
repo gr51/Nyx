@@ -1,0 +1,120 @@
+// 组合角色搜索、筛选、加载提示与列表或空状态内容。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
+
+import 'library_character_tile.dart';
+
+import 'package:nyx/features/library/presentation/widgets/library_empty_state.dart';
+import 'package:nyx/features/library/presentation/widgets/library_filter_tabs.dart';
+import 'package:nyx/features/library/presentation/widgets/library_search_field.dart';
+
+/// Displays the current search results or the library empty state.
+class LibraryContent extends StatelessWidget {
+  const LibraryContent({
+    super.key,
+    required this.query,
+    required this.filter,
+    required this.characters,
+    required this.onSelect,
+    required this.onQueryChanged,
+    required this.onFilterChanged,
+    required this.onImport,
+    this.loadStatus,
+    this.testLoadFailed = false,
+  });
+
+  final String query;
+  final LibraryFilter filter;
+  final List<CharacterCard> characters;
+  final ValueChanged<CharacterCard> onSelect;
+  final ValueChanged<String> onQueryChanged;
+  final ValueChanged<LibraryFilter> onFilterChanged;
+  final VoidCallback onImport;
+  final Widget? loadStatus;
+  final bool testLoadFailed;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                LibrarySearchField(onQueryChanged: onQueryChanged),
+                const SizedBox(height: 16),
+                LibraryFilterTabs(selected: filter, onChanged: onFilterChanged),
+              ],
+            ),
+          ),
+        ),
+        if (loadStatus case final status?) SliverToBoxAdapter(child: status),
+        if (testLoadFailed)
+          const SliverToBoxAdapter(
+            child: ListTile(
+              title: Text('无法加载临时测试角色'),
+              subtitle: Text('检查测试目录中的角色卡与头像文件。'),
+            ),
+          ),
+        if (characters.isNotEmpty) ...[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            sliver: SliverToBoxAdapter(
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: onImport,
+                  icon: const Icon(Icons.file_upload_outlined),
+                  label: const Text('导入角色卡'),
+                ),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            sliver: SliverList.builder(
+              itemCount: characters.length,
+              itemBuilder: (context, index) {
+                final card = characters[index];
+                return LibraryCharacterTile(
+                  key: ValueKey(card.id),
+                  card: card,
+                  onSelect: onSelect,
+                );
+              },
+            ),
+          ),
+        ] else
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final remainingHeight =
+                  constraints.viewportMainAxisExtent -
+                  constraints.precedingScrollExtent;
+
+              // A minimum, not a fixed height: small screens, keyboards and
+              // scaled text can scroll naturally.
+              return SliverToBoxAdapter(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: remainingHeight > 0 ? remainingHeight : 0,
+                  ),
+                  child: Align(
+                    alignment: const Alignment(0, -0.45),
+                    child: LibraryEmptyState(
+                      query: query,
+                      filter: filter,
+                      onImport: onImport,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+}

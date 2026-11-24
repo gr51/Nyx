@@ -1,3 +1,4 @@
+# 检查指定 Android 设备后配置开发环境并启动 Flutter 调试，不重置或清理设备。
 param(
     [ValidateNotNullOrEmpty()]
     [string]$DeviceId = 'emulator-5590',
@@ -9,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'flutter-env.ps1')
-Set-YetanFlutterEnvironment -RootDir $projectRoot
+Set-NyxFlutterEnvironment -RootDir $projectRoot
 
 $adb = 'E:\Program Files\Android\Sdk\platform-tools\adb.exe'
 $devices = & $adb devices

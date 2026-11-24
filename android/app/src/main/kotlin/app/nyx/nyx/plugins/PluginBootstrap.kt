@@ -1,0 +1,65 @@
+// 创建局部 DOM 与异步存储 API，在 ESM 依赖及顶层 await 完成后激活插件。
+package app.nyx.nyx.plugins
+
+import org.json.JSONObject
+
+internal fun jsString(s: String): String = JSONObject.quote(s)
+    .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+
+internal fun pluginBootstrap(config: JSONObject) = """
+(() => {
+  'use strict';
+  if (window !== window.top || window.__nyxReceive) return;
+  const cfg = JSON.parse(${jsString(config.toString())});
+  const send = (method, capability, fields = {}) => NyxBridge.post(JSON.stringify({
+    sessionId: cfg.sessionId, instanceId: cfg.instanceId, sessionEpoch: cfg.sessionEpoch, run: cfg.run,
+    method, capability, ...fields
+  }));
+  // 不依赖资源请求回调去拦截实时通信或弹窗。CSP 同时禁用子文档与 worker。
+  for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCIceGatherer',
+                     'WebTransport','WebSocket','open','PaymentRequest','PresentationRequest']) {
+    Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false});
+  }
+  const pending = new Map(), listeners = new Map();
+  let sequence = 0;
+  const storage = (operation, key, value) => new Promise((resolve, reject) => {
+    if (pending.size >= 16 || typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
+        (operation === 'set' && (typeof value !== 'string' || value.length > 8192))) {
+      reject(new Error('invalid storage request')); return;
+    }
+    const id = ++sequence;
+    pending.set(id, {resolve, reject});
+    send(operation, 'storage.local', {id, key, value});
+  });
+  Object.defineProperty(window, '__nyxReceive', {value: msg => {
+    if (msg.kind === 'reply') {
+      const task = pending.get(msg.id); if (!task) return;
+      pending.delete(msg.id);
+      if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
+    } else if (msg.kind === 'event') {
+      for (const fn of [...(listeners.get(msg.name) || [])]) {
+        Promise.resolve().then(() => fn(msg.payload)).catch(() => send('failed','ui.render'));
+      }
+    }
+  }});
+  const ctx = {root: document.getElementById('panel')};
+  if (cfg.chat) {
+    ctx.context = cfg.context;
+    ctx.events = Object.freeze({on(name, fn) {
+      if (!['draft.changed','turn.saved','reply.completed'].includes(name) || typeof fn !== 'function')
+        throw new Error('unsupported event');
+      if (!listeners.has(name)) listeners.set(name, new Set());
+      listeners.get(name).add(fn); return () => listeners.get(name).delete(fn);
+    }});
+  }
+  if (cfg.storage) ctx.storage = Object.freeze({
+    initialState: Object.freeze(cfg.initialState), get: key => storage('get', key),
+    set: (key,value) => storage('set',key,value)
+  });
+  (async () => {
+    const module = await import(cfg.entry);
+    await module.activate(Object.freeze(ctx));
+    send('ready','ui.render');
+  })().catch(() => send('failed','ui.render'));
+})();
+""".trimIndent()

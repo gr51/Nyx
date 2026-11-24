@@ -1,0 +1,104 @@
+// 用现有外观控件编辑当前会话的已生效选项，由调用方接收并保存覆盖值。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/appearance/presentation/widgets/appearance_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/appearance_page_body.dart';
+import 'package:nyx/features/appearance/presentation/widgets/appearance_theme_grid.dart';
+import 'package:nyx/features/appearance/presentation/widgets/reading_layout_selector.dart';
+
+import '../../domain/models/chat_appearance_overrides.dart';
+import '../widgets/chat_appearance_scope.dart';
+
+class ChatAppearancePage extends StatelessWidget {
+  const ChatAppearancePage({
+    super.key,
+    required this.overrides,
+    required this.defaults,
+    required this.onChanged,
+    this.enabled = true,
+  });
+
+  final ChatAppearanceOverrides? overrides;
+  final NyxAppearance defaults;
+  final ValueChanged<ChatAppearanceOverrides?> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => ChatAppearanceScope(
+    overrides: overrides,
+    defaults: defaults,
+    child: Builder(builder: _buildPage),
+  );
+
+  Widget _buildPage(BuildContext context) {
+    final controls = AppearanceControlPanel(
+      children: [
+        const AppearanceSectionHeading('主题'),
+        AppearanceThemeGrid(
+          onSelect: enabled
+              ? (theme) => onChanged(
+                  ChatAppearanceAdapter.selectPreset(
+                    overrides,
+                    defaults,
+                    theme,
+                    MediaQuery.platformBrightnessOf(context),
+                  ),
+                )
+              : null,
+        ),
+        const AppearanceSectionHeading('阅读排版'),
+        ReadingLayoutSelector(
+          compact: false,
+          onChanged: enabled
+              ? (layout) => onChanged(
+                  ChatAppearanceAdapter.setLayout(overrides, layout),
+                )
+              : null,
+        ),
+        AppearanceSlider(
+          label: '正文字号',
+          value: context.nyx.readingSize.clamp(
+            nyxMinReadingSize,
+            nyxMaxReadingSize,
+          ),
+          min: nyxMinReadingSize,
+          max: nyxMaxReadingSize,
+          divisions:
+              ((nyxMaxReadingSize - nyxMinReadingSize) / nyxReadingSizeStep)
+                  .round(),
+          formatValue: (value) => '${value.toStringAsFixed(1)} 像素',
+          onChanged: (value) {
+            if (enabled) {
+              onChanged(ChatAppearanceAdapter.setReadingSize(overrides, value));
+            }
+          },
+        ),
+      ],
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('会话外观')),
+      body: AppearancePageBody(
+        children: [
+          if (enabled)
+            controls
+          else
+            Semantics(
+              enabled: false,
+              child: ExcludeFocus(
+                child: IgnorePointer(
+                  child: Opacity(opacity: 0.5, child: controls),
+                ),
+              ),
+            ),
+          OutlinedButton(
+            onPressed: enabled && overrides != null
+                ? () => onChanged(null)
+                : null,
+            child: const Text('恢复全局'),
+          ),
+        ],
+      ),
+    );
+  }
+}

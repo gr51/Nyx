@@ -1,0 +1,115 @@
+// 编解码私有安装收据，保存不可变已验证文件索引及内容哈希，避免任意目录枚举。
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import '../../domain/models/plugin_package.dart';
+import 'plugin_archive_validator.dart';
+import 'plugin_manifest_codec.dart';
+
+final class PluginInstallationReceipt {
+  PluginInstallationReceipt(this.installation, Map<String, String> hashes)
+    : hashes = Map.unmodifiable(hashes);
+  final PluginInstallation installation;
+  final Map<String, String> hashes;
+}
+
+abstract final class PluginInstallationReceiptCodec {
+  static const maxBytes = 256 * 1024;
+
+  static List<int> encode(
+    PluginInstallation installation,
+    ValidatedPluginPackage package,
+  ) => utf8.encode(
+    jsonEncode({
+      'manifest': PluginManifestCodec.encode(installation.manifest),
+      'digest': installation.digest,
+      'installedAt': installation.installedAt.toIso8601String(),
+      'grants': installation.grantedCapabilities
+          .map((item) => item.id)
+          .toList(),
+      'files': package.files.map(
+        (path, bytes) => MapEntry(path, sha256.convert(bytes).toString()),
+      ),
+    }),
+  );
+
+  static PluginInstallationReceipt decode(Uint8List bytes) {
+    try {
+      if (bytes.length > maxBytes) _fail('插件安装记录过大');
+      final value = jsonDecode(utf8.decode(bytes));
+      if (value is! Map<String, dynamic> ||
+          value.length != 5 ||
+          !value.keys.toSet().containsAll({
+            'manifest',
+            'digest',
+            'installedAt',
+            'grants',
+            'files',
+          }) ||
+          value['digest'] is! String ||
+          value['installedAt'] is! String ||
+          value['grants'] is! List ||
+          value['files'] is! Map<String, dynamic>) {
+        _fail('插件安装记录无效');
+      }
+      final digest = value['digest'] as String;
+      if (!PluginManifestCodec.validDigest(digest)) _fail('插件安装指纹无效');
+      final manifest = PluginManifestCodec.decode(
+        utf8.encode(jsonEncode(value['manifest'])),
+      );
+      final grants = value['grants'] as List;
+      if (grants.any((item) => item is! String) ||
+          grants.toSet().length != grants.length ||
+          grants.length != manifest.capabilities.length ||
+          !manifest.capabilities.every((item) => grants.contains(item.id))) {
+        _fail('插件授权记录无效');
+      }
+      final files = value['files'] as Map<String, dynamic>;
+      if (files.isEmpty ||
+          files.length > const PluginPackageLimits().fileCount ||
+          files.keys.map((path) => path.toLowerCase()).toSet().length !=
+              files.length) {
+        _fail('插件文件索引大小无效');
+      }
+      final declared = {
+        'manifest.json',
+        manifest.entry,
+        ...manifest.css,
+        ...manifest.assets,
+      };
+      if (!declared.every(files.containsKey)) _fail('插件文件索引缺少清单引用');
+      final hashes = <String, String>{};
+      for (final entry in files.entries) {
+        PluginManifestCodec.checkPath(entry.key);
+        if (entry.value is! String ||
+            !PluginManifestCodec.validDigest(entry.value as String)) {
+          _fail('插件文件索引哈希无效');
+        }
+        if (!declared.contains(entry.key) &&
+            (entry.key.startsWith('assets/') ||
+                (!entry.key.endsWith('.js') && !entry.key.endsWith('.mjs')))) {
+          _fail('插件文件索引含非插件文件');
+        }
+        hashes[entry.key] = entry.value as String;
+      }
+      return PluginInstallationReceipt(
+        PluginInstallation(
+          manifest: manifest,
+          digest: digest,
+          installedAt: DateTime.parse(value['installedAt'] as String),
+          grantedCapabilities: manifest.capabilities,
+        ),
+        hashes,
+      );
+    } on PluginPackageException {
+      rethrow;
+    } catch (_) {
+      _fail('插件安装记录无效');
+    }
+  }
+
+  static Never _fail(String message) =>
+      throw PluginPackageException('storage', message);
+}

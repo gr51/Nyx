@@ -1,3 +1,4 @@
+# 校验虚拟机服务地址并准备开发环境，启动连接该服务的 Dart DevTools 浏览器页面。
 param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
@@ -13,7 +14,7 @@ if (-not [System.Uri]::TryCreate($VmServiceUri, [System.UriKind]::Absolute, [ref
 
 $projectRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'flutter-env.ps1')
-Set-YetanFlutterEnvironment -RootDir $projectRoot
+Set-NyxFlutterEnvironment -RootDir $projectRoot
 
 $dart = 'E:\Program Files\flutter-sdk\flutter\bin\dart.bat'
 & $dart devtools --launch-browser $VmServiceUri

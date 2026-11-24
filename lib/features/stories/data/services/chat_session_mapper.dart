@@ -1,0 +1,346 @@
+// 严格映射有版本和大小上限的会话文档，隔离序列化与中断恢复。
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:nyx/features/library/domain/models/character_card.dart';
+
+import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_resource_selection.dart';
+import '../../domain/models/chat_session_failure.dart';
+import '../../domain/models/chat_session_snapshot.dart';
+import '../../domain/models/chat_turn.dart';
+import 'chat_appearance_mapper.dart';
+import 'chat_routing_mapper.dart';
+import 'chat_plugin_grant_mapper.dart';
+import 'chat_resource_mapper.dart';
+import 'chat_session_target_mapper.dart';
+import 'chat_session_recovery.dart';
+
+abstract final class ChatSessionMapper {
+  static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
+  static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
+  static const maxFileBytes = 8 * 1024 * 1024;
+  static const maxTurns = 1024;
+  static const maxRevision = 0x1fffffffffffff;
+  static const maxCharacterText = 64 * 1024;
+  static const maxUserText = 256 * 1024;
+  static const maxAssistantText = 512 * 1024;
+  static const _rootKeys = {
+    'version',
+    'id',
+    'revision',
+    'createdAt',
+    'updatedAt',
+    'character',
+    'opening',
+    'draft',
+    'restoredTurnId',
+    'failure',
+    'turns',
+  };
+  static const _characterKeys = {
+    'id',
+    'name',
+    'description',
+    'personality',
+    'scenario',
+    'tags',
+    'openingMessage',
+    'format',
+    'hasLorebook',
+  };
+  static const _turnKeys = {
+    'id',
+    'userText',
+    'assistantText',
+    'status',
+    'failure',
+  };
+
+  static bool isSafeId(String id) => safeId.stringMatch(id) == id;
+
+  static Map<String, Object?> encode(ChatSessionSnapshot value) {
+    final document = _document(value);
+    _bytes(document); // Enforce the total UTF-8 limit as well as field limits.
+    return document;
+  }
+
+  static Uint8List encodeBytes(ChatSessionSnapshot value) =>
+      _bytes(_document(value));
+
+  static Map<String, Object?> _document(ChatSessionSnapshot value) {
+    if (!isSafeId(value.id)) _invalid();
+    if (value.turns.length > maxTurns) _tooLarge();
+    final document = <String, Object?>{
+      'version': 5,
+      'resources': ChatResourceMapper.selection(value.resources),
+      'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
+      'modelTarget': ChatSessionTargetMapper.encode(value.modelTarget),
+      'appearance': ChatAppearanceMapper.encode(value.appearanceOverrides),
+      'id': value.id,
+      'revision': value.revision,
+      'createdAt': value.createdAt.toUtc().toIso8601String(),
+      'updatedAt': value.updatedAt.toUtc().toIso8601String(),
+      'character': <String, Object?>{
+        'id': value.character.id,
+        'name': value.character.name,
+        'description': value.character.description,
+        'personality': value.character.personality,
+        'scenario': value.character.scenario,
+        'tags': value.character.tags,
+        'openingMessage': value.character.openingMessage,
+        'format': value.character.format.name,
+        'hasLorebook': value.character.hasLorebook,
+      },
+      // The rendered greeting and the original character template are distinct.
+      'opening': value.opening,
+      'draft': value.draft,
+      'restoredTurnId': value.restoredTurnId,
+      'failure': value.failure?.name,
+      'routingCursors': ChatRoutingMapper.cursors(value.routingCursors),
+      'turns': [
+        for (final turn in value.turns)
+          <String, Object?>{
+            'id': turn.id,
+            'userText': turn.userText,
+            'assistantText': turn.assistantText,
+            'status': turn.status.name,
+            'failure': turn.failure?.name,
+            'routing': ChatRoutingMapper.routing(turn.routing),
+            'resources': ChatResourceMapper.pins(turn.resourcePins),
+          },
+      ],
+    };
+    _snapshot(document, fileId: value.id);
+    return document;
+  }
+
+  static Uint8List _bytes(Map<String, Object?> document) {
+    final output = _BoundedSessionBytes();
+    final encoder = JsonUtf8Encoder().startChunkedConversion(output);
+    encoder.add(document);
+    encoder.close();
+    return output.bytes.takeBytes();
+  }
+
+  /// Disabling recovery is only for comparing a committed revision on save.
+  static ChatSessionSnapshot decode(
+    List<int> bytes, {
+    required String fileId,
+    bool recoverInterrupted = true,
+  }) {
+    if (bytes.length > maxFileBytes) _tooLarge();
+    try {
+      final snapshot = _snapshot(
+        jsonDecode(utf8.decode(bytes, allowMalformed: false)),
+        fileId: fileId,
+      );
+      return recoverInterrupted ? recoverChatSession(snapshot) : snapshot;
+    } on ChatSessionFailure {
+      rethrow;
+    } on FormatException {
+      _invalid();
+    }
+  }
+
+  static ChatSessionSnapshot _snapshot(
+    Object? value, {
+    required String fileId,
+  }) {
+    if (value is! Map<String, Object?>) _invalid();
+    final version = value['version'];
+    if (version is! int || version < 1 || version > 5) _invalid();
+    final root = _object(value, {
+      ..._rootKeys,
+      if (version >= 2) 'routingCursors',
+      if (version >= 3) ...{'modelTarget', 'appearance'},
+      if (version >= 4) 'resources',
+      if (version >= 5) 'pluginGrants',
+    });
+    if (root['id'] != fileId || !isSafeId(fileId)) {
+      _invalid();
+    }
+    final revision = root['revision'];
+    if (revision is! int || revision < 1 || revision > maxRevision) _invalid();
+    final created = _date(root, 'createdAt');
+    final updated = _date(root, 'updatedAt');
+    if (updated.isBefore(created)) _invalid();
+    final character = _character(root['character']);
+    final entries = root['turns'];
+    if (entries is! List) _invalid();
+    if (entries.length > maxTurns) _tooLarge();
+    final turns = <ChatTurn>[];
+    final ids = <String>{};
+    for (final value in entries) {
+      final entry = _object(value, {
+        ..._turnKeys,
+        if (version >= 2) 'routing',
+        if (version >= 4) 'resources',
+      });
+      final id = _text(entry, 'id', 160, nonempty: true);
+      if (_turnId.stringMatch(id) != id || !ids.add(id)) _invalid();
+      final status = _enum(ChatTurnStatus.values, entry['status']);
+      final failure = _failure(entry['failure']);
+      final user = _text(entry, 'userText', maxUserText, nonempty: true);
+      final assistant = _text(entry, 'assistantText', maxAssistantText);
+      if ((status == ChatTurnStatus.complete && assistant.trim().isEmpty) ||
+          ((status == ChatTurnStatus.complete ||
+                  status == ChatTurnStatus.generating) &&
+              failure != null) ||
+          ((status == ChatTurnStatus.failed ||
+                  status == ChatTurnStatus.truncated) &&
+              failure == null)) {
+        _invalid();
+      }
+      turns.add(
+        ChatTurn(
+          id: id,
+          userText: user,
+          assistantText: assistant,
+          status: status,
+          failure: failure,
+          resourcePins: version >= 4
+              ? ChatResourceMapper.readPins(entry['resources'])
+              : null,
+          routing: version >= 2
+              ? ChatRoutingMapper.readRouting(entry['routing'])
+              : null,
+        ),
+      );
+    }
+    if (turns
+        .take(turns.length - (turns.isEmpty ? 0 : 1))
+        .any((turn) => turn.status == ChatTurnStatus.generating)) {
+      _invalid();
+    }
+    final draft = _text(root, 'draft', maxUserText);
+    final restored = root['restoredTurnId'];
+    if (restored != null) {
+      if (restored is! String || turns.isEmpty) _invalid();
+      final last = turns.last;
+      if (last.id != restored ||
+          draft.trim() != last.userText.trim() ||
+          last.status == ChatTurnStatus.complete ||
+          last.status == ChatTurnStatus.generating) {
+        _invalid();
+      }
+    }
+    return ChatSessionSnapshot(
+      id: fileId,
+      character: character,
+      opening: _text(root, 'opening', maxCharacterText),
+      createdAt: created,
+      updatedAt: updated,
+      revision: revision,
+      modelTarget: version >= 3
+          ? ChatSessionTargetMapper.read(root['modelTarget'])
+          : null,
+      appearanceOverrides: version >= 3
+          ? ChatAppearanceMapper.read(root['appearance'])
+          : null,
+      resources: version >= 4
+          ? ChatResourceMapper.readSelection(
+              root['resources'],
+              legacyPhrases: version == 4,
+            )
+          : const ChatResourceSelection.empty(),
+      pluginGrants: version >= 5
+          ? ChatPluginGrantMapper.decode(root['pluginGrants'])
+          : const [],
+      turns: turns,
+      draft: draft,
+      restoredTurnId: restored as String?,
+      failure: _failure(root['failure']),
+      routingCursors: version >= 2
+          ? ChatRoutingMapper.readCursors(root['routingCursors'])
+          : const [],
+    );
+  }
+
+  static CharacterCard _character(Object? value) {
+    final fields = _object(value, _characterKeys);
+    final tags = fields['tags'];
+    if (tags is! List) _invalid();
+    if (tags.length > 64) _tooLarge();
+    for (final tag in tags) {
+      if (tag is! String) _invalid();
+      if (tag.length > 120) _tooLarge();
+    }
+    if (fields['hasLorebook'] is! bool) _invalid();
+    return CharacterCard(
+      id: _text(fields, 'id', 256, nonempty: true),
+      name: _text(fields, 'name', 160, nonempty: true),
+      description: _text(fields, 'description', maxCharacterText),
+      personality: _text(fields, 'personality', maxCharacterText),
+      scenario: _text(fields, 'scenario', maxCharacterText),
+      openingMessage: _text(fields, 'openingMessage', maxCharacterText),
+      tags: List<String>.unmodifiable(tags.cast<String>()),
+      format: _enum(CharacterCardFormat.values, fields['format']),
+      source: TestCharacterSource.builtIn,
+      hasLorebook: fields['hasLorebook'] as bool,
+    );
+  }
+
+  static Map<String, Object?> _object(Object? value, Set<String> keys) {
+    if (value is! Map<String, Object?> ||
+        value.length != keys.length ||
+        !keys.every(value.containsKey)) {
+      _invalid();
+    }
+    return value;
+  }
+
+  static String _text(
+    Map<String, Object?> map,
+    String key,
+    int limit, {
+    bool nonempty = false,
+  }) {
+    final value = map[key];
+    if (value is! String || (nonempty && value.trim().isEmpty)) _invalid();
+    if (value.length > limit) _tooLarge();
+    return value;
+  }
+
+  static DateTime _date(Map<String, Object?> map, String key) {
+    final text = _text(map, key, 64);
+    final value = DateTime.tryParse(text);
+    // Canonical UTC only: reject invalid dates normalized by DateTime.parse.
+    if (value == null || !value.isUtc || value.toIso8601String() != text) {
+      _invalid();
+    }
+    return value;
+  }
+
+  static T _enum<T extends Enum>(List<T> values, Object? name) {
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    _invalid();
+  }
+
+  static ChatFailureKind? _failure(Object? value) =>
+      value == null ? null : _enum(ChatFailureKind.values, value);
+
+  static Never _invalid() =>
+      throw const ChatSessionFailure(ChatSessionFailureKind.invalidRecord);
+
+  static Never _tooLarge() =>
+      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
+}
+
+/// Stops encoding at the byte cap instead of materializing a huge JSON string.
+final class _BoundedSessionBytes implements Sink<List<int>> {
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    if (bytes.length + chunk.length > ChatSessionMapper.maxFileBytes) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
+    }
+    bytes.add(chunk);
+  }
+
+  @override
+  void close() {}
+}
