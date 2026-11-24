@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 
 class CharacterImportPreview extends StatelessWidget {
@@ -70,10 +71,13 @@ class CharacterImportPreview extends StatelessWidget {
         if (card.description.isNotEmpty)
           _PreviewText(
             title: '简介',
-            text: card.description.replaceAll('{{char}}', card.name),
+            text: previewCharacterText(card, card.description),
           ),
         if (card.openingMessage.isNotEmpty)
-          _PreviewText(title: '开场白', text: card.openingForChat),
+          _PreviewText(
+            title: '开场白',
+            text: previewCharacterText(card, card.openingMessage),
+          ),
       ],
     );
   }

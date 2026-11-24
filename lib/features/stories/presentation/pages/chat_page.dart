@@ -8,6 +8,7 @@ import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 
@@ -568,7 +569,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               : null,
           messages: presentChatMessages(
             character: character,
-            opening: model?.opening ?? character?.openingForChat ?? '',
+            opening:
+                model?.opening ??
+                (character == null
+                    ? ''
+                    : previewCharacterText(
+                        character,
+                        character.openingMessage,
+                      )),
             turns: model?.turns ?? const [],
             fixtures: model == null ? widget.messages : const [],
           ),

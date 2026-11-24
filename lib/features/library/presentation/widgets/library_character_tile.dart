@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
+import '../../domain/services/character_macros.dart';
 import 'character_portrait.dart';
 
 class LibraryCharacterTile extends StatelessWidget {
@@ -24,7 +25,7 @@ class LibraryCharacterTile extends StatelessWidget {
       TestCharacterSource.imported => '已导入',
       TestCharacterSource.test => '测试',
     };
-    final description = card.description.replaceAll('{{char}}', card.name);
+    final description = previewCharacterText(card, card.description);
     return Card(
       semanticContainer: false,
       clipBehavior: Clip.antiAlias,
@@ -53,10 +54,7 @@ class LibraryCharacterTile extends StatelessWidget {
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         Text(card.name, style: theme.textTheme.titleMedium),
-                        Text(
-                          sourceLabel,
-                          style: theme.textTheme.labelSmall,
-                        ),
+                        Text(sourceLabel, style: theme.textTheme.labelSmall),
                       ],
                     ),
                     if (description.isNotEmpty)

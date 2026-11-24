@@ -47,7 +47,7 @@ ChatSessionSnapshot _snapshot(
 }) => ChatSessionSnapshot(
   id: id,
   character: _character,
-  opening: _character.openingForChat,
+  opening: _character.openingMessage,
   createdAt: DateTime.utc(2026, 1, day),
   updatedAt: DateTime.utc(2026, 1, day),
   revision: 1,
@@ -332,7 +332,7 @@ void main() {
     await tester.tap(find.text('新建对话'));
     await tester.pumpAndSettle();
     expect(find.byType(ChatHistoryDrawer), findsNothing);
-    expect(find.text(_character.openingForChat), findsOneWidget);
+    expect(find.text(_character.openingMessage), findsOneWidget);
     expect(find.text('原问题'), findsNothing);
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
@@ -380,7 +380,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(chooses, 2);
     expect(sessions.records, hasLength(1));
-    expect(find.text(_character.openingForChat), findsOneWidget);
+    expect(find.text(_character.openingMessage), findsOneWidget);
     expect(generation.calls, isEmpty);
     expect(tester.takeException(), isNull);
   });

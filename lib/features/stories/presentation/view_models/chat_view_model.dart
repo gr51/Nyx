@@ -20,7 +20,6 @@ import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
-import '../../domain/services/chat_context_builder.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
@@ -160,7 +159,7 @@ final class ChatViewModel extends ChangeNotifier {
   ChatSession? get currentSession => _catalog.current;
   String? get sessionId => currentSession?.id;
   CharacterCard? get character => currentSession?.character;
-  String get opening => currentSession?.opening ?? '';
+  String get opening => currentSession?.openingText ?? '';
   String get draft => currentSession?.draft ?? _unselectedDraft;
   List<ChatTurn> get turns => List.unmodifiable(currentSession?.turns ?? []);
   List<ChatSession> get sessions => _catalog.sessions;
@@ -372,10 +371,7 @@ final class ChatViewModel extends ChangeNotifier {
         attempt.replace((_) => pending);
       }
       // Card notes go in last, so resource matching never sees them.
-      attempt.messages = applyCharacterInjections(
-        character: session.character,
-        messages: compiled.messages,
-      );
+      attempt.messages = session.withCharacterNotes(compiled.messages);
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';
@@ -481,6 +477,7 @@ final class ChatViewModel extends ChangeNotifier {
       selection: session.resources,
       messages: messages,
       retryPins: pins,
+      macros: session.macros,
     );
   }
 

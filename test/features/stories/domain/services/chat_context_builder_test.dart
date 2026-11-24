@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
+import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_context_builder.dart';
@@ -289,7 +290,7 @@ void main() {
           (ChatMessageRole.system, _system),
           (
             ChatMessageRole.system,
-            '[示例对话]\n{{user}}: 你好\n青禾: 晚上好。\n\n[示例对话]\n青禾: 又见面了。',
+            '[示例对话]\nUser: 你好\n青禾: 晚上好。\n\n[示例对话]\n青禾: 又见面了。',
           ),
           (ChatMessageRole.system, '[开始新的对话]'),
           (ChatMessageRole.assistant, _opening),
@@ -308,6 +309,48 @@ void main() {
           (ChatMessageRole.user, _pending.userText),
         ], reason: empty);
       }
+    });
+
+    test('expands card fields with the macros of the conversation', () {
+      const character = CharacterCard(
+        id: 'macros',
+        name: '青禾',
+        description: '{{char}}认识{{user}}。{{persona}}',
+        personality: '{{scenario}}',
+        scenario: '<USER>刚说：{{lastUserMessage}}',
+        tags: [],
+        openingMessage: '',
+        systemPrompt: '{{original}}上一条：{{lastMessage}}',
+        messageExample: '{{user}}: 好\n{{char}}: {{lastCharMessage}}',
+      );
+      final context = buildChatContext(
+        character: character,
+        opening: _opening,
+        turns: const [_first],
+        pending: _pending,
+        macros: characterMacros(character, userName: '旅人', persona: '旅人很安静。'),
+      );
+
+      expect(_messageValues(context).take(2), [
+        (
+          ChatMessageRole.system,
+          '$_instruction上一条：${_pending.userText}\n\n角色：青禾\n\n'
+              '描述：青禾认识旅人。旅人很安静。\n\n'
+              '人格：旅人刚说：${_pending.userText}\n\n'
+              '场景：旅人刚说：${_pending.userText}',
+        ),
+        (ChatMessageRole.system, '[示例对话]\n旅人: 好\n青禾: ${_first.assistantText}'),
+      ]);
+      // History is sent as written, whatever it looks like.
+      expect(
+        buildChatContext(
+          character: character,
+          opening: '{{char}}',
+          turns: const [],
+          pending: const ChatTurn(id: 'raw', userText: '{{user}}'),
+        ).skip(3).map((message) => message.content),
+        ['{{char}}', '{{user}}'],
+      );
     });
 
     test('returns a list that cannot be extended, replaced or shortened', () {
@@ -457,6 +500,31 @@ void _injectionTests() {
       )[5],
       (ChatMessageRole.user, '提示'),
     );
+  });
+
+  test('expands notes with the conversation macros and its last messages', () {
+    final character = card(
+      note: const CharacterDepthPrompt(
+        prompt: '{{user}}说过：{{lastUserMessage}}',
+        depth: 0,
+      ),
+      closing: '以{{char}}的身份回应{{user}}，接着“{{lastCharMessage}}”。',
+    );
+    final result = applyCharacterInjections(
+      character: character,
+      messages: messages,
+      macros: characterMacros(character, userName: '旅人'),
+    );
+    final lastUser = messages.lastWhere(
+      (message) => message.role == ChatMessageRole.user,
+    );
+    final lastAssistant = messages.lastWhere(
+      (message) => message.role == ChatMessageRole.assistant,
+    );
+    expect(_messageValues(result).skip(messages.length), [
+      (ChatMessageRole.system, '旅人说过：${lastUser.content}'),
+      (ChatMessageRole.system, '以青禾的身份回应旅人，接着“${lastAssistant.content}”。'),
+    ]);
   });
 
   test('never changes its input and returns an unmodifiable request', () {

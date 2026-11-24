@@ -1,4 +1,6 @@
 // 将会话资源编译成不可变请求副本与修订钉选，保留角色上下文和原始聊天文本。
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
@@ -62,11 +64,15 @@ final class ChatResourceCompiler {
 
   /// `null` retry pins resolve current selections/defaults; an empty retry list
   /// intentionally disables ALL resources, including the default preset.
+  ///
+  /// With [macros], added preset and worldbook text has its macros expanded.
+  /// Limits and matching always apply to the text as the resource stores it.
   ChatResourceCompileResult compile({
     required ResourceCatalogSnapshot catalog,
     required ChatResourceSelection selection,
     required List<ChatMessage> messages,
     List<ChatResourcePin>? retryPins,
+    MacroContext? macros,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -81,7 +87,13 @@ final class ChatResourceCompiler {
     final recent = _recentCompletedTurns(messages, currentIndex);
 
     // All activation reads occur before any outbound replacement.
-    final addition = _systemAddition(resources, messages, currentIndex, recent);
+    final addition = _systemAddition(
+      resources,
+      messages,
+      currentIndex,
+      recent,
+      macros,
+    );
     final effects = _compileRules(resources);
     final eligible = <int>{
       currentIndex,
@@ -331,7 +343,10 @@ final class ChatResourceCompiler {
     List<ChatMessage> messages,
     int currentIndex,
     List<_CompletedTurn> recent,
+    MacroContext? macros,
   ) {
+    String expand(String text) =>
+        macros == null ? text : expandMacros(text, macros);
     var preset = '';
     for (final resource in resources.whereType<Preset>()) {
       if (resource.systemPrompt.length > maxPresetAdditionLength) {
@@ -388,9 +403,10 @@ final class ChatResourceCompiler {
       }
       if (contents.length == maxWorldbookEntries) break;
     }
-    final lore = contents.join('\n\n');
-    if (preset.isEmpty) return lore;
-    return lore.isEmpty ? preset : '$preset\n\n$lore';
+    return [
+      if (preset.isNotEmpty) expand(preset),
+      for (final content in contents) expand(content),
+    ].join('\n\n');
   }
 
   /// Current prompt prefix first; remaining budget goes to the newest completed

@@ -1,4 +1,4 @@
-// 定义角色卡格式、来源与领域数据，并提供开场白和本地头像映射。
+// 定义角色卡格式、来源与领域数据，并提供本地头像映射与冻结副本。
 import 'character_depth_prompt.dart';
 
 enum CharacterCardFormat { builtIn, v1, v2, v3 }
@@ -57,8 +57,6 @@ class CharacterCard {
 
   /// Set by a local repository, never read from a card document.
   final String? portraitPath;
-
-  String get openingForChat => openingMessage.replaceAll('{{char}}', name);
 
   CharacterCard withPortraitPath(String path) => _copy(portraitPath: path);
 

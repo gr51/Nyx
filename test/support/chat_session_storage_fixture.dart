@@ -56,7 +56,7 @@ ChatSessionSnapshot storageSnapshot({
   return ChatSessionSnapshot(
     id: id,
     character: card,
-    opening: opening ?? card.openingForChat,
+    opening: opening ?? card.openingMessage,
     createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
     updatedAt: updatedAt ?? DateTime.utc(2026, 1, 1, 0, 0, revision),
     revision: revision,

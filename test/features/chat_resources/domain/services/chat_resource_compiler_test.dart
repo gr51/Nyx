@@ -1,5 +1,6 @@
 // 验证定长匹配、原始世界书触发范围、出站消息隔离和回合重试的资源钉选。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
@@ -120,6 +121,39 @@ void main() {
         'rewrite',
       ]);
       expect(_contents(messages), before);
+    });
+
+    test('提供宏上下文时展开预设与命中条目的正文，匹配仍按原文', () {
+      final catalog = ResourceCatalogSnapshot(
+        presets: [_preset('style', '以{{char}}的口吻回应{{user}}。')],
+        defaultPresetId: 'style',
+        worldbooks: [
+          _book('book', [
+            _entry('named', '{{user}}认识{{char}}。', keys: ['{{char}}']),
+            _entry('expanded', '不应按展开后的名字命中', keys: ['青禾']),
+          ]),
+        ],
+      );
+      final messages = [_system('角色'), _user('提到 {{char}}')];
+      List<String> compile(MacroContext? macros) => _contents(
+        _compiler
+            .compile(
+              catalog: catalog,
+              selection: ChatResourceSelection(worldbookIds: ['book']),
+              messages: messages,
+              macros: macros,
+            )
+            .messages,
+      );
+
+      expect(compile(MacroContext(charName: '青禾', userName: '旅人')), [
+        '角色\n\n以青禾的口吻回应旅人。\n\n旅人认识青禾。',
+        '提到 {{char}}',
+      ]);
+      expect(compile(null), [
+        '角色\n\n以{{char}}的口吻回应{{user}}。\n\n{{user}}认识{{char}}。',
+        '提到 {{char}}',
+      ]);
     });
 
     test('2048 个原始字符是当前提示与历史共享的扫描预算，不拼接消息', () {

@@ -36,7 +36,6 @@ void main() {
       final result = ChatSessionMapper.decode(bytes, fileId: _id);
       expect(result.opening, '本会话的已展开开场白。');
       expect(result.character.openingMessage, '你好，我是 {{char}}。');
-      expect(result.character.openingForChat, '你好，我是 合成角色。');
       expect(result.character.description, original.character.description);
       expect(result.character.personality, original.character.personality);
       expect(result.character.scenario, original.character.scenario);

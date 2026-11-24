@@ -1,5 +1,8 @@
 // 保存单个对话的设置、内存状态和草稿版本，向存储提供独立快照。
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 
 import '../services/chat_context_builder.dart';
@@ -20,7 +23,7 @@ final class ChatSession {
     this.modelTarget,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
-  }) : opening = character.openingForChat,
+  }) : opening = character.openingMessage,
        createdAt = now,
        updatedAt = now;
 
@@ -45,6 +48,8 @@ final class ChatSession {
 
   final String id;
   final CharacterCard character;
+
+  /// The greeting as stored: the card's text with its macros left in place.
   final String opening;
   final DateTime createdAt;
   DateTime updatedAt;
@@ -63,9 +68,24 @@ final class ChatSession {
   bool saveFailed = false;
   bool saving = false;
 
+  /// The greeting as shown and sent. Its time and random macros are tied to
+  /// this conversation, so every rebuild and request reads the same text.
+  late final String openingText = expandMacros(
+    opening,
+    characterMacros(
+      character,
+      now: createdAt.toLocal,
+      stableSeed: id,
+      repeatable: true,
+    ),
+  );
+
+  /// What macros in this conversation's prompts and resources resolve to.
+  MacroContext get macros => characterMacros(character, stableSeed: id);
+
   String get title => turns.isEmpty ? '新对话' : turns.first.userText;
   String get preview {
-    if (turns.isEmpty) return draft.isEmpty ? opening : draft;
+    if (turns.isEmpty) return draft.isEmpty ? openingText : draft;
     final last = turns.last;
     return last.assistantText.isEmpty ? last.userText : last.assistantText;
   }
@@ -98,8 +118,17 @@ final class ChatSession {
 
   List<ChatMessage> messagesFor(ChatTurn pending) => buildChatContext(
     character: character,
-    opening: opening,
+    opening: openingText,
     turns: turns,
     pending: pending,
+    macros: macros,
   );
+
+  /// Adds the card notes that must not take part in resource matching.
+  List<ChatMessage> withCharacterNotes(List<ChatMessage> messages) =>
+      applyCharacterInjections(
+        character: character,
+        messages: messages,
+        macros: macros,
+      );
 }

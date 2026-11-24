@@ -23,7 +23,7 @@ void main() {
       expect(draft.card.format, CharacterCardFormat.v3);
       expect(draft.card.hasLorebook, isTrue);
       expect(draft.card.tags, ['森林', '冒险']);
-      expect(draft.card.openingForChat, '你好，我是测试角色。');
+      expect(draft.card.openingMessage, '你好，我是{{char}}。');
       expect(draft.portraitBytes, orderedEquals(png));
       expect(draft.sourceDocument, orderedEquals(cardDocument()));
       expect(decodeCharacterFile(png).card.id, draft.card.id);
