@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:crypto/crypto.dart';
 
 import '../../domain/models/character_card.dart';
@@ -234,9 +235,9 @@ CharacterDepthPrompt? _depthPrompt(Object? extensions) {
       CharacterDepthPrompt.maxDepth,
     ),
     role: switch (value['role']) {
-      'user' => CharacterPromptRole.user,
-      'assistant' => CharacterPromptRole.assistant,
-      _ => CharacterPromptRole.system,
+      'user' => PromptRole.user,
+      'assistant' => PromptRole.assistant,
+      _ => PromptRole.system,
     },
   );
 }

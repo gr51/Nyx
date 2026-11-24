@@ -1,0 +1,148 @@
+// 在应用文档目录内有界读取单个文档，并以同目录暂存加一次重命名整份替换。
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:path_provider/path_provider.dart';
+
+/// The document on disk, or the one being written, exceeds its size limit.
+final class DocumentTooLargeException implements Exception {
+  const DocumentTooLargeException();
+}
+
+/// The document on disk is no longer the one the caller started from.
+final class DocumentConflictException implements Exception {
+  const DocumentConflictException();
+}
+
+/// One named document kept directly in the app's documents directory.
+///
+/// A replacement is staged next to the document and published with a single
+/// rename, so a reader sees either the old bytes or the new ones. Paths that
+/// are not plain files are refused rather than followed. Other failures
+/// surface as [FileSystemException].
+final class AtomicDocumentFile {
+  const AtomicDocumentFile({
+    required this.fileName,
+    required this.maxBytes,
+    this.documentsDirectory = getApplicationDocumentsDirectory,
+  });
+
+  final String fileName;
+  final int maxBytes;
+  final Future<Directory> Function() documentsDirectory;
+
+  static final _queues = <String, Future<void>>{};
+
+  /// Runs [action] after every earlier action on this document has finished.
+  ///
+  /// Use it around a read–modify–[replace] sequence. Only this isolate is
+  /// covered; another process writing the file is caught by [replace].
+  Future<T> exclusive<T>(Future<T> Function() action) async {
+    final root = await _root();
+    final path = File.fromUri(root.uri.resolve(fileName)).path;
+    final key = Platform.isWindows ? path.toLowerCase() : path;
+    final previous = _queues[key];
+    final release = Completer<void>();
+    final turn = release.future;
+    _queues[key] = turn;
+    if (previous != null) await previous;
+    try {
+      return await action();
+    } finally {
+      release.complete();
+      if (identical(_queues[key], turn)) _queues.remove(key);
+    }
+  }
+
+  /// The document's bytes, or null when it has never been written.
+  Future<Uint8List?> read() async => _read(await _root());
+
+  /// Replaces the document with [next] if it still holds [expected]; null
+  /// means it must not exist yet. Throws [DocumentConflictException] otherwise.
+  Future<void> replace({
+    required Uint8List? expected,
+    required Uint8List next,
+  }) async {
+    if (next.length > maxBytes) throw const DocumentTooLargeException();
+    final root = await _root();
+    final staged = File.fromUri(root.uri.resolve('.$fileName-${_nonce()}.tmp'));
+    await staged.create(exclusive: true);
+    try {
+      await staged.writeAsBytes(next, flush: true);
+      // Compare after staging, so the check sits right next to the rename.
+      if (!_equal(await _read(root), expected)) {
+        throw const DocumentConflictException();
+      }
+      if (await FileSystemEntity.type(staged.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const FileSystemException('Invalid staged document');
+      }
+      // Never delete the committed file first or fall back to copying.
+      await staged.rename(File.fromUri(root.uri.resolve(fileName)).path);
+    } catch (_) {
+      try {
+        if (await FileSystemEntity.type(staged.path, followLinks: false) ==
+            FileSystemEntityType.file) {
+          await staged.delete();
+        }
+      } on FileSystemException {
+        // A leftover staged file is never read back.
+      }
+      rethrow;
+    }
+  }
+
+  Future<Directory> _root() async {
+    final root = await documentsDirectory();
+    if (await FileSystemEntity.type(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const FileSystemException('Unavailable documents directory');
+    }
+    return root;
+  }
+
+  Future<Uint8List?> _read(Directory root) async {
+    final file = File.fromUri(root.uri.resolve(fileName));
+    final type = await FileSystemEntity.type(file.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      // Some access errors also report notFound. Only a readable listing
+      // without the name proves that the document is absent.
+      await for (final child in root.list(followLinks: false)) {
+        final name = child.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+        if ((Platform.isWindows ? name.toLowerCase() : name) ==
+            (Platform.isWindows ? fileName.toLowerCase() : fileName)) {
+          throw const FileSystemException('Unreadable document');
+        }
+      }
+      return null;
+    }
+    if (type != FileSystemEntityType.file) {
+      throw const FileSystemException('Document path is not a file');
+    }
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in file.openRead(0, maxBytes + 1)) {
+      bytes.add(chunk);
+      if (bytes.length > maxBytes) throw const DocumentTooLargeException();
+    }
+    return bytes.takeBytes();
+  }
+
+  static String _nonce() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
+  static bool _equal(Uint8List? a, Uint8List? b) {
+    if (a == null || b == null) return a == null && b == null;
+    if (a.length != b.length) return false;
+    for (var index = 0; index < a.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
+}

@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 
@@ -20,6 +21,7 @@ import 'chat_session_recovery.dart';
 abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
+  static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -81,7 +83,8 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 6,
+      'version': 7,
+      'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
       'modelTarget': ChatSessionTargetMapper.encode(value.modelTarget),
@@ -170,13 +173,14 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 6) _invalid();
+    if (version is! int || version < 1 || version > 7) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
       if (version >= 3) ...{'modelTarget', 'appearance'},
       if (version >= 4) 'resources',
       if (version >= 5) 'pluginGrants',
+      if (version >= 7) 'personaId',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -187,6 +191,12 @@ abstract final class ChatSessionMapper {
     final updated = _date(root, 'updatedAt');
     if (updated.isBefore(created)) _invalid();
     final character = _character(root['character'], version);
+    final personaId = root['personaId'];
+    if (personaId != null &&
+        (personaId is! String ||
+            _personaId.stringMatch(personaId) != personaId)) {
+      _invalid();
+    }
     final entries = root['turns'];
     if (entries is! List) _invalid();
     if (entries.length > maxTurns) _tooLarge();
@@ -253,6 +263,7 @@ abstract final class ChatSessionMapper {
       createdAt: created,
       updatedAt: updated,
       revision: revision,
+      personaId: personaId as String?,
       modelTarget: version >= 3
           ? ChatSessionTargetMapper.read(root['modelTarget'])
           : null,
@@ -330,7 +341,7 @@ abstract final class ChatSessionMapper {
     return CharacterDepthPrompt(
       prompt: _text(fields, 'prompt', maxCharacterText, nonempty: true),
       depth: depth,
-      role: _enum(CharacterPromptRole.values, fields['role']),
+      role: _enum(PromptRole.values, fields['role']),
     );
   }
 

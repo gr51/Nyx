@@ -4,6 +4,7 @@ import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../services/chat_context_builder.dart';
 import 'chat_appearance_overrides.dart';
@@ -21,6 +22,7 @@ final class ChatSession {
     required this.id,
     required DateTime now,
     this.modelTarget,
+    this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
   }) : opening = character.openingMessage,
@@ -34,6 +36,7 @@ final class ChatSession {
       createdAt = snapshot.createdAt,
       updatedAt = snapshot.updatedAt,
       modelTarget = snapshot.modelTarget,
+      personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
       resources = snapshot.resources,
       pluginGrants = snapshot.pluginGrants,
@@ -54,6 +57,13 @@ final class ChatSession {
   final DateTime createdAt;
   DateTime updatedAt;
   ModelTarget? modelTarget;
+
+  /// This conversation's own persona choice; null follows the default.
+  String? personaId;
+
+  /// Who the user currently is here. Set by the owner from [personaId] and
+  /// the persona library, and never stored with the conversation.
+  Persona? persona;
   ChatAppearanceOverrides? appearanceOverrides;
   ChatResourceSelection resources;
   List<ChatPluginGrant> pluginGrants = const [];
@@ -68,20 +78,36 @@ final class ChatSession {
   bool saveFailed = false;
   bool saving = false;
 
+  String? _openingText;
+  Persona? _openingPersona;
+
   /// The greeting as shown and sent. Its time and random macros are tied to
-  /// this conversation, so every rebuild and request reads the same text.
-  late final String openingText = expandMacros(
-    opening,
-    characterMacros(
-      character,
-      now: createdAt.toLocal,
-      stableSeed: id,
-      repeatable: true,
-    ),
-  );
+  /// this conversation, so every rebuild and request reads the same text; only
+  /// a change of [persona] rewrites it.
+  String get openingText {
+    final shown = _openingText;
+    if (shown != null && _openingPersona == persona) return shown;
+    _openingPersona = persona;
+    return _openingText = expandMacros(
+      opening,
+      _macros(now: createdAt.toLocal, repeatable: true),
+    );
+  }
 
   /// What macros in this conversation's prompts and resources resolve to.
-  MacroContext get macros => characterMacros(character, stableSeed: id);
+  MacroContext get macros => _macros();
+
+  MacroContext _macros({
+    DateTime Function() now = DateTime.now,
+    bool repeatable = false,
+  }) => characterMacros(
+    character,
+    userName: persona?.name ?? MacroContext.defaultUserName,
+    persona: persona?.description ?? '',
+    now: now,
+    stableSeed: id,
+    repeatable: repeatable,
+  );
 
   String get title => turns.isEmpty ? '新对话' : turns.first.userText;
   String get preview {
@@ -106,6 +132,7 @@ final class ChatSession {
     updatedAt: updatedAt,
     revision: revision,
     modelTarget: modelTarget,
+    personaId: personaId,
     appearanceOverrides: appearanceOverrides,
     resources: resources,
     pluginGrants: pluginGrants,
@@ -122,13 +149,16 @@ final class ChatSession {
     turns: turns,
     pending: pending,
     macros: macros,
+    persona: persona,
   );
 
-  /// Adds the card notes that must not take part in resource matching.
-  List<ChatMessage> withCharacterNotes(List<ChatMessage> messages) =>
-      applyCharacterInjections(
+  /// Adds the notes that must not take part in resource matching: a persona
+  /// placed at a depth and the card's own notes.
+  List<ChatMessage> withDepthNotes(List<ChatMessage> messages) =>
+      applyPromptInjections(
         character: character,
         messages: messages,
         macros: macros,
+        persona: persona,
       );
 }

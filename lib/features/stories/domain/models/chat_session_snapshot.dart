@@ -19,6 +19,7 @@ final class ChatSessionSnapshot {
     required this.revision,
     required List<ChatTurn> turns,
     this.modelTarget,
+    this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
     Iterable<ChatPluginGrant> pluginGrants = const [],
@@ -39,6 +40,9 @@ final class ChatSessionSnapshot {
   final DateTime updatedAt;
   final int revision;
   final ModelTarget? modelTarget;
+
+  /// The persona this conversation chose; null follows the default one.
+  final String? personaId;
   final ChatAppearanceOverrides? appearanceOverrides;
   final ChatResourceSelection resources;
   final List<ChatPluginGrant> pluginGrants;
@@ -50,6 +54,34 @@ final class ChatSessionSnapshot {
 
   /// Load-only recovery signal, never persisted. The owner must mark it dirty.
   final bool wasInterrupted;
+
+  /// A copy with the given fields replaced; a null argument keeps the field.
+  ChatSessionSnapshot copyWith({
+    CharacterCard? character,
+    List<ChatTurn>? turns,
+    String? draft,
+    String? restoredTurnId,
+    ChatFailureKind? failure,
+    bool? wasInterrupted,
+  }) => ChatSessionSnapshot(
+    id: id,
+    character: character ?? this.character,
+    opening: opening,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    revision: revision,
+    modelTarget: modelTarget,
+    personaId: personaId,
+    appearanceOverrides: appearanceOverrides,
+    resources: resources,
+    pluginGrants: pluginGrants,
+    turns: turns ?? this.turns,
+    routingCursors: routingCursors,
+    draft: draft ?? this.draft,
+    restoredTurnId: restoredTurnId ?? this.restoredTurnId,
+    failure: failure ?? this.failure,
+    wasInterrupted: wasInterrupted ?? this.wasInterrupted,
+  );
 
   @override
   String toString() =>

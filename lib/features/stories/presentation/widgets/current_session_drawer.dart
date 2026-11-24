@@ -1,4 +1,4 @@
-// 组装仅属于当前会话的模型、外观与资源入口，不转发全局管理动作。
+// 组装仅属于当前会话的模型、人设、外观与资源入口，不转发全局管理动作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_quick_controls.dart';
@@ -19,6 +19,9 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onReadingSizeChanged,
     this.onClose,
     this.onUseGlobalModel,
+    this.onOpenPersona,
+    this.personaLabel = '未设置人设',
+    this.followsDefaultPersona = true,
     this.modelLabel = '未选择模型',
     this.followsGlobalModel = true,
     this.hasSession = true,
@@ -39,6 +42,11 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback onOpenSearch;
   final VoidCallback? onClose;
   final VoidCallback? onUseGlobalModel;
+
+  /// Null where personas are not available; the entry is then hidden.
+  final VoidCallback? onOpenPersona;
+  final String personaLabel;
+  final bool followsDefaultPersona;
   final String modelLabel;
   final bool followsGlobalModel;
   final bool hasSession;
@@ -110,6 +118,21 @@ class CurrentSessionDrawer extends StatelessWidget {
                           child: const Text('沿用全局模型'),
                         ),
                       ),
+                    ),
+                  if (onOpenPersona case final open?)
+                    ListTile(
+                      key: const Key('current-session-persona'),
+                      title: Text(
+                        personaLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(followsDefaultPersona ? '沿用默认' : '仅此会话'),
+                      leading: const Icon(Icons.person_outline_rounded),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: hasSession && canChangeModel
+                          ? _afterClose(context, open)
+                          : null,
                     ),
                   if (hasSession)
                     Padding(

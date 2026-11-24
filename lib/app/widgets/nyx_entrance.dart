@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// Reveals the already-mounted home without adding a splash route.
 class NyxEntrance extends StatefulWidget {
@@ -92,8 +93,7 @@ class _NyxEntranceState extends State<NyxEntrance>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    if (MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.accessibleNavigationOf(context) ||
+    if (NyxMotion.reduced(context) ||
         !TickerMode.valuesOf(context).enabled ||
         lifecycle == AppLifecycleState.hidden ||
         lifecycle == AppLifecycleState.paused) {

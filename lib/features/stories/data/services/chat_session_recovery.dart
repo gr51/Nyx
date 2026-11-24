@@ -10,17 +10,7 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
   }
   final interrupted = snapshot.turns.last;
   final restoreDraft = snapshot.draft.isEmpty;
-  return ChatSessionSnapshot(
-    id: snapshot.id,
-    character: snapshot.character,
-    opening: snapshot.opening,
-    createdAt: snapshot.createdAt,
-    updatedAt: snapshot.updatedAt,
-    revision: snapshot.revision,
-    modelTarget: snapshot.modelTarget,
-    appearanceOverrides: snapshot.appearanceOverrides,
-    resources: snapshot.resources,
-    pluginGrants: snapshot.pluginGrants,
+  return snapshot.copyWith(
     turns: [
       ...snapshot.turns.take(snapshot.turns.length - 1),
       interrupted
@@ -31,10 +21,9 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
           )
           .withRouting(interrupted.routing?.recoverInterrupted()),
     ],
-    draft: restoreDraft ? interrupted.userText : snapshot.draft,
-    restoredTurnId: restoreDraft ? interrupted.id : snapshot.restoredTurnId,
+    draft: restoreDraft ? interrupted.userText : null,
+    restoredTurnId: restoreDraft ? interrupted.id : null,
     failure: ChatFailureKind.interrupted,
-    routingCursors: snapshot.routingCursors,
     wasInterrupted: true,
   );
 }

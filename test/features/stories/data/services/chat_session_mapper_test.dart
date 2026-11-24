@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
@@ -106,7 +107,7 @@ void main() {
             depthPrompt: CharacterDepthPrompt(
               prompt: '记住雨还在下。',
               depth: 2,
-              role: CharacterPromptRole.user,
+              role: PromptRole.user,
             ),
             creatorNotes: '只给读卡的人看。',
             creator: '合成作者',
@@ -126,7 +127,7 @@ void main() {
       const CharacterDepthPrompt(
         prompt: '记住雨还在下。',
         depth: 2,
-        role: CharacterPromptRole.user,
+        role: PromptRole.user,
       ),
     );
     // Reader-facing card metadata is not part of a conversation.
@@ -137,7 +138,7 @@ void main() {
 
   test('v5 documents read without card prompts and upgrade on write', () {
     final legacy = _document()..['version'] = 5;
-    stripCharacterPromptFields(legacy);
+    stripFieldsAfterV5(legacy);
     final character = _decode(legacy).character;
     expect(character.systemPrompt, isEmpty);
     expect(character.postHistoryInstructions, isEmpty);
@@ -145,11 +146,37 @@ void main() {
     expect(character.alternateGreetings, isEmpty);
     expect(character.depthPrompt, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 6);
+    expect(written['version'], 7);
     expect((written['character'] as Map)['alternateGreetings'], isEmpty);
     // A field from a newer version never passes as an older document.
     expect(
       () => _decode(_document()..['version'] = 5),
+      _failure(ChatSessionFailureKind.invalidRecord),
+    );
+  });
+
+  test('round trips the persona reference', () {
+    for (final personaId in [null, 'persona-1', 'a' * 96]) {
+      final result = ChatSessionMapper.decode(
+        ChatSessionMapper.encodeBytes(storageSnapshot(personaId: personaId)),
+        fileId: _id,
+      );
+      expect(result.personaId, personaId);
+    }
+  });
+
+  test('v6 documents follow the default persona and upgrade on write', () {
+    final legacy = _document()
+      ..['version'] = 6
+      ..remove('personaId');
+    expect(_decode(legacy).personaId, isNull);
+    final written = ChatSessionMapper.encode(_decode(legacy));
+    expect(written['version'], 7);
+    expect(written.containsKey('personaId'), isTrue);
+    expect(written['personaId'], isNull);
+    // A field from a newer version never passes as an older document.
+    expect(
+      () => _decode(_document()..['version'] = 6),
       _failure(ChatSessionFailureKind.invalidRecord),
     );
   });
@@ -291,9 +318,14 @@ void main() {
   });
 
   final invalid = <String, void Function(Map<String, dynamic>)>{
-    'unsupported version': (d) => d['version'] = 7,
+    'unsupported version': (d) => d['version'] = 8,
     'noninteger version': (d) => d['version'] = 1.0,
     'missing required null': (d) => d.remove('failure'),
+    'missing persona reference': (d) => d.remove('personaId'),
+    'bad persona reference': (d) => d['personaId'] = 'not an id',
+    'empty persona reference': (d) => d['personaId'] = '',
+    'oversized persona reference': (d) => d['personaId'] = 'a' * 97,
+    'nonstring persona reference': (d) => d['personaId'] = 7,
     'unknown field': (d) => d['apiKey'] = 'synthetic-secret',
     'foreign id': (d) => d['id'] = 'session-other',
     'noninteger revision': (d) => d['revision'] = 1.5,

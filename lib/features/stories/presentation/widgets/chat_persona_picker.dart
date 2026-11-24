@@ -1,0 +1,92 @@
+// 让当前会话选择沿用默认人设或改用另一个人设；只保存引用，不编辑人设。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
+
+class ChatPersonaPicker extends StatelessWidget {
+  const ChatPersonaPicker({
+    super.key,
+    required this.library,
+    required this.selectedId,
+    required this.onSelect,
+    this.unavailable = false,
+  });
+
+  final PersonaLibrary library;
+
+  /// The conversation's own choice; null while it follows the default.
+  final String? selectedId;
+
+  /// Called with a persona's id, or null to follow the default.
+  final ValueChanged<String?> onSelect;
+
+  /// Whether the personas could not be read.
+  final bool unavailable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // A choice that has since been deleted behaves as following the default.
+    final chosen = library.find(selectedId)?.id;
+    const check = Icon(Icons.check_rounded, semanticLabel: '当前选择');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Text('本会话的人设', style: theme.textTheme.titleMedium),
+        ),
+        if (unavailable)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Text(
+              '人设无法读取。到工坊检查人设后重试。',
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          )
+        else
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 16),
+              children: [
+                ListTile(
+                  key: const Key('chat-persona-use-default'),
+                  leading: const SizedBox(
+                    width: 40,
+                    child: Icon(Icons.person_outline_rounded),
+                  ),
+                  title: const Text('沿用默认'),
+                  subtitle: Text(library.defaultPersona?.name ?? '未设默认人设'),
+                  selected: chosen == null,
+                  trailing: chosen == null ? check : null,
+                  onTap: () => onSelect(null),
+                ),
+                for (final persona in library.personas)
+                  ListTile(
+                    leading: PersonaAvatar(name: persona.name),
+                    title: Text(
+                      persona.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    selected: persona.id == chosen,
+                    trailing: persona.id == chosen ? check : null,
+                    onTap: () => onSelect(persona.id),
+                  ),
+                if (library.personas.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    child: Text(
+                      '到工坊的“人设”新建后，可在这里选用。',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

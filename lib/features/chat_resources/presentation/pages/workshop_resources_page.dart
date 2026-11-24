@@ -1,6 +1,7 @@
 // 组装共享资源工坊列表，提供新建、编辑、确认删除和全局默认预设操作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/confirm_delete.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -75,7 +76,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
 
   Future<void> _delete(CatalogResource resource) async {
     final controller = _controller;
-    if (!await confirmResourceDelete(
+    if (!await confirmDelete(
       context,
       resource.name,
       message: '会话中的引用将失效，重新创建同名资源不会恢复引用。',

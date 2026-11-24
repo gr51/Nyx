@@ -19,6 +19,7 @@ import '../support/memory_chat_generation_repository.dart';
 import '../support/memory_chat_session_repository.dart';
 import '../support/memory_character_repository.dart';
 import '../support/memory_model_connection_repository.dart';
+import '../support/memory_persona_repository.dart';
 import '../support/memory_resource_catalog_repository.dart';
 import '../support/memory_onboarding_repository.dart';
 import '../support/model_settings_fixture.dart';
@@ -75,6 +76,7 @@ void main() {
         chatGenerationRepository: generation,
         chatSessionRepository: sessions,
         resourceRepository: MemoryResourceCatalogRepository(),
+        personaRepository: MemoryPersonaRepository(),
       ),
     );
     await _pumpUi(tester);

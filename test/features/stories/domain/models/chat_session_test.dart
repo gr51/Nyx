@@ -1,6 +1,7 @@
-// 验证会话保存开场白原文，并以本会话固定的时间与随机结果展示和发送。
+// 验证会话保存开场白原文，以本会话固定的时间与随机结果展示和发送，并随人设更新称呼。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
@@ -68,7 +69,54 @@ void main() {
       (ChatMessageRole.assistant, '青禾向User问好。'),
       (ChatMessageRole.user, '你好 {{char}}'),
     ]);
-    expect(session.withCharacterNotes(messages).last.content, '以青禾回应User。');
+    expect(session.withDepthNotes(messages).last.content, '以青禾回应User。');
+  });
+
+  test('the greeting and request follow the persona in effect', () {
+    final session = _session(
+      'session-1',
+      card: _card(
+        opening: '{{char}}向{{user}}问好，点数{{roll::1d1000}}。',
+        closing: '{{user}}是谁：{{persona}}',
+      ),
+    );
+    final anonymous = session.openingText;
+    expect(anonymous, startsWith('青禾向User问好'));
+    expect(session.macros.userName, 'User');
+
+    session.persona = const Persona(
+      id: 'traveler',
+      name: '旅人',
+      description: '背着旧相机。',
+    );
+    // Only the name changes; the dice the session rolled stay as they were.
+    expect(session.openingText, anonymous.replaceFirst('User', '旅人'));
+    const pending = ChatTurn(id: 'turn-1', userText: '你好');
+    final messages = session.messagesFor(pending);
+    expect(messages.first.content, endsWith('用户（旅人）：背着旧相机。'));
+    expect(messages[1].content, session.openingText);
+    expect(session.withDepthNotes(messages).last.content, '旅人是谁：背着旧相机。');
+
+    session.persona = null;
+    expect(session.openingText, anonymous);
+  });
+
+  test('a session stores which persona it chose, never the persona', () {
+    final session = _session('session-1')
+      ..personaId = 'traveler'
+      ..persona = const Persona(
+        id: 'traveler',
+        name: '旅人',
+        description: '背着旧相机。',
+      );
+
+    final snapshot = session.snapshot();
+    expect(snapshot.personaId, 'traveler');
+    final restored = ChatSession.fromSnapshot(snapshot);
+    expect(restored.personaId, 'traveler');
+    // Who that is gets resolved again from the library by the owner.
+    expect(restored.persona, isNull);
+    expect(_session('session-2').snapshot().personaId, isNull);
   });
 
   test('a greeting stored by an earlier version is shown unchanged', () {

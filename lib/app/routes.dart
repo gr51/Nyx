@@ -18,6 +18,7 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
@@ -52,6 +53,7 @@ abstract final class NyxRoutes {
     CharacterRepository? characterRepository,
     required ResourceCatalogRepository resourceRepository,
     required PluginPackageRepository pluginPackageRepository,
+    required PersonaRepository personaRepository,
     ModelConnectionRepository? modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
   }) {
@@ -127,7 +129,7 @@ abstract final class NyxRoutes {
         kind: ResourceKind.quickPhrase,
         repository: resources,
       ),
-      personas: (context) => page(const PersonasPage()),
+      personas: (context) => PersonasPage(repository: personaRepository),
       memory: (context) => page(const MemorySettingsPage()),
       localAssets: (context) => LocalAssetsPage(onImport: onImport),
     };

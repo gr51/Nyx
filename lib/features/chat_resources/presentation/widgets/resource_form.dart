@@ -1,4 +1,4 @@
-// 复用资源编辑的弹窗、字段、限制提示及删除确认，保持工坊表单一致。
+// 复用资源编辑的弹窗、字段与限制提示，保持工坊表单一致。
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -10,30 +10,6 @@ String resourceKindTitle(ResourceKind kind) => switch (kind) {
   ResourceKind.regex => '正则',
   ResourceKind.quickPhrase => '快捷短语',
 };
-
-Future<bool> confirmResourceDelete(
-  BuildContext context,
-  String name, {
-  String? message,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('删除“$name”？'),
-        content: Text(message ?? '此操作无法撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    ) ??
-    false;
 
 class ResourceFormDialog extends StatelessWidget {
   const ResourceFormDialog({

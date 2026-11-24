@@ -25,6 +25,7 @@ class ChatGenerationStatus extends StatelessWidget {
       ChatFailureKind.resourcesUnavailable => '资源无法读取或已删除。检查右栏资源选择后重新发送。',
       ChatFailureKind.resourcesChanged => '原消息使用的资源已修改。可按当前设置新发。',
       ChatFailureKind.resourceProcessing => '资源规则无效或内容过长。精简资源或关闭相关选择后重新发送。',
+      ChatFailureKind.personaUnavailable => '人设无法读取。到工坊检查人设后重试。',
       ChatFailureKind.connectionLoad => '无法读取模型配置。重新打开后重试。',
       ChatFailureKind.invalidConnection => '模型连接无效。检查接口地址、密钥和模型 ID。',
       ChatFailureKind.authentication => '认证失败。检查 API Key 和模型权限后重试。',

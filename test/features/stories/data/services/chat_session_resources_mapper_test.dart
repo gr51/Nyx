@@ -78,12 +78,12 @@ void main() {
     );
   });
   for (final version in [1, 2, 3]) {
-    test('v$version 沿用全局选择但历史 pin 为未知，写回升级 v6', () {
+    test('v$version 沿用全局选择但历史 pin 为未知，写回升级 v7', () {
       final doc = _document()
         ..['version'] = version
         ..remove('pluginGrants')
         ..remove('resources');
-      stripCharacterPromptFields(doc);
+      stripFieldsAfterV5(doc);
       if (version < 3) {
         doc
           ..remove('modelTarget')
@@ -104,13 +104,13 @@ void main() {
       );
       expect(restored.resources, const ChatResourceSelection.empty());
       expect(restored.turns.single.resourcePins, isNull);
-      expect(ChatSessionMapper.encode(restored)['version'], 6);
+      expect(ChatSessionMapper.encode(restored)['version'], 7);
     });
   }
   test('v4 plugins 只迁短语引用，顺序保留且可反复读取', () {
     final document = _document()..['version'] = 4;
     document.remove('pluginGrants');
-    stripCharacterPromptFields(document);
+    stripFieldsAfterV5(document);
     final resources = document['resources'] as Map<String, dynamic>;
     resources['plugins'] = resources.remove('quickPhrases');
     final bytes = utf8.encode(jsonEncode(document));
@@ -123,7 +123,7 @@ void main() {
       expect(restored.pluginGrants, isEmpty);
       expect(restored.resources.worldbookIds, ['book-b', 'book-a']);
       final written = ChatSessionMapper.encode(restored);
-      expect(written['version'], 6);
+      expect(written['version'], 7);
       final selection = written['resources'] as Map;
       expect(selection['quickPhrases'], ['phrase-a']);
       expect(selection.containsKey('plugins'), isFalse);

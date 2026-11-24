@@ -11,6 +11,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -63,6 +64,7 @@ class ChatPage extends StatefulWidget {
     this.generationRepository,
     this.sessionRepository,
     this.resourceRepository,
+    this.personaRepository,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
        assert(
@@ -107,6 +109,9 @@ class ChatPage extends StatefulWidget {
   final ChatSessionRepository? sessionRepository;
   final ResourceCatalogRepository? resourceRepository;
 
+  /// Null leaves every conversation without a persona.
+  final PersonaRepository? personaRepository;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -121,6 +126,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _syncingDraft = false;
   bool _searchOpen = false;
   bool _navigatingHistory = false;
+  bool _routeCurrent = true;
 
   CharacterCard? get _character => _model?.character ?? _fixtureCharacter;
   bool get _ready =>
@@ -136,6 +142,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         generation: widget.generationRepository!,
         sessions: widget.sessionRepository!,
         resources: widget.resourceRepository,
+        personas: widget.personaRepository,
         initialCharacter: widget.initialCharacter,
       )..addListener(_onModelChanged);
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
@@ -144,6 +151,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } else {
       _fixtureCharacter = widget.initialCharacter;
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Personas are edited in the workshop; pick them up on the way back.
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    if (current && !_routeCurrent) unawaited(_model?.refreshPersonas());
+    _routeCurrent = current;
   }
 
   @override
@@ -194,6 +210,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _useGlobalModel() {
     final token = _model?.captureSettings();
     if (token != null) _model!.setModelTarget(token, null);
+  }
+
+  void _openPersonaPicker() {
+    unawaited(
+      ChatSessionSettingsRoutes.openPersona(
+        context: context,
+        model: _model!,
+        defaults: _appearanceDefaults,
+      ),
+    );
   }
 
   void _openSessionAppearance() {
@@ -509,6 +535,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onReadingSizeChanged: _setReadingSize,
         onOpenModelSettings: _openModelPicker,
         onUseGlobalModel: _useGlobalModel,
+        onOpenPersona: model == null || widget.personaRepository == null
+            ? null
+            : _openPersonaPicker,
+        personaLabel: model?.persona?.name ?? '未设置人设',
+        followsDefaultPersona:
+            model?.currentSession?.personaId == null ||
+            model?.persona?.id != model?.currentSession?.personaId,
         modelLabel:
             _modelChoices?.label(model?.currentSession?.modelTarget) ?? '模型',
         followsGlobalModel: model?.currentSession?.modelTarget == null,
@@ -558,6 +591,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onOpenSessionContext: () {
               widget.onOpenSessionContext();
               unawaited(_modelChoices?.load() ?? Future<void>.value());
+              unawaited(_model?.refreshPersonas());
               _scaffoldKey.currentState?.openEndDrawer();
             },
           ),

@@ -1,5 +1,6 @@
 // 提供共享多选器，目录仅显式获取，手填与勾选暂存在弹窗内直到确认。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/model_connection_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
@@ -12,10 +13,7 @@ import 'model_connection_failure_notice.dart';
 import 'model_picker_scaffold.dart';
 
 AnimationStyle? modelDialogAnimation(BuildContext context) =>
-    MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.accessibleNavigationOf(context)
-    ? AnimationStyle.noAnimation
-    : null;
+    NyxMotion.reduced(context) ? AnimationStyle.noAnimation : null;
 
 Future<List<String>?> showModelCatalog(
   BuildContext context, {

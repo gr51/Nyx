@@ -21,6 +21,7 @@ import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 
 import '../support/memory_model_connection_repository.dart';
 import '../support/memory_plugin_package_repository.dart';
+import '../support/memory_persona_repository.dart';
 import '../support/memory_resource_catalog_repository.dart';
 
 void main() {
@@ -139,6 +140,7 @@ Future<NavigatorState> _pumpHarness(WidgetTester tester) async {
       routes: NyxRoutes.builders(
         appearance: appearance,
         resourceRepository: MemoryResourceCatalogRepository(),
+        personaRepository: MemoryPersonaRepository(),
         pluginPackageRepository: MemoryPluginPackageRepository(),
         modelConnectionRepository: MemoryModelConnectionRepository(),
         onImport: () {},

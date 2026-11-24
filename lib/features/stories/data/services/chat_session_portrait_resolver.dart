@@ -25,23 +25,8 @@ Future<ChatSessionSnapshot> restoreChatSessionPortrait(
         FileSystemEntityType.file) {
       return snapshot;
     }
-    return ChatSessionSnapshot(
-      id: snapshot.id,
+    return snapshot.copyWith(
       character: snapshot.character.withPortraitPath(portrait.path),
-      opening: snapshot.opening,
-      createdAt: snapshot.createdAt,
-      updatedAt: snapshot.updatedAt,
-      revision: snapshot.revision,
-      modelTarget: snapshot.modelTarget,
-      appearanceOverrides: snapshot.appearanceOverrides,
-      resources: snapshot.resources,
-      pluginGrants: snapshot.pluginGrants,
-      turns: snapshot.turns,
-      routingCursors: snapshot.routingCursors,
-      draft: snapshot.draft,
-      restoredTurnId: snapshot.restoredTurnId,
-      failure: snapshot.failure,
-      wasInterrupted: snapshot.wasInterrupted,
     );
   } on FileSystemException {
     // Missing/unavailable optional art must not hide a readable conversation.

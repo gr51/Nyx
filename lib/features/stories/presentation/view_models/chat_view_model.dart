@@ -9,6 +9,9 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/personas/domain/models/persona_library.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
 
@@ -23,6 +26,7 @@ import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
+import 'chat_persona_binding.dart';
 import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
 import 'chat_session_settings_token.dart';
@@ -34,8 +38,10 @@ final class ChatViewModel extends ChangeNotifier {
     required ChatSessionRepository sessions,
     CharacterCard? initialCharacter,
     this.resources,
+    PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
-  }) : _runner = ChatGenerationRunner(generation) {
+  }) : _runner = ChatGenerationRunner(generation),
+       _personas = ChatPersonaBinding(personas) {
     _catalog = ChatSessionCatalog(repository: sessions, onChanged: _notify);
     _persistence = ChatSessionPersistence(
       repository: sessions,
@@ -49,6 +55,7 @@ final class ChatViewModel extends ChangeNotifier {
   final ModelConnectionRepository _connections;
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
+  final ChatPersonaBinding _personas;
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
@@ -129,6 +136,26 @@ final class ChatViewModel extends ChangeNotifier {
     return saved && isSettingsCurrent(token);
   }
 
+  /// Chooses who the user is in this conversation; null follows the default.
+  bool setPersona(ChatSessionSettingsToken token, String? personaId) {
+    if (!isSettingsCurrent(token) || !canChangeModel) return false;
+    final session = currentSession!;
+    if (session.personaId == personaId) return true;
+    session.personaId = personaId;
+    _personas.apply([session]);
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  /// Picks up personas edited elsewhere, such as in the workshop.
+  Future<void> refreshPersonas() async {
+    await _personas.refresh();
+    if (_disposed || !_catalog.ready) return;
+    _personas.apply(sessions);
+    _notify();
+  }
+
   bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) {
     if (!isSettingsCurrent(token) || !canChangeModel) return false;
     final session = currentSession!;
@@ -160,6 +187,15 @@ final class ChatViewModel extends ChangeNotifier {
   String? get sessionId => currentSession?.id;
   CharacterCard? get character => currentSession?.character;
   String get opening => currentSession?.openingText ?? '';
+
+  /// Every persona the user has, for choosing one in this conversation.
+  PersonaLibrary get personaLibrary => _personas.library;
+
+  /// Who the user is in the current conversation, if anyone.
+  Persona? get persona => currentSession?.persona;
+
+  /// Whether the personas could not be read, so none can be chosen.
+  bool get personasUnavailable => _personas.failed;
   String get draft => currentSession?.draft ?? _unselectedDraft;
   List<ChatTurn> get turns => List.unmodifiable(currentSession?.turns ?? []);
   List<ChatSession> get sessions => _catalog.sessions;
@@ -185,8 +221,11 @@ final class ChatViewModel extends ChangeNotifier {
 
   Future<void> _load() async {
     _settingsEpoch++;
-    await _catalog.load();
+    // An unreadable persona library does not hide the conversations; it is
+    // reported when the user sends.
+    await Future.wait([_catalog.load(), _personas.refresh()]);
     if (_disposed || !_catalog.ready) return;
+    _personas.apply(sessions);
     for (final session in sessions) {
       if (session.dirty) unawaited(_persistence.save(session));
     }
@@ -260,6 +299,7 @@ final class ChatViewModel extends ChangeNotifier {
     _stop(notify: false);
     if (previous != null) unawaited(_saveStable(previous));
     final next = _catalog.create(selected);
+    _personas.apply([next]);
     if (consumeUnselectedDraft) _transferDraft(next, true);
     unawaited(_persistence.save(next));
     _notify();
@@ -334,6 +374,18 @@ final class ChatViewModel extends ChangeNotifier {
       final configuration = await _connections.loadConfiguration();
       if (!_current(attempt)) return;
       final session = attempt.session;
+      // Send as who the user is now, not as who they were when this opened.
+      final personasRead = await _personas.refresh();
+      if (!_current(attempt)) return;
+      if (!personasRead) {
+        _fail(
+          attempt,
+          ChatFailureKind.personaUnavailable,
+          ChatTurnStatus.failed,
+        );
+        return;
+      }
+      _personas.apply(sessions);
       final previous = attempt.retryId == null ? null : session.turns.last;
       final target =
           previous?.routing?.target ??
@@ -371,7 +423,7 @@ final class ChatViewModel extends ChangeNotifier {
         attempt.replace((_) => pending);
       }
       // Card notes go in last, so resource matching never sees them.
-      attempt.messages = session.withCharacterNotes(compiled.messages);
+      attempt.messages = session.withDepthNotes(compiled.messages);
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';

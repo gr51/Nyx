@@ -1,5 +1,6 @@
 // 用同一套草稿表单编辑四类共享资源，并复用安全匹配器预览正则结果。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/confirm_delete.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -177,7 +178,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
 
   Future<void> _entryAction(int index, String action) async {
     if (action == 'delete') {
-      if (!await confirmResourceDelete(context, '词条 ${index + 1}')) return;
+      if (!await confirmDelete(context, '词条 ${index + 1}')) return;
       if (mounted) setState(() => _entries.removeAt(index));
     } else {
       final next = index + (action == 'up' ? -1 : 1);

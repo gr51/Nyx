@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 class GalgameScene extends StatelessWidget {
@@ -36,11 +37,10 @@ class GalgameScene extends StatelessWidget {
             Positioned.fill(
               bottom: math.min(120.0, constraints.maxHeight / 3),
               child: AnimatedSwitcher(
-                duration:
-                    MediaQuery.disableAnimationsOf(context) ||
-                        MediaQuery.accessibleNavigationOf(context)
-                    ? Duration.zero
-                    : const Duration(milliseconds: 280),
+                duration: NyxMotion.duration(
+                  context,
+                  const Duration(milliseconds: 280),
+                ),
                 child: switch (sprite) {
                   final image? => Image(
                     key: ValueKey(image),

@@ -1,0 +1,155 @@
+// 严格映射有版本和大小上限的人设库文档，拒绝未知字段与越界内容。
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:nyx/domain/models/prompt_role.dart';
+
+import '../../domain/models/persona.dart';
+import '../../domain/models/persona_library.dart';
+import '../../domain/models/persona_limits.dart';
+import '../../domain/repositories/persona_repository.dart';
+
+abstract final class PersonaLibraryMapper {
+  static const version = 1;
+  static const maxBytes = 4 * 1024 * 1024;
+
+  static const _rootKeys = {
+    'version',
+    'revision',
+    'defaultPersonaId',
+    'personas',
+  };
+  static const _personaKeys = {
+    'id',
+    'name',
+    'description',
+    'placement',
+    'depth',
+    'role',
+  };
+
+  /// Throws [PersonaIssue.invalid] or [PersonaIssue.tooLarge] for a library
+  /// that must not be stored.
+  static Uint8List encode(PersonaLibrary library) {
+    validate(library);
+    final bytes = utf8.encode(
+      jsonEncode(<String, Object?>{
+        'version': version,
+        'revision': library.revision,
+        'defaultPersonaId': library.defaultPersonaId,
+        'personas': [
+          for (final persona in library.personas)
+            <String, Object?>{
+              'id': persona.id,
+              'name': persona.name,
+              'description': persona.description,
+              'placement': persona.placement.name,
+              'depth': persona.depth,
+              'role': persona.role.name,
+            },
+        ],
+      }),
+    );
+    if (bytes.length > maxBytes) _fail(PersonaIssue.tooLarge);
+    return bytes;
+  }
+
+  static PersonaLibrary decode(List<int> bytes) {
+    if (bytes.length > maxBytes) _fail(PersonaIssue.tooLarge);
+    final Object? document;
+    try {
+      document = jsonDecode(utf8.decode(bytes, allowMalformed: false));
+    } on FormatException {
+      _fail(PersonaIssue.corrupt);
+    }
+    if (document is! Map<String, Object?>) _fail(PersonaIssue.corrupt);
+    final found = document['version'];
+    if (found is! int || found < 1) _fail(PersonaIssue.corrupt);
+    // A newer app wrote this; it must be left exactly as it is.
+    if (found > version) _fail(PersonaIssue.unsupported);
+    final root = _object(document, _rootKeys);
+    final revision = root['revision'];
+    final defaultId = root['defaultPersonaId'];
+    final entries = root['personas'];
+    if (revision is! int ||
+        revision < 0 ||
+        revision > PersonaLimits.revision ||
+        defaultId is! String? ||
+        entries is! List) {
+      _fail(PersonaIssue.corrupt);
+    }
+    final library = PersonaLibrary(
+      revision: revision,
+      defaultPersonaId: defaultId,
+      personas: [for (final entry in entries) _persona(entry)],
+    );
+    try {
+      validate(library);
+    } on PersonaException {
+      _fail(PersonaIssue.corrupt);
+    }
+    return library;
+  }
+
+  static void validate(PersonaLibrary library) {
+    if (library.personas.length > PersonaLimits.personas) {
+      _fail(PersonaIssue.tooLarge);
+    }
+    final ids = <String>{};
+    for (final persona in library.personas) {
+      if (persona.name.length > PersonaLimits.name ||
+          persona.description.length > PersonaLimits.description) {
+        _fail(PersonaIssue.tooLarge);
+      }
+      if (!PersonaLimits.valid(persona) || !ids.add(persona.id)) {
+        _fail(PersonaIssue.invalid);
+      }
+    }
+    final defaultId = library.defaultPersonaId;
+    if (library.revision < 0 ||
+        library.revision > PersonaLimits.revision ||
+        (defaultId != null && !ids.contains(defaultId))) {
+      _fail(PersonaIssue.invalid);
+    }
+  }
+
+  static Persona _persona(Object? value) {
+    final fields = _object(value, _personaKeys);
+    final id = fields['id'];
+    final name = fields['name'];
+    final description = fields['description'];
+    final depth = fields['depth'];
+    if (id is! String ||
+        name is! String ||
+        description is! String ||
+        depth is! int) {
+      _fail(PersonaIssue.corrupt);
+    }
+    return Persona(
+      id: id,
+      name: name,
+      description: description,
+      placement: _enum(PersonaPlacement.values, fields['placement']),
+      depth: depth,
+      role: _enum(PromptRole.values, fields['role']),
+    );
+  }
+
+  static Map<String, Object?> _object(Object? value, Set<String> keys) {
+    if (value is! Map<String, Object?> ||
+        value.length != keys.length ||
+        !keys.every(value.containsKey)) {
+      _fail(PersonaIssue.corrupt);
+    }
+    return value;
+  }
+
+  static T _enum<T extends Enum>(List<T> values, Object? name) {
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    _fail(PersonaIssue.corrupt);
+  }
+
+  static Never _fail(PersonaIssue issue) => throw PersonaException(issue);
+}

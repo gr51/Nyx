@@ -1,11 +1,12 @@
-// 从角色快照、开场白与当前会话的完整回合构建生成上下文，排除未完成回复。
+// 从角色快照、人设、开场白与当前会话的完整回合构建生成上下文，排除未完成回复。
 import 'dart:math' as math;
 
 import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
 import '../models/chat_turn.dart';
@@ -19,15 +20,17 @@ final _exampleSeparator = RegExp('<START>', caseSensitive: false);
 /// definition, example dialogue, greeting, completed history and the prompt.
 ///
 /// [opening] is sent as given. Card fields are expanded with [macros], which
-/// defaults to the character's own macros without a persona. The result always
-/// ends in the current user prompt. Card notes that belong inside or after the
-/// history are added later by [applyCharacterInjections].
+/// defaults to the character's own macros without a persona. [persona] adds
+/// the user's description to the definition when it is placed in the prompt.
+/// The result always ends in the current user prompt. Notes that belong inside
+/// or after the history are added later by [applyPromptInjections].
 List<ChatMessage> buildChatContext({
   required CharacterCard character,
   required String opening,
   required List<ChatTurn> turns,
   required ChatTurn pending,
   MacroContext? macros,
+  Persona? persona,
 }) {
   final history = <ChatMessage>[
     if (opening.trim().isNotEmpty)
@@ -61,6 +64,8 @@ List<ChatMessage> buildChatContext({
       ('描述', expand(character.description)),
       ('人格', expand(character.personality)),
       ('场景', expand(character.scenario)),
+      if (persona != null && persona.placement == PersonaPlacement.inPrompt)
+        ('用户（${persona.name}）', expand(persona.description)),
     ])
       if (value.trim().isNotEmpty) '$label：$value',
   ].join('\n\n');
@@ -80,20 +85,31 @@ List<ChatMessage> buildChatContext({
   ]);
 }
 
-/// Adds the card's depth note and post-history instructions to a request that
-/// is otherwise final. Returns [messages] itself when the card has neither.
+/// Adds the notes that sit inside or after the history to a request that is
+/// otherwise final: a persona placed at a depth, the card's depth note and its
+/// post-history instructions. Returns [messages] itself when there are none.
 ///
 /// Depth counts messages from the end of the history, the current prompt
 /// included: 0 follows the prompt, 1 precedes it. A depth beyond the history
 /// lands right before its first message, never among the leading definitions.
-List<ChatMessage> applyCharacterInjections({
+/// At the same depth the persona comes before the card's note.
+List<ChatMessage> applyPromptInjections({
   required CharacterCard character,
   required List<ChatMessage> messages,
   MacroContext? macros,
+  Persona? persona,
 }) {
-  final note = character.depthPrompt;
+  final cardNote = character.depthPrompt;
+  final personaNote =
+      persona != null && persona.placement == PersonaPlacement.atDepth
+      ? persona
+      : null;
   final closingTemplate = character.postHistoryInstructions;
-  if (note == null && closingTemplate.trim().isEmpty) return messages;
+  if (cardNote == null &&
+      personaNote == null &&
+      closingTemplate.trim().isEmpty) {
+    return messages;
+  }
   var historyStart = 0;
   while (historyStart < messages.length &&
       messages[historyStart].role == ChatMessageRole.system) {
@@ -103,31 +119,37 @@ List<ChatMessage> applyCharacterInjections({
     macros ?? characterMacros(character),
     messages.sublist(historyStart),
   );
-  final noteText = note == null
-      ? ''
-      : expandMacros(note.prompt, context).trim();
+  String expand(String value) => expandMacros(value, context).trim();
+  final notes = [
+    if (personaNote != null)
+      (personaNote.depth, personaNote.role, expand(personaNote.description)),
+    if (cardNote != null)
+      (cardNote.depth, cardNote.role, expand(cardNote.prompt)),
+  ].where((note) => note.$3.isNotEmpty).toList();
   // There is no built-in closing instruction for {{original}} to stand for.
-  final closing = expandMacros(closingTemplate, context).trim();
-  if (noteText.isEmpty && closing.isEmpty) return messages;
-  final result = List<ChatMessage>.of(messages);
-  if (note != null && noteText.isNotEmpty) {
-    result.insert(
-      math.max(historyStart, result.length - note.depth),
-      ChatMessage(
-        role: switch (note.role) {
-          CharacterPromptRole.system => ChatMessageRole.system,
-          CharacterPromptRole.user => ChatMessageRole.user,
-          CharacterPromptRole.assistant => ChatMessageRole.assistant,
-        },
-        content: noteText,
-      ),
-    );
+  final closing = expand(closingTemplate);
+  if (notes.isEmpty && closing.isEmpty) return messages;
+
+  final result = <ChatMessage>[];
+  for (var index = 0; index <= messages.length; index++) {
+    for (final (depth, role, text) in notes) {
+      if (math.max(historyStart, messages.length - depth) == index) {
+        result.add(ChatMessage(role: _messageRole(role), content: text));
+      }
+    }
+    if (index < messages.length) result.add(messages[index]);
   }
   if (closing.isNotEmpty) {
     result.add(ChatMessage(role: ChatMessageRole.system, content: closing));
   }
   return List.unmodifiable(result);
 }
+
+ChatMessageRole _messageRole(PromptRole role) => switch (role) {
+  PromptRole.system => ChatMessageRole.system,
+  PromptRole.user => ChatMessageRole.user,
+  PromptRole.assistant => ChatMessageRole.assistant,
+};
 
 /// Lets prompts quote the latest messages through `{{lastMessage}}` and its
 /// per-speaker variants.

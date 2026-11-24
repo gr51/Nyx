@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -120,7 +121,7 @@ void main() {
       const CharacterDepthPrompt(
         prompt: '记住雨还在下。',
         depth: 2,
-        role: CharacterPromptRole.user,
+        role: PromptRole.user,
       ),
     );
     final moved = card.withPortraitPath('local.png');
@@ -156,7 +157,7 @@ void main() {
     expect(loose.creatorNotes, '旧版备注。');
     expect(loose.creator, isEmpty);
     expect(loose.depthPrompt!.depth, 7);
-    expect(loose.depthPrompt!.role, CharacterPromptRole.system);
+    expect(loose.depthPrompt!.role, PromptRole.system);
 
     CharacterDepthPrompt? note(Object? value) => decodeCharacterFile(
       jsonBytes({

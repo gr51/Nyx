@@ -4,6 +4,7 @@ enum ChatFailureKind {
   resourcesUnavailable,
   resourcesChanged,
   resourceProcessing,
+  personaUnavailable,
   connectionLoad,
   invalidConnection,
   authentication,

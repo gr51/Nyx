@@ -37,7 +37,7 @@ void main() {
           readingSize: 17,
         );
       final document = ChatSessionMapper.encode(value.snapshot());
-      expect(document['version'], 6);
+      expect(document['version'], 7);
       final restored = ChatSessionMapper.decode(
         utf8.encode(jsonEncode(document)),
         fileId: value.id,
@@ -60,7 +60,7 @@ void main() {
         ..remove('modelTarget')
         ..remove('appearance')
         ..remove('resources');
-      stripCharacterPromptFields(doc);
+      stripFieldsAfterV5(doc);
       if (version == 1) doc.remove('routingCursors');
       final restored = ChatSessionMapper.decode(
         utf8.encode(jsonEncode(doc)),

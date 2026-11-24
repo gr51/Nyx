@@ -1,8 +1,10 @@
-// 验证聊天上下文的回合顺序、状态过滤、角色展开与不可变边界。
+// 验证聊天上下文的回合顺序、状态过滤、角色与人设展开及不可变边界。
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_context_builder.dart';
@@ -43,7 +45,90 @@ const _pending = ChatTurn(
 );
 
 void main() {
-  group('applyCharacterInjections', _injectionTests);
+  group('applyPromptInjections', _injectionTests);
+
+  group('buildChatContext with a persona', () {
+    List<(ChatMessageRole, String)> build(Persona? persona) => _messageValues(
+      buildChatContext(
+        character: const CharacterCard(
+          id: 'context-character',
+          name: '青禾',
+          description: '{{char}}认识{{user}}。',
+          tags: [],
+          openingMessage: '',
+        ),
+        opening: '',
+        turns: const [],
+        pending: _pending,
+        persona: persona,
+        macros: persona == null
+            ? null
+            : characterMacros(
+                const CharacterCard(
+                  id: 'context-character',
+                  name: '青禾',
+                  description: '',
+                  tags: [],
+                  openingMessage: '',
+                ),
+                userName: persona.name,
+                persona: persona.description,
+              ),
+      ),
+    );
+
+    test('a persona in the prompt joins the definition under its name', () {
+      expect(
+        build(
+          const Persona(
+            id: 'p',
+            name: '旅人',
+            description: '{{user}}背着旧相机，正在找{{char}}。',
+          ),
+        ),
+        [
+          (
+            ChatMessageRole.system,
+            '$_instruction\n\n角色：青禾\n\n描述：青禾认识旅人。'
+                '\n\n用户（旅人）：旅人背着旧相机，正在找青禾。',
+          ),
+          (ChatMessageRole.user, _pending.userText),
+        ],
+      );
+    });
+
+    test('other placements only lend the name to {{user}}', () {
+      const base = [
+        (ChatMessageRole.system, '$_instruction\n\n角色：青禾\n\n描述：青禾认识旅人。'),
+        (ChatMessageRole.user, '当前的问题'),
+      ];
+      for (final placement in [
+        PersonaPlacement.atDepth,
+        PersonaPlacement.none,
+      ]) {
+        expect(
+          build(
+            Persona(
+              id: 'p',
+              name: '旅人',
+              description: '背着旧相机。',
+              placement: placement,
+            ),
+          ),
+          base,
+        );
+      }
+      // A persona without a description has nothing to add either.
+      expect(build(const Persona(id: 'p', name: '旅人')), base);
+    });
+
+    test('without a persona the user is called User', () {
+      expect(build(null).first, (
+        ChatMessageRole.system,
+        '$_instruction\n\n角色：青禾\n\n描述：青禾认识User。',
+      ));
+    });
+  });
 
   group('buildChatContext', () {
     test(
@@ -436,16 +521,16 @@ void _injectionTests() {
 
   List<(ChatMessageRole, String)> apply(CharacterCard character) =>
       _messageValues(
-        applyCharacterInjections(character: character, messages: messages),
+        applyPromptInjections(character: character, messages: messages),
       );
 
   test('returns the same request when the card adds nothing', () {
     expect(
-      applyCharacterInjections(character: card(), messages: messages),
+      applyPromptInjections(character: card(), messages: messages),
       same(messages),
     );
     expect(
-      applyCharacterInjections(
+      applyPromptInjections(
         character: card(
           note: const CharacterDepthPrompt(prompt: ' \n'),
           closing: ' {{original}} ',
@@ -479,7 +564,7 @@ void _injectionTests() {
         note: const CharacterDepthPrompt(
           prompt: '提示',
           depth: 0,
-          role: CharacterPromptRole.assistant,
+          role: PromptRole.assistant,
         ),
         closing: ' {{original}}只写{{char}}的一段话。 ',
       ),
@@ -494,7 +579,7 @@ void _injectionTests() {
           note: const CharacterDepthPrompt(
             prompt: '提示',
             depth: 1,
-            role: CharacterPromptRole.user,
+            role: PromptRole.user,
           ),
         ),
       )[5],
@@ -510,7 +595,7 @@ void _injectionTests() {
       ),
       closing: '以{{char}}的身份回应{{user}}，接着“{{lastCharMessage}}”。',
     );
-    final result = applyCharacterInjections(
+    final result = applyPromptInjections(
       character: character,
       messages: messages,
       macros: characterMacros(character, userName: '旅人'),
@@ -527,9 +612,83 @@ void _injectionTests() {
     ]);
   });
 
+  test('a persona placed at a depth is inserted before the card note', () {
+    const persona = Persona(
+      id: 'p',
+      name: '旅人',
+      description: ' {{user}}背着旧相机。 ',
+      placement: PersonaPlacement.atDepth,
+      depth: 1,
+      role: PromptRole.user,
+    );
+    final character = card(
+      note: const CharacterDepthPrompt(prompt: '角色提示', depth: 1),
+    );
+    final result = _messageValues(
+      applyPromptInjections(
+        character: character,
+        messages: messages,
+        persona: persona,
+        macros: characterMacros(character, userName: persona.name),
+      ),
+    );
+    final base = _messageValues(messages);
+
+    expect(result, [
+      ...base.take(5),
+      (ChatMessageRole.user, '旅人背着旧相机。'),
+      (ChatMessageRole.system, '角色提示'),
+      base[5],
+    ]);
+    // On its own, and deeper than the history, it stays below the definitions.
+    expect(
+      _messageValues(
+        applyPromptInjections(
+          character: card(),
+          messages: messages,
+          persona: const Persona(
+            id: 'p',
+            name: '旅人',
+            description: '背着旧相机。',
+            placement: PersonaPlacement.atDepth,
+            depth: 999,
+          ),
+        ),
+      ),
+      [...base.take(2), (ChatMessageRole.system, '背着旧相机。'), ...base.skip(2)],
+    );
+  });
+
+  test('a persona placed elsewhere adds no note', () {
+    for (final persona in [
+      const Persona(id: 'p', name: '旅人', description: '背着旧相机。'),
+      const Persona(
+        id: 'p',
+        name: '旅人',
+        description: '背着旧相机。',
+        placement: PersonaPlacement.none,
+      ),
+      const Persona(
+        id: 'p',
+        name: '旅人',
+        description: ' ',
+        placement: PersonaPlacement.atDepth,
+      ),
+    ]) {
+      expect(
+        applyPromptInjections(
+          character: card(),
+          messages: messages,
+          persona: persona,
+        ),
+        same(messages),
+      );
+    }
+  });
+
   test('never changes its input and returns an unmodifiable request', () {
     final input = List<ChatMessage>.of(messages);
-    final result = applyCharacterInjections(
+    final result = applyPromptInjections(
       character: card(closing: '结束'),
       messages: input,
     );

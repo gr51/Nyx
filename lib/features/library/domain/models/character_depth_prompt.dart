@@ -1,12 +1,12 @@
 // 定义角色卡随对话深度注入的提示词及其位置、发言身份。
-enum CharacterPromptRole { system, user, assistant }
+import 'package:nyx/domain/models/prompt_role.dart';
 
 /// A card-owned note inserted [depth] messages above the end of the history.
 final class CharacterDepthPrompt {
   const CharacterDepthPrompt({
     required this.prompt,
     this.depth = defaultDepth,
-    this.role = CharacterPromptRole.system,
+    this.role = PromptRole.system,
   });
 
   static const defaultDepth = 4;
@@ -14,7 +14,7 @@ final class CharacterDepthPrompt {
 
   final String prompt;
   final int depth;
-  final CharacterPromptRole role;
+  final PromptRole role;
 
   @override
   bool operator ==(Object other) =>

@@ -22,8 +22,10 @@ CharacterCard storageCharacter({
   portraitPath: portraitPath,
 );
 
-/// Rewrites an encoded document's character the way versions 1-5 stored it.
-void stripCharacterPromptFields(Map<String, dynamic> document) {
+/// Removes what versions 1-5 did not store yet: the card's prompt fields
+/// (added in 6) and the persona reference (added in 7).
+void stripFieldsAfterV5(Map<String, dynamic> document) {
+  document.remove('personaId');
   (document['character'] as Map)
     ..remove('systemPrompt')
     ..remove('postHistoryInstructions')
@@ -39,6 +41,7 @@ ChatSessionSnapshot storageSnapshot({
   DateTime? createdAt,
   DateTime? updatedAt,
   String? opening,
+  String? personaId,
   String draft = '未发送草稿',
   List<ChatTurn> turns = const [
     ChatTurn(
@@ -60,6 +63,7 @@ ChatSessionSnapshot storageSnapshot({
     createdAt: createdAt ?? DateTime.utc(2026, 1, 1),
     updatedAt: updatedAt ?? DateTime.utc(2026, 1, 1, 0, 0, revision),
     revision: revision,
+    personaId: personaId,
     turns: turns,
     draft: draft,
     restoredTurnId: restoredTurnId,

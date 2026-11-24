@@ -300,7 +300,7 @@ void main() {
     final snapshot = storage.records[model.sessionId]!;
     final bytes = ChatSessionMapper.encodeBytes(snapshot);
     final serialized = utf8.decode(bytes);
-    expect(jsonDecode(serialized)['version'], 6);
+    expect(jsonDecode(serialized)['version'], 7);
     for (final forbidden in [
       'https://',
       'synthetic-secret',

@@ -4,6 +4,7 @@ import 'package:nyx/features/appearance/domain/repositories/appearance_repositor
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
 import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -16,6 +17,8 @@ import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repos
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
@@ -44,6 +47,7 @@ class NyxApp extends StatefulWidget {
     this.resourceRepository,
     this.pluginPackageRepository,
     this.appearanceRepository,
+    this.personaRepository = const LocalPersonaRepository(),
   });
 
   final Future<void>? entranceReady;
@@ -55,6 +59,7 @@ class NyxApp extends StatefulWidget {
   final ChatSessionRepository chatSessionRepository;
   final ResourceCatalogRepository? resourceRepository;
   final PluginPackageRepository? pluginPackageRepository;
+  final PersonaRepository personaRepository;
 
   /// 为空时外观只在本次运行内生效。
   final AppearanceRepository? appearanceRepository;
@@ -163,9 +168,7 @@ class _NyxAppState extends State<NyxApp> {
     if (context == null || _importSheetOpen) return null;
     _importSheetOpen = true;
     FocusManager.instance.primaryFocus?.unfocus();
-    final reduceMotion =
-        MediaQuery.disableAnimationsOf(context) ||
-        MediaQuery.accessibleNavigationOf(context);
+    final reduceMotion = NyxMotion.reduced(context);
     try {
       return await showModalBottomSheet<T>(
         context: context,
@@ -199,6 +202,7 @@ class _NyxAppState extends State<NyxApp> {
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
         resources: _resources,
+        personas: widget.personaRepository,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -218,6 +222,7 @@ class _NyxAppState extends State<NyxApp> {
           characterRepository: widget.characterRepository,
           resourceRepository: _resources,
           pluginPackageRepository: _plugins,
+          personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
           onModelConfigurationChanged: _onModelConfigurationChanged,
           onSelectCharacter: (character) =>
@@ -241,6 +246,7 @@ class _NyxHome extends StatelessWidget {
     required this.generation,
     required this.sessions,
     required this.resources,
+    required this.personas,
     this.entranceReady,
   });
 
@@ -255,6 +261,7 @@ class _NyxHome extends StatelessWidget {
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
   final ResourceCatalogRepository resources;
+  final PersonaRepository personas;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -312,6 +319,7 @@ class _NyxHome extends StatelessWidget {
     generationRepository: generation,
     sessionRepository: sessions,
     resourceRepository: resources,
+    personaRepository: personas,
     onOpenHistory: () {},
     onOpenSessionContext: () {},
     onOpenCharacters: () =>

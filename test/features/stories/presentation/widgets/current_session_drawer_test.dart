@@ -1,4 +1,4 @@
-// 验证右侧所有入口服务当前会话，模型入口忙碌时不可改选。
+// 验证右侧所有入口服务当前会话，模型与人设入口忙碌时不可改选。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -33,6 +33,51 @@ void main() {
     await tester.tap(find.byKey(const Key('current-session-model')));
     await tester.pumpAndSettle();
     expect(calls, ['close', 'model']);
+  });
+
+  testWidgets('人设入口关闭侧栏后选择，生成中不可改选，未提供时不显示', (tester) async {
+    final calls = <String>[];
+    void noop() {}
+    Widget drawer({VoidCallback? onOpenPersona, bool canChange = true}) =>
+        MaterialApp(
+          theme: buildNyxTheme(NyxTheme.paperInk),
+          home: Scaffold(
+            body: CurrentSessionDrawer(
+              canChangeModel: canChange,
+              onOpenPersona: onOpenPersona,
+              personaLabel: '旅人',
+              followsDefaultPersona: false,
+              onOpenAppearance: noop,
+              onOpenModelSettings: noop,
+              onOpenPresets: noop,
+              onOpenPlugins: noop,
+              onOpenLorebooks: noop,
+              onOpenRegex: noop,
+              onOpenSearch: noop,
+              onClose: () => calls.add('close'),
+            ),
+          ),
+        );
+    const tile = Key('current-session-persona');
+
+    await tester.pumpWidget(drawer());
+    expect(find.byKey(tile), findsNothing);
+
+    await tester.pumpWidget(drawer(onOpenPersona: () => calls.add('persona')));
+    expect(
+      find.descendant(of: find.byKey(tile), matching: find.text('旅人')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byKey(tile), matching: find.text('仅此会话')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(tile));
+    await tester.pumpAndSettle();
+    expect(calls, ['close', 'persona']);
+
+    await tester.pumpWidget(drawer(onOpenPersona: noop, canChange: false));
+    expect(tester.widget<ListTile>(find.byKey(tile)).onTap, isNull);
   });
 
   testWidgets('没有会话或生成中时禁用模型选择', (tester) async {

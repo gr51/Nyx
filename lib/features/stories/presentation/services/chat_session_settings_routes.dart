@@ -1,6 +1,7 @@
 // 绑定当前会话身份的设置导航，不打开工坊的全局配置或资产编辑页。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
@@ -10,6 +11,7 @@ import '../pages/chat_appearance_page.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../widgets/chat_model_picker.dart';
+import '../widgets/chat_persona_picker.dart';
 
 abstract final class ChatSessionSettingsRoutes {
   static Future<void> openModel({
@@ -46,6 +48,54 @@ abstract final class ChatSessionSettingsRoutes {
       ),
     );
     if (result != null) model.setModelTarget(token, result.target);
+  }
+
+  /// Chooses who the user is in this conversation. The personas themselves
+  /// are only edited in the workshop.
+  static Future<void> openPersona({
+    required BuildContext context,
+    required ChatViewModel model,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null || !model.canChangeModel) return;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      sheetAnimationStyle: NyxMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final current = model.isSettingsCurrent(token);
+          return ChatAppearanceScope(
+            overrides: current
+                ? model.currentSession!.appearanceOverrides
+                : initialAppearance,
+            defaults: defaults,
+            child: current
+                ? ChatPersonaPicker(
+                    library: model.personaLibrary,
+                    selectedId: model.currentSession!.personaId,
+                    unavailable: model.personasUnavailable,
+                    onSelect: (id) {
+                      if (model.setPersona(token, id)) {
+                        Navigator.of(context).pop();
+                      }
+                    },
+                  )
+                : const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('会话已切换'),
+                  ),
+          );
+        },
+      ),
+    );
   }
 
   static Future<void> openAppearance({
