@@ -5,6 +5,7 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import 'resource_form.dart';
+import 'macro_insertion_button.dart';
 
 class QuickPhraseEditor extends StatefulWidget {
   const QuickPhraseEditor({super.key, required this.onSave, this.phrase});
@@ -26,6 +27,7 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
   late final _name = TextEditingController(text: widget.phrase?.name);
   late final _action = TextEditingController(text: widget.phrase?.actionName);
   late final _text = TextEditingController(text: widget.phrase?.text);
+  final _textFocus = FocusNode();
   bool _saving = false;
   String? _error;
 
@@ -34,6 +36,7 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
     _name.dispose();
     _action.dispose();
     _text.dispose();
+    _textFocus.dispose();
     super.dispose();
   }
 
@@ -89,9 +92,16 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
       ),
       ResourceTextField(
         controller: _text,
+        focusNode: _textFocus,
         label: '插入文字',
         max: ResourceCatalogLimits.phrase,
         lines: 5,
+      ),
+      MacroInsertionButton(
+        controller: _text,
+        focusNode: _textFocus,
+        maxLength: ResourceCatalogLimits.phrase,
+        enabled: !_saving,
       ),
     ],
   );
