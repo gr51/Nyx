@@ -19,6 +19,7 @@ import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
+import '../../domain/models/chat_character_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
@@ -85,7 +86,7 @@ final class ChatViewModel extends ChangeNotifier {
   int _settingsEpoch = 0;
   int _generationEpoch = 0;
   bool _editingMessage = false;
-  bool _savingSessionNote = false;
+  bool _savingSessionSettings = false;
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
@@ -106,7 +107,7 @@ final class ChatViewModel extends ChangeNotifier {
   bool get canChangeModel =>
       captureSettings() != null &&
       !busy &&
-      !_editingMessage && !_savingSessionNote &&
+      !_editingMessage && !_savingSessionSettings &&
       !_persistence.isDeleting(sessionId!) &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
@@ -119,7 +120,7 @@ final class ChatViewModel extends ChangeNotifier {
     if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) return false;
     final session = currentSession!;
     if (expected != null && session.sessionNote != expected) return false;
-    _savingSessionNote = true;
+    _savingSessionSettings = true;
     try {
       if (session.sessionNote != value) {
         session.sessionNote = value;
@@ -129,7 +130,27 @@ final class ChatViewModel extends ChangeNotifier {
       _notify();
       return await saved && isSettingsCurrent(token);
     } finally {
-      _savingSessionNote = false;
+      _savingSessionSettings = false;
+      _notify();
+    }
+  }
+
+  Future<bool> setCharacterOverrides(ChatSessionSettingsToken token,
+      ChatCharacterOverrides value, {required ChatCharacterOverrides expected}) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid) return false;
+    final session = currentSession!;
+    if (session.characterOverrides != expected) return false;
+    _savingSessionSettings = true;
+    try {
+      if (session.characterOverrides != value) {
+        session.characterOverrides = value;
+        _changed(session);
+      }
+      final saved = _persistence.save(session);
+      _notify();
+      return await saved && isSettingsCurrent(token);
+    } finally {
+      _savingSessionSettings = false;
       _notify();
     }
   }
@@ -148,7 +169,7 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool canManageSession(String id) => !_disposed && _catalog.ready &&
       _catalog.find(id) != null && !_persistence.isDeleting(id) &&
-      !_editingMessage && !_savingSessionNote && _attempt?.session.id != id &&
+      !_editingMessage && !_savingSessionSettings && _attempt?.session.id != id &&
       !_acceptanceSaves.containsKey(id) && !_pluginGrantSaves.containsKey(id);
 
   bool get isCurrentSessionDeleting {
@@ -492,7 +513,7 @@ final class ChatViewModel extends ChangeNotifier {
       !busy &&
       character != null &&
       !_persistence.isDeleting(sessionId!) &&
-      !_editingMessage && !_savingSessionNote &&
+      !_editingMessage && !_savingSessionSettings &&
       !_pluginGrantSaves.containsKey(sessionId);
   ChatFailureKind? get failure => currentSession?.failure;
   ChatTurn? get retryableTurn {

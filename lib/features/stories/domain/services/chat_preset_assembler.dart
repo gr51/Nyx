@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_character_overrides.dart';
 import '../models/chat_session_note.dart';
 import 'chat_prompt_parts.dart';
 
@@ -31,6 +32,7 @@ List<ChatMessage> assemblePresetRequest({
   MacroContext? macros,
   Persona? persona,
   ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
 }) {
   final context = withHistoryMacros(
@@ -54,9 +56,9 @@ List<ChatMessage> assemblePresetRequest({
       persona != null && persona.placement == PersonaPlacement.inPrompt
           ? expand(persona.description)
           : '',
-    PresetSlot.description => expand(character.description),
-    PresetSlot.personality => expand(character.personality),
-    PresetSlot.scenario => expand(character.scenario),
+    PresetSlot.description => expand(characterOverrides.description ?? character.description),
+    PresetSlot.personality => expand(characterOverrides.personality ?? character.personality),
+    PresetSlot.scenario => expand(characterOverrides.scenario ?? character.scenario),
     PresetSlot.examples || PresetSlot.history => '',
   };
 

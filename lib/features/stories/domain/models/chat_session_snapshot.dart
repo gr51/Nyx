@@ -4,6 +4,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 
 import 'chat_appearance_overrides.dart';
+import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
@@ -25,6 +26,7 @@ final class ChatSessionSnapshot {
     required List<ChatTurn> turns,
     this.customTitle,
     this.sessionNote = const ChatSessionNote(),
+    this.characterOverrides = const ChatCharacterOverrides(),
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -51,6 +53,7 @@ final class ChatSessionSnapshot {
   final int revision;
   final String? customTitle;
   final ChatSessionNote sessionNote;
+  final ChatCharacterOverrides characterOverrides;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -87,6 +90,7 @@ final class ChatSessionSnapshot {
     revision: revision,
     customTitle: customTitle,
     sessionNote: sessionNote,
+    characterOverrides: characterOverrides,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

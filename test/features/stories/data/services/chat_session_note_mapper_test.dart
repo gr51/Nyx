@@ -23,6 +23,7 @@ void main() {
     expect(restored.turns.single.resourcePins, session.turns.single.resourcePins);
     encoded['version'] = 12;
     encoded.remove('sessionNote');
+    encoded.remove('characterOverrides');
     expect(ChatSessionMapper.decode(utf8.encode(jsonEncode(encoded)),
         fileId: session.id).sessionNote, const ChatSessionNote());
   });
