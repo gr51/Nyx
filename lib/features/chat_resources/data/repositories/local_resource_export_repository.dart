@@ -4,6 +4,7 @@ import 'package:nyx/core/platform/local_document_save.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_export_repository.dart';
 import '../services/st_resource_exporter.dart';
+import '../services/st_preset_exporter.dart';
 
 final class LocalResourceExportRepository implements ResourceExportRepository {
   LocalResourceExportRepository({this.save = saveLocalDocument});
@@ -11,7 +12,9 @@ final class LocalResourceExportRepository implements ResourceExportRepository {
   @override
   Future<ResourceExportResult> export(CatalogResource resource) async {
     try {
-      final bytes = exportStResource(resource);
+      final bytes = resource is Preset
+          ? StPresetExporter.encode(resource)
+          : exportStResource(resource);
       final result = await save(
         suggestedName: stResourceExportFilename(resource),
         mimeType: 'application/json',
