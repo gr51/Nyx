@@ -10,6 +10,7 @@ import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/repositories/model_configuration_exchange_repository.dart';
 import '../view_models/model_settings_view_model.dart';
 import '../widgets/model_choices.dart';
 import '../widgets/model_connection_failure_notice.dart';
@@ -20,8 +21,9 @@ import 'model_provider_page.dart';
 import 'model_routing_page.dart';
 
 class ModelSettingsPage extends StatefulWidget {
-  const ModelSettingsPage({super.key, this.repository, this.onChanged});
+  const ModelSettingsPage({super.key, this.repository, this.exchange, this.onChanged});
   final ModelConnectionRepository? repository;
+  final ModelConfigurationExchangeRepository? exchange;
   final ValueChanged<ModelConfiguration>? onChanged;
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -31,7 +33,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     with SingleTickerProviderStateMixin {
   late final _repository =
       widget.repository ?? const LocalModelConnectionRepository();
-  late final _model = ModelSettingsViewModel(repository: _repository);
+  late final _model = ModelSettingsViewModel(repository: _repository, exchange: widget.exchange);
   late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(_tabChanged);
   final _search = TextEditingController();
@@ -68,6 +70,51 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     } else {
       await _open(provider: providers.isEmpty ? null : providers.single);
     }
+  }
+
+  Future<void> _importConfiguration() async {
+    await _model.pickImport();
+    if (!mounted || _model.preview == null) {
+      if (mounted && _model.error != null) _showExchangeError(_model.error!);
+      return;
+    }
+    final preview = _model.preview!;
+    final saved = await showDialog<ModelConfiguration>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => ListenableBuilder(
+        listenable: _model,
+        builder: (context, _) => PopScope(
+          canPop: !_model.busy,
+          child: AlertDialog(
+            title: const Text('导入模型配置？'),
+            scrollable: true,
+            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('将新增 ${preview.providers.length} 个供应商和 ${preview.groups.length} 个路由组，不会覆盖现有配置或当前选择。导入后请填写 API Key。'),
+              for (final provider in preview.providers) ListTile(
+                title: Text(provider.name), subtitle: Text(provider.baseUrl), dense: true,
+              ),
+              for (final group in preview.groups) ListTile(title: Text(group.name), dense: true),
+              if (_model.error case final reason?) Text(reason),
+            ]),
+            actions: [
+              TextButton(onPressed: _model.busy ? null : () => Navigator.of(context).pop(), child: const Text('取消')),
+              FilledButton(onPressed: _model.busy ? null : () async {
+                final result = await _model.confirmImport();
+                if (result != null && context.mounted) Navigator.of(context).pop(result);
+              }, child: Text(_model.error == null ? '确认导入' : '重试')),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (saved != null) { widget.onChanged?.call(saved); }
+    else { _model.cancelImport(); }
+  }
+
+  void _showExchangeError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _clearCurrent() async {
@@ -278,6 +325,16 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                   ? null
                   : () => _open(routing: _tabs.index == 1),
               icon: const Icon(Icons.add_rounded),
+            ),
+          if (widget.exchange != null)
+            PopupMenuButton<bool>(
+              tooltip: '交换模型配置',
+              enabled: !_model.busy && _model.loaded,
+              onSelected: (importing) => importing ? _importConfiguration() : _model.exportConfiguration(),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: true, child: Text('导入配置')),
+                PopupMenuItem(value: false, child: Text('导出配置')),
+              ],
             ),
           if (_tabs.index == 0 && _model.configuration.currentTarget != null)
             PopupMenuButton<String>(

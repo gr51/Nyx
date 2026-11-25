@@ -6,13 +6,57 @@ import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/repositories/model_configuration_exchange_repository.dart';
+import '../../domain/services/model_configuration_import.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 
 final class ModelSettingsViewModel extends ChangeNotifier {
-  ModelSettingsViewModel({required this._repository});
+  ModelSettingsViewModel({required this._repository, this.exchange});
 
   final ModelConnectionRepository _repository;
+  final ModelConfigurationExchangeRepository? exchange;
+  bool _exchanging = false;
+  ModelConfiguration? preview;
+  ModelConfiguration? _importBase;
+  ModelConfiguration? _importNext;
+
+  Future<void> pickImport() async {
+    if (_disposed || busy || !loaded || exchange == null || preview != null) return;
+    _exchanging = true; _error = null; notifyListeners();
+    try {
+      final value = await exchange!.pick();
+      if (!_disposed) { preview = value; _importBase = configuration; _importNext = null; }
+    } on ModelConfigurationExchangeException catch (error) { _error = error.message; }
+      on Exception { _error = '无法导入模型配置。'; }
+    finally { _exchanging = false; if (!_disposed) notifyListeners(); }
+  }
+
+  void cancelImport() {
+    if (_disposed || busy) return;
+    preview = null; _importBase = null; _importNext = null; notifyListeners();
+  }
+
+  Future<ModelConfiguration?> confirmImport() async {
+    if (_disposed || busy || preview == null || _importBase == null) return null;
+    try {
+      _importNext ??= appendModelConfiguration(_importBase!, preview!);
+    } catch (error) {
+      _error = configurationMessage(error); notifyListeners(); return null;
+    }
+    final result = await commit(_importNext!);
+    if (result != null) cancelImport();
+    return result;
+  }
+
+  Future<void> exportConfiguration() async {
+    if (_disposed || busy || !loaded || preview != null || exchange == null) return;
+    _exchanging = true; _error = null; notifyListeners();
+    try { await exchange!.export(configuration); }
+    on ModelConfigurationExchangeException catch (error) { _error = error.message; }
+    on Exception { _error = '无法导出模型配置。'; }
+    finally { _exchanging = false; if (!_disposed) notifyListeners(); }
+  }
   ModelConfiguration? _configuration;
   bool _loading = false;
   bool _saving = false;
@@ -23,7 +67,7 @@ final class ModelSettingsViewModel extends ChangeNotifier {
       _configuration ?? ModelConfiguration();
   bool get loading => _loading;
   bool get saving => _saving;
-  bool get busy => _loading || _saving;
+  bool get busy => _loading || _saving || _exchanging;
   bool get loaded => _configuration != null;
   bool get loadFailed => !loaded && _error != null;
   String? get error => _error;
