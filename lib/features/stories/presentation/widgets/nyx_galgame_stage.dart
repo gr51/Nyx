@@ -27,6 +27,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.onSubmit,
     this.onStop,
     this.onContinue,
+    this.onEdit,
     this.messageId,
     this.status,
     this.statusLabel,
@@ -48,6 +49,7 @@ class NyxGalgameStage extends StatefulWidget {
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
   final VoidCallback? onContinue;
+  final VoidCallback? onEdit;
   final Object? messageId;
   final Widget? status;
   final String? statusLabel;
@@ -183,6 +185,12 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                             GalgameDialogueBox(
                               speaker: widget.speaker,
                               actions: [
+                                if (widget.onEdit != null)
+                                  IconButton(
+                                    tooltip: '编辑消息',
+                                    onPressed: widget.onEdit,
+                                    icon: const Icon(Icons.edit_outlined),
+                                  ),
                                 TextButton(
                                   style: buttonStyle,
                                   onPressed: () {

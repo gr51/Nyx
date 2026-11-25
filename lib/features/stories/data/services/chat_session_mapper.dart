@@ -7,6 +7,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session_failure.dart';
 import '../../domain/models/chat_session_snapshot.dart';
@@ -25,9 +26,9 @@ abstract final class ChatSessionMapper {
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
-  static const maxCharacterText = 64 * 1024;
-  static const maxUserText = 256 * 1024;
-  static const maxAssistantText = 512 * 1024;
+  static const maxCharacterText = ChatMessageLimits.opening;
+  static const maxUserText = ChatMessageLimits.user;
+  static const maxAssistantText = ChatMessageLimits.assistant;
   static const _rootKeys = {
     'version',
     'id',

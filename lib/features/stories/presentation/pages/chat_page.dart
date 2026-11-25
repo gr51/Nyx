@@ -14,6 +14,7 @@ import 'package:nyx/features/library/presentation/widgets/character_portrait.dar
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
+import '../../domain/models/chat_message_part.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../services/chat_message_presenter.dart';
@@ -28,6 +29,7 @@ import '../widgets/chat_conversation.dart';
 import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_drawer.dart';
+import '../widgets/chat_message_editor.dart';
 import '../widgets/chat_session_status.dart';
 import '../widgets/current_session_drawer.dart';
 import '../widgets/in_chat_search_bar.dart';
@@ -331,6 +333,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _onDraftChanged() {
     if (!_syncingDraft) _model?.setDraft(_draft.text);
+  }
+
+  Future<void> _editMessage(ChatMessagePart part, String? turnId) async {
+    final model = _model;
+    final edit = model?.captureMessageEdit(part, turnId);
+    if (model == null || edit == null) return;
+    final appearance = model.currentSession!.appearanceOverrides;
+    final defaults = _appearanceDefaults;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => ChatAppearanceScope(
+        overrides: appearance,
+        defaults: defaults,
+        child: ChatMessageEditor(
+          edit: edit,
+          onSave: (text) => model.saveMessageEdit(edit, text),
+        ),
+      ),
+    );
   }
 
   void _onModelChanged() {
@@ -644,6 +666,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             fixtures: model == null ? widget.messages : const [],
             display: _display,
             sessionId: model?.sessionId,
+            onEdit: model?.canEditMessages == true ? _editMessage : null,
           ),
           emptyState: !_ready && status != null
               ? status

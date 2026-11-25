@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
+import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_turn.dart';
 import '../view_models/chat_display_text.dart';
 import '../widgets/chat_dialogue_message.dart';
@@ -15,6 +16,7 @@ List<Widget> presentChatMessages({
   List<Widget> fixtures = const [],
   ChatDisplayText? display,
   String? sessionId,
+  void Function(ChatMessagePart part, String? turnId)? onEdit,
 }) {
   String shown(String Function(String sessionId) key, String text) =>
       display == null || sessionId == null
@@ -27,6 +29,9 @@ List<Widget> presentChatMessages({
         speaker: character.name,
         body: shown(ChatDisplayText.openingKey, opening),
         isUser: false,
+        onEdit: onEdit == null
+            ? null
+            : () => onEdit(ChatMessagePart.opening, null),
       ),
     ...fixtures,
     for (final turn in turns) ...[
@@ -37,6 +42,9 @@ List<Widget> presentChatMessages({
           turn.userText,
         ),
         isUser: true,
+        onEdit: onEdit == null || turn.status == ChatTurnStatus.generating
+            ? null
+            : () => onEdit(ChatMessagePart.user, turn.id),
       ),
       ChatDialogueMessage(
         key: ValueKey('assistant:${turn.id}'),
@@ -46,6 +54,12 @@ List<Widget> presentChatMessages({
           turn.assistantText,
         ),
         isUser: false,
+        onEdit:
+            onEdit == null ||
+                turn.status == ChatTurnStatus.generating ||
+                turn.assistantText.trim().isEmpty
+            ? null
+            : () => onEdit(ChatMessagePart.assistant, turn.id),
         statusLabel: switch (turn.status) {
           ChatTurnStatus.generating => '正在回复…',
           ChatTurnStatus.stopped => '已停止，回复未完成',

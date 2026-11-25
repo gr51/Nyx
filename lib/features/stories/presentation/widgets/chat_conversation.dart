@@ -103,10 +103,17 @@ class _ChatConversationState extends State<ChatConversation> {
   }
 
   void _openBacklog() {
-    showGalgameBacklog(context, [
-      for (final turn in widget.messages.whereType<ChatDialogueMessage>())
-        (speaker: turn.speakerLabel, text: turn.textAt(_replyIndex(turn))),
-    ]);
+    showGalgameBacklog(
+      context,
+      [
+        for (final turn in widget.messages.whereType<ChatDialogueMessage>())
+          (speaker: turn.speakerLabel, text: turn.textAt(_replyIndex(turn))),
+      ],
+      onEdit: [
+        for (final turn in widget.messages.whereType<ChatDialogueMessage>())
+          turn.onEdit,
+      ],
+    );
   }
 
   @override
@@ -130,6 +137,7 @@ class _ChatConversationState extends State<ChatConversation> {
             ? () => _stepReply(turn, 1)
             : null,
         onOpenBacklog: _openBacklog,
+        onEdit: turn.onEdit,
         background: widget.stageBackground,
         sprite: widget.stageSprite,
         draft: _draft,
