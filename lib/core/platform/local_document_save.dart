@@ -25,8 +25,25 @@ Future<LocalDocumentSaveResult> saveLocalDocument({
   required String mimeType,
   required Uint8List bytes,
 }) async {
+  final allowedExtension = switch (mimeType) {
+    'application/json' =>
+      suggestedName.endsWith('.json') || suggestedName.endsWith('.jsonl'),
+    'text/plain' => suggestedName.endsWith('.txt'),
+    'text/markdown' => suggestedName.endsWith('.md'),
+    _ => false,
+  };
+  if (suggestedName.trim().isEmpty ||
+      suggestedName.length > 240 ||
+      suggestedName.codeUnits.any(
+        (unit) => unit < 32 || unit == 47 || unit == 92,
+      ) ||
+      !allowedExtension ||
+      bytes.isEmpty ||
+      bytes.length > 8 * 1024 * 1024) {
+    throw const LocalDocumentSaveException(LocalDocumentSaveIssue.failed);
+  }
   try {
-    final result = await _channel.invokeMethod<String>('saveDocument', {
+    final result = await _channel.invokeMethod<Object?>('saveDocument', {
       'suggestedName': suggestedName,
       'mimeType': mimeType,
       'bytes': bytes,

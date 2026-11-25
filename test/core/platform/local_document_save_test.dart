@@ -79,17 +79,72 @@ void main() {
     );
   });
 
-  test('unexpected null result is failure, not cancellation', () async {
-    messenger.setMockMethodCallHandler(channel, (_) async => null);
-    await expectLater(
-      save(),
-      throwsA(
-        isA<LocalDocumentSaveException>().having(
+  for (final unexpected in <Object?>[null, true, false, 'other']) {
+    test('unexpected $unexpected result is failure, not cancellation', () async {
+      messenger.setMockMethodCallHandler(channel, (_) async => unexpected);
+      await expectLater(
+        save(),
+        throwsA(isA<LocalDocumentSaveException>().having(
           (error) => error.issue,
           'issue',
           LocalDocumentSaveIssue.failed,
+        )),
+      );
+    });
+  }
+
+  for (final (name, mime) in [
+    ('character.json', 'application/json'),
+    ('conversation.jsonl', 'application/json'),
+    ('conversation.txt', 'text/plain'),
+    ('conversation.md', 'text/markdown'),
+  ]) {
+    test('saves $name through the same typed contract', () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'saveDocument');
+        expect((call.arguments as Map)['mimeType'], mime);
+        return 'saved';
+      });
+      expect(
+        await saveLocalDocument(
+          suggestedName: name,
+          mimeType: mime,
+          bytes: Uint8List.fromList([65]),
         ),
-      ),
-    );
-  });
+        LocalDocumentSaveResult.saved,
+      );
+    });
+  }
+
+  for (final (name, mime, size) in [
+    ('../card.json', 'application/json', 1),
+    ('folder\\\\card.json', 'application/json', 1),
+    ('bad\ncard.json', 'application/json', 1),
+    ('card.json', 'text/plain', 1),
+    ('card.txt', 'text/markdown', 1),
+    ('card.html', 'text/html', 1),
+    ('card.json', 'application/json', 0),
+    ('card.json', 'application/json', 8 * 1024 * 1024 + 1),
+  ]) {
+    test('rejects invalid document before opening a picker: $name/$mime/$size', () async {
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        calls++;
+        return 'saved';
+      });
+      await expectLater(
+        saveLocalDocument(
+          suggestedName: name,
+          mimeType: mime,
+          bytes: Uint8List(size),
+        ),
+        throwsA(isA<LocalDocumentSaveException>().having(
+          (error) => error.issue,
+          'issue',
+          LocalDocumentSaveIssue.failed,
+        )),
+      );
+      expect(calls, 0);
+    });
+  }
 }

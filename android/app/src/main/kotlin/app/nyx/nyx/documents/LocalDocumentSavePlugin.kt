@@ -47,9 +47,15 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val name = call.argument<String>("suggestedName")
         val mimeType = call.argument<String>("mimeType")
         val bytes = call.argument<ByteArray>("bytes")
+        val allowedExtension = when (mimeType) {
+            "application/json" -> name?.endsWith(".json") == true || name?.endsWith(".jsonl") == true
+            "text/plain" -> name?.endsWith(".txt") == true
+            "text/markdown" -> name?.endsWith(".md") == true
+            else -> false
+        }
         if (name.isNullOrBlank() || name.length > 240 ||
             name.any { it == '/' || it == '\\' || it.code < 32 } ||
-            mimeType != "application/json" || !name.endsWith(".json") ||
+            !allowedExtension ||
             bytes == null || bytes.isEmpty() || bytes.size > MAX_BYTES
         ) {
             result.error("failed", "Invalid document", null)
