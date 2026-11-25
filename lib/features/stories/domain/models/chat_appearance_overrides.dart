@@ -1,5 +1,6 @@
 // 定义会话独有的外观选择；未设置的字段始终继承全局值。
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
+import 'package:nyx/features/appearance/domain/models/background_image.dart';
 
 enum ChatAppearanceMode { system, light, dark }
 
@@ -27,6 +28,7 @@ enum ChatAppearanceField {
   showName,
   lineHeight,
   readingFont,
+  backgroundImage,
 }
 
 final class ChatAppearanceOverrides {
@@ -48,6 +50,7 @@ final class ChatAppearanceOverrides {
     this.showName,
     this.lineHeight,
     this.readingFont,
+    this.backgroundImage,
   }) {
     if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!))
       throw RangeError.range(backgroundDim!, 0, 75, 'backgroundDim');
@@ -71,7 +74,7 @@ final class ChatAppearanceOverrides {
       throw RangeError.range(messageSpacing!, 0, 32, 'messageSpacing');
     if (lineHeight != null &&
         (!lineHeight!.isFinite || lineHeight! < 1.35 || lineHeight! > 2.1))
-      throw RangeError.range(lineHeight!, 1.35, 2.1);
+      throw RangeError.value(lineHeight, 'lineHeight', '必须在 1.35 至 2.1 之间');
     final size = readingSize;
     if (size != null && !isValidReadingSize(size)) {
       throw RangeError.range(
@@ -100,7 +103,8 @@ final class ChatAppearanceOverrides {
       showAvatar = null,
       showName = null,
       lineHeight = null,
-      readingFont = null;
+      readingFont = null,
+      backgroundImage = null;
 
   static const minReadingSize = 12;
   static const maxReadingSize = 19;
@@ -124,6 +128,7 @@ final class ChatAppearanceOverrides {
   final bool? showName;
   final double? lineHeight;
   final ReadingFont? readingFont;
+  final BackgroundImageSelection? backgroundImage;
 
   bool get isEmpty => this == const ChatAppearanceOverrides.empty();
 
@@ -146,6 +151,7 @@ final class ChatAppearanceOverrides {
     bool? showName,
     double? lineHeight,
     ReadingFont? readingFont,
+    BackgroundImageSelection? backgroundImage,
   }) => ChatAppearanceOverrides(
     mode: mode ?? this.mode,
     lightPreset: lightPreset ?? this.lightPreset,
@@ -164,6 +170,7 @@ final class ChatAppearanceOverrides {
     showName: showName ?? this.showName,
     lineHeight: lineHeight ?? this.lineHeight,
     readingFont: readingFont ?? this.readingFont,
+    backgroundImage: backgroundImage ?? this.backgroundImage,
   );
 
   ChatAppearanceOverrides reset([ChatAppearanceField? field]) => field == null
@@ -214,6 +221,9 @@ final class ChatAppearanceOverrides {
           readingFont: field == ChatAppearanceField.readingFont
               ? null
               : readingFont,
+          backgroundImage: field == ChatAppearanceField.backgroundImage
+              ? null
+              : backgroundImage,
         );
 
   @override
@@ -235,7 +245,8 @@ final class ChatAppearanceOverrides {
       other.showAvatar == showAvatar &&
       other.showName == showName &&
       other.lineHeight == lineHeight &&
-      other.readingFont == readingFont;
+      other.readingFont == readingFont &&
+      other.backgroundImage == backgroundImage;
 
   @override
   int get hashCode => Object.hash(
@@ -256,5 +267,6 @@ final class ChatAppearanceOverrides {
     showName,
     lineHeight,
     readingFont,
+    backgroundImage,
   );
 }

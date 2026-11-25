@@ -1,6 +1,8 @@
 // 严格编解码快照中的可空会话外观，不填充运行时的全局默认值。
 import '../../domain/models/chat_appearance_overrides.dart';
 
+import 'package:nyx/features/appearance/data/services/background_image_mapper.dart';
+
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
 abstract final class ChatAppearanceMapper {
@@ -22,6 +24,7 @@ abstract final class ChatAppearanceMapper {
     'showName',
     'lineHeight',
     'readingFont',
+    'backgroundImage',
   };
 
   static Map<String, Object?>? encode(ChatAppearanceOverrides? overrides) {
@@ -54,6 +57,10 @@ abstract final class ChatAppearanceMapper {
       if (overrides.lineHeight != null) 'lineHeight': overrides.lineHeight,
       if (overrides.readingFont != null)
         'readingFont': overrides.readingFont!.name,
+      if (overrides.backgroundImage != null)
+        'backgroundImage': BackgroundImageMapper.encodeSelection(
+          overrides.backgroundImage!,
+        ),
     };
   }
 
@@ -97,6 +104,9 @@ abstract final class ChatAppearanceMapper {
       showName: _boolean(value['showName']),
       lineHeight: _number(value['lineHeight'], 1.35, 2.1),
       readingFont: _readEnum(value, 'readingFont', ReadingFont.values),
+      backgroundImage: value['backgroundImage'] == null
+          ? null
+          : BackgroundImageMapper.readSelection(value['backgroundImage']),
     );
   }
 

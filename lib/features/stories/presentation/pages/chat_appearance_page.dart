@@ -15,6 +15,9 @@ import 'package:nyx/features/appearance/presentation/widgets/reading_font_select
 
 import '../widgets/chat_appearance_scope.dart';
 
+import 'package:nyx/features/appearance/domain/models/background_image.dart';
+import 'package:nyx/features/appearance/presentation/widgets/background_image_controls.dart';
+
 class ChatAppearancePage extends StatelessWidget {
   const ChatAppearancePage({
     super.key,
@@ -22,12 +25,16 @@ class ChatAppearancePage extends StatelessWidget {
     required this.defaults,
     required this.onChanged,
     this.enabled = true,
+    this.onBackgroundChanged,
+    this.saveStatus,
   });
 
   final ChatAppearanceOverrides? overrides;
   final NyxAppearance defaults;
   final ValueChanged<ChatAppearanceOverrides?> onChanged;
   final bool enabled;
+  final Future<bool> Function(BackgroundImageSelection?)? onBackgroundChanged;
+  final Widget? saveStatus;
 
   @override
   Widget build(BuildContext context) => ChatAppearanceScope(
@@ -120,6 +127,12 @@ class ChatAppearancePage extends StatelessWidget {
       spacing: 16,
       children: [
         themeControls,
+        BackgroundImageControls(
+          session: true,
+          selection: overrides?.backgroundImage,
+          onChanged: onBackgroundChanged,
+          enabled: enabled,
+        ),
         AppearanceControlPanel(
           children: [
             BubbleStyleControls(
@@ -195,6 +208,7 @@ class ChatAppearancePage extends StatelessWidget {
                 ),
               ),
             ),
+          if (saveStatus != null) saveStatus!,
           OutlinedButton(
             onPressed: enabled && overrides != null
                 ? () => onChanged(null)

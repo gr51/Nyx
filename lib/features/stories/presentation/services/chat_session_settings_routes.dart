@@ -14,6 +14,8 @@ import '../widgets/chat_appearance_scope.dart';
 import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_model_picker.dart';
 import '../widgets/chat_persona_picker.dart';
+import '../widgets/chat_session_save_status.dart';
+import '../../domain/models/chat_appearance_overrides.dart';
 
 abstract final class ChatSessionSettingsRoutes {
   static Future<void> openGreeting({
@@ -185,6 +187,25 @@ abstract final class ChatSessionSettingsRoutes {
                 overrides: overrides,
                 defaults: defaults,
                 onChanged: (value) => model.setAppearance(token, value),
+                onBackgroundChanged: (selection) async {
+                  if (!model.isSettingsCurrent(token)) return false;
+                  final current =
+                      model.currentSession!.appearanceOverrides ??
+                      const ChatAppearanceOverrides.empty();
+                  final next = selection == null
+                      ? current.reset(ChatAppearanceField.backgroundImage)
+                      : current.copyWith(backgroundImage: selection);
+                  return model.setAppearance(token, next.isEmpty ? null : next);
+                },
+                saveStatus: model.currentSession!.saveFailed
+                    ? ChatSessionSaveStatus(
+                        session: model.currentSession!,
+                        onRetry: () {
+                          if (model.isSettingsCurrent(token))
+                            model.retrySave(model.currentSession!.id);
+                        },
+                      )
+                    : null,
               ),
             );
           },

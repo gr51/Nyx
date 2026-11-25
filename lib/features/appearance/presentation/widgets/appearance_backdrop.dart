@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/appearance_defaults.dart';
+import 'background_image_builder.dart';
+import 'background_image_scope.dart';
 
 extension AppearanceBackgroundPresentation on AppearanceBackground {
   String get label => switch (this) {
@@ -37,13 +39,17 @@ class AppearanceBackdrop extends StatelessWidget {
     return ExcludeSemantics(
       child: IgnorePointer(
         child: ClipRect(
-          child: CanvasBackdrop(
-            baseColor: nyx.bg,
-            background: nyx.background,
-            dim: nyx.backgroundDim,
-            blur: nyx.backgroundBlur,
-            softenForReading: nyx.layoutMode == NyxLayoutMode.novel,
-            fallback: fallback,
+          child: BackgroundImageBuilder(
+            selection: BackgroundImageSelectionScope.maybeOf(context),
+            builder: (context, image, unavailable) => CanvasBackdrop(
+              baseColor: nyx.bg,
+              background: nyx.background,
+              dim: nyx.backgroundDim,
+              blur: nyx.backgroundBlur,
+              softenForReading: nyx.layoutMode == NyxLayoutMode.novel,
+              fallback: fallback,
+              image: image,
+            ),
           ),
         ),
       ),
@@ -59,6 +65,7 @@ class CanvasBackdrop extends StatelessWidget {
     required this.dim,
     required this.blur,
     this.softenForReading = false,
+    this.image,
     this.fallback,
   });
   final Color baseColor;
@@ -66,6 +73,7 @@ class CanvasBackdrop extends StatelessWidget {
   final double dim;
   final double blur;
   final bool softenForReading;
+  final ImageProvider? image;
   final Widget? fallback;
   @override
   Widget build(BuildContext context) => Stack(
@@ -78,16 +86,29 @@ class CanvasBackdrop extends StatelessWidget {
           sigmaY: blur,
           tileMode: TileMode.clamp,
         ),
-        child: background == AppearanceBackground.plain && fallback != null
-            ? fallback!
-            : DecoratedBox(
-                decoration: BoxDecoration(
-                  color: baseColor,
-                  gradient: background.gradient,
-                ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            background == AppearanceBackground.plain && fallback != null
+                ? fallback!
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: baseColor,
+                      gradient: background.gradient,
+                    ),
+                  ),
+            if (image case final provider?)
+              Image(
+                image: provider,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stack) =>
+                    const SizedBox.shrink(),
               ),
+          ],
+        ),
       ),
-      if (softenForReading && background != AppearanceBackground.plain)
+      if (softenForReading &&
+          (background != AppearanceBackground.plain || image != null))
         ColoredBox(color: baseColor.withValues(alpha: 0.84)),
       if (dim > 0) ColoredBox(color: Colors.black.withValues(alpha: dim / 100)),
     ],
