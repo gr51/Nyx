@@ -4,7 +4,6 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
-import '../../data/repositories/local_model_connection_repository.dart';
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_routing_group.dart';
@@ -21,8 +20,8 @@ import 'model_provider_page.dart';
 import 'model_routing_page.dart';
 
 class ModelSettingsPage extends StatefulWidget {
-  const ModelSettingsPage({super.key, this.repository, this.exchange, this.onChanged});
-  final ModelConnectionRepository? repository;
+  const ModelSettingsPage({super.key, required this.repository, this.exchange, this.onChanged});
+  final ModelConnectionRepository repository;
   final ModelConfigurationExchangeRepository? exchange;
   final ValueChanged<ModelConfiguration>? onChanged;
   @override
@@ -31,8 +30,7 @@ class ModelSettingsPage extends StatefulWidget {
 
 class _ModelSettingsPageState extends State<ModelSettingsPage>
     with SingleTickerProviderStateMixin {
-  late final _repository =
-      widget.repository ?? const LocalModelConnectionRepository();
+  late final _repository = widget.repository;
   late final _model = ModelSettingsViewModel(repository: _repository, exchange: widget.exchange);
   late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(_tabChanged);

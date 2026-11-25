@@ -7,6 +7,9 @@ import 'package:nyx/features/appearance/presentation/pages/custom_style_page.dar
 import 'package:nyx/features/appearance/presentation/pages/typography_settings_page.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
 import 'package:nyx/features/chat_resources/data/services/isolate_worldbook_trial_runner.dart';
@@ -51,12 +54,15 @@ abstract final class NyxRoutes {
     required Future<SavedCharacter?> Function() onImportCharacter,
     required ValueChanged<CharacterCard> onSelectCharacter,
     CharacterRepository? characterRepository,
+    ReadOnlyCharacterCatalog? testCharacterCatalog,
+    PersonaExchangeRepository? personaExchange,
+    ModelConfigurationExchangeRepository? modelConfigurationExchange,
     required ResourceCatalogRepository resourceRepository,
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
-    ModelConnectionRepository? modelConnectionRepository,
+    required ModelConnectionRepository modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
   }) {
     Widget page(Widget child) => child;
@@ -77,6 +83,7 @@ abstract final class NyxRoutes {
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,
+        testCatalog: testCharacterCatalog,
         onSelect: onSelectCharacter,
         onOpenSettings: () => Navigator.of(context).pushNamed(settings),
       ),
@@ -96,6 +103,7 @@ abstract final class NyxRoutes {
       ),
       modelSettings: (context) => ModelSettingsPage(
         repository: modelConnectionRepository,
+        exchange: modelConfigurationExchange,
         onChanged: onModelConfigurationChanged,
       ),
       NyxRoutes.appearance: (context) => AppearanceHubPage(
@@ -153,7 +161,9 @@ abstract final class NyxRoutes {
         kind: ResourceKind.quickPhrase,
         repository: resources,
       ),
-      personas: (context) => PersonasPage(repository: personaRepository),
+      personas: (context) => PersonasPage(
+        repository: personaRepository, exchange: personaExchange,
+      ),
       localAssets: (context) => LocalAssetsPage(onImport: onImport),
     };
   }

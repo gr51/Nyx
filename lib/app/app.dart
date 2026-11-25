@@ -14,6 +14,11 @@ import 'package:nyx/features/library/data/repositories/local_character_repositor
 import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
+import 'package:nyx/features/personas/data/repositories/local_persona_exchange_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
+import 'package:nyx/features/model_settings/data/repositories/local_model_configuration_exchange_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_connection_repository.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/services/model_configuration_validation.dart';
@@ -45,6 +50,9 @@ class NyxApp extends StatefulWidget {
     this.entranceReady,
     this.characterRepository = const LocalCharacterRepository(),
     this.characterImportFiles = const CharacterImportFiles(),
+    this.testCharacterCatalog,
+    this.personaExchange = const LocalPersonaExchangeRepository(),
+    this.modelConfigurationExchange = const LocalModelConfigurationExchangeRepository(),
     this.onboardingRepository = const LocalOnboardingRepository(),
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
@@ -60,6 +68,9 @@ class NyxApp extends StatefulWidget {
   final Future<void>? entranceReady;
   final CharacterRepository characterRepository;
   final CharacterImportFiles characterImportFiles;
+  final ReadOnlyCharacterCatalog? testCharacterCatalog;
+  final PersonaExchangeRepository? personaExchange;
+  final ModelConfigurationExchangeRepository? modelConfigurationExchange;
   final OnboardingRepository onboardingRepository;
   final ModelConnectionRepository modelConnectionRepository;
   final ChatGenerationRepository chatGenerationRepository;
@@ -271,6 +282,9 @@ class _NyxAppState extends State<NyxApp> {
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,
+          testCharacterCatalog: widget.testCharacterCatalog,
+          personaExchange: widget.personaExchange,
+          modelConfigurationExchange: widget.modelConfigurationExchange,
           resourceRepository: _resources,
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: _regex,
