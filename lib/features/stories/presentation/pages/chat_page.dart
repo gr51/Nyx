@@ -723,6 +723,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
       endDrawer: CurrentSessionDrawer(
         onOpenBookmarks: _bookmarks == null ? null : _openBookmarks,
+        onOpenCharacterOverrides: model == null ? null : () =>
+            ChatSessionSettingsRoutes.openCharacterOverrides(context: context, model: model,
+              defaults: _appearanceDefaults),
         onOpenSessionNote: model == null ? null : _openSessionNote,
         sessionNoteEnabled: model?.sessionNote.enabled == true &&
             (model?.sessionNote.text.trim().isNotEmpty ?? false),

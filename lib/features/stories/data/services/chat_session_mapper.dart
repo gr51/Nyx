@@ -19,6 +19,8 @@ import 'chat_appearance_mapper.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
 import 'chat_session_note_mapper.dart';
+import 'chat_character_overrides_mapper.dart';
+import '../../domain/models/chat_character_overrides.dart';
 import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
@@ -30,8 +32,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v9–v13: timing, visibility, worldbook settings, custom title, session note.
-  static const currentVersion = 13;
+  // v9–v14: timing, visibility, worldbook settings, title, note, character overrides.
+  static const currentVersion = 14;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -105,6 +107,7 @@ abstract final class ChatSessionMapper {
       'revision': value.revision,
       'customTitle': value.customTitle,
       'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
+      'characterOverrides': ChatCharacterOverridesMapper.encode(value.characterOverrides),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       'character': <String, Object?>{
@@ -203,6 +206,7 @@ abstract final class ChatSessionMapper {
       if (version >= 11) 'worldbookSettings',
       if (version >= 12) 'customTitle',
       if (version >= 13) 'sessionNote',
+      if (version >= 14) 'characterOverrides',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -306,6 +310,9 @@ abstract final class ChatSessionMapper {
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,
+      characterOverrides: version >= 14
+          ? ChatCharacterOverridesMapper.read(root['characterOverrides'])
+          : const ChatCharacterOverrides(),
       sessionNote: version >= 13
           ? ChatSessionNoteMapper.read(root['sessionNote'])
           : const ChatSessionNote(),

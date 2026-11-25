@@ -90,6 +90,7 @@ void main() {
     document.remove('worldbookTiming');
     document.remove('worldbookSettings');
     document.remove('sessionNote');
+    document.remove('characterOverrides');
     document.remove('customTitle');
     document.remove('openingVisibility');
     for (final turn in document['turns'] as List) {

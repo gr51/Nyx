@@ -159,6 +159,7 @@ void main() {
     final document = _document()..['version'] = 10;
     document.remove('worldbookSettings');
     document.remove('sessionNote');
+    document.remove('characterOverrides');
     document.remove('customTitle');
     expect(_decode(document).customTitle, isNull);
     expect(ChatSessionMapper.encode(_decode(document))['customTitle'], isNull);

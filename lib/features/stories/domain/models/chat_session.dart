@@ -13,6 +13,7 @@ import 'package:nyx/features/personas/domain/models/persona.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
 import 'chat_appearance_overrides.dart';
+import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
 import 'chat_message_visibility.dart';
@@ -47,6 +48,7 @@ final class ChatSession {
       updatedAt = snapshot.updatedAt,
       customTitle = snapshot.customTitle,
       sessionNote = snapshot.sessionNote,
+      characterOverrides = snapshot.characterOverrides,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -123,6 +125,7 @@ final class ChatSession {
     _macros(
       now: createdAt.toLocal,
       repeatable: true,
+      includeOverrides: false,
     ).withValues({MacroValue.greeting: text}),
   );
 
@@ -148,6 +151,7 @@ final class ChatSession {
   MacroContext _macros({
     DateTime Function() now = DateTime.now,
     bool repeatable = false,
+    bool includeOverrides = true,
   }) => characterMacros(
     character,
     userName: persona?.name ?? MacroContext.defaultUserName,
@@ -155,7 +159,14 @@ final class ChatSession {
     now: now,
     stableSeed: id,
     repeatable: repeatable,
-  ).withValues({MacroValue.greeting: opening});
+  ).withValues({
+    MacroValue.greeting: opening,
+    if (includeOverrides) ...{
+      MacroValue.description: characterOverrides.description ?? character.description,
+      MacroValue.personality: characterOverrides.personality ?? character.personality,
+      MacroValue.scenario: characterOverrides.scenario ?? character.scenario,
+    },
+  });
 
   static const maxTitleLength = 120;
 
@@ -166,6 +177,7 @@ final class ChatSession {
 
   String? customTitle;
   ChatSessionNote sessionNote = const ChatSessionNote();
+  ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides();
 
   String get title {
     if (customTitle != null) return customTitle!;
@@ -203,6 +215,7 @@ final class ChatSession {
     revision: revision,
     customTitle: customTitle,
     sessionNote: sessionNote,
+    characterOverrides: characterOverrides,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
@@ -249,6 +262,7 @@ final class ChatSession {
     macros: macros,
     persona: persona,
     sessionNote: sessionNote,
+    characterOverrides: characterOverrides,
     lore: lore,
   );
 }

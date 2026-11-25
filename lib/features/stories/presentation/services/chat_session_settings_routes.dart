@@ -10,6 +10,7 @@ import '../pages/chat_resource_picker.dart';
 
 import '../pages/chat_appearance_page.dart';
 import '../pages/chat_session_note_page.dart';
+import '../pages/chat_character_overrides_page.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../widgets/chat_greeting_picker.dart';
@@ -20,6 +21,28 @@ import '../widgets/chat_session_save_status.dart';
 import '../../domain/models/chat_appearance_overrides.dart';
 
 abstract final class ChatSessionSettingsRoutes {
+  static Future<void> openCharacterOverrides({required BuildContext context,
+    required ChatViewModel model, required NyxAppearance defaults}) async {
+    final token = model.captureSettings();
+    if (token == null || !model.canChangeModel) return;
+    final session = model.currentSession!;
+    final initial = session.characterOverrides;
+    var expected = initial;
+    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) =>
+      ListenableBuilder(listenable: model, builder: (context, _) {
+        if (!model.isSettingsCurrent(token)) {
+          return Scaffold(appBar: AppBar(), body: const Center(child: Text('会话已切换')));
+        }
+        return ChatAppearanceScope(defaults: defaults, overrides: session.appearanceOverrides,
+          child: ChatCharacterOverridesPage(character: session.character, initial: initial,
+            canApply: model.canChangeModel, onApply: (value) async {
+              final saved = await model.setCharacterOverrides(token, value, expected: expected);
+              if (model.isSettingsCurrent(token) && session.characterOverrides == value) expected = value;
+              return saved;
+            }));
+      })));
+  }
+
   static Future<void> openSessionNote({
     required BuildContext context,
     required ChatViewModel model,
