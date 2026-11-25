@@ -11,6 +11,7 @@ import 'package:nyx/features/chat_resources/domain/services/chat_resource_compil
 import 'package:nyx/features/chat_resources/domain/services/chat_turn_planner.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -49,11 +50,13 @@ final class ChatViewModel extends ChangeNotifier {
     required ChatGenerationRepository generation,
     required ChatSessionRepository sessions,
     CharacterCard? initialCharacter,
+    CharacterRepository? characters,
     this.resources,
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _runner = ChatGenerationRunner(generation),
+       _characters = characters,
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
@@ -68,6 +71,7 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   final ModelConnectionRepository _connections;
+  final CharacterRepository? _characters;
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
   final ChatTurnPlanner _planner;
@@ -84,6 +88,8 @@ final class ChatViewModel extends ChangeNotifier {
   CharacterCard? _pendingInitialCharacter;
   int _settingsEpoch = 0;
   int _generationEpoch = 0;
+  int _selectionEpoch = 0;
+  String? characterSelectionError;
   bool _editingMessage = false;
   bool _savingSessionNote = false;
 
@@ -171,6 +177,7 @@ final class ChatViewModel extends ChangeNotifier {
 
   Future<bool> deleteSession(String id) async {
     if (!canDeleteSession(id)) return false;
+    _selectionEpoch++;
     final session = _catalog.find(id)!;
     if (identical(currentSession, session)) _settingsEpoch++;
     final operation = _persistence.delete(session);
@@ -510,6 +517,7 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    final selectionAtLoad = ++_selectionEpoch;
     _settingsEpoch++;
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
@@ -523,7 +531,9 @@ final class ChatViewModel extends ChangeNotifier {
     if (initialCharacter != null) {
       _pendingInitialCharacter = null;
       // A selection made after loading became ready wins over the constructor hint.
-      if (character == null) selectCharacter(initialCharacter);
+      if (character == null && selectionAtLoad == _selectionEpoch) {
+        await selectCharacter(initialCharacter);
+      }
     }
   }
 
@@ -548,19 +558,23 @@ final class ChatViewModel extends ChangeNotifier {
     _notify();
   }
 
-  void selectCharacter(CharacterCard character) {
-    if (_disposed || !_catalog.ready || character.id == this.character?.id) {
-      return;
-    }
+  Future<void> selectCharacter(CharacterCard character) async {
+    final request = ++_selectionEpoch;
+    if (_disposed || !_catalog.ready) return;
+    characterSelectionError = null;
+    if (character.id == this.character?.id) { _notify(); return; }
     final existing = _catalog.latestFor(character);
     if (existing != null) {
+      // Existing history is a frozen snapshot, not an active-library lookup.
       openSession(existing.id);
     } else {
-      _startNewSession(character, consumeUnselectedDraft: false);
+      await _admitNewSession(character, request, consumeUnselectedDraft: false);
     }
   }
 
   void openSession(String id) {
+    _selectionEpoch++;
+    characterSelectionError = null;
     final next = _catalog.find(id);
     if (_disposed ||
         !_catalog.ready ||
@@ -577,15 +591,46 @@ final class ChatViewModel extends ChangeNotifier {
     _notify();
   }
 
-  void newSession([CharacterCard? character]) =>
-      _startNewSession(character, consumeUnselectedDraft: true);
+  Future<void> newSession([CharacterCard? character]) async {
+    final request = ++_selectionEpoch;
+    final selected = character ?? this.character;
+    if (_disposed || !_catalog.ready || selected == null) return;
+    characterSelectionError = null;
+    await _admitNewSession(selected, request, consumeUnselectedDraft: true);
+  }
+
+  Future<void> _admitNewSession(
+    CharacterCard selected,
+    int request, {
+    required bool consumeUnselectedDraft,
+  }) async {
+    bool current() => !_disposed && _catalog.ready && request == _selectionEpoch;
+    void create(CharacterCard latest) {
+      if (!current() || latest.id != selected.id) return;
+      _startNewSession(latest, consumeUnselectedDraft: consumeUnselectedDraft);
+    }
+    if (!selected.isLibraryManaged) { create(selected); return; }
+    try {
+      final repository = _characters;
+      final available = repository != null &&
+          await repository.withAvailableImported(selected.id, create);
+      if (current() && !available) {
+        characterSelectionError = '角色已移除或不可用，请重新选择。';
+        _notify();
+      }
+    } on Exception {
+      if (current()) {
+        characterSelectionError = '无法读取角色，请重新选择后重试。';
+        _notify();
+      }
+    }
+  }
 
   void _startNewSession(
-    CharacterCard? requestedCharacter, {
+    CharacterCard selected, {
     required bool consumeUnselectedDraft,
   }) {
-    final selected = requestedCharacter ?? character;
-    if (_disposed || !_catalog.ready || selected == null) return;
+    if (_disposed || !_catalog.ready) return;
     _settingsEpoch++;
     final previous = currentSession;
     _stop(notify: false);
@@ -637,6 +682,7 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   bool _start(ChatSession session, String text, String? retryId) {
+    _selectionEpoch++;
     _generationEpoch++;
     final attempt = ChatGenerationAttempt(
       session: session,

@@ -12,17 +12,24 @@ class ChatSessionStatus extends StatelessWidget {
     required this.model,
     required this.onConfigure,
     this.onNewResourceSend,
+    this.onChooseCharacter,
   });
 
   final ChatViewModel model;
   final VoidCallback onConfigure;
   final VoidCallback? onNewResourceSend;
+  final VoidCallback? onChooseCharacter;
 
   @override
   Widget build(BuildContext context) => Column(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (model.characterSelectionError case final error?)
+        ListTile(
+          title: Text(error),
+          trailing: TextButton(onPressed: onChooseCharacter, child: const Text('选择角色')),
+        ),
       ChatHistoryState(
         loading: model.loading,
         loadFailed: model.loadFailed,

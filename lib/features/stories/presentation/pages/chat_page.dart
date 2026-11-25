@@ -9,6 +9,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -70,6 +71,7 @@ class ChatPage extends StatefulWidget {
     this.connectionRepository,
     this.generationRepository,
     this.sessionRepository,
+    this.characterRepository,
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
@@ -115,6 +117,7 @@ class ChatPage extends StatefulWidget {
   final ModelConnectionRepository? connectionRepository;
   final ChatGenerationRepository? generationRepository;
   final ChatSessionRepository? sessionRepository;
+  final CharacterRepository? characterRepository;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
 
@@ -151,6 +154,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         connections: widget.connectionRepository!,
         generation: widget.generationRepository!,
         sessions: widget.sessionRepository!,
+        characters: widget.characterRepository,
         resources: widget.resourceRepository,
         regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
@@ -459,9 +463,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (!mounted || character == null) return;
       if (_model != null) {
         if (newSession) {
-          _model!.newSession(character);
+          await _model!.newSession(character);
         } else {
-          _model!.selectCharacter(character);
+          await _model!.selectCharacter(character);
         }
       } else {
         setState(() => _fixtureCharacter = character);
@@ -480,7 +484,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _navigatingHistory = true;
     try {
       await _closeHistory();
-      if (mounted) _model?.newSession();
+      if (mounted) await _model?.newSession();
     } finally {
       _navigatingHistory = false;
     }
@@ -583,6 +587,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             model: model,
             onConfigure: _openModelPicker,
             onNewResourceSend: model.sendWithCurrentResources,
+            onChooseCharacter: _openCharacters,
           );
     final header = ChatHeader(
       title: widget.title,

@@ -55,6 +55,13 @@ class CharacterCard {
   final TestCharacterSource source;
   final bool hasLorebook;
 
+  static final _localIdentity = RegExp(r'^(?:import-[0-9a-f]{64}|[0-9a-f]{32})$');
+
+  /// Restored session snapshots do not persist source; local IDs still require
+  /// library admission when creating a new conversation, never when reopening.
+  bool get isLibraryManaged => source == TestCharacterSource.imported ||
+      _localIdentity.stringMatch(id) == id;
+
   /// Set by a local repository, never read from a card document.
   final String? portraitPath;
 

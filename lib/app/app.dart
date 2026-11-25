@@ -94,6 +94,7 @@ class _NyxAppState extends State<NyxApp> {
   bool _importSheetOpen = false;
   late final _onboarding = OnboardingViewModel(
     repository: widget.onboardingRepository,
+    characters: widget.characterRepository,
     loadConfiguredModel: () async {
       final configuration = await widget.modelConnectionRepository
           .loadConfiguration();
@@ -125,7 +126,7 @@ class _NyxAppState extends State<NyxApp> {
   Future<void> _browseForOnboarding() => _onboarding.runSetup(() async {
     final character = await _navigatorKey.currentState
         ?.pushNamed<CharacterCard>(NyxRoutes.characters);
-    if (mounted && character != null) _onboarding.selectCharacter(character);
+    if (mounted && character != null) await _onboarding.selectCharacter(character);
   });
 
   Future<void> _importForOnboarding() => _onboarding.runSetup(() async {
@@ -134,7 +135,7 @@ class _NyxAppState extends State<NyxApp> {
     // Importing is not selecting. Show the library for an explicit choice.
     final character = await _navigatorKey.currentState
         ?.pushNamed<CharacterCard>(NyxRoutes.characters);
-    if (mounted && character != null) _onboarding.selectCharacter(character);
+    if (mounted && character != null) await _onboarding.selectCharacter(character);
   });
 
   Future<void> _configureModelForOnboarding() => _onboarding.runSetup(() async {
@@ -249,6 +250,7 @@ class _NyxAppState extends State<NyxApp> {
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
+        characters: widget.characterRepository,
         resources: _resources,
         regex: _regex,
         personas: widget.personaRepository,
@@ -296,6 +298,7 @@ class _NyxHome extends StatelessWidget {
     required this.connections,
     required this.generation,
     required this.sessions,
+    required this.characters,
     required this.resources,
     required this.regex,
     required this.personas,
@@ -312,6 +315,7 @@ class _NyxHome extends StatelessWidget {
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
+  final CharacterRepository characters;
   final ResourceCatalogRepository resources;
   final RegexMatcher regex;
   final PersonaRepository personas;
@@ -371,6 +375,7 @@ class _NyxHome extends StatelessWidget {
     connectionRepository: connections,
     generationRepository: generation,
     sessionRepository: sessions,
+    characterRepository: characters,
     resourceRepository: resources,
     regexMatcher: regex,
     personaRepository: personas,

@@ -11,6 +11,7 @@ import 'package:nyx/features/stories/presentation/view_models/chat_view_model.da
 
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
+import '../../../../support/memory_character_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
 
 const _a = CharacterCard(
@@ -54,6 +55,53 @@ void main() {
   tearDown(() async {
     model.dispose();
     await transport.dispose();
+  });
+
+  test('removed library card cannot create but existing history remains readable', () async {
+    final local = _a.withSource(TestCharacterSource.imported);
+    final characters = MemoryCharacterRepository()..cards[local.id] = local;
+    characters.removed.add(local.id);
+    final guarded = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await guarded.ready;
+    await guarded.newSession(local);
+    expect(guarded.sessions, isEmpty);
+    expect(guarded.characterSelectionError, isNotNull);
+    guarded.dispose();
+
+    final old = ChatSession(local, id: 'session-old', now: DateTime.utc(2026));
+    storage.records[old.id] = old.snapshot();
+    final restored = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await restored.ready;
+    restored.openSession(old.id);
+    expect(restored.character!.id, local.id);
+    await restored.newSession();
+    expect(restored.sessions, hasLength(1));
+    expect(restored.sessionId, old.id);
+    restored.dispose();
+  });
+
+  test('late admission cannot replace a newer selection and uses latest card', () async {
+    final local = _a.withSource(TestCharacterSource.imported);
+    final characters = MemoryCharacterRepository()..cards[local.id] = local;
+    final gate = Completer<void>();
+    characters.admissionGate = gate.future;
+    final guarded = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await guarded.ready;
+    final pending = guarded.selectCharacter(local);
+    await guarded.selectCharacter(_b);
+    gate.complete();
+    await pending;
+    expect(guarded.character!.id, _b.id);
+    expect(guarded.sessions, hasLength(1));
+    final updated = CharacterCard(id: local.id, name: 'Updated', description: '',
+        tags: const [], openingMessage: 'new', source: TestCharacterSource.imported);
+    characters.cards[local.id] = updated;
+    await guarded.newSession(local);
+    expect(guarded.character!.name, 'Updated');
+    guarded.dispose();
   });
 
   test(

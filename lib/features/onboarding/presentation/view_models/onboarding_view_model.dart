@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
 import '../../domain/repositories/onboarding_repository.dart';
 
@@ -13,9 +14,11 @@ final class OnboardingViewModel extends ChangeNotifier {
   OnboardingViewModel({
     required this._repository,
     required this._loadConfiguredModel,
-  });
+    CharacterRepository? characters,
+  }) : _characters = characters;
 
   final OnboardingRepository _repository;
+  final CharacterRepository? _characters;
   final Future<String?> Function() _loadConfiguredModel;
   OnboardingPhase _phase = OnboardingPhase.loading;
   CharacterCard? _selectedCharacter;
@@ -27,6 +30,7 @@ final class OnboardingViewModel extends ChangeNotifier {
   bool _disposed = false;
   int _loadRequest = 0;
   int _modelRequest = 0;
+  int _selectionRequest = 0;
 
   OnboardingPhase get phase => _phase;
   CharacterCard? get selectedCharacter => _selectedCharacter;
@@ -76,10 +80,34 @@ final class OnboardingViewModel extends ChangeNotifier {
     }
   }
 
-  void selectCharacter(CharacterCard character) {
-    if (_disposed) return;
-    _selectedCharacter = character;
-    notifyListeners();
+  Future<void> selectCharacter(CharacterCard character) async {
+    final request = ++_selectionRequest;
+    if (_disposed || _phase != OnboardingPhase.welcome) return;
+    bool current() => !_disposed && _phase == OnboardingPhase.welcome &&
+        request == _selectionRequest;
+    void select(CharacterCard latest) {
+      if (!current() || latest.id != character.id) return;
+      _selectedCharacter = latest;
+      _error = null;
+      notifyListeners();
+    }
+    if (!character.isLibraryManaged) { select(character); return; }
+    try {
+      final repository = _characters;
+      final available = repository != null &&
+          await repository.withAvailableImported(character.id, select);
+      if (current() && !available) {
+        _selectedCharacter = null;
+        _error = '角色已移除或不可用，请重新选择。';
+        notifyListeners();
+      }
+    } on Exception {
+      if (current()) {
+        _selectedCharacter = null;
+        _error = '无法读取角色，请重新选择后重试。';
+        notifyListeners();
+      }
+    }
   }
 
   void setConfiguredModel(String modelId) {
@@ -113,6 +141,7 @@ final class OnboardingViewModel extends ChangeNotifier {
 
   Future<void> complete() async {
     if (_disposed || _busy || _phase != OnboardingPhase.welcome) return;
+    _selectionRequest++;
     _busy = true;
     _error = null;
     notifyListeners();
@@ -138,6 +167,7 @@ final class OnboardingViewModel extends ChangeNotifier {
     _disposed = true;
     _loadRequest++;
     _modelRequest++;
+    _selectionRequest++;
     super.dispose();
   }
 }
