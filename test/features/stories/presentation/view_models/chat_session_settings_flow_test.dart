@@ -154,7 +154,7 @@ void main() {
     },
   );
 
-  test('appearance waits for pending acceptance even after stopping', () async {
+  test('appearance rejects stale snapshots during acceptance then permits fresh edits', () async {
     final gate = Completer<void>();
     addTearDown(() {
       if (!gate.isCompleted) gate.complete();
@@ -174,7 +174,11 @@ void main() {
     expect(storage.writes.last.appearanceOverrides, isNull);
     storage.saveBarrier = null;
     gate.complete();
-    expect(await changed, isTrue);
+    expect(await changed, isFalse);
+    await model.flush();
+    expect(model.canChangeAppearance, isTrue);
+    expect(model.currentSession!.appearanceOverrides, isNull);
+    expect(await model.setAppearance(model.captureSettings()!, appearance), isTrue);
     await model.flush();
     expect(storage.records[model.sessionId]!.appearanceOverrides, appearance);
     expect(model.canChangeModel, isTrue);
@@ -200,6 +204,7 @@ void main() {
       );
       gate.complete();
       expect(await changed, isFalse);
+      await model.flush();
       expect(model.currentSession!.appearanceOverrides, isNull);
       expect(model.turns, isEmpty);
       expect(model.draft, 'synthetic prompt');

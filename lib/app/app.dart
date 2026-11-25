@@ -1,6 +1,10 @@
 // 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
 import 'package:flutter/services.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
+import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
+import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
+import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
+import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/services/character_worldbook_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/character_regex_adopter.dart';
@@ -62,6 +66,7 @@ class NyxApp extends StatefulWidget {
     this.regexMatcher,
     this.pluginPackageRepository,
     this.appearanceRepository,
+    this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.personaRepository = const LocalPersonaRepository(),
   });
 
@@ -85,6 +90,7 @@ class NyxApp extends StatefulWidget {
 
   /// 为空时外观只在本次运行内生效。
   final AppearanceRepository? appearanceRepository;
+  final BackgroundImageRepository backgroundImageRepository;
 
   @override
   State<NyxApp> createState() => _NyxAppState();
@@ -94,6 +100,7 @@ class _NyxAppState extends State<NyxApp> {
   late final _appearance = NyxAppearanceController(
     repository: widget.appearanceRepository,
   );
+  late final _backgroundImages = BackgroundImageViewModel(widget.backgroundImageRepository);
   late final _resources =
       widget.resourceRepository ?? LocalResourceCatalogRepository();
   late final _plugins =
@@ -122,6 +129,7 @@ class _NyxAppState extends State<NyxApp> {
     _entranceReady = Future.wait<void>([
       _onboarding.load(),
       _appearance.ready,
+      _backgroundImages.ready,
       ?widget.entranceReady,
     ]).then<void>((_) {});
   }
@@ -130,6 +138,7 @@ class _NyxAppState extends State<NyxApp> {
   void dispose() {
     _onboarding.dispose();
     _appearance.dispose();
+    _backgroundImages.dispose();
     _ownRegex?.close();
     super.dispose();
   }
@@ -268,6 +277,10 @@ class _NyxAppState extends State<NyxApp> {
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
+        builder: (context, child) => BackgroundImageScope(
+          controller: _backgroundImages,
+          child: child ?? const SizedBox.shrink(),
+        ),
         title: 'Nyx',
         debugShowCheckedModeBanner: false,
         locale: const Locale('zh', 'CN'),

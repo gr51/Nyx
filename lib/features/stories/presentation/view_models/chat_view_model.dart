@@ -454,16 +454,16 @@ final class ChatViewModel extends ChangeNotifier {
     return true;
   }
 
+  bool get canChangeAppearance => captureSettings() != null &&
+      !_acceptanceSaves.containsKey(sessionId);
+
   Future<bool> setAppearance(
     ChatSessionSettingsToken token,
     ChatAppearanceOverrides? overrides,
   ) async {
-    if (!isSettingsCurrent(token)) return false;
+    // Never suspend an entire override snapshot across a send-acceptance save.
+    if (!isSettingsCurrent(token) || !canChangeAppearance) return false;
     final session = currentSession!;
-    final acceptance = _acceptanceSaves[session.id];
-    if (acceptance != null) {
-      if (!await acceptance || !isSettingsCurrent(token)) return false;
-    }
     if (session.appearanceOverrides == overrides) return true;
     session.appearanceOverrides = overrides;
     _changed(session, immediate: true);

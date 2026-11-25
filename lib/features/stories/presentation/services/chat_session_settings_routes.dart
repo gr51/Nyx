@@ -222,6 +222,7 @@ abstract final class ChatSessionSettingsRoutes {
                 overrides: overrides,
                 defaults: defaults,
                 onChanged: (value) => model.setAppearance(token, value),
+                enabled: model.canChangeAppearance,
                 onBackgroundChanged: (selection) async {
                   if (!model.isSettingsCurrent(token)) return false;
                   final current =
