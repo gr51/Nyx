@@ -264,7 +264,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
 
   void setLineHeight(double height) {
     if (!height.isFinite || height < 1.35 || height > 2.1)
-      throw RangeError.range(height, 1.35, 2.1);
+      throw RangeError.value(height, 'lineHeight', '必须在 1.35 至 2.1 之间');
     _update(lineHeight: height);
   }
 

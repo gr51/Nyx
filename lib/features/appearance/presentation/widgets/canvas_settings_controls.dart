@@ -7,6 +7,7 @@ import 'appearance_controls.dart';
 import 'appearance_page_body.dart';
 import 'appearance_preview.dart';
 import 'appearance_backdrop.dart';
+import 'background_image_controls.dart';
 
 class CanvasSettingsControls extends StatelessWidget {
   const CanvasSettingsControls({
@@ -26,6 +27,7 @@ class CanvasSettingsControls extends StatelessWidget {
   Widget build(BuildContext context) => AppearancePageBody(
     children: [
       const AppearancePreview(),
+      const BackgroundImageControls(),
       if (error != null)
         ListTile(
           title: Text(error!),

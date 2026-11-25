@@ -34,6 +34,8 @@ Future<LocalFile?> pickLocalFile({
     'png': ['image/png'],
     'json': ['application/json'],
     'charx': ['application/zip', 'application/octet-stream'],
+    'jpg': ['image/jpeg'],
+    'jpeg': ['image/jpeg'],
   };
   final file = await openFile(
     acceptedTypeGroups: [

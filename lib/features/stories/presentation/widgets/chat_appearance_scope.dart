@@ -7,6 +7,8 @@ import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import '../../domain/models/chat_appearance_overrides.dart';
 import 'chat_appearance_adapter.dart';
 
+import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
+
 export 'chat_appearance_adapter.dart' show ChatAppearanceAdapter;
 
 class ChatAppearanceScope extends StatefulWidget {
@@ -61,7 +63,10 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
             );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlay,
-      child: Theme(data: _theme!, child: widget.child),
+      child: BackgroundImageSelectionScope(
+        selection: widget.overrides?.backgroundImage,
+        child: Theme(data: _theme!, child: widget.child),
+      ),
     );
   }
 }
