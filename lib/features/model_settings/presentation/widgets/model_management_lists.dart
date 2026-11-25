@@ -1,11 +1,13 @@
-// 展示供应商和路由管理行，编辑与当前选择分离，手动成员切换不选择路由目标。
+// 展示供应商和路由管理卡片，编辑与当前选择分离，手动成员切换不选择路由目标。
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
+import '../../domain/models/model_target.dart';
 import '../view_models/model_routing_view_model.dart';
+import 'model_catalog_dialog.dart';
 import 'model_choices.dart';
 
 class ModelProviderList extends StatelessWidget {
@@ -16,33 +18,55 @@ class ModelProviderList extends StatelessWidget {
     required this.onEdit,
     required this.onDuplicate,
     required this.onDelete,
+    this.activeProviderId,
   });
   final List<ModelProvider> providers;
   final bool busy;
   final ValueChanged<ModelProvider> onEdit, onDuplicate, onDelete;
+  final String? activeProviderId;
+
   @override
-  Widget build(BuildContext context) => ListView(
-    children: [
-      for (final provider in providers)
-        ListTile(
-          title: Text(provider.name),
-          subtitle: Text('${provider.modelIds.length} 个模型'),
-          onTap: busy ? null : () => onEdit(provider),
-          trailing: PopupMenuButton<String>(
-            tooltip: '供应商操作',
-            enabled: !busy,
-            onSelected: (action) {
-              if (action == 'duplicate') onDuplicate(provider);
-              if (action == 'delete') onDelete(provider);
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
-              const PopupMenuItem(value: 'delete', child: Text('删除')),
-            ],
+  Widget build(BuildContext context) {
+    final errorColor = Theme.of(context).colorScheme.error;
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      itemCount: providers.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final provider = providers[index];
+        final active = provider.id == activeProviderId;
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            contentPadding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 4),
+            title: _ManagementTitle(name: provider.name, active: active),
+            subtitle: Text(
+              '${provider.modelIds.length} 个模型',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            onTap: busy ? null : () => onEdit(provider),
+            trailing: PopupMenuButton<String>(
+              tooltip: '供应商操作',
+              enabled: !busy,
+              popUpAnimationStyle: modelDialogAnimation(context),
+              onSelected: (action) {
+                if (action == 'duplicate') onDuplicate(provider);
+                if (action == 'delete') onDelete(provider);
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Text('删除', style: TextStyle(color: errorColor)),
+                ),
+              ],
+            ),
           ),
-        ),
-    ],
-  );
+        );
+      },
+    );
+  }
 }
 
 class ModelRoutingList extends StatelessWidget {
@@ -59,43 +83,85 @@ class ModelRoutingList extends StatelessWidget {
   final bool busy;
   final ValueChanged<ModelRoutingGroup> onEdit, onDuplicate, onDelete;
   final void Function(ModelRoutingGroup, ModelReference) onPick;
+
   @override
-  Widget build(BuildContext context) => ListView(
-    children: [
-      for (final group in configuration.groups)
-        Column(
-          children: [
-            ListTile(
-              title: Text(group.name),
-              subtitle: Text(
-                '${routingStrategyLabel(group.strategy)} · ${group.members.length} 个模型',
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final errorColor = theme.colorScheme.error;
+    final groups = configuration.groups;
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      itemCount: groups.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final group = groups[index];
+        final active =
+            configuration.currentTarget == RoutingModelTarget(group.id);
+        final picked = group.picked;
+        final pickedLabel = picked == null
+            ? '未选择'
+            : '${configuration.provider(picked.providerId)?.name ?? ''} / ${picked.modelId}';
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                  16,
+                  4,
+                  8,
+                  4,
+                ),
+                title: _ManagementTitle(name: group.name, active: active),
+                subtitle: Text(
+                  '${routingStrategyLabel(group.strategy)} · ${group.members.length} 个模型',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: busy ? null : () => onEdit(group),
+                trailing: PopupMenuButton<String>(
+                  tooltip: '路由操作',
+                  enabled: !busy,
+                  popUpAnimationStyle: modelDialogAnimation(context),
+                  onSelected: (action) {
+                    if (action == 'duplicate') onDuplicate(group);
+                    if (action == 'delete') onDelete(group);
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: 'duplicate',
+                      child: Text('复制为新项'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      child: Text('删除', style: TextStyle(color: errorColor)),
+                    ),
+                  ],
+                ),
               ),
-              onTap: busy ? null : () => onEdit(group),
-              trailing: PopupMenuButton<String>(
-                tooltip: '路由操作',
-                enabled: !busy,
-                onSelected: (action) {
-                  if (action == 'duplicate') onDuplicate(group);
-                  if (action == 'delete') onDelete(group);
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
-                  const PopupMenuItem(value: 'delete', child: Text('删除')),
-                ],
-              ),
-            ),
-            if (group.strategy == ModelRoutingStrategy.manual)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 20),
-                child: ExpansionTile(
-                  title: const Text('手动使用'),
+              if (group.strategy == ModelRoutingStrategy.manual) ...[
+                const Divider(height: 1),
+                ExpansionTile(
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  tilePadding: const EdgeInsetsDirectional.fromSTEB(
+                    16,
+                    0,
+                    12,
+                    0,
+                  ),
+                  title: Text('手动使用', style: theme.textTheme.bodyMedium),
                   subtitle: Text(
-                    group.picked == null
-                        ? '未选择'
-                        : '${configuration.provider(group.picked!.providerId)?.name ?? ''} / ${group.picked!.modelId}',
+                    pickedLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   children: [
-                    for (final member in group.members)
+                    const Divider(height: 1),
+                    for (final (memberIndex, member)
+                        in group.members.indexed) ...[
+                      if (memberIndex > 0) const Divider(height: 1),
                       ModelChoiceTile(
                         choice: ModelChoice(
                           value: member,
@@ -107,18 +173,43 @@ class ModelRoutingList extends StatelessWidget {
                           keyValue:
                               'route-member:${group.id}:${member.providerId}:${member.modelId}',
                         ),
-                        selected: group.picked == member,
-                        contentPadding: const EdgeInsetsDirectional.only(
-                          start: 52,
-                          end: 16,
+                        selected: picked == member,
+                        contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                          20,
+                          0,
+                          12,
+                          0,
                         ),
                         onTap: busy ? null : () => onPick(group, member),
                       ),
+                    ],
                   ],
                 ),
-              ),
-          ],
-        ),
-    ],
-  );
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ManagementTitle extends StatelessWidget {
+  const _ManagementTitle({required this.name, required this.active});
+
+  final String name;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
+    if (!active) return text;
+    return Row(
+      children: [
+        Flexible(child: text),
+        const SizedBox(width: 8),
+        const ModelStatusBadge(label: '使用中', highlighted: true),
+      ],
+    );
+  }
 }

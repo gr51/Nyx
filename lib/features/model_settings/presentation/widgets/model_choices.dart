@@ -1,5 +1,6 @@
 // 复用已添加模型和本地路由的列表数据与选择行，始终保留供应商身份。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_reference.dart';
@@ -12,12 +13,14 @@ final class ModelChoice<T> {
     this.source = '',
     this.providerId,
     this.keyValue,
+    this.isGroup = false,
   });
   final T value;
   final String label;
   final String source;
   final String? providerId;
   final String? keyValue;
+  final bool isGroup;
   bool matches(String query) =>
       '$source $label'.toLowerCase().contains(query.trim().toLowerCase());
 }
@@ -43,6 +46,8 @@ List<ModelChoice<ModelTarget>> configuredTargets(
       value: RoutingModelTarget(group.id),
       label: group.name,
       source: '路由组',
+      keyValue: 'route-target:${group.id}',
+      isGroup: true,
     ),
   for (final choice in configuredModels(configuration))
     ModelChoice(
@@ -53,6 +58,38 @@ List<ModelChoice<ModelTarget>> configuredTargets(
       keyValue: choice.keyValue,
     ),
 ];
+
+/// Compact pill badge used across model settings lists and choice rows.
+class ModelStatusBadge extends StatelessWidget {
+  const ModelStatusBadge({
+    super.key,
+    required this.label,
+    this.highlighted = false,
+  });
+
+  final String label;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nyx;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: highlighted ? tokens.accent : tokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(999),
+        border: highlighted ? null : Border.all(color: tokens.border),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: highlighted ? tokens.accentText : tokens.muted,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
 
 class ModelChoiceTile<T> extends StatelessWidget {
   const ModelChoiceTile({
@@ -72,31 +109,60 @@ class ModelChoiceTile<T> extends StatelessWidget {
   final EdgeInsetsGeometry? contentPadding;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    selected: multiple ? null : selected,
-    checked: multiple ? selected : null,
-    child: ListTile(
-      key: ValueKey(
-        choice.keyValue ??
-            'model-choice:${choice.providerId ?? choice.label}:${choice.label}',
-      ),
-      contentPadding: contentPadding,
-      title: Text(choice.label),
-      subtitle: showSource && choice.source.isNotEmpty
-          ? Text(choice.source)
-          : null,
-      leading: multiple
-          ? Icon(
-              selected
-                  ? Icons.check_box_outlined
-                  : Icons.check_box_outline_blank,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final showBadge = !multiple && showSource && choice.isGroup;
+    final titleText = Text(
+      choice.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: !multiple && selected
+          ? theme.textTheme.titleMedium?.copyWith(
+              color: colors.primary,
+              fontWeight: FontWeight.w600,
             )
           : null,
-      trailing: !multiple && selected
-          ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
-          : null,
-      selected: selected,
-      onTap: onTap,
-    ),
-  );
+    );
+    return Semantics(
+      selected: multiple ? null : selected,
+      checked: multiple ? selected : null,
+      child: ListTile(
+        key: ValueKey(
+          choice.keyValue ??
+              'model-choice:${choice.providerId ?? choice.label}:${choice.label}',
+        ),
+        contentPadding: contentPadding,
+        title: showBadge
+            ? Row(
+                children: [
+                  Flexible(child: titleText),
+                  const SizedBox(width: 8),
+                  const ModelStatusBadge(label: '路由'),
+                ],
+              )
+            : titleText,
+        subtitle: showSource && choice.source.isNotEmpty
+            ? Text(choice.source, maxLines: 1, overflow: TextOverflow.ellipsis)
+            : null,
+        leading: multiple
+            ? Icon(
+                selected
+                    ? Icons.check_box_rounded
+                    : Icons.check_box_outline_blank_rounded,
+                color: selected ? colors.primary : colors.onSurfaceVariant,
+              )
+            : null,
+        trailing: !multiple && selected
+            ? Icon(
+                Icons.check_rounded,
+                color: colors.primary,
+                semanticLabel: '当前选择',
+              )
+            : null,
+        selected: selected,
+        onTap: onTap,
+      ),
+    );
+  }
 }

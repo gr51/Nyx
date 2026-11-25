@@ -20,7 +20,12 @@ import 'model_provider_page.dart';
 import 'model_routing_page.dart';
 
 class ModelSettingsPage extends StatefulWidget {
-  const ModelSettingsPage({super.key, required this.repository, this.exchange, this.onChanged});
+  const ModelSettingsPage({
+    super.key,
+    required this.repository,
+    this.exchange,
+    this.onChanged,
+  });
   final ModelConnectionRepository repository;
   final ModelConfigurationExchangeRepository? exchange;
   final ValueChanged<ModelConfiguration>? onChanged;
@@ -31,7 +36,10 @@ class ModelSettingsPage extends StatefulWidget {
 class _ModelSettingsPageState extends State<ModelSettingsPage>
     with SingleTickerProviderStateMixin {
   late final _repository = widget.repository;
-  late final _model = ModelSettingsViewModel(repository: _repository, exchange: widget.exchange);
+  late final _model = ModelSettingsViewModel(
+    repository: _repository,
+    exchange: widget.exchange,
+  );
   late final _tabs = TabController(length: 3, vsync: this)
     ..addListener(_tabChanged);
   final _search = TextEditingController();
@@ -87,32 +95,57 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
           child: AlertDialog(
             title: const Text('导入模型配置？'),
             scrollable: true,
-            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('将新增 ${preview.providers.length} 个供应商和 ${preview.groups.length} 个路由组，不会覆盖现有配置或当前选择。导入后请填写 API Key。'),
-              for (final provider in preview.providers) ListTile(
-                title: Text(provider.name), subtitle: Text(provider.baseUrl), dense: true,
-              ),
-              for (final group in preview.groups) ListTile(title: Text(group.name), dense: true),
-              if (_model.error case final reason?) Text(reason),
-            ]),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '将新增 ${preview.providers.length} 个供应商和 ${preview.groups.length} 个路由组，不会覆盖现有配置或当前选择。导入后请填写 API Key。',
+                ),
+                for (final provider in preview.providers)
+                  ListTile(
+                    title: Text(provider.name),
+                    subtitle: Text(provider.baseUrl),
+                    dense: true,
+                  ),
+                for (final group in preview.groups)
+                  ListTile(title: Text(group.name), dense: true),
+                if (_model.error case final reason?) Text(reason),
+              ],
+            ),
             actions: [
-              TextButton(onPressed: _model.busy ? null : () => Navigator.of(context).pop(), child: const Text('取消')),
-              FilledButton(onPressed: _model.busy ? null : () async {
-                final result = await _model.confirmImport();
-                if (result != null && context.mounted) Navigator.of(context).pop(result);
-              }, child: Text(_model.error == null ? '确认导入' : '重试')),
+              TextButton(
+                onPressed: _model.busy
+                    ? null
+                    : () => Navigator.of(context).pop(),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: _model.busy
+                    ? null
+                    : () async {
+                        final result = await _model.confirmImport();
+                        if (result != null && context.mounted)
+                          Navigator.of(context).pop(result);
+                      },
+                child: Text(_model.error == null ? '确认导入' : '重试'),
+              ),
             ],
           ),
         ),
       ),
     );
     if (!mounted) return;
-    if (saved != null) { widget.onChanged?.call(saved); }
-    else { _model.cancelImport(); }
+    if (saved != null) {
+      widget.onChanged?.call(saved);
+    } else {
+      _model.cancelImport();
+    }
   }
 
   void _showExchangeError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _clearCurrent() async {
@@ -188,6 +221,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
       title: '删除供应商？',
       affectsCurrent: affects,
       remaining: remaining,
+      message:
+          '将删除「${provider.name}」及其 ${provider.modelIds.length} 个模型，此操作无法撤销。',
     );
     if (mounted && deletion != null) {
       await _notify(
@@ -207,6 +242,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
       title: '删除路由？',
       affectsCurrent: affects,
       remaining: remaining,
+      message: '将删除路由组「${group.name}」，不影响底层供应商模型。',
     );
     if (mounted && deletion != null) {
       await _notify(
@@ -227,19 +263,21 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
 
   Widget _empty(String text, String action, VoidCallback onTap) => Center(
     child: Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(text),
-          const SizedBox(height: 12),
-          OutlinedButton(onPressed: onTap, child: Text(action)),
+          Text(text, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 16),
+          FilledButton(onPressed: onTap, child: Text(action)),
         ],
       ),
     ),
   );
 
   Widget _targets() {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final choices = configuredTargets(_model.configuration);
     final visible = choices
         .where((choice) => choice.matches(_search.text))
@@ -247,59 +285,101 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     if (choices.isEmpty) {
       return _empty('还没有模型', _modelSetupAction, () => _prepareModels());
     }
-    final groupedChoices = <Widget>[];
+    final sections = <({String title, List<ModelChoice<ModelTarget>> items})>[];
     String? previousGroup;
     for (final choice in visible) {
       final group = choice.providerId ?? 'routing-groups';
       if (group != previousGroup) {
-        groupedChoices.add(
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(28, 16, 20, 4),
-            child: Text(
-              choice.providerId == null ? '路由组' : choice.source,
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
-          ),
-        );
+        sections.add((
+          title: choice.providerId == null ? '路由组' : choice.source,
+          items: [choice],
+        ));
         previousGroup = group;
+      } else {
+        sections.last.items.add(choice);
       }
-      groupedChoices.add(
-        ModelChoiceTile(
-          choice: choice,
-          showSource: false,
-          contentPadding: const EdgeInsetsDirectional.only(start: 36, end: 16),
-          selected: choice.value == _model.configuration.currentTarget,
-          onTap: _model.busy
-              ? null
-              : () => _notify(_model.select(choice.value)),
-        ),
-      );
     }
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           child: TextField(
             key: const Key('model-settings-search'),
             controller: _search,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: '搜索模型或路由',
-              prefixIcon: Icon(Icons.search_rounded),
+              prefixIcon: const Icon(Icons.search_rounded),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清空搜索',
+                      onPressed: () => setState(_search.clear),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
             ),
             onChanged: (_) => setState(() {}),
           ),
         ),
         Expanded(
-          child: ListView(
-            children: visible.isEmpty
-                ? const [
-                    Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text('没有匹配模型或路由'),
+          child: visible.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '没有匹配模型或路由',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
                     ),
-                  ]
-                : groupedChoices,
-          ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+                  itemCount: sections.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 16),
+                  itemBuilder: (context, index) {
+                    final section = sections[index];
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                          child: Text(
+                            section.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        Card(
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            children: [
+                              for (final (i, choice)
+                                  in section.items.indexed) ...[
+                                if (i > 0) const Divider(height: 1),
+                                ModelChoiceTile(
+                                  choice: choice,
+                                  showSource: false,
+                                  selected:
+                                      choice.value ==
+                                      _model.configuration.currentTarget,
+                                  onTap: _model.busy
+                                      ? null
+                                      : () => _notify(
+                                          _model.select(choice.value),
+                                        ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -328,7 +408,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             PopupMenuButton<bool>(
               tooltip: '交换模型配置',
               enabled: !_model.busy && _model.loaded,
-              onSelected: (importing) => importing ? _importConfiguration() : _model.exportConfiguration(),
+              onSelected: (importing) => importing
+                  ? _importConfiguration()
+                  : _model.exportConfiguration(),
               itemBuilder: (_) => const [
                 PopupMenuItem(value: true, child: Text('导入配置')),
                 PopupMenuItem(value: false, child: Text('导出配置')),
@@ -410,6 +492,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                         : ModelProviderList(
                             providers: _model.configuration.providers,
                             busy: _model.busy,
+                            activeProviderId:
+                                switch (_model.configuration.currentTarget) {
+                                  DirectModelTarget(:final reference) =>
+                                    reference.providerId,
+                                  _ => null,
+                                },
                             onEdit: (provider) => _open(provider: provider),
                             onDuplicate: (provider) =>
                                 _open(provider: provider, duplicate: true),

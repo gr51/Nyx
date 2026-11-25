@@ -291,4 +291,40 @@ void main() {
       const DirectModelTarget(testReferenceA),
     );
   });
+
+  testWidgets('管理列表标识使用中状态，删除弹窗展示名称与选用提示', (tester) async {
+    final repository = MemoryModelConnectionRepository()
+      ..configuration = modelConfigurationFixture(
+        withGroup: true,
+        currentTarget: const DirectModelTarget(testReferenceA),
+      );
+    await pumpModelSettings(tester, repository);
+
+    await tester.tap(find.text('供应商'));
+    await tester.pumpAndSettle();
+    expect(find.text('使用中'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('供应商操作').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('合成服务乙'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('供应商操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('先移除路由引用'), findsOneWidget);
+    expect(find.text('以下路由组正引用此项，点击前往移除：'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('路由'));
+    await tester.pumpAndSettle();
+    await tapModelControl(tester, 'model-settings-add');
+    expect(find.text('尚未添加成员，点击“添加成员”选择模型。'), findsOneWidget);
+    expect(find.text('0/8'), findsOneWidget);
+  });
 }

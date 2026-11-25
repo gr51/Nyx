@@ -175,21 +175,65 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                             },
                     ),
                     const SizedBox(height: 8),
-                    const Text('备用请求也可能计费'),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.info_outline_rounded,
+                            size: 15,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            '备用请求也可能计费',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 24),
                   Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 4,
                     children: [
-                      Text(
-                        '模型',
-                        style: Theme.of(context).textTheme.titleMedium,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '模型',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '${_model.members.length}/8',
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
+                        ],
                       ),
-                      TextButton(
+                      TextButton.icon(
                         key: const Key('routing-add-members'),
                         onPressed: _model.saving ? null : _add,
-                        child: const Text('添加成员'),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('添加成员'),
                       ),
                     ],
                   ),
@@ -198,41 +242,59 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverReorderableList(
-              itemCount: _model.members.length,
-              onReorderItem: _model.saving ? (_, _) {} : _model.move,
-              itemBuilder: (context, index) {
-                final ref = _model.members[index];
-                final providerName =
-                    _model.configuration.provider(ref.providerId)?.name ?? '';
-                final selected = _model.picked == ref;
-                return ModelRoutingMemberTile(
-                  key: ValueKey(ref),
-                  tileKey: ValueKey(
-                    'model-member:${ref.providerId}:${ref.modelId}',
+          if (_model.members.isEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      '尚未添加成员，点击“添加成员”选择模型。',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
-                  modelId: ref.modelId,
-                  providerName: providerName,
-                  index: index,
-                  manual: _model.strategy == ModelRoutingStrategy.manual,
-                  selected: selected,
-                  saving: _model.saving,
-                  onPick: _model.strategy == ModelRoutingStrategy.manual
-                      ? () => _model.pick(ref)
-                      : null,
-                  onMoveUp: index > 0
-                      ? () => _model.move(index, index - 1)
-                      : null,
-                  onMoveDown: index + 1 < _model.members.length
-                      ? () => _model.move(index, index + 1)
-                      : null,
-                  onRemove: () => _model.remove(ref),
-                );
-              },
+                ),
+              ),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverReorderableList(
+                itemCount: _model.members.length,
+                onReorderItem: _model.saving ? (_, _) {} : _model.move,
+                itemBuilder: (context, index) {
+                  final ref = _model.members[index];
+                  final providerName =
+                      _model.configuration.provider(ref.providerId)?.name ?? '';
+                  final selected = _model.picked == ref;
+                  return ModelRoutingMemberTile(
+                    key: ValueKey(ref),
+                    tileKey: ValueKey(
+                      'model-member:${ref.providerId}:${ref.modelId}',
+                    ),
+                    modelId: ref.modelId,
+                    providerName: providerName,
+                    index: index,
+                    manual: _model.strategy == ModelRoutingStrategy.manual,
+                    selected: selected,
+                    saving: _model.saving,
+                    onPick: _model.strategy == ModelRoutingStrategy.manual
+                        ? () => _model.pick(ref)
+                        : null,
+                    onMoveUp: index > 0
+                        ? () => _model.move(index, index - 1)
+                        : null,
+                    onMoveDown: index + 1 < _model.members.length
+                        ? () => _model.move(index, index + 1)
+                        : null,
+                    onRemove: () => _model.remove(ref),
+                  );
+                },
+              ),
             ),
-          ),
           const SliverToBoxAdapter(child: SizedBox(height: 32)),
         ],
       ),

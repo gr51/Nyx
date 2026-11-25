@@ -94,6 +94,7 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
       title: '删除模型？',
       affectsCurrent: _model.isCurrent(id),
       remaining: _model.configuration.putProvider(provider),
+      message: '将移除模型「$id」，此操作无法撤销。',
     );
     if (mounted && deletion != null) {
       _model.removeModel(

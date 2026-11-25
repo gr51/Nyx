@@ -1,9 +1,11 @@
 // 在删除前展示路由引用，并要求显式清除或替换受影响的当前目标。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
+import '../view_models/model_routing_view_model.dart';
 import 'model_catalog_dialog.dart';
 import 'model_choices.dart';
 
@@ -13,31 +15,61 @@ Future<String?> showModelReferences(
 ) => showDialog<String>(
   context: context,
   animationStyle: modelDialogAnimation(context),
-  builder: (context) => AlertDialog(
-    title: const Text('先移除路由引用'),
-    content: SizedBox(
-      width: 400,
-      child: SingleChildScrollView(
+  builder: (context) {
+    final theme = Theme.of(context);
+    final tokens = context.nyx;
+    return AlertDialog(
+      title: const Text('先移除路由引用'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400, maxHeight: 320),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final group in groups)
-              ListTile(
-                title: Text(group.name),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => Navigator.of(context).pop(group.id),
+            Text(
+              '以下路由组正引用此项，点击前往移除：',
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: _DialogOptionFrame(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (index, group) in groups.indexed) ...[
+                        if (index > 0) const Divider(height: 1),
+                        ListTile(
+                          title: Text(
+                            group.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${routingStrategyLabel(group.strategy)} · ${group.members.length} 个模型',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => Navigator.of(context).pop(group.id),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
+            ),
           ],
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-    ],
-  ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  },
 );
 
 final class ModelDeletion {
@@ -51,6 +83,7 @@ Future<ModelDeletion?> confirmModelDeletion(
   required bool affectsCurrent,
   required ModelConfiguration remaining,
   bool clearOnly = false,
+  String? message,
 }) => showDialog<ModelDeletion>(
   context: context,
   animationStyle: modelDialogAnimation(context),
@@ -59,6 +92,7 @@ Future<ModelDeletion?> confirmModelDeletion(
     affectsCurrent: affectsCurrent,
     remaining: remaining,
     clearOnly: clearOnly,
+    message: message,
   ),
 );
 
@@ -68,11 +102,13 @@ class _DeleteDialog extends StatefulWidget {
     required this.affectsCurrent,
     required this.remaining,
     required this.clearOnly,
+    this.message,
   });
   final String title;
   final bool affectsCurrent;
   final ModelConfiguration remaining;
   final bool clearOnly;
+  final String? message;
   @override
   State<_DeleteDialog> createState() => _DeleteDialogState();
 }
@@ -80,66 +116,120 @@ class _DeleteDialog extends StatefulWidget {
 class _DeleteDialogState extends State<_DeleteDialog> {
   bool _chosen = false;
   ModelTarget? _replacement;
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: widget.clearOnly
-        ? const Text('清除当前模型或路由选择？')
-        : widget.affectsCurrent
-        ? SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = context.nyx;
+    final choices = widget.affectsCurrent
+        ? configuredTargets(widget.remaining)
+        : const <ModelChoice<ModelTarget>>[];
+    return AlertDialog(
+      title: Text(widget.title),
+      content: widget.clearOnly
+          ? Text(
+              widget.message ?? '将取消当前选中的模型或路由，已保存配置不受影响。',
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
+            )
+          : widget.affectsCurrent
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400, maxHeight: 340),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ModelChoiceTile<ModelTarget?>(
-                    choice: const ModelChoice(
-                      value: null,
-                      label: '清除当前选择',
-                      keyValue: 'delete-clear-current',
+                  Text(
+                    '此项正在使用中，请选择删除后的目标：',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: tokens.muted,
                     ),
-                    selected: _chosen && _replacement == null,
-                    onTap: () => setState(() {
-                      _chosen = true;
-                      _replacement = null;
-                    }),
                   ),
-                  for (final choice in configuredTargets(widget.remaining))
-                    ModelChoiceTile(
-                      choice: ModelChoice(
-                        value: choice.value,
-                        label: choice.label,
-                        source: choice.source,
-                        providerId: choice.providerId,
-                        keyValue:
-                            'delete-target:${choice.providerId ?? choice.source}:${choice.label}',
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: _DialogOptionFrame(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            ModelChoiceTile<ModelTarget?>(
+                              choice: const ModelChoice(
+                                value: null,
+                                label: '清除当前选择',
+                                source: '暂不指定默认模型',
+                                keyValue: 'delete-clear-current',
+                              ),
+                              selected: _chosen && _replacement == null,
+                              onTap: () => setState(() {
+                                _chosen = true;
+                                _replacement = null;
+                              }),
+                            ),
+                            for (final choice in choices) ...[
+                              const Divider(height: 1),
+                              ModelChoiceTile(
+                                choice: ModelChoice(
+                                  value: choice.value,
+                                  label: choice.label,
+                                  source: choice.source,
+                                  providerId: choice.providerId,
+                                  isGroup: choice.isGroup,
+                                  keyValue:
+                                      'delete-target:${choice.providerId ?? choice.source}:${choice.label}',
+                                ),
+                                selected:
+                                    _chosen && _replacement == choice.value,
+                                onTap: () => setState(() {
+                                  _chosen = true;
+                                  _replacement = choice.value;
+                                }),
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
-                      selected: _chosen && _replacement == choice.value,
-                      onTap: () => setState(() {
-                        _chosen = true;
-                        _replacement = choice.value;
-                      }),
                     ),
+                  ),
                 ],
               ),
+            )
+          : Text(
+              widget.message ?? '删除后无法撤销。',
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.muted),
             ),
-          )
-        : null,
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('取消'),
-      ),
-      TextButton(
-        key: const Key('model-delete-confirm'),
-        style: TextButton.styleFrom(
-          foregroundColor: Theme.of(context).colorScheme.error,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
         ),
-        onPressed: !widget.affectsCurrent || _chosen
-            ? () => Navigator.of(context).pop(ModelDeletion(_replacement))
-            : null,
-        child: Text(widget.clearOnly ? '清除' : '删除'),
+        TextButton(
+          key: const Key('model-delete-confirm'),
+          style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+          onPressed: !widget.affectsCurrent || _chosen
+              ? () => Navigator.of(context).pop(ModelDeletion(_replacement))
+              : null,
+          child: Text(widget.clearOnly ? '清除' : '删除'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DialogOptionFrame extends StatelessWidget {
+  const _DialogOptionFrame({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.nyx;
+    return Material(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: tokens.border),
       ),
-    ],
-  );
+      clipBehavior: Clip.antiAlias,
+      child: child,
+    );
+  }
 }
