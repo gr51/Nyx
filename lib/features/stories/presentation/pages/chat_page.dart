@@ -33,6 +33,9 @@ import '../widgets/chat_history_drawer.dart';
 import '../widgets/chat_message_editor.dart';
 import '../widgets/chat_session_status.dart';
 import '../widgets/current_session_drawer.dart';
+import '../widgets/chat_prompt_preview_sheet.dart';
+
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// Chat presentation and overlays; the app owns all destination navigation.
 class ChatPage extends StatefulWidget {
@@ -132,6 +135,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   CharacterCard? _fixtureCharacter;
   bool _syncingDraft = false;
   bool _searchOpen = false;
+  bool _promptPreviewOpen = false;
+  Future<void> _openPromptPreview() async {
+    final model = _model;
+    if (model == null || _promptPreviewOpen) return;
+    final request = model.capturePromptPreview();
+    if (request == null) return;
+    _promptPreviewOpen = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        sheetAnimationStyle: NyxMotion.reduced(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        builder: (_) => ChatPromptPreviewSheet(model: model, request: request),
+      );
+    } finally {
+      _promptPreviewOpen = false;
+    }
+  }
+
   bool _navigatingHistory = false;
   bool _routeCurrent = true;
 
@@ -656,6 +681,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenRegex: () =>
             _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
         onOpenSearch: () => setState(() => _searchOpen = true),
+        onPreviewPrompt: model == null ? null : _openPromptPreview,
+        canPreviewPrompt: model?.canPreviewPrompt ?? false,
         onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
       ),
       body: SafeArea(

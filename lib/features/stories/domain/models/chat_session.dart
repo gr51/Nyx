@@ -205,11 +205,12 @@ final class ChatSession {
     List<ChatMessage> history, {
     Preset? preset,
     ActivatedLore lore = const ActivatedLore.none(),
+    MacroContext? macroContext,
   }) => assemblePresetRequest(
     preset: preset ?? standardPreset,
     character: character,
     history: history,
-    macros: macros,
+    macros: macroContext ?? macros,
     persona: persona,
     lore: lore,
   );

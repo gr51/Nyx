@@ -27,6 +27,9 @@ import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
+import '../../domain/models/chat_prompt_preview.dart';
+import '../../domain/services/chat_prompt_dry_run.dart';
+import 'chat_prompt_preview_request.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -60,6 +63,10 @@ final class ChatViewModel extends ChangeNotifier {
       onChanged: _notify,
       checkpointInterval: checkpointInterval,
     );
+    _resourcePreviewChanges = resources?.changes.listen((_) {
+      _previewEpoch++;
+      _notify();
+    });
     _pendingInitialCharacter = initialCharacter;
     ready = _load();
   }
@@ -78,6 +85,8 @@ final class ChatViewModel extends ChangeNotifier {
   final Map<String, Future<bool>> _pluginGrantSaves = {};
   bool _disposed = false;
   String _unselectedDraft = '';
+  int _previewEpoch = 0;
+  StreamSubscription<void>? _resourcePreviewChanges;
   CharacterCard? _pendingInitialCharacter;
   int _settingsEpoch = 0;
   int _generationEpoch = 0;
@@ -107,7 +116,10 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool get canChangeResources => canChangeModel;
 
-  bool setWorldbookSettings(ChatSessionSettingsToken token, ChatWorldbookSettings value) {
+  bool setWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value,
+  ) {
     if (!isSettingsCurrent(token) || !canChangeResources) return false;
     final session = currentSession!;
     if (session.worldbookSettings == value) return true;
@@ -392,6 +404,74 @@ final class ChatViewModel extends ChangeNotifier {
 
   Future<void> loadSessions() => _load();
 
+  bool get canPreviewPrompt =>
+      canChangeModel && !personasUnavailable && draft.trim().isNotEmpty;
+
+  ChatPromptPreviewRequest? capturePromptPreview() {
+    if (!canPreviewPrompt) return null;
+    final live = currentSession!;
+    final detached = ChatSession.fromSnapshot(live.snapshot())
+      ..persona = live.persona;
+    final retry = retryableTurn;
+    final previous =
+        retry != null &&
+            live.restoredTurnId == retry.id &&
+            live.draft.trim() == retry.userText.trim()
+        ? detached.turns.last
+        : null;
+    return ChatPromptPreviewRequest(
+      session: detached,
+      settings: captureSettings()!,
+      epoch: ++_previewEpoch,
+      generationEpoch: _generationEpoch,
+      draftRevision: live.draftRevision,
+      previous: previous,
+    );
+  }
+
+  bool isPromptPreviewCurrent(ChatPromptPreviewRequest request) =>
+      isSettingsCurrent(request.settings) &&
+      request.epoch == _previewEpoch &&
+      request.generationEpoch == _generationEpoch &&
+      canPreviewPrompt &&
+      currentSession!.revision == request.session.revision &&
+      currentSession!.draftRevision == request.draftRevision &&
+      currentSession!.persona == request.session.persona &&
+      draft == request.session.draft;
+
+  void cancelPromptPreview(ChatPromptPreviewRequest request) {
+    if (!_disposed && request.epoch == _previewEpoch) _previewEpoch++;
+  }
+
+  Future<ChatPromptPreview?> previewCurrentRequest(
+    ChatPromptPreviewRequest request,
+  ) async {
+    if (!isPromptPreviewCurrent(request)) return null;
+    final session = request.session;
+    final attempt = ChatGenerationAttempt(
+      session: session,
+      text: request.previous?.userText ?? session.draft.trim(),
+      retryId: request.previous?.id,
+    );
+    final compiled = await _compileResources(
+      session,
+      attempt,
+      request.previous,
+      dryRun: request.dryRun,
+    );
+    if (!isPromptPreviewCurrent(request)) return null;
+    final result = ChatPromptPreview.fromMessages(
+      session.requestFor(
+        compiled.messages,
+        preset: compiled.preset,
+        lore: compiled.lore,
+        macroContext: request.dryRun.macros,
+      ),
+      isRetry: request.previous != null,
+    );
+    return isPromptPreviewCurrent(request) ? result : null;
+  }
+
   void _notify() {
     if (!_disposed) notifyListeners();
   }
@@ -565,7 +645,8 @@ final class ChatViewModel extends ChangeNotifier {
       attempt.previousWorldbookTiming = session.worldbookTiming;
       attempt.allocatedWorldbookTiming = WorldbookTimingCheckpoint(
         turnId: id,
-        before: session.worldbookTiming?.forTurn(attempt.retryId) ??
+        before:
+            session.worldbookTiming?.forTurn(attempt.retryId) ??
             const WorldbookTimingState.empty(),
         after: compiled.timing,
       );
@@ -662,8 +743,9 @@ final class ChatViewModel extends ChangeNotifier {
   Future<ChatTurnPlan> _compileResources(
     ChatSession session,
     ChatGenerationAttempt attempt,
-    ChatTurn? previous,
-  ) async {
+    ChatTurn? previous, {
+    ChatPromptDryRun? dryRun,
+  }) async {
     final messageBoundary = ChatTurn(
       id: previous?.id ?? '__pending-resources__',
       userText: attempt.text,
@@ -706,12 +788,13 @@ final class ChatViewModel extends ChangeNotifier {
       selection: session.resources,
       messages: messages,
       retryPins: pins,
-      timing: session.worldbookTiming?.forTurn(attempt.retryId) ??
+      timing:
+          session.worldbookTiming?.forTurn(attempt.retryId) ??
           const WorldbookTimingState.empty(),
       messageCount: messageCount,
       worldbookSettings: session.worldbookSettings.effective,
-      random: Random(seed),
-      macros: session.macros,
+      random: dryRun?.worldbookRandom ?? Random(seed),
+      macros: dryRun?.macros ?? session.macros,
     );
   }
 
@@ -847,6 +930,8 @@ final class ChatViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _previewEpoch++;
+    unawaited(_resourcePreviewChanges?.cancel());
     _stop(notify: false);
     _catalog.dispose();
     _persistence.dispose(

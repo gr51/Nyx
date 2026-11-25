@@ -27,6 +27,8 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.hasSession = true,
     this.canChangeModel = true,
     this.canUsePlugins = true,
+    this.onPreviewPrompt,
+    this.canPreviewPrompt = false,
   });
 
   final ValueChanged<NyxTheme>? onSelectTheme;
@@ -52,6 +54,8 @@ class CurrentSessionDrawer extends StatelessWidget {
   final bool hasSession;
   final bool canChangeModel;
   final bool canUsePlugins;
+  final VoidCallback? onPreviewPrompt;
+  final bool canPreviewPrompt;
 
   void _close(BuildContext context) {
     if (onClose case final close?) {
@@ -158,6 +162,14 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                     child: Text('会话资源', style: theme.textTheme.labelMedium),
                   ),
+                  if (onPreviewPrompt case final preview?)
+                    ListTile(
+                      title: const Text('提示词预览'),
+                      leading: const Icon(Icons.article_outlined),
+                      onTap: hasSession && canPreviewPrompt
+                          ? _afterClose(context, preview)
+                          : null,
+                    ),
                   for (final (title, icon, open) in [
                     ('预设', Icons.tune_rounded, onOpenPresets),
                     ('世界书', Icons.menu_book_outlined, onOpenLorebooks),
