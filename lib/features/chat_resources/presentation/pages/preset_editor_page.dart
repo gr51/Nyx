@@ -9,6 +9,7 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/services/preset_rules.dart';
 import '../widgets/editable_item_tile.dart';
+import '../view_models/preset_prompts_view_model.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/resource_form.dart';
@@ -39,7 +40,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     text: _initial.newExampleChatPrompt,
   );
   late final _sampling = PresetSamplingDraft(_initial.sampling);
-  late final List<PresetPrompt> _prompts = List.of(_initial.prompts);
+  late final _prompts = PresetPromptsViewModel(_initial.prompts);
+  final _search = TextEditingController();
   late bool _squash = _initial.squashSystemMessages;
 
   @override
@@ -48,12 +50,14 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     _newChat.dispose();
     _newExample.dispose();
     _sampling.dispose();
+    _search.dispose();
+    _prompts.dispose();
     super.dispose();
   }
 
   Preset get _draft => _initial.copyWith(
     name: _name.text.trim(),
-    prompts: _prompts,
+    prompts: _prompts.prompts,
     sampling: _sampling.value,
     newChatPrompt: _newChat.text,
     newExampleChatPrompt: _newExample.text,
@@ -74,46 +78,74 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     bool isNew = false,
   }) => Navigator.of(context).push<ItemEdit<PresetPrompt>>(
     MaterialPageRoute(
-      builder: (_) => PresetPromptEditorPage(prompt: prompt, isNew: isNew),
+      builder: (_) => PresetPromptEditorPage(
+        prompt: prompt,
+        isNew: isNew,
+        contentLimit: _prompts.contentLimitFor(isNew ? null : prompt.id),
+      ),
     ),
   );
 
+  void _report(String? problem) {
+    if (problem != null) failSave(problem);
+  }
+
   Future<void> _editPrompt(String id) async {
-    final current = _prompts.firstWhere((prompt) => prompt.id == id);
+    if (saving) return;
+    final current = _prompts.promptById(id);
+    if (current == null) return;
     final edit = await _openPrompt(current);
-    if (!mounted || edit == null) return;
-    setState(() {
-      final index = _prompts.indexWhere((prompt) => prompt.id == id);
-      if (index >= 0) applyItemEdit(_prompts, index, edit);
+    if (!mounted || edit == null || saving) return;
+    _report(switch (edit) {
+      ItemChanged(:final value) => _prompts.updatePrompt(id, value),
+      ItemRemoved() => _prompts.remove(id),
     });
   }
 
   Future<void> _addPrompt() async {
+    if (saving || !_prompts.canAdd) return;
     final edit = await _openPrompt(
       PresetPrompt(id: newOpaqueId(), name: ''),
       isNew: true,
     );
-    if (!mounted || edit is! ItemChanged<PresetPrompt>) return;
-    setState(() {
-      // Instructions usually stand above the conversation.
-      final history = _prompts.indexWhere(
-        (prompt) => prompt.slot == PresetSlot.history,
-      );
-      _prompts.insert(history < 0 ? _prompts.length : history, edit.value);
-    });
+    if (!mounted || edit is! ItemChanged<PresetPrompt> || saving) return;
+    _report(_prompts.add(edit.value));
   }
 
-  void _reorder(int from, int to) => setState(() {
-    _prompts.insert(to, _prompts.removeAt(from));
-  });
+  Future<void> _restore(PresetSlot slot) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('恢复缺失的内置提示词？'),
+        content: Text(presetSlotLabel(slot)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('恢复'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true && !saving)
+      _report(_prompts.restoreMissing(slot));
+  }
 
   String? _checkHeading(String? value) =>
       (value ?? '').contains('\u0000') ? '包含无效字符' : null;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _prompts,
+    builder: (context, _) => _build(context),
+  );
+
+  Widget _build(BuildContext context) {
     final theme = Theme.of(context);
-    final canAdd = _prompts.length < ResourceCatalogLimits.prompts;
+    final canAdd = _prompts.canAdd;
     return DraftPageScaffold(
       title: widget.preset == null ? '新建预设' : '编辑预设',
       changes: Listenable.merge([
@@ -121,6 +153,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         _newChat,
         _newExample,
         ..._sampling.controllers,
+        _prompts,
       ]),
       hasChanges: () => _draft != _initial,
       busy: saving,
@@ -154,32 +187,63 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 ),
               ),
             ),
-            SliverReorderableList(
-              itemCount: _prompts.length,
-              onReorderItem: _reorder,
-              proxyDecorator: (child, _, animation) => Material(
-                elevation: 6,
-                color: theme.colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(12),
-                child: child,
-              ),
-              itemBuilder: (context, index) {
-                final prompt = _prompts[index];
-                return EditableItemTile(
-                  key: ValueKey(prompt.id),
-                  title: prompt.name,
-                  summary: presetPromptSummary(prompt),
-                  enabled: prompt.enabled,
-                  index: index,
-                  onTap: () => _editPrompt(prompt.id),
-                  // The conversation itself is always sent.
-                  onToggle: prompt.slot == PresetSlot.history
-                      ? null
-                      : (enabled) => setState(
-                          () => _prompts[index] = prompt.copyWith(
-                            enabled: enabled,
-                          ),
+            SliverFormFields(
+              children: [
+                TextField(
+                  controller: _search,
+                  onChanged: _prompts.search,
+                  decoration: const InputDecoration(
+                    hintText: '搜索提示词名称或正文',
+                    prefixIcon: Icon(Icons.search),
+                  ),
+                ),
+                if (_prompts.missingSlots.isNotEmpty)
+                  PopupMenuButton<PresetSlot>(
+                    tooltip: '恢复缺失内置项',
+                    onSelected: _restore,
+                    itemBuilder: (_) => [
+                      for (final slot in _prompts.missingSlots)
+                        PopupMenuItem(
+                          value: slot,
+                          child: Text(presetSlotLabel(slot)),
                         ),
+                    ],
+                    child: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('恢复缺失内置项'),
+                    ),
+                  ),
+              ],
+            ),
+            SliverReorderableList(
+              itemCount: _prompts.visiblePrompts.length,
+              onReorderItem: _prompts.reorder,
+              itemBuilder: (context, index) {
+                final prompt = _prompts.visiblePrompts[index];
+                return Row(
+                  key: ValueKey(prompt.id),
+                  children: [
+                    Expanded(
+                      child: EditableItemTile(
+                        title: prompt.name,
+                        summary: presetPromptSummary(prompt),
+                        enabled: prompt.enabled,
+                        index: _prompts.isSearching ? null : index,
+                        onTap: () => _editPrompt(prompt.id),
+                        onToggle: prompt.slot == PresetSlot.history
+                            ? null
+                            : (enabled) => _prompts.toggle(prompt.id, enabled),
+                      ),
+                    ),
+                    if (prompt.slot == null)
+                      IconButton(
+                        tooltip: '复制提示词',
+                        onPressed: canAdd
+                            ? () => _report(_prompts.duplicate(prompt.id))
+                            : null,
+                        icon: const Icon(Icons.copy_outlined),
+                      ),
+                  ],
                 );
               },
             ),

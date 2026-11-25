@@ -8,6 +8,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/services/preset_rules.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/resource_form.dart';
@@ -18,12 +19,14 @@ class PresetPromptEditorPage extends StatefulWidget {
     super.key,
     required this.prompt,
     this.isNew = false,
+    this.contentLimit = ResourceCatalogLimits.promptContent,
   });
 
   final PresetPrompt prompt;
 
   /// A prompt that is not in the preset yet: leaving without text adds none.
   final bool isNew;
+  final int contentLimit;
 
   @override
   State<PresetPromptEditorPage> createState() => _PresetPromptEditorPageState();
@@ -41,6 +44,8 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   late PromptRole _role = _initial.role;
   late bool _inChat = _initial.depth != null;
   late bool _cardOverride = _initial.cardOverride;
+  late bool _enabled = _initial.enabled;
+  String? _error;
 
   PresetSlot? get _slot => _initial.slot;
   bool get _placeable => _slot?.allowsDepth ?? true;
@@ -57,6 +62,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
     name: _name.text.trim(),
     content: _content.text,
     role: _role,
+    enabled: _enabled,
     cardOverride: _cardOverride,
     // Hidden fields are unchecked, so fall back to what was opened.
     depth: () => _inChat
@@ -69,7 +75,50 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
 
   void _done() {
     if (!validateAndReveal(context, _form.currentState!)) return;
+    if (_draft.content.length > widget.contentLimit) {
+      setState(() => _error = '提示词总长度超出限制，请缩短正文。');
+      return;
+    }
     Navigator.of(context).pop(ItemChanged(_draft));
+  }
+
+  Future<void> _restoreDefaults() async {
+    final source = standardPresetPrompts()
+        .where((prompt) => prompt.slot == _slot)
+        .firstOrNull;
+    if (source == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('恢复此内置提示词的默认值？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('恢复'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    if (source.content.length > widget.contentLimit) {
+      setState(() => _error = '恢复后总长度超出限制，草稿未更改。');
+      return;
+    }
+    setState(() {
+      _name.text = source.name;
+      _content.text = source.content;
+      _depth.text = '${source.depth ?? PresetPrompt.defaultDepth}';
+      _order.text = '${source.order}';
+      _role = source.role;
+      _inChat = source.depth != null;
+      _cardOverride = source.cardOverride;
+      _enabled = source.enabled;
+      _error = null;
+    });
   }
 
   Future<void> _remove() async {
@@ -89,7 +138,14 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
       hasChanges: () => _draft != _initial,
       onSave: _done,
       saveLabel: '完成',
+      error: _error,
       actions: [
+        if (slot != null)
+          IconButton(
+            tooltip: '恢复默认值',
+            onPressed: _restoreDefaults,
+            icon: const Icon(Icons.restore),
+          ),
         if (slot == null && !widget.isNew)
           IconButton(
             tooltip: '删除',
