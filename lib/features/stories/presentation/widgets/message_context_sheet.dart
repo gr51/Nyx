@@ -12,6 +12,7 @@ class MessageContextSheet extends StatelessWidget {
     this.onFold,
     this.onDelete,
     this.onBookmark,
+    this.onFork,
     this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
@@ -24,6 +25,7 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
   final VoidCallback? onBookmark;
+  final VoidCallback? onFork;
   final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
@@ -75,6 +77,8 @@ class MessageContextSheet extends StatelessWidget {
               label: isFolded ? '展开' : '折叠',
               onPressed: onFold,
             ),
+            if (onFork != null) _ContextAction(icon: Icons.call_split,
+              label: '从当前回复创建分支', onPressed: onFork),
             if (onBookmark != null)
               _ContextAction(icon: bookmarked ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
                 label: bookmarked ? '移除书签' : '添加书签', onPressed: onBookmark),

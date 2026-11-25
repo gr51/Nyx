@@ -29,6 +29,19 @@ final class ChatMessageActions {
       ));
   }
 
+  Future<void> fork(ChatMessageTarget target) async {
+    if (!context.mounted || !model.canForkMessage(target)) return;
+    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+      title: const Text('从当前回复创建分支？'),
+      content: const Text('复制当前对话及会话设置，原对话保持不变。草稿和插件授权不复制，不会自动发送。'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('创建分支'))]));
+    if (confirmed != true || !context.mounted) return;
+    if (!await model.forkMessage(target) && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('分支未创建或会话已变化，请重试。')));
+    }
+  }
+
   Future<void> delete(ChatMessageTarget target) async {
     if (!context.mounted || !model.isMessageCurrent(target)) return;
     final confirmed = await showDialog<bool>(

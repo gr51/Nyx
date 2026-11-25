@@ -36,6 +36,7 @@ import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_message_editor.dart';
+import '../../domain/services/chat_session_fork.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
@@ -607,6 +608,20 @@ final class ChatViewModel extends ChangeNotifier {
     } else {
       _startNewSession(character, consumeUnselectedDraft: false);
     }
+  }
+
+  bool canForkMessage(ChatMessageTarget target) =>
+      target.part == ChatMessagePart.assistant && target.turn != null &&
+      identical(target.turn, currentSession?.turns.lastOrNull) &&
+      isMessageCurrent(target) && canForkTail(currentSession!.snapshot(), target.turn!.id);
+
+  Future<bool> forkMessage(ChatMessageTarget target) async {
+    if (!canForkMessage(target)) return false;
+    final source = currentSession!.snapshot();
+    final fork = forkChatSession(source, turnId: target.turn!.id,
+      nextId: _catalog.nextId, now: DateTime.now().toUtc());
+    if (fork == null) return false;
+    return importSession(target.session, fork, expectedRevision: source.revision);
   }
 
   Future<bool> importSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,

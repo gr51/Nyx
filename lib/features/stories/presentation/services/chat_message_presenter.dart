@@ -60,6 +60,8 @@ List<Widget> presentChatMessages({
               visibility == ChatMessageVisibility.folded
                   ? ChatMessageVisibility.visible : ChatMessageVisibility.folded),
       onDelete: target == null ? null : () => actions!.delete(target),
+      onFork: target != null && actions != null && actions.model.canForkMessage(target)
+          ? () => actions.fork(target) : null,
       bookmark: bookmark,
       bookmarked: bookmark != null && (bookmarks?.contains(bookmark) ?? false),
       onBookmark: target == null || bookmark == null || onBookmark == null ||
