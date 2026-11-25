@@ -12,6 +12,8 @@ class ChatComposer extends StatelessWidget {
     this.onSubmit,
     this.onStop,
     this.inputEnabled = true,
+    this.editor,
+    this.onExpand,
   });
 
   final VoidCallback onOpenActions;
@@ -20,6 +22,8 @@ class ChatComposer extends StatelessWidget {
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
   final bool inputEnabled;
+  final Widget? editor;
+  final VoidCallback? onExpand;
 
   bool get _canSend => inputEnabled && (onSubmit != null || onSend != null);
 
@@ -76,7 +80,7 @@ class ChatComposer extends StatelessWidget {
                         icon: Icons.add_rounded,
                       ),
                       Expanded(
-                        child: Semantics(
+                        child: editor ?? Semantics(
                           label: '消息',
                           child: TextField(
                             controller: controller,
@@ -113,6 +117,15 @@ class ChatComposer extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (onExpand != null)
+                        TextFieldTapRegion(
+                          child: IconButton(
+                            tooltip: '展开草稿编辑器',
+                            onPressed: inputEnabled ? onExpand : null,
+                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                            icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                          ),
+                        ),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: controller,
                         builder: (context, draft, child) => _ComposerButton(

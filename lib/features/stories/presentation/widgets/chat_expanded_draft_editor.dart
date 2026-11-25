@@ -1,0 +1,77 @@
+// 展示共享草稿的全高编辑界面；收起只返回对话，发送和停止始终由独立按钮触发。
+import 'package:material_ui/material_ui.dart';
+
+class ChatExpandedDraftEditor extends StatelessWidget {
+  const ChatExpandedDraftEditor({
+    super.key,
+    required this.editor,
+    required this.controller,
+    required this.onClose,
+    this.onSend,
+    this.onStop,
+    this.status,
+  });
+
+  final Widget editor;
+  final TextEditingController controller;
+  final VoidCallback onClose;
+  final VoidCallback? onSend;
+  final VoidCallback? onStop;
+  final Widget? status;
+
+  @override
+  Widget build(BuildContext context) => TextFieldTapRegion(
+    child: Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Column(
+            children: [
+              _toolbar(context),
+              const Divider(height: 1),
+              Expanded(child: editor),
+              if (status != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: constraints.maxHeight * 0.3,
+                  ),
+                  child: SingleChildScrollView(child: status),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _toolbar(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    child: Row(
+      children: [
+        IconButton(
+          tooltip: '收起编辑器',
+          onPressed: onClose,
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text('编辑草稿', style: Theme.of(context).textTheme.titleMedium),
+          ),
+        ),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, child) => IconButton.filled(
+            tooltip: onStop != null
+                ? '停止生成'
+                : (onSend != null ? '发送' : '发送（暂不可用）'),
+            onPressed: onStop ?? (value.text.trim().isNotEmpty ? onSend : null),
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: Icon(onStop != null ? Icons.stop_rounded : Icons.send_rounded),
+          ),
+        ),
+      ],
+    ),
+  );
+}

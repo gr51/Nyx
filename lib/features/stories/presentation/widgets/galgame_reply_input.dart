@@ -10,6 +10,8 @@ class GalgameReplyInput extends StatelessWidget {
     this.onSend,
     this.onSubmit,
     this.inputEnabled = true,
+    this.editor,
+    this.onExpand,
   });
 
   final TextEditingController controller;
@@ -17,6 +19,8 @@ class GalgameReplyInput extends StatelessWidget {
   final ValueChanged<String>? onSend;
   final bool Function(String)? onSubmit;
   final bool inputEnabled;
+  final Widget? editor;
+  final VoidCallback? onExpand;
 
   bool get _canSend => inputEnabled && (onSubmit != null || onSend != null);
 
@@ -36,16 +40,16 @@ class GalgameReplyInput extends StatelessWidget {
     spacing: 8,
     children: [
       Expanded(
-        child: Semantics(
+        child: editor ?? Semantics(
           label: '消息',
           child: TextField(
             controller: controller,
             enabled: inputEnabled,
             focusNode: focusNode,
-            textInputAction: _canSend
-                ? TextInputAction.send
-                : TextInputAction.done,
-            onSubmitted: _canSend ? (_) => _submit() : null,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            minLines: 1,
+            maxLines: 4,
             decoration: InputDecoration(
               hintText: '输入你的台词或动作…',
               fillColor: context.nyx.surface.withValues(alpha: 0.94),
@@ -53,6 +57,15 @@ class GalgameReplyInput extends StatelessWidget {
           ),
         ),
       ),
+      if (onExpand != null)
+        TextFieldTapRegion(
+          child: IconButton(
+            tooltip: '展开草稿编辑器',
+            onPressed: inputEnabled ? onExpand : null,
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            icon: const Icon(Icons.open_in_full_rounded, size: 18),
+          ),
+        ),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
         builder: (context, value, child) => IconButton.filled(

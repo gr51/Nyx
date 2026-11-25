@@ -32,6 +32,10 @@ class NyxGalgameStage extends StatefulWidget {
     this.status,
     this.statusLabel,
     this.inputEnabled = true,
+    this.draftEditor,
+    this.draftFocus,
+    this.keepReplyOpen = false,
+    this.onExpandDraft,
   });
 
   final Widget header;
@@ -54,19 +58,36 @@ class NyxGalgameStage extends StatefulWidget {
   final Widget? status;
   final String? statusLabel;
   final bool inputEnabled;
+  final Widget? draftEditor;
+  final FocusNode? draftFocus;
+  final bool keepReplyOpen;
+  final VoidCallback? onExpandDraft;
 
   @override
   State<NyxGalgameStage> createState() => _NyxGalgameStageState();
 }
 
 class _NyxGalgameStageState extends State<NyxGalgameStage> {
-  final _replyFocus = FocusNode();
+  final _ownedReplyFocus = FocusNode();
+  FocusNode get _replyFocus => widget.draftFocus ?? _ownedReplyFocus;
   bool _hidden = false;
   bool _replyOpen = false;
 
   @override
+  void initState() {
+    super.initState();
+    _replyOpen = widget.keepReplyOpen;
+  }
+
+  @override
+  void didUpdateWidget(NyxGalgameStage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.keepReplyOpen && !oldWidget.keepReplyOpen) _replyOpen = true;
+  }
+
+  @override
   void dispose() {
-    _replyFocus.dispose();
+    _ownedReplyFocus.dispose();
     super.dispose();
   }
 
@@ -271,6 +292,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                             if (_replyOpen)
                               GalgameReplyInput(
                                 controller: widget.draft,
+                                editor: widget.draftEditor,
+                                onExpand: widget.onExpandDraft,
                                 inputEnabled: widget.inputEnabled,
                                 focusNode: _replyFocus,
                                 onSubmit: widget.onSubmit == null
