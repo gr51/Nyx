@@ -6,6 +6,9 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_worldbook.dart';
 
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+
+import '../pages/chat_plugins_page.dart';
 import '../pages/chat_resource_picker.dart';
 
 import '../pages/chat_appearance_page.dart';
@@ -286,6 +289,44 @@ abstract final class ChatSessionSettingsRoutes {
                       )
                     : null,
               ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  static Future<void> openPlugins({
+    required BuildContext context,
+    required ChatViewModel model,
+    required PluginPackageRepository repository,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null) return;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => ListenableBuilder(
+          listenable: model,
+          builder: (context, _) {
+            final current = model.isSettingsCurrent(token);
+            return ChatAppearanceScope(
+              overrides: current
+                  ? model.currentSession!.appearanceOverrides
+                  : initialAppearance,
+              defaults: defaults,
+              child: current
+                  ? ChatPluginsPage(
+                      repository: repository,
+                      grants: model.currentSession!.pluginGrants,
+                      canChange: model.canChangeResources,
+                      onChanged: (values) => model.setPluginGrants(token, values),
+                    )
+                  : Scaffold(
+                      appBar: AppBar(title: const Text('会话插件')),
+                      body: const SafeArea(child: Center(child: Text('会话已切换'))),
+                    ),
             );
           },
         ),

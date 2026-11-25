@@ -92,6 +92,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
             saveFormData = false
         }
         view.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        view.setBackgroundColor(0) // 透出会话面板底色，插件按上下文主题自行着色。
         view.isLongClickable = false
         view.setOnLongClickListener { true }
         view.setDownloadListener { _, _, _, _, _ -> }

@@ -107,6 +107,21 @@ final class ChatViewModel extends ChangeNotifier {
   String? characterSelectionError;
   bool _editingMessage = false;
   bool _savingSessionSettings = false;
+  int _acceptedTurnSerial = 0;
+  String? _acceptedTurnId;
+  final Map<String, int> _turnEventSerialBySession = {};
+  final Map<String, String?> _turnEventIdBySession = {};
+
+  /// 每次用户回合落盘成功后递增，供只读观察者区分“已保存”和“刚显示”。
+  int get acceptedTurnSerial {
+    final id = sessionId;
+    return id == null ? 0 : (_turnEventSerialBySession[id] ?? 0);
+  }
+
+  String? get acceptedTurnId {
+    final id = sessionId;
+    return id == null ? null : _turnEventIdBySession[id];
+  }
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
@@ -1001,6 +1016,14 @@ final class ChatViewModel extends ChangeNotifier {
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
+      _acceptedTurnId = attempt.turnId;
+      _turnEventIdBySession[session.id] = attempt.turnId;
+      _turnEventSerialBySession.update(
+        session.id,
+        (serial) => serial + 1,
+        ifAbsent: () => 1,
+      );
+      _notify();
       // Stop/switch while saving cannot send late.
       if (!_current(attempt)) {
         return;

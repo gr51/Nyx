@@ -37,6 +37,7 @@ class ChatConversation extends StatefulWidget {
     this.onSubmit,
     this.onStop,
     this.status,
+    this.pluginPanel,
     this.inputEnabled = true,
   });
 
@@ -57,6 +58,7 @@ class ChatConversation extends StatefulWidget {
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
   final Widget? status;
+  final Widget? pluginPanel;
   final bool inputEnabled;
 
   @override
@@ -263,6 +265,7 @@ class _ChatConversationState extends State<ChatConversation> {
         messageId: _turnId(turn),
         status: widget.status,
         statusLabel: turn.statusLabel,
+        pluginPanel: widget.pluginPanel,
       );
     }
 
@@ -301,6 +304,7 @@ class _ChatConversationState extends State<ChatConversation> {
                       messages: messages,
                     ),
             ),
+            ?widget.pluginPanel,
             ChatComposer(
               controller: _draft,
               editor: editor,

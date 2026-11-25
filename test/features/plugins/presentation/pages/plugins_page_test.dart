@@ -13,10 +13,7 @@ void main() {
     final repository = MemoryPluginPackageRepository();
     await _pump(
       tester,
-      PluginsPage(
-        repository: repository,
-        picker: () async => Uint8List(1),
-      ),
+      PluginsPage(repository: repository, picker: () async => Uint8List(1)),
     );
     expect(find.text('暂无插件'), findsOneWidget);
     expect(find.text('管理结构（未接入）'), findsNothing);
@@ -59,7 +56,8 @@ void main() {
   });
 
   testWidgets('搜索匹配名称或 ID，清空恢复真实列表', (tester) async {
-    final repository = MemoryPluginPackageRepository()..installed.add(samplePluginInstallation());
+    final repository = MemoryPluginPackageRepository()
+      ..installed.add(samplePluginInstallation());
     await _pump(
       tester,
       PluginsPage(repository: repository, picker: () async => null),

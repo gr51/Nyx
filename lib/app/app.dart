@@ -40,7 +40,9 @@ import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view
 import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
+import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
@@ -86,6 +88,7 @@ class NyxApp extends StatefulWidget {
     this.resourceImportFiles = const ResourceImportFiles(),
     this.regexMatcher,
     this.pluginPackageRepository,
+    this.pluginStateRepository,
     this.appearanceRepository,
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.personaRepository = const LocalPersonaRepository(),
@@ -114,6 +117,7 @@ class NyxApp extends StatefulWidget {
   /// 为空时在应用自己的后台 isolate 里匹配。
   final RegexMatcher? regexMatcher;
   final PluginPackageRepository? pluginPackageRepository;
+  final PluginSessionStateRepository? pluginStateRepository;
   final PersonaRepository personaRepository;
 
   /// 为空时外观只在本次运行内生效。
@@ -139,6 +143,8 @@ class _NyxAppState extends State<NyxApp> {
       widget.historyRepository ?? LocalChatHistoryRepository();
   late final _plugins =
       widget.pluginPackageRepository ?? LocalPluginPackageRepository();
+  late final PluginSessionStateRepository _pluginStates =
+      widget.pluginStateRepository ?? LocalPluginSessionStateRepository();
   IsolateRegexMatcher? _ownRegex;
   late final RegexMatcher _regex =
       widget.regexMatcher ?? (_ownRegex = IsolateRegexMatcher());
@@ -312,6 +318,8 @@ class _NyxAppState extends State<NyxApp> {
         resources: _resources,
         regex: _regex,
         personas: widget.personaRepository,
+        plugins: _plugins,
+        pluginStates: _pluginStates,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -374,6 +382,8 @@ class _NyxHome extends StatelessWidget {
     required this.resources,
     required this.regex,
     required this.personas,
+    required this.plugins,
+    required this.pluginStates,
     this.entranceReady,
   });
 
@@ -395,6 +405,8 @@ class _NyxHome extends StatelessWidget {
   final ResourceCatalogRepository resources;
   final RegexMatcher regex;
   final PersonaRepository personas;
+  final PluginPackageRepository plugins;
+  final PluginSessionStateRepository pluginStates;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -459,6 +471,8 @@ class _NyxHome extends StatelessWidget {
     resourceRepository: resources,
     regexMatcher: regex,
     personaRepository: personas,
+    pluginPackageRepository: plugins,
+    pluginStateRepository: pluginStates,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),

@@ -14,21 +14,31 @@ void main() {
   const validator = PluginArchiveValidator();
   final rejected = throwsA(isA<PluginPackageException>());
   group('strict manifest', () {
-    test('只接受当前 storage.local，模型集合不可变', () {
+    test('接受宿主已实现的权限，模型集合不可变', () {
       final value = PluginManifestCodec.decode(
         utf8.encode(jsonEncode(pluginManifest())),
       );
       expect(value.capabilities, {PluginCapability.storageLocal});
+      expect(
+        PluginManifestCodec.decode(
+          utf8.encode(
+            jsonEncode(
+              pluginManifest(
+                capabilities: ['ui.render', 'chat.read', 'storage.local'],
+              ),
+            ),
+          ),
+        ).capabilities,
+        PluginApi.supportedCapabilities,
+      );
       expect(() => value.capabilities.clear(), throwsUnsupportedError);
       expect(() => value.assets.add('assets/no'), throwsUnsupportedError);
     });
     for (final permission in [
       'unknown',
       'network',
-      'chat.read',
       'variables.read',
       'variables.write',
-      'ui.render',
     ]) {
       test('拒绝未知或暂不支持权限 $permission', () {
         expect(
@@ -237,6 +247,7 @@ void main() {
           ),
         ),
         (const PluginPackageLimits(totalBytes: 4), pluginZip()),
+        (const PluginPackageLimits(fileBytes: 4), pluginZip()),
         (const PluginPackageLimits(archiveBytes: 4), pluginZip()),
         (const PluginPackageLimits(fileCount: 1), pluginZip()),
       ];

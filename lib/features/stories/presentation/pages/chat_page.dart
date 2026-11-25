@@ -14,6 +14,10 @@ import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+
+import '../widgets/chat_plugin_panels.dart';
 
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -95,6 +99,8 @@ class ChatPage extends StatefulWidget {
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
+    this.pluginPackageRepository,
+    this.pluginStateRepository,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
        assert(
@@ -148,6 +154,8 @@ class ChatPage extends StatefulWidget {
 
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
+  final PluginPackageRepository? pluginPackageRepository;
+  final PluginSessionStateRepository? pluginStateRepository;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -416,6 +424,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           controller: _draft,
           phraseId: id,
         ),
+      ),
+    );
+  }
+
+  void _openSessionPlugins() {
+    final model = _model;
+    if (model == null) {
+      widget.onOpenPlugins?.call();
+      return;
+    }
+    final packages = widget.pluginPackageRepository;
+    if (packages == null) return;
+    unawaited(
+      ChatSessionSettingsRoutes.openPlugins(
+        context: context,
+        model: model,
+        repository: packages,
+        defaults: _appearanceDefaults,
       ),
     );
   }
@@ -805,8 +831,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           '预设',
           widget.onOpenPresets,
         ),
-        canUsePlugins: model == null && widget.onOpenPlugins != null,
-        onOpenPlugins: widget.onOpenPlugins ?? () {},
+        canUsePlugins: model == null
+            ? widget.onOpenPlugins != null
+            : widget.pluginPackageRepository != null &&
+                  widget.pluginStateRepository != null,
+        onOpenPlugins: _openSessionPlugins,
         onOpenQuickPhrases: () => _openSessionResource(
           ResourceKind.quickPhrase,
           '快捷短语',
@@ -878,6 +907,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onSubmit: model?.canSend == true ? model!.send : null,
           onStop: model?.busy == true ? model!.stop : null,
           status: _ready ? status : null,
+          pluginPanel: model != null &&
+                  _ready &&
+                  widget.pluginPackageRepository != null &&
+                  widget.pluginStateRepository != null
+              ? ChatPluginPanels(
+                  model: model,
+                  packages: widget.pluginPackageRepository!,
+                  states: widget.pluginStateRepository!,
+                  draft: _draft,
+                  onOpenSettings: _openSessionPlugins,
+                )
+              : null,
         ),
       ),
     );

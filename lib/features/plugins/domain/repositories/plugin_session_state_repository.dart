@@ -1,8 +1,14 @@
 // 定义按会话、插件包摘要隔离的私有字符串状态仓库及有界键空间。
 final class PluginStateScope {
-  PluginStateScope({required this.sessionId, required this.pluginId, required this.digest}) {
-    if (!_session.hasMatch(sessionId) || !_plugin.hasMatch(pluginId) ||
-        !_digest.hasMatch(digest) || _reserved.hasMatch(pluginId)) {
+  PluginStateScope({
+    required this.sessionId,
+    required this.pluginId,
+    required this.digest,
+  }) {
+    if (_session.stringMatch(sessionId) != sessionId ||
+        _plugin.stringMatch(pluginId) != pluginId ||
+        _digest.stringMatch(digest) != digest ||
+        _reserved.hasMatch(pluginId)) {
       throw const FormatException('Invalid plugin state scope');
     }
   }
@@ -14,6 +20,7 @@ final class PluginStateScope {
 }
 
 enum PluginStateIssue { unavailable, corrupt, limit, stale }
+
 final class PluginStateException implements Exception {
   const PluginStateException(this.issue);
   final PluginStateIssue issue;
@@ -22,7 +29,10 @@ final class PluginStateException implements Exception {
 abstract interface class PluginSessionStateRepository {
   Future<Map<String, String>> read(PluginStateScope scope);
   Future<String?> get(PluginStateScope scope, String key);
-  Future<void> set(PluginStateScope scope, String key, String value, {
+  Future<void> set(
+    PluginStateScope scope,
+    String key,
+    String value, {
     required bool Function() isCurrent,
   });
 }

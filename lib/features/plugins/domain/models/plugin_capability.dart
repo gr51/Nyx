@@ -1,4 +1,4 @@
-// 定义插件 ABI 能力名称与当前安装阶段可接受的权限边界。
+// 定义插件 ABI 能力名称，可安装的权限与局部运行宿主实际实现的能力保持一致。
 enum PluginCapability {
   storageLocal('storage.local', '插件独立本地存储'),
   uiRender('ui.render', '呈现界面'),
@@ -13,5 +13,9 @@ enum PluginCapability {
 
 abstract final class PluginApi {
   static const abiVersion = 1;
-  static const supportedCapabilities = {PluginCapability.storageLocal};
+  static const supportedCapabilities = {
+    PluginCapability.storageLocal,
+    PluginCapability.uiRender,
+    PluginCapability.chatRead,
+  };
 }

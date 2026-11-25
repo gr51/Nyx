@@ -35,6 +35,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.messageId,
     this.status,
     this.statusLabel,
+    this.pluginPanel,
     this.inputEnabled = true,
     this.draftEditor,
     this.draftFocus,
@@ -63,6 +64,7 @@ class NyxGalgameStage extends StatefulWidget {
   final Object? messageId;
   final Widget? status;
   final String? statusLabel;
+  final Widget? pluginPanel;
   final bool inputEnabled;
   final Widget? draftEditor;
   final FocusNode? draftFocus;
@@ -309,6 +311,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ?widget.status,
+                            ?widget.pluginPanel,
                             if (_replyOpen)
                               GalgameReplyInput(
                                 controller: widget.draft,

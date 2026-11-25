@@ -1,0 +1,175 @@
+// 为当前会话按精确包摘要启用或停用已安装插件，不安装、不卸载、不改共享插件。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+
+import '../../domain/models/chat_plugin_grant.dart';
+
+class ChatPluginsPage extends StatefulWidget {
+  const ChatPluginsPage({
+    super.key,
+    required this.repository,
+    required this.grants,
+    required this.canChange,
+    required this.onChanged,
+  });
+
+  final PluginPackageRepository repository;
+  final List<ChatPluginGrant> grants;
+  final bool canChange;
+
+  /// 授权落盘成功才返回 true；失败时会话保持原授权。
+  final Future<bool> Function(List<ChatPluginGrant>) onChanged;
+
+  @override
+  State<ChatPluginsPage> createState() => _ChatPluginsPageState();
+}
+
+class _ChatPluginsPageState extends State<ChatPluginsPage> {
+  List<PluginInstallation>? _installed;
+  bool _loadFailed = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loadFailed = false);
+    try {
+      final installed = await widget.repository.listInstalled();
+      if (mounted) setState(() => _installed = installed);
+    } catch (_) {
+      if (mounted) setState(() => _loadFailed = true);
+    }
+  }
+
+  ChatPluginGrant _grantFor(PluginInstallation value) => ChatPluginGrant(
+    id: value.manifest.id,
+    digest: value.digest,
+    capabilities: [
+      for (final item in value.grantedCapabilities)
+        if (value.manifest.capabilities.contains(item)) item.id,
+    ],
+  );
+
+  Future<void> _apply(List<ChatPluginGrant> next) async {
+    if (_saving || !widget.canChange) return;
+    if (next.length > ChatPluginGrant.maxPerSession) {
+      _say('每个会话最多启用 ${ChatPluginGrant.maxPerSession} 个插件');
+      return;
+    }
+    setState(() => _saving = true);
+    var saved = false;
+    try {
+      saved = await widget.onChanged(next);
+    } catch (_) {
+      saved = false;
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (!saved) _say('未能保存，请重试');
+  }
+
+  void _say(String text) => ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text(text)));
+
+  void _toggle(PluginInstallation value, bool enabled) {
+    final id = value.manifest.id;
+    _apply([
+      for (final grant in widget.grants)
+        if (grant.id != id) grant,
+      if (enabled && value.manifest.capabilities.contains(PluginCapability.uiRender))
+        _grantFor(value),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final installed = _installed;
+    final enabled = widget.canChange && !_saving;
+    final installedIds = {for (final value in installed ?? const []) value.manifest.id};
+    return Scaffold(
+      appBar: AppBar(title: const Text('会话插件')),
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          children: [
+            if (_loadFailed)
+              ListTile(
+                title: const Text('未能读取已安装插件'),
+                trailing: TextButton(
+                  onPressed: _load,
+                  child: const Text('重试'),
+                ),
+              )
+            else if (installed == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              if (installed.isEmpty && widget.grants.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('暂无插件，可在工坊安装'),
+                ),
+              for (final grant in widget.grants)
+                if (!installedIds.contains(grant.id))
+                  ListTile(
+                    key: ValueKey('chat-plugin-missing-${grant.id}'),
+                    title: const Text('插件已卸载'),
+                    subtitle: Text(grant.id),
+                    trailing: IconButton(
+                      tooltip: '移除授权',
+                      onPressed: enabled
+                          ? () => _apply([
+                              for (final other in widget.grants)
+                                if (other.id != grant.id) other,
+                            ])
+                          : null,
+                      icon: const Icon(Icons.link_off_rounded),
+                    ),
+                  ),
+              for (final value in installed) _tile(value, enabled),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(PluginInstallation value, bool enabled) {
+    final manifest = value.manifest;
+    final exact = _grantFor(value);
+    final active = widget.grants.contains(exact);
+    final outdated =
+        !active && widget.grants.any((grant) => grant.id == manifest.id);
+    final runnable = manifest.capabilities.contains(PluginCapability.uiRender);
+    final permissions = [
+      for (final item in manifest.capabilities) item.label,
+    ].join('、');
+    return SwitchListTile(
+      key: ValueKey('chat-plugin-${manifest.id}'),
+      title: Text(manifest.name),
+      subtitle: Text(
+        !runnable
+            ? '未声明界面，无法在会话中运行'
+            : outdated
+            ? '插件已更新，重新启用后生效'
+            : permissions.isEmpty
+            ? manifest.version
+            : '${manifest.version} · $permissions',
+      ),
+      value: active,
+      onChanged: enabled && (runnable || active || outdated)
+          ? (next) => _toggle(value, next)
+          : null,
+    );
+  }
+}
