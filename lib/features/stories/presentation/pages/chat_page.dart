@@ -28,6 +28,9 @@ import '../view_models/chat_message_target.dart';
 import '../widgets/chat_bookmarks_sheet.dart';
 import '../view_models/chat_history_view_model.dart';
 import '../widgets/chat_history_controls.dart';
+import '../../domain/repositories/chat_transfer_repository.dart';
+import '../view_models/chat_transfer_view_model.dart';
+import '../widgets/chat_transfer_actions.dart';
 import '../services/chat_message_presenter.dart';
 import '../services/chat_quick_phrase_draft_actions.dart';
 import '../services/chat_session_settings_routes.dart';
@@ -82,6 +85,7 @@ class ChatPage extends StatefulWidget {
     this.characterRepository,
     this.historyRepository,
     this.bookmarkRepository,
+    this.transferRepository,
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
@@ -130,6 +134,7 @@ class ChatPage extends StatefulWidget {
   final CharacterRepository? characterRepository;
   final ChatHistoryRepository? historyRepository;
   final ChatBookmarkRepository? bookmarkRepository;
+  final ChatTransferRepository? transferRepository;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
 
@@ -147,6 +152,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ChatViewModel? _model;
   ChatHistoryViewModel? _history;
   ChatBookmarksViewModel? _bookmarks;
+  ChatTransferViewModel? _transfer;
   ChatModelSelectionViewModel? _modelChoices;
   ChatDisplayText? _display;
   CharacterCard? _fixtureCharacter;
@@ -181,6 +187,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
+      if (widget.transferRepository case final repository?) {
+        _transfer = ChatTransferViewModel(chat: _model!, repository: repository)..addListener(_onChoicesChanged);
+      }
       if (widget.bookmarkRepository case final repository?) {
         _bookmarks = ChatBookmarksViewModel(repository)..addListener(_onChoicesChanged);
         _bookmarks!.show(_model!.currentSession);
@@ -483,6 +492,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _display?.removeListener(_onChoicesChanged);
     _display?.dispose();
     _history?.dispose();
+    _transfer?.removeListener(_onChoicesChanged);
+    _transfer?.dispose();
     _bookmarks?.removeListener(_onChoicesChanged);
     _bookmarks?.dispose();
     _draft.dispose();
@@ -695,6 +706,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           loadFailed: _history!.loadFailed, saveFailed: _history!.saveFailed,
           onRetry: _history!.load),
         isPinned: _history?.isPinned,
+        transferActions: _transfer == null ? null : ChatTransferActions(
+          onImport: _transfer!.available ? _transfer!.importChat : null,
+          onExportJsonl: _transfer!.available ? () => _transfer!.exportChat(() => confirmJsonlExport(context)) : null,
+          error: _transfer!.error),
         emptyMessage: _history?.query.trim().isNotEmpty == true ? '没有匹配的对话'
             : _history?.archivedView == true ? '没有已归档的对话' : '还没有对话',
         selectedSessionId: model?.sessionId,

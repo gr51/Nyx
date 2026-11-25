@@ -31,6 +31,7 @@ import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_note.dart';
+import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
@@ -618,6 +619,27 @@ final class ChatViewModel extends ChangeNotifier {
     } else {
       await _admitNewSession(character, request, consumeUnselectedDraft: false);
     }
+  }
+
+  Future<bool> importSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
+      {required int expectedRevision}) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
+        currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) return false;
+    final previous = currentSession!;
+    _savingSessionSettings = true;
+    _notify();
+    try {
+      if (!await _persistence.save(previous) || !isSettingsCurrent(token) ||
+          previous.revision != expectedRevision) return false;
+      await _catalog.repository.save(snapshot);
+      if (_disposed) return true;
+      final select = isSettingsCurrent(token) && previous.revision == expectedRevision;
+      final imported = _catalog.accept(snapshot, select: select);
+      if (select) _settingsEpoch++;
+      _personas.apply([imported]);
+      return true;
+    } catch (_) { return false; }
+    finally { _savingSessionSettings = false; _notify(); }
   }
 
   void openSession(String id) {
