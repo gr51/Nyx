@@ -20,12 +20,15 @@ import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
 import 'chat_worldbook_timing_mapper.dart';
+import 'chat_worldbook_settings_mapper.dart';
+import '../../domain/models/chat_worldbook_settings.dart';
 
 abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  static const currentVersion = 10;
+  // v9: timing checkpoints; v10: visibility; v11: sparse worldbook settings.
+  static const currentVersion = 11;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -88,6 +91,7 @@ abstract final class ChatSessionMapper {
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
       'version': currentVersion,
+      'worldbookSettings': ChatWorldbookSettingsMapper.encode(value.worldbookSettings),
       'worldbookTiming': ChatWorldbookTimingMapper.encode(value.worldbookTiming),
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
@@ -191,6 +195,7 @@ abstract final class ChatSessionMapper {
       if (version >= 7) 'personaId',
       if (version >= 9) 'worldbookTiming',
       if (version >= 10) 'openingVisibility',
+      if (version >= 11) 'worldbookSettings',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -315,6 +320,9 @@ abstract final class ChatSessionMapper {
               root['worldbookTiming'], turns.lastOrNull?.id,
             )
           : null,
+      worldbookSettings: version >= 11
+          ? ChatWorldbookSettingsMapper.read(root['worldbookSettings'])
+          : const ChatWorldbookSettings.defaults(),
       pluginGrants: version >= 5
           ? ChatPluginGrantMapper.decode(root['pluginGrants'])
           : const [],

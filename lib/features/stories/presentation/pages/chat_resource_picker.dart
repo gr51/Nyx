@@ -18,6 +18,7 @@ class ChatResourcePicker extends StatefulWidget {
     required this.canChange,
     required this.onConfirm,
     this.onInsertQuickPhrase,
+    this.onWorldbookSettings,
   });
 
   final ResourceKind kind;
@@ -32,6 +33,7 @@ class ChatResourcePicker extends StatefulWidget {
   final bool canChange;
   final bool Function(ChatResourceSelection) onConfirm;
   final Future<bool> Function(String)? onInsertQuickPhrase;
+  final VoidCallback? onWorldbookSettings;
 
   @override
   State<ChatResourcePicker> createState() => _ChatResourcePickerState();
@@ -113,6 +115,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         icon: const Icon(Icons.close_rounded),
       ),
       title: Text('会话${widget.title}'),
+      actions: [
+        if (widget.kind == ResourceKind.worldbook && widget.onWorldbookSettings != null)
+          IconButton(
+            tooltip: '扫描与预算',
+            icon: const Icon(Icons.tune_rounded),
+            onPressed: widget.canChange ? widget.onWorldbookSettings : null,
+          ),
+      ],
     ),
     body: SafeArea(
       top: false,

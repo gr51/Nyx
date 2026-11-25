@@ -104,6 +104,7 @@ final class ChatResourceCompiler {
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
     int? messageCount,
+    WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -122,6 +123,7 @@ final class ChatResourceCompiler {
       expand: macros == null ? null : (text) => expandMacros(text, macros),
       random: random,
       timing: timing,
+      settings: worldbookSettings,
       messageCount: messageCount,
     );
     return ChatResourceCompileResult(

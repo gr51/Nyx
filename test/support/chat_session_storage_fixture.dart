@@ -25,6 +25,7 @@ CharacterCard storageCharacter({
 /// Removes timing (v9) and message visibility (v10) for legacy fixtures.
 void stripFieldsAfterV8(Map<String, dynamic> document) {
   document.remove('worldbookTiming');
+  document.remove('worldbookSettings');
   document.remove('openingVisibility');
   for (final turn in document['turns'] as List) {
     (turn as Map).remove('userVisibility');

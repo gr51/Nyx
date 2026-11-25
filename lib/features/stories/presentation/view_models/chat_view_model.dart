@@ -28,6 +28,7 @@ import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
+import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_message_editor.dart';
@@ -107,6 +108,16 @@ final class ChatViewModel extends ChangeNotifier {
       !_pluginGrantSaves.containsKey(sessionId);
 
   bool get canChangeResources => canChangeModel;
+
+  bool setWorldbookSettings(ChatSessionSettingsToken token, ChatWorldbookSettings value) {
+    if (!isSettingsCurrent(token) || !canChangeResources) return false;
+    final session = currentSession!;
+    if (session.worldbookSettings == value) return true;
+    session.worldbookSettings = value;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
 
   bool get canEditMessages => canChangeModel;
 
@@ -768,6 +779,7 @@ final class ChatViewModel extends ChangeNotifier {
       timing: session.worldbookTiming?.forTurn(attempt.retryId) ??
           const WorldbookTimingState.empty(),
       messageCount: messageCount,
+      worldbookSettings: session.worldbookSettings.effective,
       random: Random(seed),
       macros: session.macros,
     );

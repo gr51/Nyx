@@ -13,6 +13,7 @@ import '../view_models/chat_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_model_picker.dart';
+import '../widgets/chat_worldbook_settings_dialog.dart';
 import '../widgets/chat_persona_picker.dart';
 
 abstract final class ChatSessionSettingsRoutes {
@@ -219,6 +220,21 @@ abstract final class ChatSessionSettingsRoutes {
               child: current
                   ? ChatResourcePicker(
                       kind: kind,
+                      onWorldbookSettings: kind != ResourceKind.worldbook ? null : () {
+                        if (!model.isSettingsCurrent(token)) return;
+                        final initial = model.currentSession!.worldbookSettings;
+                        showDialog<void>(
+                          context: context,
+                          builder: (_) => ListenableBuilder(
+                            listenable: model,
+                            builder: (context, _) => ChatWorldbookSettingsDialog(
+                              initial: initial,
+                              canChange: model.isSettingsCurrent(token) && model.canChangeResources,
+                              onApply: (value) => model.setWorldbookSettings(token, value),
+                            ),
+                          ),
+                        );
+                      },
                       title: title,
                       repository: model.resources,
                       initialSelection: initialSelection,
