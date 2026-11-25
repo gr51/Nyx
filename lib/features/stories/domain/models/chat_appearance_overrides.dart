@@ -52,29 +52,36 @@ final class ChatAppearanceOverrides {
     this.readingFont,
     this.backgroundImage,
   }) {
-    if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!))
+    if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!)) {
       throw RangeError.range(backgroundDim!, 0, 75, 'backgroundDim');
-    if (backgroundBlur != null && !isValidBackgroundBlur(backgroundBlur!))
+    }
+    if (backgroundBlur != null && !isValidBackgroundBlur(backgroundBlur!)) {
       throw RangeError.range(backgroundBlur!, 0, 20, 'backgroundBlur');
+    }
     if (bubbleRadius != null &&
-        (!bubbleRadius!.isFinite || bubbleRadius! < 4 || bubbleRadius! > 26))
+        (!bubbleRadius!.isFinite || bubbleRadius! < 4 || bubbleRadius! > 26)) {
       throw RangeError.range(bubbleRadius!, 4, 26, 'bubbleRadius');
+    }
     if (bubbleBlur != null &&
-        (!bubbleBlur!.isFinite || bubbleBlur! < 0 || bubbleBlur! > 24))
+        (!bubbleBlur!.isFinite || bubbleBlur! < 0 || bubbleBlur! > 24)) {
       throw RangeError.range(bubbleBlur!, 0, 24, 'bubbleBlur');
+    }
     if (bubbleMaxWidth != null &&
         (!bubbleMaxWidth!.isFinite ||
             bubbleMaxWidth! < 160 ||
-            bubbleMaxWidth! > 420))
+            bubbleMaxWidth! > 420)) {
       throw RangeError.range(bubbleMaxWidth!, 160, 420, 'bubbleMaxWidth');
+    }
     if (messageSpacing != null &&
         (!messageSpacing!.isFinite ||
             messageSpacing! < 0 ||
-            messageSpacing! > 32))
+            messageSpacing! > 32)) {
       throw RangeError.range(messageSpacing!, 0, 32, 'messageSpacing');
+    }
     if (lineHeight != null &&
-        (!lineHeight!.isFinite || lineHeight! < 1.35 || lineHeight! > 2.1))
+        (!lineHeight!.isFinite || lineHeight! < 1.35 || lineHeight! > 2.1)) {
       throw RangeError.value(lineHeight!, 'lineHeight', '必须在 1.35 至 2.1 之间');
+    }
     final size = readingSize;
     if (size != null && !isValidReadingSize(size)) {
       throw RangeError.range(

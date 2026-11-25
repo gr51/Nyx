@@ -37,7 +37,7 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
       setState(() => _busy = false);
       if (outcome == ResourceExportResult.saved) Navigator.of(context).pop();
     } on ResourceExportException catch (failure) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _error = switch (failure.issue) {
@@ -46,12 +46,14 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
             ResourceExportIssue.save => '无法导出文件，请重试。',
           };
         });
+      }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _busy = false;
           _error = '无法导出文件，请重试。';
         });
+      }
     }
   }
 

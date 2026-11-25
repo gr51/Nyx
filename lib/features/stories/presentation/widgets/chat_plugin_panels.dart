@@ -1,7 +1,6 @@
 // 按本会话已持久化的精确摘要授权加载插件，只向其投递有界聊天事件。
 import 'dart:async';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -60,7 +59,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   bool _foreground = true;
   bool _routeCurrent = true;
   bool _dark = false;
-  bool _loading = false;
 
   @override
   void initState() {
@@ -148,12 +146,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     _entries = const [];
     _selected = 0;
     final generation = ++_generation;
-    if (grants.isNotEmpty) {
-      _loading = true;
-      unawaited(_load(generation, token!, grants));
-    } else {
-      _loading = false;
-    }
+    if (grants.isNotEmpty) unawaited(_load(generation, token!, grants));
     if (notify && mounted) setState(() {});
   }
 
@@ -163,77 +156,73 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     List<ChatPluginGrant> grants,
   ) async {
     final entries = <_PluginEntry>[];
+    List<PluginInstallation>? installed;
     try {
-      List<PluginInstallation>? installed;
+      installed = await widget.packages.listInstalled();
+    } catch (_) {}
+    for (final grant in grants) {
+      if (!_valid(generation)) break;
+      var name = grant.id;
+      LocalPluginRuntime? runtime;
       try {
-        installed = await widget.packages.listInstalled();
-      } catch (_) {}
-      for (final grant in grants) {
+        if (installed == null) throw StateError('plugin registry unavailable');
+        final matches = installed.where(
+          (value) =>
+              value.manifest.id == grant.id && value.digest == grant.digest,
+        );
+        if (matches.isEmpty) continue;
+        final manifest = matches.first.manifest;
+        name = manifest.name;
+        final files = await widget.packages.readRuntimeFiles(
+          grant.id,
+          grant.digest,
+        );
+        final scope = PluginStateScope(
+          sessionId: token.sessionId,
+          pluginId: grant.id,
+          digest: grant.digest,
+        );
+        final state = grant.capabilities.contains('storage.local')
+            ? await widget.states.read(scope)
+            : const <String, String>{};
         if (!_valid(generation)) break;
-        var name = grant.id;
-        LocalPluginRuntime? runtime;
-        try {
-          if (installed == null) throw StateError('plugin registry unavailable');
-          final matches = installed.where(
-            (value) =>
-                value.manifest.id == grant.id && value.digest == grant.digest,
-          );
-          if (matches.isEmpty) continue;
-          final manifest = matches.first.manifest;
-          name = manifest.name;
-          final files = await widget.packages.readRuntimeFiles(
-            grant.id,
-            grant.digest,
-          );
-          final scope = PluginStateScope(
+        final created = LocalPluginRuntime(
+          configuration: PluginRuntimeConfiguration(
             sessionId: token.sessionId,
-            pluginId: grant.id,
-            digest: grant.digest,
-          );
-          final state = grant.capabilities.contains('storage.local')
-              ? await widget.states.read(scope)
-              : const <String, String>{};
-          if (!_valid(generation)) break;
-          final created = LocalPluginRuntime(
-            configuration: PluginRuntimeConfiguration(
-              sessionId: token.sessionId,
-              instanceId: '${grant.id}:$generation',
-              epoch: token.epoch,
-              entry: manifest.entry,
-              css: manifest.css,
-              files: {
-                for (final file in files.entries)
-                  if (file.key != 'manifest.json')
-                    file.key: Uint8List.fromList(file.value),
-              },
-              capabilities: grant.capabilities,
-              contextSnapshot: _context(),
-              initialState: state,
-            ),
-            isCurrent: () =>
-                _valid(generation) &&
-                widget.model.isPluginGrantActive(token, grant),
-            onStorage: (request) => _storage(scope, request),
-          );
-          created.state.addListener(() {
-            if (created.state.value == PluginRuntimeState.ready) {
-              _send(created, 'draft.changed', {'text': widget.draft.text});
-            }
-          });
-          runtime = created;
-        } catch (_) {
-          runtime = null;
-        }
-        entries.add(_PluginEntry(grant, name, runtime));
+            instanceId: '${grant.id}:$generation',
+            epoch: token.epoch,
+            entry: manifest.entry,
+            css: manifest.css,
+            files: {
+              for (final file in files.entries)
+                if (file.key != 'manifest.json')
+                  file.key: Uint8List.fromList(file.value),
+            },
+            capabilities: grant.capabilities,
+            contextSnapshot: _context(),
+            initialState: state,
+          ),
+          isCurrent: () =>
+              _valid(generation) &&
+              widget.model.isPluginGrantActive(token, grant),
+          onStorage: (request) => _storage(scope, request),
+        );
+        created.state.addListener(() {
+          if (created.state.value == PluginRuntimeState.ready) {
+            _send(created, 'draft.changed', {'text': widget.draft.text});
+          }
+        });
+        runtime = created;
+      } catch (_) {
+        runtime = null;
       }
-      if (!_valid(generation)) {
-        _release(entries);
-        return;
-      }
-      setState(() => _entries = entries);
-    } finally {
-      if (generation == _generation) _loading = false;
+      entries.add(_PluginEntry(grant, name, runtime));
     }
+    if (!_valid(generation)) {
+      _release(entries);
+      return;
+    }
+    setState(() => _entries = entries);
   }
 
   Future<String?> _storage(

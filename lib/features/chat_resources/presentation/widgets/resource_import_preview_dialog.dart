@@ -127,8 +127,9 @@ class _ResourceImportPreviewDialogState
             onPressed: _model.busy || _model.selectedCount == 0
                 ? null
                 : () async {
-                    if (await _model.confirm() && context.mounted)
+                    if (await _model.confirm() && context.mounted) {
                       Navigator.pop(context, true);
+                    }
                   },
             child: const Text('确认导入'),
           ),

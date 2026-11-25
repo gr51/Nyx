@@ -39,7 +39,9 @@ abstract final class ChatJsonlCodec {
         final message = row(line);
         final text = message['mes'];
         if (text is! String || text.contains('\u0000') || message['is_user'] is! bool ||
-            (message.containsKey('is_system') && message['is_system'] is! bool)) _fail(ChatTransferIssue.malformed);
+            (message.containsKey('is_system') && message['is_system'] is! bool)) {
+          _fail(ChatTransferIssue.malformed);
+        }
         // ST uses is_system for messages excluded from prompts. Do not resurrect them.
         if (message['is_system'] == true) _fail(ChatTransferIssue.unsupported);
         if (message['is_user'] == true) {
@@ -87,7 +89,9 @@ abstract final class ChatJsonlCodec {
     for (final turn in snapshot.turns) {
       // Portable JSONL contains only complete pairs; readable export handles single sides.
       if (turn.status != ChatTurnStatus.complete || !turn.userVisibility.includedInHistory ||
-          !turn.assistantVisibility.includedInHistory || turn.userText.trim().isEmpty || turn.assistantText.trim().isEmpty) continue;
+          !turn.assistantVisibility.includedInHistory || turn.userText.trim().isEmpty || turn.assistantText.trim().isEmpty) {
+        continue;
+      }
       message(turn.userText, true);
       message(turn.assistantText, false);
     }

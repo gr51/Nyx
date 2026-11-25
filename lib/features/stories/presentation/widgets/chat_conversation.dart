@@ -115,8 +115,9 @@ class _ChatConversationState extends State<ChatConversation> {
     setState(() => _expanded = true);
     if (!_draftFocus.hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _expanded && widget.inputEnabled)
+        if (mounted && _expanded && widget.inputEnabled) {
           _draftFocus.requestFocus();
+        }
       });
     }
   }

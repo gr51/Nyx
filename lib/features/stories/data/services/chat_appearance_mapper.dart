@@ -74,10 +74,12 @@ abstract final class ChatAppearanceMapper {
     final size = value['readingSize'];
     final dim = value['backgroundDim'];
     final blur = value['backgroundBlur'];
-    if (dim != null && (dim is! num || !isValidBackgroundDim(dim)))
+    if (dim != null && (dim is! num || !isValidBackgroundDim(dim))) {
       throw const FormatException('背景暗化无效');
-    if (blur != null && (blur is! num || !isValidBackgroundBlur(blur)))
+    }
+    if (blur != null && (blur is! num || !isValidBackgroundBlur(blur))) {
       throw const FormatException('背景模糊无效');
+    }
     if (size != null &&
         (size is! num || !ChatAppearanceOverrides.isValidReadingSize(size))) {
       throw const FormatException('readingSize 必须是 12 到 19 之间的有限数值');
@@ -112,8 +114,9 @@ abstract final class ChatAppearanceMapper {
 
   static double? _number(Object? value, double min, double max) {
     if (value == null) return null;
-    if (value is! num || !value.isFinite || value < min || value > max)
+    if (value is! num || !value.isFinite || value < min || value > max) {
       throw const FormatException('气泡数值无效');
+    }
     return value.toDouble();
   }
 

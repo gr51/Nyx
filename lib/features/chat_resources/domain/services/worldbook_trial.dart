@@ -58,12 +58,14 @@ abstract final class WorldbookTrial {
   static const maxExpandedCharacters = ResourceCatalogLimits.worldbookContent;
 
   static WorldbookTrialResult evaluate(Worldbook book, String sample) {
-    if (sample.length > ResourceCatalogLimits.sample)
+    if (sample.length > ResourceCatalogLimits.sample) {
       throw const WorldbookTrialFailure(
         WorldbookTrialFailureKind.sampleTooLarge,
       );
-    if (sample.trim().isEmpty)
+    }
+    if (sample.trim().isEmpty) {
       throw const WorldbookTrialFailure(WorldbookTrialFailureKind.emptySample);
+    }
     switch (checkWorldbook(book)) {
       case WorldbookProblem.invalid:
         throw const WorldbookTrialFailure(
@@ -99,10 +101,11 @@ abstract final class WorldbookTrial {
       expand: (text) {
         final expanded = expandMacros(text, macros);
         expandedCharacters += expanded.length;
-        if (expandedCharacters > maxExpandedCharacters)
+        if (expandedCharacters > maxExpandedCharacters) {
           throw const WorldbookTrialFailure(
             WorldbookTrialFailureKind.expansionTooLarge,
           );
+        }
         return expanded;
       },
       random: Random(0),

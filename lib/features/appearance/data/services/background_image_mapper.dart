@@ -10,12 +10,14 @@ abstract final class BackgroundImageMapper {
     BackgroundImageSelection selection,
   ) => {'assetId': selection.asset?.id};
   static BackgroundImageSelection readSelection(Object? value) {
-    if (value is! Map || value.length != 1 || !value.containsKey('assetId'))
+    if (value is! Map || value.length != 1 || !value.containsKey('assetId')) {
       throw const FormatException('Invalid background selection');
+    }
     final id = value['assetId'];
     if (id == null) return const BackgroundImageSelection.none();
-    if (id is! String)
+    if (id is! String) {
       throw const FormatException('Invalid background identity');
+    }
     return BackgroundImageSelection.image(BackgroundImageRef(id));
   }
 
@@ -27,8 +29,9 @@ abstract final class BackgroundImageMapper {
       );
   static BackgroundImageSelection decodeDefault(Uint8List? bytes) {
     if (bytes == null) return const BackgroundImageSelection.none();
-    if (bytes.length > maxDocumentBytes)
+    if (bytes.length > maxDocumentBytes) {
       throw const FormatException('Oversized background document');
+    }
     final seen = <String>{};
     final value = jsonDecode(
       utf8.decode(bytes),

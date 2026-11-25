@@ -115,7 +115,9 @@ final class ChatSession {
   bool selectOpening(int index) {
     final choices = openingChoices;
     if (openingVisibility == ChatMessageVisibility.deleted ||
-        turns.isNotEmpty || index < 0 || index >= choices.length) return false;
+        turns.isNotEmpty || index < 0 || index >= choices.length) {
+      return false;
+    }
     if (opening == choices[index]) return true;
     opening = choices[index];
     _openingText = null;
@@ -193,7 +195,9 @@ final class ChatSession {
   String get preview {
     for (final turn in turns.reversed) {
       if (turn.assistantVisibility.includedInHistory &&
-          turn.assistantText.isNotEmpty) return turn.assistantText;
+          turn.assistantText.isNotEmpty) {
+        return turn.assistantText;
+      }
       if (turn.userVisibility.includedInHistory) return turn.userText;
     }
     if (draft.isNotEmpty) return draft;

@@ -10,9 +10,8 @@ import '../../domain/models/worldbook_entry.dart';
 class WorldbookEditorViewModel extends ChangeNotifier {
   WorldbookEditorViewModel(
     List<WorldbookEntry> entries, {
-    String Function() newId = newOpaqueId,
-  }) : _entries = List.of(entries),
-       _newId = newId;
+    this._newId = newOpaqueId,
+  }) : _entries = List.of(entries);
   static const searchFrom = 8;
   final List<WorldbookEntry> _entries;
   final String Function() _newId;
@@ -110,8 +109,9 @@ class WorldbookEditorViewModel extends ChangeNotifier {
     final targets = ids.toSet();
     for (var index = 0; index < _entries.length; index++) {
       final entry = _entries[index];
-      if (targets.contains(entry.id))
+      if (targets.contains(entry.id)) {
         _entries[index] = entry.copyWith(enabled: enabled);
+      }
     }
     notifyListeners();
   }

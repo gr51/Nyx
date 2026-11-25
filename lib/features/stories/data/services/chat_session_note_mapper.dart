@@ -13,7 +13,9 @@ abstract final class ChatSessionNoteMapper {
   static ChatSessionNote read(Object? value) {
     const keys = {'enabled', 'text', 'depth', 'role'};
     if (value is! Map<String, Object?> || value.length != keys.length ||
-        !keys.every(value.containsKey)) _invalid();
+        !keys.every(value.containsKey)) {
+      _invalid();
+    }
     final enabled = value['enabled'];
     final text = value['text'];
     final depth = value['depth'];

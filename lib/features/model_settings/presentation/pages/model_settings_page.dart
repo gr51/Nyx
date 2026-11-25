@@ -181,8 +181,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                     ? null
                     : () async {
                         final result = await _model.confirmImport();
-                        if (result != null && context.mounted)
+                        if (result != null && context.mounted) {
                           Navigator.of(context).pop(result);
+                        }
                       },
                 child: Text(_model.error == null ? '确认导入' : '重试'),
               ),

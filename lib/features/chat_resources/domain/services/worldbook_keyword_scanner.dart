@@ -109,8 +109,9 @@ final class WorldbookKeywordScanner {
     for (var at = text.indexOf(key); at >= 0; at = text.indexOf(key, at + 1)) {
       final end = at + key.length;
       if ((at == 0 || !_isWordUnit(text.codeUnitAt(at - 1))) &&
-          (end == text.length || !_isWordUnit(text.codeUnitAt(end))))
+          (end == text.length || !_isWordUnit(text.codeUnitAt(end)))) {
         return true;
+      }
     }
     return false;
   }
@@ -141,8 +142,9 @@ RegexPattern? _pattern(String key) {
   final flags = key.substring(close + 1);
   final letters = flags.split('');
   if (letters.toSet().length != letters.length ||
-      letters.any((letter) => !'gimsuy'.contains(letter)))
+      letters.any((letter) => !'gimsuy'.contains(letter))) {
     return null;
+  }
   final source = key.substring(1, close);
   var backslashes = 0;
   for (var index = 0; index < source.length; index++) {

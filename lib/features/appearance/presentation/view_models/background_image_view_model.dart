@@ -1,5 +1,4 @@
 // 管理工坊背景默认值的加载、原子保存和有界图像复用。
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 

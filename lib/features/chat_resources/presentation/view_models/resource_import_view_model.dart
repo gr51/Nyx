@@ -53,12 +53,13 @@ final class ResourceImportViewModel extends ChangeNotifier {
       ], expectedRevision: expectedRevision);
       return !_disposed;
     } on ResourceCatalogException catch (failure) {
-      if (!_disposed)
+      if (!_disposed) {
         error = switch (failure.issue) {
           ResourceCatalogIssue.conflict => '目录已变化，请取消并重新导入。',
           ResourceCatalogIssue.tooLarge => '资源数量或内容超出限制，请减少选择。',
           _ => '无法导入，预览已保留，请重试。',
         };
+      }
       return false;
     } catch (_) {
       if (!_disposed) error = '无法导入，预览已保留，请重试。';

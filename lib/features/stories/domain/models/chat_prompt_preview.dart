@@ -23,8 +23,9 @@ final class ChatPromptPreview {
         end = remaining;
         if (end > 0 &&
             message.content.codeUnitAt(end - 1) >= 0xd800 &&
-            message.content.codeUnitAt(end - 1) <= 0xdbff)
+            message.content.codeUnitAt(end - 1) <= 0xdbff) {
           end--;
+        }
         omitted = true;
       }
       shown.add(

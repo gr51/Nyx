@@ -37,7 +37,7 @@ final class ResourceBackupViewModel extends ChangeNotifier {
     try {
       await action();
     } on ResourceCatalogException catch (failure) {
-      if (!_disposed)
+      if (!_disposed) {
         error = switch (failure.issue) {
           ResourceCatalogIssue.conflict => '目录已变化，请重新选择备份文件。',
           ResourceCatalogIssue.tooLarge => '资源数量或内容超出限制。',
@@ -46,11 +46,13 @@ final class ResourceBackupViewModel extends ChangeNotifier {
           ResourceCatalogIssue.invalid => '资源包无效或版本不受支持。',
           _ => '无法读写资源，请重试。',
         };
+      }
     } on ResourceBackupException catch (failure) {
-      if (!_disposed)
+      if (!_disposed) {
         error = failure.issue == ResourceBackupIssue.empty
             ? '没有可备份或恢复的资源。'
             : '无法处理资源包，请重试。';
+      }
     } catch (_) {
       if (!_disposed) error = '无法处理资源包，请重试。';
     } finally {

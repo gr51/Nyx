@@ -74,7 +74,9 @@ abstract final class ModelConfigurationExchange {
     final uri = Uri.tryParse(value);
     if (uri == null || !uri.hasAuthority || uri.authority.contains('@') ||
         uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
-        ModelConnectionValidation.normalizeBaseUrl(value) != value) _invalid();
+        ModelConnectionValidation.normalizeBaseUrl(value) != value) {
+      _invalid();
+    }
     return value;
   }
   static Map<String, dynamic> _map(Object? value, Set<String> keys) {

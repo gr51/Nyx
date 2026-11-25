@@ -9,20 +9,24 @@ ResourceCatalogSnapshot prepareCatalogAppend(
   List<CatalogResource> drafts, {
   required int expectedRevision,
 }) {
-  if (current.revision != expectedRevision)
+  if (current.revision != expectedRevision) {
     throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-  if (current.revision >= ResourceCatalogLimits.revision)
+  }
+  if (current.revision >= ResourceCatalogLimits.revision) {
     throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+  }
   ResourceCatalogMapper.validate(current);
-  if (drafts.isEmpty || drafts.any((resource) => resource.revision != 0))
+  if (drafts.isEmpty || drafts.any((resource) => resource.revision != 0)) {
     throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
+  }
   final ids = {
     for (final kind in ResourceKind.values)
       for (final resource in current.resources(kind)) resource.id,
   };
   for (final resource in drafts) {
-    if (!ids.add(resource.id))
+    if (!ids.add(resource.id)) {
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+    }
   }
   final revision = current.revision + 1;
   final added = [

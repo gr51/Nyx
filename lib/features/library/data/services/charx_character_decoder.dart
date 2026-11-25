@@ -37,7 +37,9 @@ Uint8List? _portrait(Object? assets, CharacterArchiveReader archive) {
   final icons = <(String, String)>[];
   for (final asset in assets) {
     if (asset is! Map<String, dynamic> || asset['type'] is! String ||
-        (asset['type'] as String).toLowerCase() != 'icon' || asset['uri'] is! String) continue;
+        (asset['type'] as String).toLowerCase() != 'icon' || asset['uri'] is! String) {
+      continue;
+    }
     final uri = (asset['uri'] as String).trim();
     String? path;
     for (final prefix in ['embeded://', 'embedded://', '__asset:']) {

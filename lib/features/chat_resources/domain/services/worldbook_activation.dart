@@ -183,14 +183,16 @@ Iterable<_MatchProbe> _evaluation({
     for (final candidate in entries) {
       if (activated.containsKey(candidate) ||
           failed.contains(candidate) ||
-          !eligible(candidate))
+          !eligible(candidate)) {
         continue;
+      }
       final sticking = sticky(candidate);
       if (!sticking &&
           (recursing
               ? candidate.entry.excludeRecursion
-              : candidate.entry.delayUntilRecursion))
+              : candidate.entry.delayUntilRecursion)) {
         continue;
+      }
       if (!sticking && !candidate.entry.constant) {
         final probe = _MatchProbe(scan, candidate.entry);
         yield probe;
@@ -235,8 +237,9 @@ Iterable<_MatchProbe> _evaluation({
     }
     if (settings.minimumActivations <= 0 ||
         activated.length >= settings.minimumActivations ||
-        depth >= maximumDepth)
+        depth >= maximumDepth) {
       break;
+    }
     depth++;
     recursing = false;
   }

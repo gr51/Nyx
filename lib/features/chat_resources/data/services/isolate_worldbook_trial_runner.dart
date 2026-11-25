@@ -14,10 +14,11 @@ final class IsolateWorldbookTrialRunner implements WorldbookTrialRunner {
   @override
   Future<WorldbookTrialResult> run(Worldbook book, String sample) {
     cancel();
-    if (_closed)
+    if (_closed) {
       return Future.error(
         const WorldbookTrialFailure(WorldbookTrialFailureKind.unavailable),
       );
+    }
     final job = _active = _TrialJob(timeout);
     unawaited(job.start(book, sample));
     return job.result.future.whenComplete(() {

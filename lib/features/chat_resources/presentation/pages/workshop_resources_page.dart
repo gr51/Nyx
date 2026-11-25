@@ -141,8 +141,9 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       final quick = kind == ResourceKind.quickPhrase && picker != null
           ? await picker()
           : null;
-      if (kind == ResourceKind.quickPhrase && picker != null && quick == null)
+      if (kind == ResourceKind.quickPhrase && picker != null && quick == null) {
         return;
+      }
       final List<CatalogResource> found =
           quick?.phrases ?? await widget.onImport!();
       if (mounted &&
@@ -151,8 +152,9 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           (quick?.skipped.isNotEmpty ?? false)) {
         _say('没有可导入的纯文本短语。');
       }
-      if (!mounted || !identical(controller, _controller) || found.isEmpty)
+      if (!mounted || !identical(controller, _controller) || found.isEmpty) {
         return;
+      }
       if (found.any(
             (resource) => resource.kind != kind || resource.revision != 0,
           ) ||
@@ -162,8 +164,9 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       }
       if (!await controller.load() ||
           !mounted ||
-          !identical(controller, _controller))
+          !identical(controller, _controller)) {
         return;
+      }
       final catalog = controller.catalog!;
       final drafts = [
         for (final value in found)
@@ -181,15 +184,17 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           skipped: quick?.skipped ?? const [],
         ),
       );
-      if (mounted && identical(controller, _controller))
+      if (mounted && identical(controller, _controller)) {
         await controller.load();
+      }
     } on QuickPhraseExchangeException catch (error) {
-      if (mounted)
+      if (mounted) {
         _say(switch (error.issue) {
           QuickPhraseExchangeIssue.unsafe => '短语含命令、宏或自动执行设置。',
           QuickPhraseExchangeIssue.tooLarge => '短语文件超出限制。',
           _ => '不是受支持的纯文本短语文件。',
         });
+      }
     } on ResourceImportException catch (error) {
       if (mounted) _say(resourceImportIssueMessage(kind, error.issue));
     } catch (_) {

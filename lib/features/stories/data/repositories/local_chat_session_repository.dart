@@ -124,7 +124,9 @@ final class LocalChatSessionRepository
             fileId: snapshot.id, recoverInterrupted: false);
         if (stored.character.id != snapshot.character.id ||
             !stored.createdAt.isAtSameMomentAs(snapshot.createdAt) ||
-            stored.revision != savedRevision) _conflict();
+            stored.revision != savedRevision) {
+          _conflict();
+        }
         if (snapshot.revision == savedRevision) {
           final expected = ChatSessionMapper.encodeBytes(snapshot);
           final actual = ChatSessionMapper.encodeBytes(stored);

@@ -21,8 +21,9 @@ final class LocalResourceBackupService implements ResourceBackupService {
   @override
   Future<void> exportBackup() async {
     final snapshot = await repository.load();
-    if (ResourceKind.values.every((kind) => snapshot.resources(kind).isEmpty))
+    if (ResourceKind.values.every((kind) => snapshot.resources(kind).isEmpty)) {
       throw const ResourceBackupException(ResourceBackupIssue.empty);
+    }
     await save(
       suggestedName: 'nyx-resource-catalog.json',
       mimeType: 'application/json',
@@ -40,8 +41,9 @@ final class LocalResourceBackupService implements ResourceBackupService {
     final current = await repository.load();
     final incoming = ResourceBundleMapper.decode(file.bytes);
     final drafts = freshBundleDrafts(incoming, current);
-    if (drafts.isEmpty)
+    if (drafts.isEmpty) {
       throw const ResourceBackupException(ResourceBackupIssue.empty);
+    }
     prepareCatalogAppend(current, drafts, expectedRevision: current.revision);
     return ResourceBackupPreview(
       expectedRevision: current.revision,

@@ -54,13 +54,16 @@ abstract final class QuickPhraseCodec {
     if (native) {
       if (root['format'] != format ||
           root['version'] is! int ||
-          root['version'] != 1)
+          root['version'] != 1) {
         _fail(QuickPhraseExchangeIssue.unsupported);
-      if (root.length != 3 || root['phrases'] is! List)
+      }
+      if (root.length != 3 || root['phrases'] is! List) {
         _fail(QuickPhraseExchangeIssue.invalid);
+      }
       rows = root['phrases'] as List;
-      if (rows.length > ResourceCatalogLimits.resourcesPerKind)
+      if (rows.length > ResourceCatalogLimits.resourcesPerKind) {
         _fail(QuickPhraseExchangeIssue.tooLarge);
+      }
       if (rows.isEmpty) _fail(QuickPhraseExchangeIssue.invalid);
     } else {
       const allowed = {
@@ -78,8 +81,9 @@ abstract final class QuickPhraseCodec {
           root['version'] != 2 ||
           root['name'] is! String ||
           root['qrList'] is! List ||
-          root.keys.any((key) => !allowed.contains(key)))
+          root.keys.any((key) => !allowed.contains(key))) {
         _fail(QuickPhraseExchangeIssue.unsupported);
+      }
       rows = root['qrList'] as List;
       if (rows.length > 128) _fail(QuickPhraseExchangeIssue.tooLarge);
     }
@@ -87,14 +91,16 @@ abstract final class QuickPhraseCodec {
     final skipped = <String>[];
     for (final (index, value) in rows.indexed) {
       try {
-        if (value is! Map<String, dynamic>)
+        if (value is! Map<String, dynamic>) {
           _fail(QuickPhraseExchangeIssue.invalid);
+        }
         if (native &&
             (value.length != 3 ||
                 value.keys.any(
                   (key) => !{'name', 'actionName', 'text'}.contains(key),
-                )))
+                ))) {
           _fail(QuickPhraseExchangeIssue.invalid);
+        }
         if (!native &&
             (value.keys.any((key) => !_replyFields.contains(key)) ||
                 _triggers.any(
@@ -104,8 +110,9 @@ abstract final class QuickPhraseCodec {
                     value['automationId'] != '') ||
                 (value.containsKey('contextList') &&
                     (value['contextList'] is! List ||
-                        (value['contextList'] as List).isNotEmpty))))
+                        (value['contextList'] as List).isNotEmpty)))) {
           _fail(QuickPhraseExchangeIssue.unsafe);
+        }
         final name = value[native ? 'name' : 'label'];
         final action = native ? value['actionName'] : name;
         final text = value[native ? 'text' : 'message'];
@@ -130,8 +137,9 @@ abstract final class QuickPhraseCodec {
 
   static Uint8List encode(List<QuickPhrase> values) {
     if (values.isEmpty) _fail(QuickPhraseExchangeIssue.invalid);
-    if (values.length > ResourceCatalogLimits.resourcesPerKind)
+    if (values.length > ResourceCatalogLimits.resourcesPerKind) {
       _fail(QuickPhraseExchangeIssue.tooLarge);
+    }
     for (final value in values) {
       _check(value.name, value.actionName, value.text);
     }
@@ -158,27 +166,32 @@ abstract final class QuickPhraseCodec {
     for (var i = 0; i < units.length; i++) {
       final unit = units[i];
       if (unit >= 0xd800 && unit <= 0xdbff) {
-        if (++i >= units.length || units[i] < 0xdc00 || units[i] > 0xdfff)
+        if (++i >= units.length || units[i] < 0xdc00 || units[i] > 0xdfff) {
           return false;
-      } else if (unit >= 0xdc00 && unit <= 0xdfff)
+        }
+      } else if (unit >= 0xdc00 && unit <= 0xdfff) {
         return false;
+      }
     }
     return true;
   }
 
   static void _check(Object? name, Object? action, Object? text) {
-    if (name is! String || action is! String || text is! String)
+    if (name is! String || action is! String || text is! String) {
       _fail(QuickPhraseExchangeIssue.invalid);
+    }
     if (name.length > ResourceCatalogLimits.name ||
         action.length > ResourceCatalogLimits.name ||
-        text.length > ResourceCatalogLimits.phrase)
+        text.length > ResourceCatalogLimits.phrase) {
       _fail(QuickPhraseExchangeIssue.tooLarge);
+    }
     if (!ResourceCatalogLimits.validLabel(name, ResourceCatalogLimits.name) ||
         !ResourceCatalogLimits.validLabel(action, ResourceCatalogLimits.name) ||
         text.trim().isEmpty ||
         text.contains(_controls) ||
-        ![name, action, text].every(_wellFormed))
+        ![name, action, text].every(_wellFormed)) {
       _fail(QuickPhraseExchangeIssue.invalid);
+    }
     if (_unsafe.hasMatch(text)) _fail(QuickPhraseExchangeIssue.unsafe);
   }
 

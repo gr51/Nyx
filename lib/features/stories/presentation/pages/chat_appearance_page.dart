@@ -85,12 +85,13 @@ class ChatAppearancePage extends StatelessWidget {
           max: 2.1,
           formatValue: (v) => v.toStringAsFixed(2),
           onChanged: (v) {
-            if (enabled)
+            if (enabled) {
               onChanged(
                 (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
                   lineHeight: v,
                 ),
               );
+            }
           },
         ),
         if (overrides?.lineHeight != null)
@@ -208,7 +209,7 @@ class ChatAppearancePage extends StatelessWidget {
                 ),
               ),
             ),
-          if (saveStatus != null) saveStatus!,
+          ?saveStatus,
           OutlinedButton(
             onPressed: enabled && overrides != null
                 ? () => onChanged(null)

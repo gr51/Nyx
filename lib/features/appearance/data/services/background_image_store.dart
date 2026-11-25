@@ -17,17 +17,20 @@ final class BackgroundImageStore {
   Future<Directory> _root() async {
     final support = await supportDirectory();
     if (await FileSystemEntity.type(support.path, followLinks: false) !=
-        FileSystemEntityType.directory)
+        FileSystemEntityType.directory) {
       throw const FileSystemException('Unavailable app storage');
+    }
     final root = Directory.fromUri(
       support.uri.resolve('background-images-v1/'),
     );
     if (await FileSystemEntity.type(root.path, followLinks: false) ==
-        FileSystemEntityType.notFound)
+        FileSystemEntityType.notFound) {
       await root.create();
+    }
     if (await FileSystemEntity.type(root.path, followLinks: false) !=
-        FileSystemEntityType.directory)
+        FileSystemEntityType.directory) {
       throw const FileSystemException('Invalid background storage');
+    }
     return root;
   }
 
@@ -53,8 +56,9 @@ final class BackgroundImageStore {
 
   Future<Uint8List> read(BackgroundImageRef asset) async {
     final bytes = await _document(asset).read();
-    if (bytes == null || 'background-${sha256.convert(bytes)}.png' != asset.id)
+    if (bytes == null || 'background-${sha256.convert(bytes)}.png' != asset.id) {
       throw const FileSystemException('Missing or damaged background asset');
+    }
     return BoundedRasterImage.normalize(bytes);
   }
 }

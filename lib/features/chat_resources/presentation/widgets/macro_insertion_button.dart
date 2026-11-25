@@ -90,15 +90,17 @@ class _MacroInsertionButtonState extends State<MacroInsertionButton> {
     if (!mounted ||
         token == null ||
         !widget.enabled ||
-        widget.controller.value != initial)
+        widget.controller.value != initial) {
       return;
+    }
     final editable = widget.focusNode.context
         ?.findAncestorStateOfType<EditableTextState>();
     if (editable == null ||
         !editable.mounted ||
         editable.widget.controller != widget.controller ||
-        editable.widget.readOnly)
+        editable.widget.readOnly) {
       return;
+    }
     final updated = insertAtSelection(
       initial,
       token,

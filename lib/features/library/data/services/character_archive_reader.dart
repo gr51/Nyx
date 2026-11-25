@@ -12,7 +12,9 @@ void checkCharacterArchivePath(String path) {
   if (path.isEmpty || path.contains('\\') || path.contains(':') ||
       path.codeUnits.any((unit) => unit < 32 || unit == 127) ||
       path.split('/').any((part) => part.isEmpty || part == '.' || part == '..' ||
-          part.endsWith('.') || part.endsWith(' '))) _invalid();
+          part.endsWith('.') || part.endsWith(' '))) {
+    _invalid();
+  }
 }
 
 final class CharacterArchiveReader {
@@ -49,7 +51,9 @@ final class CharacterArchiveReader {
       }
     }
     if (end < 0 || _u16(end + 4) != 0 || _u16(end + 6) != 0 ||
-        _u16(end + 8) != _u16(end + 10)) _invalid();
+        _u16(end + 8) != _u16(end + 10)) {
+      _invalid();
+    }
     final count = _u16(end + 10);
     final central = _u32(end + 16);
     if (count > 256) _tooLarge();
@@ -67,20 +71,26 @@ final class CharacterArchiveReader {
       final nameLength = _u16(cursor + 28), extraLength = _u16(cursor + 30);
       final commentLength = _u16(cursor + 32), attributes = _u32(cursor + 38), local = _u32(cursor + 42);
       if ((flags & ~0x080e) != 0 || (method != 0 && method != 8) ||
-          _u16(cursor + 34) != 0 || compressed == 0xffffffff || size == 0xffffffff) _invalid();
+          _u16(cursor + 34) != 0 || compressed == 0xffffffff || size == 0xffffffff) {
+        _invalid();
+      }
       final rawName = _name(cursor + 46, nameLength);
       final directory = rawName.endsWith('/');
       final name = directory ? rawName.substring(0, rawName.length - 1) : rawName;
       checkCharacterArchivePath(name);
       final type = (attributes >> 16) & 0xf000;
       if ((type != 0 && type != (directory ? 0x4000 : 0x8000)) ||
-          ((attributes & 0x10) != 0 && !directory)) _invalid();
+          ((attributes & 0x10) != 0 && !directory)) {
+        _invalid();
+      }
       final key = name.toLowerCase();
       if (paths.containsKey(key)) _invalid();
       paths[key] = directory;
       if (directory && (size != 0 || compressed != 0)) _invalid();
       if (compressed > maxCardFileBytes || size > maxCardFileBytes ||
-          (key == 'card.json' && size > maxCardDocumentBytes)) _tooLarge();
+          (key == 'card.json' && size > maxCardDocumentBytes)) {
+        _tooLarge();
+      }
       if (method == 0 && compressed != size) _invalid();
       total += size;
       if (total > 32 * 1024 * 1024) _tooLarge();
@@ -100,7 +110,9 @@ final class CharacterArchiveReader {
       } else {
         if ((_u32(local + 14) != 0 && _u32(local + 14) != crc) ||
             (_u32(local + 18) != 0 && _u32(local + 18) != compressed) ||
-            (_u32(local + 22) != 0 && _u32(local + 22) != size)) _invalid();
+            (_u32(local + 22) != 0 && _u32(local + 22) != size)) {
+          _invalid();
+        }
         _range(localCursor, 12);
         if (_u32(localCursor) == 0x08074b50) localCursor += 4;
         _range(localCursor, 12);

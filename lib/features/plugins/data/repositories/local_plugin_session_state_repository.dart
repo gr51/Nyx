@@ -14,10 +14,9 @@ final class LocalPluginSessionStateRepository
     implements PluginSessionStateRepository {
   LocalPluginSessionStateRepository({
     Future<Directory> Function()? directoryProvider,
-    Future<void> Function()? beforePublish,
+    this._beforePublish,
   }) : _directoryProvider =
-           directoryProvider ?? getApplicationDocumentsDirectory,
-       _beforePublish = beforePublish;
+           directoryProvider ?? getApplicationDocumentsDirectory;
   final Future<Directory> Function() _directoryProvider;
   final Future<void> Function()? _beforePublish;
   static final _queues = <String, Future<void>>{};

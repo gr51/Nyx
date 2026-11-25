@@ -57,7 +57,7 @@ final class ChatViewModel extends ChangeNotifier {
     required ChatGenerationRepository generation,
     required ChatSessionRepository sessions,
     CharacterCard? initialCharacter,
-    CharacterRepository? characters,
+    this._characters,
     this.resources,
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
@@ -66,7 +66,6 @@ final class ChatViewModel extends ChangeNotifier {
            ? (generation as ChatGenerationDefaults).maxTokens
            : 1024,
        _runner = ChatGenerationRunner(generation),
-       _characters = characters,
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
@@ -109,8 +108,6 @@ final class ChatViewModel extends ChangeNotifier {
   String? characterSelectionError;
   bool _editingMessage = false;
   bool _savingSessionSettings = false;
-  int _acceptedTurnSerial = 0;
-  String? _acceptedTurnId;
   final Map<String, int> _turnEventSerialBySession = {};
   final Map<String, String?> _turnEventIdBySession = {};
 
@@ -128,7 +125,9 @@ final class ChatViewModel extends ChangeNotifier {
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
     if (_disposed || !_catalog.ready || session == null ||
-        _persistence.isDeleting(session.id)) return null;
+        _persistence.isDeleting(session.id)) {
+      return null;
+    }
     return ChatSessionSettingsToken(
       sessionId: session.id,
       epoch: _settingsEpoch,
@@ -295,7 +294,9 @@ final class ChatViewModel extends ChangeNotifier {
       ChatMessagePart.assistant => selected!.assistantText,
     };
     if (visibility == ChatMessageVisibility.deleted ||
-        (part == ChatMessagePart.opening && original.isEmpty)) return null;
+        (part == ChatMessagePart.opening && original.isEmpty)) {
+      return null;
+    }
     return ChatMessageTarget(
       session: token, generation: _generationEpoch, part: part,
       visibility: visibility, original: original, turn: selected,
@@ -304,7 +305,9 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool isMessageCurrent(ChatMessageTarget target) {
     if (!isSettingsCurrent(target.session) || !canChangeModel ||
-        target.generation != _generationEpoch) return false;
+        target.generation != _generationEpoch) {
+      return false;
+    }
     final current = captureMessage(target.part, target.turn?.id);
     return current != null && identical(current.turn, target.turn) &&
         current.visibility == target.visibility && current.original == target.original;
@@ -586,7 +589,9 @@ final class ChatViewModel extends ChangeNotifier {
     if (turns == null || turns.isEmpty) return null;
     final last = turns.last;
     if (!last.userVisibility.includedInHistory ||
-        !last.assistantVisibility.includedInHistory) return null;
+        !last.assistantVisibility.includedInHistory) {
+      return null;
+    }
     return switch (last.status) {
       ChatTurnStatus.failed ||
       ChatTurnStatus.stopped ||
@@ -692,7 +697,9 @@ final class ChatViewModel extends ChangeNotifier {
 
   void setDraft(String value) {
     if (_disposed || !_catalog.ready || value == draft ||
-        (sessionId != null && _persistence.isDeleting(sessionId!))) return;
+        (sessionId != null && _persistence.isDeleting(sessionId!))) {
+      return;
+    }
     final session = currentSession;
     if (session == null) {
       _unselectedDraft = value;
@@ -741,7 +748,9 @@ final class ChatViewModel extends ChangeNotifier {
   Future<bool> _acceptNewSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
       {required int expectedRevision, required bool useLatestCharacter}) async {
     if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
-        currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) return false;
+        currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) {
+      return false;
+    }
     final previous = currentSession!;
     final request = ++_selectionEpoch;
     bool current() => isSettingsCurrent(token) && request == _selectionEpoch &&
@@ -1018,7 +1027,6 @@ final class ChatViewModel extends ChangeNotifier {
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
-      _acceptedTurnId = attempt.turnId;
       _turnEventIdBySession[session.id] = attempt.turnId;
       _turnEventSerialBySession.update(
         session.id,

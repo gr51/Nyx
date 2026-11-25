@@ -24,24 +24,27 @@ abstract final class StPresetExporter {
   };
   static Uint8List encode(Preset preset) {
     final problem = checkPreset(preset);
-    if (problem != null)
+    if (problem != null) {
       throw ResourceExportException(
         problem == PresetProblem.tooLarge
             ? ResourceExportIssue.tooLarge
             : ResourceExportIssue.unsupported,
       );
+    }
     if (!ResourceCatalogLimits.validLabel(
       preset.name,
       ResourceCatalogLimits.name,
-    ))
+    )) {
       throw const ResourceExportException(ResourceExportIssue.unsupported);
+    }
     final identifiers = <String>[];
     final used = <String>{};
     for (final prompt in preset.prompts) {
       final id = _identifiers[prompt.slot] ?? prompt.id;
       if ((prompt.slot == null && _identifiers.containsValue(id)) ||
-          !used.add(id))
+          !used.add(id)) {
         throw const ResourceExportException(ResourceExportIssue.unsupported);
+      }
       identifiers.add(id);
     }
     final sampling = preset.sampling;
@@ -74,8 +77,9 @@ abstract final class StPresetExporter {
       if (sampling.maxTokens != null) 'openai_max_tokens': sampling.maxTokens,
     };
     final bytes = utf8.encode(jsonEncode(document));
-    if (bytes.length > maxBytes)
+    if (bytes.length > maxBytes) {
       throw const ResourceExportException(ResourceExportIssue.tooLarge);
+    }
     return Uint8List.fromList(bytes);
   }
 

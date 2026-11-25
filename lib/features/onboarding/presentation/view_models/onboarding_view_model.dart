@@ -14,8 +14,8 @@ final class OnboardingViewModel extends ChangeNotifier {
   OnboardingViewModel({
     required this._repository,
     required this._loadConfiguredModel,
-    CharacterRepository? characters,
-  }) : _characters = characters;
+    this._characters,
+  });
 
   final OnboardingRepository _repository;
   final CharacterRepository? _characters;

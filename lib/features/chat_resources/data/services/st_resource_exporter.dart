@@ -27,8 +27,9 @@ Uint8List exportStResource(CatalogResource resource) {
   final bytes = Uint8List.fromList(
     utf8.encode(const JsonEncoder.withIndent('  ').convert(value)),
   );
-  if (bytes.length > stResourceExportMaxBytes)
+  if (bytes.length > stResourceExportMaxBytes) {
     throw const StResourceExportTooLarge();
+  }
   return bytes;
 }
 

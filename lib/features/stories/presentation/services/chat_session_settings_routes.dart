@@ -283,8 +283,9 @@ abstract final class ChatSessionSettingsRoutes {
                     ? ChatSessionSaveStatus(
                         session: model.currentSession!,
                         onRetry: () {
-                          if (model.isSettingsCurrent(token))
+                          if (model.isSettingsCurrent(token)) {
                             model.retrySave(model.currentSession!.id);
+                          }
                         },
                       )
                     : null,

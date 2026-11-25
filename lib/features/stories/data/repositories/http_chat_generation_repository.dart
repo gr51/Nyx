@@ -45,6 +45,7 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository, Ch
   final Duration totalTimeout;
 
   /// The reply length asked for when the request names none.
+  @override
   final int maxTokens;
   final int maxRequestBytes;
   final int maxResponseBytes;

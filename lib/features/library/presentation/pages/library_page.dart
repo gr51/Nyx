@@ -67,7 +67,9 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _editCharacter([CharacterCard? card]) async {
     final repository = widget.repository;
     if (repository == null || _editing || _importing || _returningSelection || _viewModel.removalOpen ||
-        _viewModel.exportingId != null || card?.source == TestCharacterSource.test) return;
+        _viewModel.exportingId != null || card?.source == TestCharacterSource.test) {
+      return;
+    }
     _editing = true;
     FocusManager.instance.primaryFocus?.unfocus();
     try {

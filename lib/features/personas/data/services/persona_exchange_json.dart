@@ -70,7 +70,9 @@ abstract final class PersonaExchangeJson {
         final personas = <Persona>[];
         for (final value in names) {
           if (value is! Map<String, dynamic> || value['id'] is! String ||
-              (value['id'] as String).isEmpty || !ids.add(value['id'] as String)) _invalid();
+              (value['id'] as String).isEmpty || !ids.add(value['id'] as String)) {
+            _invalid();
+          }
           personas.add(_persona(value['name'], value['persona'], PersonaPlacement.inPrompt, Persona.defaultDepth, PromptRole.system));
         }
         return _preview(personas, notice: '按提示词人设导入，不导入头像、默认选择或角色绑定。');

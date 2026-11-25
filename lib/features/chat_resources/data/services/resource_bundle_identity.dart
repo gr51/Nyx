@@ -13,15 +13,19 @@ List<CatalogResource> freshBundleDrafts(
   ResourceCatalogSnapshot current,
 ) {
   final reserved = <String>{};
-  for (final catalog in [incoming, current])
-    for (final kind in ResourceKind.values)
+  for (final catalog in [incoming, current]) {
+    for (final kind in ResourceKind.values) {
       for (final resource in catalog.resources(kind)) {
         reserved.add(resource.id);
-        if (resource is Preset)
+        if (resource is Preset) {
           reserved.addAll(resource.prompts.map((prompt) => prompt.id));
-        if (resource is Worldbook)
+        }
+        if (resource is Worldbook) {
           reserved.addAll(resource.entries.map((entry) => entry.id));
+        }
       }
+    }
+  }
   String fresh() {
     for (var attempt = 0; attempt < 32; attempt++) {
       final id = newOpaqueId();
@@ -34,7 +38,7 @@ List<CatalogResource> freshBundleDrafts(
     utf8.decode(ResourceCatalogMapper.encode(incoming)),
   ) as Map<String, dynamic>;
   document['defaultPresetId'] = null;
-  for (final key in ResourceBundleMapper.resourceKeys)
+  for (final key in ResourceBundleMapper.resourceKeys) {
     for (final resource
         in (document[key] as List).cast<Map<String, dynamic>>()) {
       resource['id'] = fresh();
@@ -44,11 +48,14 @@ List<CatalogResource> freshBundleDrafts(
         'worldbooks' => 'entries',
         _ => null,
       };
-      if (childKey != null)
+      if (childKey != null) {
         for (final child
-            in (resource[childKey] as List).cast<Map<String, dynamic>>())
+            in (resource[childKey] as List).cast<Map<String, dynamic>>()) {
           child['id'] = fresh();
+        }
+      }
     }
+  }
   final copied = ResourceCatalogMapper.decode(
     utf8.encode(jsonEncode(document)),
   );

@@ -18,8 +18,9 @@ final class LocalResourceExportRepository
 
   @override
   Future<ResourceExportResult> export(CatalogResource resource) async {
-    if (resource is QuickPhrase)
+    if (resource is QuickPhrase) {
       return saveQuickPhraseExport([resource], save: save);
+    }
     try {
       final bytes = resource is Preset
           ? StPresetExporter.encode(resource)

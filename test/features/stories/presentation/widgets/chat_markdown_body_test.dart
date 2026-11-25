@@ -34,7 +34,7 @@ void main() {
     });
     addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
     const code = '  <script>run()</script>  \r\n';
-    await pump(tester, const ChatMarkdownBody('```html\r\n${code}```'));
+    await pump(tester, const ChatMarkdownBody('```html\r\n$code```'));
     expect(copied, isNull);
     await tester.tap(find.byTooltip('复制代码'));
     await tester.pump();

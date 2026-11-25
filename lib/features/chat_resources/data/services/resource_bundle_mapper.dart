@@ -37,8 +37,9 @@ abstract final class ResourceBundleMapper {
         for (final key in resourceKeys) key: native[key],
       }),
     );
-    if (bytes.length > maxBytes)
+    if (bytes.length > maxBytes) {
       throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+    }
     return Uint8List.fromList(bytes);
   }
 
@@ -54,8 +55,9 @@ abstract final class ResourceBundleMapper {
       if (jsonString(root, 'format') != format ||
           jsonInt(root, 'version') != version ||
           nativeVersion < 6 ||
-          nativeVersion > ResourceCatalogMapper.version)
+          nativeVersion > ResourceCatalogMapper.version) {
         throw const ResourceCatalogException(ResourceCatalogIssue.unsupported);
+      }
       return ResourceCatalogMapper.decode(
         utf8.encode(
           jsonEncode({

@@ -10,9 +10,8 @@ import '../../domain/services/preset_rules.dart';
 class PresetPromptsViewModel extends ChangeNotifier {
   PresetPromptsViewModel(
     List<PresetPrompt> prompts, {
-    String Function() newId = newOpaqueId,
-  }) : _prompts = List.of(prompts),
-       _newId = newId;
+    this._newId = newOpaqueId,
+  }) : _prompts = List.of(prompts);
   final List<PresetPrompt> _prompts;
   final String Function() _newId;
   String _query = '';
@@ -58,8 +57,9 @@ class PresetPromptsViewModel extends ChangeNotifier {
 
   String? updatePrompt(String id, PresetPrompt prompt) {
     final index = _prompts.indexWhere((p) => p.id == id);
-    if (index < 0 || prompt.id != id || prompt.slot != _prompts[index].slot)
+    if (index < 0 || prompt.id != id || prompt.slot != _prompts[index].slot) {
       return '提示词已变更，请重新打开。';
+    }
     return _apply(List.of(_prompts)..[index] = prompt);
   }
 
@@ -88,8 +88,9 @@ class PresetPromptsViewModel extends ChangeNotifier {
         from < 0 ||
         from >= _prompts.length ||
         to < 0 ||
-        to >= _prompts.length)
+        to >= _prompts.length) {
       return;
+    }
     _prompts.insert(to, _prompts.removeAt(from));
     notifyListeners();
   }
@@ -153,18 +154,20 @@ class PresetPromptsViewModel extends ChangeNotifier {
   String? _freshId() {
     for (var attempt = 0; attempt < 32; attempt++) {
       final id = _newId();
-      if (ResourceCatalogLimits.validId(id) && promptById(id) == null)
+      if (ResourceCatalogLimits.validId(id) && promptById(id) == null) {
         return id;
+      }
     }
     return null;
   }
 
   String? _apply(List<PresetPrompt> next) {
     final problem = checkPreset(Preset(id: 'draft', name: '', prompts: next));
-    if (problem != null)
+    if (problem != null) {
       return problem == PresetProblem.tooLarge
           ? '提示词数量或总长度超出限制。'
           : '提示词结构无效，请检查后重试。';
+    }
     _prompts
       ..clear()
       ..addAll(next);

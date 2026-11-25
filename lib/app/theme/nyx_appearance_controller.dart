@@ -234,26 +234,30 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   }
 
   void setBubbleRadius(double value) {
-    if (!value.isFinite || value < 4 || value > 26)
+    if (!value.isFinite || value < 4 || value > 26) {
       throw RangeError.range(value, 4, 26);
+    }
     _update(bubbleRadius: value);
   }
 
   void setBubbleBlur(double value) {
-    if (!value.isFinite || value < 0 || value > 24)
+    if (!value.isFinite || value < 0 || value > 24) {
       throw RangeError.range(value, 0, 24);
+    }
     _update(bubbleBlur: value);
   }
 
   void setBubbleMaxWidth(double value) {
-    if (!value.isFinite || value < 160 || value > 420)
+    if (!value.isFinite || value < 160 || value > 420) {
       throw RangeError.range(value, 160, 420);
+    }
     _update(bubbleMaxWidth: value);
   }
 
   void setMessageSpacing(double value) {
-    if (!value.isFinite || value < 0 || value > 32)
+    if (!value.isFinite || value < 0 || value > 32) {
       throw RangeError.range(value, 0, 32);
+    }
     _update(messageSpacing: value);
   }
 
@@ -263,8 +267,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   void setShowName(bool value) => _update(showName: value);
 
   void setLineHeight(double height) {
-    if (!height.isFinite || height < 1.35 || height > 2.1)
+    if (!height.isFinite || height < 1.35 || height > 2.1) {
       throw RangeError.value(height, 'lineHeight', '必须在 1.35 至 2.1 之间');
+    }
     _update(lineHeight: height);
   }
 
@@ -329,8 +334,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         if (bubbleAlignment != null) _edited.add(_Field.bubbleAlignment);
         if (showAvatar != null) _edited.add(_Field.showAvatar);
         if (showName != null) _edited.add(_Field.showName);
-        if (lineHeight != null || clearLineHeight)
+        if (lineHeight != null || clearLineHeight) {
           _edited.add(_Field.lineHeight);
+        }
         if (readingFont != null) _edited.add(_Field.readingFont);
       } else if (next == current) {
         return;

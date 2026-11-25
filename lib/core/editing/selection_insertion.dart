@@ -9,8 +9,9 @@ TextEditingValue? insertAtSelection(
   final selection = value.selection;
   if (!selection.isValid ||
       selection.end > value.text.length ||
-      !value.composing.isCollapsed)
+      !value.composing.isCollapsed) {
     return null;
+  }
   final text = value.text.replaceRange(
     selection.start,
     selection.end,

@@ -2,8 +2,9 @@
 final class BackgroundImageRef {
   BackgroundImageRef(this.id) {
     final match = RegExp(r'^background-[a-f0-9]{64}\.png$').firstMatch(id);
-    if (match == null || match.end != id.length)
+    if (match == null || match.end != id.length) {
       throw const FormatException('Invalid background asset identity');
+    }
   }
   final String id;
   @override

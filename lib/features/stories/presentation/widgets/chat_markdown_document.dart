@@ -90,7 +90,9 @@ class ChatMarkdownDocument {
 
   static int _prefix(String line) {
     var start = 0;
-    while (start < line.length && start < 3 && line.codeUnitAt(start) == 32) start++;
+    while (start < line.length && start < 3 && line.codeUnitAt(start) == 32) {
+      start++;
+    }
     return start;
   }
 
@@ -100,7 +102,9 @@ class ChatMarkdownDocument {
     final marker = line.codeUnitAt(start);
     if (marker != 96 && marker != 126) return null;
     var end = start;
-    while (end < line.length && line.codeUnitAt(end) == marker) end++;
+    while (end < line.length && line.codeUnitAt(end) == marker) {
+      end++;
+    }
     if (end - start < 3 || (marker == 96 && line.indexOf('`', end) >= 0)) return null;
     return (marker: marker, length: end - start);
   }
@@ -119,7 +123,9 @@ class ChatMarkdownDocument {
     if (unordered) {
       end++;
     } else {
-      while (end < line.length && end - start < 9 && line.codeUnitAt(end) >= 48 && line.codeUnitAt(end) <= 57) end++;
+      while (end < line.length && end - start < 9 && line.codeUnitAt(end) >= 48 && line.codeUnitAt(end) <= 57) {
+        end++;
+      }
       if (end == start || end >= line.length || (line.codeUnitAt(end) != 46 && line.codeUnitAt(end) != 41)) return null;
       end++;
     }
@@ -150,7 +156,9 @@ class _InlineParser {
       if (--remaining < 0) { limited = true; return const []; }
       var end = cursor + 1;
       if (unit != 10) {
-        while (end < text.length && text.codeUnitAt(end) == unit) end++;
+        while (end < text.length && text.codeUnitAt(end) == unit) {
+          end++;
+        }
       }
       delimiters.add(_Token(cursor, end, text.substring(cursor, end)));
       cursor = end;

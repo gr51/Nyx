@@ -63,8 +63,9 @@ abstract final class BoundedRasterImage {
     if (width <= 0 || height <= 0) throw const InvalidRasterImage();
     if (width > maxDimension ||
         height > maxDimension ||
-        width * height > maxPixels)
+        width * height > maxPixels) {
       throw const RasterImageTooLarge();
+    }
   }
 
   static void _inspectPng(Uint8List bytes) {
@@ -81,12 +82,14 @@ abstract final class BoundedRasterImage {
           data.getUint32(offset + 12),
         );
       }
-      if (type == 'acTL' || type == 'fcTL' || type == 'fdAT')
+      if (type == 'acTL' || type == 'fcTL' || type == 'fdAT') {
         throw const InvalidRasterImage();
+      }
       offset += length + 12;
       if (type == 'IEND') {
-        if (length != 0 || offset != bytes.length)
+        if (length != 0 || offset != bytes.length) {
           throw const InvalidRasterImage();
+        }
         return;
       }
     }

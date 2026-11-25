@@ -130,8 +130,9 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         ],
       ),
     );
-    if (mounted && confirmed == true && !saving)
+    if (mounted && confirmed == true && !saving) {
       _report(_prompts.restoreMissing(slot));
+    }
   }
 
   String? _checkHeading(String? value) =>

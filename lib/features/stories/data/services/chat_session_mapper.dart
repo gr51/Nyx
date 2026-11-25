@@ -313,7 +313,9 @@ abstract final class ChatSessionMapper {
     if (openingVisibility == ChatMessageVisibility.deleted && opening.isNotEmpty) _invalid();
     final customTitle = root['customTitle'];
     if (customTitle != null &&
-        (customTitle is! String || !ChatSession.isValidTitle(customTitle))) _invalid();
+        (customTitle is! String || !ChatSession.isValidTitle(customTitle))) {
+      _invalid();
+    }
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,

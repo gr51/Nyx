@@ -474,7 +474,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final model = _model;
     final bookmarks = _bookmarks;
     if (model == null || bookmarks == null || !model.isMessageCurrent(target) ||
-        !bookmarks.canChange || !bookmark.existsIn(model.currentSession)) return;
+        !bookmarks.canChange || !bookmark.existsIn(model.currentSession)) {
+      return;
+    }
     await bookmarks.set(bookmark, added: !bookmarks.contains(bookmark));
     if (!mounted || !model.isSettingsCurrent(target.session) || bookmarks.error == null) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(bookmarks.error!),
@@ -491,7 +493,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       builder: (_) => ListenableBuilder(listenable: model, builder: (context, _) => ChatBookmarksSheet(
         model: bookmarks, isCurrent: model.isSettingsCurrent(token), onNavigate: (bookmark) {
           if (!model.isSettingsCurrent(token) || !bookmark.existsIn(model.currentSession) ||
-              !bookmarks.navigate(bookmark)) return;
+              !bookmarks.navigate(bookmark)) {
+            return;
+          }
           setState(() => _searchOpen = false);
           Navigator.pop(context);
         })));
