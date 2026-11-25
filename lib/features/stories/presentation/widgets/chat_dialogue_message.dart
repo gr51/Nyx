@@ -29,6 +29,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.onDelete,
     this.bookmark,
     this.onBookmark,
+    this.onFork,
     this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
@@ -48,6 +49,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final VoidCallback? onDelete;
   final ChatBookmark? bookmark;
   final VoidCallback? onBookmark;
+  final VoidCallback? onFork;
   final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
@@ -84,6 +86,7 @@ class ChatDialogueMessage extends StatelessWidget {
           onDelete: onDelete,
           bookmark: bookmark,
           onBookmark: onBookmark,
+          onFork: onFork,
           bookmarked: bookmarked,
           isFolded: isFolded,
           isHidden: isHidden,
@@ -109,6 +112,7 @@ class ChatDialogueMessage extends StatelessWidget {
           onFold: _dismissThen(context, onFold),
           onDelete: _dismissThen(context, onDelete),
           onBookmark: _dismissThen(context, onBookmark),
+          onFork: _dismissThen(context, onFork),
           bookmarked: bookmarked,
           isFolded: isFolded,
           isHidden: isHidden,
