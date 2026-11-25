@@ -16,6 +16,7 @@ class LibraryCharacterTile extends StatelessWidget {
     this.onFavorite,
     this.onEditTags,
     this.onExport,
+    this.onEdit,
     this.exportEnabled = true,
     this.exporting = false,
   });
@@ -27,6 +28,7 @@ class LibraryCharacterTile extends StatelessWidget {
   final VoidCallback? onFavorite;
   final VoidCallback? onEditTags;
   final ValueChanged<CharacterCard>? onExport;
+  final VoidCallback? onEdit;
   final bool exportEnabled;
   final bool exporting;
 
@@ -106,6 +108,12 @@ class LibraryCharacterTile extends StatelessWidget {
                             color: theme.colorScheme.primary,
                           ),
                         ),
+                        if (onEdit case final edit?)
+                          TextButton.icon(
+                            onPressed: exportEnabled ? edit : null,
+                            icon: const Icon(Icons.edit_outlined, size: 18),
+                            label: Text(card.source == TestCharacterSource.builtIn ? '创建副本' : '编辑'),
+                          ),
                         TextButton.icon(
                           onPressed: onEditTags,
                           icon: const Icon(Icons.label_outline, size: 18),

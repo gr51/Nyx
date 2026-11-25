@@ -8,9 +8,12 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_export.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
+
 import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.dart';
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
+
+import 'character_editor_page.dart';
 
 /// Character library as a pushed destination; the app owns the root scene.
 class LibraryPage extends StatefulWidget {
@@ -55,6 +58,24 @@ class _LibraryPageState extends State<LibraryPage> {
       if (mounted && saved != null) await _viewModel.loadImported();
     } finally {
       _importing = false;
+    }
+  }
+
+  bool _editing = false;
+
+  Future<void> _editCharacter([CharacterCard? card]) async {
+    final repository = widget.repository;
+    if (repository == null || _editing || _importing || _returningSelection ||
+        _viewModel.exportingId != null || card?.source == TestCharacterSource.test) return;
+    _editing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (context) => CharacterEditorPage(repository: repository, character: card),
+      ));
+      if (mounted && saved == true) await _viewModel.loadImported();
+    } finally {
+      _editing = false;
     }
   }
 
@@ -128,6 +149,12 @@ class _LibraryPageState extends State<LibraryPage> {
     return NyxPageScaffold(
       title: '角色',
       actions: [
+        if (widget.repository != null)
+          IconButton(
+            tooltip: '新建角色',
+            onPressed: _editCharacter,
+            icon: const Icon(Icons.person_add_alt_1_outlined),
+          ),
         IconButton(
           tooltip: '设置',
           onPressed: _openSettings,
@@ -141,6 +168,7 @@ class _LibraryPageState extends State<LibraryPage> {
           onSelect: _selectCharacter,
           onFavorite: _favorite,
           onEditTags: _editTags,
+          onEditCharacter: widget.repository == null ? null : _editCharacter,
           onExport: _viewModel.canExport
               ? (card) => unawaited(_exportCharacter(card))
               : null,
