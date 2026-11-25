@@ -35,12 +35,16 @@ List<ChatMessage> buildChatHistory({
   for (final turn in turns) {
     if (turn.id == pending.id) break;
     if (turn.status != ChatTurnStatus.complete) continue;
-    history.add(
-      ChatMessage(role: ChatMessageRole.user, content: turn.userText),
-    );
-    history.add(
-      ChatMessage(role: ChatMessageRole.assistant, content: turn.assistantText),
-    );
+    if (turn.userVisibility.includedInHistory) {
+      history.add(
+        ChatMessage(role: ChatMessageRole.user, content: turn.userText),
+      );
+    }
+    if (turn.assistantVisibility.includedInHistory) {
+      history.add(
+        ChatMessage(role: ChatMessageRole.assistant, content: turn.assistantText),
+      );
+    }
   }
   history.add(
     ChatMessage(role: ChatMessageRole.user, content: pending.userText),

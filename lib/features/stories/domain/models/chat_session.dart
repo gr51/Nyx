@@ -14,6 +14,7 @@ import '../services/chat_prompt_parts.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
+import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
@@ -37,6 +38,7 @@ final class ChatSession {
     : id = snapshot.id,
       character = snapshot.character,
       opening = snapshot.opening,
+      openingVisibility = snapshot.openingVisibility,
       createdAt = snapshot.createdAt,
       updatedAt = snapshot.updatedAt,
       modelTarget = snapshot.modelTarget,
@@ -58,6 +60,7 @@ final class ChatSession {
 
   /// The greeting as stored: the card's text with its macros left in place.
   String opening;
+  ChatMessageVisibility openingVisibility = ChatMessageVisibility.visible;
   final DateTime createdAt;
   DateTime updatedAt;
   ModelTarget? modelTarget;
@@ -97,7 +100,8 @@ final class ChatSession {
 
   bool selectOpening(int index) {
     final choices = openingChoices;
-    if (turns.isNotEmpty || index < 0 || index >= choices.length) return false;
+    if (openingVisibility == ChatMessageVisibility.deleted ||
+        turns.isNotEmpty || index < 0 || index >= choices.length) return false;
     if (opening == choices[index]) return true;
     opening = choices[index];
     _openingText = null;
@@ -116,6 +120,7 @@ final class ChatSession {
   /// this conversation, so every rebuild and request reads the same text; only
   /// a change of [persona] or [opening] rewrites it.
   String get openingText {
+    if (openingVisibility == ChatMessageVisibility.deleted) return '';
     final shown = _openingText;
     if (shown != null &&
         _openingPersona == persona &&
@@ -142,11 +147,21 @@ final class ChatSession {
     repeatable: repeatable,
   ).withValues({MacroValue.greeting: opening});
 
-  String get title => turns.isEmpty ? '新对话' : turns.first.userText;
+  String get title {
+    for (final turn in turns) {
+      if (turn.userVisibility.includedInHistory) return turn.userText;
+    }
+    return '新对话';
+  }
+
   String get preview {
-    if (turns.isEmpty) return draft.isEmpty ? openingText : draft;
-    final last = turns.last;
-    return last.assistantText.isEmpty ? last.userText : last.assistantText;
+    for (final turn in turns.reversed) {
+      if (turn.assistantVisibility.includedInHistory &&
+          turn.assistantText.isNotEmpty) return turn.assistantText;
+      if (turn.userVisibility.includedInHistory) return turn.userText;
+    }
+    if (draft.isNotEmpty) return draft;
+    return openingVisibility.includedInHistory ? openingText : '';
   }
 
   bool get dirty => revision > savedRevision;
@@ -161,6 +176,7 @@ final class ChatSession {
     id: id,
     character: character,
     opening: opening,
+    openingVisibility: openingVisibility,
     createdAt: createdAt,
     updatedAt: updatedAt,
     revision: revision,
@@ -178,7 +194,11 @@ final class ChatSession {
 
   /// The conversation up to and including [pending], as resources read it.
   List<ChatMessage> historyFor(ChatTurn pending) =>
-      buildChatHistory(opening: openingText, turns: turns, pending: pending);
+      buildChatHistory(
+        opening: openingVisibility.includedInHistory ? openingText : '',
+        turns: turns,
+        pending: pending,
+      );
 
   /// The whole request around [history], laid out by [preset] or, without
   /// one, by the standard preset. [lore] is activated worldbook text.

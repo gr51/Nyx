@@ -21,6 +21,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.onFold,
     this.onDelete,
     this.isFolded = false,
+    this.isHidden = false,
     this.statusLabel,
   });
 
@@ -34,6 +35,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
   final bool isFolded;
+  final bool isHidden;
   final String? statusLabel;
 
   String get speakerLabel {
@@ -43,8 +45,13 @@ class ChatDialogueMessage extends StatelessWidget {
 
   int get replyCount => isUser ? 1 : alternatives.length + 1;
 
-  String textAt(int replyIndex) =>
-      replyIndex == 0 ? body : alternatives[replyIndex - 1];
+  String textAt(int replyIndex) => isHidden
+      ? '消息已隐藏'
+      : isFolded
+      ? '消息已折叠'
+      : replyIndex == 0 ? body : alternatives[replyIndex - 1];
+
+  VoidCallback? get onReveal => isHidden ? onHide : isFolded ? onFold : null;
 
   Widget withReply(int replyIndex) => replyIndex == 0
       ? this
@@ -59,16 +66,17 @@ class ChatDialogueMessage extends StatelessWidget {
           onFold: onFold,
           onDelete: onDelete,
           isFolded: isFolded,
+          isHidden: isHidden,
           statusLabel: statusLabel,
         );
 
-  Future<void> _showContextSheet(BuildContext context) =>
+  Future<void> showContextSheet(BuildContext context) =>
       showModalBottomSheet<void>(
         context: context,
         useSafeArea: true,
         showDragHandle: true,
         builder: (context) => MessageContextSheet(
-          preview: body,
+          preview: isHidden || isFolded ? null : body,
           onCopy: onCopy,
           onEdit: onEdit == null
               ? null
@@ -76,12 +84,19 @@ class ChatDialogueMessage extends StatelessWidget {
                   Navigator.pop(context);
                   onEdit!();
                 },
-          onHide: onHide,
-          onFold: onFold,
-          onDelete: onDelete,
+          onHide: _dismissThen(context, onHide),
+          onFold: _dismissThen(context, onFold),
+          onDelete: _dismissThen(context, onDelete),
           isFolded: isFolded,
+          isHidden: isHidden,
         ),
       );
+
+  VoidCallback? _dismissThen(BuildContext context, VoidCallback? action) =>
+      action == null ? null : () {
+        Navigator.pop(context);
+        action();
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -90,7 +105,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final novel = nyx.layoutMode == NyxLayoutMode.novel;
     final userBubble = isUser && !novel;
     final content = GestureDetector(
-      onLongPress: () => _showContextSheet(context),
+      onLongPress: () => showContextSheet(context),
       child: Semantics(
         hint: '长按打开消息操作',
         child: Column(
@@ -98,7 +113,13 @@ class ChatDialogueMessage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
-            if (body.isNotEmpty)
+            if (isHidden || isFolded)
+              TextButton.icon(
+                onPressed: onReveal,
+                icon: Icon(isHidden ? Icons.visibility_outlined : Icons.unfold_more_rounded),
+                label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
+              )
+            else if (body.isNotEmpty)
               ChatSearchText(
                 body,
                 style: theme.textTheme.bodyMedium?.copyWith(

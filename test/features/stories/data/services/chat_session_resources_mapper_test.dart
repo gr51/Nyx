@@ -106,7 +106,7 @@ void main() {
       );
       expect(restored.resources, const ChatResourceSelection.empty());
       expect(restored.turns.single.resourcePins, isNull);
-      expect(ChatSessionMapper.encode(restored)['version'], 8);
+      expect(ChatSessionMapper.encode(restored)['version'], ChatSessionMapper.currentVersion);
     });
   }
   test('v4 plugins 只迁短语引用，顺序保留且可反复读取', () {
@@ -126,7 +126,7 @@ void main() {
       expect(restored.resources.worldbookIds, ['book-b', 'book-a']);
       expect(restored.resources.characterWorldbookId, isNull);
       final written = ChatSessionMapper.encode(restored);
-      expect(written['version'], 8);
+      expect(written['version'], ChatSessionMapper.currentVersion);
       final selection = written['resources'] as Map;
       expect(selection['quickPhrases'], ['phrase-a']);
       expect(selection.containsKey('plugins'), isFalse);
