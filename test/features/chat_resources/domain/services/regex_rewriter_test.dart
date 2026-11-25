@@ -174,6 +174,12 @@ void main() {
         final literal = _rule('/cat/', text).copyWith(literalReplacement: true);
         expect(await reply('cat', [literal]), text);
         expect(await reply('cat cat', [literal]), '$text cat');
+        expect(
+          await reply('cat', [
+            literal.copyWith(replacement: '{{char}} {{match}}'),
+          ], macros: _macros),
+          '{{char}} {{match}}',
+        );
         expect(literal.copyWith(name: 'renamed').literalReplacement, isTrue);
         expect(
           await reply('cat', [literal.copyWith(literalReplacement: false)]),

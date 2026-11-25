@@ -190,6 +190,27 @@ void main() {
     expect(saved.single.pattern, '/({{char}}/g');
   });
 
+  testWidgets('macro patterns still validate unknown and duplicate flags', (
+    tester,
+  ) async {
+    final saved = await _open(
+      tester,
+      rule: _think.copyWith(
+        pattern: '/({{char}}/g',
+        macroMode: RegexMacroMode.raw,
+      ),
+    );
+    for (final pattern in ['/{{char}}/z', '/{{char}}/gg', '/{{char}}/gy']) {
+      await tester.enterText(find.byKey(_pattern), pattern);
+      await _save(tester);
+      expect(find.text('不是有效的正则表达式'), findsOneWidget);
+      expect(saved, isEmpty);
+    }
+    await tester.enterText(find.byKey(_pattern), '/({{char}}/g');
+    await _save(tester);
+    expect(saved.single.pattern, '/({{char}}/g');
+  });
+
   testWidgets(
     'migrated literal mode is visible, preserved and can be changed',
     (tester) async {

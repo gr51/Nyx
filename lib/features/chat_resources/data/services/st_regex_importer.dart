@@ -86,9 +86,7 @@ List<RegexRule> importStRegexScripts(
           (false, false) => RegexScope.message,
         },
         // With macros in it, only the conversation can tell what it becomes.
-        enabled:
-            raw['disabled'] != true &&
-            (macroMode != RegexMacroMode.none || RegexPattern.isValid(pattern)),
+        enabled: raw['disabled'] != true && _usablePattern(pattern, macroMode),
         runOnEdit: raw['runOnEdit'] == true,
         macroMode: macroMode,
         minDepth: _depth(raw['minDepth']),
@@ -104,6 +102,16 @@ List<RegexRule> importStRegexScripts(
     );
   }
   return rules;
+}
+
+bool _usablePattern(String written, RegexMacroMode macroMode) {
+  try {
+    final pattern = RegexPattern.parse(written);
+    if (macroMode == RegexMacroMode.none) pattern.compile();
+    return true;
+  } on FormatException {
+    return false;
+  }
 }
 
 RegexMacroMode _macroMode(Object? value) => switch (value) {

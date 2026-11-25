@@ -24,9 +24,17 @@ class RegexReplaceFields extends StatelessWidget {
     final text = value ?? '';
     if (text.isEmpty) return '请填写查找式';
     if (text.contains('\u0000')) return '查找式包含无效字符';
-    // With macros in it, only a conversation can tell what it becomes.
-    if (draft.choices.value.macroMode != RegexMacroMode.none) return null;
-    return RegexPattern.isValid(text) ? null : '不是有效的正则表达式';
+    try {
+      // Flags are independent of unresolved macros and must always be valid.
+      final pattern = RegexPattern.parse(text);
+      // Only a conversation can compile the expanded source of a macro rule.
+      if (draft.choices.value.macroMode == RegexMacroMode.none) {
+        pattern.compile();
+      }
+      return null;
+    } on FormatException {
+      return '不是有效的正则表达式';
+    }
   }
 
   @override
@@ -218,7 +226,7 @@ class RegexAdvancedFields extends StatelessWidget {
         SwitchListTile(
           key: const Key('regex-literal-replacement'),
           contentPadding: EdgeInsets.zero,
-          title: const Text('不代入分组或整段匹配'),
+          title: const Text('替换文本按原文插入'),
           value: chosen.literalReplacement,
           onChanged: (value) =>
               draft.choose((rule) => rule.copyWith(literalReplacement: value)),
