@@ -85,6 +85,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     ModelProvider? provider,
     ModelRoutingGroup? group,
     bool routing = false,
+    bool duplicate = false,
   }) async {
     if (_opening || _model.busy || !_model.loaded) return;
     if (routing && group == null && !_hasModels) return _prepareModels();
@@ -96,11 +97,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                 repository: _repository,
                 configuration: _model.configuration,
                 group: group,
+                duplicate: duplicate,
               )
             : ModelProviderPage(
                 repository: _repository,
                 configuration: _model.configuration,
                 provider: provider,
+                duplicate: duplicate,
               ),
       ),
     );
@@ -338,6 +341,11 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                             busy: _model.busy,
                             onEdit: (group) =>
                                 _open(group: group, routing: true),
+                            onDuplicate: (group) => _open(
+                              group: group,
+                              routing: true,
+                              duplicate: true,
+                            ),
                             onDelete: _deleteGroup,
                             onPick: (group, ref) =>
                                 _notify(_model.pickMember(group, ref)),
@@ -348,6 +356,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                             providers: _model.configuration.providers,
                             busy: _model.busy,
                             onEdit: (provider) => _open(provider: provider),
+                            onDuplicate: (provider) =>
+                                _open(provider: provider, duplicate: true),
                             onDelete: _deleteProvider,
                           ),
                   ],

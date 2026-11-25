@@ -14,11 +14,12 @@ class ModelProviderList extends StatelessWidget {
     required this.providers,
     required this.busy,
     required this.onEdit,
+    required this.onDuplicate,
     required this.onDelete,
   });
   final List<ModelProvider> providers;
   final bool busy;
-  final ValueChanged<ModelProvider> onEdit, onDelete;
+  final ValueChanged<ModelProvider> onEdit, onDuplicate, onDelete;
   @override
   Widget build(BuildContext context) => ListView(
     children: [
@@ -30,8 +31,12 @@ class ModelProviderList extends StatelessWidget {
           trailing: PopupMenuButton<String>(
             tooltip: '供应商操作',
             enabled: !busy,
-            onSelected: (_) => onDelete(provider),
+            onSelected: (action) {
+              if (action == 'duplicate') onDuplicate(provider);
+              if (action == 'delete') onDelete(provider);
+            },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
               const PopupMenuItem(value: 'delete', child: Text('删除')),
             ],
           ),
@@ -46,12 +51,13 @@ class ModelRoutingList extends StatelessWidget {
     required this.configuration,
     required this.busy,
     required this.onEdit,
+    required this.onDuplicate,
     required this.onDelete,
     required this.onPick,
   });
   final ModelConfiguration configuration;
   final bool busy;
-  final ValueChanged<ModelRoutingGroup> onEdit, onDelete;
+  final ValueChanged<ModelRoutingGroup> onEdit, onDuplicate, onDelete;
   final void Function(ModelRoutingGroup, ModelReference) onPick;
   @override
   Widget build(BuildContext context) => ListView(
@@ -68,8 +74,12 @@ class ModelRoutingList extends StatelessWidget {
               trailing: PopupMenuButton<String>(
                 tooltip: '路由操作',
                 enabled: !busy,
-                onSelected: (_) => onDelete(group),
+                onSelected: (action) {
+                  if (action == 'duplicate') onDuplicate(group);
+                  if (action == 'delete') onDelete(group);
+                },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'duplicate', child: Text('复制为新项')),
                   const PopupMenuItem(value: 'delete', child: Text('删除')),
                 ],
               ),

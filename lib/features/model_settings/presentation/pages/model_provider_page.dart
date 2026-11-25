@@ -17,10 +17,12 @@ class ModelProviderPage extends StatefulWidget {
     required this.repository,
     required this.configuration,
     this.provider,
-  });
+    this.duplicate = false,
+  }) : assert(!duplicate || provider != null);
   final ModelConnectionRepository repository;
   final ModelConfiguration configuration;
   final ModelProvider? provider;
+  final bool duplicate;
   @override
   State<ModelProviderPage> createState() => _ModelProviderPageState();
 }
@@ -30,6 +32,7 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     repository: widget.repository,
     configuration: widget.configuration,
     provider: widget.provider,
+    duplicate: widget.duplicate,
   );
   final _editor = GlobalKey<ModelEditorScaffoldState>();
   final _nameFocus = FocusNode(),
@@ -121,7 +124,11 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     listenable: _model,
     builder: (context, _) => ModelEditorScaffold(
       key: _editor,
-      title: widget.provider == null ? '添加供应商' : '编辑供应商',
+      title: widget.duplicate
+          ? '复制为新供应商'
+          : widget.provider == null
+          ? '添加供应商'
+          : '编辑供应商',
       dirty: _model.dirty,
       saving: _model.saving,
       onSave: _save,

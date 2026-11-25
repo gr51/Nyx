@@ -16,15 +16,29 @@ import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 import 'model_connection_feedback.dart';
+import 'model_copy_name.dart';
 
 final class ModelProviderViewModel extends ChangeNotifier {
   ModelProviderViewModel({
     required this.repository,
     required ModelConfiguration configuration,
     ModelProvider? provider,
-  }) : _base = configuration,
-       id = provider?.id ?? 'provider-${newOpaqueId()}' {
-    _assign(provider);
+    bool duplicate = false,
+  }) : assert(!duplicate || provider != null),
+       _base = configuration,
+       id = duplicate || provider == null
+           ? 'provider-${newOpaqueId()}'
+           : provider.id {
+    _assign(duplicate ? null : provider);
+    if (duplicate && provider != null) {
+      name.text = modelCopyName(
+        provider.name,
+        configuration.providers.map((item) => item.name),
+      );
+      baseUrl.text = provider.baseUrl;
+      _modelIds = [...provider.modelIds];
+      _last = _input;
+    }
     name.addListener(_edit);
     baseUrl.addListener(_edit);
     apiKey.addListener(_edit);

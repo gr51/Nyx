@@ -3,10 +3,12 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_failure.dart';
 import 'package:nyx/features/model_settings/presentation/view_models/model_provider_view_model.dart';
 
 import '../../../../support/memory_model_connection_repository.dart';
+import '../../../../support/model_settings_fixture.dart';
 
 void main() {
   late MemoryModelConnectionRepository repository;
@@ -146,5 +148,67 @@ void main() {
       repository: repository,
       configuration: ModelConfiguration(),
     );
+  });
+
+  test('复制供应商只在显式保存后新增且不复制密钥或改变目标', () async {
+    final configuration = modelConfigurationFixture(
+      withGroup: true,
+      currentTarget: const RoutingModelTarget('route-a'),
+    );
+    repository.configuration = configuration;
+    final source = configuration.providers.first;
+    final copy = ModelProviderViewModel(
+      repository: repository,
+      configuration: configuration,
+      provider: source,
+      duplicate: true,
+    );
+    addTearDown(copy.dispose);
+
+    expect(copy.id, isNot(source.id));
+    expect(copy.name.text, '${source.name}（副本）');
+    expect(copy.baseUrl.text, source.baseUrl);
+    expect(copy.apiKey.text, isEmpty);
+    expect(copy.modelIds, source.modelIds);
+    expect(copy.dirty, isTrue);
+    expect(repository.configuration, same(configuration));
+    expect(repository.saveAttempts, 0);
+    expect(repository.fetchAttempts, 0);
+
+    final saved = await copy.save();
+    expect(saved, isNotNull);
+    expect(saved!.providers.length, configuration.providers.length + 1);
+    expect(saved.provider(source.id), same(source));
+    expect(saved.provider(copy.id)!.apiKey, isEmpty);
+    expect(saved.provider(copy.id)!.modelIds, source.modelIds);
+    expect(saved.groups, configuration.groups);
+    expect(saved.currentTarget, configuration.currentTarget);
+    expect(copy.dirty, isFalse);
+    expect(repository.fetchAttempts, 0);
+  });
+
+  test('供应商复制草稿不覆盖并发配置，重新读取也不恢复源密钥', () async {
+    final configuration = modelConfigurationFixture();
+    repository.configuration = configuration;
+    final copy = ModelProviderViewModel(
+      repository: repository,
+      configuration: configuration,
+      provider: configuration.providers.first,
+      duplicate: true,
+    );
+    addTearDown(copy.dispose);
+    final concurrent = configuration
+        .select(const DirectModelTarget(testReferenceB))
+        .withRevision(configuration.revision + 1);
+    repository.configuration = concurrent;
+
+    expect(await copy.save(), isNull);
+    expect(copy.conflict, isTrue);
+    expect(copy.dirty, isTrue);
+    expect(repository.configuration, same(concurrent));
+    await copy.reload();
+    expect(copy.apiKey.text, isEmpty);
+    expect(repository.configuration.provider(copy.id), isNull);
+    expect(repository.fetchAttempts, 0);
   });
 }

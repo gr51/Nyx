@@ -124,4 +124,76 @@ void main() {
     expect(await model.save(), isNotNull);
     expect(model.dirty, isFalse);
   });
+
+  for (final strategy in ModelRoutingStrategy.values) {
+    test('复制路由保留成员顺序、策略预算和目标 ${strategy.name}', () async {
+      final configuration = modelConfigurationFixture(
+        withGroup: true,
+        currentTarget: const RoutingModelTarget('route-a'),
+      ).putGroup(
+        ModelRoutingGroup(
+          id: 'route-a',
+          name: '源路由',
+          members: [testReferenceB, testReferenceA],
+          strategy: strategy,
+          picked: testReferenceA,
+          maxAttempts: strategy == ModelRoutingStrategy.ordered ? 2 : 1,
+        ),
+      );
+      repository.configuration = configuration;
+      final source = configuration.groups.single;
+      final copy = ModelRoutingViewModel(
+        repository: repository,
+        configuration: configuration,
+        group: source,
+        duplicate: true,
+      );
+      addTearDown(copy.dispose);
+
+      expect(copy.id, isNot(source.id));
+      expect(copy.name.text, '源路由（副本）');
+      expect(copy.members, source.members);
+      expect(copy.strategy, source.strategy);
+      expect(copy.picked, source.picked);
+      expect(copy.maxAttempts, source.maxAttempts);
+      expect(copy.dirty, isTrue);
+      expect(repository.configuration, same(configuration));
+      expect(repository.saveAttempts, 0);
+
+      final saved = await copy.save();
+      expect(saved, isNotNull);
+      expect(saved!.groups.length, 2);
+      expect(saved.group(source.id), same(source));
+      expect(saved.group(copy.id)!.sameRouting(source), isTrue);
+      expect(saved.group(copy.id)!.version, 1);
+      expect(saved.providers, configuration.providers);
+      expect(saved.currentTarget, configuration.currentTarget);
+      expect(copy.dirty, isFalse);
+      expect(repository.fetchAttempts, 0);
+    });
+  }
+
+  test('路由复制草稿不覆盖并发移除的成员配置', () async {
+    final configuration = modelConfigurationFixture(withGroup: true);
+    repository.configuration = configuration;
+    final copy = ModelRoutingViewModel(
+      repository: repository,
+      configuration: configuration,
+      group: configuration.groups.single,
+      duplicate: true,
+    );
+    addTearDown(copy.dispose);
+    final concurrent = configuration
+        .removeGroup('route-a')
+        .removeProvider('provider-b')
+        .withRevision(configuration.revision + 1);
+    repository.configuration = concurrent;
+
+    expect(await copy.save(), isNull);
+    expect(copy.conflict, isTrue);
+    expect(copy.dirty, isTrue);
+    expect(repository.configuration, same(concurrent));
+    expect(repository.configuration.group(copy.id), isNull);
+    expect(repository.fetchAttempts, 0);
+  });
 }

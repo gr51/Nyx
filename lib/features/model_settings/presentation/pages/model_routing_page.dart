@@ -17,10 +17,12 @@ class ModelRoutingPage extends StatefulWidget {
     required this.repository,
     required this.configuration,
     this.group,
-  });
+    this.duplicate = false,
+  }) : assert(!duplicate || group != null);
   final ModelConnectionRepository repository;
   final ModelConfiguration configuration;
   final ModelRoutingGroup? group;
+  final bool duplicate;
   @override
   State<ModelRoutingPage> createState() => _ModelRoutingPageState();
 }
@@ -30,6 +32,7 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
     repository: widget.repository,
     configuration: widget.configuration,
     group: widget.group,
+    duplicate: widget.duplicate,
   );
   final _nameFocus = FocusNode();
   bool _pickerOpen = false;
@@ -95,7 +98,11 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) => ModelEditorScaffold(
-      title: widget.group == null ? '添加路由' : '编辑路由',
+      title: widget.duplicate
+          ? '复制为新路由'
+          : widget.group == null
+          ? '添加路由'
+          : '编辑路由',
       dirty: _model.dirty,
       saving: _model.saving,
       onSave: _save,

@@ -11,6 +11,7 @@ import '../../domain/models/model_routing_group.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
+import 'model_copy_name.dart';
 
 String routingStrategyLabel(ModelRoutingStrategy strategy) =>
     switch (strategy) {
@@ -24,9 +25,21 @@ final class ModelRoutingViewModel extends ChangeNotifier {
     required this.repository,
     required ModelConfiguration configuration,
     ModelRoutingGroup? group,
-  }) : _base = configuration,
-       id = group?.id ?? 'route-${newOpaqueId()}' {
-    _assign(group);
+    bool duplicate = false,
+  }) : assert(!duplicate || group != null),
+       _base = configuration,
+       id = duplicate || group == null ? 'route-${newOpaqueId()}' : group.id {
+    _assign(duplicate ? null : group);
+    if (duplicate && group != null) {
+      name.text = modelCopyName(
+        group.name,
+        configuration.groups.map((item) => item.name),
+      );
+      _members = [...group.members];
+      _strategy = group.strategy;
+      _picked = group.picked;
+      _maxAttempts = group.maxAttempts;
+    }
     name.addListener(_edit);
   }
 
