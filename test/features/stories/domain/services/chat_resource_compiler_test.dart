@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
-import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'package:nyx/features/stories/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';

@@ -8,7 +8,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
-import 'regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';

@@ -6,9 +6,9 @@ import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
-import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'chat_resource_compiler.dart';
 
-import 'worldbook_activation.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_scan_settings.dart';
 
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';

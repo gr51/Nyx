@@ -1,7 +1,7 @@
 // 严格编解码会话资源选择与回合修订引用，不接受资源正文或未知字段。
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
-import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import '../../domain/services/chat_resource_compiler.dart';
 
 import '../../domain/models/chat_resource_pin.dart';
 import '../../domain/models/chat_resource_selection.dart';
