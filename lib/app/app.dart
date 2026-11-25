@@ -41,6 +41,8 @@ import 'package:nyx/features/stories/data/repositories/http_chat_generation_repo
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_history_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
+import 'package:nyx/features/stories/data/repositories/local_chat_bookmark_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_bookmark_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
@@ -60,6 +62,7 @@ class NyxApp extends StatefulWidget {
     this.personaExchange = const LocalPersonaExchangeRepository(),
     this.modelConfigurationExchange = const LocalModelConfigurationExchangeRepository(),
     this.historyRepository,
+    this.bookmarkRepository = const LocalChatBookmarkRepository(),
     this.onboardingRepository = const LocalOnboardingRepository(),
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
@@ -80,6 +83,7 @@ class NyxApp extends StatefulWidget {
   final PersonaExchangeRepository? personaExchange;
   final ModelConfigurationExchangeRepository? modelConfigurationExchange;
   final ChatHistoryRepository? historyRepository;
+  final ChatBookmarkRepository? bookmarkRepository;
   final OnboardingRepository onboardingRepository;
   final ModelConnectionRepository modelConnectionRepository;
   final ChatGenerationRepository chatGenerationRepository;
@@ -277,6 +281,7 @@ class _NyxAppState extends State<NyxApp> {
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
         history: _history,
+        bookmarks: widget.bookmarkRepository,
         characters: widget.characterRepository,
         resources: _resources,
         regex: _regex,
@@ -333,6 +338,7 @@ class _NyxHome extends StatelessWidget {
     required this.generation,
     required this.sessions,
     required this.history,
+    required this.bookmarks,
     required this.characters,
     required this.resources,
     required this.regex,
@@ -351,6 +357,7 @@ class _NyxHome extends StatelessWidget {
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
   final ChatHistoryRepository history;
+  final ChatBookmarkRepository? bookmarks;
   final CharacterRepository characters;
   final ResourceCatalogRepository resources;
   final RegexMatcher regex;
@@ -412,6 +419,7 @@ class _NyxHome extends StatelessWidget {
     generationRepository: generation,
     sessionRepository: sessions,
     historyRepository: history,
+    bookmarkRepository: bookmarks,
     characterRepository: characters,
     resourceRepository: resources,
     regexMatcher: regex,
