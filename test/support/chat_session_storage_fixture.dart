@@ -25,6 +25,7 @@ CharacterCard storageCharacter({
 /// Removes what versions 1-7 did not store yet: the reference to the
 /// character's own worldbook (added in 8).
 void stripFieldsAfterV8(Map<String, dynamic> document) {
+  document.remove('sessionNote');
   document.remove('customTitle');
   document.remove('openingVisibility');
   for (final turn in document['turns'] as List) {

@@ -72,6 +72,7 @@ void main() {
   test('legacy v8 defaults visible; current schema rejects deleted retained text', () {
     final document = ChatSessionMapper.encode(messageEditSnapshot());
     document['version'] = 8;
+    document.remove('sessionNote');
     document.remove('customTitle');
     document.remove('openingVisibility');
     for (final turn in document['turns'] as List) {

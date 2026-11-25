@@ -20,6 +20,8 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onClose,
     this.onUseGlobalModel,
     this.onOpenPersona,
+    this.onOpenSessionNote,
+    this.sessionNoteEnabled = false,
     this.personaLabel = '未设置人设',
     this.followsDefaultPersona = true,
     this.modelLabel = '未选择模型',
@@ -45,6 +47,8 @@ class CurrentSessionDrawer extends StatelessWidget {
 
   /// Null where personas are not available; the entry is then hidden.
   final VoidCallback? onOpenPersona;
+  final VoidCallback? onOpenSessionNote;
+  final bool sessionNoteEnabled;
   final String personaLabel;
   final bool followsDefaultPersona;
   final String modelLabel;
@@ -158,6 +162,15 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                     child: Text('会话资源', style: theme.textTheme.labelMedium),
                   ),
+                  if (onOpenSessionNote case final note?)
+                    ListTile(
+                      key: const Key('current-session-note'),
+                      title: const Text('会话备注'),
+                      subtitle: Text(sessionNoteEnabled ? '仅此会话 · 已启用' : '仅此会话'),
+                      leading: const Icon(Icons.sticky_note_2_outlined),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: hasSession ? _afterClose(context, note) : null,
+                    ),
                   for (final (title, icon, open) in [
                     ('预设', Icons.tune_rounded, onOpenPresets),
                     ('世界书', Icons.menu_book_outlined, onOpenLorebooks),

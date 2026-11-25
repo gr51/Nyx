@@ -8,6 +8,7 @@ import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
+import 'chat_session_note.dart';
 import 'chat_turn.dart';
 
 final class ChatSessionSnapshot {
@@ -21,6 +22,7 @@ final class ChatSessionSnapshot {
     required this.revision,
     required List<ChatTurn> turns,
     this.customTitle,
+    this.sessionNote = const ChatSessionNote(),
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -44,6 +46,7 @@ final class ChatSessionSnapshot {
   final DateTime updatedAt;
   final int revision;
   final String? customTitle;
+  final ChatSessionNote sessionNote;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -77,6 +80,7 @@ final class ChatSessionSnapshot {
     updatedAt: updatedAt,
     revision: revision,
     customTitle: customTitle,
+    sessionNote: sessionNote,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

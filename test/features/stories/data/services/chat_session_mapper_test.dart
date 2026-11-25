@@ -157,6 +157,7 @@ void main() {
 
   test('v10 visibility survives migration to optional custom titles', () {
     final document = _document()..['version'] = 10;
+    document.remove('sessionNote');
     document.remove('customTitle');
     expect(_decode(document).customTitle, isNull);
     expect(ChatSessionMapper.encode(_decode(document))['customTitle'], isNull);

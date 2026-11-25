@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_session_note.dart';
 import '../models/chat_turn.dart';
 
 /// Where notes without an order of their own are sorted at a depth.
@@ -96,6 +97,7 @@ String cardInstruction(String cardText, String original, MacroContext context) {
 List<DepthNote> contextNotes({
   required CharacterCard character,
   required Persona? persona,
+  ChatSessionNote sessionNote = const ChatSessionNote(),
   required ActivatedLore lore,
   required String Function(String text) expand,
 }) {
@@ -107,6 +109,13 @@ List<DepthNote> contextNotes({
         order: defaultNoteOrder,
         role: cardNote.role,
         text: expand(cardNote.prompt),
+      ),
+    if (sessionNote.enabled && sessionNote.valid && sessionNote.text.trim().isNotEmpty)
+      (
+        depth: sessionNote.depth,
+        order: defaultNoteOrder + 1,
+        role: sessionNote.role,
+        text: expand(sessionNote.text),
       ),
     if (persona != null && persona.placement == PersonaPlacement.atDepth)
       (
