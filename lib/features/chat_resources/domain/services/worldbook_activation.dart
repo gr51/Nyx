@@ -15,6 +15,8 @@ final class WorldbookScanSettings {
     this.matchWholeWords = false,
     this.recursive = true,
     this.budget = 32768,
+    this.minimumActivations = 0,
+    this.minimumDepthMax = 0,
   });
 
   final int scanDepth;
@@ -24,6 +26,8 @@ final class WorldbookScanSettings {
 
   /// Admission budget in UTF-16 code units, not provider token usage.
   final int budget;
+  final int minimumActivations;
+  final int minimumDepthMax;
 }
 
 const _maxPasses = 32;
@@ -111,7 +115,13 @@ WorldbookActivationResult evaluateWorldbooks({
   var used = 0;
   var overflowed = false;
   var recursing = false;
-  for (var pass = 0; pass < _maxPasses; pass++) {
+  var depth = settings.scanDepth.clamp(0, WorldbookEntry.maxScanDepth);
+  var recursionPasses = 0;
+  final maximumDepth = min(messages.length, settings.minimumDepthMax > 0
+      ? min(settings.minimumDepthMax, WorldbookEntry.maxScanDepth)
+      : WorldbookEntry.maxScanDepth);
+  while (true) {
+    scan.beginPass(depth, recursing);
     final matching = <_Candidate>[
       for (final candidate in entries)
         if (!activated.containsKey(candidate) &&
@@ -150,9 +160,21 @@ WorldbookActivationResult evaluateWorldbooks({
       activated[candidate] = text;
       if (!entry.preventRecursion) added.add(text);
     }
-    if (!settings.recursive || overflowed || added.isEmpty) break;
-    scan.addRecursion(added);
-    recursing = true;
+    if (overflowed) break;
+    if (settings.recursive) {
+      scan.addRecursion(added);
+      if (recursionPasses < _maxPasses &&
+          (added.isNotEmpty || (!recursing && scan.hasRecursion))) {
+        recursing = true;
+        recursionPasses++;
+        continue;
+      }
+    }
+    if (settings.minimumActivations <= 0 ||
+        activated.length >= settings.minimumActivations ||
+        depth >= maximumDepth) break;
+    depth++;
+    recursing = false;
   }
   for (final candidate in activated.keys) {
     final entry = candidate.entry;
@@ -283,6 +305,16 @@ final class _ScanText {
   final String Function(String text) _expand;
   final _recursion = <String>[];
   final _texts = <(int, bool), String>{};
+  var _depth = 0;
+  var _includeRecursion = false;
+
+  bool get hasRecursion => _recursion.isNotEmpty;
+
+  void beginPass(int depth, bool includeRecursion) {
+    _depth = depth;
+    _includeRecursion = includeRecursion;
+    _texts.clear();
+  }
 
   void addRecursion(List<String> texts) {
     _recursion.addAll(texts);
@@ -290,7 +322,7 @@ final class _ScanText {
   }
 
   bool matches(WorldbookEntry entry) {
-    final depth = entry.scanDepth ?? _settings.scanDepth;
+    final depth = (entry.scanDepth ?? _depth).clamp(0, WorldbookEntry.maxScanDepth);
     if (depth <= 0) return false;
     final caseSensitive = entry.caseSensitive ?? _settings.caseSensitive;
     final text = _texts[(depth, caseSensitive)] ??= _text(depth, caseSensitive);
@@ -309,7 +341,7 @@ final class _ScanText {
 
   String _text(int depth, bool caseSensitive) {
     final from = _messages.length > depth ? _messages.length - depth : 0;
-    final text = [..._messages.skip(from).toList().reversed, ..._recursion].join('\n');
+    final text = [..._messages.skip(from).toList().reversed, if (_includeRecursion) ..._recursion].join('\n');
     return caseSensitive ? text : text.toLowerCase();
   }
 
