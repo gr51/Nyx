@@ -308,7 +308,10 @@ abstract final class ChatSessionMapper {
     if (greetings is! List) _invalid();
     if (greetings.length > maxGreetings) _tooLarge();
     for (final greeting in greetings) {
-      if (greeting is! String || greeting.trim().isEmpty) _invalid();
+      if (greeting is! String ||
+          (greeting.isNotEmpty && greeting.trim().isEmpty)) {
+        _invalid();
+      }
       if (greeting.length > maxCharacterText) _tooLarge();
     }
     String prompt(String key) =>

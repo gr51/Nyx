@@ -26,6 +26,7 @@ import '../view_models/chat_view_model.dart';
 import '../widgets/chat_action_sheet.dart';
 import '../widgets/chat_conversation.dart';
 import '../widgets/chat_empty_state.dart';
+import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_drawer.dart';
 import '../widgets/chat_session_status.dart';
@@ -539,6 +540,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onConfigure: _openModelPicker,
             onNewResourceSend: model.sendWithCurrentResources,
           );
+    final header = ChatHeader(
+      title: widget.title,
+      subtitle: name == null || name.isEmpty ? '未选择角色' : name,
+      portrait: portraitPath == null
+          ? null
+          : CharacterPortrait(
+              name: character!.name,
+              width: 40,
+              height: 40,
+              radius: 20,
+              showZoomIcon: false,
+              image: localImageProvider(portraitPath),
+            ),
+      onOpenHistory: _openHistory,
+      onOpenSessionContext: () {
+        widget.onOpenSessionContext();
+        unawaited(_modelChoices?.load() ?? Future<void>.value());
+        unawaited(_model?.refreshPersonas());
+        _scaffoldKey.currentState?.openEndDrawer();
+      },
+    );
+    final conversationHeader = model?.canChangeOpening == true
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              header,
+              ChatGreetingButton(
+                index: model!.currentSession!.openingIndex,
+                count: model.currentSession!.openingChoices.length,
+                onPressed: () => ChatSessionSettingsRoutes.openGreeting(
+                  context: context,
+                  model: model,
+                  defaults: _appearanceDefaults,
+                ),
+              ),
+            ],
+          )
+        : header;
     return Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: true,
@@ -603,27 +642,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         bottom: false,
         child: ChatConversation(
           key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
-          header: ChatHeader(
-            title: widget.title,
-            subtitle: name == null || name.isEmpty ? '未选择角色' : name,
-            portrait: portraitPath == null
-                ? null
-                : CharacterPortrait(
-                    name: character!.name,
-                    width: 40,
-                    height: 40,
-                    radius: 20,
-                    showZoomIcon: false,
-                    image: localImageProvider(portraitPath),
-                  ),
-            onOpenHistory: _openHistory,
-            onOpenSessionContext: () {
-              widget.onOpenSessionContext();
-              unawaited(_modelChoices?.load() ?? Future<void>.value());
-              unawaited(_model?.refreshPersonas());
-              _scaffoldKey.currentState?.openEndDrawer();
-            },
-          ),
+          header: conversationHeader,
           searchBar: _searchOpen
               ? InChatSearchBar(
                   onQueryChanged: widget.onSearchQueryChanged ?? (_) {},

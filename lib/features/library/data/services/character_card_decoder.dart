@@ -202,7 +202,10 @@ List<String> _greetings(Object? value) {
   final greetings = <String>[];
   var length = 0;
   for (final greeting in source) {
-    if (greeting is! String || greeting.trim().isEmpty) continue;
+    if (greeting is! String ||
+        (greeting.isNotEmpty && greeting.trim().isEmpty)) {
+      continue;
+    }
     length += greeting.length;
     if (greeting.length > _maxFieldLength ||
         length > _maxGreetingsLength ||

@@ -96,6 +96,22 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool get canChangeResources => canChangeModel;
 
+  bool get canChangeOpening =>
+      canChangeModel &&
+      currentSession!.turns.isEmpty &&
+      currentSession!.openingChoices.length > 1;
+
+  bool selectOpening(ChatSessionSettingsToken token, int index) {
+    if (!isSettingsCurrent(token) || !canChangeOpening) return false;
+    final session = currentSession!;
+    final previous = session.opening;
+    if (!session.selectOpening(index)) return false;
+    if (session.opening == previous) return true;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
   bool setResources(
     ChatSessionSettingsToken token,
     ChatResourceSelection value,
