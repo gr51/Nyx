@@ -10,6 +10,8 @@ import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
 import 'chat_expanded_draft_editor.dart';
 import 'chat_search_transcript.dart';
+import 'chat_bookmark_transcript.dart';
+import '../../domain/models/chat_bookmark.dart';
 import 'chat_transcript.dart';
 import 'galgame_backlog.dart';
 import 'nyx_galgame_stage.dart';
@@ -23,6 +25,9 @@ class ChatConversation extends StatefulWidget {
     required this.emptyState,
     required this.onOpenActions,
     this.searchOpen = false,
+    this.bookmarkTarget,
+    this.bookmarkRequest = 0,
+    this.onCloseBookmark,
     this.onCloseSearch,
     this.onSearchQueryChanged,
     this.draftController,
@@ -37,6 +42,9 @@ class ChatConversation extends StatefulWidget {
 
   final Widget header;
   final bool searchOpen;
+  final ChatBookmark? bookmarkTarget;
+  final int bookmarkRequest;
+  final VoidCallback? onCloseBookmark;
   final VoidCallback? onCloseSearch;
   final ValueChanged<String>? onSearchQueryChanged;
   final List<Widget> messages;
@@ -222,7 +230,7 @@ class _ChatConversationState extends State<ChatConversation> {
 
   Widget _buildConversation(Widget editor) {
     final turn =
-        !widget.searchOpen && context.nyx.layoutMode == NyxLayoutMode.galgame
+        !widget.searchOpen && widget.bookmarkTarget == null && context.nyx.layoutMode == NyxLayoutMode.galgame
         ? _latestDialogue()
         : null;
     if (turn != null) {
@@ -281,6 +289,10 @@ class _ChatConversationState extends State<ChatConversation> {
                       onQueryChanged: widget.onSearchQueryChanged,
                       messages: messages,
                     )
+                  : widget.bookmarkTarget != null
+                  ? ChatBookmarkTranscript(header: widget.header, messages: messages,
+                      target: widget.bookmarkTarget!, request: widget.bookmarkRequest,
+                      onClose: widget.onCloseBookmark ?? () {}, status: widget.status)
                   : ChatTranscript(
                       header: widget.header,
                       emptyState: widget.emptyState,

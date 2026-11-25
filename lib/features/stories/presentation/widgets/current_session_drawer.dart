@@ -21,6 +21,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onUseGlobalModel,
     this.onOpenPersona,
     this.onOpenSessionNote,
+    this.onOpenBookmarks,
     this.sessionNoteEnabled = false,
     this.personaLabel = '未设置人设',
     this.followsDefaultPersona = true,
@@ -48,6 +49,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   /// Null where personas are not available; the entry is then hidden.
   final VoidCallback? onOpenPersona;
   final VoidCallback? onOpenSessionNote;
+  final VoidCallback? onOpenBookmarks;
   final bool sessionNoteEnabled;
   final String personaLabel;
   final bool followsDefaultPersona;
@@ -162,6 +164,10 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                     child: Text('会话资源', style: theme.textTheme.labelMedium),
                   ),
+                  if (onOpenBookmarks case final open?)
+                    ListTile(title: const Text('会话书签'), leading: const Icon(Icons.bookmark_outline),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: hasSession ? _afterClose(context, open) : null),
                   if (onOpenSessionNote case final note?)
                     ListTile(
                       key: const Key('current-session-note'),

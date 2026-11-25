@@ -9,6 +9,7 @@ import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import '../../domain/models/chat_bookmark.dart';
 import 'chat_markdown_body.dart';
 import 'message_context_sheet.dart';
 
@@ -26,6 +27,9 @@ class ChatDialogueMessage extends StatelessWidget {
     this.onHide,
     this.onFold,
     this.onDelete,
+    this.bookmark,
+    this.onBookmark,
+    this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
     this.statusLabel,
@@ -42,6 +46,9 @@ class ChatDialogueMessage extends StatelessWidget {
   final VoidCallback? onHide;
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
+  final ChatBookmark? bookmark;
+  final VoidCallback? onBookmark;
+  final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
   final String? statusLabel;
@@ -75,6 +82,9 @@ class ChatDialogueMessage extends StatelessWidget {
           onHide: onHide,
           onFold: onFold,
           onDelete: onDelete,
+          bookmark: bookmark,
+          onBookmark: onBookmark,
+          bookmarked: bookmarked,
           isFolded: isFolded,
           isHidden: isHidden,
           statusLabel: statusLabel,
@@ -98,6 +108,8 @@ class ChatDialogueMessage extends StatelessWidget {
           onHide: _dismissThen(context, onHide),
           onFold: _dismissThen(context, onFold),
           onDelete: _dismissThen(context, onDelete),
+          onBookmark: _dismissThen(context, onBookmark),
+          bookmarked: bookmarked,
           isFolded: isFolded,
           isHidden: isHidden,
         ),
