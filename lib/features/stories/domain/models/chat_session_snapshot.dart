@@ -9,6 +9,7 @@ import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
 import 'chat_turn.dart';
+import 'chat_worldbook_settings.dart';
 
 final class ChatSessionSnapshot {
   ChatSessionSnapshot({
@@ -23,6 +24,7 @@ final class ChatSessionSnapshot {
     this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
+    this.worldbookSettings = const ChatWorldbookSettings.defaults(),
     this.worldbookTiming,
     Iterable<ChatPluginGrant> pluginGrants = const [],
     List<ChatRoutingCursor> routingCursors = const [],
@@ -48,6 +50,7 @@ final class ChatSessionSnapshot {
   final ChatAppearanceOverrides? appearanceOverrides;
   final ChatResourceSelection resources;
   final WorldbookTimingCheckpoint? worldbookTiming;
+  final ChatWorldbookSettings worldbookSettings;
   final List<ChatPluginGrant> pluginGrants;
   final List<ChatTurn> turns;
   final List<ChatRoutingCursor> routingCursors;
@@ -78,6 +81,7 @@ final class ChatSessionSnapshot {
     appearanceOverrides: appearanceOverrides,
     resources: resources,
     worldbookTiming: worldbookTiming,
+    worldbookSettings: worldbookSettings,
     pluginGrants: pluginGrants,
     turns: turns ?? this.turns,
     routingCursors: routingCursors,

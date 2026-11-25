@@ -19,6 +19,8 @@ import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
 import 'chat_worldbook_timing_mapper.dart';
+import 'chat_worldbook_settings_mapper.dart';
+import '../../domain/models/chat_worldbook_settings.dart';
 
 abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
@@ -85,7 +87,8 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 9,
+      'version': 11,
+      'worldbookSettings': ChatWorldbookSettingsMapper.encode(value.worldbookSettings),
       'worldbookTiming': ChatWorldbookTimingMapper.encode(value.worldbookTiming),
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
@@ -176,7 +179,7 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 9) _invalid();
+    if (version is! int || version < 1 || version > 11) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -185,6 +188,7 @@ abstract final class ChatSessionMapper {
       if (version >= 5) 'pluginGrants',
       if (version >= 7) 'personaId',
       if (version >= 9) 'worldbookTiming',
+      if (version >= 11) 'worldbookSettings',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -286,6 +290,9 @@ abstract final class ChatSessionMapper {
               root['worldbookTiming'], turns.lastOrNull?.id,
             )
           : null,
+      worldbookSettings: version >= 11
+          ? ChatWorldbookSettingsMapper.read(root['worldbookSettings'])
+          : const ChatWorldbookSettings.defaults(),
       pluginGrants: version >= 5
           ? ChatPluginGrantMapper.decode(root['pluginGrants'])
           : const [],

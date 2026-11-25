@@ -7,6 +7,7 @@ import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dar
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'worldbook_activation.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
@@ -78,6 +79,7 @@ final class ChatTurnPlanner {
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
     int? messageCount,
+    WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
   }) async {
     const compiler = ChatResourceCompiler();
     final resources = compiler.resolve(
@@ -112,6 +114,7 @@ final class ChatTurnPlanner {
         macros: macros,
         random: random,
         timing: timing,
+        worldbookSettings: worldbookSettings,
         messageCount: messageCount,
       );
       final lore = compiled.lore;
