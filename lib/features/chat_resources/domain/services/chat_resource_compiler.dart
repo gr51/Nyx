@@ -7,6 +7,9 @@ import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
+
+import 'regex_matcher.dart';
+
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -126,6 +129,47 @@ final class ChatResourceCompiler {
       settings: worldbookSettings,
       messageCount: messageCount,
     );
+    return _compiled(resources, activation);
+  }
+
+  Future<ChatResourceCompileResult> compileAsync({
+    required List<CatalogResource> resources,
+    required List<ChatMessage> messages,
+    MacroContext? macros,
+    Random? random,
+    WorldbookTimingState timing = const WorldbookTimingState.empty(),
+    int? messageCount,
+    WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
+    RegexMatcher? regexMatcher,
+  }) async {
+    if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.invalid,
+        'Messages must end in the current user prompt',
+      );
+    }
+    final activation = await evaluateWorldbooksAsync(
+      books: resources.whereType<Worldbook>().toList(),
+      messages: [
+        for (final message in messages)
+          macros == null
+              ? message.content
+              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
+      ],
+      expand: macros == null ? null : (text) => expandMacros(text, macros),
+      random: random,
+      timing: timing,
+      messageCount: messageCount,
+      settings: worldbookSettings,
+      regexMatcher: regexMatcher,
+    );
+    return _compiled(resources, activation);
+  }
+
+  ChatResourceCompileResult _compiled(
+    List<CatalogResource> resources,
+    WorldbookActivationResult activation,
+  ) {
     return ChatResourceCompileResult(
       preset: resources.whereType<Preset>().firstOrNull,
       lore: activation.lore,
