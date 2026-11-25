@@ -19,6 +19,9 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
+import '../../domain/repositories/chat_history_repository.dart';
+import '../view_models/chat_history_view_model.dart';
+import '../widgets/chat_history_controls.dart';
 import '../services/chat_message_presenter.dart';
 import '../services/chat_quick_phrase_draft_actions.dart';
 import '../services/chat_session_settings_routes.dart';
@@ -70,6 +73,7 @@ class ChatPage extends StatefulWidget {
     this.connectionRepository,
     this.generationRepository,
     this.sessionRepository,
+    this.historyRepository,
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
@@ -115,6 +119,7 @@ class ChatPage extends StatefulWidget {
   final ModelConnectionRepository? connectionRepository;
   final ChatGenerationRepository? generationRepository;
   final ChatSessionRepository? sessionRepository;
+  final ChatHistoryRepository? historyRepository;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
 
@@ -130,6 +135,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _historyKey = GlobalKey();
   final _draft = TextEditingController();
   ChatViewModel? _model;
+  ChatHistoryViewModel? _history;
   ChatModelSelectionViewModel? _modelChoices;
   ChatDisplayText? _display;
   CharacterCard? _fixtureCharacter;
@@ -163,6 +169,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
+      if (widget.historyRepository case final repository?) {
+        _history = ChatHistoryViewModel(repository: repository, onChanged: _onChoicesChanged);
+        unawaited(_history!.load());
+      }
     } else {
       _fixtureCharacter = widget.initialCharacter;
     }
@@ -428,6 +438,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _modelChoices?.dispose();
     _display?.removeListener(_onChoicesChanged);
     _display?.dispose();
+    _history?.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -630,7 +641,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenCharacters: _openCharacters,
         onOpenStudio: () => _openHistoryDestination(widget.onOpenStudio),
         onImport: () => _openHistoryDestination(widget.onOpenImport),
-        sessions: model?.sessions ?? const [],
+        sessions: _history?.visibleSessions(model?.sessions ?? const []) ?? model?.sessions ?? const [],
+        controls: _history == null ? null : ChatHistoryControls(
+          query: _history!.query, archivedView: _history!.archivedView, enabled: _ready,
+          onQueryChanged: _history!.setQuery, onArchivedViewChanged: _history!.setArchivedView,
+          loadFailed: _history!.loadFailed, saveFailed: _history!.saveFailed,
+          onRetry: _history!.load),
+        isPinned: _history?.isPinned,
+        emptyMessage: _history?.query.trim().isNotEmpty == true ? '没有匹配的对话'
+            : _history?.archivedView == true ? '没有已归档的对话' : '还没有对话',
         selectedSessionId: model?.sessionId,
         loading: model?.loading ?? false,
         loadFailed: model?.loadFailed ?? false,
@@ -645,6 +664,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ? (title) => model.renameSession(session.id, title) : null,
           onDelete: model.canDeleteSession(session.id)
               ? () => model.deleteSession(session.id) : null,
+          pinned: _history?.isPinned(session.id) ?? false,
+          archived: _history?.isArchived(session.id) ?? false,
+          onTogglePin: _history?.canOrganize == true && model.canManageSession(session.id)
+              ? () => model.canManageSession(session.id)
+                  ? _history!.togglePin(session.id) : Future.value(false) : null,
+          onToggleArchive: _history?.canOrganize == true && model.canManageSession(session.id)
+              ? () => model.canManageSession(session.id)
+                  ? _history!.toggleArchive(session.id) : Future.value(false) : null,
         ),
       ),
       endDrawer: CurrentSessionDrawer(

@@ -12,6 +12,7 @@ class ChatHistoryTile extends StatelessWidget {
     required this.onOpen,
     required this.onRetrySave,
     this.actions,
+    this.pinned = false,
   });
 
   final ChatSession session;
@@ -19,6 +20,7 @@ class ChatHistoryTile extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onRetrySave;
   final Widget? actions;
+  final bool pinned;
 
   @override
   Widget build(BuildContext context) {
@@ -48,7 +50,7 @@ class ChatHistoryTile extends StatelessWidget {
               container: true,
               selected: selected,
               button: true,
-              label: fullText,
+              label: [if (pinned) '已置顶', fullText].join('\n'),
               excludeSemantics: true,
               onTap: onOpen,
               child: InkWell(
@@ -90,6 +92,10 @@ class ChatHistoryTile extends StatelessWidget {
                           ],
                         ),
                       ),
+                      if (pinned) ...[
+                        const SizedBox(width: 8),
+                        Icon(Icons.push_pin, size: 18, semanticLabel: '已置顶', color: colors.onSurfaceVariant),
+                      ],
                       if (selected) ...[
                         const SizedBox(width: 8),
                         Icon(
