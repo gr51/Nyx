@@ -152,12 +152,16 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                 value: _cardOverride,
                 onChanged: (value) => setState(() => _cardOverride = value),
               ),
-            if (_placeable) ...[
+            // The history is sent as it was said; every other prompt, the
+            // examples included, is sent as the role chosen here.
+            if (_slot != PresetSlot.history) ...[
               const SizedBox(height: 20),
               PromptRoleSelector(
                 role: _role,
                 onChanged: (value) => setState(() => _role = value),
               ),
+            ],
+            if (_placeable) ...[
               const SizedBox(height: 20),
               Text('位置', style: theme.textTheme.labelLarge),
               const SizedBox(height: 8),

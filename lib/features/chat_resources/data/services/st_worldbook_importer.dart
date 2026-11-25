@@ -18,8 +18,11 @@ import 'import_json.dart';
 /// timed effects, vector matching, filters by character or generation type —
 /// is left out. An entry placed at the author's note is sent in the
 /// conversation at the note's usual depth instead; one that waits for an
-/// outlet macro comes in switched off. The result is an unsaved draft named
-/// after the file's own name, else [name].
+/// outlet macro, or names a place unknown here, comes in switched off. An
+/// entry told to wait for a later round of recursion waits for the first. A
+/// card's lorebook entry is on only when it says so, as SillyTavern reads it.
+/// The result is an unsaved draft named after the file's own name, else
+/// [name].
 Worldbook importStWorldbook(
   List<int> bytes, {
   required String name,
@@ -79,7 +82,6 @@ const _stNoteBottom = 3;
 const _stAtDepth = 4;
 const _stExamplesTop = 5;
 const _stExamplesBottom = 6;
-const _stOutlet = 7;
 
 /// The depth an author's note sits at unless moved.
 const _noteDepth = 4;
@@ -92,14 +94,14 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
   // A world file names a field one way, a card's lorebook keeps the same
   // under `extensions` in snake case.
   Object? field(String world, String card) => raw[world] ?? extensions[card];
+  final fromCard = !raw.containsKey('key');
 
   final content = raw['content'];
   final text = content is String ? content.replaceAll('\u0000', '') : '';
   if (text.length > ResourceCatalogLimits.entryContent) {
     throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
-  final position = _position(raw, extensions);
-  final selective = raw['selective'];
+  final position = _position(raw, extensions, fromCard: fromCard);
   final useProbability = field('useProbability', 'useProbability');
   final delay = field('delayUntilRecursion', 'delay_until_recursion');
   final disabled = raw['disable'];
@@ -111,9 +113,9 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     name: importLine(raw['comment'] ?? raw['name']),
     keys: _keys(raw['key'] ?? raw['keys']),
     // Secondary keys only count while the entry is marked selective.
-    secondaryKeys: selective == false
-        ? const []
-        : _keys(raw['keysecondary'] ?? raw['secondary_keys']),
+    secondaryKeys: raw['selective'] == true
+        ? _keys(raw['keysecondary'] ?? raw['secondary_keys'])
+        : const [],
     logic: switch (field('selectiveLogic', 'selectiveLogic')) {
       1 => WorldbookKeyLogic.notAll,
       2 => WorldbookKeyLogic.notAny,
@@ -124,7 +126,7 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     constant: raw['constant'] == true,
     enabled:
         position != null &&
-        (disabled is bool ? !disabled : raw['enabled'] != false),
+        (disabled is bool ? !disabled : !fromCard || raw['enabled'] == true),
     order: importBounded(
       raw['order'] ?? raw['insertion_order'],
       WorldbookEntry.defaultOrder,
@@ -171,11 +173,13 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
 }
 
 /// Where the entry is sent, with the depth that position fixes if any.
-/// Null for an entry that is only sent where an outlet macro asks for it.
+/// Null for an entry SillyTavern would not send by itself: one that is only
+/// sent where an outlet macro asks for it, or whose place is none it knows.
 (WorldbookPosition, int?)? _position(
   Map<String, dynamic> raw,
-  Map<String, dynamic> extensions,
-) {
+  Map<String, dynamic> extensions, {
+  required bool fromCard,
+}) {
   final named = raw['position'];
   final number = named is num ? named : extensions['position'];
   if (number is! num) {
@@ -183,12 +187,13 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     // means the second unless it names the first. A world file always has a
     // number; one that lost it falls back to the first place.
     return (
-      named == 'before_char' || raw.containsKey('key')
+      named == 'before_char' || !fromCard
           ? WorldbookPosition.beforeCharacter
           : WorldbookPosition.afterCharacter,
       null,
     );
   }
+  if (!number.isFinite) return null;
   return switch (number.round()) {
     _stBefore => (WorldbookPosition.beforeCharacter, null),
     _stAfter => (WorldbookPosition.afterCharacter, null),
@@ -196,13 +201,14 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     _stAtDepth => (WorldbookPosition.atDepth, null),
     _stExamplesTop => (WorldbookPosition.examplesTop, null),
     _stExamplesBottom => (WorldbookPosition.examplesBottom, null),
-    _stOutlet => null,
-    _ => (WorldbookPosition.beforeCharacter, null),
+    _ => null,
   };
 }
 
 /// Keys as a list or, in old files, as one comma-separated text: trimmed,
-/// without blanks and repeats, and no more or longer than an entry holds.
+/// without blanks and repeats, and no more than an entry holds. A key longer
+/// than an entry holds is left out, since a shortened one would match text
+/// the whole key does not.
 List<String> _keys(Object? value) {
   final raw = switch (value) {
     final List<dynamic> list => list.whereType<String>(),
@@ -211,8 +217,9 @@ List<String> _keys(Object? value) {
   };
   return {
     for (final key in raw)
-      if (importLine(key, max: ResourceCatalogLimits.keyLength) case final line
-          when line.isNotEmpty)
+      if (importLine(key, max: key.length) case final line
+          when line.isNotEmpty &&
+              line.length <= ResourceCatalogLimits.keyLength)
         line,
   }.take(ResourceCatalogLimits.keys).toList();
 }

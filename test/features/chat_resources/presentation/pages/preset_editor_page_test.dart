@@ -191,6 +191,29 @@ void main() {
     expect(find.text('发送身份'), findsNothing);
   });
 
+  testWidgets('the examples keep their place but choose who says them', (
+    tester,
+  ) async {
+    final saved = await _open(
+      tester,
+      preset: presetWithMain('p', '主', name: '预设'),
+    );
+
+    await tester.tap(find.text('示例对话'));
+    await tester.pumpAndSettle();
+    expect(find.text('插入对话'), findsNothing);
+    await tester.tap(find.text('用户'));
+    await tester.pump();
+    await _done(tester);
+    await _save(tester);
+
+    final examples = saved.single.prompts.singleWhere(
+      (prompt) => prompt.slot == PresetSlot.examples,
+    );
+    expect(examples.role, PromptRole.user);
+    expect(examples.depth, isNull);
+  });
+
   testWidgets('a custom prompt is removed after confirming', (tester) async {
     final base = presetWithMain('p', '主', name: '预设');
     final saved = await _open(

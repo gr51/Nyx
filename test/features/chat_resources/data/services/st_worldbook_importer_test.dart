@@ -112,7 +112,6 @@ void main() {
         (4, WorldbookPosition.atDepth),
         (5, WorldbookPosition.examplesTop),
         (6, WorldbookPosition.examplesBottom),
-        (99, WorldbookPosition.beforeCharacter),
       ]) {
         final entry = _one({
           'key': ['k'],
@@ -132,7 +131,7 @@ void main() {
       );
     });
 
-    test('作者注释位置改为插入对话，等待宏引用的词条导入后停用', () {
+    test('作者注释位置改为插入对话，等待宏引用或位置不认识的词条导入后停用', () {
       for (final number in [2, 3]) {
         final entry = _one({
           'key': ['k'],
@@ -144,13 +143,26 @@ void main() {
         expect(entry.depth, 4);
         expect(entry.enabled, isTrue);
       }
-      final outlet = _one({
-        'key': ['k'],
-        'content': 'c',
-        'position': 7,
-      });
-      expect(outlet.enabled, isFalse);
-      expect(outlet.position, WorldbookPosition.beforeCharacter);
+      for (final number in [7, 99, -1]) {
+        final unsent = _one({
+          'key': ['k'],
+          'content': 'c',
+          'position': number,
+        });
+        expect(unsent.enabled, isFalse, reason: '$number');
+        expect(unsent.position, WorldbookPosition.beforeCharacter);
+      }
+      // A number too large to be one is read as infinite.
+      final endless = importStWorldbook(
+        utf8.encode(
+          '{"entries":{"0":{"key":["k"],"content":"c","position":1e9999,'
+          '"order":1e9999,"depth":-1e9999}}}',
+        ),
+        name: 'x',
+      ).entries.single;
+      expect(endless.enabled, isFalse);
+      expect(endless.order, WorldbookEntry.defaultOrder);
+      expect(endless.depth, WorldbookEntry.defaultDepth);
     });
 
     test('未启用的附加条件与概率不生效', () {
@@ -164,6 +176,15 @@ void main() {
       });
       expect(entry.secondaryKeys, isEmpty);
       expect(entry.probability, 100);
+      // An entry that does not say it is selective is not.
+      expect(
+        _one({
+          'key': ['k'],
+          'keysecondary': ['夜'],
+          'content': 'c',
+        }).secondaryKeys,
+        isEmpty,
+      );
       expect(
         _one({
           'key': ['k'],
@@ -215,11 +236,12 @@ void main() {
       expect(loose.constant, isFalse);
     });
 
-    test('关键词与名称整理成单行，超出的部分截去', () {
+    test('关键词与名称整理成单行，过长的关键词不要，过长的名称截短', () {
       final entry = _one({
         'key': [
           '两\n行',
-          ''.padRight(300, 'k'),
+          ''.padRight(257, 'k'),
+          ''.padRight(256, 'j'),
           for (var index = 0; index < 80; index++) 'key-$index',
           1,
           '  ',
@@ -229,7 +251,8 @@ void main() {
       });
       expect(entry.keys.length, ResourceCatalogLimits.keys);
       expect(entry.keys.first, '两 行');
-      expect(entry.keys[1].length, ResourceCatalogLimits.keyLength);
+      expect(entry.keys[1], ''.padRight(ResourceCatalogLimits.keyLength, 'j'));
+      expect(entry.keys[2], 'key-0');
       expect(entry.name.length, ResourceCatalogLimits.name);
       expect(entry.name, startsWith('名 称'));
       expect(entry.content, '含字符');
@@ -362,8 +385,35 @@ void main() {
       expect(plain('before_char').position, WorldbookPosition.beforeCharacter);
       expect(plain('after_char').position, WorldbookPosition.afterCharacter);
       expect(plain(null).position, WorldbookPosition.afterCharacter);
-      expect(plain(null).enabled, isTrue);
       expect(plain(null).order, WorldbookEntry.defaultOrder);
+    });
+
+    test('没写启用的词条停用，没标附加条件的词条不带附加关键词', () {
+      WorldbookEntry card(Map<String, dynamic> fields) => _import({
+        'entries': [
+          {
+            'keys': ['k'],
+            'secondary_keys': ['夜'],
+            'content': 'c',
+            ...fields,
+          },
+        ],
+      }).entries.single;
+
+      expect(card({}).enabled, isFalse);
+      expect(card({'enabled': 1}).enabled, isFalse);
+      expect(card({'enabled': true}).enabled, isTrue);
+      expect(card({}).secondaryKeys, isEmpty);
+      expect(card({'selective': false}).secondaryKeys, isEmpty);
+      expect(card({'selective': true}).secondaryKeys, ['夜']);
+      // A world file leaves `disable` out only by accident, and stays on.
+      expect(
+        _one({
+          'key': ['k'],
+          'content': 'c',
+        }).enabled,
+        isTrue,
+      );
     });
   });
 

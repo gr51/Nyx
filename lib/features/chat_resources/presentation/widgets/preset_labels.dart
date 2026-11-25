@@ -38,7 +38,7 @@ String presetPromptSummary(PresetPrompt prompt) {
     if (slotLabel != null && slotLabel != prompt.name) slotLabel,
     if (slot == null) '自定义',
     if (prompt.depth case final depth?) '插入对话，深度 $depth',
-    if (slot != PresetSlot.history && slot != PresetSlot.examples)
+    if (slot != PresetSlot.history)
       switch (prompt.role) {
         PromptRole.system => null,
         PromptRole.user => '以用户身份',
