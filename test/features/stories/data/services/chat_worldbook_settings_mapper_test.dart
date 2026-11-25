@@ -1,5 +1,12 @@
 // 回归会话世界书稀疏覆盖、零预算和词条独立扫描深度。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/features/appearance/domain/models/background_image.dart';
+import 'package:nyx/features/stories/domain/models/chat_appearance_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_character_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_sampling_overrides.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_note.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
@@ -21,7 +28,17 @@ void main() {
       after: WorldbookTimingState.empty(),
     );
     session.worldbookSettings = ChatWorldbookSettings(scanDepth: 0, characterBudget: 0);
-    session.turns[0] = session.turns[0].withVisibility(
+    session.customTitle = 'Combined snapshot';
+    session.sessionNote = const ChatSessionNote(enabled: true, text: 'direction', depth: 0);
+    session.characterOverrides = const ChatCharacterOverrides(description: '', scenario: 'override');
+    session.samplingOverrides = ChatSamplingOverrides({ChatSamplingField.maxTokens: null});
+    session.appearanceOverrides = ChatAppearanceOverrides(
+      backgroundImage: const BackgroundImageSelection.none(), lineHeight: 1.8, showAvatar: true);
+    const sampling = SamplingParameters(temperature: 0.7, omitMaxTokens: true);
+    final original = session.turns.single;
+    session.turns[0] = ChatTurn(id: original.id, userText: original.userText,
+      assistantText: original.assistantText, status: original.status,
+      resourcePins: original.resourcePins, sampling: sampling).withVisibility(
       assistant: ChatMessageVisibility.deleted,
     );
     final encoded = ChatSessionMapper.encodeBytes(session.snapshot());
@@ -33,6 +50,17 @@ void main() {
     expect(restored.turns.single.assistantText, isEmpty);
     expect(restored.turns.single.resourcePins, session.turns.single.resourcePins);
     expect(restored.draft, session.draft);
+    expect(restored.customTitle, session.customTitle);
+    expect(restored.sessionNote, session.sessionNote);
+    expect(restored.characterOverrides, session.characterOverrides);
+    expect(restored.samplingOverrides, session.samplingOverrides);
+    expect(restored.turns.single.sampling, sampling);
+    expect(restored.appearanceOverrides, session.appearanceOverrides);
+    final copied = restored.copyWith(draft: 'new draft');
+    expect(copied.characterOverrides, restored.characterOverrides);
+    expect(copied.samplingOverrides, restored.samplingOverrides);
+    expect(copied.turns.single.sampling, sampling);
+    expect(copied.worldbookTiming!.turnId, restored.worldbookTiming!.turnId);
     final document = ChatSessionMapper.encode(restored);
     expect(document['version'], ChatSessionMapper.currentVersion);
     expect(document['worldbookSettings'], {'scanDepth': 0, 'characterBudget': 0});
