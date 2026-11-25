@@ -7,9 +7,15 @@ import '../services/st_resource_exporter.dart';
 import '../services/st_preset_exporter.dart';
 import 'local_quick_phrase_exchange_repository.dart';
 
-final class LocalResourceExportRepository implements ResourceExportRepository {
+final class LocalResourceExportRepository
+    implements ResourceExportRepository, QuickPhraseBatchExport {
   LocalResourceExportRepository({this.save = saveLocalDocument});
   final SaveLocalDocument save;
+
+  @override
+  Future<ResourceExportResult> exportQuickPhrases(List<QuickPhrase> phrases) =>
+      saveQuickPhraseExport(phrases, save: save);
+
   @override
   Future<ResourceExportResult> export(CatalogResource resource) async {
     if (resource is QuickPhrase)
