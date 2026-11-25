@@ -1,13 +1,17 @@
 // 在应用文档目录中加载和保存导入角色卡及头像，并避免重复导入。
 import 'dart:io';
 
+import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
+import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../services/character_card_decoder.dart';
+import '../services/character_organization_mapper.dart';
+import '../services/character_organization_store.dart';
 
 final class LocalCharacterRepository implements CharacterRepository {
   const LocalCharacterRepository({
@@ -16,6 +20,25 @@ final class LocalCharacterRepository implements CharacterRepository {
 
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   final Future<Directory> Function() _documentsDirectory;
+
+  CharacterOrganizationStore get _organization => CharacterOrganizationStore(
+    AtomicDocumentFile(
+      fileName: 'nyx-character-organization.json',
+      maxBytes: CharacterOrganizationMapper.maxBytes,
+      documentsDirectory: _documentsDirectory,
+    ),
+  );
+
+  @override
+  Future<Map<String, CharacterOrganization>> loadOrganization() =>
+      _organization.load();
+
+  @override
+  Future<CharacterOrganization> updateOrganization(
+    String id, {
+    bool? isFavorite,
+    List<String>? tags,
+  }) => _organization.update(id, isFavorite: isFavorite, tags: tags);
 
   Future<Directory> _root() async {
     final documents = await _documentsDirectory();

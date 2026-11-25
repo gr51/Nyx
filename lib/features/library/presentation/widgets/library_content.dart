@@ -4,38 +4,35 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 
 import 'library_character_tile.dart';
-
-import 'package:nyx/features/library/presentation/widgets/library_empty_state.dart';
-import 'package:nyx/features/library/presentation/widgets/library_filter_tabs.dart';
-import 'package:nyx/features/library/presentation/widgets/library_search_field.dart';
+import 'library_empty_state.dart';
+import 'library_filter_tabs.dart';
+import 'library_organization_controls.dart';
+import 'library_search_field.dart';
 
 /// Displays the current search results or the library empty state.
 class LibraryContent extends StatelessWidget {
   const LibraryContent({
     super.key,
-    required this.query,
-    required this.filter,
-    required this.characters,
+    required this.viewModel,
     required this.onSelect,
-    required this.onQueryChanged,
-    required this.onFilterChanged,
+    required this.onFavorite,
+    required this.onEditTags,
     required this.onImport,
     this.loadStatus,
     this.testLoadFailed = false,
   });
 
-  final String query;
-  final LibraryFilter filter;
-  final List<CharacterCard> characters;
+  final LibraryViewModel viewModel;
   final ValueChanged<CharacterCard> onSelect;
-  final ValueChanged<String> onQueryChanged;
-  final ValueChanged<LibraryFilter> onFilterChanged;
+  final ValueChanged<CharacterCard> onFavorite;
+  final ValueChanged<CharacterCard> onEditTags;
   final VoidCallback onImport;
   final Widget? loadStatus;
   final bool testLoadFailed;
 
   @override
   Widget build(BuildContext context) {
+    final characters = viewModel.visibleCharacters.toList(growable: false);
     return CustomScrollView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
@@ -45,9 +42,16 @@ class LibraryContent extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                LibrarySearchField(onQueryChanged: onQueryChanged),
+                LibrarySearchField(
+                  query: viewModel.query,
+                  onQueryChanged: viewModel.updateQuery,
+                ),
                 const SizedBox(height: 16),
-                LibraryFilterTabs(selected: filter, onChanged: onFilterChanged),
+                LibraryFilterTabs(
+                  selected: viewModel.filter,
+                  onChanged: viewModel.updateFilter,
+                ),
+                LibraryOrganizationControls(viewModel: viewModel),
               ],
             ),
           ),
@@ -60,6 +64,27 @@ class LibraryContent extends StatelessWidget {
               subtitle: Text('检查测试目录中的角色卡与头像文件。'),
             ),
           ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          sliver: SliverToBoxAdapter(
+            child: Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  '${characters.length} / ${viewModel.totalCount} 个角色',
+                  style: Theme.of(context).textTheme.labelMedium,
+                ),
+                if (viewModel.hasConstraints ||
+                    viewModel.sort != LibrarySort.libraryOrder)
+                  TextButton(
+                    onPressed: viewModel.resetFilters,
+                    child: const Text('重置筛选'),
+                  ),
+              ],
+            ),
+          ),
+        ),
         if (characters.isNotEmpty) ...[
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -84,6 +109,14 @@ class LibraryContent extends StatelessWidget {
                   key: ValueKey(card.id),
                   card: card,
                   onSelect: onSelect,
+                  isFavorite: viewModel.organizationFor(card).isFavorite,
+                  tags: viewModel.tagsFor(card),
+                  onFavorite: viewModel.canOrganize(card)
+                      ? () => onFavorite(card)
+                      : null,
+                  onEditTags: viewModel.canOrganize(card)
+                      ? () => onEditTags(card)
+                      : null,
                 );
               },
             ),
@@ -105,8 +138,7 @@ class LibraryContent extends StatelessWidget {
                   child: Align(
                     alignment: const Alignment(0, -0.45),
                     child: LibraryEmptyState(
-                      query: query,
-                      filter: filter,
+                      hasConstraints: viewModel.hasConstraints,
                       onImport: onImport,
                     ),
                   ),

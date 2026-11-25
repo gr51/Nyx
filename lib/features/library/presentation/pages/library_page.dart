@@ -7,6 +7,7 @@ import 'package:nyx/features/library/data/repositories/test_character_catalog.da
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
+import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.dart';
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 
 /// Character library as a pushed destination; the app owns the root scene.
@@ -73,6 +74,31 @@ class _LibraryPageState extends State<LibraryPage> {
     widget.onOpenSettings();
   }
 
+  Future<void> _favorite(CharacterCard card) async {
+    final saved = await _viewModel.toggleFavorite(card);
+    if (!mounted || saved) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Text('无法更新收藏，请重试。'),
+        action: SnackBarAction(label: '重试', onPressed: () => _favorite(card)),
+      ),
+    );
+  }
+
+  void _editTags(CharacterCard card) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => CharacterTagsDialog(
+        name: card.name,
+        sourceTags: card.tags,
+        localTags: _viewModel.organizationFor(card).tags,
+        onSave: (tags) => _viewModel.updateTags(card, tags),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return NyxPageScaffold(
@@ -87,12 +113,10 @@ class _LibraryPageState extends State<LibraryPage> {
       body: ListenableBuilder(
         listenable: _viewModel,
         builder: (context, _) => LibraryContent(
-          query: _viewModel.query,
-          filter: _viewModel.filter,
-          characters: _viewModel.visibleCharacters.toList(growable: false),
+          viewModel: _viewModel,
           onSelect: _selectCharacter,
-          onQueryChanged: _viewModel.updateQuery,
-          onFilterChanged: _viewModel.updateFilter,
+          onFavorite: _favorite,
+          onEditTags: _editTags,
           onImport: _import,
           loadStatus: _loadStatus(),
           testLoadFailed: _viewModel.testLoadFailed,
@@ -105,9 +129,11 @@ class _LibraryPageState extends State<LibraryPage> {
     if (_viewModel.loading) {
       return const LinearProgressIndicator(semanticsLabel: '正在加载角色');
     }
-    if (!_viewModel.loadFailed) return null;
+    if (!_viewModel.loadFailed && !_viewModel.organizationLoadFailed) {
+      return null;
+    }
     return ListTile(
-      title: const Text('无法加载已导入的角色卡'),
+      title: Text(_viewModel.loadFailed ? '无法加载已导入的角色卡' : '无法加载收藏与本地标签'),
       trailing: IconButton(
         tooltip: '重新加载角色',
         onPressed: _viewModel.loadImported,

@@ -1,6 +1,7 @@
 // 提供测试用内存角色仓库，记录保存次数并模拟重复导入与保存失败。
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/models/character_organization.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
 final class MemoryCharacterRepository implements CharacterRepository {
@@ -8,6 +9,32 @@ final class MemoryCharacterRepository implements CharacterRepository {
   int saveAttempts = 0;
   bool failSave = false;
   String? portraitPath;
+  final organization = <String, CharacterOrganization>{};
+  bool failOrganizationLoad = false;
+  bool failOrganizationSave = false;
+  Future<void>? organizationSaveGate;
+
+  @override
+  Future<Map<String, CharacterOrganization>> loadOrganization() async {
+    if (failOrganizationLoad) throw const FormatException('test load failure');
+    return Map.of(organization);
+  }
+
+  @override
+  Future<CharacterOrganization> updateOrganization(
+    String id, {
+    bool? isFavorite,
+    List<String>? tags,
+  }) async {
+    await organizationSaveGate;
+    if (failOrganizationSave) throw const FormatException('test save failure');
+    final next = (organization[id] ?? CharacterOrganization()).copyWith(
+      isFavorite: isFavorite,
+      tags: tags,
+    );
+    organization[id] = next;
+    return next;
+  }
 
   @override
   Future<List<CharacterCard>> loadImported() async => cards.values.toList();
