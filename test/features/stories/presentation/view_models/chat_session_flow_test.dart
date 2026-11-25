@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_part.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
@@ -129,6 +130,30 @@ void main() {
     expect(guarded.character!.name, 'Latest');
     expect(storage.records[snapshot.id]!.character.name, 'Latest');
     expect(storage.records[old.id]!.character.name, local.name);
+    guarded.dispose();
+  });
+
+  test('tail fork checks admission but keeps historical frozen character', () async {
+    final local = _a.withSource(TestCharacterSource.imported);
+    final characters = MemoryCharacterRepository()..cards[local.id] = CharacterCard(
+        id: local.id, name: 'Latest', description: '', tags: const [],
+        openingMessage: 'changed', source: TestCharacterSource.imported);
+    final old = ChatSession(local, id: 'session-source', now: DateTime.utc(2026));
+    old.turns.add(const ChatTurn(id: 'turn-source', userText: 'question',
+        assistantText: 'answer', status: ChatTurnStatus.complete));
+    storage.records[old.id] = old.snapshot();
+    final guarded = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await guarded.ready;
+    guarded.openSession(old.id);
+    final target = guarded.captureMessage(ChatMessagePart.assistant, 'turn-source')!;
+    characters.removed.add(local.id);
+    expect(await guarded.forkMessage(target), isFalse);
+    characters.removed.clear();
+    expect(await guarded.forkMessage(target), isTrue);
+    expect(guarded.sessionId, isNot(old.id));
+    expect(guarded.character!.name, local.name);
+    expect(guarded.turns.single.id, isNot('turn-source'));
     guarded.dispose();
   });
 

@@ -633,11 +633,16 @@ final class ChatViewModel extends ChangeNotifier {
     final fork = forkChatSession(source, turnId: target.turn!.id,
       nextId: _catalog.nextId, now: DateTime.now().toUtc());
     if (fork == null) return false;
-    return importSession(target.session, fork, expectedRevision: source.revision);
+    return _acceptNewSession(target.session, fork,
+        expectedRevision: source.revision, useLatestCharacter: false);
   }
 
   Future<bool> importSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
-      {required int expectedRevision}) async {
+      {required int expectedRevision}) => _acceptNewSession(token, snapshot,
+          expectedRevision: expectedRevision, useLatestCharacter: true);
+
+  Future<bool> _acceptNewSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
+      {required int expectedRevision, required bool useLatestCharacter}) async {
     if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
         currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) return false;
     final previous = currentSession!;
@@ -652,7 +657,7 @@ final class ChatViewModel extends ChangeNotifier {
       ChatSessionSnapshot? admitted;
       void create(CharacterCard latest) {
         if (!current() || latest.id != snapshot.character.id) return;
-        admitted = snapshot.copyWith(character: latest);
+        admitted = snapshot.copyWith(character: useLatestCharacter ? latest : snapshot.character);
       }
       if (previous.character.isLibraryManaged || snapshot.character.isLibraryManaged) {
         try {
