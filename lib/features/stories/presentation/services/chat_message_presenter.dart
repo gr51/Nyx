@@ -54,6 +54,7 @@ List<Widget> presentChatMessages({
           turn.assistantText,
         ),
         isUser: false,
+        isStreaming: turn.status == ChatTurnStatus.generating,
         onEdit:
             onEdit == null ||
                 turn.status == ChatTurnStatus.generating ||

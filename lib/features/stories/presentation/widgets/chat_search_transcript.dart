@@ -117,8 +117,10 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
     },
   );
 
-  Widget _message(int index) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-    child: widget.messages[index],
+  Widget _message(int index) => ChatSearchModeScope(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: widget.messages[index],
+    ),
   );
 }

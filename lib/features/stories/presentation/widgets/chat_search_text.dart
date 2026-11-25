@@ -4,6 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../view_models/chat_search_view_model.dart';
 
+class ChatSearchModeScope extends InheritedWidget {
+  const ChatSearchModeScope({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(ChatSearchModeScope oldWidget) => false;
+}
+
 class ChatSearchScope extends InheritedWidget {
   const ChatSearchScope({super.key, required this.match, required super.child});
 
