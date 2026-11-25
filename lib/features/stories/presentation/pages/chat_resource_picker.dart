@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 
 import '../../domain/models/chat_resource_selection.dart';
 import '../widgets/chat_resource_catalog.dart';
@@ -14,6 +15,7 @@ class ChatResourcePicker extends StatefulWidget {
     required this.repository,
     required this.initialSelection,
     this.characterWorldbookId,
+    this.characterId,
     required this.enabledQuickPhraseIds,
     required this.canChange,
     required this.onConfirm,
@@ -29,6 +31,7 @@ class ChatResourcePicker extends StatefulWidget {
   /// What the worldbook of this conversation's character is known as, should
   /// the catalog have one.
   final String? characterWorldbookId;
+  final String? characterId;
   final List<String> enabledQuickPhraseIds;
   final bool canChange;
   final bool Function(ChatResourceSelection) onConfirm;
@@ -42,6 +45,32 @@ class ChatResourcePicker extends StatefulWidget {
 class _ChatResourcePickerState extends State<ChatResourcePicker> {
   late ChatResourceSelection _selected = widget.initialSelection;
   bool _inserting = false;
+  bool _confirming = false;
+
+  Future<void> _confirm() async {
+    if (_confirming || !widget.canChange) return;
+    final selection = _selected;
+    setState(() => _confirming = true);
+    try {
+      final requiresConsent = widget.kind == ResourceKind.regex && selection.regexRuleIds.any(
+        (id) => isCharacterRegexRuleId(id) && !widget.initialSelection.regexRuleIds.contains(id),
+      );
+      if (requiresConsent) {
+        final accepted = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
+          title: const Text('使用角色卡自带正则？'),
+          content: const Text('这些规则可能改写消息、显示内容或发送给模型的文字。仅应用于当前会话。'),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
+            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('使用')),
+          ],
+        ));
+        if (!mounted || accepted != true) return;
+      }
+      if (mounted && widget.canChange && widget.onConfirm(selection)) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _confirming = false);
+    }
+  }
 
   void _preset(ChatPresetMode mode, [String? id]) {
     setState(() => _selected = _selected.withPreset(mode, id));
@@ -152,11 +181,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
       child: FilledButton(
         key: const Key('chat-resource-confirm'),
-        onPressed: widget.canChange && !_inserting
-            ? () {
-                if (widget.onConfirm(_selected)) Navigator.of(context).pop();
-              }
-            : null,
+        onPressed: widget.canChange && !_inserting && !_confirming ? _confirm : null,
         child: const Text('使用此选择'),
       ),
     ),
@@ -195,6 +220,16 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           };
     final availableIds = {for (final entry in entries) entry.id};
     final selectedIds = _selected.idsFor(widget.kind);
+    if (widget.kind == ResourceKind.regex) {
+      bool own(String id) => widget.characterId != null &&
+          characterRegexRuleIndex(widget.characterId!, id) != null;
+      final embedded = entries.where((entry) => own(entry.id)).toList()
+        ..sort((a, b) => characterRegexRuleIndex(widget.characterId!, a.id)!
+            .compareTo(characterRegexRuleIndex(widget.characterId!, b.id)!));
+      entries.removeWhere((entry) => own(entry.id) ||
+          (isCharacterRegexRuleId(entry.id) && !selectedIds.contains(entry.id)));
+      entries.insertAll(0, embedded);
+    }
     // The character's own worldbook has a switch of its own, above the rest.
     final own = widget.kind == ResourceKind.worldbook
         ? entries
@@ -269,7 +304,8 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               title: Text(entry.name),
               subtitle: selectedIds.contains(entry.id)
                   ? Text('顺序 ${selectedIds.indexOf(entry.id) + 1}')
-                  : null,
+                  : widget.kind == ResourceKind.regex && isCharacterRegexRuleId(entry.id)
+                    ? const Text('角色卡自带') : null,
               value: selectedIds.contains(entry.id),
               controlAffinity: ListTileControlAffinity.leading,
               onChanged: widget.canChange ? (_) => _toggle(entry.id) : null,
