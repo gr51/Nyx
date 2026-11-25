@@ -33,6 +33,9 @@ abstract final class ChatAppearanceAdapter {
       ChatAppearanceLayout.galgame => NyxLayoutMode.galgame,
     },
     readingSize: overrides?.readingSize ?? defaults.readingSize,
+    background: overrides?.background ?? defaults.background,
+    backgroundDim: overrides?.backgroundDim ?? defaults.backgroundDim,
+    backgroundBlur: overrides?.backgroundBlur ?? defaults.backgroundBlur,
   );
 
   static Brightness brightnessFor(

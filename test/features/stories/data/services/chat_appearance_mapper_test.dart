@@ -24,6 +24,26 @@ void main() {
     expect(ChatAppearanceMapper.read(encoded), value);
   });
 
+  test('画布覆盖只保存明确字段并允许逐项恢复继承', () {
+    final value = ChatAppearanceMapper.read({
+      'background': 'paper',
+      'backgroundDim': 25,
+    });
+    expect(ChatAppearanceMapper.encode(value), {
+      'background': 'paper',
+      'backgroundDim': 25.0,
+    });
+    final inherited = value!.reset(ChatAppearanceField.backgroundDim);
+    expect(ChatAppearanceMapper.encode(inherited), {'background': 'paper'});
+    for (final invalid in [
+      {'background': 'other'},
+      {'backgroundDim': 76},
+      {'backgroundBlur': double.nan},
+    ]) {
+      expect(() => ChatAppearanceMapper.read(invalid), throwsFormatException);
+    }
+  });
+
   test('null 字段与空映射解码为空覆盖', () {
     expect(ChatAppearanceMapper.read(null), isNull);
     expect(

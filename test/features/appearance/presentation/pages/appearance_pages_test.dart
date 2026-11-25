@@ -10,7 +10,7 @@ import 'package:nyx/features/appearance/presentation/pages/canvas_settings_page.
 import 'package:nyx/features/appearance/presentation/pages/custom_style_page.dart';
 import 'package:nyx/features/appearance/presentation/pages/typography_settings_page.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_preview.dart';
-import 'package:nyx/features/appearance/presentation/widgets/preview_background.dart';
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/stories/presentation/widgets/galgame_dialogue_box.dart';
 
 void main() {
@@ -77,25 +77,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('canvas settings adjust an entirely local preview', (
-    tester,
-  ) async {
-    await pumpPage(tester, const CanvasSettingsPage());
-    expect(find.text('画布与背景'), findsOneWidget);
-    final upload = find.widgetWithText(OutlinedButton, '上传图片');
-    expect(tester.widget<OutlinedButton>(upload).onPressed, isNull);
+  testWidgets('画布设置写回全局并由当前主题渲染', (tester) async {
+    final appearance = NyxAppearanceController();
+    addTearDown(appearance.dispose);
+    await pumpPage(
+      tester,
+      CanvasSettingsPage(
+        onBackgroundChanged: appearance.setBackground,
+        onDimChanged: appearance.setBackgroundDim,
+        onBlurChanged: appearance.setBackgroundBlur,
+      ),
+      appearance: appearance,
+    );
     await tester.tap(find.text('靛青夜雾'));
     await tester.pumpAndSettle();
-    expect(preview(tester).background, PreviewBackground.mist);
+    expect(appearance.value.background, AppearanceBackground.mist);
     for (final slider in find.byType(Slider).evaluate()) {
       final control = find.byWidget(slider.widget);
       await tester.ensureVisible(control);
       await tester.tap(control);
     }
     await tester.pumpAndSettle();
-    expect(preview(tester).backgroundDim, greaterThan(0));
-    expect(preview(tester).backgroundBlur, greaterThan(0));
-    expect(tester.takeException(), isNull);
+    expect(appearance.value.backgroundDim, greaterThan(0));
+    expect(appearance.value.backgroundBlur, greaterThan(0));
   });
 
   testWidgets('三种阅读排版更新预览，网页卡片仍是独立开关', (tester) async {

@@ -3,6 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 import 'chat_composer.dart';
+
+import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
+
 import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
 import 'chat_expanded_draft_editor.dart';
@@ -102,7 +105,8 @@ class _ChatConversationState extends State<ChatConversation> {
     setState(() => _expanded = true);
     if (!_draftFocus.hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _expanded && widget.inputEnabled) _draftFocus.requestFocus();
+        if (mounted && _expanded && widget.inputEnabled)
+          _draftFocus.requestFocus();
       });
     }
   }
@@ -193,7 +197,9 @@ class _ChatConversationState extends State<ChatConversation> {
             enabled: !_expanded,
             child: FocusTraversalGroup(
               descendantsAreTraversable: !_expanded,
-              child: _buildConversation(_expanded ? const SizedBox.shrink() : editor),
+              child: _buildConversation(
+                _expanded ? const SizedBox.shrink() : editor,
+              ),
             ),
           ),
         ),
@@ -202,8 +208,11 @@ class _ChatConversationState extends State<ChatConversation> {
             editor: editor,
             controller: _draft,
             onClose: _closeEditor,
-            onSend: widget.inputEnabled && (widget.onSubmit != null || widget.onSend != null)
-                ? _sendExpanded : null,
+            onSend:
+                widget.inputEnabled &&
+                    (widget.onSubmit != null || widget.onSend != null)
+                ? _sendExpanded
+                : null,
             onStop: widget.onStop,
             status: widget.status,
           ),
@@ -256,35 +265,41 @@ class _ChatConversationState extends State<ChatConversation> {
         else
           message,
     ];
-    return Column(
+    return Stack(
+      fit: StackFit.expand,
       children: [
-        Expanded(
-          child: widget.searchOpen
-              ? ChatSearchTranscript(
-                  header: widget.header,
-                  emptyState: widget.emptyState,
-                  status: widget.status,
-                  onClose: widget.onCloseSearch ?? () {},
-                  onQueryChanged: widget.onSearchQueryChanged,
-                  messages: messages,
-                )
-              : ChatTranscript(
-                  header: widget.header,
-                  emptyState: widget.emptyState,
-                  status: widget.status,
-                  latestRequest: _latestRequest,
-                  messages: messages,
-                ),
-        ),
-        ChatComposer(
-          controller: _draft,
-          editor: editor,
-          onExpand: _openEditor,
-          onOpenActions: widget.onOpenActions,
-          onSend: widget.onSend,
-          onSubmit: widget.onSubmit == null ? null : _submit,
-          onStop: widget.onStop,
-          inputEnabled: widget.inputEnabled,
+        const AppearanceBackdrop(),
+        Column(
+          children: [
+            Expanded(
+              child: widget.searchOpen
+                  ? ChatSearchTranscript(
+                      header: widget.header,
+                      emptyState: widget.emptyState,
+                      status: widget.status,
+                      onClose: widget.onCloseSearch ?? () {},
+                      onQueryChanged: widget.onSearchQueryChanged,
+                      messages: messages,
+                    )
+                  : ChatTranscript(
+                      header: widget.header,
+                      emptyState: widget.emptyState,
+                      status: widget.status,
+                      latestRequest: _latestRequest,
+                      messages: messages,
+                    ),
+            ),
+            ChatComposer(
+              controller: _draft,
+              editor: editor,
+              onExpand: _openEditor,
+              onOpenActions: widget.onOpenActions,
+              onSend: widget.onSend,
+              onSubmit: widget.onSubmit == null ? null : _submit,
+              onStop: widget.onStop,
+              inputEnabled: widget.inputEnabled,
+            ),
+          ],
         ),
       ],
     );

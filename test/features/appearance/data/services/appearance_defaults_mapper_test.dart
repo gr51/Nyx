@@ -12,8 +12,25 @@ void main() {
     darkPreset: DarkPresetId.indigoMist,
     layout: AppearanceLayout.galgame,
     readingSize: 17.25,
+    background: AppearanceBackground.plain,
+    backgroundDim: 0.0,
+    backgroundBlur: 0.0,
   );
   final json = utf8.decode(AppearanceDefaultsMapper.encode(valid));
+
+  test('第一版迁移保持无图且零遮罩模糊', () {
+    final legacy = jsonDecode(json) as Map<String, dynamic>;
+    legacy['version'] = 1;
+    legacy.remove('background');
+    legacy.remove('backgroundDim');
+    legacy.remove('backgroundBlur');
+    final restored = AppearanceDefaultsMapper.decode(
+      utf8.encode(jsonEncode(legacy)),
+    );
+    expect(restored.background, AppearanceBackground.plain);
+    expect(restored.backgroundDim, 0);
+    expect(restored.backgroundBlur, 0);
+  });
 
   test('保存与恢复不丢失非整数字号', () {
     expect(AppearanceDefaultsMapper.decode(utf8.encode(json)), valid);
@@ -26,8 +43,14 @@ void main() {
       json.replaceFirst('"mode":"system",', ''),
       json.replaceFirst('{', '{"extra":false,'),
       json.replaceFirst('{', '{"version":2,'),
-      json.replaceFirst('"version":1', '"version":2'),
-      json.replaceFirst('"version":1', '"version":1.0'),
+      json.replaceFirst(
+        '"version":${AppearanceDefaultsMapper.currentVersion}',
+        '"version":99',
+      ),
+      json.replaceFirst(
+        '"version":${AppearanceDefaultsMapper.currentVersion}',
+        '"version":1.0',
+      ),
       json.replaceFirst('"system"', 'null'),
       json.replaceFirst('"system"', '"auto"'),
       json.replaceFirst('parchment', 'darkStar'),
@@ -62,6 +85,9 @@ void main() {
         darkPreset: valid.darkPreset,
         layout: valid.layout,
         readingSize: double.nan,
+        background: AppearanceBackground.plain,
+        backgroundDim: 0.0,
+        backgroundBlur: 0.0,
       )),
       throwsFormatException,
     );

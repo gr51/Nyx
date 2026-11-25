@@ -1,4 +1,5 @@
 // 验证三种聊天布局的开场白选择、草稿输入状态、取消操作与开始聊天后的锁定。
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -59,6 +60,9 @@ void main() {
             darkPreset: NyxTheme.darkStar,
             layout: mode,
             readingSize: nyxDefaultReadingSize,
+            background: AppearanceBackground.plain,
+            backgroundDim: 0.0,
+            backgroundBlur: 0.0,
           ),
           connectionRepository: MemoryModelConnectionRepository()
             ..connection = const ModelConnection(

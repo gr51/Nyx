@@ -3,6 +3,8 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/appearance/domain/models/appearance_defaults.dart';
+
 enum NyxLayoutMode { bubble, novel, galgame }
 
 const nyxDefaultReadingSize = 14.5;
@@ -33,6 +35,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     required this.emColor,
     this.layoutMode = NyxLayoutMode.bubble,
     this.fontScale = 1,
+    this.background = AppearanceBackground.plain,
+    this.backgroundDim = 0.0,
+    this.backgroundBlur = 0.0,
     this.bubbleRadius = 18,
     this.blurSigma = 10,
     this.htmlPassthrough = true,
@@ -58,6 +63,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
   final Color emColor;
   final NyxLayoutMode layoutMode;
   final double fontScale;
+  final AppearanceBackground background;
+  final double backgroundDim;
+  final double backgroundBlur;
   double get readingSize => fontScale * nyxDefaultReadingSize;
 
   final double bubbleRadius;
@@ -164,6 +172,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     Color? emColor,
     NyxLayoutMode? layoutMode,
     double? fontScale,
+    AppearanceBackground? background,
+    double? backgroundDim,
+    double? backgroundBlur,
     double? bubbleRadius,
     double? blurSigma,
     bool? htmlPassthrough,
@@ -188,6 +199,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     emColor: emColor ?? this.emColor,
     layoutMode: layoutMode ?? this.layoutMode,
     fontScale: fontScale ?? this.fontScale,
+    background: background ?? this.background,
+    backgroundDim: backgroundDim ?? this.backgroundDim,
+    backgroundBlur: backgroundBlur ?? this.backgroundBlur,
     bubbleRadius: bubbleRadius ?? this.bubbleRadius,
     blurSigma: blurSigma ?? this.blurSigma,
     htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
@@ -217,6 +231,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
       emColor: Color.lerp(emColor, other.emColor, t)!,
       layoutMode: t < 0.5 ? layoutMode : other.layoutMode,
       fontScale: lerpDouble(fontScale, other.fontScale, t)!,
+      background: t < 0.5 ? background : other.background,
+      backgroundDim: lerpDouble(backgroundDim, other.backgroundDim, t)!,
+      backgroundBlur: lerpDouble(backgroundBlur, other.backgroundBlur, t)!,
       bubbleRadius: lerpDouble(bubbleRadius, other.bubbleRadius, t)!,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
       htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,

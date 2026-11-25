@@ -1,6 +1,7 @@
 // 验证会话模型子页继承局部外观，取消或会话切换都不修改共享配置。
 import 'dart:async';
 
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -22,6 +23,9 @@ const NyxAppearance _defaults = (
   darkPreset: NyxTheme.darkStar,
   layout: NyxLayoutMode.bubble,
   readingSize: 14.5,
+  background: AppearanceBackground.plain,
+  backgroundDim: 0.0,
+  backgroundBlur: 0.0,
 );
 
 void main() {

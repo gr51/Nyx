@@ -8,6 +8,9 @@ import 'package:nyx/features/appearance/presentation/widgets/appearance_theme_gr
 import 'package:nyx/features/appearance/presentation/widgets/reading_layout_selector.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
+
+import 'package:nyx/features/appearance/presentation/widgets/canvas_settings_controls.dart';
+
 import '../widgets/chat_appearance_scope.dart';
 
 class ChatAppearancePage extends StatelessWidget {
@@ -32,7 +35,7 @@ class ChatAppearancePage extends StatelessWidget {
   );
 
   Widget _buildPage(BuildContext context) {
-    final controls = AppearanceControlPanel(
+    final themeControls = AppearanceControlPanel(
       children: [
         const AppearanceSectionHeading('主题'),
         AppearanceThemeGrid(
@@ -73,6 +76,30 @@ class ChatAppearancePage extends StatelessWidget {
               onChanged(ChatAppearanceAdapter.setReadingSize(overrides, value));
             }
           },
+        ),
+      ],
+    );
+    final controls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 16,
+      children: [
+        themeControls,
+        CanvasControlPanel(
+          onBackgroundChanged: (value) => onChanged(
+            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+              background: value,
+            ),
+          ),
+          onDimChanged: (value) => onChanged(
+            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+              backgroundDim: value,
+            ),
+          ),
+          onBlurChanged: (value) => onChanged(
+            (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+              backgroundBlur: value,
+            ),
+          ),
         ),
       ],
     );

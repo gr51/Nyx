@@ -1,4 +1,5 @@
 // 验证会话外观页只回传当前会话选择，并在禁用时阻止更改。
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
@@ -12,6 +13,9 @@ const NyxAppearance _defaults = (
   darkPreset: NyxTheme.darkStar,
   layout: NyxLayoutMode.bubble,
   readingSize: 14.5,
+  background: AppearanceBackground.plain,
+  backgroundDim: 0.0,
+  backgroundBlur: 0.0,
 );
 
 void main() {

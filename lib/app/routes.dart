@@ -107,7 +107,16 @@ abstract final class NyxRoutes {
         onOpenTypography: () => Navigator.of(context).pushNamed(typography),
         onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
       ),
-      canvas: (context) => page(const CanvasSettingsPage()),
+      canvas: (context) => ListenableBuilder(
+        listenable: Listenable.merge([appearance, appearance.failure]),
+        builder: (context, child) => CanvasSettingsPage(
+          onBackgroundChanged: appearance.setBackground,
+          onDimChanged: appearance.setBackgroundDim,
+          onBlurChanged: appearance.setBackgroundBlur,
+          error: appearance.failure.value == null ? null : '外观设置未能保存，请重试',
+          onRetry: appearance.retrySave,
+        ),
+      ),
       bubbleLayout: (context) =>
           BubbleLayoutPage(onLayoutChanged: appearance.setLayout),
       typography: (context) => TypographySettingsPage(

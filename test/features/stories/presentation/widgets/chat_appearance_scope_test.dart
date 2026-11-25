@@ -1,4 +1,5 @@
 // 验证局部主题继承系统亮度、即时跟随更改且不影响外层主题。
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +15,9 @@ const NyxAppearance _defaults = (
   darkPreset: NyxTheme.darkStar,
   layout: NyxLayoutMode.bubble,
   readingSize: 14.5,
+  background: AppearanceBackground.plain,
+  backgroundDim: 0.0,
+  backgroundBlur: 0.0,
 );
 
 void main() {
