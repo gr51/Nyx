@@ -249,6 +249,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  void _openSessionNote() {
+    final model = _model;
+    if (model == null) return;
+    unawaited(ChatSessionSettingsRoutes.openSessionNote(
+      context: context, model: model, defaults: _appearanceDefaults,
+    ));
+  }
+
   void _openSessionAppearance() {
     final model = _model;
     if (model == null) {
@@ -640,6 +648,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
       endDrawer: CurrentSessionDrawer(
+        onOpenSessionNote: model == null ? null : _openSessionNote,
+        sessionNoteEnabled: model?.sessionNote.enabled == true &&
+            (model?.sessionNote.text.trim().isNotEmpty ?? false),
         onOpenAppearance: _openSessionAppearance,
         onSelectTheme: _setTheme,
         onLayoutChanged: _setLayout,

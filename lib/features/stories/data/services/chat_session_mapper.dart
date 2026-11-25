@@ -12,11 +12,13 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
+import '../../domain/models/chat_session_note.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import 'chat_appearance_mapper.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
+import 'chat_session_note_mapper.dart';
 import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
@@ -28,8 +30,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v9: timing; v10: visibility; v11: worldbook settings; v12: custom title.
-  static const currentVersion = 12;
+  // v9–v13: timing, visibility, worldbook settings, custom title, session note.
+  static const currentVersion = 13;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -102,6 +104,7 @@ abstract final class ChatSessionMapper {
       'id': value.id,
       'revision': value.revision,
       'customTitle': value.customTitle,
+      'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       'character': <String, Object?>{
@@ -199,6 +202,7 @@ abstract final class ChatSessionMapper {
       if (version >= 10) 'openingVisibility',
       if (version >= 11) 'worldbookSettings',
       if (version >= 12) 'customTitle',
+      if (version >= 13) 'sessionNote',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -302,6 +306,9 @@ abstract final class ChatSessionMapper {
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,
+      sessionNote: version >= 13
+          ? ChatSessionNoteMapper.read(root['sessionNote'])
+          : const ChatSessionNote(),
       character: character,
       opening: opening,
       openingVisibility: openingVisibility,

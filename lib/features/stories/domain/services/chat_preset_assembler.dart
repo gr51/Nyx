@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_session_note.dart';
 import 'chat_prompt_parts.dart';
 
 /// Builds the request [preset] describes around [history], which always ends
@@ -29,6 +30,7 @@ List<ChatMessage> assemblePresetRequest({
   required List<ChatMessage> history,
   MacroContext? macros,
   Persona? persona,
+  ChatSessionNote sessionNote = const ChatSessionNote(),
   ActivatedLore lore = const ActivatedLore.none(),
 }) {
   final context = withHistoryMacros(
@@ -98,6 +100,7 @@ List<ChatMessage> assemblePresetRequest({
     contextNotes(
       character: character,
       persona: persona,
+      sessionNote: sessionNote,
       lore: lore,
       expand: expand,
     ),

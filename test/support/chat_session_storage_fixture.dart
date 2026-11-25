@@ -22,10 +22,11 @@ CharacterCard storageCharacter({
   portraitPath: portraitPath,
 );
 
-/// Removes timing (v9) and message visibility (v10) for legacy fixtures.
+/// Removes session fields introduced after v8 for legacy fixtures.
 void stripFieldsAfterV8(Map<String, dynamic> document) {
   document.remove('worldbookTiming');
   document.remove('worldbookSettings');
+  document.remove('sessionNote');
   document.remove('customTitle');
   document.remove('openingVisibility');
   for (final turn in document['turns'] as List) {

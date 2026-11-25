@@ -27,6 +27,7 @@ import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_session_note.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
@@ -84,6 +85,7 @@ final class ChatViewModel extends ChangeNotifier {
   int _settingsEpoch = 0;
   int _generationEpoch = 0;
   bool _editingMessage = false;
+  bool _savingSessionNote = false;
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
@@ -104,10 +106,33 @@ final class ChatViewModel extends ChangeNotifier {
   bool get canChangeModel =>
       captureSettings() != null &&
       !busy &&
-      !_editingMessage &&
+      !_editingMessage && !_savingSessionNote &&
       !_persistence.isDeleting(sessionId!) &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
+
+  Future<bool> setSessionNote(
+    ChatSessionSettingsToken token,
+    ChatSessionNote value, {
+    ChatSessionNote? expected,
+  }) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) return false;
+    final session = currentSession!;
+    if (expected != null && session.sessionNote != expected) return false;
+    _savingSessionNote = true;
+    try {
+      if (session.sessionNote != value) {
+        session.sessionNote = value;
+        _changed(session);
+      }
+      final saved = _persistence.save(session);
+      _notify();
+      return await saved && isSettingsCurrent(token);
+    } finally {
+      _savingSessionNote = false;
+      _notify();
+    }
+  }
 
   bool get canChangeResources => canChangeModel;
 
@@ -123,7 +148,7 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool canManageSession(String id) => !_disposed && _catalog.ready &&
       _catalog.find(id) != null && !_persistence.isDeleting(id) &&
-      !_editingMessage && _attempt?.session.id != id &&
+      !_editingMessage && !_savingSessionNote && _attempt?.session.id != id &&
       !_acceptanceSaves.containsKey(id) && !_pluginGrantSaves.containsKey(id);
 
   bool get isCurrentSessionDeleting {
@@ -444,6 +469,8 @@ final class ChatViewModel extends ChangeNotifier {
   CharacterCard? get character => currentSession?.character;
   String get opening => currentSession?.openingText ?? '';
 
+  ChatSessionNote get sessionNote => currentSession?.sessionNote ?? const ChatSessionNote();
+
   /// Every persona the user has, for choosing one in this conversation.
   PersonaLibrary get personaLibrary => _personas.library;
 
@@ -465,7 +492,7 @@ final class ChatViewModel extends ChangeNotifier {
       !busy &&
       character != null &&
       !_persistence.isDeleting(sessionId!) &&
-      !_editingMessage &&
+      !_editingMessage && !_savingSessionNote &&
       !_pluginGrantSaves.containsKey(sessionId);
   ChatFailureKind? get failure => currentSession?.failure;
   ChatTurn? get retryableTurn {

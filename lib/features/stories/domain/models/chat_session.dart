@@ -19,6 +19,7 @@ import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
+import 'chat_session_note.dart';
 import 'chat_session_snapshot.dart';
 import 'chat_turn.dart';
 import 'chat_worldbook_settings.dart';
@@ -45,6 +46,7 @@ final class ChatSession {
       createdAt = snapshot.createdAt,
       updatedAt = snapshot.updatedAt,
       customTitle = snapshot.customTitle,
+      sessionNote = snapshot.sessionNote,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -163,6 +165,7 @@ final class ChatSession {
       value.length <= maxTitleLength && !_invalidTitleCharacters.hasMatch(value);
 
   String? customTitle;
+  ChatSessionNote sessionNote = const ChatSessionNote();
 
   String get title {
     if (customTitle != null) return customTitle!;
@@ -199,6 +202,7 @@ final class ChatSession {
     updatedAt: updatedAt,
     revision: revision,
     customTitle: customTitle,
+    sessionNote: sessionNote,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
@@ -244,6 +248,7 @@ final class ChatSession {
     history: history,
     macros: macros,
     persona: persona,
+    sessionNote: sessionNote,
     lore: lore,
   );
 }

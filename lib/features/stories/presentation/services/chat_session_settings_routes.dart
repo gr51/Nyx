@@ -9,6 +9,7 @@ import 'package:nyx/features/chat_resources/domain/services/character_worldbook.
 import '../pages/chat_resource_picker.dart';
 
 import '../pages/chat_appearance_page.dart';
+import '../pages/chat_session_note_page.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../widgets/chat_greeting_picker.dart';
@@ -17,6 +18,39 @@ import '../widgets/chat_worldbook_settings_dialog.dart';
 import '../widgets/chat_persona_picker.dart';
 
 abstract final class ChatSessionSettingsRoutes {
+  static Future<void> openSessionNote({
+    required BuildContext context,
+    required ChatViewModel model,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null) return;
+    var expected = model.sessionNote;
+    final initial = expected;
+    await Navigator.of(context).push<void>(MaterialPageRoute(
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          if (!model.isSettingsCurrent(token)) {
+            return const Scaffold(body: SafeArea(child: Center(child: Text('会话已切换'))));
+          }
+          return ChatAppearanceScope(
+            defaults: defaults, overrides: model.currentSession!.appearanceOverrides,
+            child: ChatSessionNotePage(
+              initial: initial, canSave: model.canChangeModel,
+              onSave: (value) async {
+                final saved = await model.setSessionNote(token, value, expected: expected);
+                if (!model.isSettingsCurrent(token)) return '会话已切换';
+                if (model.sessionNote == value) expected = value;
+                return saved ? null : '备注未保存或已变化，请重试';
+              },
+            ),
+          );
+        },
+      ),
+    ));
+  }
+
   static Future<void> openGreeting({
     required BuildContext context,
     required ChatViewModel model,
