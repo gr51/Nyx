@@ -91,6 +91,8 @@ void main() {
     document.remove('worldbookSettings');
     document.remove('sessionNote');
     document.remove('characterOverrides');
+    document.remove('samplingOverrides');
+    for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
     document.remove('customTitle');
     document.remove('openingVisibility');
     for (final turn in document['turns'] as List) {

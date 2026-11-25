@@ -28,6 +28,13 @@ const _messages = [
 ];
 
 void main() {
+  test('explicit omission bypasses transport max token fallback', () async {
+    final client = _ProbeClient((_) async => _response(_answer));
+    final repository = HttpChatGenerationRepository(clientFactory: () => client, maxTokens: 800);
+    await _collect(repository.generate(connection: _connection, messages: _messages,
+      sampling: const SamplingParameters(omitMaxTokens: true)));
+    expect(jsonDecode((client.request! as http.Request).body).containsKey('max_tokens'), isFalse);
+  });
   test(
     'const defaults are bounded and request limit cannot exceed 1 MiB',
     () {

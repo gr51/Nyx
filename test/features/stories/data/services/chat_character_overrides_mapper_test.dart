@@ -17,6 +17,7 @@ void main() {
     expect(current.character.description, session.character.description);
     doc['version'] = 13;
     doc.remove('characterOverrides');
+    stripSamplingFields(doc);
     expect(ChatSessionMapper.decode(utf8.encode(jsonEncode(doc)), fileId: session.id).characterOverrides.isEmpty, isTrue);
   });
 

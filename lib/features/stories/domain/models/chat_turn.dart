@@ -1,4 +1,6 @@
 // 定义具有稳定身份的回合，保留编辑正文、消息可见性和生成状态。
+import 'package:nyx/domain/models/sampling_parameters.dart';
+
 import 'chat_failure.dart';
 import 'chat_message_visibility.dart';
 import 'chat_resource_pin.dart';
@@ -15,6 +17,7 @@ final class ChatTurn {
     this.failure,
     this.routing,
     this.resourcePins,
+    this.sampling,
     this.userVisibility = ChatMessageVisibility.visible,
     this.assistantVisibility = ChatMessageVisibility.visible,
   });
@@ -26,6 +29,7 @@ final class ChatTurn {
   final ChatFailureKind? failure;
   final ChatTurnRouting? routing;
   final List<ChatResourcePin>? resourcePins;
+  final SamplingParameters? sampling;
   final ChatMessageVisibility userVisibility;
   final ChatMessageVisibility assistantVisibility;
 
@@ -40,6 +44,7 @@ final class ChatTurn {
     failure: failure,
     routing: routing,
     resourcePins: resourcePins,
+    sampling: sampling,
     userVisibility: user ?? userVisibility,
     assistantVisibility: assistant ?? assistantVisibility,
   );
@@ -54,6 +59,7 @@ final class ChatTurn {
     failure: failure,
     routing: routing,
     resourcePins: resourcePins,
+    sampling: sampling,
     userVisibility: userVisibility,
     assistantVisibility: assistantVisibility,
   );
@@ -66,6 +72,7 @@ final class ChatTurn {
     failure: failure,
     routing: value,
     resourcePins: resourcePins,
+    sampling: sampling,
     userVisibility: userVisibility,
     assistantVisibility: assistantVisibility,
   );
@@ -82,6 +89,7 @@ final class ChatTurn {
     failure: failure,
     routing: routing,
     resourcePins: resourcePins,
+    sampling: sampling,
     userVisibility: userVisibility,
     assistantVisibility: assistantVisibility,
   );

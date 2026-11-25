@@ -20,6 +20,7 @@ import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
+import 'chat_sampling_overrides.dart';
 import 'chat_session_note.dart';
 import 'chat_session_snapshot.dart';
 import 'chat_turn.dart';
@@ -49,6 +50,7 @@ final class ChatSession {
       customTitle = snapshot.customTitle,
       sessionNote = snapshot.sessionNote,
       characterOverrides = snapshot.characterOverrides,
+      samplingOverrides = snapshot.samplingOverrides,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -178,6 +180,7 @@ final class ChatSession {
   String? customTitle;
   ChatSessionNote sessionNote = const ChatSessionNote();
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides();
+  ChatSamplingOverrides samplingOverrides = const ChatSamplingOverrides.empty();
 
   String get title {
     if (customTitle != null) return customTitle!;
@@ -216,6 +219,7 @@ final class ChatSession {
     customTitle: customTitle,
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
+    samplingOverrides: samplingOverrides,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

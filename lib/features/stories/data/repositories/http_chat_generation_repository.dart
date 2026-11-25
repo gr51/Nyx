@@ -15,7 +15,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../services/chat_completion_sse_parser.dart';
 
 /// One owned HTTP client per generation, with no retries, discovery or fallback.
-final class HttpChatGenerationRepository implements ChatGenerationRepository {
+final class HttpChatGenerationRepository implements ChatGenerationRepository, ChatGenerationDefaults {
   const HttpChatGenerationRepository({
     this._clientFactory,
     this.headerTimeout = const Duration(seconds: 30),
@@ -260,7 +260,8 @@ final class _HttpChatGeneration implements ChatGeneration {
     sink.add(utf8.encode('],"stream":true'));
     // Only what was chosen is sent; everything else is the provider's default.
     for (final MapEntry(:key, :value) in <String, num?>{
-      'max_tokens': _sampling.maxTokens ?? _settings.maxTokens,
+      if (!_sampling.omitMaxTokens)
+        'max_tokens': _sampling.maxTokens ?? _settings.maxTokens,
       'temperature': _sampling.temperature,
       'top_p': _sampling.topP,
       'frequency_penalty': _sampling.frequencyPenalty,

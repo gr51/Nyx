@@ -280,8 +280,8 @@ void main() {
       transport.calls.last.messages.first.content,
       isNot(contains('合成系统指令')),
     );
-    // Without a preset nothing but the provider's defaults is asked for.
-    expect(transport.calls.last.sampling.isEmpty, isTrue);
+    // Freeze the existing transport default before the accepted turn is saved.
+    expect(transport.calls.last.sampling, const SamplingParameters(maxTokens: 1024));
     expect(model.turns.last.resourcePins, isEmpty);
     model.stop();
   });
