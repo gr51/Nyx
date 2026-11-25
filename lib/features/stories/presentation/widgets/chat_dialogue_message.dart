@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
-import 'chat_search_text.dart';
+import 'chat_markdown_body.dart';
 import 'message_context_sheet.dart';
 
 /// A conversation turn. Alternatives are additional versions of [body].
@@ -22,6 +22,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.onDelete,
     this.isFolded = false,
     this.statusLabel,
+    this.isStreaming = false,
   });
 
   final String body;
@@ -35,6 +36,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final VoidCallback? onDelete;
   final bool isFolded;
   final String? statusLabel;
+  final bool isStreaming;
 
   String get speakerLabel {
     final name = speaker?.trim();
@@ -60,6 +62,7 @@ class ChatDialogueMessage extends StatelessWidget {
           onDelete: onDelete,
           isFolded: isFolded,
           statusLabel: statusLabel,
+          isStreaming: isStreaming,
         );
 
   Future<void> _showContextSheet(BuildContext context) =>
@@ -99,8 +102,9 @@ class ChatDialogueMessage extends StatelessWidget {
           spacing: 4,
           children: [
             if (body.isNotEmpty)
-              ChatSearchText(
+              ChatMarkdownBody(
                 body,
+                isStreaming: isStreaming,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: userBubble ? nyx.bubbleUserText : nyx.text,
                   fontSize: nyx.readingSize,
