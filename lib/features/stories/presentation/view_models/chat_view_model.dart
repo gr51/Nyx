@@ -626,15 +626,41 @@ final class ChatViewModel extends ChangeNotifier {
     if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
         currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) return false;
     final previous = currentSession!;
+    final request = ++_selectionEpoch;
+    bool current() => isSettingsCurrent(token) && request == _selectionEpoch &&
+        previous.revision == expectedRevision;
     _savingSessionSettings = true;
+    characterSelectionError = null;
     _notify();
     try {
-      if (!await _persistence.save(previous) || !isSettingsCurrent(token) ||
-          previous.revision != expectedRevision) return false;
-      await _catalog.repository.save(snapshot);
+      if (!await _persistence.save(previous) || !current()) return false;
+      ChatSessionSnapshot? admitted;
+      void create(CharacterCard latest) {
+        if (!current() || latest.id != snapshot.character.id) return;
+        admitted = snapshot.copyWith(character: latest);
+      }
+      if (previous.character.isLibraryManaged || snapshot.character.isLibraryManaged) {
+        try {
+          final repository = _characters;
+          final available = repository != null &&
+              await repository.withAvailableImported(snapshot.character.id, create);
+          if (!available) {
+            if (current()) characterSelectionError = '角色已移除或不可用，请重新选择。';
+            return false;
+          }
+        } on Exception {
+          if (current()) characterSelectionError = '无法读取角色，请重新选择后重试。';
+          return false;
+        }
+      } else {
+        create(snapshot.character);
+      }
+      final next = admitted;
+      if (next == null || !current()) return false;
+      await _catalog.repository.save(next);
       if (_disposed) return true;
-      final select = isSettingsCurrent(token) && previous.revision == expectedRevision;
-      final imported = _catalog.accept(snapshot, select: select);
+      final select = current();
+      final imported = _catalog.accept(next, select: select);
       if (select) _settingsEpoch++;
       _personas.apply([imported]);
       return true;

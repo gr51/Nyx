@@ -104,6 +104,57 @@ void main() {
     guarded.dispose();
   });
 
+  test('importing new history requires available character and latest card', () async {
+    final local = _a.withSource(TestCharacterSource.imported);
+    final characters = MemoryCharacterRepository()..cards[local.id] = local;
+    final old = ChatSession(local, id: 'session-source', now: DateTime.utc(2026));
+    storage.records[old.id] = old.snapshot();
+    final guarded = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await guarded.ready;
+    guarded.openSession(old.id);
+    final token = guarded.captureSettings()!;
+    final revision = guarded.currentSession!.revision;
+    final snapshot = ChatSession(local, id: 'session-import', now: DateTime.utc(2026)).snapshot();
+    characters.removed.add(local.id);
+    expect(await guarded.importSession(token, snapshot, expectedRevision: revision), isFalse);
+    expect(storage.records.containsKey(snapshot.id), isFalse);
+    expect(guarded.sessions, hasLength(1));
+    expect(guarded.characterSelectionError, isNotNull);
+    characters.removed.clear();
+    characters.cards[local.id] = CharacterCard(id: local.id, name: 'Latest',
+        description: '', tags: const [], openingMessage: 'new', source: TestCharacterSource.imported);
+    expect(await guarded.importSession(token, snapshot, expectedRevision: revision), isTrue);
+    expect(guarded.sessionId, snapshot.id);
+    expect(guarded.character!.name, 'Latest');
+    expect(storage.records[snapshot.id]!.character.name, 'Latest');
+    expect(storage.records[old.id]!.character.name, local.name);
+    guarded.dispose();
+  });
+
+  test('late imported character admission cannot create after a newer selection', () async {
+    final local = _a.withSource(TestCharacterSource.imported);
+    final characters = MemoryCharacterRepository()..cards[local.id] = local;
+    final old = ChatSession(local, id: 'session-source', now: DateTime.utc(2026));
+    storage.records[old.id] = old.snapshot();
+    final guarded = ChatViewModel(connections: connections, generation: transport,
+        sessions: storage, characters: characters);
+    await guarded.ready;
+    guarded.openSession(old.id);
+    final gate = Completer<void>();
+    characters.admissionGate = gate.future;
+    final snapshot = ChatSession(local, id: 'session-late-import', now: DateTime.utc(2026)).snapshot();
+    final importing = guarded.importSession(guarded.captureSettings()!, snapshot,
+        expectedRevision: guarded.currentSession!.revision);
+    await _tick();
+    await guarded.selectCharacter(_b);
+    gate.complete();
+    expect(await importing, isFalse);
+    expect(guarded.character!.id, _b.id);
+    expect(storage.records.containsKey(snapshot.id), isFalse);
+    guarded.dispose();
+  });
+
   test(
     'startup loads transcripts but never selects or reads a connection',
     () async {

@@ -33,6 +33,7 @@ Future<LocalFile?> pickLocalFile({
   const mimeTypes = {
     'png': ['image/png'],
     'json': ['application/json'],
+    'jsonl': ['application/json'],
     'charx': ['application/zip', 'application/octet-stream'],
     'jpg': ['image/jpeg'],
     'jpeg': ['image/jpeg'],
