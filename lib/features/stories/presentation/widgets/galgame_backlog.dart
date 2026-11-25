@@ -77,6 +77,8 @@ class _GalgameBacklog extends StatelessWidget {
                       entry.text,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontSize: nyx.readingSize,
+                        height: nyx.lineHeight,
+                        fontFamily: nyx.readingFontFamily,
                       ),
                     ),
                     if (index < onMessageActions.length && onMessageActions[index] != null)

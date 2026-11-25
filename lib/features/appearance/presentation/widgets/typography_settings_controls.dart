@@ -6,14 +6,26 @@ import 'appearance_controls.dart';
 import 'appearance_page_body.dart';
 import 'appearance_preview.dart';
 import 'preview_color_control.dart';
+import 'reading_font_selector.dart';
+import '../../domain/models/appearance_defaults.dart';
 
 class TypographySettingsControls extends StatefulWidget {
   const TypographySettingsControls({
     super.key,
     required this.onReadingSizeChanged,
+    required this.onLineHeightChanged,
+    required this.onReadingFontChanged,
+    required this.onResetLineHeight,
+    this.error,
+    this.onRetry,
   });
 
   final ValueChanged<double> onReadingSizeChanged;
+  final ValueChanged<double> onLineHeightChanged;
+  final ValueChanged<ReadingFont> onReadingFontChanged;
+  final VoidCallback onResetLineHeight;
+  final String? error;
+  final VoidCallback? onRetry;
   @override
   State<TypographySettingsControls> createState() =>
       _TypographySettingsControlsState();
@@ -21,7 +33,6 @@ class TypographySettingsControls extends StatefulWidget {
 
 class _TypographySettingsControlsState
     extends State<TypographySettingsControls> {
-  double _lineHeight = 1.68;
   PreviewInk _quote = PreviewInk.body;
   PreviewInk _action = PreviewInk.muted;
 
@@ -32,10 +43,17 @@ class _TypographySettingsControlsState
     return AppearancePageBody(
       children: [
         AppearancePreview(
-          lineHeight: _lineHeight,
           quoteColor: _quote.resolve(colors),
           actionColor: _action.resolve(colors),
         ),
+        if (widget.error != null)
+          ListTile(
+            title: Text(widget.error!),
+            trailing: TextButton(
+              onPressed: widget.onRetry,
+              child: const Text('重试'),
+            ),
+          ),
         AppearanceControlPanel(
           children: [
             AppearanceSlider(
@@ -51,11 +69,20 @@ class _TypographySettingsControlsState
             ),
             AppearanceSlider(
               label: '正文行高',
-              value: _lineHeight,
+              value: context.nyx.lineHeight ?? 1.68,
               min: 1.35,
               max: 2.1,
               formatValue: (value) => value.toStringAsFixed(2),
-              onChanged: (value) => setState(() => _lineHeight = value),
+              onChanged: widget.onLineHeightChanged,
+            ),
+            if (context.nyx.lineHeight != null)
+              TextButton(
+                onPressed: widget.onResetLineHeight,
+                child: const Text('恢复排版默认行高'),
+              ),
+            ReadingFontSelector(
+              selected: context.nyx.readingFont,
+              onChanged: widget.onReadingFontChanged,
             ),
             PreviewColorControl(
               label: '引号对话高亮色 (“…”)',

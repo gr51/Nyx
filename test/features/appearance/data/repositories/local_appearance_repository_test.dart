@@ -28,6 +28,8 @@ const initial = (
   bubbleAlignment: BubbleAlignment.bySpeaker,
   showAvatar: false,
   showName: true,
+  lineHeight: null,
+  readingFont: ReadingFont.system,
 );
 
 final class _MemoryRepository implements AppearanceRepository {
@@ -264,6 +266,8 @@ void main() {
       bubbleAlignment: BubbleAlignment.bySpeaker,
       showAvatar: false,
       showName: true,
+      lineHeight: null,
+      readingFont: ReadingFont.system,
     );
     await expectLater(failing.save(next), throwsA(isA<FileSystemException>()));
     expect(await file.readAsBytes(), orderedEquals(old));

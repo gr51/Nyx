@@ -68,6 +68,21 @@ void main() {
     }
   });
 
+  test('排版与气泡画布组合后逐字段恢复仍保留其他覆盖', () {
+    final value = ChatAppearanceMapper.read({
+      'backgroundBlur': 2,
+      'bubbleRadius': 20,
+      'lineHeight': 1.8,
+      'readingFont': 'serif',
+    });
+    final reset = value!.reset(ChatAppearanceField.lineHeight);
+    expect(ChatAppearanceMapper.encode(reset), {
+      'backgroundBlur': 2.0,
+      'bubbleRadius': 20.0,
+      'readingFont': 'serif',
+    });
+  });
+
   test('null 字段与空映射解码为空覆盖', () {
     expect(ChatAppearanceMapper.read(null), isNull);
     expect(

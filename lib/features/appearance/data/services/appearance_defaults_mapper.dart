@@ -5,7 +5,7 @@ import '../../domain/models/appearance_defaults.dart';
 
 abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
-  static const currentVersion = 3;
+  static const currentVersion = 4;
   static const _v1Keys = {
     'version',
     'mode',
@@ -30,7 +30,8 @@ abstract final class AppearanceDefaultsMapper {
     'showAvatar',
     'showName',
   };
-  static const _keys = _v3Keys;
+  static const _v4Keys = {..._v3Keys, 'lineHeight', 'readingFont'};
+  static const _keys = _v4Keys;
 
   static AppearanceDefaults decode(List<int> bytes) {
     if (bytes.length > maxBytes) throw const FormatException('外观文档过大');
@@ -52,6 +53,7 @@ abstract final class AppearanceDefaultsMapper {
       1 => _v1Keys,
       2 => _v2Keys,
       3 => _v3Keys,
+      4 => _v4Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
@@ -83,6 +85,12 @@ abstract final class AppearanceDefaultsMapper {
           : _choice(json['bubbleAlignment'], BubbleAlignment.values),
       showAvatar: legacyBubble ? false : _boolean(json['showAvatar']),
       showName: legacyBubble ? true : _boolean(json['showName']),
+      lineHeight: json['version'] == 4 && json['lineHeight'] != null
+          ? _number(json['lineHeight'], 1.35, 2.1)
+          : null,
+      readingFont: json['version'] == 4
+          ? _choice(json['readingFont'], ReadingFont.values)
+          : ReadingFont.system,
     );
   }
 
@@ -123,6 +131,10 @@ abstract final class AppearanceDefaultsMapper {
       'bubbleAlignment': value.bubbleAlignment.name,
       'showAvatar': value.showAvatar,
       'showName': value.showName,
+      'lineHeight': value.lineHeight == null
+          ? null
+          : _number(value.lineHeight, 1.35, 2.1),
+      'readingFont': value.readingFont.name,
     }),
   );
 }

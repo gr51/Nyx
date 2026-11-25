@@ -7,6 +7,8 @@ enum DarkPresetId { darkStar, indigoMist }
 
 enum AppearanceLayout { bubble, novel, galgame }
 
+enum ReadingFont { system, sansSerif, serif, monospace }
+
 enum BubbleAlignment { bySpeaker, start, end }
 
 enum AppearanceBackground { plain, mist, paper }
@@ -32,4 +34,6 @@ typedef AppearanceDefaults = ({
   BubbleAlignment bubbleAlignment,
   bool showAvatar,
   bool showName,
+  double? lineHeight,
+  ReadingFont readingFont,
 });

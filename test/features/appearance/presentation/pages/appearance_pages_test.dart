@@ -142,7 +142,12 @@ void main() {
     addTearDown(appearance.dispose);
     await pumpPage(
       tester,
-      TypographySettingsPage(onReadingSizeChanged: appearance.setReadingSize),
+      TypographySettingsPage(
+        onReadingSizeChanged: appearance.setReadingSize,
+        onLineHeightChanged: appearance.setLineHeight,
+        onReadingFontChanged: appearance.setReadingFont,
+        onResetLineHeight: appearance.resetLineHeight,
+      ),
       appearance: appearance,
     );
     expect(find.text('14.5 像素'), findsOneWidget);

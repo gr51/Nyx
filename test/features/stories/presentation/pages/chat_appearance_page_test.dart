@@ -23,6 +23,8 @@ const NyxAppearance _defaults = (
   bubbleAlignment: BubbleAlignment.bySpeaker,
   showAvatar: false,
   showName: true,
+  lineHeight: null,
+  readingFont: ReadingFont.system,
 );
 
 void main() {

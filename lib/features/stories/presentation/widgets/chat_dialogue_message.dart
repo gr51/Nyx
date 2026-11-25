@@ -137,7 +137,8 @@ class ChatDialogueMessage extends StatelessWidget {
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: userBubble ? nyx.bubbleUserText : nyx.text,
                   fontSize: nyx.readingSize,
-                  height: novel ? 1.75 : 1.55,
+                  height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                  fontFamily: nyx.readingFontFamily,
                 ),
               ),
             if (statusLabel != null)
