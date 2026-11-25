@@ -1,8 +1,10 @@
-// 保存工坊目录状态并协调加载和编辑，页面不直接接触文件或存储实现。
-import 'package:material_ui/material_ui.dart';
+// 管理共享资源工坊的目录、搜索与写入状态，过滤不改变目录内容或会话引用。
+import 'package:flutter/widgets.dart';
 
+import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../widgets/worldbook_labels.dart';
 
 String resourceCatalogIssueMessage(ResourceCatalogIssue issue) =>
     switch (issue) {
@@ -15,13 +17,32 @@ String resourceCatalogIssueMessage(ResourceCatalogIssue issue) =>
       ResourceCatalogIssue.conflict => '资源已变更，请保留草稿并重新打开。',
     };
 
-final class ResourceWorkshopController extends ChangeNotifier {
-  ResourceWorkshopController(this.repository);
+final class WorkshopResourcesViewModel extends ChangeNotifier {
+  WorkshopResourcesViewModel({required this.repository, required this.kind}) {
+    search.addListener(notifyListeners);
+  }
+
   final ResourceCatalogRepository repository;
+  final ResourceKind kind;
+  final search = TextEditingController();
   ResourceCatalogSnapshot? catalog;
   ResourceCatalogIssue? failure;
   bool busy = false;
   bool _disposed = false;
+
+  List<CatalogResource> get resources => catalog?.resources(kind) ?? const [];
+  bool get usable => catalog != null && !busy && failure == null;
+  bool get canAdd =>
+      usable && resources.length < ResourceCatalogLimits.resourcesPerKind;
+
+  List<CatalogResource> get visibleResources {
+    final query = search.text.trim().toLowerCase();
+    if (query.isEmpty) return resources;
+    return [
+      for (final resource in resources)
+        if (_mentions(resource, query)) resource,
+    ];
+  }
 
   Future<bool> load() => _perform(repository.load);
   Future<bool> save(CatalogResource value, {required bool create}) => _perform(
@@ -63,6 +84,28 @@ final class ResourceWorkshopController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    search.dispose();
     super.dispose();
   }
+}
+
+bool _mentions(CatalogResource resource, String query) {
+  bool contains(String text) => text.toLowerCase().contains(query);
+  if (contains(resource.name)) return true;
+  return switch (resource) {
+    Preset() =>
+      contains(resource.newChatPrompt) ||
+          contains(resource.newExampleChatPrompt) ||
+          resource.prompts.any(
+            (prompt) => contains(prompt.name) || contains(prompt.content),
+          ),
+    Worldbook() => resource.entries.any(
+      (entry) => worldbookEntryMentions(entry, query) || contains(entry.group),
+    ),
+    RegexRule() =>
+      contains(resource.pattern) ||
+          contains(resource.replacement) ||
+          resource.trimStrings.any(contains),
+    QuickPhrase() => contains(resource.actionName) || contains(resource.text),
+  };
 }

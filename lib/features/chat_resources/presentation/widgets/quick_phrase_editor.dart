@@ -49,7 +49,9 @@ class _QuickPhraseEditorState extends State<QuickPhraseEditor> {
         QuickPhrase(
           id: _id,
           name: _name.text.trim(),
-          actionName: _action.text.trim(),
+          actionName: _action.text == widget.phrase?.actionName
+              ? widget.phrase!.actionName
+              : _action.text.trim(),
           text: _text.text,
           revision: widget.phrase?.revision ?? 0,
         ),
