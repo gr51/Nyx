@@ -6,11 +6,12 @@ import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/character_card.dart';
+import '../../domain/repositories/read_only_character_catalog.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../services/character_card_decoder.dart';
 import '../services/png_character_metadata.dart';
 
-final class TestCharacterCatalog {
+final class TestCharacterCatalog implements ReadOnlyCharacterCatalog {
   const TestCharacterCatalog({
     this._documentsDirectory = getApplicationDocumentsDirectory,
   });
@@ -22,6 +23,7 @@ final class TestCharacterCatalog {
 
   final Future<Directory> Function() _documentsDirectory;
 
+  @override
   Future<List<CharacterCard>> load() async {
     final documents = await _documentsDirectory();
     if (await FileSystemEntity.type(documents.path, followLinks: false) !=

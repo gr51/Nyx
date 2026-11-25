@@ -3,12 +3,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
-import 'package:nyx/features/library/data/repositories/test_character_catalog.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_export.dart';
-import 'package:nyx/features/library/domain/repositories/character_repository.dart';
-import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
+import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
 
+import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.dart';
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
@@ -31,7 +31,7 @@ class LibraryPage extends StatefulWidget {
   final ValueChanged<CharacterCard> onSelect;
   final VoidCallback onOpenSettings;
   final CharacterRepository? repository;
-  final TestCharacterCatalog? testCatalog;
+  final ReadOnlyCharacterCatalog? testCatalog;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
