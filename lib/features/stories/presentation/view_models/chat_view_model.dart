@@ -28,6 +28,7 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
+import '../../domain/models/chat_sampling_overrides.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_note.dart';
 import '../../domain/models/chat_turn.dart';
@@ -56,7 +57,8 @@ final class ChatViewModel extends ChangeNotifier {
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
-  }) : _runner = ChatGenerationRunner(generation),
+  }) : _defaultMaxTokens = generation is ChatGenerationDefaults ? generation.maxTokens : 1024,
+       _runner = ChatGenerationRunner(generation),
        _characters = characters,
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
@@ -75,6 +77,7 @@ final class ChatViewModel extends ChangeNotifier {
   final CharacterRepository? _characters;
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
+  final int _defaultMaxTokens;
   final ChatTurnPlanner _planner;
   final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
@@ -160,6 +163,30 @@ final class ChatViewModel extends ChangeNotifier {
       _notify();
     }
   }
+
+  Future<bool> setSamplingOverrides(ChatSessionSettingsToken token, ChatSamplingOverrides value,
+      {required ChatSamplingOverrides expected}) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) return false;
+    final session = currentSession!;
+    if (session.samplingOverrides != expected) return false;
+    _savingSessionSettings = true;
+    try {
+      if (session.samplingOverrides != value) {
+        session.samplingOverrides = value;
+        _changed(session);
+      }
+      final saved = _persistence.save(session);
+      _notify();
+      return await saved && isSettingsCurrent(token);
+    } finally { _savingSessionSettings = false; _notify(); }
+  }
+
+  SamplingParameters _resolveSampling(SamplingParameters? preset) => SamplingParameters(
+    temperature: preset?.temperature, topP: preset?.topP,
+    frequencyPenalty: preset?.frequencyPenalty, presencePenalty: preset?.presencePenalty,
+    maxTokens: preset?.omitMaxTokens == true ? null : preset?.maxTokens ?? _defaultMaxTokens,
+    omitMaxTokens: preset?.omitMaxTokens == true,
+  );
 
   bool get canChangeResources => canChangeModel;
 
@@ -780,11 +807,17 @@ final class ChatViewModel extends ChangeNotifier {
       attempt.previousTurn = previous;
       attempt.previousRestoredTurnId = session.restoredTurnId;
       attempt.rules = compiled.rules;
+      final baseSampling = _resolveSampling(compiled.preset?.sampling);
+      // Legacy retries lack a snapshot: retain pinned preset/default behavior, never new overrides.
+      final sampling = previous?.sampling ?? (previous == null
+          ? session.samplingOverrides.apply(baseSampling) : baseSampling);
+      attempt.sampling = sampling;
       final pending = ChatTurn(
         id: id,
         userText: compiled.userText,
         routing: ChatTurnRouting.fromPlan(allocation.plan),
         resourcePins: compiled.pins,
+        sampling: sampling,
         userVisibility: previous?.userVisibility ?? ChatMessageVisibility.visible,
         assistantVisibility: previous?.assistantVisibility ?? ChatMessageVisibility.visible,
       );
@@ -800,8 +833,6 @@ final class ChatViewModel extends ChangeNotifier {
         preset: compiled.preset,
         lore: compiled.lore,
       );
-      attempt.sampling =
-          compiled.preset?.sampling ?? const SamplingParameters();
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';

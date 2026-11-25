@@ -23,6 +23,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenSessionNote,
     this.onOpenBookmarks,
     this.onOpenCharacterOverrides,
+    this.onOpenSampling,
     this.sessionNoteEnabled = false,
     this.personaLabel = '未设置人设',
     this.followsDefaultPersona = true,
@@ -52,6 +53,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenSessionNote;
   final VoidCallback? onOpenBookmarks;
   final VoidCallback? onOpenCharacterOverrides;
+  final VoidCallback? onOpenSampling;
   final bool sessionNoteEnabled;
   final String personaLabel;
   final bool followsDefaultPersona;
@@ -166,6 +168,10 @@ class CurrentSessionDrawer extends StatelessWidget {
                     ),
                     child: Text('会话资源', style: theme.textTheme.labelMedium),
                   ),
+                  if (onOpenSampling case final open?)
+                    ListTile(title: const Text('会话采样'), leading: const Icon(Icons.tune),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: hasSession && canChangeModel ? _afterClose(context, open) : null),
                   if (onOpenCharacterOverrides case final open?)
                     ListTile(title: const Text('角色提示词'), leading: const Icon(Icons.person_outline),
                       trailing: const Icon(Icons.chevron_right),

@@ -24,6 +24,8 @@ void main() {
     encoded['version'] = 12;
     encoded.remove('sessionNote');
     encoded.remove('characterOverrides');
+    encoded.remove('samplingOverrides');
+    for (final turn in encoded['turns'] as List) { (turn as Map).remove('sampling'); }
     expect(ChatSessionMapper.decode(utf8.encode(jsonEncode(encoded)),
         fileId: session.id).sessionNote, const ChatSessionNote());
   });

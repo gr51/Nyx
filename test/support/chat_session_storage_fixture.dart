@@ -28,12 +28,18 @@ void stripFieldsAfterV8(Map<String, dynamic> document) {
   document.remove('worldbookSettings');
   document.remove('sessionNote');
   document.remove('characterOverrides');
+  stripSamplingFields(document);
   document.remove('customTitle');
   document.remove('openingVisibility');
   for (final turn in document['turns'] as List) {
     (turn as Map).remove('userVisibility');
     turn.remove('assistantVisibility');
   }
+}
+
+void stripSamplingFields(Map<String, dynamic> document) {
+  document.remove('samplingOverrides');
+  for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
 }
 
 void stripFieldsAfterV7(Map<String, dynamic> document) {

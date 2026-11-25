@@ -15,6 +15,11 @@ abstract interface class ChatGenerationRepository {
   });
 }
 
+/// Exposes transport defaults so accepted turns can freeze the actual request.
+abstract interface class ChatGenerationDefaults {
+  int get maxTokens;
+}
+
 abstract interface class ChatGeneration {
   /// Single-subscription stream; subscribing starts the request.
   Stream<ChatGenerationEvent> get events;

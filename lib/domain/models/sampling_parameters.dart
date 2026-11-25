@@ -9,6 +9,7 @@ final class SamplingParameters {
     this.frequencyPenalty,
     this.presencePenalty,
     this.maxTokens,
+    this.omitMaxTokens = false,
   });
 
   static const maxTemperature = 2.0;
@@ -23,15 +24,19 @@ final class SamplingParameters {
   /// The longest reply to ask for, in tokens.
   final int? maxTokens;
 
+  /// Explicitly leave the limit to the provider, bypassing transport defaults.
+  final bool omitMaxTokens;
+
   bool get isEmpty =>
       temperature == null &&
       topP == null &&
       frequencyPenalty == null &&
       presencePenalty == null &&
-      maxTokens == null;
+      maxTokens == null && !omitMaxTokens;
 
   /// Whether every given value lies in the range providers accept.
   bool get isValid =>
+      !(omitMaxTokens && maxTokens != null) &&
       _within(temperature, 0, maxTemperature) &&
       _within(topP, 0, 1) &&
       _within(frequencyPenalty, -maxPenalty, maxPenalty) &&
@@ -48,7 +53,7 @@ final class SamplingParameters {
       other.topP == topP &&
       other.frequencyPenalty == frequencyPenalty &&
       other.presencePenalty == presencePenalty &&
-      other.maxTokens == maxTokens;
+      other.maxTokens == maxTokens && other.omitMaxTokens == omitMaxTokens;
 
   @override
   int get hashCode => Object.hash(
@@ -57,5 +62,6 @@ final class SamplingParameters {
     frequencyPenalty,
     presencePenalty,
     maxTokens,
+    omitMaxTokens,
   );
 }

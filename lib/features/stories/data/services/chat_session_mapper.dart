@@ -19,6 +19,8 @@ import 'chat_appearance_mapper.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
 import 'chat_session_note_mapper.dart';
+import 'chat_sampling_mapper.dart';
+import '../../domain/models/chat_sampling_overrides.dart';
 import 'chat_character_overrides_mapper.dart';
 import '../../domain/models/chat_character_overrides.dart';
 import 'chat_resource_mapper.dart';
@@ -33,7 +35,7 @@ abstract final class ChatSessionMapper {
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
   // v9–v14: timing, visibility, worldbook settings, title, note, character overrides.
-  static const currentVersion = 14;
+  static const currentVersion = 15;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -108,6 +110,7 @@ abstract final class ChatSessionMapper {
       'customTitle': value.customTitle,
       'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
       'characterOverrides': ChatCharacterOverridesMapper.encode(value.characterOverrides),
+      'samplingOverrides': ChatSamplingMapper.write(value.samplingOverrides),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       'character': <String, Object?>{
@@ -152,6 +155,7 @@ abstract final class ChatSessionMapper {
             'failure': turn.failure?.name,
             'routing': ChatRoutingMapper.routing(turn.routing),
             'resources': ChatResourceMapper.pins(turn.resourcePins),
+            'sampling': ChatSamplingMapper.frozen(turn.sampling),
           },
       ],
     };
@@ -207,6 +211,7 @@ abstract final class ChatSessionMapper {
       if (version >= 12) 'customTitle',
       if (version >= 13) 'sessionNote',
       if (version >= 14) 'characterOverrides',
+      if (version >= 15) 'samplingOverrides',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -234,6 +239,7 @@ abstract final class ChatSessionMapper {
         if (version >= 2) 'routing',
         if (version >= 4) 'resources',
         if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
+        if (version >= 15) 'sampling',
       });
       final id = _text(entry, 'id', 160, nonempty: true);
       if (_turnId.stringMatch(id) != id || !ids.add(id)) _invalid();
@@ -271,6 +277,7 @@ abstract final class ChatSessionMapper {
           assistantText: assistant,
           status: status,
           failure: failure,
+          sampling: version >= 15 ? ChatSamplingMapper.readFrozen(entry['sampling']) : null,
           resourcePins: version >= 4
               ? ChatResourceMapper.readPins(entry['resources'])
               : null,
@@ -310,6 +317,8 @@ abstract final class ChatSessionMapper {
     return ChatSessionSnapshot(
       id: fileId,
       customTitle: customTitle as String?,
+      samplingOverrides: version >= 15 ? ChatSamplingMapper.read(root['samplingOverrides'])
+          : const ChatSamplingOverrides.empty(),
       characterOverrides: version >= 14
           ? ChatCharacterOverridesMapper.read(root['characterOverrides'])
           : const ChatCharacterOverrides(),

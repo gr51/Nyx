@@ -10,6 +10,7 @@ import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
+import 'chat_sampling_overrides.dart';
 import 'chat_session_note.dart';
 import 'chat_turn.dart';
 import 'chat_worldbook_settings.dart';
@@ -27,6 +28,7 @@ final class ChatSessionSnapshot {
     this.customTitle,
     this.sessionNote = const ChatSessionNote(),
     this.characterOverrides = const ChatCharacterOverrides(),
+    this.samplingOverrides = const ChatSamplingOverrides.empty(),
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -54,6 +56,7 @@ final class ChatSessionSnapshot {
   final String? customTitle;
   final ChatSessionNote sessionNote;
   final ChatCharacterOverrides characterOverrides;
+  final ChatSamplingOverrides samplingOverrides;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -91,6 +94,7 @@ final class ChatSessionSnapshot {
     customTitle: customTitle,
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
+    samplingOverrides: samplingOverrides,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
