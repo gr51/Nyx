@@ -7,31 +7,12 @@ import '../models/activated_lore.dart';
 import '../models/resource_catalog_snapshot.dart';
 import '../models/worldbook_entry.dart';
 import '../models/worldbook_timing.dart';
-
-final class WorldbookScanSettings {
-  const WorldbookScanSettings({
-    this.scanDepth = 2,
-    this.caseSensitive = false,
-    this.matchWholeWords = false,
-    this.recursive = true,
-    this.budget = 32768,
-    this.minimumActivations = 0,
-    this.minimumDepthMax = 0,
-  });
-
-  final int scanDepth;
-  final bool caseSensitive;
-  final bool matchWholeWords;
-  final bool recursive;
-
-  /// Admission budget in UTF-16 code units, not provider token usage.
-  final int budget;
-  final int minimumActivations;
-  final int minimumDepthMax;
-}
+import '../models/worldbook_scan_settings.dart';
+import 'worldbook_keyword_scanner.dart';
+import 'regex_matcher.dart';
+export '../models/worldbook_scan_settings.dart';
 
 const _maxPasses = 32;
-final _regexKey = RegExp(r'^/[\s\S]+?/[gimsuy]*$');
 
 typedef _Candidate = ({Worldbook book, WorldbookEntry entry});
 
@@ -70,10 +51,77 @@ WorldbookActivationResult evaluateWorldbooks({
   WorldbookTimingState timing = const WorldbookTimingState.empty(),
   int? messageCount,
 }) {
+  final run = _ScanRun();
+  for (final probe in _evaluation(
+    books: books,
+    messages: messages,
+    settings: settings,
+    expand: expand,
+    random: random,
+    onActivated: onActivated,
+    timing: timing,
+    messageCount: messageCount,
+    run: run,
+  )) {
+    probe.matched = probe.scan.matches(probe.entry);
+  }
+  return run.result!;
+}
+
+Future<WorldbookActivationResult> evaluateWorldbooksAsync({
+  required List<Worldbook> books,
+  required List<String> messages,
+  WorldbookScanSettings settings = const WorldbookScanSettings(),
+  String Function(String text)? expand,
+  Random? random,
+  void Function(WorldbookEntry entry, String text)? onActivated,
+  WorldbookTimingState timing = const WorldbookTimingState.empty(),
+  int? messageCount,
+  RegexMatcher? regexMatcher,
+}) async {
+  final run = _ScanRun();
+  for (final probe in _evaluation(
+    books: books,
+    messages: messages,
+    settings: settings,
+    expand: expand,
+    random: random,
+    onActivated: onActivated,
+    timing: timing,
+    messageCount: messageCount,
+    run: run,
+  )) {
+    probe.matched = await probe.scan.matchesAsync(probe.entry, regexMatcher);
+  }
+  return run.result!;
+}
+
+final class _ScanRun {
+  WorldbookActivationResult? result;
+}
+
+final class _MatchProbe {
+  _MatchProbe(this.scan, this.entry);
+  final WorldbookKeywordScanner scan;
+  final WorldbookEntry entry;
+  bool matched = false;
+}
+
+Iterable<_MatchProbe> _evaluation({
+  required List<Worldbook> books,
+  required List<String> messages,
+  WorldbookScanSettings settings = const WorldbookScanSettings(),
+  String Function(String text)? expand,
+  Random? random,
+  void Function(WorldbookEntry entry, String text)? onActivated,
+  WorldbookTimingState timing = const WorldbookTimingState.empty(),
+  int? messageCount,
+  required _ScanRun run,
+}) sync* {
   final entries = _candidates(books);
   final dice = random ?? Random();
   String expanded(String text) => expand == null ? text : expand(text);
-  final scan = _ScanText(messages, settings, expanded);
+  final scan = WorldbookKeywordScanner(messages, settings, expanded);
   final count = messageCount ?? messages.length;
   if (count < 0) throw ArgumentError.value(count, 'messageCount');
   final effects = <(String, String), WorldbookTimedEffect>{};
@@ -131,20 +179,25 @@ WorldbookActivationResult evaluateWorldbooks({
   );
   while (true) {
     scan.beginPass(depth, recursing);
-    final matching = <_Candidate>[
-      for (final candidate in entries)
-        if (!activated.containsKey(candidate) &&
-            !failed.contains(candidate) &&
-            eligible(candidate) &&
-            (sticky(candidate) ||
-                (recursing
-                    ? !candidate.entry.excludeRecursion
-                    : !candidate.entry.delayUntilRecursion)) &&
-            (sticky(candidate) ||
-                candidate.entry.constant ||
-                scan.matches(candidate.entry)))
-          candidate,
-    ];
+    final matching = <_Candidate>[];
+    for (final candidate in entries) {
+      if (activated.containsKey(candidate) ||
+          failed.contains(candidate) ||
+          !eligible(candidate))
+        continue;
+      final sticking = sticky(candidate);
+      if (!sticking &&
+          (recursing
+              ? candidate.entry.excludeRecursion
+              : candidate.entry.delayUntilRecursion))
+        continue;
+      if (!sticking && !candidate.entry.constant) {
+        final probe = _MatchProbe(scan, candidate.entry);
+        yield probe;
+        if (!probe.matched) continue;
+      }
+      matching.add(candidate);
+    }
     final now = [
       ...matching.where(sticky),
       ...matching.where((candidate) => !sticky(candidate)),
@@ -173,7 +226,7 @@ WorldbookActivationResult evaluateWorldbooks({
     if (overflowed) break;
     if (settings.recursive) {
       scan.addRecursion(added);
-      if (recursionPasses < _maxPasses &&
+      if (recursionPasses < _maxPasses - 1 &&
           (added.isNotEmpty || (!recursing && scan.hasRecursion))) {
         recursing = true;
         recursionPasses++;
@@ -205,7 +258,7 @@ WorldbookActivationResult evaluateWorldbooks({
           : count + (entry.cooldown ?? 0),
     );
   }
-  return WorldbookActivationResult(
+  run.result = WorldbookActivationResult(
     _byPosition(entries, activated),
     WorldbookTimingState(effects.values),
   );
@@ -311,91 +364,3 @@ ActivatedLore _byPosition(
     ],
   );
 }
-
-final class _ScanText {
-  _ScanText(this._messages, this._settings, this._expand);
-
-  final List<String> _messages;
-  final WorldbookScanSettings _settings;
-  final String Function(String text) _expand;
-  final _recursion = <String>[];
-  final _texts = <(int, bool), String>{};
-  var _depth = 0;
-  var _includeRecursion = false;
-
-  bool get hasRecursion => _recursion.isNotEmpty;
-
-  void beginPass(int depth, bool includeRecursion) {
-    _depth = depth;
-    _includeRecursion = includeRecursion;
-    _texts.clear();
-  }
-
-  void addRecursion(List<String> texts) {
-    _recursion.addAll(texts);
-    _texts.clear();
-  }
-
-  bool matches(WorldbookEntry entry) {
-    final depth = (entry.scanDepth ?? _depth).clamp(
-      0,
-      WorldbookEntry.maxScanDepth,
-    );
-    if (depth <= 0) return false;
-    final caseSensitive = entry.caseSensitive ?? _settings.caseSensitive;
-    final text = _texts[(depth, caseSensitive)] ??= _text(depth, caseSensitive);
-    final wholeWords = entry.matchWholeWords ?? _settings.matchWholeWords;
-    bool has(String key) => _has(text, key, caseSensitive, wholeWords);
-    if (!entry.keys.any(has)) return false;
-    final secondary = entry.secondaryKeys;
-    if (secondary.isEmpty) return true;
-    return switch (entry.logic) {
-      WorldbookKeyLogic.andAny => secondary.any(has),
-      WorldbookKeyLogic.andAll => secondary.every(has),
-      WorldbookKeyLogic.notAny => !secondary.any(has),
-      WorldbookKeyLogic.notAll => !secondary.every(has),
-    };
-  }
-
-  String _text(int depth, bool caseSensitive) {
-    final from = _messages.length > depth ? _messages.length - depth : 0;
-    final text = [
-      ..._messages.skip(from).toList().reversed,
-      if (_includeRecursion) ..._recursion,
-    ].join('\n');
-    return caseSensitive ? text : text.toLowerCase();
-  }
-
-  bool _has(String text, String rawKey, bool caseSensitive, bool wholeWords) {
-    final expanded = _expand(rawKey).trim();
-    if (expanded.isEmpty || _isRegex(expanded)) return false;
-    final key = caseSensitive ? expanded : expanded.toLowerCase();
-    if (!wholeWords || key.contains(_whitespace)) return text.contains(key);
-    for (var at = text.indexOf(key); at >= 0; at = text.indexOf(key, at + 1)) {
-      final end = at + key.length;
-      if ((at == 0 || !_isWordUnit(text.codeUnitAt(at - 1))) &&
-          (end == text.length || !_isWordUnit(text.codeUnitAt(end)))) {
-        return true;
-      }
-    }
-    return false;
-  }
-}
-
-final _whitespace = RegExp(r'\s');
-
-bool _isRegex(String key) {
-  if (!_regexKey.hasMatch(key)) return false;
-  try {
-    RegExp(key.substring(1, key.lastIndexOf('/')));
-    return true;
-  } on FormatException {
-    return false;
-  }
-}
-
-bool _isWordUnit(int unit) =>
-    (unit >= 0x30 && unit <= 0x39) ||
-    (unit >= 0x41 && unit <= 0x5a) ||
-    (unit >= 0x61 && unit <= 0x7a) ||
-    unit == 0x5f;

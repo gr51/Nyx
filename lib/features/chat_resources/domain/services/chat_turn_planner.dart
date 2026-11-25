@@ -7,7 +7,9 @@ import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dar
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+
 import 'worldbook_activation.dart';
+
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
@@ -108,13 +110,14 @@ final class ChatTurnPlanner {
           ];
         }
       }
-      final compiled = compiler.compile(
+      final compiled = await compiler.compileAsync(
         resources: resources,
         messages: kept,
         macros: macros,
         random: random,
         timing: timing,
         worldbookSettings: worldbookSettings,
+        regexMatcher: _matcher,
         messageCount: messageCount,
       );
       final lore = compiled.lore;
@@ -185,8 +188,12 @@ final class ChatTurnPlanner {
         failure.kind == RegexFailureKind.invalid
             ? ChatResourceCompileFailureKind.invalid
             : ChatResourceCompileFailureKind.limit,
-        'A replacement rule could not be applied',
-        resourceKind: ResourceKind.regex,
+        failure.ruleId == null
+            ? 'Worldbook keyword matching could not complete'
+            : 'A replacement rule could not be applied',
+        resourceKind: failure.ruleId == null
+            ? ResourceKind.worldbook
+            : ResourceKind.regex,
         resourceId: failure.ruleId,
       );
     }
