@@ -1,4 +1,5 @@
-// 验证聊天上下文的回合顺序、状态过滤、角色与人设展开及不可变边界。
+// 验证内置编排的回合顺序、状态过滤、角色与人设展开、世界书位置及不可变边界。
+import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -8,6 +9,7 @@ import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_context_builder.dart';
+import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart';
 
 const _character = CharacterCard(
   id: 'context-character',
@@ -49,7 +51,7 @@ void main() {
 
   group('buildChatContext with a persona', () {
     List<(ChatMessageRole, String)> build(Persona? persona) => _messageValues(
-      buildChatContext(
+      _context(
         character: const CharacterCard(
           id: 'context-character',
           name: '青禾',
@@ -134,7 +136,7 @@ void main() {
     test(
       'orders three complete turns before a pending turn absent from history',
       () {
-        final context = buildChatContext(
+        final context = _context(
           character: _character,
           opening: _opening,
           turns: const [_first, _second, _third],
@@ -158,7 +160,7 @@ void main() {
     test(
       'excludes both messages of every incomplete turn in mixed history',
       () {
-        final context = buildChatContext(
+        final context = _context(
           character: _character,
           opening: _opening,
           turns: const [
@@ -208,7 +210,7 @@ void main() {
     );
 
     test('includes pending only once at the end and excludes later turns', () {
-      final context = buildChatContext(
+      final context = _context(
         character: _character,
         opening: _opening,
         turns: const [_first, _pending, _second, _third],
@@ -233,7 +235,7 @@ void main() {
           assistantText: '重试前的旧回复',
           status: ChatTurnStatus.complete,
         );
-        final context = buildChatContext(
+        final context = _context(
           character: _character,
           opening: _opening,
           turns: [_first, previousPending, _second, _pending, _third],
@@ -255,7 +257,7 @@ void main() {
       test(
         'omits a $label opening without falling back to the character card',
         () {
-          final context = buildChatContext(
+          final context = _context(
             character: _character,
             opening: opening,
             turns: const [],
@@ -282,7 +284,7 @@ void main() {
           tags: const [],
           openingMessage: '',
         );
-        final context = buildChatContext(
+        final context = _context(
           character: character,
           opening: _opening,
           turns: const [],
@@ -307,7 +309,7 @@ void main() {
         tags: [],
         openingMessage: '',
       );
-      final context = buildChatContext(
+      final context = _context(
         character: character,
         opening: _opening,
         turns: const [],
@@ -328,7 +330,7 @@ void main() {
     });
 
     test('a card system prompt replaces the default and can wrap it', () {
-      List<ChatMessage> build(String prompt) => buildChatContext(
+      List<ChatMessage> build(String prompt) => _context(
         character: CharacterCard(
           id: 'own-instruction',
           name: '青禾',
@@ -351,7 +353,7 @@ void main() {
     });
 
     test('places example blocks between the definition and the history', () {
-      List<ChatMessage> build(String example) => buildChatContext(
+      List<ChatMessage> build(String example) => _context(
         character: CharacterCard(
           id: 'examples',
           name: '青禾',
@@ -408,7 +410,7 @@ void main() {
         systemPrompt: '{{original}}上一条：{{lastMessage}}',
         messageExample: '{{user}}: 好\n{{char}}: {{lastCharMessage}}',
       );
-      final context = buildChatContext(
+      final context = _context(
         character: character,
         opening: _opening,
         turns: const [_first],
@@ -428,7 +430,7 @@ void main() {
       ]);
       // History is sent as written, whatever it looks like.
       expect(
-        buildChatContext(
+        _context(
           character: character,
           opening: '{{char}}',
           turns: const [],
@@ -438,8 +440,24 @@ void main() {
       );
     });
 
+    test('matched worldbook text closes the definition', () {
+      final context = _context(
+        character: _character,
+        opening: _opening,
+        turns: const [],
+        pending: _pending,
+        lore: const ['钟楼在北边。', '码头在南边。'],
+      );
+
+      expect(_messageValues(context), [
+        (ChatMessageRole.system, '$_system\n\n钟楼在北边。\n\n码头在南边。'),
+        (ChatMessageRole.assistant, _opening),
+        (ChatMessageRole.user, _pending.userText),
+      ]);
+    });
+
     test('returns a list that cannot be extended, replaced or shortened', () {
-      final context = buildChatContext(
+      final context = _context(
         character: _character,
         opening: _opening,
         turns: const [_first],
@@ -474,7 +492,7 @@ void main() {
         _second,
       ];
       final before = List<ChatTurn>.of(turns);
-      final context = buildChatContext(
+      final context = _context(
         character: _character,
         opening: _opening,
         turns: turns,
@@ -659,6 +677,31 @@ void _injectionTests() {
     );
   });
 
+  test('notes of one role at one depth are sent as one message', () {
+    final result = _messageValues(
+      applyPromptInjections(
+        character: card(
+          note: const CharacterDepthPrompt(prompt: '角色提示', depth: 1),
+        ),
+        messages: messages,
+        persona: const Persona(
+          id: 'p',
+          name: '旅人',
+          description: '背着旧相机。',
+          placement: PersonaPlacement.atDepth,
+          depth: 1,
+        ),
+      ),
+    );
+    final base = _messageValues(messages);
+
+    expect(result, [
+      ...base.take(5),
+      (ChatMessageRole.system, '背着旧相机。\n角色提示'),
+      base[5],
+    ]);
+  });
+
   test('a persona placed elsewhere adds no note', () {
     for (final persona in [
       const Persona(id: 'p', name: '旅人', description: '背着旧相机。'),
@@ -696,6 +739,22 @@ void _injectionTests() {
     expect(() => result.add(prompt), throwsUnsupportedError);
   });
 }
+
+List<ChatMessage> _context({
+  required CharacterCard character,
+  required String opening,
+  required List<ChatTurn> turns,
+  required ChatTurn pending,
+  MacroContext? macros,
+  Persona? persona,
+  List<String> lore = const [],
+}) => buildChatContext(
+  character: character,
+  history: buildChatHistory(opening: opening, turns: turns, pending: pending),
+  macros: macros,
+  persona: persona,
+  lore: lore,
+);
 
 List<(ChatMessageRole, String)> _messageValues(List<ChatMessage> messages) =>
     messages.map((message) => (message.role, message.content)).toList();

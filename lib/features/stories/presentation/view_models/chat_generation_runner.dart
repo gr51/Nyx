@@ -21,6 +21,7 @@ final class ChatGenerationRunner {
       final operation = ChatRouteExecutor(repository).generate(
         plan: attempt.plan!,
         messages: attempt.messages,
+        sampling: attempt.sampling,
         isCurrent: isCurrent,
         onAttempts: (attempts) {
           attempt.replace(

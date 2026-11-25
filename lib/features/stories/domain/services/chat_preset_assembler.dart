@@ -1,0 +1,159 @@
+// 按预设的条目顺序编排请求：填充角色、人设、世界书、示例与对话，并处理深度插入和系统消息合并。
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/services/character_macros.dart';
+import 'package:nyx/features/personas/domain/models/persona.dart';
+
+import '../models/chat_message.dart';
+import 'chat_prompt_parts.dart';
+
+/// Builds the request [preset] describes around [history], which always ends
+/// in the current user prompt.
+///
+/// Prompts are sent in list order; a prompt with a depth goes between the
+/// messages of the history instead, together with a persona placed at a depth
+/// and the card's depth note. A prompt that is switched off, or whose text
+/// turns out empty, sends nothing: content that has no enabled prompt to
+/// carry it — a persona, [lore], a card's instructions — stays out of the
+/// request. [lore] goes to the first enabled worldbook prompt.
+List<ChatMessage> assemblePresetRequest({
+  required Preset preset,
+  required CharacterCard character,
+  required List<ChatMessage> history,
+  MacroContext? macros,
+  Persona? persona,
+  List<String> lore = const [],
+}) {
+  final context = withHistoryMacros(
+    macros ?? characterMacros(character),
+    history,
+  );
+  String expand(String text) => expandMacros(text, context).trim();
+  final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
+  final loreSlot = prompts
+      .map((prompt) => prompt.slot)
+      .where((s) => s == PresetSlot.loreBefore || s == PresetSlot.loreAfter)
+      .firstOrNull;
+
+  String textOf(PresetPrompt prompt) => switch (prompt.slot) {
+    null => expand(prompt.content),
+    PresetSlot.main => _instruction(prompt, character.systemPrompt, context),
+    PresetSlot.postHistory => _instruction(
+      prompt,
+      character.postHistoryInstructions,
+      context,
+    ),
+    PresetSlot.loreBefore ||
+    PresetSlot.loreAfter => prompt.slot == loreSlot ? lore.join('\n\n') : '',
+    PresetSlot.persona =>
+      persona != null && persona.placement == PersonaPlacement.inPrompt
+          ? expand(persona.description)
+          : '',
+    PresetSlot.description => expand(character.description),
+    PresetSlot.personality => expand(character.personality),
+    PresetSlot.scenario => expand(character.scenario),
+    PresetSlot.examples || PresetSlot.history => '',
+  };
+
+  final notes = <DepthNote>[];
+  final before = <_Part>[];
+  final after = <_Part>[];
+  var parts = before;
+  for (final prompt in prompts) {
+    switch (prompt.slot) {
+      case PresetSlot.history:
+        parts = after;
+      case PresetSlot.examples:
+        final heading = expand(preset.newExampleChatPrompt);
+        for (final block in exampleBlocks(expand(character.messageExample))) {
+          parts.add((
+            role: messageRole(prompt.role),
+            text: heading.isEmpty ? block : '$heading\n$block',
+            joins: false,
+          ));
+        }
+      default:
+        final text = textOf(prompt);
+        if (text.isEmpty) continue;
+        if (prompt.depth case final depth?) {
+          notes.add((
+            depth: depth,
+            order: prompt.order,
+            role: prompt.role,
+            text: text,
+          ));
+        } else {
+          parts.add((role: messageRole(prompt.role), text: text, joins: true));
+        }
+    }
+  }
+  notes.addAll(
+    cardAndPersonaNotes(character: character, persona: persona, expand: expand),
+  );
+  final newChat = expand(preset.newChatPrompt);
+  final sequence = [
+    ...before,
+    // Marks where the real conversation begins; never merged into a neighbour.
+    if (newChat.isNotEmpty)
+      (role: ChatMessageRole.system, text: newChat, joins: false),
+    for (final message in injectAtDepth(history, notes))
+      (role: message.role, text: message.content, joins: true),
+    ...after,
+  ];
+  return List.unmodifiable(
+    preset.squashSystemMessages ? _squashed(sequence) : sequence.map(_message),
+  );
+}
+
+/// The prompt's own text, or the card's instruction in its place when the
+/// prompt allows that.
+String _instruction(
+  PresetPrompt prompt,
+  String cardText,
+  MacroContext context,
+) => cardInstruction(
+  prompt.cardOverride ? cardText : '',
+  prompt.content,
+  context,
+);
+
+/// Joins neighbouring system messages with a line break.
+Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {
+  StringBuffer? pending;
+  for (final part in parts) {
+    if (part.role == ChatMessageRole.system && part.joins) {
+      if (pending == null) {
+        pending = StringBuffer(part.text);
+      } else {
+        pending
+          ..write('\n')
+          ..write(part.text);
+      }
+      continue;
+    }
+    if (pending != null) {
+      yield ChatMessage(
+        role: ChatMessageRole.system,
+        content: pending.toString(),
+      );
+      pending = null;
+    }
+    yield _message(part);
+  }
+  if (pending != null) {
+    yield ChatMessage(
+      role: ChatMessageRole.system,
+      content: pending.toString(),
+    );
+  }
+}
+
+ChatMessage _message(_Part part) =>
+    ChatMessage(role: part.role, content: part.text);
+
+/// A message to send. [joins] tells whether squashing may merge it with a
+/// neighbouring system message.
+typedef _Part = ({ChatMessageRole role, String text, bool joins});

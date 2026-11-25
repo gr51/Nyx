@@ -52,6 +52,7 @@ abstract final class NyxRoutes {
     required ValueChanged<CharacterCard> onSelectCharacter,
     CharacterRepository? characterRepository,
     required ResourceCatalogRepository resourceRepository,
+    Future<Preset?> Function()? onImportPreset,
     required PluginPackageRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
     ModelConnectionRepository? modelConnectionRepository,
@@ -119,6 +120,7 @@ abstract final class NyxRoutes {
       presets: (context) => WorkshopResourcesPage(
         kind: ResourceKind.preset,
         repository: resources,
+        onImportPreset: onImportPreset,
       ),
       regex: (context) => WorkshopResourcesPage(
         kind: ResourceKind.regex,

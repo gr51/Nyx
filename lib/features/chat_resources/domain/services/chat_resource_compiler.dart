@@ -1,4 +1,4 @@
-// 将会话资源编译成不可变请求副本与修订钉选，保留角色上下文和原始聊天文本。
+// 解析会话选用的资源并固定修订：给出生效的预设、命中的世界书正文和替换后的对话副本。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -34,16 +34,27 @@ final class ChatResourceCompileResult {
   ChatResourceCompileResult({
     required List<ChatMessage> messages,
     required List<ChatResourcePin> pins,
+    this.preset,
+    List<String> lore = const [],
   }) : messages = List.unmodifiable(messages),
-       pins = List.unmodifiable(pins);
+       pins = List.unmodifiable(pins),
+       lore = List.unmodifiable(lore);
 
+  /// The conversation as it is to be sent, replacements applied.
   final List<ChatMessage> messages;
   final List<ChatResourcePin> pins;
+
+  /// The preset in effect, which lays out and samples the request.
+  final Preset? preset;
+
+  /// Text of the worldbook entries that matched, in effect order.
+  final List<String> lore;
 }
 
-/// Pure, synchronous compilation from raw outbound messages.
+/// Pure, synchronous compilation from the raw conversation.
 ///
-/// Inputs must end in the current raw user prompt. Only that user message and
+/// Inputs are the conversation alone, without any prompt of the request, and
+/// must end in the current raw user prompt. Only that user message and
 /// the last three completed adjacent user/assistant pairs are eligible for
 /// replacement. Older users, assistants, and stored/rendered text are untouched.
 /// Worldbooks see only RAW text, never preset text or replacement output, so
@@ -58,15 +69,14 @@ final class ChatResourceCompiler {
   static const int maxScanLength = 2048;
   static const int maxWorldbookEntries = 3;
   static const int maxWorldbookAdditionLength = 1024;
-  static const int maxPresetAdditionLength = 8192;
   static const int maxResourcesPerKind = 32;
   static const int maxPins = 1 + maxResourcesPerKind * 2;
 
   /// `null` retry pins resolve current selections/defaults; an empty retry list
   /// intentionally disables ALL resources, including the default preset.
   ///
-  /// With [macros], added preset and worldbook text has its macros expanded.
-  /// Limits and matching always apply to the text as the resource stores it.
+  /// With [macros], matched worldbook text has its macros expanded. Limits
+  /// and matching always apply to the text as the resource stores it.
   ChatResourceCompileResult compile({
     required ResourceCatalogSnapshot catalog,
     required ChatResourceSelection selection,
@@ -87,13 +97,7 @@ final class ChatResourceCompiler {
     final recent = _recentCompletedTurns(messages, currentIndex);
 
     // All activation reads occur before any outbound replacement.
-    final addition = _systemAddition(
-      resources,
-      messages,
-      currentIndex,
-      recent,
-      macros,
-    );
+    final lore = _lore(resources, messages, currentIndex, recent, macros);
     final effects = _compileRules(resources);
     final eligible = <int>{
       currentIndex,
@@ -123,24 +127,10 @@ final class ChatResourceCompiler {
       }
       output[index] = ChatMessage(role: ChatMessageRole.user, content: text);
     }
-    if (addition.isNotEmpty) {
-      final systemIndex = messages.indexWhere(
-        (message) => message.role == ChatMessageRole.system,
-      );
-      if (systemIndex < 0) {
-        throw const ChatResourceCompileException(
-          ChatResourceCompileFailureKind.invalid,
-          'Resource additions require the existing character system message',
-        );
-      }
-      final existing = messages[systemIndex].content;
-      output[systemIndex] = ChatMessage(
-        role: ChatMessageRole.system,
-        content: existing.isEmpty ? addition : '$existing\n\n$addition',
-      );
-    }
     return ChatResourceCompileResult(
       messages: output,
+      preset: resources.whereType<Preset>().firstOrNull,
+      lore: lore,
       pins: [
         for (final resource in resources)
           ChatResourcePin(
@@ -338,41 +328,21 @@ final class ChatResourceCompiler {
     return turns;
   }
 
-  String _systemAddition(
+  /// The entries that match, at most [maxWorldbookEntries] of them and
+  /// [maxWorldbookAdditionLength] long together, two-character separators
+  /// between them included.
+  List<String> _lore(
     List<CatalogResource> resources,
     List<ChatMessage> messages,
     int currentIndex,
     List<_CompletedTurn> recent,
     MacroContext? macros,
   ) {
-    String expand(String text) =>
-        macros == null ? text : expandMacros(text, macros);
-    var preset = '';
-    for (final resource in resources.whereType<Preset>()) {
-      if (resource.systemPrompt.length > maxPresetAdditionLength) {
-        throw ChatResourceCompileException(
-          ChatResourceCompileFailureKind.limit,
-          'Preset system prompt exceeds its limit',
-          resourceKind: ResourceKind.preset,
-          resourceId: resource.id,
-        );
-      }
-      preset = resource.systemPrompt;
-    }
     final sources = _scanSources(messages, currentIndex, recent);
     final contents = <String>[];
     final seenEntries = <(String, String)>{};
     final seenContents = <String>{};
-    final existingSystem = messages.where(
-      (message) => message.role == ChatMessageRole.system,
-    );
-    // Count the first lore separator as well as separators between entries.
-    var loreLength =
-        preset.isNotEmpty ||
-            (existingSystem.isNotEmpty &&
-                existingSystem.first.content.isNotEmpty)
-        ? 2
-        : 0;
+    var loreLength = 0;
     for (final book in resources.whereType<Worldbook>()) {
       for (final entry in book.entries) {
         if (!entry.enabled ||
@@ -404,9 +374,9 @@ final class ChatResourceCompiler {
       if (contents.length == maxWorldbookEntries) break;
     }
     return [
-      if (preset.isNotEmpty) expand(preset),
-      for (final content in contents) expand(content),
-    ].join('\n\n');
+      for (final content in contents)
+        macros == null ? content : expandMacros(content, macros),
+    ];
   }
 
   /// Current prompt prefix first; remaining budget goes to the newest completed

@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
@@ -16,6 +17,7 @@ import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
 import '../../../../support/memory_resource_catalog_repository.dart';
+import '../../../../support/preset_fixtures.dart';
 
 const _card = CharacterCard(
   id: 'resource-card',
@@ -24,12 +26,12 @@ const _card = CharacterCard(
   tags: [],
   openingMessage: '开场',
 );
-const _preset = Preset(
-  id: 'preset-a',
+final _preset = presetWithMain(
+  'preset-a',
+  '合成系统指令',
   name: '预设',
-  systemPrompt: '合成系统指令',
   revision: 1,
-);
+).copyWith(sampling: const SamplingParameters(temperature: 0.7, maxTokens: 300));
 ResourceCatalogSnapshot _catalog({int revision = 1}) => ResourceCatalogSnapshot(
   revision: revision,
   defaultPresetId: _preset.id,
@@ -101,7 +103,7 @@ void main() {
     await transport.dispose();
   });
 
-  test('资源进入单个 system 与 user 请求副本，原文和目录不变', () async {
+  test('预设编排请求并带上采样参数，资源只进入请求副本，原文和目录不变', () async {
     model.setResources(
       model.captureSettings()!,
       ChatResourceSelection(worldbookIds: ['book-a'], regexRuleIds: ['rule-a']),
@@ -114,6 +116,10 @@ void main() {
     expect(sent.messages.first.content, contains('合成系统指令'));
     expect(sent.messages.first.content, contains('合成码头资料'));
     expect(sent.messages.last.content, 'pier');
+    expect(
+      sent.sampling,
+      const SamplingParameters(temperature: 0.7, maxTokens: 300),
+    );
     expect(model.turns.single.userText, 'dock');
     expect(model.turns.single.resourcePins!.map((p) => p.id), [
       'preset-a',
@@ -183,6 +189,8 @@ void main() {
       transport.calls.last.messages.first.content,
       isNot(contains('合成系统指令')),
     );
+    // Without a preset nothing but the provider's defaults is asked for.
+    expect(transport.calls.last.sampling.isEmpty, isTrue);
     expect(model.turns.last.resourcePins, isEmpty);
     model.stop();
   });

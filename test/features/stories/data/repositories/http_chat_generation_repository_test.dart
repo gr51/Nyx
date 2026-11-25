@@ -4,6 +4,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
@@ -28,21 +29,21 @@ const _messages = [
 
 void main() {
   test(
-    'const defaults are bounded and request limit cannot exceed 256 KiB',
+    'const defaults are bounded and request limit cannot exceed 1 MiB',
     () {
       const repository = HttpChatGenerationRepository();
       expect(repository.headerTimeout, const Duration(seconds: 30));
       expect(repository.idleTimeout, const Duration(seconds: 30));
       expect(repository.totalTimeout, const Duration(minutes: 3));
       expect(repository.maxTokens, 1024);
-      expect(repository.maxRequestBytes, 256 * 1024);
+      expect(repository.maxRequestBytes, 1024 * 1024);
       expect(repository.maxResponseBytes, 4 * 1024 * 1024);
       expect(repository.maxEventBytes, 64 * 1024);
       expect(repository.maxContentBytes, 512 * 1024);
       const enlarged = HttpChatGenerationRepository(
-        maxRequestBytes: 1024 * 1024,
+        maxRequestBytes: 8 * 1024 * 1024,
       );
-      expect(enlarged.maxRequestBytes, 256 * 1024);
+      expect(enlarged.maxRequestBytes, 1024 * 1024);
     },
   );
 
@@ -147,6 +148,54 @@ void main() {
       expect(client.closes, 1);
     },
   );
+
+  test('chosen sampling values are sent, everything else is left out', () async {
+    Future<Map<String, dynamic>> body(SamplingParameters sampling) async {
+      final client = _ProbeClient((_) async => _response(_answer));
+      final result = await _collect(
+        HttpChatGenerationRepository(clientFactory: () => client).generate(
+          connection: _connection,
+          messages: _messages,
+          sampling: sampling,
+        ),
+      );
+      expect(result.errors, isEmpty);
+      return (jsonDecode((client.request! as http.Request).body) as Map)
+          .cast<String, dynamic>()
+        ..remove('model')
+        ..remove('messages');
+    }
+
+    expect(
+      await body(
+        const SamplingParameters(
+          temperature: 0.85,
+          topP: 1,
+          frequencyPenalty: -0.5,
+          presencePenalty: 0,
+          maxTokens: 600,
+        ),
+      ),
+      {
+        'stream': true,
+        'max_tokens': 600,
+        'temperature': 0.85,
+        'top_p': 1.0,
+        'frequency_penalty': -0.5,
+        'presence_penalty': 0.0,
+      },
+    );
+    expect(await body(const SamplingParameters(topP: 0.9)), {
+      'stream': true,
+      'max_tokens': 1024,
+      'top_p': 0.9,
+    });
+    // A value that is not a number never reaches the wire.
+    expect(await body(const SamplingParameters(temperature: double.nan)), {
+      'stream': true,
+      'max_tokens': 1024,
+    });
+  });
 
   test('invalid connection is rejected before creating a client', () async {
     var creations = 0;

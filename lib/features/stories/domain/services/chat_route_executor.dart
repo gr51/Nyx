@@ -1,6 +1,7 @@
 // 串行执行冻结候选并统一取消与总期限，只允许已确认非成功响应触发备用。
 import 'dart:async';
 
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_routing_group.dart';
@@ -20,7 +21,15 @@ final class ChatRouteExecutor {
     required List<ChatMessage> messages,
     required bool Function() isCurrent,
     required void Function(List<ChatRouteAttempt>) onAttempts,
-  }) => _RoutedGeneration(repository, plan, messages, isCurrent, onAttempts);
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _RoutedGeneration(
+    repository,
+    plan,
+    messages,
+    sampling,
+    isCurrent,
+    onAttempts,
+  );
 }
 
 final class _RoutedGeneration implements ChatGeneration {
@@ -28,6 +37,7 @@ final class _RoutedGeneration implements ChatGeneration {
     this._repository,
     this._plan,
     List<ChatMessage> messages,
+    this._sampling,
     this._isCurrent,
     this._onAttempts,
   ) : _messages = List.unmodifiable(messages) {
@@ -53,6 +63,7 @@ final class _RoutedGeneration implements ChatGeneration {
   final ChatGenerationRepository _repository;
   final ModelExecutionPlan _plan;
   final List<ChatMessage> _messages;
+  final SamplingParameters _sampling;
   final bool Function() _isCurrent;
   final void Function(List<ChatRouteAttempt>) _onAttempts;
   final List<ChatRouteAttempt> _attempts = [];
@@ -122,6 +133,7 @@ final class _RoutedGeneration implements ChatGeneration {
       final operation = _repository.generate(
         connection: candidate.connection,
         messages: _messages,
+        sampling: _sampling,
       );
       if (!_active || identity != _identity) {
         operation.cancel();

@@ -1,4 +1,4 @@
-// 用同一套草稿表单编辑四类共享资源，并复用安全匹配器预览正则结果。
+// 用同一套草稿表单编辑世界书、正则与快捷短语，并复用安全匹配器预览正则结果。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -33,7 +33,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
   late final _name = TextEditingController(text: widget.resource?.name);
   late final _body = TextEditingController(
     text: switch (widget.resource) {
-      Preset(:final systemPrompt) => systemPrompt,
       QuickPhrase(:final text) => text,
       _ => null,
     },
@@ -110,12 +109,8 @@ class _ResourceEditorState extends State<ResourceEditor> {
   }
 
   CatalogResource _draft() => switch (widget.kind) {
-    ResourceKind.preset => Preset(
-      id: _id,
-      name: _name.text.trim(),
-      systemPrompt: _body.text,
-      revision: _revision,
-    ),
+    // Presets are edited on their own page.
+    ResourceKind.preset => throw StateError('preset'),
     ResourceKind.worldbook => Worldbook(
       id: _id,
       name: _name.text.trim(),
@@ -358,14 +353,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
         labelOnly: true,
       ),
       ...switch (widget.kind) {
-        ResourceKind.preset => [
-          ResourceTextField(
-            controller: _body,
-            label: '系统指令',
-            max: ResourceCatalogLimits.systemPrompt,
-            lines: 6,
-          ),
-        ],
+        ResourceKind.preset => const <Widget>[],
         ResourceKind.worldbook => _worldbookFields(),
         ResourceKind.regex => _regexFields(),
         ResourceKind.quickPhrase => [

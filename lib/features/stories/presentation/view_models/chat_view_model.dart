@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
@@ -422,8 +423,15 @@ final class ChatViewModel extends ChangeNotifier {
       } else {
         attempt.replace((_) => pending);
       }
-      // Card notes go in last, so resource matching never sees them.
-      attempt.messages = session.withDepthNotes(compiled.messages);
+      // Resources read the conversation alone; the prompts around it are
+      // laid out only now, by the preset in effect.
+      attempt.messages = session.requestFor(
+        compiled.messages,
+        preset: compiled.preset,
+        lore: compiled.lore,
+      );
+      attempt.sampling =
+          compiled.preset?.sampling ?? const SamplingParameters();
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';
@@ -494,7 +502,7 @@ final class ChatViewModel extends ChangeNotifier {
       id: previous?.id ?? '__pending-resources__',
       userText: attempt.text,
     );
-    final messages = session.messagesFor(messageBoundary);
+    final messages = session.historyFor(messageBoundary);
     final pins = attempt.retryId == null
         ? null
         : previous?.resourcePins ?? const [];

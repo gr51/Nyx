@@ -1,23 +1,31 @@
-// 组装共享资源工坊列表，提供新建、编辑、确认删除和全局默认预设操作。
+// 组装共享资源工坊列表，提供新建、编辑、确认删除，以及预设的导入与全局默认。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 
+import '../../domain/models/preset_import.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../widgets/preset_labels.dart';
 import '../widgets/resource_editor.dart';
 import '../widgets/resource_form.dart';
 import '../widgets/resource_workshop_controller.dart';
+import 'preset_editor_page.dart';
 
 class WorkshopResourcesPage extends StatefulWidget {
   const WorkshopResourcesPage({
     super.key,
     required this.kind,
     required this.repository,
+    this.onImportPreset,
   });
   final ResourceKind kind;
   final ResourceCatalogRepository repository;
+
+  /// Lets the user choose a preset file. Null result: nothing was chosen;
+  /// [PresetImportException]: the file cannot become a preset.
+  final Future<Preset?> Function()? onImportPreset;
   @override
   State<WorkshopResourcesPage> createState() => _WorkshopResourcesPageState();
 }
@@ -53,25 +61,49 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
   Future<void> _edit([CatalogResource? resource]) async {
     final controller = _controller;
     final kind = widget.kind;
+    Future<String?> save(CatalogResource value) async {
+      final success = await controller.save(value, create: resource == null);
+      return success
+          ? null
+          : resourceCatalogIssueMessage(
+              controller.failure ?? ResourceCatalogIssue.save,
+            );
+    }
+
+    // A preset is a long ordered list and gets a page; the rest fit a dialog.
+    if (kind == ResourceKind.preset) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              PresetEditorPage(preset: resource as Preset?, onSave: save),
+        ),
+      );
+      return;
+    }
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => ResourceEditor(
-        kind: kind,
-        resource: resource,
-        onSave: (value) async {
-          final success = await controller.save(
-            value,
-            create: resource == null,
-          );
-          return success
-              ? null
-              : resourceCatalogIssueMessage(
-                  controller.failure ?? ResourceCatalogIssue.save,
-                );
-        },
-      ),
+      builder: (_) =>
+          ResourceEditor(kind: kind, resource: resource, onSave: save),
     );
+  }
+
+  Future<void> _import() async {
+    final controller = _controller;
+    final Preset? preset;
+    try {
+      preset = await widget.onImportPreset!();
+    } on PresetImportException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(presetImportIssueMessage(error.issue))),
+      );
+      return;
+    }
+    if (preset == null || !mounted || !identical(controller, _controller)) {
+      return;
+    }
+    await controller.save(preset, create: true);
   }
 
   Future<void> _delete(CatalogResource resource) async {
@@ -93,7 +125,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     ResourceCatalogSnapshot catalog,
   ) => switch (resource) {
     Preset() =>
-      '${catalog.defaultPresetId == resource.id ? '全局默认\n' : ''}${resource.systemPrompt}',
+      '${catalog.defaultPresetId == resource.id ? '全局默认 · ' : ''}${presetSummary(resource)}',
     Worldbook() => '${resource.entries.length} 个词条',
     RegexRule() =>
       '顺序 ${resource.order}，${resource.enabled ? '启用' : '停用'}\n${resource.pattern}',
@@ -139,9 +171,17 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       }
       final canAdd =
           usable && values.length < ResourceCatalogLimits.resourcesPerKind;
+      final canImport =
+          widget.kind == ResourceKind.preset && widget.onImportPreset != null;
       return NyxPageScaffold(
         title: resourceKindTitle(widget.kind),
         actions: [
+          if (canImport)
+            IconButton(
+              tooltip: '导入预设文件',
+              onPressed: canAdd ? _import : null,
+              icon: const Icon(Icons.file_download_outlined),
+            ),
           TextButton.icon(
             onPressed: canAdd ? () => _edit() : null,
             icon: const Icon(Icons.add),
@@ -197,6 +237,13 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                           icon: const Icon(Icons.add),
                           label: const Text('新建'),
                         ),
+                        if (canImport) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: canAdd ? _import : null,
+                            child: const Text('导入预设文件'),
+                          ),
+                        ],
                       ],
                     ),
                   ),

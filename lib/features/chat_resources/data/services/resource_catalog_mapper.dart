@@ -5,11 +5,14 @@ import 'dart:typed_data';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../../domain/services/preset_rules.dart';
 import '../../domain/services/safe_chat_pattern.dart';
+import 'catalog_json.dart';
+import 'preset_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
-  static const maxBytes = 4 * 1024 * 1024;
-  static const version = 2;
+  static const maxBytes = 8 * 1024 * 1024;
+  static const version = 3;
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
@@ -27,7 +30,7 @@ abstract final class ResourceCatalogMapper {
       // Version 1 called draft-only shortcuts "plugins". These values are
       // migrated only as text; no executable plugin or grant is created.
       final phraseKey = documentVersion == 1 ? 'plugins' : 'quickPhrases';
-      final map = _object(root, {
+      final map = jsonObject(root, {
         'version',
         'revision',
         'defaultPresetId',
@@ -41,12 +44,19 @@ abstract final class ResourceCatalogMapper {
         throw const FormatException();
       }
       final snapshot = ResourceCatalogSnapshot(
-        revision: _int(map, 'revision'),
+        revision: jsonInt(map, 'revision'),
         defaultPresetId: defaultId as String?,
-        presets: _list(map, 'presets').map(_preset).toList(),
-        worldbooks: _list(map, 'worldbooks').map(_worldbook).toList(),
-        regexRules: _list(map, 'regexRules').map(_regex).toList(),
-        quickPhrases: _list(map, phraseKey).map(_quickPhrase).toList(),
+        // Until version 3 a preset was one instruction without prompts.
+        presets: jsonList(map, 'presets')
+            .map(
+              documentVersion < 3
+                  ? PresetMapper.decodeLegacy
+                  : PresetMapper.decode,
+            )
+            .toList(),
+        worldbooks: jsonList(map, 'worldbooks').map(_worldbook).toList(),
+        regexRules: jsonList(map, 'regexRules').map(_regex).toList(),
+        quickPhrases: jsonList(map, phraseKey).map(_quickPhrase).toList(),
       );
       validate(snapshot);
       return snapshot;
@@ -67,10 +77,7 @@ abstract final class ResourceCatalogMapper {
         'version': version,
         'revision': snapshot.revision,
         'defaultPresetId': snapshot.defaultPresetId,
-        'presets': [
-          for (final p in snapshot.presets)
-            {..._base(p), 'systemPrompt': p.systemPrompt},
-        ],
+        'presets': [for (final p in snapshot.presets) PresetMapper.encode(p)],
         'worldbooks': [
           for (final b in snapshot.worldbooks)
             {
@@ -137,7 +144,13 @@ abstract final class ResourceCatalogMapper {
     _label(resource.name, ResourceCatalogLimits.name);
     switch (resource) {
       case Preset():
-        _text(resource.systemPrompt, ResourceCatalogLimits.systemPrompt);
+        switch (checkPreset(resource)) {
+          case PresetProblem.invalid:
+            _fail(ResourceCatalogIssue.invalid);
+          case PresetProblem.tooLarge:
+            _fail(ResourceCatalogIssue.tooLarge);
+          case null:
+        }
       case Worldbook():
         if (resource.entries.length > ResourceCatalogLimits.entries) {
           _fail(ResourceCatalogIssue.tooLarge);
@@ -185,23 +198,13 @@ abstract final class ResourceCatalogMapper {
     'name': r.name,
     'revision': r.revision,
   };
-  static Preset _preset(Object? value) {
-    final m = _object(value, {'id', 'name', 'revision', 'systemPrompt'});
-    return Preset(
-      id: _string(m, 'id'),
-      name: _string(m, 'name'),
-      revision: _int(m, 'revision'),
-      systemPrompt: _string(m, 'systemPrompt'),
-    );
-  }
-
   static Worldbook _worldbook(Object? value) {
-    final m = _object(value, {'id', 'name', 'revision', 'entries'});
+    final m = jsonObject(value, {'id', 'name', 'revision', 'entries'});
     return Worldbook(
-      id: _string(m, 'id'),
-      name: _string(m, 'name'),
-      revision: _int(m, 'revision'),
-      entries: _list(
+      id: jsonString(m, 'id'),
+      name: jsonString(m, 'name'),
+      revision: jsonInt(m, 'revision'),
+      entries: jsonList(
         m,
         'entries',
         max: ResourceCatalogLimits.entries,
@@ -210,20 +213,26 @@ abstract final class ResourceCatalogMapper {
   }
 
   static WorldbookEntry _entry(Object? value) {
-    final m = _object(value, {'id', 'keys', 'content', 'constant', 'enabled'});
-    final keys = _list(m, 'keys', max: ResourceCatalogLimits.keys);
+    final m = jsonObject(value, {
+      'id',
+      'keys',
+      'content',
+      'constant',
+      'enabled',
+    });
+    final keys = jsonList(m, 'keys', max: ResourceCatalogLimits.keys);
     if (keys.any((k) => k is! String)) throw const FormatException();
     return WorldbookEntry(
-      id: _string(m, 'id'),
+      id: jsonString(m, 'id'),
       keys: keys.cast<String>(),
-      content: _string(m, 'content'),
-      constant: _bool(m, 'constant'),
-      enabled: _bool(m, 'enabled'),
+      content: jsonString(m, 'content'),
+      constant: jsonBool(m, 'constant'),
+      enabled: jsonBool(m, 'enabled'),
     );
   }
 
   static RegexRule _regex(Object? value) {
-    final m = _object(value, {
+    final m = jsonObject(value, {
       'id',
       'name',
       'revision',
@@ -233,63 +242,31 @@ abstract final class ResourceCatalogMapper {
       'order',
     });
     return RegexRule(
-      id: _string(m, 'id'),
-      name: _string(m, 'name'),
-      revision: _int(m, 'revision'),
-      pattern: _string(m, 'pattern'),
-      replacement: _string(m, 'replacement'),
-      enabled: _bool(m, 'enabled'),
-      order: _int(m, 'order'),
+      id: jsonString(m, 'id'),
+      name: jsonString(m, 'name'),
+      revision: jsonInt(m, 'revision'),
+      pattern: jsonString(m, 'pattern'),
+      replacement: jsonString(m, 'replacement'),
+      enabled: jsonBool(m, 'enabled'),
+      order: jsonInt(m, 'order'),
     );
   }
 
   static QuickPhrase _quickPhrase(Object? value) {
-    final m = _object(value, {'id', 'name', 'revision', 'actionName', 'text'});
+    final m = jsonObject(value, {
+      'id',
+      'name',
+      'revision',
+      'actionName',
+      'text',
+    });
     return QuickPhrase(
-      id: _string(m, 'id'),
-      name: _string(m, 'name'),
-      revision: _int(m, 'revision'),
-      actionName: _string(m, 'actionName'),
-      text: _string(m, 'text'),
+      id: jsonString(m, 'id'),
+      name: jsonString(m, 'name'),
+      revision: jsonInt(m, 'revision'),
+      actionName: jsonString(m, 'actionName'),
+      text: jsonString(m, 'text'),
     );
-  }
-
-  static Map<String, dynamic> _object(Object? value, Set<String> keys) {
-    if (value is! Map<String, dynamic> ||
-        value.length != keys.length ||
-        !value.keys.every(keys.contains)) {
-      throw const FormatException();
-    }
-    return value;
-  }
-
-  static List<dynamic> _list(
-    Map<String, dynamic> m,
-    String k, {
-    int max = ResourceCatalogLimits.resourcesPerKind,
-  }) {
-    final v = m[k];
-    if (v is! List) throw const FormatException();
-    if (v.length > max) _fail(ResourceCatalogIssue.tooLarge);
-    return v;
-  }
-
-  static String _string(Map<String, dynamic> m, String k) {
-    final v = m[k];
-    if (v is! String) throw const FormatException();
-    return v;
-  }
-
-  static int _int(Map<String, dynamic> m, String k) {
-    final v = m[k];
-    if (v is! int) throw const FormatException();
-    return v;
-  }
-
-  static bool _bool(Map<String, dynamic> m, String k) {
-    final v = m[k];
-    if (v is! bool) throw const FormatException();
-    return v;
   }
 
   static void _id(String value) {
@@ -353,7 +330,7 @@ final class _JsonShapeCheck {
     if (!_take(token)) throw const FormatException();
   }
 
-  String _string() {
+  String jsonString() {
     _space();
     final start = offset;
     _need('"');
@@ -375,7 +352,7 @@ final class _JsonShapeCheck {
       final keys = <String>{};
       if (_take('}')) return;
       do {
-        if (!keys.add(_string())) throw const FormatException();
+        if (!keys.add(jsonString())) throw const FormatException();
         _need(':');
         _value(depth + 1);
       } while (_take(','));
@@ -387,7 +364,7 @@ final class _JsonShapeCheck {
       } while (_take(','));
       _need(']');
     } else if (offset < source.length && source.codeUnitAt(offset) == 34) {
-      _string();
+      jsonString();
     } else {
       final start = offset;
       while (offset < source.length &&

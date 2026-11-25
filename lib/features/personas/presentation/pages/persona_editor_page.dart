@@ -1,6 +1,8 @@
 // 编辑单个人设的名字、描述与描述的发送位置，保存失败时保留草稿。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/confirm_discard.dart';
+import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -53,7 +55,7 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
   );
 
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) return;
+    if (_busy || !validateAndReveal(context, _form.currentState!)) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _busy = true;
@@ -72,23 +74,7 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
   }
 
   Future<void> _leave() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('放弃未保存的修改？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('继续编辑'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('放弃'),
-          ),
-        ],
-      ),
-    );
-    if (discard == true && mounted) Navigator.of(context).pop();
+    if (await confirmDiscard(context) && mounted) Navigator.of(context).pop();
   }
 
   String? _checkName(String? value) {
@@ -122,9 +108,7 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
           child: Form(
             key: _form,
             autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: ListView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            child: FormScrollView(
               children: [
                 if (_error case final error?)
                   Padding(

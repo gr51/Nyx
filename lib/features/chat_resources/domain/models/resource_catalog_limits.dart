@@ -5,7 +5,12 @@ abstract final class ResourceCatalogLimits {
   static const keys = 16;
   static const keyLength = 64;
   static const name = 96;
-  static const systemPrompt = 8192;
+  static const prompts = 256;
+  static const promptContent = 32768;
+
+  /// All prompt text of one preset together.
+  static const presetContent = 262144;
+  static const presetHeading = 512;
   static const content = 8192;
   static const pattern = 64;
   static const replacement = 4096;

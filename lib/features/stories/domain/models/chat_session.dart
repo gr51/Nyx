@@ -1,12 +1,15 @@
 // 保存单个对话的设置、内存状态和草稿版本，向存储提供独立快照。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../services/chat_context_builder.dart';
+import '../services/chat_preset_assembler.dart';
+import '../services/chat_prompt_parts.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
@@ -143,22 +146,35 @@ final class ChatSession {
     failure: failure,
   );
 
-  List<ChatMessage> messagesFor(ChatTurn pending) => buildChatContext(
-    character: character,
-    opening: openingText,
-    turns: turns,
-    pending: pending,
-    macros: macros,
-    persona: persona,
-  );
+  /// The conversation up to and including [pending], as resources read it.
+  List<ChatMessage> historyFor(ChatTurn pending) =>
+      buildChatHistory(opening: openingText, turns: turns, pending: pending);
 
-  /// Adds the notes that must not take part in resource matching: a persona
-  /// placed at a depth and the card's own notes.
-  List<ChatMessage> withDepthNotes(List<ChatMessage> messages) =>
-      applyPromptInjections(
-        character: character,
-        messages: messages,
-        macros: macros,
-        persona: persona,
-      );
+  /// The whole request around [history]. [preset] decides its layout; without
+  /// one the built-in layout applies. [lore] is matched worldbook text.
+  List<ChatMessage> requestFor(
+    List<ChatMessage> history, {
+    Preset? preset,
+    List<String> lore = const [],
+  }) => preset == null
+      ? applyPromptInjections(
+          character: character,
+          messages: buildChatContext(
+            character: character,
+            history: history,
+            macros: macros,
+            persona: persona,
+            lore: lore,
+          ),
+          macros: macros,
+          persona: persona,
+        )
+      : assemblePresetRequest(
+          preset: preset,
+          character: character,
+          history: history,
+          macros: macros,
+          persona: persona,
+          lore: lore,
+        );
 }

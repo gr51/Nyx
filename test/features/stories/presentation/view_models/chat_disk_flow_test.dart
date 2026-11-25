@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
@@ -368,8 +369,13 @@ final class _ObservedGeneration implements ChatGenerationRepository {
   ChatGeneration generate({
     required ModelConnection connection,
     required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
   }) {
-    memory.generate(connection: connection, messages: messages);
+    memory.generate(
+      connection: connection,
+      messages: messages,
+      sampling: sampling,
+    );
     final call = memory.calls.last;
     if (!started.isCompleted) started.complete(call);
     if (memory.calls.length > 1 && !nextStarted.isCompleted) {

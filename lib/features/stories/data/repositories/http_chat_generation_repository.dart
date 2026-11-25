@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
 
@@ -21,13 +22,13 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository {
     this.idleTimeout = const Duration(seconds: 30),
     this.totalTimeout = const Duration(minutes: 3),
     this.maxTokens = 1024,
-    int maxRequestBytes = 256 * 1024,
+    int maxRequestBytes = hardMaxRequestBytes,
     this.maxResponseBytes = 4 * 1024 * 1024,
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
   }) : // The request ceiling is a hard bound, even with assertions disabled.
-       maxRequestBytes = maxRequestBytes > 256 * 1024
-           ? 256 * 1024
+       maxRequestBytes = maxRequestBytes > hardMaxRequestBytes
+           ? hardMaxRequestBytes
            : maxRequestBytes,
        assert(maxTokens > 0),
        assert(maxRequestBytes > 0),
@@ -35,10 +36,15 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository {
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0);
 
+  /// Room for a long preset and the conversation it frames.
+  static const hardMaxRequestBytes = 1024 * 1024;
+
   final http.Client Function()? _clientFactory;
   final Duration headerTimeout;
   final Duration idleTimeout;
   final Duration totalTimeout;
+
+  /// The reply length asked for when the request names none.
   final int maxTokens;
   final int maxRequestBytes;
   final int maxResponseBytes;
@@ -49,7 +55,8 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository {
   ChatGeneration generate({
     required ModelConnection connection,
     required List<ChatMessage> messages,
-  }) => _HttpChatGeneration(this, connection, messages);
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _HttpChatGeneration(this, connection, messages, sampling);
 }
 
 final class _HttpChatGeneration implements ChatGeneration {
@@ -57,6 +64,7 @@ final class _HttpChatGeneration implements ChatGeneration {
     this._settings,
     this._connection,
     List<ChatMessage> messages,
+    this._sampling,
   )
     // Even empty messages need more than 29 JSON bytes each. Check before
     // copying a caller's potentially huge list; strings themselves stay shared.
@@ -86,6 +94,7 @@ final class _HttpChatGeneration implements ChatGeneration {
   final HttpChatGenerationRepository _settings;
   final ModelConnection _connection;
   final List<ChatMessage>? _messages;
+  final SamplingParameters _sampling;
   final _abort = Completer<void>();
   late final StreamController<ChatGenerationEvent> _controller;
   http.Client? _client;
@@ -248,9 +257,20 @@ final class _HttpChatGeneration implements ChatGeneration {
       final message = messages[i];
       json({'role': message.role.value, 'content': message.content});
     }
-    sink.add(
-      utf8.encode('],"stream":true,"max_tokens":${_settings.maxTokens}}'),
-    );
+    sink.add(utf8.encode('],"stream":true'));
+    // Only what was chosen is sent; everything else is the provider's default.
+    for (final MapEntry(:key, :value) in <String, num?>{
+      'max_tokens': _sampling.maxTokens ?? _settings.maxTokens,
+      'temperature': _sampling.temperature,
+      'top_p': _sampling.topP,
+      'frequency_penalty': _sampling.frequencyPenalty,
+      'presence_penalty': _sampling.presencePenalty,
+    }.entries) {
+      if (value == null || !value.isFinite) continue;
+      sink.add(utf8.encode(',"$key":'));
+      json(value);
+    }
+    sink.add(const [125]);
     return sink.bytes.takeBytes();
   }
 

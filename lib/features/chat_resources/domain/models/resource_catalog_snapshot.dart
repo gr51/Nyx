@@ -1,4 +1,8 @@
 // 定义不含平台依赖的共享聊天资源及某一修订的不可变目录快照。
+import 'package:nyx/domain/models/sampling_parameters.dart';
+
+import 'preset_prompt.dart';
+
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
 
 /// IDs are opaque: changing a name never changes identity, and a new item with
@@ -16,22 +20,87 @@ sealed class CatalogResource {
   CatalogResource withRevision(int revision);
 }
 
+/// How a request is laid out and sampled: an ordered list of prompts, the
+/// headings that frame examples and history, and the sampling parameters.
 final class Preset extends CatalogResource {
-  const Preset({
+  Preset({
     required super.id,
     required super.name,
-    required this.systemPrompt,
+    required List<PresetPrompt> prompts,
+    this.sampling = const SamplingParameters(),
+    this.newChatPrompt = '',
+    this.newExampleChatPrompt = '',
+    this.squashSystemMessages = false,
     super.revision,
-  });
-  final String systemPrompt;
+  }) : prompts = List.unmodifiable(prompts);
+
+  /// In request order. Exactly one of them is the history.
+  final List<PresetPrompt> prompts;
+  final SamplingParameters sampling;
+
+  /// Sent as a system message right before the history; empty sends none.
+  final String newChatPrompt;
+
+  /// Heads every block of example dialogue; empty adds no heading.
+  final String newExampleChatPrompt;
+
+  /// Joins neighbouring system prompts into one message.
+  final bool squashSystemMessages;
+
   @override
   ResourceKind get kind => ResourceKind.preset;
+
   @override
-  Preset withRevision(int revision) => Preset(
+  Preset withRevision(int revision) => copyWith(revision: revision);
+
+  Preset copyWith({
+    String? name,
+    List<PresetPrompt>? prompts,
+    SamplingParameters? sampling,
+    String? newChatPrompt,
+    String? newExampleChatPrompt,
+    bool? squashSystemMessages,
+    int? revision,
+  }) => Preset(
     id: id,
-    name: name,
-    systemPrompt: systemPrompt,
-    revision: revision,
+    name: name ?? this.name,
+    prompts: prompts ?? this.prompts,
+    sampling: sampling ?? this.sampling,
+    newChatPrompt: newChatPrompt ?? this.newChatPrompt,
+    newExampleChatPrompt: newExampleChatPrompt ?? this.newExampleChatPrompt,
+    squashSystemMessages: squashSystemMessages ?? this.squashSystemMessages,
+    revision: revision ?? this.revision,
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! Preset ||
+        other.id != id ||
+        other.name != name ||
+        other.revision != revision ||
+        other.sampling != sampling ||
+        other.newChatPrompt != newChatPrompt ||
+        other.newExampleChatPrompt != newExampleChatPrompt ||
+        other.squashSystemMessages != squashSystemMessages ||
+        other.prompts.length != prompts.length) {
+      return false;
+    }
+    for (var index = 0; index < prompts.length; index++) {
+      if (other.prompts[index] != prompts[index]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    revision,
+    sampling,
+    newChatPrompt,
+    newExampleChatPrompt,
+    squashSystemMessages,
+    Object.hashAll(prompts),
   );
 }
 

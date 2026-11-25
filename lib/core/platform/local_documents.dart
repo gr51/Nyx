@@ -8,11 +8,25 @@ typedef PickLocalDocument = Future<Uint8List?> Function({
   required int maxBytes,
 });
 
+/// A picked file together with the name it had where it was picked.
+typedef LocalFile = ({String name, Uint8List bytes});
+
+typedef PickLocalFile = Future<LocalFile?> Function({
+  required List<String> extensions,
+  required int maxBytes,
+});
+
 final class LocalDocumentTooLarge implements Exception {
   const LocalDocumentTooLarge();
 }
 
 Future<Uint8List?> pickLocalDocument({
+  required List<String> extensions,
+  required int maxBytes,
+}) async =>
+    (await pickLocalFile(extensions: extensions, maxBytes: maxBytes))?.bytes;
+
+Future<LocalFile?> pickLocalFile({
   required List<String> extensions,
   required int maxBytes,
 }) async {
@@ -35,5 +49,5 @@ Future<Uint8List?> pickLocalDocument({
     }
     bytes.add(chunk);
   }
-  return bytes.takeBytes();
+  return (name: file.name, bytes: bytes.takeBytes());
 }

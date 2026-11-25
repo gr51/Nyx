@@ -1,4 +1,5 @@
 // 保存单次生成的身份、草稿版本和取消句柄，隔离迟到结果与后续用户输入。
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 
 import '../../domain/models/chat_message.dart';
@@ -29,6 +30,7 @@ final class ChatGenerationAttempt {
   ChatGeneration? operation;
   ModelExecutionPlan? plan;
   List<ChatMessage> messages = const [];
+  SamplingParameters sampling = const SamplingParameters();
   List<ChatRoutingCursor>? previousCursors;
   List<ChatRoutingCursor>? allocatedCursors;
 

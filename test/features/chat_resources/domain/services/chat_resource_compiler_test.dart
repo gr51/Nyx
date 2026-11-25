@@ -8,6 +8,8 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 
+import '../../../../support/preset_fixtures.dart';
+
 const _compiler = ChatResourceCompiler();
 
 void main() {
@@ -74,7 +76,7 @@ void main() {
   group('世界书', () {
     test('按会话书序用原文作不区分大小写的字面匹配，去重且最多三条', () {
       final first = _book('first', [
-        _entry('system', '不应读取系统提示', keys: ['sys-token', 'preset-token']),
+        _entry('preset', '不应读取预设正文', keys: ['preset-token']),
         _entry('regex', '不应读取正则输出', keys: ['rewritten']),
         _entry('metachar', '不应把键视为模式', keys: ['h.story']),
         _entry('disabled', '已关闭', constant: true, enabled: false),
@@ -94,7 +96,6 @@ void main() {
         regexRules: [_rule('rewrite', r'RAW\.A\+B', 'rewritten')],
       );
       final messages = [
-        _system('角色 sys-token'),
         _user('earlier'),
         _assistant('HiStOrY'),
         _user('before RAW.A+B after'),
@@ -109,24 +110,24 @@ void main() {
         messages: messages,
       );
       expect(_contents(result.messages), [
-        '角色 sys-token\n\npreset-token\n\nlore-token\n\n常驻\n\n历史命中',
         'earlier',
         'HiStOrY',
         'before rewritten after',
       ]);
+      expect(result.lore, ['lore-token', '常驻', '历史命中']);
+      expect(result.preset, same(catalog.presets.single));
       expect(result.pins.map((p) => p.id), [
         'style',
         'first',
         'second',
         'rewrite',
       ]);
+      expect(result.lore.clear, throwsUnsupportedError);
       expect(_contents(messages), before);
     });
 
-    test('提供宏上下文时展开预设与命中条目的正文，匹配仍按原文', () {
+    test('提供宏上下文时展开命中条目的正文，匹配仍按原文', () {
       final catalog = ResourceCatalogSnapshot(
-        presets: [_preset('style', '以{{char}}的口吻回应{{user}}。')],
-        defaultPresetId: 'style',
         worldbooks: [
           _book('book', [
             _entry('named', '{{user}}认识{{char}}。', keys: ['{{char}}']),
@@ -134,26 +135,20 @@ void main() {
           ]),
         ],
       );
-      final messages = [_system('角色'), _user('提到 {{char}}')];
-      List<String> compile(MacroContext? macros) => _contents(
-        _compiler
-            .compile(
-              catalog: catalog,
-              selection: ChatResourceSelection(worldbookIds: ['book']),
-              messages: messages,
-              macros: macros,
-            )
-            .messages,
-      );
+      final messages = [_user('提到 {{char}}')];
+      ChatResourceCompileResult compile(MacroContext? macros) =>
+          _compiler.compile(
+            catalog: catalog,
+            selection: ChatResourceSelection(worldbookIds: ['book']),
+            messages: messages,
+            macros: macros,
+          );
 
-      expect(compile(MacroContext(charName: '青禾', userName: '旅人')), [
-        '角色\n\n以青禾的口吻回应旅人。\n\n旅人认识青禾。',
-        '提到 {{char}}',
-      ]);
-      expect(compile(null), [
-        '角色\n\n以{{char}}的口吻回应{{user}}。\n\n{{user}}认识{{char}}。',
-        '提到 {{char}}',
-      ]);
+      final expanded = compile(MacroContext(charName: '青禾', userName: '旅人'));
+      expect(expanded.lore, ['旅人认识青禾。']);
+      // The conversation itself is sent as written.
+      expect(_contents(expanded.messages), ['提到 {{char}}']);
+      expect(compile(null).lore, ['{{user}}认识{{char}}。']);
     });
 
     test('2048 个原始字符是当前提示与历史共享的扫描预算，不拼接消息', () {
@@ -165,35 +160,25 @@ void main() {
         _entry('ok', '最新后缀', keys: ['ok']),
       ]);
       final catalog = ResourceCatalogSnapshot(worldbooks: [book]);
-      String systemFor(String prompt) => _compiler
+      List<String> loreFor(String prompt) => _compiler
           .compileNewTurn(
             catalog: catalog,
             selection: ChatResourceSelection(worldbookIds: ['book']),
-            messages: [
-              _system('角色'),
-              _user('past'),
-              _assistant('past-OK'),
-              _user(prompt),
-            ],
+            messages: [_user('past'), _assistant('past-OK'), _user(prompt)],
           )
-          .messages
-          .first
-          .content;
-      expect(systemFor('${'now'.padRight(2048, 'x')}outside'), '角色\n\n当前');
+          .lore;
+      expect(loreFor('${'now'.padRight(2048, 'x')}outside'), ['当前']);
       // 只剩两个字符可读取最近助手消息，恰好是 OK。
-      expect(systemFor('now'.padLeft(2046, 'x')), '角色\n\n当前\n\n最新后缀');
+      expect(loreFor('now'.padLeft(2046, 'x')), ['当前', '最新后缀']);
     });
 
-    test('预设 8192 与世界书 1024 分别计数，世界书分隔符占预算', () {
-      final prompt = ''.padRight(8192, 'p');
+    test('命中正文合计 1024 个字符，条目之间的分隔占预算', () {
       final a = ''.padRight(510, 'a');
-      final b = ''.padRight(510, 'b');
-      final messages = [_system('角色'), _user('原文')];
-      String compile(String preset, String last) => _compiler
+      final b = ''.padRight(512, 'b');
+      final messages = [_user('原文')];
+      List<String> compile(String last) => _compiler
           .compileNewTurn(
             catalog: ResourceCatalogSnapshot(
-              presets: [_preset('p', preset)],
-              defaultPresetId: 'p',
               worldbooks: [
                 _book('b', [
                   _entry('one', a, constant: true),
@@ -204,19 +189,60 @@ void main() {
             selection: ChatResourceSelection(worldbookIds: ['b']),
             messages: messages,
           )
-          .messages
-          .first
-          .content;
-      expect(compile(prompt, b), '角色\n\n$prompt\n\n$a\n\n$b');
+          .lore;
+      expect(compile(b), [a, b]);
       expect(
-        () => compile(prompt, '${b}b'),
+        () => compile('${b}b'),
         _throwsKind(ChatResourceCompileFailureKind.limit),
       );
+      expect(_contents(messages), ['原文']);
+    });
+  });
+
+  group('预设', () {
+    final catalog = ResourceCatalogSnapshot(
+      presets: [_preset('global', '全局'), _preset('own', '会话')],
+      defaultPresetId: 'global',
+    );
+    Preset? compile(ChatResourceSelection selection) => _compiler
+        .compileNewTurn(
+          catalog: catalog,
+          selection: selection,
+          messages: [_user('原文')],
+        )
+        .preset;
+
+    test('会话沿用全局默认、另选一个或不用预设', () {
+      expect(compile(const ChatResourceSelection.empty())?.id, 'global');
       expect(
-        () => compile('${prompt}p', b),
-        _throwsKind(ChatResourceCompileFailureKind.limit),
+        compile(
+          ChatResourceSelection(
+            presetMode: ChatPresetMode.selected,
+            presetId: 'own',
+          ),
+        )?.id,
+        'own',
       );
-      expect(_contents(messages), ['角色', '原文']);
+      expect(
+        compile(ChatResourceSelection(presetMode: ChatPresetMode.none)),
+        isNull,
+      );
+    });
+
+    test('对话必须以当前用户消息结尾', () {
+      for (final messages in [
+        <ChatMessage>[],
+        [_user('原文'), _assistant('回复')],
+      ]) {
+        expect(
+          () => _compiler.compileNewTurn(
+            catalog: catalog,
+            selection: const ChatResourceSelection.empty(),
+            messages: messages,
+          ),
+          _throwsKind(ChatResourceCompileFailureKind.invalid),
+        );
+      }
     });
   });
 
@@ -244,7 +270,6 @@ void main() {
         ],
       );
       final messages = [
-        _system('raw'),
         _user('raw old-only'),
         _assistant('raw old-only'),
         for (var i = 1; i <= 3; i++) ...[_user('raw $i'), _assistant('raw $i')],
@@ -262,7 +287,6 @@ void main() {
         messages: messages,
       );
       expect(_contents(result.messages), [
-        'raw',
         'raw old-only',
         'raw old-only',
         for (var i = 1; i <= 3; i++) ...['done $i', 'raw $i'],
@@ -270,6 +294,8 @@ void main() {
         'done now',
       ]);
       expect(result.messages.map((m) => m.role), messages.map((m) => m.role));
+      expect(result.lore, isEmpty);
+      expect(result.preset, isNull);
       expect(result.pins, [
         _pin(ResourceKind.worldbook, 'nohit', 1),
         _pin(ResourceKind.regex, 'first', 8),
@@ -283,7 +309,6 @@ void main() {
 
     test('不支持的规则或中途替换超限均整体失败，不写回原始消息', () {
       final messages = [
-        _system('角色'),
         _user(''.padRight(2049, 'x')),
         _assistant('x'),
         _user('x'),
@@ -316,7 +341,7 @@ void main() {
       final other = _preset('other', '其他预设', revision: 14);
       final one = _rule('one', 'x', 'y', revision: 9);
       final two = _rule('two', 'y', 'z', revision: 12);
-      final messages = [_system('角色'), _user('x')];
+      final messages = [_user('x')];
       final initial = _compiler.compileNewTurn(
         catalog: ResourceCatalogSnapshot(
           revision: 12,
@@ -347,16 +372,19 @@ void main() {
           );
       final same = retry(initial.pins);
       expect(same.pins, initial.pins);
-      expect(_contents(same.messages), ['角色\n\n初始预设', 'z']);
+      expect(same.preset?.id, 'original');
+      expect(_contents(same.messages), ['z']);
       final reversed = retry([initial.pins[2], initial.pins[1]]);
-      expect(_contents(reversed.messages), ['角色', 'y']);
+      expect(reversed.preset, isNull);
+      expect(_contents(reversed.messages), ['y']);
       final empty = retry([]);
       expect(empty.pins, isEmpty);
+      expect(empty.preset, isNull);
       expect(_contents(empty.messages), _contents(messages));
     });
 
     test('固定资源被删除或修订不一致分别返回 missing 和 changed', () {
-      final messages = [_system('角色'), _user('原文')];
+      final messages = [_user('原文')];
       final pins = [_pin(ResourceKind.preset, 'p', 7)];
       ChatResourceCompileResult retry(List<Preset> presets) =>
           _compiler.compileRetry(
@@ -372,7 +400,7 @@ void main() {
         () => retry([_preset('p', '已修改', revision: 8)]),
         _throwsKind(ChatResourceCompileFailureKind.changed),
       );
-      expect(_contents(messages), ['角色', '原文']);
+      expect(_contents(messages), ['原文']);
     });
   });
 }
@@ -386,7 +414,7 @@ Matcher _throwsKind(ChatResourceCompileFailureKind kind) => throwsA(
 );
 
 Preset _preset(String id, String text, {int revision = 1}) =>
-    Preset(id: id, name: id, revision: revision, systemPrompt: text);
+    presetWithMain(id, text, revision: revision);
 Worldbook _book(String id, List<WorldbookEntry> entries) =>
     Worldbook(id: id, name: id, revision: 1, entries: entries);
 WorldbookEntry _entry(
@@ -420,8 +448,6 @@ RegexRule _rule(
 );
 ChatResourcePin _pin(ResourceKind kind, String id, int revision) =>
     ChatResourcePin(kind: kind, id: id, revision: revision);
-ChatMessage _system(String text) =>
-    ChatMessage(role: ChatMessageRole.system, content: text);
 ChatMessage _user(String text) =>
     ChatMessage(role: ChatMessageRole.user, content: text);
 ChatMessage _assistant(String text) =>
