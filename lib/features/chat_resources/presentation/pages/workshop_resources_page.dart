@@ -361,7 +361,9 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'edit', child: Text('编辑')),
                           if (widget.exportRepository != null &&
-                              (resource is Worldbook || resource is RegexRule))
+                              (resource is Worldbook ||
+                                  resource is RegexRule ||
+                                  resource is Preset))
                             const PopupMenuItem(
                               value: 'export',
                               child: Text('导出 JSON'),
