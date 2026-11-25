@@ -5,12 +5,15 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_export_repository.dart';
 import '../services/st_resource_exporter.dart';
 import '../services/st_preset_exporter.dart';
+import 'local_quick_phrase_exchange_repository.dart';
 
 final class LocalResourceExportRepository implements ResourceExportRepository {
   LocalResourceExportRepository({this.save = saveLocalDocument});
   final SaveLocalDocument save;
   @override
   Future<ResourceExportResult> export(CatalogResource resource) async {
+    if (resource is QuickPhrase)
+      return saveQuickPhraseExport([resource], save: save);
     try {
       final bytes = resource is Preset
           ? StPresetExporter.encode(resource)
