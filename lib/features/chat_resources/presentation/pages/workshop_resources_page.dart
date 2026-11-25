@@ -13,6 +13,7 @@ import '../../domain/services/worldbook_trial.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/quick_phrase_editor.dart';
 import '../widgets/regex_labels.dart';
+import '../widgets/resource_import_preview_dialog.dart';
 import '../widgets/resource_form.dart';
 import '../view_models/workshop_resources_view_model.dart';
 import '../../domain/services/resource_drafts.dart';
@@ -49,6 +50,7 @@ class WorkshopResourcesPage extends StatefulWidget {
 
 class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
   late WorkshopResourcesViewModel _controller;
+  bool _importing = false;
   @override
   void initState() {
     super.initState();
@@ -126,34 +128,49 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
   }
 
   Future<void> _import() async {
+    if (_importing || !_controller.canAdd) return;
+    setState(() => _importing = true);
     final controller = _controller;
     final kind = widget.kind;
-    final List<CatalogResource> found;
     try {
-      found = await widget.onImport!();
-    } on ResourceImportException catch (error) {
-      if (!mounted) return;
-      _say(resourceImportIssueMessage(kind, error.issue));
-      return;
-    }
-    // One file may hold several, and the catalog may have room for fewer.
-    var left = found.length;
-    for (final resource in found) {
-      if (resource.kind != kind ||
+      final found = await widget.onImport!();
+      if (!mounted || !identical(controller, _controller) || found.isEmpty)
+        return;
+      if (found.any(
+            (resource) => resource.kind != kind || resource.revision != 0,
+          ) ||
+          found.map((resource) => resource.id).toSet().length != found.length) {
+        _say('导入内容不符合要求。');
+        return;
+      }
+      if (!await controller.load() ||
           !mounted ||
-          !identical(controller, _controller)) {
+          !identical(controller, _controller))
         return;
-      }
-      final room =
-          ResourceCatalogLimits.resourcesPerKind -
-          (controller.catalog?.resources(kind).length ?? 0);
-      if (room <= 0) {
-        _say('已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，还有 $left 项未导入。');
-        return;
-      }
-      // A failure is shown by the page and stops the rest.
-      if (!await controller.save(resource, create: true)) return;
-      left--;
+      final catalog = controller.catalog!;
+      final drafts = [
+        for (final value in found)
+          value is RegexRule ? value.copyWith(enabled: false) : value,
+      ];
+      await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => ResourceImportPreviewDialog(
+          repository: widget.repository,
+          kind: kind,
+          expectedRevision: catalog.revision,
+          existingCount: catalog.resources(kind).length,
+          drafts: drafts,
+        ),
+      );
+      if (mounted && identical(controller, _controller))
+        await controller.load();
+    } on ResourceImportException catch (error) {
+      if (mounted) _say(resourceImportIssueMessage(kind, error.issue));
+    } catch (_) {
+      if (mounted) _say('无法读取导入文件，请重试。');
+    } finally {
+      if (mounted) setState(() => _importing = false);
     }
   }
 
@@ -212,10 +229,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     listenable: _controller,
     builder: (context, _) {
       final catalog = _controller.catalog;
-      final usable = _controller.usable;
+      final usable = _controller.usable && !_importing;
       final values = _controller.resources;
       final shown = _controller.visibleResources;
-      final canAdd = _controller.canAdd;
+      final canAdd = _controller.canAdd && !_importing;
       final canImport = widget.onImport != null;
       final importLabel = '导入${resourceKindTitle(widget.kind)}文件';
       return NyxPageScaffold(
