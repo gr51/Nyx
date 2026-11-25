@@ -15,7 +15,7 @@ import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
-  static const version = 5;
+  static const version = 6;
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
@@ -68,9 +68,11 @@ abstract final class ResourceCatalogMapper {
         // Until version 5 a rule was a fixed-width pattern and its text.
         regexRules: jsonList(map, 'regexRules')
             .map(
-              documentVersion < 5
-                  ? RegexRuleMapper.decodeLegacy
-                  : RegexRuleMapper.decode,
+              (value) => switch (documentVersion) {
+                < 5 => RegexRuleMapper.decodeLegacy(value),
+                5 => RegexRuleMapper.decodeV5(value),
+                _ => RegexRuleMapper.decode(value),
+              },
             )
             .toList(),
         quickPhrases: jsonList(map, phraseKey).map(_quickPhrase).toList(),

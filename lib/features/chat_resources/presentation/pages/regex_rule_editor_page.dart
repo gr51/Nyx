@@ -49,6 +49,7 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
       _draft.initial.minDepth != null ||
       _draft.initial.maxDepth != null ||
       _draft.initial.trimStrings.isNotEmpty ||
+      _draft.initial.literalReplacement ||
       _draft.initial.macroMode != RegexMacroMode.none;
 
   @override

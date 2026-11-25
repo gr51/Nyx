@@ -35,10 +35,11 @@ final class RegexPattern {
     final source = written.substring(1, close);
     if (flags.isEmpty) return RegexPattern(source: source);
     final letters = flags.split('');
-    // Anything else after the last slash was never meant as flags.
+    // Once slash-delimited, invalid flags must not silently turn the entire
+    // expression (including its delimiters) into a different bare pattern.
     if (!letters.every('gmisud$_foreignFlags'.contains) ||
         letters.toSet().length != letters.length) {
-      return RegexPattern(source: written);
+      throw const FormatException('Invalid or duplicate pattern flag');
     }
     if (letters.any(_foreignFlags.contains)) {
       throw const FormatException('Unsupported pattern flag');

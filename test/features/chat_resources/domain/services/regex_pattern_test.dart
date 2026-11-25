@@ -26,14 +26,18 @@ void main() {
       'a/b',
       '/',
       '//',
-      // What follows the last slash was never meant as flags.
-      '/path/to',
-      '/abc/gg',
-      '/abc/g i',
+      // A leading slash alone does not form a delimited pattern.
     ]) {
       final pattern = RegexPattern.parse(written);
       expect(pattern.source, written, reason: written);
       expect(pattern.global, isFalse, reason: written);
+    }
+  });
+
+  test('unknown and duplicate slash flags are rejected', () {
+    for (final written in ['/cat/z', '/abc/gg', '/abc/g i', '/path/to']) {
+      expect(() => RegexPattern.parse(written), throwsFormatException);
+      expect(RegexPattern.isValid(written), isFalse);
     }
   });
 

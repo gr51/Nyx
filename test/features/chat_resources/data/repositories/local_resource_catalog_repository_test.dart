@@ -245,6 +245,36 @@ void main() {
     expect((await open().load()).worldbooks.single.entries, [_entry]);
   });
 
+  test('v5 正则继续代入分组，读取后以新版写回', () async {
+    final rule = RegexRule(
+      id: 'v5',
+      name: '分组',
+      revision: 1,
+      pattern: '/(cat)/',
+      replacement: r'$1',
+    );
+    final document = jsonDecode(
+      utf8.decode(
+        ResourceCatalogMapper.encode(
+          ResourceCatalogSnapshot(revision: 1, regexRules: [rule]),
+        ),
+      ),
+    ) as Map<String, dynamic>;
+    document['version'] = 5;
+    (document['regexRules'] as List).single.remove('literalReplacement');
+    final file = File.fromUri(
+      directory.uri.resolve(ResourceCatalogFileStore.fileName),
+    );
+    final bytes = utf8.encode(jsonEncode(document));
+    await file.writeAsBytes(bytes, flush: true);
+    expect((await open().load()).regexRules.single, rule);
+    expect(listEquals(await file.readAsBytes(), bytes), isTrue);
+    await open().update(rule.copyWith(name: '更新'));
+    final written = jsonDecode(utf8.decode(await file.readAsBytes())) as Map;
+    expect(written['version'], ResourceCatalogMapper.version);
+    expect(written['regexRules'].single['literalReplacement'], isFalse);
+  });
+
   test('旧版正则规则升级为等价的表达式，读取不改旧字节', () async {
     final document = jsonDecode(
       utf8.decode(
@@ -279,6 +309,7 @@ void main() {
         revision: 7,
         pattern: '/do.k/gs',
         replacement: 'pier',
+        literalReplacement: true,
         placements: const [RegexPlacement.userInput],
         scope: RegexScope.prompt,
         enabled: false,
@@ -338,7 +369,12 @@ void main() {
 
   for (final (issue, bytes) in <(ResourceCatalogIssue, List<int> Function())>[
     (ResourceCatalogIssue.corrupt, () => utf8.encode('{"version":1,')),
-    (ResourceCatalogIssue.unsupported, () => utf8.encode('{"version":6}')),
+    (
+      ResourceCatalogIssue.unsupported,
+      () => utf8.encode(
+        jsonEncode({'version': ResourceCatalogMapper.version + 1}),
+      ),
+    ),
     (
       ResourceCatalogIssue.tooLarge,
       () => Uint8List(ResourceCatalogMapper.maxBytes + 1),

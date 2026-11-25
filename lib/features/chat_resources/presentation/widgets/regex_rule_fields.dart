@@ -215,6 +215,14 @@ class RegexAdvancedFields extends StatelessWidget {
           validator: (value) =>
               regexTrimStringsProblem(regexTrimStringsFromText(value ?? '')),
         ),
+        SwitchListTile(
+          key: const Key('regex-literal-replacement'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('不代入分组或整段匹配'),
+          value: chosen.literalReplacement,
+          onChanged: (value) =>
+              draft.choose((rule) => rule.copyWith(literalReplacement: value)),
+        ),
         const SizedBox(height: 16),
         OptionField<RegexMacroMode>(
           key: const Key('regex-macros'),

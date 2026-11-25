@@ -91,6 +91,7 @@ final class RegexRewriter {
             rule.replacement,
             trims,
             macros,
+            rule.literalReplacement,
           );
         }
       } on RegexFailure catch (failure) {
@@ -135,23 +136,28 @@ final class RegexRewriter {
     String replacement,
     List<String> trims,
     MacroContext? macros,
+    bool literalReplacement,
   ) {
     if (hits.isEmpty) return text;
-    final template = replacement.replaceAll(_wholeMatch, r'$0');
+    final template = literalReplacement
+        ? replacement
+        : replacement.replaceAll(_wholeMatch, r'$0');
     final output = StringBuffer();
     var index = 0;
     for (final hit in hits) {
-      var piece = template.replaceAllMapped(_reference, (reference) {
-        final number = reference[1];
-        final captured = number == null
-            ? hit.named[reference[2]]
-            : _numbered(hit, number);
-        if (captured == null) return '';
-        return trims.fold(
-          captured,
-          (value, trim) => value.replaceAll(trim, ''),
-        );
-      });
+      var piece = literalReplacement
+          ? template
+          : template.replaceAllMapped(_reference, (reference) {
+              final number = reference[1];
+              final captured = number == null
+                  ? hit.named[reference[2]]
+                  : _numbered(hit, number);
+              if (captured == null) return '';
+              return trims.fold(
+                captured,
+                (value, trim) => value.replaceAll(trim, ''),
+              );
+            });
       // After the groups are in, so what was captured may hold macros too.
       if (macros != null) piece = expandMacros(piece, macros);
       output
