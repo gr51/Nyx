@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
+import 'package:nyx/features/chat_resources/data/services/isolate_worldbook_trial_runner.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
@@ -127,6 +128,7 @@ abstract final class NyxRoutes {
         kind: ResourceKind.worldbook,
         repository: resources,
         onImport: importOf(ResourceKind.worldbook),
+        createWorldbookTrialRunner: () => IsolateWorldbookTrialRunner(),
       ),
       presets: (context) => WorkshopResourcesPage(
         kind: ResourceKind.preset,
