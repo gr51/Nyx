@@ -1,6 +1,8 @@
 // 严格编解码会话资源选择与回合修订引用，不接受资源正文或未知字段。
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
+import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+
 import '../../domain/models/chat_resource_pin.dart';
 import '../../domain/models/chat_resource_selection.dart';
 
@@ -8,6 +10,7 @@ abstract final class ChatResourceMapper {
   static Map<String, Object?> selection(ChatResourceSelection value) => {
     'presetMode': value.presetMode.name,
     'presetId': value.presetId,
+    'characterWorldbook': value.characterWorldbookId,
     'worldbooks': value.worldbookIds,
     'regex': value.regexRuleIds,
     'quickPhrases': value.quickPhraseIds,
@@ -16,11 +19,13 @@ abstract final class ChatResourceMapper {
   static ChatResourceSelection readSelection(
     Object? value, {
     bool legacyPhrases = false,
+    bool characterWorldbook = true,
   }) {
     final phraseKey = legacyPhrases ? 'plugins' : 'quickPhrases';
     final map = _object(value, {
       'presetMode',
       'presetId',
+      if (characterWorldbook) 'characterWorldbook',
       'worldbooks',
       'regex',
       phraseKey,
@@ -28,9 +33,12 @@ abstract final class ChatResourceMapper {
     final mode = _enum(ChatPresetMode.values, map['presetMode']);
     final preset = map['presetId'];
     if (preset != null && preset is! String) _invalid();
+    final own = map['characterWorldbook'];
+    if (own != null && own is! String) _invalid();
     return ChatResourceSelection(
       presetMode: mode,
       presetId: preset as String?,
+      characterWorldbookId: own as String?,
       worldbookIds: _ids(map['worldbooks']),
       regexRuleIds: _ids(map['regex']),
       quickPhraseIds: _ids(map[phraseKey]),
@@ -47,7 +55,9 @@ abstract final class ChatResourceMapper {
 
   static List<ChatResourcePin>? readPins(Object? value) {
     if (value == null) return null;
-    if (value is! List || value.length > 65) _invalid();
+    if (value is! List || value.length > ChatResourceCompiler.maxPins) {
+      _invalid();
+    }
     final result = <ChatResourcePin>[];
     final seen = <String>{};
     for (final raw in value) {

@@ -22,9 +22,16 @@ CharacterCard storageCharacter({
   portraitPath: portraitPath,
 );
 
+/// Removes what versions 1-7 did not store yet: the reference to the
+/// character's own worldbook (added in 8).
+void stripFieldsAfterV7(Map<String, dynamic> document) {
+  (document['resources'] as Map?)?.remove('characterWorldbook');
+}
+
 /// Removes what versions 1-5 did not store yet: the card's prompt fields
-/// (added in 6) and the persona reference (added in 7).
+/// (added in 6), the persona reference (added in 7) and what came later.
 void stripFieldsAfterV5(Map<String, dynamic> document) {
+  stripFieldsAfterV7(document);
   document.remove('personaId');
   (document['character'] as Map)
     ..remove('systemPrompt')

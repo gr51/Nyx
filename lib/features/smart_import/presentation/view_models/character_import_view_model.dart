@@ -12,11 +12,16 @@ class CharacterImportViewModel extends ChangeNotifier {
     required this._pickCard,
     required this._pickPortrait,
     required this._repository,
+    this._afterSave,
   });
 
   final Future<CharacterImportDraft?> Function() _pickCard;
   final Future<Uint8List?> Function() _pickPortrait;
   final CharacterRepository _repository;
+
+  /// Runs once the card is in the library, new or not, before the import
+  /// counts as done: what else the card brings is saved here.
+  final Future<void> Function(CharacterImportDraft draft)? _afterSave;
   bool _disposed = false;
   CharacterImportDraft? _draft;
   CharacterImportPhase _phase = CharacterImportPhase.idle;
@@ -71,7 +76,13 @@ class CharacterImportViewModel extends ChangeNotifier {
     if (busy || draft == null) return null;
     _begin(CharacterImportPhase.saving);
     try {
-      return await _repository.saveImport(draft);
+      final saved = await _repository.saveImport(draft);
+      try {
+        await _afterSave?.call(draft);
+      } on Exception {
+        // The card is saved; what follows reports its own failures.
+      }
+      return saved;
     } on Exception {
       _error = '无法保存角色卡，请检查设备存储后重试。';
       return null;

@@ -277,6 +277,26 @@ void main() {
       expect(_import({..._world([]), 'name': 3}, name: '我的书').name, '我的书');
     });
 
+    test('指定身份时世界书用它，词条仍各取新的身份', () {
+      final book = importStWorldbook(
+        utf8.encode(
+          jsonEncode(
+            _world([
+              {
+                'key': ['k'],
+                'content': 'c',
+              },
+            ]),
+          ),
+        ),
+        name: '书',
+        id: 'lore-card',
+        newId: () => 'fresh',
+      );
+      expect(book.id, 'lore-card');
+      expect(book.entries.single.id, 'fresh');
+    });
+
     test('词条按文件中的顺序排列，不是对象的项跳过', () {
       final book = _import({
         'entries': {

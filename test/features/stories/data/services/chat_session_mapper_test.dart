@@ -146,7 +146,7 @@ void main() {
     expect(character.alternateGreetings, isEmpty);
     expect(character.depthPrompt, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 7);
+    expect(written['version'], 8);
     expect((written['character'] as Map)['alternateGreetings'], isEmpty);
     // A field from a newer version never passes as an older document.
     expect(
@@ -169,14 +169,31 @@ void main() {
     final legacy = _document()
       ..['version'] = 6
       ..remove('personaId');
+    stripFieldsAfterV7(legacy);
     expect(_decode(legacy).personaId, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 7);
+    expect(written['version'], 8);
     expect(written.containsKey('personaId'), isTrue);
     expect(written['personaId'], isNull);
     // A field from a newer version never passes as an older document.
     expect(
       () => _decode(_document()..['version'] = 6),
+      _failure(ChatSessionFailureKind.invalidRecord),
+    );
+  });
+
+  test('v7 documents know no worldbook of the character and upgrade', () {
+    final legacy = _document()..['version'] = 7;
+    stripFieldsAfterV7(legacy);
+    expect(_decode(legacy).resources.characterWorldbookId, isNull);
+    final written = ChatSessionMapper.encode(_decode(legacy));
+    expect(written['version'], 8);
+    final resources = written['resources'] as Map;
+    expect(resources.containsKey('characterWorldbook'), isTrue);
+    expect(resources['characterWorldbook'], isNull);
+    // A field from a newer version never passes as an older document.
+    expect(
+      () => _decode(_document()..['version'] = 7),
       _failure(ChatSessionFailureKind.invalidRecord),
     );
   });
@@ -318,7 +335,7 @@ void main() {
   });
 
   final invalid = <String, void Function(Map<String, dynamic>)>{
-    'unsupported version': (d) => d['version'] = 8,
+    'unsupported version': (d) => d['version'] = 9,
     'noninteger version': (d) => d['version'] = 1.0,
     'missing required null': (d) => d.remove('failure'),
     'missing persona reference': (d) => d.remove('personaId'),

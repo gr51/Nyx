@@ -70,7 +70,10 @@ final class ChatResourceCompiler {
 
   static const int maxRecentCompletedTurns = 3;
   static const int maxResourcesPerKind = 32;
-  static const int maxPins = 1 + maxResourcesPerKind * 2;
+
+  /// One preset, the character's own worldbook, and the selected worldbooks
+  /// and rules.
+  static const int maxPins = 2 + maxResourcesPerKind * 2;
 
   /// `null` retry pins resolve current selections/defaults; an empty retry list
   /// intentionally disables ALL resources, including the default preset.
@@ -190,6 +193,14 @@ final class ChatResourceCompiler {
     final resources = <CatalogResource>[
       if (presetId != null) _lookup(catalog, ResourceKind.preset, presetId),
     ];
+    // The character's own worldbook goes first and is passed over when the
+    // catalog has none; selecting it as well does not send it twice.
+    final own = selection.characterWorldbookId;
+    if (own != null && !selection.worldbookIds.contains(own)) {
+      if (catalog.worldbooks.any((book) => book.id == own)) {
+        resources.add(_lookup(catalog, ResourceKind.worldbook, own));
+      }
+    }
     for (final id in _checkedIds(selection.worldbookIds)) {
       resources.add(_lookup(catalog, ResourceKind.worldbook, id));
     }
@@ -226,7 +237,13 @@ final class ChatResourceCompiler {
       }
       final count = (counts[pin.kind] ?? 0) + 1;
       counts[pin.kind] = count;
-      if (count > (pin.kind == ResourceKind.preset ? 1 : maxResourcesPerKind)) {
+      final most = switch (pin.kind) {
+        ResourceKind.preset => 1,
+        // The selected ones and the character's own.
+        ResourceKind.worldbook => maxResourcesPerKind + 1,
+        _ => maxResourcesPerKind,
+      };
+      if (count > most) {
         throw const ChatResourceCompileException(
           ChatResourceCompileFailureKind.limit,
           'Retry resource count exceeds its per-kind limit',

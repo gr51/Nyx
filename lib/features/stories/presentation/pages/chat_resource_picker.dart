@@ -13,6 +13,7 @@ class ChatResourcePicker extends StatefulWidget {
     required this.title,
     required this.repository,
     required this.initialSelection,
+    this.characterWorldbookId,
     required this.enabledQuickPhraseIds,
     required this.canChange,
     required this.onConfirm,
@@ -23,6 +24,10 @@ class ChatResourcePicker extends StatefulWidget {
   final String title;
   final ResourceCatalogRepository? repository;
   final ChatResourceSelection initialSelection;
+
+  /// What the worldbook of this conversation's character is known as, should
+  /// the catalog have one.
+  final String? characterWorldbookId;
   final List<String> enabledQuickPhraseIds;
   final bool canChange;
   final bool Function(ChatResourceSelection) onConfirm;
@@ -53,6 +58,19 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     }
     setState(() => _selected = _selected.withIds(widget.kind, ids));
   }
+
+  /// Nothing of this kind is in use, the character's own worldbook included.
+  bool get _allOff =>
+      _selected.idsFor(widget.kind).isEmpty &&
+      (widget.kind != ResourceKind.worldbook ||
+          _selected.characterWorldbookId == null);
+
+  void _turnAllOff() => setState(() {
+    _selected = _selected.withIds(widget.kind, const []);
+    if (widget.kind == ResourceKind.worldbook) {
+      _selected = _selected.withCharacterWorldbook(null);
+    }
+  });
 
   void _move(String id, int delta) {
     final ids = [..._selected.idsFor(widget.kind)];
@@ -109,15 +127,11 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
             ListTile(
               key: const Key('chat-resource-off'),
               title: const Text('全部关闭'),
-              selected: _selected.idsFor(widget.kind).isEmpty,
-              trailing: _selected.idsFor(widget.kind).isEmpty
+              selected: _allOff,
+              trailing: _allOff
                   ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
                   : null,
-              onTap: widget.canChange
-                  ? () => setState(() {
-                      _selected = _selected.withIds(widget.kind, const []);
-                    })
-                  : null,
+              onTap: widget.canChange ? _turnAllOff : null,
             ),
           ChatResourceCatalog(repository: widget.repository, builder: _catalog),
         ],
@@ -171,9 +185,36 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           };
     final availableIds = {for (final entry in entries) entry.id};
     final selectedIds = _selected.idsFor(widget.kind);
+    // The character's own worldbook has a switch of its own, above the rest.
+    final own = widget.kind == ResourceKind.worldbook
+        ? entries
+              .where((entry) => entry.id == widget.characterWorldbookId)
+              .firstOrNull
+        : null;
+    entries.remove(own);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (own != null)
+          SwitchListTile(
+            key: const Key('chat-resource-character-worldbook'),
+            title: Text(own.name),
+            subtitle: const Text('角色卡自带'),
+            value:
+                _selected.characterWorldbookId == own.id ||
+                selectedIds.contains(own.id),
+            onChanged: widget.canChange
+                ? (value) => setState(() {
+                    // One switch, however the book came to be in use.
+                    _selected = _selected
+                        .withIds(
+                          widget.kind,
+                          selectedIds.where((id) => id != own.id).toList(),
+                        )
+                        .withCharacterWorldbook(value ? own.id : null);
+                  })
+                : null,
+          ),
         if (catalog != null && widget.kind == ResourceKind.preset)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
@@ -192,7 +233,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               icon: const Icon(Icons.link_off_rounded),
             ),
           ),
-        if (catalog != null && entries.isEmpty)
+        if (catalog != null && entries.isEmpty && own == null)
           Padding(
             padding: const EdgeInsets.all(20),
             child: Text('暂无${widget.title}，可在工坊创建'),

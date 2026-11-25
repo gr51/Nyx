@@ -4,6 +4,7 @@ import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_worldbook.dart';
 
 import '../pages/chat_resource_picker.dart';
 
@@ -160,6 +161,9 @@ abstract final class ChatSessionSettingsRoutes {
                       title: title,
                       repository: model.resources,
                       initialSelection: initialSelection,
+                      characterWorldbookId: characterWorldbookId(
+                        model.currentSession!.character.id,
+                      ),
                       enabledQuickPhraseIds:
                           model.currentSession!.resources.quickPhraseIds,
                       canChange: model.canChangeResources,
@@ -168,12 +172,19 @@ abstract final class ChatSessionSettingsRoutes {
                         // Commit only this selector, preserving changes to the
                         // other resource kinds made while the page was open.
                         final latest = model.currentSession!.resources;
-                        final next = kind == ResourceKind.preset
-                            ? latest.withPreset(
-                                value.presetMode,
-                                value.presetId,
-                              )
-                            : latest.withIds(kind, value.idsFor(kind));
+                        final next = switch (kind) {
+                          ResourceKind.preset => latest.withPreset(
+                            value.presetMode,
+                            value.presetId,
+                          ),
+                          ResourceKind.worldbook =>
+                            latest
+                                .withIds(kind, value.idsFor(kind))
+                                .withCharacterWorldbook(
+                                  value.characterWorldbookId,
+                                ),
+                          _ => latest.withIds(kind, value.idsFor(kind)),
+                        };
                         return model.setResources(token, next);
                       },
                       onInsertQuickPhrase: onInsertQuickPhrase == null

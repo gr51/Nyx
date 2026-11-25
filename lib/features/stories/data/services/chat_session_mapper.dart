@@ -83,7 +83,7 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 7,
+      'version': 8,
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
@@ -173,7 +173,7 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 7) _invalid();
+    if (version is! int || version < 1 || version > 8) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -274,6 +274,7 @@ abstract final class ChatSessionMapper {
           ? ChatResourceMapper.readSelection(
               root['resources'],
               legacyPhrases: version == 4,
+              characterWorldbook: version >= 8,
             )
           : const ChatResourceSelection.empty(),
       pluginGrants: version >= 5

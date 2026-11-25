@@ -1,4 +1,4 @@
-// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合。
+// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合；新会话默认使用角色自带的世界书。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -27,12 +27,10 @@ const _card = CharacterCard(
   tags: [],
   openingMessage: '开场',
 );
-final _preset = presetWithMain(
-  'preset-a',
-  '合成系统指令',
-  name: '预设',
-  revision: 1,
-).copyWith(sampling: const SamplingParameters(temperature: 0.7, maxTokens: 300));
+final _preset = presetWithMain('preset-a', '合成系统指令', name: '预设', revision: 1)
+    .copyWith(
+      sampling: const SamplingParameters(temperature: 0.7, maxTokens: 300),
+    );
 ResourceCatalogSnapshot _catalog({int revision = 1}) => ResourceCatalogSnapshot(
   revision: revision,
   defaultPresetId: _preset.id,
@@ -131,6 +129,66 @@ void main() {
     expect(resources.catalog.defaultPresetId, 'preset-a');
     expect(connections.saveAttempts, 0);
     model.stop();
+  });
+
+  test('新会话默认使用角色卡自带的世界书，目录里没有时照常发送', () async {
+    const lore = CharacterCard(
+      id: 'lore-card',
+      name: '带书角色',
+      description: '角色指令',
+      tags: [],
+      openingMessage: '开场',
+      hasLorebook: true,
+    );
+    // A card without a worldbook refers to none.
+    expect(model.currentSession!.resources.characterWorldbookId, isNull);
+
+    model.newSession(lore);
+    expect(
+      model.currentSession!.resources,
+      ChatResourceSelection(characterWorldbookId: 'lore-lore-card'),
+    );
+    model.send('第一句');
+    await _tick();
+    expect(model.failure, isNull);
+    expect(model.turns.single.resourcePins!.map((pin) => pin.id), ['preset-a']);
+    model.stop();
+
+    resources.catalog = ResourceCatalogSnapshot(
+      revision: 2,
+      worldbooks: [
+        Worldbook(
+          id: 'lore-lore-card',
+          name: '带书角色 的世界书',
+          revision: 2,
+          entries: [
+            WorldbookEntry(id: 'own', content: '自带的设定', constant: true),
+          ],
+        ),
+      ],
+    );
+    model.send('第二句');
+    await _tick();
+    expect(
+      transport.calls.last.messages.map((message) => message.content).join(),
+      contains('自带的设定'),
+    );
+    expect(model.turns.last.resourcePins!.map((pin) => pin.id), [
+      'lore-lore-card',
+    ]);
+    model.stop();
+
+    // Turning it off is this conversation's own choice, and is kept.
+    final token = model.captureSettings()!;
+    model.setResources(
+      token,
+      model.currentSession!.resources.withCharacterWorldbook(null),
+    );
+    await model.flush();
+    expect(
+      storage.records[token.sessionId]!.resources.characterWorldbookId,
+      isNull,
+    );
   });
 
   test('A/B 独立、旧 token 失效、选择可冷恢复', () async {

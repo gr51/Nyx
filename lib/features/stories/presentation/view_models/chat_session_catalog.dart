@@ -1,8 +1,10 @@
 // 加载和管理独立会话目录、选择状态与身份，不读取模型连接或发起生成。
 
 import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_worldbook.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
+import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 
@@ -70,6 +72,12 @@ final class ChatSessionCatalog {
       character,
       id: nextId('session'),
       now: DateTime.now().toUtc(),
+      // A new conversation starts with the worldbook its character brought.
+      resources: ChatResourceSelection(
+        characterWorldbookId: character.hasLorebook
+            ? characterWorldbookId(character.id)
+            : null,
+      ),
     );
     _sessions[session.id] = session;
     current = session;

@@ -138,6 +138,88 @@ void main() {
       expect(result.pins, isEmpty);
     });
 
+    test('角色自带的世界书排在选用的之前，目录里没有时略过，重复选用只发一次', () {
+      final own = _book('lore-card', [_entry('own', '自带', constant: true)]);
+      final other = _book('other', [_entry('other', '另选', constant: true)]);
+      ChatResourceCompileResult compile(
+        List<Worldbook> books,
+        ChatResourceSelection selection,
+      ) => _compiler.compileNewTurn(
+        catalog: ResourceCatalogSnapshot(worldbooks: books),
+        selection: selection,
+        messages: [_user('原文')],
+      );
+
+      final both = compile(
+        [other, own],
+        ChatResourceSelection(
+          characterWorldbookId: 'lore-card',
+          worldbookIds: ['other'],
+        ),
+      );
+      expect(both.pins.map((pin) => pin.id), ['lore-card', 'other']);
+      expect(both.lore.before, ['自带', '另选']);
+
+      // A card without a saved worldbook, or one deleted since, is no error.
+      final absent = compile([
+        other,
+      ], ChatResourceSelection(characterWorldbookId: 'lore-card'));
+      expect(absent.pins, isEmpty);
+      expect(absent.lore.isEmpty, isTrue);
+
+      final twice = compile(
+        [other, own],
+        ChatResourceSelection(
+          characterWorldbookId: 'lore-card',
+          worldbookIds: ['other', 'lore-card'],
+        ),
+      );
+      expect(twice.pins.map((pin) => pin.id), ['other', 'lore-card']);
+      expect(twice.lore.before, ['另选', '自带']);
+    });
+
+    test('自带的世界书不占选用的 32 本名额，重试时一并固定', () {
+      final books = [
+        _book('lore-card', [_entry('own', '自带', constant: true)]),
+        for (var index = 0; index < 32; index++)
+          _book('book-$index', [_entry('entry-$index', '第 $index 本')]),
+      ];
+      final catalog = ResourceCatalogSnapshot(worldbooks: books);
+      final first = _compiler.compileNewTurn(
+        catalog: catalog,
+        selection: ChatResourceSelection(
+          characterWorldbookId: 'lore-card',
+          worldbookIds: [
+            for (var index = 0; index < 32; index++) 'book-$index',
+          ],
+        ),
+        messages: [_user('原文')],
+      );
+      expect(first.pins, hasLength(33));
+      expect(
+        first.pins.length,
+        lessThanOrEqualTo(ChatResourceCompiler.maxPins),
+      );
+
+      final retried = _compiler.compileRetry(
+        catalog: catalog,
+        messages: [_user('原文')],
+        pins: first.pins,
+      );
+      expect(retried.pins, first.pins);
+      expect(retried.lore.before, ['自带']);
+      expect(
+        () => _compiler.compileRetry(
+          catalog: ResourceCatalogSnapshot(
+            worldbooks: [...books, _book('extra', const [])],
+          ),
+          messages: [_user('原文')],
+          pins: [...first.pins, _pin(ResourceKind.worldbook, 'extra', 1)],
+        ),
+        _throwsKind(ChatResourceCompileFailureKind.limit),
+      );
+    });
+
     test('提供宏上下文时展开关键词与正文，并可按说话人的名字命中', () {
       final catalog = ResourceCatalogSnapshot(
         worldbooks: [

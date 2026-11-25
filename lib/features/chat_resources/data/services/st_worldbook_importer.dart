@@ -22,10 +22,11 @@ import 'import_json.dart';
 /// entry told to wait for a later round of recursion waits for the first. A
 /// card's lorebook entry is on only when it says so, as SillyTavern reads it.
 /// The result is an unsaved draft named after the file's own name, else
-/// [name].
+/// [name], and known as [id], else by a new one.
 Worldbook importStWorldbook(
   List<int> bytes, {
   required String name,
+  String? id,
   String Function() newId = newOpaqueId,
 }) {
   final root = importJsonObject(bytes);
@@ -47,7 +48,7 @@ Worldbook importStWorldbook(
   }
 
   final worldbook = Worldbook(
-    id: newId(),
+    id: id ?? newId(),
     name: importLabel(book!['name'], name.isEmpty ? '导入的世界书' : name),
     entries: [
       for (final raw in rawEntries)

@@ -77,7 +77,7 @@ void main() {
       expect(result.routingCursors, isEmpty);
       expect(result.turns.single.routing, isNull);
       final written = ChatSessionMapper.encode(result);
-      expect(written['version'], 7);
+      expect(written['version'], 8);
       expect(written['routingCursors'], isEmpty);
       expect((written['turns'] as List).single['routing'], isNull);
       legacy['routingCursors'] = [];
@@ -110,7 +110,7 @@ void main() {
       );
       final memory = ChatSession.fromSnapshot(result);
       expect(memory.snapshot().routingCursors.single.groupVersion, 3);
-      expect(ChatSessionMapper.encode(memory.snapshot())['version'], 7);
+      expect(ChatSessionMapper.encode(memory.snapshot())['version'], 8);
     },
   );
 

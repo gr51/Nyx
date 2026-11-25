@@ -18,11 +18,13 @@ class CharacterImportSheet extends StatefulWidget {
     required this.pickCard,
     required this.pickPortrait,
     required this.repository,
+    this.afterSave,
   });
 
   final Future<CharacterImportDraft?> Function() pickCard;
   final Future<Uint8List?> Function() pickPortrait;
   final CharacterRepository repository;
+  final Future<void> Function(CharacterImportDraft draft)? afterSave;
 
   @override
   State<CharacterImportSheet> createState() => _CharacterImportSheetState();
@@ -33,6 +35,7 @@ class _CharacterImportSheetState extends State<CharacterImportSheet> {
     pickCard: widget.pickCard,
     pickPortrait: widget.pickPortrait,
     repository: widget.repository,
+    afterSave: widget.afterSave,
   );
 
   @override

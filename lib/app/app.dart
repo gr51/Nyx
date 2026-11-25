@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/data/services/character_worldbook_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -148,18 +149,30 @@ class _NyxAppState extends State<NyxApp> {
     final context = _navigatorKey.currentContext;
     if (context == null) return null;
     final messenger = ScaffoldMessenger.maybeOf(context);
+    var worldbookLost = false;
     final saved = await _showImportSheet<SavedCharacter>(
       CharacterImportSheet(
         pickCard: widget.characterImportFiles.pickCard,
         pickPortrait: widget.characterImportFiles.pickPortrait,
         repository: widget.characterRepository,
+        afterSave: (draft) async {
+          if (!draft.card.hasLorebook) return;
+          // Lost until saved, should saving end in an error instead.
+          worldbookLost = true;
+          worldbookLost = !await CharacterWorldbookAdopter(_resources).adopt(
+            characterId: draft.card.id,
+            characterName: draft.card.name,
+            cardDocument: draft.sourceDocument,
+          );
+        },
       ),
       enableDrag: false,
     );
     if (saved != null && mounted && (messenger?.mounted ?? false)) {
+      final outcome = saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中';
       messenger!.showSnackBar(
         SnackBar(
-          content: Text(saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中'),
+          content: Text(worldbookLost ? '$outcome，自带的世界书未能保存' : outcome),
         ),
       );
     }

@@ -1,4 +1,4 @@
-// 验证角色导入弹层的选卡、头像预览、取消与确认保存行为。
+// 验证角色导入弹层的选卡、头像预览、取消与确认保存行为，以及保存后的后续步骤。
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +92,43 @@ void main() {
     expect(repository.cards, hasLength(1));
   });
 
+  testWidgets('what follows the save runs once the card is in the library', (
+    tester,
+  ) async {
+    final repository = MemoryCharacterRepository()..failSave = true;
+    final draft = decodeCharacterFile(cardDocument());
+    final followed = <CharacterImportDraft>[];
+    final results = <SavedCharacter?>[];
+    await _open(
+      tester,
+      repository: repository,
+      pickCard: () async => draft,
+      afterSave: (draft) async {
+        followed.add(draft);
+        // Its own failures are not the card's.
+        throw const FormatException('test follow-up failure');
+      },
+      onResult: results.add,
+    );
+
+    await _tap(tester, find.text('选择文件'));
+    await _tap(tester, find.text('确认导入'));
+    expect(followed, isEmpty);
+
+    repository.failSave = false;
+    await _tap(tester, find.text('确认导入'));
+    expect(followed, [same(draft)]);
+    expect(results.single?.added, isTrue);
+
+    // A card already in the library is followed up again.
+    await _tap(tester, find.text('打开导入'));
+    await _tap(tester, find.text('选择文件'));
+    await _tap(tester, find.text('确认导入'));
+    expect(followed, hasLength(2));
+    expect(results.last?.added, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('JSON without a picture can attach a selected PNG', (
     tester,
   ) async {
@@ -124,6 +161,7 @@ Future<void> _open(
   required CharacterRepository repository,
   required Future<CharacterImportDraft?> Function() pickCard,
   Future<Uint8List?> Function()? pickPortrait,
+  Future<void> Function(CharacterImportDraft draft)? afterSave,
   ValueChanged<SavedCharacter?>? onResult,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -149,6 +187,7 @@ Future<void> _open(
                   pickCard: pickCard,
                   pickPortrait: pickPortrait ?? () async => null,
                   repository: repository,
+                  afterSave: afterSave,
                 ),
               );
               onResult?.call(saved);

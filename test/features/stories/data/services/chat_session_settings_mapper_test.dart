@@ -37,7 +37,7 @@ void main() {
           readingSize: 17,
         );
       final document = ChatSessionMapper.encode(value.snapshot());
-      expect(document['version'], 7);
+      expect(document['version'], 8);
       final restored = ChatSessionMapper.decode(
         utf8.encode(jsonEncode(document)),
         fileId: value.id,

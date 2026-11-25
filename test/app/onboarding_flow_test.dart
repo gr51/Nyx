@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/app.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
@@ -15,6 +17,7 @@ import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart'
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 
+import '../support/character_card_fixture.dart';
 import '../support/memory_chat_generation_repository.dart';
 import '../support/memory_chat_session_repository.dart';
 import '../support/memory_character_repository.dart';
@@ -45,8 +48,10 @@ void main() {
   late MemoryModelConnectionRepository models;
   late MemoryChatGenerationRepository generation;
   late MemoryChatSessionRepository sessions;
+  late MemoryResourceCatalogRepository resources;
 
   setUp(() {
+    resources = MemoryResourceCatalogRepository();
     onboarding = MemoryOnboardingRepository(completed: false);
     characters = MemoryCharacterRepository();
     models = MemoryModelConnectionRepository();
@@ -75,12 +80,49 @@ void main() {
         modelConnectionRepository: models,
         chatGenerationRepository: generation,
         chatSessionRepository: sessions,
-        resourceRepository: MemoryResourceCatalogRepository(),
+        resourceRepository: resources,
         personaRepository: MemoryPersonaRepository(),
       ),
     );
     await _pumpUi(tester);
   }
+
+  /// Ends the open import sheet as a confirmed import of a card that brings
+  /// a worldbook does.
+  Future<void> importCardWithWorldbook(WidgetTester tester) async {
+    final draft = decodeCharacterFile(cardDocument());
+    final sheet = find.byType(CharacterImportSheet);
+    await tester.runAsync(
+      () => tester.widget<CharacterImportSheet>(sheet).afterSave!(draft),
+    );
+    characters.cards[draft.card.id] = draft.card;
+    Navigator.of(tester.element(sheet))
+        .pop<SavedCharacter>((card: draft.card, added: true));
+    await _pumpUi(tester);
+  }
+
+  testWidgets('导入带世界书的角色卡时，世界书一并存入资源目录', (tester) async {
+    await launch(tester);
+    await _tapOnboarding(tester, OnboardingPage.importKey);
+    await importCardWithWorldbook(tester);
+
+    final book = resources.catalog.worldbooks.single;
+    expect(book.id, startsWith('lore-import-'));
+    expect(book.name, '测试角色 的世界书');
+    expect(book.entries.single.content, '一片测试树林。');
+    expect(find.text('已导入 测试角色'), findsOneWidget);
+  });
+
+  testWidgets('世界书未能保存时角色照常导入并说明', (tester) async {
+    resources.saveFailure = ResourceCatalogIssue.save;
+    await launch(tester);
+    await _tapOnboarding(tester, OnboardingPage.importKey);
+    await importCardWithWorldbook(tester);
+
+    expect(resources.catalog.worldbooks, isEmpty);
+    expect(find.text('已导入 测试角色，自带的世界书未能保存'), findsOneWidget);
+    expect(find.byType(LibraryPage), findsOneWidget);
+  });
 
   testWidgets('首次安装显示引导，不挂载聊天首页或自动选择角色', (tester) async {
     await launch(tester);
