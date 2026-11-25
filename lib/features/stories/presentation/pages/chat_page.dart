@@ -58,8 +58,8 @@ import 'package:nyx/core/widgets/nyx_motion.dart';
 class ChatPage extends StatefulWidget {
   const ChatPage({
     super.key,
-    required this.onOpenHistory,
-    required this.onOpenSessionContext,
+    this.onOpenHistory,
+    this.onOpenSessionContext,
     required this.onOpenCharacters,
     required this.onOpenStudio,
     this.onOpenAppearance,
@@ -70,7 +70,7 @@ class ChatPage extends StatefulWidget {
     this.onOpenLorebooks,
     this.onOpenRegex,
     this.appearanceDefaults,
-    required this.onOpenComposerActions,
+    this.onOpenComposerActions,
     required this.onOpenImport,
     this.onSelectTheme,
     this.onLayoutChanged,
@@ -104,8 +104,9 @@ class ChatPage extends StatefulWidget {
                  draftController == null),
        );
 
-  final VoidCallback onOpenHistory;
-  final VoidCallback onOpenSessionContext;
+  /// Optional presentation observers; the page owns opening its own drawers.
+  final VoidCallback? onOpenHistory;
+  final VoidCallback? onOpenSessionContext;
   final Future<CharacterCard?> Function() onOpenCharacters;
   final VoidCallback onOpenStudio;
   final VoidCallback? onOpenAppearance;
@@ -116,7 +117,7 @@ class ChatPage extends StatefulWidget {
   final VoidCallback? onOpenLorebooks;
   final VoidCallback? onOpenRegex;
   final NyxAppearance? appearanceDefaults;
-  final VoidCallback onOpenComposerActions;
+  final VoidCallback? onOpenComposerActions;
   final VoidCallback onOpenImport;
   final ValueChanged<NyxTheme>? onSelectTheme;
   final ValueChanged<NyxLayoutMode>? onLayoutChanged;
@@ -532,7 +533,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _openHistory() {
     FocusManager.instance.primaryFocus?.unfocus();
-    widget.onOpenHistory();
+    widget.onOpenHistory?.call();
     _scaffoldKey.currentState?.openDrawer();
   }
 
@@ -609,7 +610,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openComposerActions(BuildContext context) {
     final model = _model;
     if (model == null) {
-      widget.onOpenComposerActions();
+      widget.onOpenComposerActions?.call();
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
@@ -698,7 +699,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
-        widget.onOpenSessionContext();
+        widget.onOpenSessionContext?.call();
         unawaited(_modelChoices?.load() ?? Future<void>.value());
         unawaited(_model?.refreshPersonas());
         _scaffoldKey.currentState?.openEndDrawer();

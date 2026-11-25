@@ -459,13 +459,10 @@ class _NyxHome extends StatelessWidget {
     resourceRepository: resources,
     regexMatcher: regex,
     personaRepository: personas,
-    onOpenHistory: () {},
-    onOpenSessionContext: () {},
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),
     appearanceDefaults: appearance.value,
-    onOpenComposerActions: () {},
     onOpenImport: onImport,
   );
 }
