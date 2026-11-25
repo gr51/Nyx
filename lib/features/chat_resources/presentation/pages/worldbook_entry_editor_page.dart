@@ -12,6 +12,7 @@ import '../widgets/item_edit.dart';
 import '../widgets/worldbook_entry_draft.dart';
 import '../widgets/worldbook_entry_fields.dart';
 import '../widgets/worldbook_labels.dart';
+import '../widgets/macro_insertion_button.dart';
 
 final _controls = RegExp(r'[\x00-\x1f\x7f]');
 
@@ -37,6 +38,7 @@ class WorldbookEntryEditorPage extends StatefulWidget {
 
 class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
   final _form = GlobalKey<FormState>();
+  final _contentFocus = FocusNode();
   late final _draft = WorldbookEntryDraft(widget.entry);
 
   /// Open from the start when the entry already uses what is in there.
@@ -57,6 +59,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
 
   @override
   void dispose() {
+    _contentFocus.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -115,6 +118,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
           TextFormField(
             key: const Key('worldbook-entry-content'),
             controller: _draft.content,
+            focusNode: _contentFocus,
             minLines: 6,
             maxLines: 16,
             maxLength: widget.contentLimit == 0 ? null : widget.contentLimit,
@@ -134,6 +138,11 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             },
           ),
           const SizedBox(height: 12),
+          MacroInsertionButton(
+            controller: _draft.content,
+            focusNode: _contentFocus,
+            maxLength: widget.contentLimit,
+          ),
           WorldbookPlacementFields(draft: _draft),
           const SizedBox(height: 12),
           FoldedFields(

@@ -12,6 +12,7 @@ import '../../domain/services/preset_rules.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/resource_form.dart';
+import '../widgets/macro_insertion_button.dart';
 
 /// Pops with an [ItemEdit] of the prompt, or nothing when left unchanged.
 class PresetPromptEditorPage extends StatefulWidget {
@@ -34,6 +35,7 @@ class PresetPromptEditorPage extends StatefulWidget {
 
 class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   final _form = GlobalKey<FormState>();
+  final _contentFocus = FocusNode();
   late final PresetPrompt _initial = widget.prompt;
   late final _name = TextEditingController(text: _initial.name);
   late final _content = TextEditingController(text: _initial.content);
@@ -52,6 +54,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
 
   @override
   void dispose() {
+    _contentFocus.dispose();
     for (final controller in [_name, _content, _depth, _order]) {
       controller.dispose();
     }
@@ -171,6 +174,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
               TextFormField(
                 key: const Key('preset-prompt-content'),
                 controller: _content,
+                focusNode: _contentFocus,
                 minLines: 6,
                 maxLines: 16,
                 maxLength: ResourceCatalogLimits.promptContent,
@@ -181,6 +185,12 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                 ),
                 validator: (value) =>
                     (value ?? '').contains('\u0000') ? '正文包含无效字符' : null,
+              ),
+            if (_initial.hasContent)
+              MacroInsertionButton(
+                controller: _content,
+                focusNode: _contentFocus,
+                maxLength: widget.contentLimit,
               ),
             if (slot != null && !slot.hasContent)
               Text(

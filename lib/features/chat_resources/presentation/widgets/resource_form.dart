@@ -128,8 +128,10 @@ class ResourceTextField extends StatelessWidget {
     required this.max,
     this.lines = 1,
     this.labelOnly = false,
+    this.focusNode,
   });
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String label;
   final int max;
   final int lines;
@@ -142,6 +144,7 @@ class ResourceTextField extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 16),
     child: TextFormField(
       controller: controller,
+      focusNode: focusNode,
       minLines: lines,
       maxLines: lines == 1 ? 1 : lines + 4,
       maxLength: max,
