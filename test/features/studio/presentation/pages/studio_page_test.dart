@@ -1,4 +1,4 @@
-// 验证工作室各模块入口仅转发回调，且备份功能保持不可用。
+// 验证工坊模块只转发回调，未装配的共享资源备份入口不显示。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -47,20 +47,8 @@ void main() {
     expect(find.text('模型、路由与供应商'), findsOneWidget);
     expect(find.text('高级资产'), findsOneWidget);
     expect(find.text('7 MODULES'), findsNothing);
-    final backupNotice = find.text('暂不可用：当前界面不导出、不保存备份。');
-    for (
-      var attempt = 0;
-      attempt < 4 && backupNotice.evaluate().isEmpty;
-      attempt++
-    ) {
-      await tester.drag(find.byType(ListView), const Offset(0, -400));
-      await _pumpUi(tester);
-    }
-    expect(backupNotice, findsOneWidget);
-    for (var attempt = 0; attempt < 4; attempt++) {
-      await tester.drag(find.byType(ListView), const Offset(0, 600));
-      await _pumpUi(tester);
-    }
+    expect(find.text('资源备份'), findsNothing);
+    expect(find.text('暂不可用：当前界面不导出、不保存备份。'), findsNothing);
     expect(find.text('在线'), findsNothing);
 
     final actionLabels = <String, String>{

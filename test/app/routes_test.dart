@@ -12,6 +12,10 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
+import 'package:nyx/features/chat_resources/presentation/pages/resource_backup_page.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
@@ -41,6 +45,7 @@ void main() {
     NyxRoutes.quickPhrases: WorkshopResourcesPage,
     NyxRoutes.personas: PersonasPage,
     NyxRoutes.localAssets: LocalAssetsPage,
+    NyxRoutes.resourceBackup: ResourceBackupPage,
   };
 
   for (final route in routes.entries) {
@@ -82,6 +87,25 @@ void main() {
     navigator.pop();
     await tester.pumpAndSettle();
     expect(find.byType(StudioPage), findsOneWidget);
+
+    await _tap(tester, find.text('资源备份'));
+    expect(find.byType(ResourceBackupPage), findsOneWidget);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(StudioPage), findsOneWidget);
+  });
+
+  testWidgets('workshop resource pages share the injected export and picker capabilities', (tester) async {
+    final navigator = await _pumpHarness(tester);
+    for (final route in [NyxRoutes.lorebooks, NyxRoutes.presets, NyxRoutes.regex, NyxRoutes.quickPhrases]) {
+      navigator.pushNamed(route);
+      await tester.pumpAndSettle();
+      final page = tester.widget<WorkshopResourcesPage>(find.byType(WorkshopResourcesPage));
+      expect(page.exportRepository, same(_exports));
+      if (route == NyxRoutes.quickPhrases) expect(page.pickQuickPhraseImport, isNotNull);
+      navigator.pop();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets(
@@ -120,6 +144,21 @@ void main() {
 }
 
 const _homeLabel = 'route harness';
+final _exports = _RouteExportRepository();
+
+class _RouteExportRepository implements ResourceExportRepository {
+  @override
+  Future<ResourceExportResult> export(CatalogResource resource) async => ResourceExportResult.cancelled;
+}
+
+class _RouteBackupService implements ResourceBackupService {
+  @override
+  Future<void> exportBackup() async {}
+  @override
+  Future<ResourceBackupPreview?> pickRestore() async => null;
+  @override
+  Future<void> append(ResourceBackupPreview preview) async {}
+}
 
 Future<NavigatorState> _pumpHarness(WidgetTester tester) async {
   final appearance = NyxAppearanceController();
@@ -139,6 +178,9 @@ Future<NavigatorState> _pumpHarness(WidgetTester tester) async {
       routes: NyxRoutes.builders(
         appearance: appearance,
         resourceRepository: MemoryResourceCatalogRepository(),
+        resourceExportRepository: _exports,
+        resourceBackupService: _RouteBackupService(),
+        pickQuickPhraseImport: () async => null,
         personaRepository: MemoryPersonaRepository(),
         pluginPackageRepository: MemoryPluginPackageRepository(),
         modelConnectionRepository: MemoryModelConnectionRepository(),

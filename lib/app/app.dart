@@ -6,6 +6,12 @@ import 'package:nyx/features/appearance/domain/repositories/background_image_rep
 import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/data/repositories/local_resource_export_repository.dart';
+import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart' as quick_phrase_files;
+import 'package:nyx/features/chat_resources/data/services/local_resource_backup_service.dart';
+import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/data/services/character_worldbook_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/character_regex_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
@@ -74,6 +80,9 @@ class NyxApp extends StatefulWidget {
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
     this.chatSessionRepository = const LocalChatSessionRepository(),
     this.resourceRepository,
+    this.resourceExportRepository,
+    this.resourceBackupService,
+    this.pickQuickPhraseImport = quick_phrase_files.pickQuickPhraseImport,
     this.resourceImportFiles = const ResourceImportFiles(),
     this.regexMatcher,
     this.pluginPackageRepository,
@@ -97,6 +106,9 @@ class NyxApp extends StatefulWidget {
   final ChatGenerationRepository chatGenerationRepository;
   final ChatSessionRepository chatSessionRepository;
   final ResourceCatalogRepository? resourceRepository;
+  final ResourceExportRepository? resourceExportRepository;
+  final ResourceBackupService? resourceBackupService;
+  final Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport;
   final ResourceImportFiles resourceImportFiles;
 
   /// 为空时在应用自己的后台 isolate 里匹配。
@@ -119,6 +131,10 @@ class _NyxAppState extends State<NyxApp> {
   late final _backgroundImages = BackgroundImageViewModel(widget.backgroundImageRepository);
   late final _resources =
       widget.resourceRepository ?? LocalResourceCatalogRepository();
+  late final ResourceExportRepository _resourceExports =
+      widget.resourceExportRepository ?? LocalResourceExportRepository();
+  late final ResourceBackupService _resourceBackup =
+      widget.resourceBackupService ?? LocalResourceBackupService(_resources);
   late final ChatHistoryRepository _history =
       widget.historyRepository ?? LocalChatHistoryRepository();
   late final _plugins =
@@ -321,6 +337,9 @@ class _NyxAppState extends State<NyxApp> {
           personaExchange: widget.personaExchange,
           modelConfigurationExchange: widget.modelConfigurationExchange,
           resourceRepository: _resources,
+          resourceExportRepository: _resourceExports,
+          resourceBackupService: _resourceBackup,
+          pickQuickPhraseImport: widget.pickQuickPhraseImport,
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: _regex,
           pluginPackageRepository: _plugins,

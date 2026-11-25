@@ -1,8 +1,7 @@
-// 组装工作室入口页，汇总模型设置、高级资产与备份占位入口。
+// 组装工坊共享配置与资源入口，备份只在真实能力已装配时开放。
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../widgets/studio_backup_unavailable.dart';
 import '../widgets/studio_model_summary.dart';
 import '../widgets/studio_module_navigation.dart';
 import '../widgets/studio_module_tile.dart';
@@ -21,6 +20,7 @@ class StudioPage extends StatelessWidget {
     required this.onOpenPersonas,
     required this.onOpenLocalAssets,
     this.onOpenAppearance,
+    this.onOpenResourceBackup,
   });
 
   final VoidCallback onImport;
@@ -33,6 +33,7 @@ class StudioPage extends StatelessWidget {
   final VoidCallback onOpenPersonas;
   final VoidCallback onOpenLocalAssets;
   final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenResourceBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +67,10 @@ class StudioPage extends StatelessWidget {
           StudioModelSummary(onOpenModelSettings: onOpenModelSettings),
           const SizedBox(height: 24),
           StudioModuleNavigation(modules: modules),
-          const StudioBackupUnavailable(),
+          if (onOpenResourceBackup case final open?) ...[
+            const SizedBox(height: 24),
+            StudioModuleTile(title: '资源备份', subtitle: '世界书、预设、正则与快捷短语', onTap: open),
+          ],
         ],
       ),
     );

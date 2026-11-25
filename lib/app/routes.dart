@@ -15,6 +15,10 @@ import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.d
 import 'package:nyx/features/chat_resources/data/services/isolate_worldbook_trial_runner.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
+import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
+import 'package:nyx/features/chat_resources/presentation/pages/resource_backup_page.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
@@ -47,6 +51,7 @@ abstract final class NyxRoutes {
   static const quickPhrases = '/quick-phrases';
   static const personas = '/personas';
   static const localAssets = '/local-assets';
+  static const resourceBackup = '/resource-backup';
 
   static Map<String, WidgetBuilder> builders({
     required NyxAppearanceController appearance,
@@ -58,6 +63,9 @@ abstract final class NyxRoutes {
     PersonaExchangeRepository? personaExchange,
     ModelConfigurationExchangeRepository? modelConfigurationExchange,
     required ResourceCatalogRepository resourceRepository,
+    ResourceExportRepository? resourceExportRepository,
+    ResourceBackupService? resourceBackupService,
+    Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport,
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
@@ -100,6 +108,8 @@ abstract final class NyxRoutes {
         onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
         onOpenAppearance: () =>
             Navigator.of(context).pushNamed(NyxRoutes.appearance),
+        onOpenResourceBackup: resourceBackupService == null ? null :
+            () => Navigator.of(context).pushNamed(resourceBackup),
       ),
       modelSettings: (context) => ModelSettingsPage(
         repository: modelConnectionRepository,
@@ -142,29 +152,36 @@ abstract final class NyxRoutes {
       lorebooks: (context) => WorkshopResourcesPage(
         kind: ResourceKind.worldbook,
         repository: resources,
+        exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.worldbook),
         createWorldbookTrialRunner: () => IsolateWorldbookTrialRunner(),
       ),
       presets: (context) => WorkshopResourcesPage(
         kind: ResourceKind.preset,
         repository: resources,
+        exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.preset),
       ),
       regex: (context) => WorkshopResourcesPage(
         kind: ResourceKind.regex,
         repository: resources,
+        exportRepository: resourceExportRepository,
         onImport: importOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
       plugins: (context) => PluginsPage(repository: pluginPackageRepository),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
+        pickQuickPhraseImport: pickQuickPhraseImport,
         repository: resources,
+        exportRepository: resourceExportRepository,
       ),
       personas: (context) => PersonasPage(
         repository: personaRepository, exchange: personaExchange,
       ),
       localAssets: (context) => LocalAssetsPage(onImport: onImport),
+      if (resourceBackupService != null)
+        resourceBackup: (context) => ResourceBackupPage(service: resourceBackupService),
     };
   }
 }
