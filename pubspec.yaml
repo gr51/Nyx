@@ -26,3 +26,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/nyx_static_icon.png
+    - assets/stage/nyx_stage_default.jpg

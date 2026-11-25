@@ -66,7 +66,7 @@ class ChatComposer extends StatelessWidget {
                 ),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 7,
+                    horizontal: 8,
                     vertical: 6,
                   ),
                   child: Row(
@@ -79,53 +79,63 @@ class ChatComposer extends StatelessWidget {
                         foreground: colors.onSurface,
                         icon: Icons.add_rounded,
                       ),
+                      const SizedBox(width: 4),
                       Expanded(
-                        child: editor ?? Semantics(
-                          label: '消息',
-                          child: TextField(
-                            controller: controller,
-                            enabled: inputEnabled,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.newline,
-                            minLines: 1,
-                            maxLines: 4,
-                            onTapOutside: (_) =>
-                                FocusManager.instance.primaryFocus?.unfocus(),
-                            decoration: InputDecoration(
-                              hintText: '输入对话或 *动作*…',
-                              hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: 0.78,
+                        child:
+                            editor ??
+                            Semantics(
+                              label: '消息',
+                              child: TextField(
+                                controller: controller,
+                                enabled: inputEnabled,
+                                keyboardType: TextInputType.multiline,
+                                textInputAction: TextInputAction.newline,
+                                minLines: 1,
+                                maxLines: 4,
+                                onTapOutside: (_) => FocusManager
+                                    .instance
+                                    .primaryFocus
+                                    ?.unfocus(),
+                                decoration: InputDecoration(
+                                  hintText: '输入对话或 *动作*…',
+                                  hintStyle: theme.textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: colors.onSurfaceVariant
+                                            .withValues(alpha: 0.78),
+                                        fontSize: 14,
+                                      ),
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 8,
+                                  ),
+                                  isDense: true,
                                 ),
-                                fontSize: 13.5,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontSize: 14,
+                                  height: 1.45,
+                                  color: colors.onSurface,
+                                ),
                               ),
-                              filled: false,
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                                vertical: 7,
-                              ),
-                              isDense: true,
                             ),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 13.5,
-                              height: 1.45,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        ),
                       ),
-                      if (onExpand != null)
+                      if (onExpand != null) ...[
+                        const SizedBox(width: 2),
                         TextFieldTapRegion(
-                          child: IconButton(
+                          child: _ComposerButton(
                             tooltip: '展开草稿编辑器',
                             onPressed: inputEnabled ? onExpand : null,
-                            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                            icon: const Icon(Icons.open_in_full_rounded, size: 18),
+                            background: Colors.transparent,
+                            foreground: colors.onSurfaceVariant,
+                            icon: Icons.open_in_full_rounded,
+                            iconSize: 17,
                           ),
                         ),
+                      ],
+                      const SizedBox(width: 4),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: controller,
                         builder: (context, draft, child) => _ComposerButton(
@@ -141,7 +151,7 @@ class ChatComposer extends StatelessWidget {
                           foreground: colors.onPrimary,
                           icon: onStop != null
                               ? Icons.stop_rounded
-                              : Icons.auto_awesome_rounded,
+                              : Icons.arrow_upward_rounded,
                         ),
                       ),
                     ],
@@ -163,6 +173,7 @@ class _ComposerButton extends StatelessWidget {
     required this.background,
     required this.foreground,
     required this.icon,
+    this.iconSize = 18,
   });
 
   final String tooltip;
@@ -170,6 +181,7 @@ class _ComposerButton extends StatelessWidget {
   final Color? background;
   final Color? foreground;
   final IconData icon;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -178,13 +190,18 @@ class _ComposerButton extends StatelessWidget {
     constraints: const BoxConstraints.tightFor(width: 36, height: 36),
     padding: EdgeInsets.zero,
     style: IconButton.styleFrom(
+      fixedSize: const Size(36, 36),
+      minimumSize: const Size(36, 36),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       backgroundColor: background,
       foregroundColor: foreground,
-      disabledBackgroundColor: Theme.of(context).colorScheme.onSurface
-          .withValues(alpha: 0.08),
-      disabledForegroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+      disabledBackgroundColor: background == Colors.transparent
+          ? Colors.transparent
+          : Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.08),
+      disabledForegroundColor: Theme.of(context).colorScheme.onSurfaceVariant
+          .withValues(alpha: 0.55),
       shape: const CircleBorder(),
     ),
-    icon: Icon(icon, size: 18),
+    icon: Icon(icon, size: iconSize),
   );
 }

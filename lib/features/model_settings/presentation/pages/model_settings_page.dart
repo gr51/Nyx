@@ -94,24 +94,80 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
           canPop: !_model.busy,
           child: AlertDialog(
             title: const Text('导入模型配置？'),
-            scrollable: true,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '将新增 ${preview.providers.length} 个供应商和 ${preview.groups.length} 个路由组，不会覆盖现有配置或当前选择。导入后请填写 API Key。',
-                ),
-                for (final provider in preview.providers)
-                  ListTile(
-                    title: Text(provider.name),
-                    subtitle: Text(provider.baseUrl),
-                    dense: true,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400, maxHeight: 340),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '将新增 ${preview.providers.length} 个供应商和 ${preview.groups.length} 个路由组，不会覆盖现有配置；导入后请填写 API Key。',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                for (final group in preview.groups)
-                  ListTile(title: Text(group.name), dense: true),
-                if (_model.error case final reason?) Text(reason),
-              ],
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: Material(
+                      color: Theme.of(context).colorScheme.surface,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(
+                          color: Theme.of(context).colorScheme.outline,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (i, provider)
+                                in preview.providers.indexed) ...[
+                              if (i > 0) const Divider(height: 1),
+                              ListTile(
+                                title: Text(
+                                  provider.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  provider.baseUrl,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                dense: true,
+                              ),
+                            ],
+                            for (final (i, group)
+                                in preview.groups.indexed) ...[
+                              if (i > 0 || preview.providers.isNotEmpty)
+                                const Divider(height: 1),
+                              ListTile(
+                                title: Text(
+                                  group.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: const ModelStatusBadge(label: '路由'),
+                                dense: true,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_model.error case final reason?) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      reason,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -166,7 +222,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     bool duplicate = false,
   }) async {
     if (_opening || _model.busy || !_model.loaded) return;
-    if (routing && group == null && !_hasModels) return _prepareModels();
+    if (routing && group == null && !_hasModels) {
+      return _prepareModels();
+    }
     _opening = true;
     final result = await Navigator.of(context).push<ModelEditorResult>(
       MaterialPageRoute(

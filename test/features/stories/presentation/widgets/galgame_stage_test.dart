@@ -148,6 +148,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('视觉小说无自定义背景时使用默认舞台底图', (tester) async {
+    await _pumpConversation(tester);
+    final background = find.descendant(
+      of: find.byType(GalgameSceneBackground),
+      matching: find.byType(Image),
+    );
+    expect(background, findsOneWidget);
+    expect(
+      tester.widget<Image>(background).image,
+      const AssetImage(GalgameSceneBackground.defaultAsset),
+    );
+  });
+
   testWidgets('视觉小说没有可用消息时仍渲染真实空态', (tester) async {
     await _pumpConversation(tester, messages: const []);
     expect(find.byType(NyxGalgameStage), findsNothing);

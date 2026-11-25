@@ -185,32 +185,35 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (provider != null) ...[
-                    const SizedBox(height: 8),
                     Align(
                       alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
+                      child: OutlinedButton.icon(
                         key: const Key('model-picker-fetch'),
                         onPressed:
                             current && !provider.fetching && !provider.saving
                             ? () => provider.fetchModels(refresh: true)
                             : null,
-                        icon: const Icon(Icons.refresh_rounded),
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
                         label: Text(provider.hasCatalog ? '刷新目录' : '获取目录'),
                       ),
                     ),
-                    if (provider.fetching)
+                    const SizedBox(height: 8),
+                    if (provider.fetching) ...[
                       const LinearProgressIndicator(semanticsLabel: '正在获取目录'),
+                      const SizedBox(height: 8),
+                    ],
                     ModelConnectionFailureNotice(
                       message: provider.catalogError,
                     ),
                   ],
                   if (widget.manual != null) ...[
+                    const SizedBox(height: 4),
                     TextField(
                       key: const Key('model-picker-manual'),
                       controller: _manual,
@@ -220,12 +223,14 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                       enableSuggestions: false,
                       onSubmitted: (_) => _addManual(),
                     ),
+                    const SizedBox(height: 4),
                     Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
                         key: const Key('model-picker-add-manual'),
                         onPressed: current ? _addManual : null,
-                        child: const Text('添加 ID'),
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('添加 ID'),
                       ),
                     ),
                   ],
@@ -237,26 +242,38 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                       provider?.fetching != true &&
                       (provider == null || provider.hasCatalog))
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                       child: Text(
                         _search.text.trim().isEmpty ? '没有可添加的模型' : '没有匹配模型',
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                 ],
               ),
             ),
           ),
-          SliverList.builder(
-            itemCount: choices.length,
-            itemBuilder: (context, index) {
-              final choice = choices[index];
-              return ModelChoiceTile<T>(
-                choice: choice,
-                selected: _selected.containsKey(choice.value),
-                multiple: true,
-                onTap: () => _toggle(choice),
-              );
-            },
+          SliverPadding(
+            padding: const EdgeInsets.only(bottom: 16),
+            sliver: SliverList.separated(
+              itemCount: choices.length,
+              separatorBuilder: (_, _) =>
+                  const Divider(height: 1, indent: 20, endIndent: 20),
+              itemBuilder: (context, index) {
+                final choice = choices[index];
+                return ModelChoiceTile<T>(
+                  choice: choice,
+                  selected: _selected.containsKey(choice.value),
+                  multiple: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 2,
+                  ),
+                  onTap: () => _toggle(choice),
+                );
+              },
+            ),
           ),
         ],
       ),

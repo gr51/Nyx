@@ -46,14 +46,21 @@ class ModelPickerScaffold extends StatelessWidget {
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-        child: FilledButton(
-          key: const Key('model-picker-confirm'),
-          onPressed: onConfirm,
-          child: Text(confirmLabel ?? '添加（$selectedCount）'),
-        ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Divider(height: 1),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+            child: FilledButton(
+              key: const Key('model-picker-confirm'),
+              onPressed: onConfirm,
+              child: Text(confirmLabel ?? '添加（$selectedCount）'),
+            ),
+          ),
+        ],
       ),
     ),
   );

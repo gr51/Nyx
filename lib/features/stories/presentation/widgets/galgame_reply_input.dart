@@ -36,44 +36,107 @@ class GalgameReplyInput extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    spacing: 8,
-    children: [
-      Expanded(
-        child: editor ?? Semantics(
-          label: '消息',
-          child: TextField(
-            controller: controller,
-            enabled: inputEnabled,
-            focusNode: focusNode,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-            minLines: 1,
-            maxLines: 4,
-            decoration: InputDecoration(
-              hintText: '输入你的台词或动作…',
-              fillColor: context.nyx.surface.withValues(alpha: 0.94),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: nyx.surface.withValues(alpha: 0.94),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: nyx.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child:
+                  editor ??
+                  Semantics(
+                    label: '消息',
+                    child: TextField(
+                      controller: controller,
+                      enabled: inputEnabled,
+                      focusNode: focusNode,
+                      keyboardType: TextInputType.multiline,
+                      textInputAction: TextInputAction.newline,
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText: '输入你的台词或动作…',
+                        hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant.withValues(
+                            alpha: 0.78,
+                          ),
+                          fontSize: 14,
+                        ),
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        isDense: true,
+                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 14,
+                        height: 1.45,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
             ),
-          ),
+            if (onExpand != null) ...[
+              const SizedBox(width: 2),
+              TextFieldTapRegion(
+                child: IconButton(
+                  tooltip: '展开草稿编辑器',
+                  onPressed: inputEnabled ? onExpand : null,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 36,
+                    height: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size(36, 36),
+                    minimumSize: const Size(36, 36),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: colors.onSurfaceVariant,
+                    shape: const CircleBorder(),
+                  ),
+                  icon: const Icon(Icons.open_in_full_rounded, size: 17),
+                ),
+              ),
+            ],
+            const SizedBox(width: 4),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, child) => IconButton.filled(
+                tooltip: _canSend ? '发送' : '发送（暂不可用）',
+                onPressed: _canSend && value.text.trim().isNotEmpty
+                    ? _submit
+                    : null,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(36, 36),
+                  minimumSize: const Size(36, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: const CircleBorder(),
+                ),
+                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              ),
+            ),
+          ],
         ),
       ),
-      if (onExpand != null)
-        TextFieldTapRegion(
-          child: IconButton(
-            tooltip: '展开草稿编辑器',
-            onPressed: inputEnabled ? onExpand : null,
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: const Icon(Icons.open_in_full_rounded, size: 18),
-          ),
-        ),
-      ValueListenableBuilder<TextEditingValue>(
-        valueListenable: controller,
-        builder: (context, value, child) => IconButton.filled(
-          tooltip: _canSend ? '发送' : '发送（暂不可用）',
-          onPressed: _canSend && value.text.trim().isNotEmpty ? _submit : null,
-          icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-        ),
-      ),
-    ],
-  );
+    );
+  }
 }

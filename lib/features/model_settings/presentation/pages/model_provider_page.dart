@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/services/model_configuration_validation.dart';
 import '../view_models/model_provider_view_model.dart';
 import '../widgets/model_catalog_dialog.dart';
 import '../widgets/model_connection_failure_notice.dart';
@@ -150,27 +151,80 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
             keyFocus: _keyFocus,
           ),
           const SizedBox(height: 24),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Text('已添加模型', style: Theme.of(context).textTheme.titleMedium),
-              TextButton(
+              Expanded(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      '已添加模型',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      '${_model.modelIds.length}/${ModelConfigurationValidation.maxModels}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              TextButton.icon(
                 key: const Key('provider-add-models'),
                 onPressed: _model.saving ? null : _add,
-                child: const Text('添加模型'),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('添加模型'),
               ),
             ],
           ),
           ModelConnectionFailureNotice(message: _model.modelsError),
-          for (final id in _model.modelIds)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(id),
-              trailing: IconButton(
-                tooltip: '删除模型',
-                onPressed: _model.saving ? null : () => _remove(id),
-                icon: const Icon(Icons.remove_circle_outline),
+          if (_model.modelIds.isEmpty)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  '尚未添加模型，点击“添加模型”获取目录或手填。',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            )
+          else
+            Card(
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (final (index, id) in _model.modelIds.indexed) ...[
+                    if (index > 0) const Divider(height: 1),
+                    ListTile(
+                      contentPadding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        2,
+                        8,
+                        2,
+                      ),
+                      title: Text(
+                        id,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        tooltip: '删除模型',
+                        onPressed: _model.saving ? null : () => _remove(id),
+                        icon: Icon(
+                          Icons.remove_circle_outline,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
         ],

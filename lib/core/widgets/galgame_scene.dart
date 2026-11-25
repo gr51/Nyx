@@ -55,10 +55,15 @@ class GalgameScene extends StatelessWidget {
 // 仅绘制默认场景底图，外观层可包裹它施加遮罩和模糊。
 class GalgameSceneBackground extends StatelessWidget {
   const GalgameSceneBackground({super.key, this.background});
+
+  static const defaultAsset = 'assets/stage/nyx_stage_default.jpg';
+
   final ImageProvider? background;
+
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
+    final image = background ?? const AssetImage(defaultAsset);
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -71,12 +76,11 @@ class GalgameSceneBackground extends StatelessWidget {
             ),
           ),
         ),
-        if (background case final image?)
-          Image(
-            image: image,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stack) => const SizedBox.shrink(),
-          ),
+        Image(
+          image: image,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+        ),
       ],
     );
   }
