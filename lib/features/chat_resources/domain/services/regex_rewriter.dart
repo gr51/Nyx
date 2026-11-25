@@ -159,7 +159,9 @@ final class RegexRewriter {
               );
             });
       // After the groups are in, so what was captured may hold macros too.
-      if (macros != null) piece = expandMacros(piece, macros);
+      if (macros != null && !literalReplacement) {
+        piece = expandMacros(piece, macros);
+      }
       output
         ..write(text.substring(index, hit.start))
         ..write(piece);

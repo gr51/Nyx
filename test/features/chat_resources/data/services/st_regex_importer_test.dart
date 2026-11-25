@@ -156,6 +156,19 @@ void main() {
     );
   });
 
+  test('macro patterns with invalid slash flags arrive disabled', () {
+    for (final pattern in ['/{{char}}/z', '/{{char}}/gg', '/{{char}}/gy']) {
+      final rule = _import(
+        _script({'findRegex': pattern, 'substituteRegex': 1}),
+      ).single;
+      expect(rule.enabled, isFalse, reason: pattern);
+    }
+    final validMacro = _import(
+      _script({'findRegex': '/{{char}}/g', 'substituteRegex': 1}),
+    ).single;
+    expect(validMacro.enabled, isTrue);
+  });
+
   test('what is no script is not recognized', () {
     for (final json in [
       <String, Object?>{},

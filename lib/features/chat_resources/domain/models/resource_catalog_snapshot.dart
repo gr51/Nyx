@@ -199,7 +199,7 @@ final class RegexRule extends CatalogResource {
   final bool runOnEdit;
 
   /// Migrated fixed-width rules inserted their replacement literally rather
-  /// than interpreting captures or {{match}}. Keep that meaning on reload.
+  /// than interpreting captures or macros. Keep that meaning on reload.
   final bool literalReplacement;
   final RegexMacroMode macroMode;
 
