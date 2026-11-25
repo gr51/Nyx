@@ -18,6 +18,9 @@ const initial = (
   darkPreset: DarkPresetId.indigoMist,
   layout: AppearanceLayout.novel,
   readingSize: 16.5,
+  background: AppearanceBackground.plain,
+  backgroundDim: 0.0,
+  backgroundBlur: 0.0,
 );
 
 final class _MemoryRepository implements AppearanceRepository {
@@ -244,6 +247,9 @@ void main() {
       darkPreset: initial.darkPreset,
       layout: initial.layout,
       readingSize: 18.0,
+      background: AppearanceBackground.plain,
+      backgroundDim: 0.0,
+      backgroundBlur: 0.0,
     );
     await expectLater(failing.save(next), throwsA(isA<FileSystemException>()));
     expect(await file.readAsBytes(), orderedEquals(old));

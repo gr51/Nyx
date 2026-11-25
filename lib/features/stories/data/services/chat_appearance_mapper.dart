@@ -1,6 +1,8 @@
 // 严格编解码快照中的可空会话外观，不填充运行时的全局默认值。
 import '../../domain/models/chat_appearance_overrides.dart';
 
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
+
 abstract final class ChatAppearanceMapper {
   static const _keys = {
     'mode',
@@ -8,6 +10,9 @@ abstract final class ChatAppearanceMapper {
     'darkPreset',
     'layout',
     'readingSize',
+    'background',
+    'backgroundDim',
+    'backgroundBlur',
   };
 
   static Map<String, Object?>? encode(ChatAppearanceOverrides? overrides) {
@@ -20,6 +25,12 @@ abstract final class ChatAppearanceMapper {
         'darkPreset': overrides.darkPreset!.name,
       if (overrides.layout != null) 'layout': overrides.layout!.name,
       if (overrides.readingSize != null) 'readingSize': overrides.readingSize,
+      if (overrides.background != null)
+        'background': overrides.background!.name,
+      if (overrides.backgroundDim != null)
+        'backgroundDim': overrides.backgroundDim,
+      if (overrides.backgroundBlur != null)
+        'backgroundBlur': overrides.backgroundBlur,
     };
   }
 
@@ -31,6 +42,12 @@ abstract final class ChatAppearanceMapper {
       throw const FormatException('会话外观必须是仅含已知字段的对象');
     }
     final size = value['readingSize'];
+    final dim = value['backgroundDim'];
+    final blur = value['backgroundBlur'];
+    if (dim != null && (dim is! num || !isValidBackgroundDim(dim)))
+      throw const FormatException('背景暗化无效');
+    if (blur != null && (blur is! num || !isValidBackgroundBlur(blur)))
+      throw const FormatException('背景模糊无效');
     if (size != null &&
         (size is! num || !ChatAppearanceOverrides.isValidReadingSize(size))) {
       throw const FormatException('readingSize 必须是 12 到 19 之间的有限数值');
@@ -41,6 +58,9 @@ abstract final class ChatAppearanceMapper {
       darkPreset: _readEnum(value, 'darkPreset', ChatDarkPreset.values),
       layout: _readEnum(value, 'layout', ChatAppearanceLayout.values),
       readingSize: (size as num?)?.toDouble(),
+      background: _readEnum(value, 'background', AppearanceBackground.values),
+      backgroundDim: (dim as num?)?.toDouble(),
+      backgroundBlur: (blur as num?)?.toDouble(),
     );
   }
 

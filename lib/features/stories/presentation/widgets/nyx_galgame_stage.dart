@@ -9,6 +9,8 @@ import 'galgame_replies.dart';
 import 'galgame_reply_input.dart';
 import 'galgame_scene.dart';
 
+import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
+
 class NyxGalgameStage extends StatefulWidget {
   const NyxGalgameStage({
     super.key,
@@ -136,7 +138,12 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        GalgameScene(background: widget.background, sprite: widget.sprite),
+        GalgameScene(
+          sprite: widget.sprite,
+          backdrop: AppearanceBackdrop(
+            fallback: GalgameSceneBackground(background: widget.background),
+          ),
+        ),
         Semantics(
           label: _hidden ? '恢复对话界面' : '隐藏对话界面',
           button: true,

@@ -3,17 +3,14 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
-import 'package:nyx/features/stories/presentation/widgets/galgame_dialogue_box.dart';
-import 'package:nyx/features/stories/presentation/widgets/galgame_scene.dart';
+import 'package:nyx/core/widgets/galgame_dialogue_box.dart';
+import 'package:nyx/core/widgets/galgame_scene.dart';
 
-import 'preview_background.dart';
+import 'appearance_backdrop.dart';
 
 class AppearancePreview extends StatelessWidget {
   const AppearancePreview({
     super.key,
-    this.background = PreviewBackground.plain,
-    this.backgroundDim = 0,
-    this.backgroundBlur = 0,
     this.bubbleRadius = 18,
     this.bubbleBlur = 14,
     this.transparentCard,
@@ -22,9 +19,6 @@ class AppearancePreview extends StatelessWidget {
     this.actionColor,
   });
 
-  final PreviewBackground background;
-  final double backgroundDim;
-  final double backgroundBlur;
   final double bubbleRadius;
   final double bubbleBlur;
   final bool? transparentCard;
@@ -75,23 +69,14 @@ class AppearancePreview extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child:
-                layout == NyxLayoutMode.galgame &&
-                    background == PreviewBackground.plain &&
-                    backgroundDim == 0
-                ? const GalgameScene()
-                : PreviewBackdrop(
-                    baseColor: nyx.bg,
-                    background: background,
-                    dim: backgroundDim,
-                    blur: backgroundBlur,
-                  ),
+            child: layout == NyxLayoutMode.galgame
+                ? const GalgameScene(
+                    backdrop: AppearanceBackdrop(
+                      fallback: GalgameSceneBackground(),
+                    ),
+                  )
+                : const AppearanceBackdrop(),
           ),
-          if (layout == NyxLayoutMode.novel &&
-              (background != PreviewBackground.plain || backgroundDim > 0))
-            Positioned.fill(
-              child: ColoredBox(color: nyx.bg.withValues(alpha: 0.84)),
-            ),
           Padding(
             padding: const EdgeInsets.all(14),
             child: switch (layout) {

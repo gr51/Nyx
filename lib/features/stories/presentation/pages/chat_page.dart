@@ -201,6 +201,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       darkPreset: dark ? tokens : NyxTheme.darkStar,
       layout: tokens.layoutMode,
       readingSize: tokens.readingSize,
+      background: tokens.background,
+      backgroundDim: tokens.backgroundDim,
+      backgroundBlur: tokens.backgroundBlur,
     );
   }
 

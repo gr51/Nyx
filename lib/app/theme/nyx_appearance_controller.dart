@@ -14,6 +14,9 @@ typedef NyxAppearance = ({
   NyxTheme darkPreset,
   NyxLayoutMode layout,
   double readingSize,
+  AppearanceBackground background,
+  double backgroundDim,
+  double backgroundBlur,
 });
 
 extension NyxAppearanceThemes on NyxAppearance {
@@ -22,13 +25,25 @@ extension NyxAppearanceThemes on NyxAppearance {
     return preset.copyWith(
       layoutMode: layout,
       fontScale: readingSize / nyxDefaultReadingSize,
+      background: background,
+      backgroundDim: backgroundDim,
+      backgroundBlur: backgroundBlur,
     );
   }
 }
 
 enum AppearancePersistenceFailure { load, invalidDocument, save }
 
-enum _Field { mode, lightPreset, darkPreset, layout, readingSize }
+enum _Field {
+  mode,
+  lightPreset,
+  darkPreset,
+  layout,
+  readingSize,
+  background,
+  backgroundDim,
+  backgroundBlur,
+}
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
 class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
@@ -40,6 +55,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         darkPreset: NyxTheme.darkStar,
         layout: NyxLayoutMode.bubble,
         readingSize: nyxDefaultReadingSize,
+        background: AppearanceBackground.plain,
+        backgroundDim: 0.0,
+        backgroundBlur: 0.0,
       )) {
     ready = repository == null ? Future<void>.value() : _startLoad();
   }
@@ -90,6 +108,15 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               readingSize: _edited.contains(_Field.readingSize)
                   ? local.readingSize
                   : stored.readingSize,
+              background: _edited.contains(_Field.background)
+                  ? local.background
+                  : stored.background,
+              backgroundDim: _edited.contains(_Field.backgroundDim)
+                  ? local.backgroundDim
+                  : stored.backgroundDim,
+              backgroundBlur: _edited.contains(_Field.backgroundBlur)
+                  ? local.backgroundBlur
+                  : stored.backgroundBlur,
             );
       if (_pending != null) _pending = restored;
       _edited.clear();
@@ -130,12 +157,27 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   void setReadingSize(double size) =>
       _update(readingSize: size.clamp(nyxMinReadingSize, nyxMaxReadingSize));
 
+  void setBackground(AppearanceBackground background) =>
+      _update(background: background);
+  void setBackgroundDim(double dim) {
+    if (!isValidBackgroundDim(dim)) throw RangeError.range(dim, 0, 75);
+    _update(backgroundDim: dim);
+  }
+
+  void setBackgroundBlur(double blur) {
+    if (!isValidBackgroundBlur(blur)) throw RangeError.range(blur, 0, 20);
+    _update(backgroundBlur: blur);
+  }
+
   void _update({
     ThemeMode? mode,
     NyxTheme? lightPreset,
     NyxTheme? darkPreset,
     NyxLayoutMode? layout,
     double? readingSize,
+    AppearanceBackground? background,
+    double? backgroundDim,
+    double? backgroundBlur,
   }) {
     final current = value;
     final next = (
@@ -144,6 +186,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
       darkPreset: darkPreset ?? current.darkPreset,
       layout: layout ?? current.layout,
       readingSize: readingSize ?? current.readingSize,
+      background: background ?? current.background,
+      backgroundDim: backgroundDim ?? current.backgroundDim,
+      backgroundBlur: backgroundBlur ?? current.backgroundBlur,
     );
     if (_repository != null) {
       if (!_loaded) {
@@ -153,6 +198,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         if (darkPreset != null) _edited.add(_Field.darkPreset);
         if (layout != null) _edited.add(_Field.layout);
         if (readingSize != null) _edited.add(_Field.readingSize);
+        if (background != null) _edited.add(_Field.background);
+        if (backgroundDim != null) _edited.add(_Field.backgroundDim);
+        if (backgroundBlur != null) _edited.add(_Field.backgroundBlur);
       } else if (next == current) {
         return;
       }
@@ -182,6 +230,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               ),
               layout: AppearanceLayout.values.byName(snapshot.layout.name),
               readingSize: snapshot.readingSize,
+              background: snapshot.background,
+              backgroundDim: snapshot.backgroundDim,
+              backgroundBlur: snapshot.backgroundBlur,
             ));
           } catch (_) {
             _pending ??= snapshot;

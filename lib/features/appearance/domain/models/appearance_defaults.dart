@@ -7,10 +7,20 @@ enum DarkPresetId { darkStar, indigoMist }
 
 enum AppearanceLayout { bubble, novel, galgame }
 
+enum AppearanceBackground { plain, mist, paper }
+
+bool isValidBackgroundDim(num value) =>
+    value.isFinite && value >= 0 && value <= 75;
+bool isValidBackgroundBlur(num value) =>
+    value.isFinite && value >= 0 && value <= 20;
+
 typedef AppearanceDefaults = ({
   AppearanceMode mode,
   LightPresetId lightPreset,
   DarkPresetId darkPreset,
   AppearanceLayout layout,
   double readingSize,
+  AppearanceBackground background,
+  double backgroundDim,
+  double backgroundBlur,
 });
