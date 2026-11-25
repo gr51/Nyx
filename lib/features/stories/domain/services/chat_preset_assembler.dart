@@ -1,6 +1,7 @@
 // 按预设的条目顺序编排请求：填充角色、人设、世界书、示例与对话，并处理深度插入和系统消息合并。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -14,18 +15,21 @@ import 'chat_prompt_parts.dart';
 /// in the current user prompt.
 ///
 /// Prompts are sent in list order; a prompt with a depth goes between the
-/// messages of the history instead, together with a persona placed at a depth
-/// and the card's depth note. A prompt that is switched off, or whose text
-/// turns out empty, sends nothing: content that has no enabled prompt to
-/// carry it — a persona, [lore], a card's instructions — stays out of the
-/// request. [lore] goes to the first enabled worldbook prompt.
+/// messages of the history instead, together with the card's depth note, a
+/// persona placed at a depth and worldbook text meant for a depth. A prompt
+/// that is switched off, or whose text turns out empty, sends nothing:
+/// content that has no enabled prompt to carry it — a persona, worldbook
+/// text, a card's instructions — stays out of the request.
+///
+/// [lore] is sent where each entry asked: in the two worldbook prompts,
+/// around the card's examples as further example blocks, or at a depth.
 List<ChatMessage> assemblePresetRequest({
   required Preset preset,
   required CharacterCard character,
   required List<ChatMessage> history,
   MacroContext? macros,
   Persona? persona,
-  List<String> lore = const [],
+  ActivatedLore lore = const ActivatedLore.none(),
 }) {
   final context = withHistoryMacros(
     macros ?? characterMacros(character),
@@ -33,10 +37,6 @@ List<ChatMessage> assemblePresetRequest({
   );
   String expand(String text) => expandMacros(text, context).trim();
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
-  final loreSlot = prompts
-      .map((prompt) => prompt.slot)
-      .where((s) => s == PresetSlot.loreBefore || s == PresetSlot.loreAfter)
-      .firstOrNull;
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
     null => expand(prompt.content),
@@ -46,8 +46,8 @@ List<ChatMessage> assemblePresetRequest({
       character.postHistoryInstructions,
       context,
     ),
-    PresetSlot.loreBefore ||
-    PresetSlot.loreAfter => prompt.slot == loreSlot ? lore.join('\n\n') : '',
+    PresetSlot.loreBefore => lore.before.join('\n').trim(),
+    PresetSlot.loreAfter => lore.after.join('\n').trim(),
     PresetSlot.persona =>
       persona != null && persona.placement == PersonaPlacement.inPrompt
           ? expand(persona.description)
@@ -68,7 +68,11 @@ List<ChatMessage> assemblePresetRequest({
         parts = after;
       case PresetSlot.examples:
         final heading = expand(preset.newExampleChatPrompt);
-        for (final block in exampleBlocks(expand(character.messageExample))) {
+        for (final block in [
+          ...lore.examplesTop.expand(exampleBlocks),
+          ...exampleBlocks(expand(character.messageExample)),
+          ...lore.examplesBottom.expand(exampleBlocks),
+        ]) {
           parts.add((
             role: messageRole(prompt.role),
             text: heading.isEmpty ? block : '$heading\n$block',
@@ -91,7 +95,12 @@ List<ChatMessage> assemblePresetRequest({
     }
   }
   notes.addAll(
-    cardAndPersonaNotes(character: character, persona: persona, expand: expand),
+    contextNotes(
+      character: character,
+      persona: persona,
+      lore: lore,
+      expand: expand,
+    ),
   );
   final newChat = expand(preset.newChatPrompt);
   final sequence = [

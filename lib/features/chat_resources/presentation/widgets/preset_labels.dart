@@ -1,7 +1,6 @@
 // 预设条目在界面上的称呼与一行说明，列表与编辑页共用。
 import 'package:nyx/domain/models/prompt_role.dart';
 
-import '../../domain/models/preset_import.dart';
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 
@@ -52,9 +51,3 @@ String presetSummary(Preset preset) {
   final enabled = preset.prompts.where((prompt) => prompt.enabled).length;
   return '启用 $enabled / ${preset.prompts.length} 条提示词';
 }
-
-String presetImportIssueMessage(PresetImportIssue issue) => switch (issue) {
-  PresetImportIssue.unreadable => '无法读取这个文件。',
-  PresetImportIssue.notPreset => '不是可识别的预设文件。',
-  PresetImportIssue.tooLarge => '预设内容超出限制。',
-};

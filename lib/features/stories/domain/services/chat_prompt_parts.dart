@@ -1,9 +1,10 @@
-// 提供内置编排与预设编排共用的请求零件：对话历史、示例拆分、角色卡替换与按深度插入。
+// 提供编排请求用的零件：对话历史、示例拆分、角色卡替换与按深度插入。
 import 'dart:math' as math;
 
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
@@ -85,15 +86,24 @@ String cardInstruction(String cardText, String original, MacroContext context) {
   return replaced.isEmpty ? expandMacros(original, context).trim() : replaced;
 }
 
-/// The notes that exist whatever lays out the request: a persona placed at a
-/// depth, then the card's own depth note.
-List<DepthNote> cardAndPersonaNotes({
+/// The notes a preset does not list: the card's own depth note, a persona
+/// placed at a depth, then worldbook text for a depth. [lore] is final text;
+/// the rest goes through [expand].
+List<DepthNote> contextNotes({
   required CharacterCard character,
   required Persona? persona,
+  required ActivatedLore lore,
   required String Function(String text) expand,
 }) {
   final cardNote = character.depthPrompt;
   return [
+    if (cardNote != null)
+      (
+        depth: cardNote.depth,
+        order: defaultNoteOrder,
+        role: cardNote.role,
+        text: expand(cardNote.prompt),
+      ),
     if (persona != null && persona.placement == PersonaPlacement.atDepth)
       (
         depth: persona.depth,
@@ -101,12 +111,12 @@ List<DepthNote> cardAndPersonaNotes({
         role: persona.role,
         text: expand(persona.description),
       ),
-    if (cardNote != null)
+    for (final block in lore.atDepth)
       (
-        depth: cardNote.depth,
+        depth: block.depth,
         order: defaultNoteOrder,
-        role: cardNote.role,
-        text: expand(cardNote.prompt),
+        role: block.role,
+        text: block.text.trim(),
       ),
   ].where((note) => note.text.isNotEmpty).toList();
 }

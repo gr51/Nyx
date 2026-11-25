@@ -1,9 +1,9 @@
 // 统一工坊表单和目录持久化的数量、字段长度与身份约束。
 abstract final class ResourceCatalogLimits {
   static const resourcesPerKind = 32;
-  static const entries = 128;
-  static const keys = 16;
-  static const keyLength = 64;
+  static const entries = 1000;
+  static const keys = 64;
+  static const keyLength = 256;
   static const name = 96;
   static const prompts = 256;
   static const promptContent = 32768;
@@ -11,7 +11,10 @@ abstract final class ResourceCatalogLimits {
   /// All prompt text of one preset together.
   static const presetContent = 262144;
   static const presetHeading = 512;
-  static const content = 8192;
+  static const entryContent = 32768;
+
+  /// All entry text of one worldbook together.
+  static const worldbookContent = 524288;
   static const pattern = 64;
   static const replacement = 4096;
   static const sample = 4096;

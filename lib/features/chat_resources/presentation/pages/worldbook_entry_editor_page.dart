@@ -1,0 +1,165 @@
+// 编辑世界书中的一个词条：名称、触发、正文、位置与进阶设置；改动随世界书一起保存。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/prompt_fields.dart';
+
+import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/models/worldbook_entry.dart';
+import '../widgets/item_edit.dart';
+import '../widgets/worldbook_entry_draft.dart';
+import '../widgets/worldbook_entry_fields.dart';
+import '../widgets/worldbook_labels.dart';
+
+final _controls = RegExp(r'[\x00-\x1f\x7f]');
+
+/// Pops with an [ItemEdit] of the entry, or nothing when left unchanged.
+class WorldbookEntryEditorPage extends StatefulWidget {
+  const WorldbookEntryEditorPage({
+    super.key,
+    required this.entry,
+    this.isNew = false,
+  });
+
+  final WorldbookEntry entry;
+
+  /// An entry that is not in the worldbook yet, so there is none to delete.
+  final bool isNew;
+
+  @override
+  State<WorldbookEntryEditorPage> createState() =>
+      _WorldbookEntryEditorPageState();
+}
+
+class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
+  final _form = GlobalKey<FormState>();
+  late final _draft = WorldbookEntryDraft(widget.entry);
+
+  /// Open from the start when the entry already uses what is in there.
+  late bool _advanced = _usesAdvanced(widget.entry);
+
+  static bool _usesAdvanced(WorldbookEntry entry) =>
+      entry.scanDepth != null ||
+      entry.caseSensitive != null ||
+      entry.matchWholeWords != null ||
+      entry.excludeRecursion ||
+      entry.preventRecursion ||
+      entry.delayUntilRecursion ||
+      entry.ignoreBudget ||
+      entry.group.isNotEmpty;
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    if (!validateAndReveal(context, _form.currentState!)) return;
+    Navigator.of(context).pop(ItemChanged(_draft.value));
+  }
+
+  Future<void> _remove() async {
+    if (!await confirmDelete(
+      context,
+      worldbookEntryTitle(widget.entry),
+      message: '保存世界书后生效。',
+    )) {
+      return;
+    }
+    if (mounted) Navigator.of(context).pop(const ItemRemoved<WorldbookEntry>());
+  }
+
+  @override
+  Widget build(BuildContext context) => DraftPageScaffold(
+    title: widget.isNew ? '添加词条' : '编辑词条',
+    changes: _draft.changes,
+    hasChanges: () => _draft.value != _draft.initial,
+    onSave: _done,
+    saveLabel: '完成',
+    actions: [
+      if (!widget.isNew)
+        IconButton(
+          tooltip: '删除',
+          onPressed: _remove,
+          icon: const Icon(Icons.delete_outline),
+        ),
+    ],
+    body: Form(
+      key: _form,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: FormScrollView(
+        children: [
+          TextFormField(
+            key: const Key('worldbook-entry-name'),
+            controller: _draft.name,
+            maxLength: ResourceCatalogLimits.name,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(
+              labelText: '名称',
+              helperText: '只用于列表，不发送',
+            ),
+            validator: (value) =>
+                (value ?? '').contains(_controls) ? '名称包含无效字符' : null,
+          ),
+          const SizedBox(height: 16),
+          WorldbookTriggerFields(draft: _draft),
+          const SizedBox(height: 20),
+          TextFormField(
+            key: const Key('worldbook-entry-content'),
+            controller: _draft.content,
+            minLines: 6,
+            maxLines: 16,
+            maxLength: ResourceCatalogLimits.entryContent,
+            keyboardType: TextInputType.multiline,
+            decoration: const InputDecoration(
+              labelText: '正文',
+              alignLabelWithHint: true,
+            ),
+            validator: (value) {
+              final text = value ?? '';
+              if (text.trim().isEmpty) return '请填写正文';
+              return text.contains('\u0000') ? '正文包含无效字符' : null;
+            },
+          ),
+          const SizedBox(height: 12),
+          WorldbookPlacementFields(draft: _draft),
+          const SizedBox(height: 12),
+          InkWell(
+            key: const Key('worldbook-entry-advanced'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => _advanced = !_advanced),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '进阶设置',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  AnimatedRotation(
+                    turns: _advanced ? 0.5 : 0,
+                    duration: NyxMotion.duration(context),
+                    curve: NyxMotion.curve,
+                    child: const Icon(Icons.expand_more),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          RevealedFields(
+            visible: _advanced,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: WorldbookAdvancedFields(draft: _draft),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}

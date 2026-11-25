@@ -110,10 +110,11 @@ void main() {
 
     expect(messages.first, (
       ChatMessageRole.system,
-      '请扮演以下角色，与用户进行对话。不要替用户决定行动或编写用户的回复。'
-          '\n\n角色：青禾\n\n描述：青禾在等旅人。\n\n用户（旅人）：背着旧相机。',
+      '扮演 青禾，与 旅人 对话。只写 青禾 的回复，不要替 旅人 行动或发言。'
+          '\n背着旧相机。\n青禾在等旅人。',
     ));
     expect(messages.sublist(1), [
+      (ChatMessageRole.system, '[开始新的对话]'),
       (ChatMessageRole.assistant, '旅人，你来了。'),
       (ChatMessageRole.user, '你好'),
     ]);
@@ -130,9 +131,10 @@ void main() {
     expect(messages, [
       (
         ChatMessageRole.system,
-        '请扮演以下角色，与用户进行对话。不要替用户决定行动或编写用户的回复。'
-            '\n\n角色：青禾\n\n描述：青禾在等学者。',
+        '扮演 青禾，与 学者 对话。只写 青禾 的回复，不要替 学者 行动或发言。'
+            '\n青禾在等学者。',
       ),
+      (ChatMessageRole.system, '[开始新的对话]'),
       (ChatMessageRole.assistant, '学者，你来了。'),
       // Depth 1: right above the prompt being answered.
       (ChatMessageRole.system, '学者习惯追问。'),
@@ -194,7 +196,7 @@ void main() {
     final messages = await request('你好');
 
     expect(personas.loads, loads + 1);
-    expect(messages.first.$2, endsWith('描述：青禾在等归人。\n\n用户（归人）：刚回到镇上。'));
+    expect(messages.first.$2, endsWith('刚回到镇上。\n青禾在等归人。'));
     expect(model.persona!.name, '归人');
   });
 

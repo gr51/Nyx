@@ -81,7 +81,7 @@ void main() {
     expect(first.connection.modelId, connection.modelId);
     expect(first.messages.first.content, contains('A personality'));
     expect(first.messages.first.content, contains('A scenario'));
-    expect(first.messages.map((m) => m.content).skip(1), ['Hello A', 'first']);
+    expect(first.messages.map((m) => m.content).skip(2), ['Hello A', 'first']);
     first.text('分');
     await tick();
     first.text('段');
@@ -95,7 +95,7 @@ void main() {
     model.setDraft('second');
     model.send('second');
     await tick();
-    expect(transport.calls.last.messages.map((m) => m.content).skip(1), [
+    expect(transport.calls.last.messages.map((m) => m.content).skip(2), [
       'Hello A',
       'first',
       '分段',
@@ -123,7 +123,7 @@ void main() {
     model.send('first');
     await tick();
     expect(transport.calls.single.messages.map((m) => (m.role, m.content)), [
-      (ChatMessageRole.system, 'Speak as P.\n\n角色：P'),
+      (ChatMessageRole.system, 'Speak as P.'),
       (ChatMessageRole.system, '[示例对话]\nP: sample'),
       (ChatMessageRole.system, '[开始新的对话]'),
       (ChatMessageRole.assistant, 'Hello P'),
@@ -202,7 +202,7 @@ void main() {
       expect(model.turns.single.id, id);
       expect(model.turns.single.assistantText, '');
       expect(model.draft, '');
-      expect(transport.calls.last.messages.map((m) => m.content).skip(1), [
+      expect(transport.calls.last.messages.map((m) => m.content).skip(2), [
         'Hello A',
         'retry me',
       ]);
@@ -251,7 +251,7 @@ void main() {
     await tick();
     expect(model.turns.first.assistantText, 'partial');
     expect(model.busy, isTrue);
-    expect(transport.calls.last.messages.map((m) => m.content).skip(1), [
+    expect(transport.calls.last.messages.map((m) => m.content).skip(2), [
       'Hello A',
       'new',
     ]);
@@ -279,7 +279,7 @@ void main() {
         transport.calls.last.messages.first.content,
         isNot(contains('A description')),
       );
-      expect(transport.calls.last.messages.map((m) => m.content).skip(1), [
+      expect(transport.calls.last.messages.map((m) => m.content).skip(2), [
         'Hello B',
         'B draft',
       ]);

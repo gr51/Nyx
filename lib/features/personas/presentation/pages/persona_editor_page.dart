@@ -1,7 +1,6 @@
 // 编辑单个人设的名字、描述与描述的发送位置，保存失败时保留草稿。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
-import 'package:nyx/core/widgets/confirm_discard.dart';
+import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -24,7 +23,7 @@ class PersonaEditorPage extends StatefulWidget {
   State<PersonaEditorPage> createState() => _PersonaEditorPageState();
 }
 
-class _PersonaEditorPageState extends State<PersonaEditorPage> {
+class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
   late final Persona _initial =
       widget.persona ?? Persona(id: newOpaqueId(), name: '');
@@ -33,8 +32,6 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
   late final _depth = TextEditingController(text: '${_initial.depth}');
   late PersonaPlacement _placement = _initial.placement;
   late PromptRole _role = _initial.role;
-  bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
@@ -55,26 +52,9 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
   );
 
   Future<void> _save() async {
-    if (_busy || !validateAndReveal(context, _form.currentState!)) return;
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final failure = await widget.onSave(_draft);
-    if (!mounted) return;
-    if (failure == null) {
-      Navigator.of(context).pop();
-      return;
-    }
-    setState(() {
-      _busy = false;
-      _error = failure;
-    });
-  }
-
-  Future<void> _leave() async {
-    if (await confirmDiscard(context) && mounted) Navigator.of(context).pop();
+    if (saving || !validateAndReveal(context, _form.currentState!)) return;
+    final draft = _draft;
+    await save(() => widget.onSave(draft));
   }
 
   String? _checkName(String? value) {
@@ -87,78 +67,50 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> {
       (value ?? '').contains('\u0000') ? '描述包含无效字符' : null;
 
   @override
-  Widget build(BuildContext context) {
-    // Going back is free until something differs from what was opened.
-    return ListenableBuilder(
-      listenable: Listenable.merge([_name, _description, _depth]),
-      builder: (context, child) => PopScope(
-        canPop: !_busy && _draft == _initial,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && !_busy) _leave();
-        },
-        child: child!,
-      ),
-      child: NyxPageScaffold(
-        title: widget.persona == null ? '新建人设' : '编辑人设',
-        actions: [
-          TextButton(onPressed: _busy ? null : _save, child: const Text('保存')),
-        ],
-        body: AbsorbPointer(
-          absorbing: _busy,
-          child: Form(
-            key: _form,
-            autovalidateMode: AutovalidateMode.onUserInteraction,
-            child: FormScrollView(
-              children: [
-                if (_error case final error?)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        error,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  ),
-                TextFormField(
-                  key: const Key('persona-name'),
-                  controller: _name,
-                  maxLength: PersonaLimits.name,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(labelText: '名字'),
-                  validator: _checkName,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  key: const Key('persona-description'),
-                  controller: _description,
-                  minLines: 6,
-                  maxLines: 14,
-                  maxLength: PersonaLimits.description,
-                  keyboardType: TextInputType.multiline,
-                  decoration: const InputDecoration(
-                    labelText: '描述',
-                    alignLabelWithHint: true,
-                  ),
-                  validator: _checkDescription,
-                ),
-                const SizedBox(height: 12),
-                PersonaPlacementFields(
-                  placement: _placement,
-                  role: _role,
-                  depth: _depth,
-                  onPlacementChanged: (value) =>
-                      setState(() => _placement = value),
-                  onRoleChanged: (value) => setState(() => _role = value),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) => DraftPageScaffold(
+    title: widget.persona == null ? '新建人设' : '编辑人设',
+    changes: Listenable.merge([_name, _description, _depth]),
+    hasChanges: () => _draft != _initial,
+    busy: saving,
+    error: saveError,
+    onSave: _save,
+    body: Form(
+      key: _form,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      child: FormScrollView(
+        children: [
+          TextFormField(
+            key: const Key('persona-name'),
+            controller: _name,
+            maxLength: PersonaLimits.name,
+            textInputAction: TextInputAction.next,
+            decoration: const InputDecoration(labelText: '名字'),
+            validator: _checkName,
           ),
-        ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const Key('persona-description'),
+            controller: _description,
+            minLines: 6,
+            maxLines: 14,
+            maxLength: PersonaLimits.description,
+            keyboardType: TextInputType.multiline,
+            decoration: const InputDecoration(
+              labelText: '描述',
+              alignLabelWithHint: true,
+            ),
+            validator: _checkDescription,
+          ),
+          const SizedBox(height: 12),
+          PersonaPlacementFields(
+            placement: _placement,
+            role: _role,
+            depth: _depth,
+            onPlacementChanged: (value) => setState(() => _placement = value),
+            onRoleChanged: (value) => setState(() => _role = value),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }

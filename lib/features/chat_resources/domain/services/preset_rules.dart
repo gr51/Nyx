@@ -37,6 +37,9 @@ Preset newPresetDraft({required String id, String name = ''}) => Preset(
   squashSystemMessages: true,
 );
 
+/// Lays out a request while no preset is chosen. Never stored.
+final Preset standardPreset = newPresetDraft(id: 'standard');
+
 enum PresetProblem { invalid, tooLarge }
 
 /// Finds what keeps [preset] from being stored or sent, or null when it is

@@ -1,6 +1,7 @@
-// 验证预设编排：条目顺序与开关、内容填充、角色卡替换、深度插入、标记与系统消息合并。
+// 验证预设编排：条目顺序与开关、内容填充、世界书各位置、角色卡替换、深度插入、标记与系统消息合并。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -21,7 +22,7 @@ const _history = [
   ChatMessage(role: _user, content: '问题'),
 ];
 const _traveler = Persona(id: 'p', name: '旅人', description: '{{user}}背着相机。');
-const _lore = ['钟楼在北边。', '码头在南边。'];
+final _lore = ActivatedLore(before: const ['钟楼在北边。', '码头在南边。']);
 
 CharacterCard _card({
   String systemPrompt = '',
@@ -62,7 +63,7 @@ List<(ChatMessageRole, String)> _request(
   Preset preset, {
   CharacterCard? card,
   Persona? persona = _traveler,
-  List<String> lore = _lore,
+  ActivatedLore? lore,
   List<ChatMessage> history = _history,
 }) {
   final character = card ?? _card();
@@ -71,7 +72,7 @@ List<(ChatMessageRole, String)> _request(
     character: character,
     history: history,
     persona: persona,
-    lore: lore,
+    lore: lore ?? _lore,
     macros: characterMacros(
       character,
       userName: persona?.name ?? 'User',
@@ -84,7 +85,7 @@ void main() {
   test('prompts are sent in list order, each filled from the conversation', () {
     expect(_request(_standard(squash: false)), const [
       (_system, '扮演青禾。'),
-      (_system, '钟楼在北边。\n\n码头在南边。'),
+      (_system, '钟楼在北边。\n码头在南边。'),
       (_system, '旅人背着相机。'),
       (_system, '青禾是守塔人。'),
       (_system, '寡言。'),
@@ -99,7 +100,7 @@ void main() {
 
   test('squashing joins neighbouring system prompts, never the markers', () {
     expect(_request(_standard()), const [
-      (_system, '扮演青禾。\n钟楼在北边。\n\n码头在南边。\n旅人背着相机。\n青禾是守塔人。\n寡言。\n雨夜的钟楼。'),
+      (_system, '扮演青禾。\n钟楼在北边。\n码头在南边。\n旅人背着相机。\n青禾是守塔人。\n寡言。\n雨夜的钟楼。'),
       (_system, '[示例对话]\n旅人: 你好\n青禾: 嗯。'),
       (_system, '[示例对话]\n青禾: 又见面了。'),
       (_system, '[开始新的对话]'),
@@ -123,13 +124,64 @@ void main() {
     );
 
     expect(_request(preset), const [
-      // Worldbook text goes to the first worldbook prompt that is on.
-      (_system, '青禾是守塔人。\n扮演青禾。\n钟楼在北边。\n\n码头在南边。'),
+      // Worldbook text for a prompt that is off is not sent elsewhere.
+      (_system, '青禾是守塔人。\n扮演青禾。'),
       (_system, '[开始新的对话]'),
       (_assistant, '开场'),
       (_user, '问题'),
       // Prompts listed below the history follow it.
       (_system, '保持简短。\n只写一段。'),
+    ]);
+  });
+
+  test('worldbook text is sent where each entry asked for', () {
+    final lore = ActivatedLore(
+      before: const ['设定之前'],
+      after: const ['设定之后一', '设定之后二'],
+      // Worldbook text arrives with its macros already expanded.
+      examplesTop: const ['<START>\n旅人: 书里的示例\n青禾: 好。'],
+      examplesBottom: const ['没有分隔的示例'],
+      atDepth: const [
+        (depth: 1, role: PromptRole.system, text: '深度一'),
+        (depth: 0, role: PromptRole.user, text: ' 深度零 '),
+        (depth: 0, role: PromptRole.system, text: '  '),
+      ],
+    );
+
+    expect(_request(_standard(squash: false), lore: lore), const [
+      (_system, '扮演青禾。'),
+      (_system, '设定之前'),
+      (_system, '旅人背着相机。'),
+      (_system, '青禾是守塔人。'),
+      (_system, '寡言。'),
+      (_system, '雨夜的钟楼。'),
+      (_system, '设定之后一\n设定之后二'),
+      (_system, '[示例对话]\n旅人: 书里的示例\n青禾: 好。'),
+      (_system, '[示例对话]\n旅人: 你好\n青禾: 嗯。'),
+      (_system, '[示例对话]\n青禾: 又见面了。'),
+      (_system, '[示例对话]\n没有分隔的示例'),
+      (_system, '[开始新的对话]'),
+      (_assistant, '开场'),
+      (_system, '深度一'),
+      (_user, '问题'),
+      (_user, '深度零'),
+    ]);
+
+    // Without the prompts that carry them only the depth texts remain.
+    final bare = _arranged((p) => [p['main']!, p['history']!], squash: false);
+    expect(_request(bare, lore: lore), const [
+      (_system, '扮演青禾。'),
+      (_system, '[开始新的对话]'),
+      (_assistant, '开场'),
+      (_system, '深度一'),
+      (_user, '问题'),
+      (_user, '深度零'),
+    ]);
+    expect(_request(bare, lore: const ActivatedLore.none()), const [
+      (_system, '扮演青禾。'),
+      (_system, '[开始新的对话]'),
+      (_assistant, '开场'),
+      (_user, '问题'),
     ]);
   });
 
@@ -198,68 +250,61 @@ void main() {
     expect(_request(preset(allow: true)), own);
   });
 
-  test(
-    'prompts with a depth join the persona and card notes in the history',
-    () {
-      final preset = _arranged(
-        (p) => [
-          p['main']!,
-          const PresetPrompt(
-            id: 'late',
-            name: '系统提醒',
-            content: '系统提醒',
-            depth: 1,
-          ),
-          const PresetPrompt(
-            id: 'early',
-            name: '用户提醒',
-            role: PromptRole.user,
-            content: '{{lastUserMessage}}要认真回答',
-            depth: 1,
-            order: 40,
-          ),
-          p['description']!.copyWith(depth: () => 99),
-          p['history']!,
-          const PresetPrompt(
-            id: 'prefill',
-            name: '续写',
-            role: PromptRole.assistant,
-            content: '（继续）',
-            depth: 0,
-          ),
-        ],
-        squash: false,
-      );
-
-      expect(
-        _request(
-          preset,
-          card: _card(
-            note: const CharacterDepthPrompt(prompt: '角色提示', depth: 1),
-          ),
-          persona: const Persona(
-            id: 'p',
-            name: '旅人',
-            description: '背着相机。',
-            placement: PersonaPlacement.atDepth,
-            depth: 1,
-          ),
+  test('prompts with a depth join the card, persona and worldbook notes', () {
+    final preset = _arranged(
+      (p) => [
+        p['main']!,
+        const PresetPrompt(id: 'late', name: '系统提醒', content: '系统提醒', depth: 1),
+        const PresetPrompt(
+          id: 'early',
+          name: '用户提醒',
+          role: PromptRole.user,
+          content: '{{lastUserMessage}}要认真回答',
+          depth: 1,
+          order: 40,
         ),
-        const [
-          (_system, '扮演青禾。'),
-          (_system, '[开始新的对话]'),
-          // Deeper than the history: above its first message.
-          (_system, '青禾是守塔人。'),
-          (_assistant, '开场'),
-          // A lower order comes first; equals of one role share a message.
-          (_user, '问题要认真回答'),
-          (_system, '系统提醒\n背着相机。\n角色提示'),
-          (_user, '问题'),
-          (_assistant, '（继续）'),
-        ],
-      );
-    },
-  );
+        p['description']!.copyWith(depth: () => 99),
+        p['history']!,
+        const PresetPrompt(
+          id: 'prefill',
+          name: '续写',
+          role: PromptRole.assistant,
+          content: '（继续）',
+          depth: 0,
+        ),
+      ],
+      squash: false,
+    );
+
+    expect(
+      _request(
+        preset,
+        card: _card(note: const CharacterDepthPrompt(prompt: '角色提示', depth: 1)),
+        persona: const Persona(
+          id: 'p',
+          name: '旅人',
+          description: '背着相机。',
+          placement: PersonaPlacement.atDepth,
+          depth: 1,
+        ),
+        lore: ActivatedLore(
+          atDepth: const [(depth: 1, role: PromptRole.system, text: '世界书')],
+        ),
+      ),
+      const [
+        (_system, '扮演青禾。'),
+        (_system, '[开始新的对话]'),
+        // Deeper than the history: above its first message.
+        (_system, '青禾是守塔人。'),
+        (_assistant, '开场'),
+        // A lower order comes first; equals of one role share a message.
+        (_user, '问题要认真回答'),
+        (_system, '系统提醒\n角色提示\n背着相机。\n世界书'),
+        (_user, '问题'),
+        (_assistant, '（继续）'),
+      ],
+    );
+  });
 
   test('a persona is sent where its placement says, or not at all', () {
     final preset = _arranged(

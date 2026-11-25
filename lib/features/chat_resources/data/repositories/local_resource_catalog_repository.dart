@@ -12,8 +12,7 @@ import '../services/resource_catalog_mapper.dart';
 
 final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   LocalResourceCatalogRepository({
-    this._directoryProvider =
-        getApplicationDocumentsDirectory,
+    this._directoryProvider = getApplicationDocumentsDirectory,
     this._fileStore = const ResourceCatalogFileStore(),
   });
 

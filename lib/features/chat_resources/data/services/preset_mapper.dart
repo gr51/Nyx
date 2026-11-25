@@ -59,8 +59,6 @@ abstract final class PresetMapper {
       'presencePenalty',
       'maxTokens',
     });
-    final maxTokens = sampling['maxTokens'];
-    if (maxTokens != null && maxTokens is! int) throw const FormatException();
     return Preset(
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
@@ -75,7 +73,7 @@ abstract final class PresetMapper {
         topP: _number(sampling, 'topP'),
         frequencyPenalty: _number(sampling, 'frequencyPenalty'),
         presencePenalty: _number(sampling, 'presencePenalty'),
-        maxTokens: maxTokens as int?,
+        maxTokens: jsonOptional<int>(sampling, 'maxTokens'),
       ),
       newChatPrompt: jsonString(map, 'newChatPrompt'),
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
@@ -123,28 +121,19 @@ abstract final class PresetMapper {
       'order',
       'cardOverride',
     });
-    final depth = map['depth'];
-    if (depth != null && depth is! int) throw const FormatException();
     return PresetPrompt(
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
       slot: map['slot'] == null
           ? null
-          : _named(PresetSlot.values, jsonString(map, 'slot')),
-      role: _named(PromptRole.values, jsonString(map, 'role')),
+          : jsonEnum(PresetSlot.values, map, 'slot'),
+      role: jsonEnum(PromptRole.values, map, 'role'),
       content: jsonString(map, 'content'),
       enabled: jsonBool(map, 'enabled'),
-      depth: depth as int?,
+      depth: jsonOptional<int>(map, 'depth'),
       order: jsonInt(map, 'order'),
       cardOverride: jsonBool(map, 'cardOverride'),
     );
-  }
-
-  static T _named<T extends Enum>(List<T> values, String name) {
-    for (final value in values) {
-      if (value.name == name) return value;
-    }
-    throw const FormatException();
   }
 
   static double? _number(Map<String, dynamic> map, String key) {

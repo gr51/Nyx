@@ -1,5 +1,6 @@
 // 验证会话保存开场白原文，以本会话固定的时间与随机结果展示和发送，并随人设更新称呼。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
@@ -70,9 +71,15 @@ void main() {
       (ChatMessageRole.assistant, '青禾向User问好。'),
       (ChatMessageRole.user, '你好 {{char}}'),
     ]);
+    // Without a preset the standard prompts lay out the request.
     final request = session.requestFor(history);
-    expect(request.sublist(1, 3), history);
-    expect(request.last.content, '以青禾回应User。');
+    expect(request.map((message) => (message.role, message.content)), [
+      (ChatMessageRole.system, '扮演 青禾，与 User 对话。只写 青禾 的回复，不要替 User 行动或发言。'),
+      (ChatMessageRole.system, '[开始新的对话]'),
+      (ChatMessageRole.assistant, '青禾向User问好。'),
+      (ChatMessageRole.user, '你好 {{char}}'),
+      (ChatMessageRole.system, '以青禾回应User。'),
+    ]);
   });
 
   test('the greeting and request follow the persona in effect', () {
@@ -96,8 +103,8 @@ void main() {
     expect(session.openingText, anonymous.replaceFirst('User', '旅人'));
     const pending = ChatTurn(id: 'turn-1', userText: '你好');
     final messages = session.requestFor(session.historyFor(pending));
-    expect(messages.first.content, endsWith('用户（旅人）：背着旧相机。'));
-    expect(messages[1].content, session.openingText);
+    expect(messages.first.content, endsWith('不要替 旅人 行动或发言。\n背着旧相机。'));
+    expect(messages[2].content, session.openingText);
     expect(messages.last.content, '旅人是谁：背着旧相机。');
 
     session.persona = null;
@@ -115,10 +122,13 @@ void main() {
     final request = session.requestFor(
       history,
       preset: newPresetDraft(id: 'preset', name: '预设'),
-      lore: const ['钟楼在北边。'],
+      lore: ActivatedLore(before: const ['钟楼在北边。']),
     );
     expect(request.map((message) => (message.role, message.content)), [
-      (ChatMessageRole.system, '扮演 青禾，与 User 对话。只写 青禾 的回复，不要替 User 行动或发言。\n钟楼在北边。'),
+      (
+        ChatMessageRole.system,
+        '扮演 青禾，与 User 对话。只写 青禾 的回复，不要替 User 行动或发言。\n钟楼在北边。',
+      ),
       (ChatMessageRole.system, '[开始新的对话]'),
       (ChatMessageRole.assistant, '青禾向User问好。'),
       (ChatMessageRole.user, '你好'),

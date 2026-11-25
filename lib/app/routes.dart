@@ -52,7 +52,7 @@ abstract final class NyxRoutes {
     required ValueChanged<CharacterCard> onSelectCharacter,
     CharacterRepository? characterRepository,
     required ResourceCatalogRepository resourceRepository,
-    Future<Preset?> Function()? onImportPreset,
+    Future<CatalogResource?> Function(ResourceKind kind)? onImportResource,
     required PluginPackageRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
     ModelConnectionRepository? modelConnectionRepository,
@@ -60,6 +60,8 @@ abstract final class NyxRoutes {
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
+    Future<CatalogResource?> Function()? importOf(ResourceKind kind) =>
+        onImportResource == null ? null : () => onImportResource(kind);
 
     return {
       settings: (context) => ListenableBuilder(
@@ -116,11 +118,12 @@ abstract final class NyxRoutes {
       lorebooks: (context) => WorkshopResourcesPage(
         kind: ResourceKind.worldbook,
         repository: resources,
+        onImport: importOf(ResourceKind.worldbook),
       ),
       presets: (context) => WorkshopResourcesPage(
         kind: ResourceKind.preset,
         repository: resources,
-        onImportPreset: onImportPreset,
+        onImport: importOf(ResourceKind.preset),
       ),
       regex: (context) => WorkshopResourcesPage(
         kind: ResourceKind.regex,

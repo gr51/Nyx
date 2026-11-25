@@ -1,8 +1,6 @@
 // 验证预设编辑页：条目开关、增删改与排序、采样与格式字段、校验、保存失败与放弃确认。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/theme/app_theme.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
@@ -11,64 +9,37 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/preset_editor_page.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/preset_prompt_editor_page.dart';
-import 'package:nyx/features/chat_resources/presentation/widgets/preset_prompt_tile.dart';
+import 'package:nyx/features/chat_resources/presentation/widgets/editable_item_tile.dart';
 
 import '../../../../support/preset_fixtures.dart';
+import '../../../../support/pushed_page.dart';
 
-/// Opens the editor from a page below it, as the workshop does.
 Future<List<Preset>> _open(
   WidgetTester tester, {
   Preset? preset,
   String? failure,
   double height = 1600,
 }) async {
-  tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = Size(360, height);
-  addTearDown(tester.view.resetDevicePixelRatio);
-  addTearDown(tester.view.resetPhysicalSize);
   final saved = <Preset>[];
-  await tester.pumpWidget(
-    MaterialApp(
-      theme: buildNyxTheme(NyxTheme.paperInk),
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: TextButton(
-              onPressed: () => Navigator.of(context).push<void>(
-                MaterialPageRoute(
-                  builder: (_) => PresetEditorPage(
-                    preset: preset,
-                    onSave: (value) async {
-                      saved.add(value);
-                      return failure;
-                    },
-                  ),
-                ),
-              ),
-              child: const Text('打开'),
-            ),
-          ),
-        ),
-      ),
+  await openPushedPage<void>(
+    tester,
+    (_) => PresetEditorPage(
+      preset: preset,
+      onSave: (value) async {
+        saved.add(value);
+        return failure;
+      },
     ),
+    height: height,
   );
-  await tester.tap(find.text('打开'));
-  await tester.pumpAndSettle();
   return saved;
 }
 
-Future<void> _save(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(TextButton, '保存'));
-  await tester.pumpAndSettle();
-}
-
-Future<void> _done(WidgetTester tester) async {
-  await tester.tap(find.widgetWithText(TextButton, '完成'));
-  await tester.pumpAndSettle();
-}
+Future<void> _save(WidgetTester tester) => pressBarButton(tester, '保存');
+Future<void> _done(WidgetTester tester) => pressBarButton(tester, '完成');
 
 Finder _switchOf(String name) => find.descendant(
-  of: find.widgetWithText(PresetPromptTile, name),
+  of: find.widgetWithText(EditableItemTile, name),
   matching: find.byType(Switch),
 );
 
@@ -77,7 +48,7 @@ void main() {
     final saved = await _open(tester);
 
     expect(find.text('新建预设'), findsOneWidget);
-    expect(find.byType(PresetPromptTile), findsNWidgets(10));
+    expect(find.byType(EditableItemTile), findsNWidgets(10));
     // The conversation is always sent, so it has no switch.
     expect(_switchOf('对话记录'), findsNothing);
     expect(_switchOf('主提示'), findsOneWidget);
@@ -169,7 +140,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(PresetPromptEditorPage), findsNothing);
-    expect(find.byType(PresetPromptTile), findsNWidgets(10));
+    expect(find.byType(EditableItemTile), findsNWidgets(10));
   });
 
   testWidgets('the main prompt edits its text and the card override', (
@@ -365,7 +336,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PresetEditorPage), findsNothing);
 
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.text(pushedPageOpener));
     await tester.pumpAndSettle();
     await tester.tap(_switchOf('场景'));
     await tester.pump();

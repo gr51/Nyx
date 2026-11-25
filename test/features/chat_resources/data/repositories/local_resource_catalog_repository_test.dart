@@ -1,20 +1,40 @@
-// 用真实临时目录验证资源冷读、旧版预设升级、修订竞争及不可读原文件保护。
+// 用真实临时目录验证资源冷读、旧版预设与世界书升级、修订竞争及不可读原文件保护。
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_file_store.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 
 import '../../../../support/preset_fixtures.dart';
 
 final _preset = presetWithMain('p', '简短回应', name: '旁白');
+final _entry = WorldbookEntry(
+  id: 'e',
+  name: '钟楼',
+  keys: const ['钟楼'],
+  secondaryKeys: const ['夜'],
+  logic: WorldbookKeyLogic.andAll,
+  content: '钟声响了。',
+  order: 30,
+  position: WorldbookPosition.atDepth,
+  depth: 1,
+  role: PromptRole.user,
+  probability: 80,
+  matchWholeWords: true,
+  scanDepth: 5,
+  preventRecursion: true,
+  group: '地点',
+  groupWeight: 20,
+);
 
 Future<ResourceCatalogIssue?> _outcome(
   Future<ResourceCatalogSnapshot> op,
@@ -43,15 +63,7 @@ void main() {
     final repo = open();
     expect((await repo.load()).revision, 0);
     final original = (await repo.create(_preset)).presets.single;
-    await repo.create(
-      Worldbook(
-        id: 'b',
-        name: '地点',
-        entries: [
-          WorldbookEntry(id: 'e', keys: ['钟楼'], content: '钟声响了。'),
-        ],
-      ),
-    );
+    await repo.create(Worldbook(id: 'b', name: '地点', entries: [_entry]));
     await repo.create(
       const RegexRule(
         id: 'r',
@@ -86,9 +98,8 @@ void main() {
     );
     expect(edited.revision, greaterThan(original.revision));
     expect(cold.defaultPresetId, original.id);
-    final entry = cold.worldbooks.single.entries.single;
-    expect(entry.keys, ['钟楼']);
-    expect(entry.content, '钟声响了。');
+    expect(cold.worldbooks.single.entries, [_entry]);
+    expect(cold.worldbooks.single.name, '地点');
     expect(cold.regexRules.single.replacement, r'$1');
     expect(cold.regexRules.single.order, 2);
     expect(cold.quickPhrases.single.text, '你好。');
@@ -174,6 +185,61 @@ void main() {
     expect(cold.prompts, preset.prompts);
   });
 
+  test('旧版世界书的词条补上默认设置，读取不改旧字节', () async {
+    final document = jsonDecode(
+      utf8.decode(
+        ResourceCatalogMapper.encode(
+          ResourceCatalogSnapshot(
+            revision: 6,
+            presets: [_preset.withRevision(6)],
+          ),
+        ),
+      ),
+    ) as Map<String, dynamic>;
+    document['version'] = 3;
+    document['worldbooks'] = [
+      {
+        'id': 'old',
+        'name': '旧书',
+        'revision': 6,
+        'entries': [
+          {
+            'id': 'e',
+            'keys': ['钟楼'],
+            'content': '钟声响了。',
+            'constant': false,
+            'enabled': false,
+          },
+        ],
+      },
+    ];
+    final original = utf8.encode(jsonEncode(document));
+    final file = File.fromUri(
+      directory.uri.resolve(ResourceCatalogFileStore.fileName),
+    );
+    await file.writeAsBytes(original, flush: true);
+
+    final restored = await open().load();
+    final book = restored.worldbooks.single;
+    expect([book.id, book.name, book.revision], ['old', '旧书', 6]);
+    expect(book.entries, [
+      WorldbookEntry(
+        id: 'e',
+        keys: const ['钟楼'],
+        content: '钟声响了。',
+        enabled: false,
+      ),
+    ]);
+    // Presets of that version are already in today's form.
+    expect(restored.presets.single, _preset.withRevision(6));
+    expect(listEquals(await file.readAsBytes(), original), isTrue);
+
+    await open().update(book.copyWith(entries: [_entry]));
+    final written = jsonDecode(utf8.decode(await file.readAsBytes())) as Map;
+    expect(written['version'], ResourceCatalogMapper.version);
+    expect((await open().load()).worldbooks.single.entries, [_entry]);
+  });
+
   test('新旧短语字段不能混用，损坏目录原字节不覆盖', () async {
     final document = jsonDecode(
       utf8.decode(ResourceCatalogMapper.encode(ResourceCatalogSnapshot())),
@@ -220,7 +286,7 @@ void main() {
 
   for (final (issue, bytes) in <(ResourceCatalogIssue, List<int> Function())>[
     (ResourceCatalogIssue.corrupt, () => utf8.encode('{"version":1,')),
-    (ResourceCatalogIssue.unsupported, () => utf8.encode('{"version":4}')),
+    (ResourceCatalogIssue.unsupported, () => utf8.encode('{"version":5}')),
     (
       ResourceCatalogIssue.tooLarge,
       () => Uint8List(ResourceCatalogMapper.maxBytes + 1),

@@ -1,5 +1,5 @@
-// 提供整页表单的滚动容器与校验：所有字段始终参与校验，未通过时滚动到最靠上的一项。
-import 'package:flutter/widgets.dart';
+// 提供整页表单的滚动容器、分节标题与校验：所有字段始终参与校验，未通过时滚动到最靠上的一项。
+import 'package:material_ui/material_ui.dart';
 
 import 'nyx_motion.dart';
 
@@ -44,6 +44,52 @@ class FormScrollView extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
+    ),
+  );
+}
+
+/// Form fields among the slivers of a page that also holds a long list.
+/// Unlike the items of that list they are always built, and so always
+/// checked.
+class SliverFormFields extends StatelessWidget {
+  const SliverFormFields({
+    super.key,
+    this.padding = const EdgeInsets.symmetric(horizontal: 20),
+    required this.children,
+  });
+
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => SliverToBoxAdapter(
+    child: Padding(
+      padding: padding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    ),
+  );
+}
+
+/// Heads a group of fields or a list, with room for one action.
+class FormSectionHeader extends StatelessWidget {
+  const FormSectionHeader(this.title, {super.key, this.action});
+
+  final String title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 28, 12, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        ?action,
+      ],
     ),
   );
 }

@@ -129,7 +129,9 @@ void main() {
     final history = model.turns.single;
     final id = model.sessionId!;
     final file = File.fromUri(
-      directory.uri.resolve('${ChatSessionFileStore.defaultDirectoryName}/$id.json'),
+      directory.uri.resolve(
+        '${ChatSessionFileStore.defaultDirectoryName}/$id.json',
+      ),
     );
     final committed = await file.readAsBytes();
     final large = 'x' * (ChatSessionMapper.maxUserText + 1);
@@ -157,6 +159,7 @@ void main() {
     expect(model.turns.first, same(history));
     expect(next.messages.first.content, contains('Synthetic context'));
     expect(next.messages.skip(1).map((message) => message.content), [
+      '[开始新的对话]',
       'Hi Synthetic',
       'first',
       'saved reply',
@@ -231,7 +234,9 @@ void main() {
     expect(fileStore.publishes, publishes + 1);
     final durable = ChatSessionMapper.decode(
       await File.fromUri(
-        directory.uri.resolve('${ChatSessionFileStore.defaultDirectoryName}/$id.json'),
+        directory.uri.resolve(
+          '${ChatSessionFileStore.defaultDirectoryName}/$id.json',
+        ),
       ).readAsBytes(),
       fileId: id,
       recoverInterrupted: false,

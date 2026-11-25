@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/resource_import.dart';
 
 String resourceKindTitle(ResourceKind kind) => switch (kind) {
   ResourceKind.preset => '预设',
@@ -10,6 +11,18 @@ String resourceKindTitle(ResourceKind kind) => switch (kind) {
   ResourceKind.regex => '正则',
   ResourceKind.quickPhrase => '快捷短语',
 };
+
+String resourceImportIssueMessage(
+  ResourceKind kind,
+  ResourceImportIssue issue,
+) {
+  final title = resourceKindTitle(kind);
+  return switch (issue) {
+    ResourceImportIssue.unreadable => '无法读取这个文件。',
+    ResourceImportIssue.unrecognized => '不是可识别的$title文件。',
+    ResourceImportIssue.tooLarge => '$title内容超出限制。',
+  };
+}
 
 class ResourceFormDialog extends StatelessWidget {
   const ResourceFormDialog({

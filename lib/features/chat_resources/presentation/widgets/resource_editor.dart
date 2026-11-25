@@ -1,13 +1,11 @@
-// 用同一套草稿表单编辑世界书、正则与快捷短语，并复用安全匹配器预览正则结果。
+// 用同一套草稿表单编辑正则与快捷短语，并复用安全匹配器预览正则结果。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/services/safe_chat_pattern.dart';
 import 'resource_form.dart';
-import 'worldbook_entry_editor.dart';
 
 class ResourceEditor extends StatefulWidget {
   const ResourceEditor({
@@ -62,10 +60,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
     },
   );
   final _sample = TextEditingController();
-  late final List<WorldbookEntry> _entries = switch (widget.resource) {
-    Worldbook(:final entries) => List.of(entries),
-    _ => [],
-  };
   late bool _enabled = switch (widget.resource) {
     RegexRule(:final enabled) => enabled,
     _ => true,
@@ -109,14 +103,9 @@ class _ResourceEditorState extends State<ResourceEditor> {
   }
 
   CatalogResource _draft() => switch (widget.kind) {
-    // Presets are edited on their own page.
-    ResourceKind.preset => throw StateError('preset'),
-    ResourceKind.worldbook => Worldbook(
-      id: _id,
-      name: _name.text.trim(),
-      entries: _entries,
-      revision: _revision,
-    ),
+    // Presets and worldbooks are edited on pages of their own.
+    ResourceKind.preset ||
+    ResourceKind.worldbook => throw StateError(widget.kind.name),
     ResourceKind.regex => RegexRule(
       id: _id,
       name: _name.text.trim(),
@@ -154,91 +143,6 @@ class _ResourceEditorState extends State<ResourceEditor> {
     });
     if (error == null) Navigator.pop(context);
   }
-
-  Future<void> _editEntry([int? index]) async {
-    final value = await showDialog<WorldbookEntry>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          WorldbookEntryEditor(entry: index == null ? null : _entries[index]),
-    );
-    if (!mounted || value == null) return;
-    setState(() {
-      if (index == null) {
-        _entries.add(value);
-      } else {
-        _entries[index] = value;
-      }
-    });
-  }
-
-  Future<void> _entryAction(int index, String action) async {
-    if (action == 'delete') {
-      if (!await confirmDelete(context, '词条 ${index + 1}')) return;
-      if (mounted) setState(() => _entries.removeAt(index));
-    } else {
-      final next = index + (action == 'up' ? -1 : 1);
-      if (next < 0 || next >= _entries.length) return;
-      setState(() {
-        final value = _entries.removeAt(index);
-        _entries.insert(next, value);
-      });
-    }
-  }
-
-  List<Widget> _worldbookFields() => [
-    Text(
-      '词条（${_entries.length}/${ResourceCatalogLimits.entries}）',
-      style: Theme.of(context).textTheme.titleMedium,
-    ),
-    for (var index = 0; index < _entries.length; index++)
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(
-          _entries[index].enabled
-              ? Icons.article_outlined
-              : Icons.block_outlined,
-          semanticLabel: _entries[index].enabled ? '启用' : '停用',
-        ),
-        title: Text(
-          _entries[index].constant
-              ? '常驻词条 ${index + 1}'
-              : _entries[index].keys.join('、'),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          _entries[index].content,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        onTap: () => _editEntry(index),
-        trailing: PopupMenuButton<String>(
-          tooltip: '词条操作',
-          onSelected: (action) => _entryAction(index, action),
-          itemBuilder: (_) => [
-            PopupMenuItem(
-              value: 'up',
-              enabled: index > 0,
-              child: const Text('上移'),
-            ),
-            PopupMenuItem(
-              value: 'down',
-              enabled: index + 1 < _entries.length,
-              child: const Text('下移'),
-            ),
-            const PopupMenuItem(value: 'delete', child: Text('删除')),
-          ],
-        ),
-      ),
-    OutlinedButton.icon(
-      onPressed: _entries.length >= ResourceCatalogLimits.entries
-          ? null
-          : () => _editEntry(),
-      icon: const Icon(Icons.add),
-      label: const Text('添加词条'),
-    ),
-  ];
 
   void _showPreview() {
     try {
@@ -353,8 +257,7 @@ class _ResourceEditorState extends State<ResourceEditor> {
         labelOnly: true,
       ),
       ...switch (widget.kind) {
-        ResourceKind.preset => const <Widget>[],
-        ResourceKind.worldbook => _worldbookFields(),
+        ResourceKind.preset || ResourceKind.worldbook => const <Widget>[],
         ResourceKind.regex => _regexFields(),
         ResourceKind.quickPhrase => [
           ResourceTextField(

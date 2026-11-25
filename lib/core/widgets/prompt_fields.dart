@@ -1,4 +1,4 @@
-// 提示词的发送身份选择与深度输入，供人设与预设条目的编辑界面共用。
+// 提示词的发送身份选择、整数输入与字段的展开收起，供人设、预设与世界书的编辑界面共用。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
@@ -36,18 +36,24 @@ class PromptRoleSelector extends StatelessWidget {
   );
 }
 
-/// A whole number from 0 to [max], such as a depth in the conversation.
+/// A whole number from [min] to [max], such as a depth in the conversation.
 class PromptNumberField extends StatelessWidget {
   const PromptNumberField({
     super.key,
     required this.controller,
     required this.max,
+    this.min = 0,
+    this.optional = false,
     this.label = '深度',
     this.helper = '从最新消息向上数的条数，0 为最末',
   });
 
   final TextEditingController controller;
+  final int min;
   final int max;
+
+  /// Lets the field be left empty.
+  final bool optional;
   final String label;
   final String? helper;
 
@@ -61,9 +67,11 @@ class PromptNumberField extends StatelessWidget {
     ],
     decoration: InputDecoration(labelText: label, helperText: helper),
     validator: (value) {
-      final number = int.tryParse(value ?? '');
-      return number == null || number < 0 || number > max
-          ? '填写 0 到 $max 的整数'
+      final text = value ?? '';
+      if (optional && text.isEmpty) return null;
+      final number = int.tryParse(text);
+      return number == null || number < min || number > max
+          ? '填写 $min 到 $max 的整数'
           : null;
     },
   );

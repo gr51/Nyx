@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
-import 'package:nyx/features/chat_resources/domain/models/preset_import.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -115,8 +115,8 @@ Preset _import(Object? json, {String name = '我的预设'}) {
   );
 }
 
-Matcher _fails(PresetImportIssue issue) => throwsA(
-  isA<PresetImportException>().having((error) => error.issue, 'issue', issue),
+Matcher _fails(ResourceImportIssue issue) => throwsA(
+  isA<ResourceImportException>().having((error) => error.issue, 'issue', issue),
 );
 
 void main() {
@@ -319,7 +319,7 @@ void main() {
     ]) {
       expect(
         () => importStPreset(bytes, name: 'x'),
-        _fails(PresetImportIssue.unreadable),
+        _fails(ResourceImportIssue.unreadable),
       );
     }
     for (final json in [
@@ -330,7 +330,7 @@ void main() {
       // A character card is JSON too.
       const {'spec': 'chara_card_v2', 'data': {}},
     ]) {
-      expect(() => _import(json), _fails(PresetImportIssue.notPreset));
+      expect(() => _import(json), _fails(ResourceImportIssue.unrecognized));
     }
   });
 
@@ -342,7 +342,7 @@ void main() {
           {'identifier': 'a', 'content': long},
         ],
       }),
-      _fails(PresetImportIssue.tooLarge),
+      _fails(ResourceImportIssue.tooLarge),
     );
     expect(
       () => _import({
@@ -352,7 +352,7 @@ void main() {
         ],
       }),
       // The history that is always added is one prompt too many.
-      _fails(PresetImportIssue.tooLarge),
+      _fails(ResourceImportIssue.tooLarge),
     );
     final fits = ''.padRight(ResourceCatalogLimits.promptContent, 'x');
     expect(
@@ -362,7 +362,7 @@ void main() {
             {'identifier': 'p$index', 'content': fits},
         ],
       }),
-      _fails(PresetImportIssue.tooLarge),
+      _fails(ResourceImportIssue.tooLarge),
     );
   });
 }

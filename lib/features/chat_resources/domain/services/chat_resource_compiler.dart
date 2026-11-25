@@ -1,8 +1,12 @@
-// 解析会话选用的资源并固定修订：给出生效的预设、命中的世界书正文和替换后的对话副本。
+// 解析会话选用的资源并固定修订：给出生效的预设、激活的世界书正文和替换后的对话副本。
+import 'dart:math';
+
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
+import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -35,10 +39,9 @@ final class ChatResourceCompileResult {
     required List<ChatMessage> messages,
     required List<ChatResourcePin> pins,
     this.preset,
-    List<String> lore = const [],
+    this.lore = const ActivatedLore.none(),
   }) : messages = List.unmodifiable(messages),
-       pins = List.unmodifiable(pins),
-       lore = List.unmodifiable(lore);
+       pins = List.unmodifiable(pins);
 
   /// The conversation as it is to be sent, replacements applied.
   final List<ChatMessage> messages;
@@ -47,8 +50,8 @@ final class ChatResourceCompileResult {
   /// The preset in effect, which lays out and samples the request.
   final Preset? preset;
 
-  /// Text of the worldbook entries that matched, in effect order.
-  final List<String> lore;
+  /// Text of the activated worldbook entries, sorted by where it is sent.
+  final ActivatedLore lore;
 }
 
 /// Pure, synchronous compilation from the raw conversation.
@@ -57,8 +60,8 @@ final class ChatResourceCompileResult {
 /// must end in the current raw user prompt. Only that user message and
 /// the last three completed adjacent user/assistant pairs are eligible for
 /// replacement. Older users, assistants, and stored/rendered text are untouched.
-/// Worldbooks see only RAW text, never preset text or replacement output, so
-/// matching cannot recursively activate another entry.
+/// Worldbooks scan the RAW conversation, never preset text or replacement
+/// output; see [activateWorldbooks] for how entries are chosen.
 ///
 /// All size limits count UTF-16 code units. Compilation either returns a whole
 /// immutable plan or throws a typed failure without modifying any input.
@@ -66,23 +69,22 @@ final class ChatResourceCompiler {
   const ChatResourceCompiler();
 
   static const int maxRecentCompletedTurns = 3;
-  static const int maxScanLength = 2048;
-  static const int maxWorldbookEntries = 3;
-  static const int maxWorldbookAdditionLength = 1024;
   static const int maxResourcesPerKind = 32;
   static const int maxPins = 1 + maxResourcesPerKind * 2;
 
   /// `null` retry pins resolve current selections/defaults; an empty retry list
   /// intentionally disables ALL resources, including the default preset.
   ///
-  /// With [macros], matched worldbook text has its macros expanded. Limits
-  /// and matching always apply to the text as the resource stores it.
+  /// With [macros], worldbook keys and text have their macros expanded and
+  /// every scanned message is headed by its speaker's name, so a name can be
+  /// a key. [random] decides entry probabilities and group draws.
   ChatResourceCompileResult compile({
     required ResourceCatalogSnapshot catalog,
     required ChatResourceSelection selection,
     required List<ChatMessage> messages,
     List<ChatResourcePin>? retryPins,
     MacroContext? macros,
+    Random? random,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -94,14 +96,23 @@ final class ChatResourceCompiler {
         ? _resolveNew(catalog, selection)
         : _resolveRetry(catalog, retryPins);
     final currentIndex = messages.length - 1;
-    final recent = _recentCompletedTurns(messages, currentIndex);
 
     // All activation reads occur before any outbound replacement.
-    final lore = _lore(resources, messages, currentIndex, recent, macros);
+    final lore = activateWorldbooks(
+      books: resources.whereType<Worldbook>().toList(),
+      messages: [
+        for (final message in messages)
+          macros == null
+              ? message.content
+              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
+      ],
+      expand: macros == null ? null : (text) => expandMacros(text, macros),
+      random: random,
+    );
     final effects = _compileRules(resources);
     final eligible = <int>{
       currentIndex,
-      ...recent.map((turn) => turn.userIndex),
+      ..._recentCompletedUsers(messages, currentIndex),
     };
     final output = List<ChatMessage>.of(messages);
     for (final index in eligible) {
@@ -309,102 +320,24 @@ final class ChatResourceCompiler {
     return true;
   }
 
-  List<_CompletedTurn> _recentCompletedTurns(
+  /// Where the users of the latest completed user/assistant pairs stand.
+  List<int> _recentCompletedUsers(
     List<ChatMessage> messages,
     int currentIndex,
   ) {
-    final turns = <_CompletedTurn>[];
+    final users = <int>[];
     for (
       var index = currentIndex - 1;
-      index > 0 && turns.length < maxRecentCompletedTurns;
+      index > 0 && users.length < maxRecentCompletedTurns;
       index--
     ) {
       if (messages[index].role == ChatMessageRole.assistant &&
           messages[index - 1].role == ChatMessageRole.user) {
-        turns.add(_CompletedTurn(index - 1, index));
+        users.add(index - 1);
         index--;
       }
     }
-    return turns;
-  }
-
-  /// The entries that match, at most [maxWorldbookEntries] of them and
-  /// [maxWorldbookAdditionLength] long together, two-character separators
-  /// between them included.
-  List<String> _lore(
-    List<CatalogResource> resources,
-    List<ChatMessage> messages,
-    int currentIndex,
-    List<_CompletedTurn> recent,
-    MacroContext? macros,
-  ) {
-    final sources = _scanSources(messages, currentIndex, recent);
-    final contents = <String>[];
-    final seenEntries = <(String, String)>{};
-    final seenContents = <String>{};
-    var loreLength = 0;
-    for (final book in resources.whereType<Worldbook>()) {
-      for (final entry in book.entries) {
-        if (!entry.enabled ||
-            entry.content.isEmpty ||
-            !seenEntries.add((book.id, entry.id))) {
-          continue;
-        }
-        final matches =
-            entry.constant ||
-            entry.keys.any(
-              (key) =>
-                  key.isNotEmpty &&
-                  key.length <= maxScanLength &&
-                  sources.any((source) => source.contains(key.toLowerCase())),
-            );
-        if (!matches || !seenContents.add(entry.content)) continue;
-        loreLength += entry.content.length + (contents.isEmpty ? 0 : 2);
-        if (loreLength > maxWorldbookAdditionLength) {
-          throw ChatResourceCompileException(
-            ChatResourceCompileFailureKind.limit,
-            'Worldbook additions exceed their limit',
-            resourceKind: ResourceKind.worldbook,
-            resourceId: book.id,
-          );
-        }
-        contents.add(entry.content);
-        if (contents.length == maxWorldbookEntries) break;
-      }
-      if (contents.length == maxWorldbookEntries) break;
-    }
-    return [
-      for (final content in contents)
-        macros == null ? content : expandMacros(content, macros),
-    ];
-  }
-
-  /// Current prompt prefix first; remaining budget goes to the newest completed
-  /// assistant/user suffixes. Sources stay separate to avoid boundary matches.
-  List<String> _scanSources(
-    List<ChatMessage> messages,
-    int currentIndex,
-    List<_CompletedTurn> recent,
-  ) {
-    var remaining = maxScanLength;
-    final sources = <String>[];
-    void add(String raw, {required bool suffix}) {
-      if (remaining == 0 || raw.isEmpty) return;
-      final count = raw.length < remaining ? raw.length : remaining;
-      final bounded = suffix
-          ? raw.substring(raw.length - count)
-          : raw.substring(0, count);
-      remaining -= count;
-      sources.add(bounded.toLowerCase());
-    }
-
-    add(messages[currentIndex].content, suffix: false);
-    for (final turn in recent) {
-      if (remaining == 0) break;
-      add(messages[turn.assistantIndex].content, suffix: true);
-      add(messages[turn.userIndex].content, suffix: true);
-    }
-    return sources;
+    return users;
   }
 
   List<_RuleEffect> _compileRules(List<CatalogResource> resources) {
@@ -439,13 +372,6 @@ final class ChatResourceCompiler {
     }
     return effects;
   }
-}
-
-final class _CompletedTurn {
-  const _CompletedTurn(this.userIndex, this.assistantIndex);
-
-  final int userIndex;
-  final int assistantIndex;
 }
 
 final class _RuleEffect {

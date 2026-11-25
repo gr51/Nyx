@@ -1,13 +1,14 @@
 // 保存单个对话的设置、内存状态和草稿版本，向存储提供独立快照。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
-import '../services/chat_context_builder.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
 import 'chat_appearance_overrides.dart';
@@ -150,31 +151,18 @@ final class ChatSession {
   List<ChatMessage> historyFor(ChatTurn pending) =>
       buildChatHistory(opening: openingText, turns: turns, pending: pending);
 
-  /// The whole request around [history]. [preset] decides its layout; without
-  /// one the built-in layout applies. [lore] is matched worldbook text.
+  /// The whole request around [history], laid out by [preset] or, without
+  /// one, by the standard preset. [lore] is activated worldbook text.
   List<ChatMessage> requestFor(
     List<ChatMessage> history, {
     Preset? preset,
-    List<String> lore = const [],
-  }) => preset == null
-      ? applyPromptInjections(
-          character: character,
-          messages: buildChatContext(
-            character: character,
-            history: history,
-            macros: macros,
-            persona: persona,
-            lore: lore,
-          ),
-          macros: macros,
-          persona: persona,
-        )
-      : assemblePresetRequest(
-          preset: preset,
-          character: character,
-          history: history,
-          macros: macros,
-          persona: persona,
-          lore: lore,
-        );
+    ActivatedLore lore = const ActivatedLore.none(),
+  }) => assemblePresetRequest(
+    preset: preset ?? standardPreset,
+    character: character,
+    history: history,
+    macros: macros,
+    persona: persona,
+    lore: lore,
+  );
 }

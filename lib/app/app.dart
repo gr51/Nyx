@@ -2,7 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
-import 'package:nyx/features/chat_resources/data/services/preset_import_files.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -46,7 +46,7 @@ class NyxApp extends StatefulWidget {
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
     this.chatSessionRepository = const LocalChatSessionRepository(),
     this.resourceRepository,
-    this.presetImportFiles = const PresetImportFiles(),
+    this.resourceImportFiles = const ResourceImportFiles(),
     this.pluginPackageRepository,
     this.appearanceRepository,
     this.personaRepository = const LocalPersonaRepository(),
@@ -60,7 +60,7 @@ class NyxApp extends StatefulWidget {
   final ChatGenerationRepository chatGenerationRepository;
   final ChatSessionRepository chatSessionRepository;
   final ResourceCatalogRepository? resourceRepository;
-  final PresetImportFiles presetImportFiles;
+  final ResourceImportFiles resourceImportFiles;
   final PluginPackageRepository? pluginPackageRepository;
   final PersonaRepository personaRepository;
 
@@ -224,7 +224,7 @@ class _NyxAppState extends State<NyxApp> {
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,
           resourceRepository: _resources,
-          onImportPreset: widget.presetImportFiles.pick,
+          onImportResource: widget.resourceImportFiles.pick,
           pluginPackageRepository: _plugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,

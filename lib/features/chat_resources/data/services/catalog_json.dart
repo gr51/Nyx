@@ -43,3 +43,34 @@ bool jsonBool(Map<String, dynamic> map, String key) {
   if (value is! bool) throw const FormatException();
   return value;
 }
+
+/// A list of at most [max] strings.
+List<String> jsonStrings(
+  Map<String, dynamic> map,
+  String key, {
+  required int max,
+}) {
+  final values = jsonList(map, key, max: max);
+  if (values.any((value) => value is! String)) throw const FormatException();
+  return values.cast<String>();
+}
+
+/// A value that may be null; any other type than [T] is malformed.
+T? jsonOptional<T extends Object>(Map<String, dynamic> map, String key) {
+  final value = map[key];
+  if (value != null && value is! T) throw const FormatException();
+  return value as T?;
+}
+
+/// The value of [values] stored by its name.
+T jsonEnum<T extends Enum>(
+  List<T> values,
+  Map<String, dynamic> map,
+  String key,
+) {
+  final name = jsonString(map, key);
+  for (final value in values) {
+    if (value.name == name) return value;
+  }
+  throw const FormatException();
+}

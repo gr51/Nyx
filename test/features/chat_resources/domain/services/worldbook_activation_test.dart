@@ -1,0 +1,481 @@
+// 验证世界书词条的激活：关键词与附加条件、扫描范围、递归、互斥分组、概率、长度预算与位置排序。
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
+
+/// Hands out the given rolls in turn, each a fraction of one.
+final class _Dice implements Random {
+  _Dice(this._rolls);
+
+  final List<double> _rolls;
+  int used = 0;
+
+  @override
+  double nextDouble() => _rolls[used++];
+
+  @override
+  bool nextBool() => throw UnimplementedError();
+
+  @override
+  int nextInt(int max) => throw UnimplementedError();
+}
+
+Worldbook _book(List<WorldbookEntry> entries, {String id = 'book'}) =>
+    Worldbook(id: id, name: id, revision: 1, entries: entries);
+
+WorldbookEntry _keyed(
+  String id,
+  List<String> keys, {
+  String? content,
+  int order = WorldbookEntry.defaultOrder,
+}) => WorldbookEntry(id: id, keys: keys, content: content ?? id, order: order);
+
+WorldbookEntry _constant(
+  String id, {
+  int order = WorldbookEntry.defaultOrder,
+}) => WorldbookEntry(id: id, content: id, constant: true, order: order);
+
+ActivatedLore _activate(
+  List<WorldbookEntry> entries, {
+  List<String> messages = const ['你好'],
+  WorldbookScanSettings settings = const WorldbookScanSettings(),
+  String Function(String text)? expand,
+  Random? random,
+}) => activateWorldbooks(
+  books: [_book(entries)],
+  messages: messages,
+  settings: settings,
+  expand: expand,
+  random: random ?? _Dice(const []),
+);
+
+/// The texts sent ahead of the character, which is where entries go unless
+/// they say otherwise.
+List<String> _sent(
+  List<WorldbookEntry> entries, {
+  List<String> messages = const ['你好'],
+  WorldbookScanSettings settings = const WorldbookScanSettings(),
+  String Function(String text)? expand,
+  Random? random,
+}) => _activate(
+  entries,
+  messages: messages,
+  settings: settings,
+  expand: expand,
+  random: random,
+).before;
+
+void main() {
+  group('触发', () {
+    test('常驻词条不看关键词，停用或没有正文的词条不发送', () {
+      expect(
+        _sent([
+          _constant('常驻'),
+          _constant('停用').copyWith(enabled: false),
+          _constant('空白').copyWith(content: '  \n'),
+          _keyed('未命中', ['钟楼']),
+          WorldbookEntry(id: 'none', content: '没有关键词'),
+        ]),
+        ['常驻'],
+      );
+      expect(
+        activateWorldbooks(books: const [], messages: const ['你好']).isEmpty,
+        isTrue,
+      );
+    });
+
+    test('任意一个关键词出现即触发，默认不区分大小写、不要求整词', () {
+      final entries = [
+        _keyed('塔', ['钟楼', 'Tower']),
+        _keyed('港', ['码头']),
+      ];
+      expect(_sent(entries, messages: ['去 tOWERs 看看']), ['塔']);
+      expect(_sent(entries, messages: ['去码头']), ['港']);
+      expect(_sent(entries, messages: ['哪里都不去']), isEmpty);
+    });
+
+    test('关键词按字面匹配，写成正则的关键词不生效', () {
+      final entries = [
+        _keyed('字面', ['a.c']),
+        _keyed('正则', ['/a.c/i']),
+        // Not a pattern that compiles, so ordinary text.
+        _keyed('斜杠', ['/(/']),
+      ];
+      expect(_sent(entries, messages: ['abc']), isEmpty);
+      expect(_sent(entries, messages: ['a.c']), ['字面']);
+      expect(_sent(entries, messages: ['写 /(/ 吧']), ['斜杠']);
+    });
+
+    test('区分大小写与整词匹配可由词条覆盖默认设置', () {
+      final plain = _keyed('词', ['Cat']);
+      expect(_sent([plain], messages: ['a cat']), ['词']);
+      expect(
+        _sent([plain.copyWith(caseSensitive: () => true)], messages: ['a cat']),
+        isEmpty,
+      );
+      expect(
+        _sent(
+          [plain],
+          messages: ['a cat'],
+          settings: const WorldbookScanSettings(caseSensitive: true),
+        ),
+        isEmpty,
+      );
+      expect(
+        _sent(
+          [plain.copyWith(caseSensitive: () => false)],
+          messages: ['a cat'],
+          settings: const WorldbookScanSettings(caseSensitive: true),
+        ),
+        ['词'],
+      );
+
+      final whole = plain.copyWith(matchWholeWords: () => true);
+      expect(_sent([whole], messages: ['concatenate']), isEmpty);
+      expect(_sent([whole], messages: ['cats']), isEmpty);
+      expect(_sent([whole], messages: ['my_cat']), isEmpty);
+      for (final text in ['cat', 'a cat.', '(cat)', '黑cat来了', 'scat cat']) {
+        expect(_sent([whole], messages: [text]), ['词'], reason: text);
+      }
+      // A phrase of several words is looked for as written.
+      expect(
+        _sent(
+          [
+            _keyed('短语', ['black cat']).copyWith(matchWholeWords: () => true),
+          ],
+          messages: ['blackblack cats'],
+        ),
+        ['短语'],
+      );
+    });
+
+    test('附加关键词按逻辑收窄已命中的词条', () {
+      WorldbookEntry entry(WorldbookKeyLogic logic) => WorldbookEntry(
+        id: logic.name,
+        keys: const ['钟楼'],
+        secondaryKeys: const ['夜', '雨'],
+        logic: logic,
+        content: logic.name,
+      );
+      final entries = WorldbookKeyLogic.values.map(entry).toList();
+      List<String> names(String message) =>
+          _sent(entries, messages: [message]).toList()..sort();
+
+      expect(names('钟楼'), ['notAll', 'notAny']);
+      expect(names('夜里的钟楼'), ['andAny', 'notAll']);
+      expect(names('雨夜的钟楼'), ['andAll', 'andAny']);
+      // Without the primary key nothing is checked at all.
+      expect(names('雨夜'), isEmpty);
+      // No secondary keys: the primary key decides alone.
+      expect(
+        _sent(
+          [entry(WorldbookKeyLogic.andAll).copyWith(secondaryKeys: const [])],
+          messages: ['钟楼'],
+        ),
+        ['andAll'],
+      );
+    });
+
+    test('只扫描最近的几条消息，深度可由词条覆盖', () {
+      final messages = ['很早提到钟楼', '中间', '最近', '现在'];
+      final entry = _keyed('塔', ['钟楼']);
+      expect(_sent([entry], messages: messages), isEmpty);
+      expect(_sent([entry.copyWith(scanDepth: () => 4)], messages: messages), [
+        '塔',
+      ]);
+      expect(
+        _sent(
+          [entry],
+          messages: messages,
+          settings: const WorldbookScanSettings(scanDepth: 10),
+        ),
+        ['塔'],
+      );
+      // Scanning nothing leaves only constant entries.
+      expect(
+        _sent([
+          _keyed('现', ['现在']).copyWith(scanDepth: () => 0),
+          _constant('常驻'),
+        ], messages: messages),
+        ['常驻'],
+      );
+      // A key does not match across two messages.
+      expect(
+        _sent([
+          _keyed('跨', ['最近现在', '现在最近']),
+        ], messages: messages),
+        isEmpty,
+      );
+    });
+
+    test('关键词与正文经过宏展开', () {
+      String expand(String text) => text.replaceAll('{{char}}', '青禾');
+      expect(
+        _sent(
+          [
+            _keyed('名', ['{{char}}'], content: '{{char}}住在钟楼。'),
+          ],
+          messages: ['青禾: 你好'],
+          expand: expand,
+        ),
+        ['青禾住在钟楼。'],
+      );
+      expect(
+        _sent(
+          [
+            _keyed('名', ['{{char}}']),
+          ],
+          messages: ['青禾: 你好'],
+        ),
+        isEmpty,
+      );
+    });
+  });
+
+  group('递归', () {
+    final chain = [
+      _keyed('一', ['钟楼'], content: '钟楼旁有码头。'),
+      _keyed('二', ['码头'], content: '码头停着渡船。'),
+      _keyed('三', ['渡船'], content: '渡船去往对岸。'),
+    ];
+
+    test('已触发词条的正文继续触发其他词条', () {
+      expect(_sent(chain, messages: ['去钟楼']), [
+        '钟楼旁有码头。',
+        '码头停着渡船。',
+        '渡船去往对岸。',
+      ]);
+      expect(
+        _sent(
+          chain,
+          messages: ['去钟楼'],
+          settings: const WorldbookScanSettings(recursive: false),
+        ),
+        ['钟楼旁有码头。'],
+      );
+    });
+
+    test('词条可以不触发别人、不被别人触发，或只被别人触发', () {
+      expect(
+        _sent(
+          [chain[0].copyWith(preventRecursion: true), chain[1]],
+          messages: ['去钟楼'],
+        ),
+        ['钟楼旁有码头。'],
+      );
+      expect(
+        _sent(
+          [chain[0], chain[1].copyWith(excludeRecursion: true), chain[2]],
+          messages: ['去钟楼'],
+        ),
+        ['钟楼旁有码头。'],
+      );
+      final delayed = chain[1].copyWith(delayUntilRecursion: true);
+      expect(_sent([delayed], messages: ['去码头']), isEmpty);
+      expect(_sent([chain[0], delayed], messages: ['去钟楼']), [
+        '钟楼旁有码头。',
+        '码头停着渡船。',
+      ]);
+      // A constant entry that waits needs some other entry to start a round.
+      final waiting = _constant('等待').copyWith(delayUntilRecursion: true);
+      expect(_sent([waiting]), isEmpty);
+      expect(_sent([waiting, _constant('常驻')]), ['等待', '常驻']);
+    });
+
+    test('互相触发的词条各发送一次', () {
+      expect(
+        _sent(
+          [
+            _keyed('甲', ['乙', '起点'], content: '甲提到乙'),
+            _keyed('乙', ['甲'], content: '乙提到甲'),
+          ],
+          messages: ['起点'],
+        ),
+        ['甲提到乙', '乙提到甲'],
+      );
+    });
+  });
+
+  group('互斥分组', () {
+    WorldbookEntry member(
+      String id, {
+      String group = '天气',
+      int weight = WorldbookEntry.defaultGroupWeight,
+      bool override = false,
+    }) => _constant(id)
+        .copyWith(group: group, groupWeight: weight, groupOverride: override);
+
+    test('同组同时触发时按权重抽取一条', () {
+      final entries = [member('晴', weight: 300), member('雨'), member('雪')];
+      // Weights 300 + 100 + 100: the roll picks by where it falls.
+      expect(_sent(entries, random: _Dice([0.0])), ['晴']);
+      expect(_sent(entries, random: _Dice([0.59])), ['晴']);
+      expect(_sent(entries, random: _Dice([0.7])), ['雨']);
+      expect(_sent(entries, random: _Dice([0.99])), ['雪']);
+    });
+
+    test('优先的词条直接胜出，不同分组互不影响', () {
+      final dice = _Dice(const []);
+      expect(
+        _sent([
+          member('晴'),
+          member('雨', override: true),
+          member('雪', override: true),
+          member('独', group: '别的'),
+          _constant('无组'),
+        ], random: dice),
+        ['雨', '独', '无组'],
+      );
+      expect(dice.used, 0);
+    });
+
+    test('分组里已有词条被发送后，后来触发的同组词条不再加入', () {
+      expect(
+        _sent([
+          member('晴').copyWith(content: '晴天适合去钟楼'),
+          WorldbookEntry(
+            id: 'late',
+            keys: const ['钟楼'],
+            content: '后来的雨',
+            group: '天气',
+            delayUntilRecursion: true,
+          ),
+        ]),
+        ['晴天适合去钟楼'],
+      );
+    });
+
+    test('一个词条可以属于多个分组', () {
+      final both = member('晴雨', group: '天气, 心情', override: true);
+      expect(_sent([both, member('雨'), member('闷', group: '心情')]), ['晴雨']);
+      expect(both.groups, ['天气', '心情']);
+    });
+  });
+
+  group('概率与预算', () {
+    test('概率不足的词条本次不发送，也不会在递归中重掷', () {
+      final half = _keyed('半', ['钟楼'], content: '钟楼').copyWith(probability: 50);
+      expect(_sent([half], messages: ['钟楼'], random: _Dice([0.49])), ['钟楼']);
+      expect(_sent([half], messages: ['钟楼'], random: _Dice([0.5])), isEmpty);
+
+      final dice = _Dice([0.9]);
+      expect(
+        _sent(
+          [half, _constant('常驻').copyWith(content: '又说钟楼')],
+          messages: ['钟楼'],
+          random: dice,
+        ),
+        ['又说钟楼'],
+      );
+      expect(dice.used, 1);
+
+      final never = _constant('零').copyWith(probability: 0);
+      expect(_sent([never], random: _Dice([0.0])), isEmpty);
+      final always = _Dice(const []);
+      expect(_sent([_constant('满')], random: always), ['满']);
+      expect(always.used, 0);
+    });
+
+    test('超出长度预算后只加入不受限制的词条，并停止递归', () {
+      const settings = WorldbookScanSettings(budget: 10);
+      // Each text counts with the line break that joins it.
+      expect(
+        _sent([
+          _constant('aaaa', order: 30),
+          _constant('bbbb', order: 20),
+          _constant('c', order: 10),
+        ], settings: settings),
+        ['bbbb', 'aaaa'],
+      );
+      expect(
+        _sent([
+          _constant('aaaa', order: 40),
+          _constant('bbbbb', order: 30),
+          _constant('c', order: 20),
+          _constant('dddddddd', order: 10).copyWith(ignoreBudget: true),
+        ], settings: settings),
+        ['dddddddd', 'aaaa'],
+      );
+      expect(
+        _sent([
+          _constant('钟楼钟楼钟楼', order: 30),
+          _constant('码头码头码头', order: 20),
+          _keyed('late', ['钟楼'], content: '递归', order: 10),
+        ], settings: settings),
+        ['钟楼钟楼钟楼'],
+      );
+    });
+  });
+
+  group('位置', () {
+    test('同一位置内次序大的靠后，次序相同按列出的顺序', () {
+      expect(
+        _sent([
+          _constant('乙', order: 50),
+          _constant('丁', order: 200),
+          _constant('甲', order: 50),
+          _constant('丙', order: 100),
+        ]),
+        ['乙', '甲', '丙', '丁'],
+      );
+    });
+
+    test('多本世界书一起排序，同一本书只算一次', () {
+      final first = _book([_constant('甲', order: 10)], id: 'first');
+      final second = _book([_constant('乙', order: 5)], id: 'second');
+      final lore = activateWorldbooks(
+        books: [first, second, first],
+        messages: const ['你好'],
+        random: _Dice(const []),
+      );
+      expect(lore.before, ['乙', '甲']);
+    });
+
+    test('正文按词条的位置分开，同一深度与身份的合为一段', () {
+      WorldbookEntry at(
+        String id,
+        WorldbookPosition position, {
+        int depth = WorldbookEntry.defaultDepth,
+        PromptRole role = PromptRole.system,
+        int order = WorldbookEntry.defaultOrder,
+      }) => _constant(
+        id,
+        order: order,
+      ).copyWith(position: position, depth: depth, role: role);
+
+      final lore = _activate([
+        at('前', WorldbookPosition.beforeCharacter),
+        at('后', WorldbookPosition.afterCharacter),
+        at('例前', WorldbookPosition.examplesTop),
+        at('例后', WorldbookPosition.examplesBottom),
+        at('深二', WorldbookPosition.atDepth, order: 20),
+        at('深一', WorldbookPosition.atDepth, order: 10),
+        at('浅', WorldbookPosition.atDepth, depth: 0),
+        at('用户', WorldbookPosition.atDepth, role: PromptRole.user),
+      ]);
+
+      expect(lore.before, ['前']);
+      expect(lore.after, ['后']);
+      expect(lore.examplesTop, ['例前']);
+      expect(lore.examplesBottom, ['例后']);
+      expect(
+        {
+          for (final block in lore.atDepth)
+            (block.depth, block.role): block.text,
+        },
+        {
+          (4, PromptRole.system): '深一\n深二',
+          (0, PromptRole.system): '浅',
+          (4, PromptRole.user): '用户',
+        },
+      );
+      expect(lore.isEmpty, isFalse);
+      expect(() => lore.before.add('x'), throwsUnsupportedError);
+    });
+  });
+}

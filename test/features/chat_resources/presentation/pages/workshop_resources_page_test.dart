@@ -1,16 +1,18 @@
-// 验证工坊资源页：预设的新建、编辑、导入与全局默认，以及其余资源仍用对话框编辑。
+// 验证工坊资源页：预设与世界书的新建、编辑、导入，预设的全局默认，以及其余资源仍用对话框编辑。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
-import 'package:nyx/features/chat_resources/domain/models/preset_import.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/preset_editor_page.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
+import 'package:nyx/features/chat_resources/presentation/pages/worldbook_editor_page.dart';
 import 'package:nyx/features/chat_resources/presentation/widgets/resource_editor.dart';
 
 import '../../../../support/memory_resource_catalog_repository.dart';
@@ -21,11 +23,26 @@ MemoryResourceCatalogRepository _with(List<Preset> presets) =>
       ResourceCatalogSnapshot(revision: 1, presets: presets),
     );
 
+Worldbook _town({int revision = 0}) => Worldbook(
+  id: 'town',
+  name: '小镇',
+  revision: revision,
+  entries: [
+    WorldbookEntry(id: 'tea', keys: const ['茶馆'], content: '彻夜不关。'),
+    WorldbookEntry(
+      id: 'rain',
+      content: '常年下雨。',
+      constant: true,
+      enabled: false,
+    ),
+  ],
+);
+
 Future<void> _pump(
   WidgetTester tester,
   MemoryResourceCatalogRepository repository, {
   ResourceKind kind = ResourceKind.preset,
-  Future<Preset?> Function()? onImportPreset,
+  Future<CatalogResource?> Function()? onImport,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(360, 800);
@@ -37,7 +54,7 @@ Future<void> _pump(
       home: WorkshopResourcesPage(
         kind: kind,
         repository: repository,
-        onImportPreset: onImportPreset,
+        onImport: onImport,
       ),
     ),
   );
@@ -54,7 +71,7 @@ Future<void> _menu(WidgetTester tester, String name, String action) async {
 void main() {
   testWidgets('the first preset is created on its own page', (tester) async {
     final repository = MemoryResourceCatalogRepository();
-    await _pump(tester, repository, onImportPreset: () async => null);
+    await _pump(tester, repository, onImport: () async => null);
 
     expect(find.text('还没有预设'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '导入预设文件'), findsOneWidget);
@@ -111,7 +128,7 @@ void main() {
       presetWithMain('a', '主', name: '甲', revision: 1),
     ]);
     final imported = newPresetDraft(id: 'imported', name: 'Roleplay v2');
-    await _pump(tester, repository, onImportPreset: () async => imported);
+    await _pump(tester, repository, onImport: () async => imported);
 
     // With presets listed, importing moves to the top bar.
     expect(find.widgetWithText(TextButton, '导入预设文件'), findsNothing);
@@ -127,17 +144,17 @@ void main() {
     tester,
   ) async {
     final repository = MemoryResourceCatalogRepository();
-    var issue = PresetImportIssue.notPreset;
+    var issue = ResourceImportIssue.unrecognized;
     await _pump(
       tester,
       repository,
-      onImportPreset: () async => throw PresetImportException(issue),
+      onImport: () async => throw ResourceImportException(issue),
     );
 
     for (final (next, message) in [
-      (PresetImportIssue.notPreset, '不是可识别的预设文件。'),
-      (PresetImportIssue.unreadable, '无法读取这个文件。'),
-      (PresetImportIssue.tooLarge, '预设内容超出限制。'),
+      (ResourceImportIssue.unrecognized, '不是可识别的预设文件。'),
+      (ResourceImportIssue.unreadable, '无法读取这个文件。'),
+      (ResourceImportIssue.tooLarge, '预设内容超出限制。'),
     ]) {
       issue = next;
       await tester.tap(find.widgetWithText(TextButton, '导入预设文件'));
@@ -153,8 +170,8 @@ void main() {
 
   testWidgets('choosing no file changes nothing', (tester) async {
     final repository = MemoryResourceCatalogRepository();
-    final picked = Completer<Preset?>();
-    await _pump(tester, repository, onImportPreset: () => picked.future);
+    final picked = Completer<CatalogResource?>();
+    await _pump(tester, repository, onImport: () => picked.future);
 
     await tester.tap(find.widgetWithText(TextButton, '导入预设文件'));
     await tester.pump();
@@ -174,7 +191,7 @@ void main() {
     await _pump(
       tester,
       repository,
-      onImportPreset: () async => newPresetDraft(id: 'imported', name: '导入'),
+      onImport: () async => newPresetDraft(id: 'imported', name: '导入'),
     );
 
     await tester.tap(find.widgetWithText(TextButton, '导入预设文件'));
@@ -241,6 +258,91 @@ void main() {
     expect(find.text('还没有预设'), findsOneWidget);
   });
 
+  testWidgets('a worldbook is created and edited on its own page', (
+    tester,
+  ) async {
+    final repository = MemoryResourceCatalogRepository();
+    await _pump(tester, repository, kind: ResourceKind.worldbook);
+
+    expect(find.text('还没有世界书'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '新建'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorldbookEditorPage), findsOneWidget);
+    expect(find.byType(ResourceEditor), findsNothing);
+    await tester.enterText(find.byKey(const Key('worldbook-name')), '小镇');
+    await tester.tap(find.widgetWithText(TextButton, '保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(WorldbookEditorPage), findsNothing);
+    expect(find.text('启用 0 / 0 个词条'), findsOneWidget);
+    expect(repository.catalog.worldbooks.single.revision, 1);
+
+    await tester.tap(find.text('小镇'));
+    await tester.pumpAndSettle();
+    expect(find.text('编辑世界书'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('worldbook-name')), '旧镇');
+    repository.saveFailure = ResourceCatalogIssue.conflict;
+    await tester.tap(find.widgetWithText(TextButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WorldbookEditorPage), findsOneWidget);
+    expect(find.text('资源已变更，请保留草稿并重新打开。'), findsOneWidget);
+    expect(repository.catalog.worldbooks.single.name, '小镇');
+  });
+
+  testWidgets('an imported worldbook joins the list', (tester) async {
+    final repository = MemoryResourceCatalogRepository();
+    await _pump(
+      tester,
+      repository,
+      kind: ResourceKind.worldbook,
+      onImport: () async => _town(),
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, '导入世界书文件'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('小镇'), findsOneWidget);
+    expect(find.text('启用 1 / 2 个词条'), findsOneWidget);
+    expect(repository.catalog.worldbooks.single.entries, _town().entries);
+    // With worldbooks listed, importing moves to the top bar.
+    expect(find.byTooltip('导入世界书文件'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('a file that is no worldbook says so in its own words', (
+    tester,
+  ) async {
+    final repository = MemoryResourceCatalogRepository();
+    CatalogResource? picked;
+    var issue = ResourceImportIssue.unrecognized;
+    await _pump(
+      tester,
+      repository,
+      kind: ResourceKind.worldbook,
+      onImport: () async => picked ?? (throw ResourceImportException(issue)),
+    );
+
+    for (final (next, message) in [
+      (ResourceImportIssue.unrecognized, '不是可识别的世界书文件。'),
+      (ResourceImportIssue.tooLarge, '世界书内容超出限制。'),
+    ]) {
+      issue = next;
+      await tester.tap(find.widgetWithText(TextButton, '导入世界书文件'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SnackBar, message), findsOneWidget);
+      ScaffoldMessenger.of(tester.element(find.byType(WorkshopResourcesPage)))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
+
+    // A resource of another kind is not put on this list.
+    picked = newPresetDraft(id: 'preset', name: '预设');
+    await tester.tap(find.widgetWithText(TextButton, '导入世界书文件'));
+    await tester.pumpAndSettle();
+    expect(repository.saves, 0);
+    expect(find.text('还没有世界书'), findsOneWidget);
+  });
+
   testWidgets('other resources keep the dialog and have nothing to import', (
     tester,
   ) async {
@@ -249,7 +351,7 @@ void main() {
       tester,
       repository,
       kind: ResourceKind.quickPhrase,
-      onImportPreset: () async => fail('not a preset list'),
+      onImport: () async => fail('not a preset list'),
     );
 
     expect(find.text('还没有快捷短语'), findsOneWidget);

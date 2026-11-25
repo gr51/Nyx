@@ -7,12 +7,14 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/preset_rules.dart';
 import '../../domain/services/safe_chat_pattern.dart';
+import '../../domain/services/worldbook_rules.dart';
 import 'catalog_json.dart';
 import 'preset_mapper.dart';
+import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
-  static const version = 3;
+  static const version = 4;
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
@@ -54,7 +56,14 @@ abstract final class ResourceCatalogMapper {
                   : PresetMapper.decode,
             )
             .toList(),
-        worldbooks: jsonList(map, 'worldbooks').map(_worldbook).toList(),
+        // Until version 4 an entry was keys, text and two switches.
+        worldbooks: jsonList(map, 'worldbooks')
+            .map(
+              documentVersion < 4
+                  ? WorldbookMapper.decodeLegacy
+                  : WorldbookMapper.decode,
+            )
+            .toList(),
         regexRules: jsonList(map, 'regexRules').map(_regex).toList(),
         quickPhrases: jsonList(map, phraseKey).map(_quickPhrase).toList(),
       );
@@ -79,20 +88,7 @@ abstract final class ResourceCatalogMapper {
         'defaultPresetId': snapshot.defaultPresetId,
         'presets': [for (final p in snapshot.presets) PresetMapper.encode(p)],
         'worldbooks': [
-          for (final b in snapshot.worldbooks)
-            {
-              ..._base(b),
-              'entries': [
-                for (final e in b.entries)
-                  {
-                    'id': e.id,
-                    'keys': e.keys,
-                    'content': e.content,
-                    'constant': e.constant,
-                    'enabled': e.enabled,
-                  },
-              ],
-            },
+          for (final b in snapshot.worldbooks) WorldbookMapper.encode(b),
         ],
         'regexRules': [
           for (final r in snapshot.regexRules)
@@ -152,24 +148,12 @@ abstract final class ResourceCatalogMapper {
           case null:
         }
       case Worldbook():
-        if (resource.entries.length > ResourceCatalogLimits.entries) {
-          _fail(ResourceCatalogIssue.tooLarge);
-        }
-        final ids = <String>{};
-        for (final entry in resource.entries) {
-          _id(entry.id);
-          if (!ids.add(entry.id)) _fail(ResourceCatalogIssue.invalid);
-          _text(entry.content, ResourceCatalogLimits.content);
-          if (entry.keys.length > ResourceCatalogLimits.keys) {
-            _fail(ResourceCatalogIssue.tooLarge);
-          }
-          if ((!entry.constant && entry.keys.isEmpty) ||
-              entry.keys.toSet().length != entry.keys.length) {
+        switch (checkWorldbook(resource)) {
+          case WorldbookProblem.invalid:
             _fail(ResourceCatalogIssue.invalid);
-          }
-          for (final key in entry.keys) {
-            _label(key, ResourceCatalogLimits.keyLength);
-          }
+          case WorldbookProblem.tooLarge:
+            _fail(ResourceCatalogIssue.tooLarge);
+          case null:
         }
       case RegexRule():
         if (resource.order < 0 ||
@@ -198,39 +182,6 @@ abstract final class ResourceCatalogMapper {
     'name': r.name,
     'revision': r.revision,
   };
-  static Worldbook _worldbook(Object? value) {
-    final m = jsonObject(value, {'id', 'name', 'revision', 'entries'});
-    return Worldbook(
-      id: jsonString(m, 'id'),
-      name: jsonString(m, 'name'),
-      revision: jsonInt(m, 'revision'),
-      entries: jsonList(
-        m,
-        'entries',
-        max: ResourceCatalogLimits.entries,
-      ).map(_entry).toList(),
-    );
-  }
-
-  static WorldbookEntry _entry(Object? value) {
-    final m = jsonObject(value, {
-      'id',
-      'keys',
-      'content',
-      'constant',
-      'enabled',
-    });
-    final keys = jsonList(m, 'keys', max: ResourceCatalogLimits.keys);
-    if (keys.any((k) => k is! String)) throw const FormatException();
-    return WorldbookEntry(
-      id: jsonString(m, 'id'),
-      keys: keys.cast<String>(),
-      content: jsonString(m, 'content'),
-      constant: jsonBool(m, 'constant'),
-      enabled: jsonBool(m, 'enabled'),
-    );
-  }
-
   static RegexRule _regex(Object? value) {
     final m = jsonObject(value, {
       'id',

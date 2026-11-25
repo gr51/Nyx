@@ -1,7 +1,10 @@
-// 验证定长匹配、原始世界书触发范围、出站消息隔离和回合重试的资源钉选。
+// 验证定长匹配、世界书只扫描原始对话、出站消息隔离和回合重试的资源钉选。
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
@@ -74,20 +77,16 @@ void main() {
   });
 
   group('世界书', () {
-    test('按会话书序用原文作不区分大小写的字面匹配，去重且最多三条', () {
+    test('只扫描原始对话，不读预设正文与替换结果，按会话书序固定修订', () {
       final first = _book('first', [
         _entry('preset', '不应读取预设正文', keys: ['preset-token']),
         _entry('regex', '不应读取正则输出', keys: ['rewritten']),
-        _entry('metachar', '不应把键视为模式', keys: ['h.story']),
         _entry('disabled', '已关闭', constant: true, enabled: false),
-        _entry('raw', 'lore-token', keys: ['raw.a+b', 'RAW.A+B']),
-        _entry('recursive', '不应递归触发', keys: ['lore-token']),
+        _entry('raw', 'lore-token', keys: ['RAW.A+B']),
         _entry('constant', '常驻', constant: true),
       ]);
       final second = _book('second', [
-        _entry('duplicate', 'lore-token', constant: true),
         _entry('history', '历史命中', keys: ['history']),
-        _entry('fourth', '超过条数', constant: true),
       ]);
       final catalog = ResourceCatalogSnapshot(
         presets: [_preset('style', 'preset-token')],
@@ -114,7 +113,7 @@ void main() {
         'HiStOrY',
         'before rewritten after',
       ]);
-      expect(result.lore, ['lore-token', '常驻', '历史命中']);
+      expect(result.lore.before, ['lore-token', '常驻', '历史命中']);
       expect(result.preset, same(catalog.presets.single));
       expect(result.pins.map((p) => p.id), [
         'style',
@@ -122,80 +121,50 @@ void main() {
         'second',
         'rewrite',
       ]);
-      expect(result.lore.clear, throwsUnsupportedError);
       expect(_contents(messages), before);
     });
 
-    test('提供宏上下文时展开命中条目的正文，匹配仍按原文', () {
+    test('没有选用世界书时不产生正文', () {
+      final result = _compiler.compileNewTurn(
+        catalog: ResourceCatalogSnapshot(
+          worldbooks: [
+            _book('book', [_entry('constant', '常驻', constant: true)]),
+          ],
+        ),
+        selection: const ChatResourceSelection.empty(),
+        messages: [_user('原文')],
+      );
+      expect(result.lore.isEmpty, isTrue);
+      expect(result.pins, isEmpty);
+    });
+
+    test('提供宏上下文时展开关键词与正文，并可按说话人的名字命中', () {
       final catalog = ResourceCatalogSnapshot(
         worldbooks: [
           _book('book', [
             _entry('named', '{{user}}认识{{char}}。', keys: ['{{char}}']),
-            _entry('expanded', '不应按展开后的名字命中', keys: ['青禾']),
+            _entry('speaker', '旅人在说话。', keys: ['旅人:']),
           ]),
         ],
       );
-      final messages = [_user('提到 {{char}}')];
-      ChatResourceCompileResult compile(MacroContext? macros) =>
+      ChatResourceCompileResult compile(String prompt, MacroContext? macros) =>
           _compiler.compile(
             catalog: catalog,
             selection: ChatResourceSelection(worldbookIds: ['book']),
-            messages: messages,
+            messages: [_user(prompt)],
             macros: macros,
+            random: Random(1),
           );
+      final macros = MacroContext(charName: '青禾', userName: '旅人');
 
-      final expanded = compile(MacroContext(charName: '青禾', userName: '旅人'));
-      expect(expanded.lore, ['旅人认识青禾。']);
+      final named = compile('提到青禾', macros);
+      expect(named.lore.before, ['旅人认识青禾。', '旅人在说话。']);
       // The conversation itself is sent as written.
-      expect(_contents(expanded.messages), ['提到 {{char}}']);
-      expect(compile(null).lore, ['{{user}}认识{{char}}。']);
-    });
-
-    test('2048 个原始字符是当前提示与历史共享的扫描预算，不拼接消息', () {
-      final book = _book('book', [
-        _entry('now', '当前', keys: ['now']),
-        _entry('late', '窗外', keys: ['outside']),
-        _entry('past', '较早历史', keys: ['past']),
-        _entry('split', '跨消息', keys: ['oknow', 'nowok']),
-        _entry('ok', '最新后缀', keys: ['ok']),
-      ]);
-      final catalog = ResourceCatalogSnapshot(worldbooks: [book]);
-      List<String> loreFor(String prompt) => _compiler
-          .compileNewTurn(
-            catalog: catalog,
-            selection: ChatResourceSelection(worldbookIds: ['book']),
-            messages: [_user('past'), _assistant('past-OK'), _user(prompt)],
-          )
-          .lore;
-      expect(loreFor('${'now'.padRight(2048, 'x')}outside'), ['当前']);
-      // 只剩两个字符可读取最近助手消息，恰好是 OK。
-      expect(loreFor('now'.padLeft(2046, 'x')), ['当前', '最新后缀']);
-    });
-
-    test('命中正文合计 1024 个字符，条目之间的分隔占预算', () {
-      final a = ''.padRight(510, 'a');
-      final b = ''.padRight(512, 'b');
-      final messages = [_user('原文')];
-      List<String> compile(String last) => _compiler
-          .compileNewTurn(
-            catalog: ResourceCatalogSnapshot(
-              worldbooks: [
-                _book('b', [
-                  _entry('one', a, constant: true),
-                  _entry('two', last, constant: true),
-                ]),
-              ],
-            ),
-            selection: ChatResourceSelection(worldbookIds: ['b']),
-            messages: messages,
-          )
-          .lore;
-      expect(compile(b), [a, b]);
-      expect(
-        () => compile('${b}b'),
-        _throwsKind(ChatResourceCompileFailureKind.limit),
-      );
-      expect(_contents(messages), ['原文']);
+      expect(_contents(named.messages), ['提到青禾']);
+      expect(compile('你好', macros).lore.before, ['旅人在说话。']);
+      // Without macros keys are literal and no speaker is named.
+      expect(compile('提到青禾', null).lore.isEmpty, isTrue);
+      expect(compile('写下 {{char}}', null).lore.before, ['{{user}}认识{{char}}。']);
     });
   });
 
@@ -251,7 +220,8 @@ void main() {
       final catalog = ResourceCatalogSnapshot(
         worldbooks: [
           _book('nohit', [
-            _entry('outside', '不应命中', keys: ['old-only', 'pending-only']),
+            // 只出现在扫描深度之外的旧消息里。
+            _entry('outside', '不应命中', keys: ['old-only']),
           ]),
         ],
         // 目录展示顺序与会话选择顺序相反。
@@ -294,7 +264,7 @@ void main() {
         'done now',
       ]);
       expect(result.messages.map((m) => m.role), messages.map((m) => m.role));
-      expect(result.lore, isEmpty);
+      expect(result.lore.isEmpty, isTrue);
       expect(result.preset, isNull);
       expect(result.pins, [
         _pin(ResourceKind.worldbook, 'nohit', 1),

@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import 'preset_prompt.dart';
+import 'worldbook_entry.dart';
 
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
 
@@ -104,6 +105,8 @@ final class Preset extends CatalogResource {
   );
 }
 
+/// Entries that add their text to a request when the conversation calls
+/// for them.
 final class Worldbook extends CatalogResource {
   Worldbook({
     required super.id,
@@ -111,27 +114,44 @@ final class Worldbook extends CatalogResource {
     required List<WorldbookEntry> entries,
     super.revision,
   }) : entries = List.unmodifiable(entries);
+
+  /// In the order they are listed; what is sent follows each entry's order.
   final List<WorldbookEntry> entries;
+
   @override
   ResourceKind get kind => ResourceKind.worldbook;
-  @override
-  Worldbook withRevision(int revision) =>
-      Worldbook(id: id, name: name, entries: entries, revision: revision);
-}
 
-final class WorldbookEntry {
-  WorldbookEntry({
-    required this.id,
-    required List<String> keys,
-    required this.content,
-    this.constant = false,
-    this.enabled = true,
-  }) : keys = List.unmodifiable(keys);
-  final String id;
-  final List<String> keys;
-  final String content;
-  final bool constant;
-  final bool enabled;
+  @override
+  Worldbook withRevision(int revision) => copyWith(revision: revision);
+
+  Worldbook copyWith({
+    String? name,
+    List<WorldbookEntry>? entries,
+    int? revision,
+  }) => Worldbook(
+    id: id,
+    name: name ?? this.name,
+    entries: entries ?? this.entries,
+    revision: revision ?? this.revision,
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! Worldbook ||
+        other.id != id ||
+        other.name != name ||
+        other.revision != revision ||
+        other.entries.length != entries.length) {
+      return false;
+    }
+    for (var index = 0; index < entries.length; index++) {
+      if (other.entries[index] != entries[index]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, revision, Object.hashAll(entries));
 }
 
 final class RegexRule extends CatalogResource {

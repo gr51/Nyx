@@ -1,0 +1,431 @@
+// 验证世界书文件的导入：SillyTavern 世界书与角色卡 lorebook 两种写法、位置与取值的换算，及各类不可用文件。
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/services/worldbook_rules.dart';
+
+Worldbook _import(Object? json, {String name = '文件名'}) {
+  var next = 0;
+  return importStWorldbook(
+    utf8.encode(jsonEncode(json)),
+    name: name,
+    newId: () => 'new-${++next}',
+  );
+}
+
+/// A world file holding [entries], numbered as SillyTavern does.
+Map<String, dynamic> _world(List<Map<String, dynamic>> entries) => {
+  'entries': {
+    for (final (index, entry) in entries.indexed)
+      '$index': {'uid': index, ...entry},
+  },
+};
+
+WorldbookEntry _one(Map<String, dynamic> entry) =>
+    _import(_world([entry])).entries.single;
+
+Matcher _fails(ResourceImportIssue issue) => throwsA(
+  isA<ResourceImportException>().having((error) => error.issue, 'issue', issue),
+);
+
+void main() {
+  group('SillyTavern 世界书', () {
+    test('词条的各项设置按原样读入', () {
+      final book = _import(
+        _world([
+          {
+            'key': ['钟楼', ' Bell Tower '],
+            'keysecondary': ['夜'],
+            'comment': '钟楼',
+            'content': '钟楼在北边。',
+            'constant': false,
+            'selective': true,
+            'selectiveLogic': 2,
+            'order': 250,
+            'position': 4,
+            'disable': true,
+            'probability': 60,
+            'useProbability': true,
+            'depth': 2,
+            'role': 2,
+            'group': '地点',
+            'groupOverride': true,
+            'groupWeight': 40,
+            'scanDepth': 6,
+            'caseSensitive': true,
+            'matchWholeWords': false,
+            'excludeRecursion': true,
+            'preventRecursion': true,
+            'delayUntilRecursion': true,
+            'ignoreBudget': true,
+            // Not acted on by this app.
+            'sticky': 3,
+            'vectorized': true,
+          },
+          {'key': <String>[], 'content': '常驻', 'constant': true},
+        ]),
+      );
+
+      expect(book.id, 'new-1');
+      expect(book.name, '文件名');
+      expect(book.revision, 0);
+      expect(book.entries, [
+        WorldbookEntry(
+          id: 'new-2',
+          name: '钟楼',
+          keys: const ['钟楼', 'Bell Tower'],
+          secondaryKeys: const ['夜'],
+          logic: WorldbookKeyLogic.notAny,
+          content: '钟楼在北边。',
+          enabled: false,
+          order: 250,
+          position: WorldbookPosition.atDepth,
+          depth: 2,
+          role: PromptRole.assistant,
+          probability: 60,
+          caseSensitive: true,
+          matchWholeWords: false,
+          scanDepth: 6,
+          excludeRecursion: true,
+          preventRecursion: true,
+          delayUntilRecursion: true,
+          ignoreBudget: true,
+          group: '地点',
+          groupOverride: true,
+          groupWeight: 40,
+        ),
+        WorldbookEntry(id: 'new-3', content: '常驻', constant: true),
+      ]);
+      expect(checkWorldbook(book), isNull);
+    });
+
+    test('位置编号换成对应的位置', () {
+      for (final (number, position) in [
+        (0, WorldbookPosition.beforeCharacter),
+        (1, WorldbookPosition.afterCharacter),
+        (4, WorldbookPosition.atDepth),
+        (5, WorldbookPosition.examplesTop),
+        (6, WorldbookPosition.examplesBottom),
+        (99, WorldbookPosition.beforeCharacter),
+      ]) {
+        final entry = _one({
+          'key': ['k'],
+          'content': 'c',
+          'position': number,
+        });
+        expect(entry.position, position, reason: '$number');
+        expect(entry.enabled, isTrue);
+        expect(entry.depth, WorldbookEntry.defaultDepth);
+      }
+      expect(
+        _one({
+          'key': ['k'],
+          'content': 'c',
+        }).position,
+        WorldbookPosition.beforeCharacter,
+      );
+    });
+
+    test('作者注释位置改为插入对话，等待宏引用的词条导入后停用', () {
+      for (final number in [2, 3]) {
+        final entry = _one({
+          'key': ['k'],
+          'content': 'c',
+          'position': number,
+          'depth': 9,
+        });
+        expect(entry.position, WorldbookPosition.atDepth);
+        expect(entry.depth, 4);
+        expect(entry.enabled, isTrue);
+      }
+      final outlet = _one({
+        'key': ['k'],
+        'content': 'c',
+        'position': 7,
+      });
+      expect(outlet.enabled, isFalse);
+      expect(outlet.position, WorldbookPosition.beforeCharacter);
+    });
+
+    test('未启用的附加条件与概率不生效', () {
+      final entry = _one({
+        'key': ['k'],
+        'keysecondary': ['夜'],
+        'selective': false,
+        'content': 'c',
+        'probability': 30,
+        'useProbability': false,
+      });
+      expect(entry.secondaryKeys, isEmpty);
+      expect(entry.probability, 100);
+      expect(
+        _one({
+          'key': ['k'],
+          'content': 'c',
+          'probability': 30,
+        }).probability,
+        30,
+      );
+    });
+
+    test('越界的数值收进范围，缺失或错型的字段取默认值', () {
+      final clamped = _one({
+        'key': ['k'],
+        'content': 'c',
+        'order': 1e9,
+        'position': 4,
+        'depth': -3,
+        'probability': 250,
+        'groupWeight': 0,
+        'scanDepth': 5000,
+        'role': 1,
+      });
+      expect(clamped.order, WorldbookEntry.maxOrder);
+      expect(clamped.depth, 0);
+      expect(clamped.probability, 100);
+      expect(clamped.groupWeight, 1);
+      expect(clamped.scanDepth, WorldbookEntry.maxScanDepth);
+      expect(clamped.role, PromptRole.user);
+
+      final loose = _one({
+        'key': 'a, b,,a',
+        'content': 7,
+        'comment': ['x'],
+        'order': '10',
+        'caseSensitive': 'yes',
+        'scanDepth': null,
+        'group': 3,
+        'delayUntilRecursion': 2,
+        'constant': 1,
+      });
+      expect(loose.keys, ['a', 'b']);
+      expect(loose.content, '');
+      expect(loose.name, '');
+      expect(loose.order, WorldbookEntry.defaultOrder);
+      expect(loose.caseSensitive, isNull);
+      expect(loose.scanDepth, isNull);
+      expect(loose.group, '');
+      expect(loose.delayUntilRecursion, isTrue);
+      expect(loose.constant, isFalse);
+    });
+
+    test('关键词与名称整理成单行，超出的部分截去', () {
+      final entry = _one({
+        'key': [
+          '两\n行',
+          ''.padRight(300, 'k'),
+          for (var index = 0; index < 80; index++) 'key-$index',
+          1,
+          '  ',
+        ],
+        'comment': '名\t称${''.padRight(200, '长')}',
+        'content': '含\u0000字符',
+      });
+      expect(entry.keys.length, ResourceCatalogLimits.keys);
+      expect(entry.keys.first, '两 行');
+      expect(entry.keys[1].length, ResourceCatalogLimits.keyLength);
+      expect(entry.name.length, ResourceCatalogLimits.name);
+      expect(entry.name, startsWith('名 称'));
+      expect(entry.content, '含字符');
+      expect(
+        checkWorldbook(
+          _import(
+            _world([
+              {
+                'key': ['k'],
+                'content': 'c',
+              },
+            ]),
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('文件自带的名称优先于文件名，都没有时用占位名', () {
+      expect(_import({..._world([]), 'name': ' 北城 '}).name, '北城');
+      expect(_import(_world([]), name: '').name, '导入的世界书');
+      expect(_import({..._world([]), 'name': 3}, name: '我的书').name, '我的书');
+    });
+
+    test('词条按文件中的顺序排列，不是对象的项跳过', () {
+      final book = _import({
+        'entries': {
+          '7': {
+            'key': ['a'],
+            'content': '甲',
+          },
+          '2': 'broken',
+          '3': {
+            'key': ['b'],
+            'content': '乙',
+          },
+        },
+      });
+      expect(book.entries.map((entry) => entry.content), ['甲', '乙']);
+      expect(book.entries.map((entry) => entry.id), ['new-2', 'new-3']);
+    });
+  });
+
+  group('角色卡 lorebook', () {
+    final entry = {
+      'keys': ['钟楼'],
+      'secondary_keys': ['夜'],
+      'content': '钟楼在北边。',
+      'name': '钟楼',
+      'enabled': false,
+      'insertion_order': 30,
+      'constant': true,
+      'selective': true,
+      'position': 'after_char',
+      'extensions': {
+        'position': 4,
+        'depth': 1,
+        'role': 1,
+        'probability': 50,
+        'useProbability': true,
+        'selectiveLogic': 3,
+        'group': '地点',
+        'group_override': true,
+        'group_weight': 20,
+        'scan_depth': 3,
+        'case_sensitive': false,
+        'match_whole_words': true,
+        'exclude_recursion': true,
+        'prevent_recursion': true,
+        'delay_until_recursion': true,
+        'ignore_budget': true,
+      },
+    };
+    final expected = WorldbookEntry(
+      id: 'new-2',
+      name: '钟楼',
+      keys: const ['钟楼'],
+      secondaryKeys: const ['夜'],
+      logic: WorldbookKeyLogic.andAll,
+      content: '钟楼在北边。',
+      constant: true,
+      enabled: false,
+      order: 30,
+      position: WorldbookPosition.atDepth,
+      depth: 1,
+      role: PromptRole.user,
+      probability: 50,
+      caseSensitive: false,
+      matchWholeWords: true,
+      scanDepth: 3,
+      excludeRecursion: true,
+      preventRecursion: true,
+      delayUntilRecursion: true,
+      ignoreBudget: true,
+      group: '地点',
+      groupOverride: true,
+      groupWeight: 20,
+    );
+
+    test('单独的 lorebook、lorebook_v3 文件与角色卡内嵌的都能读', () {
+      final book = {
+        'name': '北城',
+        'entries': [entry],
+      };
+      for (final json in [
+        book,
+        {'spec': 'lorebook_v3', 'data': book},
+        {
+          'spec': 'chara_card_v2',
+          'data': {'name': '青禾', 'character_book': book},
+        },
+      ]) {
+        final imported = _import(json);
+        expect(imported.name, '北城');
+        expect(imported.entries, [expected]);
+      }
+    });
+
+    test('没有扩展字段时只分角色设定前后两处', () {
+      WorldbookEntry plain(Object? position) => _import({
+        'entries': [
+          {
+            'keys': ['k'],
+            'content': 'c',
+            'position': ?position,
+          },
+        ],
+      }).entries.single;
+
+      expect(plain('before_char').position, WorldbookPosition.beforeCharacter);
+      expect(plain('after_char').position, WorldbookPosition.afterCharacter);
+      expect(plain(null).position, WorldbookPosition.afterCharacter);
+      expect(plain(null).enabled, isTrue);
+      expect(plain(null).order, WorldbookEntry.defaultOrder);
+    });
+  });
+
+  test('不是文本或不是世界书的文件说明原因', () {
+    for (final bytes in [
+      utf8.encode('{"entries": {'),
+      const [0xff, 0xfe, 0x00],
+      const <int>[],
+    ]) {
+      expect(
+        () => importStWorldbook(bytes, name: 'x'),
+        _fails(ResourceImportIssue.unreadable),
+      );
+    }
+    for (final json in [
+      const [],
+      'book',
+      const {'name': '没有词条'},
+      const {'entries': 'none'},
+      // A preset is JSON too, and so is a card without a lorebook.
+      const {'prompts': []},
+      const {
+        'spec': 'chara_card_v2',
+        'data': {'name': '青禾'},
+      },
+      const {
+        'data': {'character_book': 'none'},
+      },
+    ]) {
+      expect(() => _import(json), _fails(ResourceImportIssue.unrecognized));
+    }
+  });
+
+  test('词条过多或正文过长的文件算过大', () {
+    final entry = {
+      'key': ['k'],
+      'content': 'c',
+    };
+    expect(
+      () => _import(_world(List.filled(1001, entry))),
+      _fails(ResourceImportIssue.tooLarge),
+    );
+    expect(_import(_world(List.filled(1000, entry))).entries.length, 1000);
+    expect(
+      () => _import(
+        _world([
+          {
+            'key': ['k'],
+            'content': ''.padRight(32769, '文'),
+          },
+        ]),
+      ),
+      _fails(ResourceImportIssue.tooLarge),
+    );
+    final full = {
+      'key': ['k'],
+      'content': ''.padRight(32768, '文'),
+    };
+    expect(_import(_world(List.filled(16, full))).entries.length, 16);
+    expect(
+      () => _import(_world(List.filled(17, full))),
+      _fails(ResourceImportIssue.tooLarge),
+    );
+  });
+}

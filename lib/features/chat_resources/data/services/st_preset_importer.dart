@@ -1,15 +1,14 @@
 // 把 SillyTavern 的对话补全预设 JSON 转成本应用的预设：条目、顺序、开关与采样参数。
-import 'dart:convert';
-
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
-import '../../domain/models/preset_import.dart';
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/resource_import.dart';
 import '../../domain/services/preset_rules.dart';
+import 'import_json.dart';
 
 const _slots = <String, PresetSlot>{
   'main': PresetSlot.main,
@@ -29,7 +28,6 @@ const _sharedOrderIds = ['100001', '100000'];
 const _inChat = 1;
 const _defaultNewChat = '[Start a new Chat]';
 const _defaultNewExampleChat = '[Example Chat]';
-final _controls = RegExp(r'[\x00-\x1f\x7f]');
 
 /// Reads a preset exported by SillyTavern or a compatible app.
 ///
@@ -42,22 +40,17 @@ Preset importStPreset(
   required String name,
   String Function() newId = newOpaqueId,
 }) {
-  final Object? root;
-  try {
-    root = jsonDecode(utf8.decode(bytes));
-  } on FormatException {
-    throw const PresetImportException(PresetImportIssue.unreadable);
-  }
-  if (root is! Map<String, dynamic> || root['prompts'] is! List) {
-    throw const PresetImportException(PresetImportIssue.notPreset);
+  final root = importJsonObject(bytes);
+  if (root['prompts'] is! List) {
+    throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
   final prompts = _StPrompts(root, newId).read();
   if (prompts.length > ResourceCatalogLimits.prompts) {
-    throw const PresetImportException(PresetImportIssue.tooLarge);
+    throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
   final preset = Preset(
     id: newId(),
-    name: _label(name, '导入的预设'),
+    name: importLabel(name, '导入的预设'),
     prompts: prompts,
     sampling: _sampling(root),
     newChatPrompt: _heading(root['new_chat_prompt'], _defaultNewChat),
@@ -69,9 +62,9 @@ Preset importStPreset(
   );
   switch (checkPreset(preset)) {
     case PresetProblem.tooLarge:
-      throw const PresetImportException(PresetImportIssue.tooLarge);
+      throw const ResourceImportException(ResourceImportIssue.tooLarge);
     case PresetProblem.invalid:
-      throw const PresetImportException(PresetImportIssue.notPreset);
+      throw const ResourceImportException(ResourceImportIssue.unrecognized);
     case null:
       return preset;
   }
@@ -149,7 +142,7 @@ final class _StPrompts {
         ? content.replaceAll('\u0000', '')
         : '';
     if (text.length > ResourceCatalogLimits.promptContent) {
-      throw const PresetImportException(PresetImportIssue.tooLarge);
+      throw const ResourceImportException(ResourceImportIssue.tooLarge);
     }
     final position = definition?['injection_position'];
     final trigger = definition?['injection_trigger'];
@@ -157,7 +150,7 @@ final class _StPrompts {
       id: ResourceCatalogLimits.validId(identifier) && _ids.add(identifier)
           ? identifier
           : _freshId(),
-      name: _label(definition?['name'], identifier),
+      name: importLabel(definition?['name'], identifier),
       slot: slot,
       role: switch (definition?['role']) {
         'user' => PromptRole.user,
@@ -170,13 +163,13 @@ final class _StPrompts {
           (enabled || slot == PresetSlot.history) &&
           (trigger is! List || trigger.isEmpty || trigger.contains('normal')),
       depth: position == _inChat && (slot?.allowsDepth ?? true)
-          ? _bounded(
+          ? importBounded(
               definition?['injection_depth'],
               PresetPrompt.defaultDepth,
               PresetPrompt.maxDepth,
             )
           : null,
-      order: _bounded(
+      order: importBounded(
         definition?['injection_order'],
         PresetPrompt.defaultOrder,
         PresetPrompt.maxOrder,
@@ -236,22 +229,9 @@ SamplingParameters _sampling(Map<String, dynamic> root) {
   );
 }
 
-int _bounded(Object? value, int fallback, int max) =>
-    value is num && value.isFinite ? value.round().clamp(0, max) : fallback;
-
 String _heading(Object? value, String fallback) {
   final text = value is String ? value.replaceAll('\u0000', '') : fallback;
   return text.length > ResourceCatalogLimits.presetHeading
       ? text.substring(0, ResourceCatalogLimits.presetHeading)
       : text;
-}
-
-/// A single-line label no longer than a resource name.
-String _label(Object? value, String fallback) {
-  var text = value is String ? value.replaceAll(_controls, ' ').trim() : '';
-  if (text.isEmpty) text = fallback.replaceAll(_controls, ' ').trim();
-  if (text.length > ResourceCatalogLimits.name) {
-    text = text.substring(0, ResourceCatalogLimits.name).trim();
-  }
-  return text.isEmpty ? '未命名' : text;
 }
