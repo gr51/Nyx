@@ -5,11 +5,16 @@ import 'package:nyx/core/widgets/confirm_delete.dart';
 import '../../domain/models/chat_session.dart';
 
 class ChatSessionActions extends StatelessWidget {
-  const ChatSessionActions({super.key, required this.session, this.onRename, this.onDelete});
+  const ChatSessionActions({super.key, required this.session, this.onRename, this.onDelete,
+    this.onTogglePin, this.onToggleArchive, this.pinned = false, this.archived = false});
 
   final ChatSession session;
   final Future<bool> Function(String)? onRename;
   final Future<bool> Function()? onDelete;
+  final Future<bool> Function()? onTogglePin;
+  final Future<bool> Function()? onToggleArchive;
+  final bool pinned;
+  final bool archived;
 
   Future<void> _select(BuildContext context, bool delete) async {
     final messenger = ScaffoldMessenger.of(context);
@@ -34,14 +39,24 @@ class ChatSessionActions extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<bool>(
+  Widget build(BuildContext context) => PopupMenuButton<String>(
     key: ValueKey('session-actions:${session.id}'),
     tooltip: '对话操作',
-    enabled: onRename != null || onDelete != null,
-    onSelected: (action) => _select(context, action),
+    enabled: onRename != null || onDelete != null || onTogglePin != null || onToggleArchive != null,
+    onSelected: (action) async {
+      if (action == 'rename' || action == 'delete') {
+        await _select(context, action == 'delete');
+      } else if (action == 'pin') {
+        await onTogglePin?.call();
+      } else if (action == 'archive') {
+        await onToggleArchive?.call();
+      }
+    },
     itemBuilder: (_) => [
-      if (onRename != null) const PopupMenuItem(value: false, child: Text('重命名')),
-      if (onDelete != null) const PopupMenuItem(value: true, child: Text('删除')),
+      if (onTogglePin != null) PopupMenuItem(value: 'pin', child: Text(pinned ? '取消置顶' : '置顶')),
+      if (onToggleArchive != null) PopupMenuItem(value: 'archive', child: Text(archived ? '取消归档' : '归档')),
+      if (onRename != null) const PopupMenuItem(value: 'rename', child: Text('重命名')),
+      if (onDelete != null) const PopupMenuItem(value: 'delete', child: Text('删除')),
     ],
   );
 }

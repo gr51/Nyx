@@ -21,6 +21,9 @@ class ChatHistoryDrawer extends StatelessWidget {
     this.onRetrySave,
     this.onRetryLoad,
     this.sessionActions,
+    this.controls,
+    this.emptyMessage = '还没有对话',
+    this.isPinned,
   });
 
   final VoidCallback? onOpenCharacters;
@@ -36,6 +39,9 @@ class ChatHistoryDrawer extends StatelessWidget {
   final ValueChanged<String>? onRetrySave;
   final VoidCallback? onRetryLoad;
   final Widget? Function(ChatSession)? sessionActions;
+  final Widget? controls;
+  final String emptyMessage;
+  final bool Function(String)? isPinned;
 
   @override
   Widget build(BuildContext context) {
@@ -70,12 +76,15 @@ class ChatHistoryDrawer extends StatelessWidget {
                 key: const ValueKey('chat-history-scroll'),
                 primary: false,
                 slivers: [
+                  if (controls != null) SliverToBoxAdapter(child: Padding(
+                    padding: const EdgeInsets.all(12), child: controls)),
                   SliverToBoxAdapter(
                     child: ChatHistoryState(
                       loading: loading,
                       loadFailed: loadFailed,
                       hasUnreadableRecords: hasUnreadableRecords,
                       empty: sessions.isEmpty,
+                      emptyMessage: emptyMessage,
                       onRetryLoad: onRetryLoad,
                     ),
                   ),
@@ -93,6 +102,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                             onOpen: () => onOpenSession?.call(session.id),
                             onRetrySave: () => onRetrySave?.call(session.id),
                             actions: sessionActions?.call(session),
+                            pinned: isPinned?.call(session.id) ?? false,
                           );
                         },
                         separatorBuilder: (context, index) =>

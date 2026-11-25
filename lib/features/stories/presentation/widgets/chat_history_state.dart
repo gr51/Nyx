@@ -8,6 +8,7 @@ class ChatHistoryState extends StatelessWidget {
     this.loadFailed = false,
     this.hasUnreadableRecords = false,
     this.empty = false,
+    this.emptyMessage = '还没有对话',
     this.onRetryLoad,
   });
 
@@ -15,6 +16,7 @@ class ChatHistoryState extends StatelessWidget {
   final bool loadFailed;
   final bool hasUnreadableRecords;
   final bool empty;
+  final String emptyMessage;
   final VoidCallback? onRetryLoad;
 
   @override
@@ -27,7 +29,7 @@ class ChatHistoryState extends StatelessWidget {
         : hasUnreadableRecords
         ? '部分对话无法读取，原文件已保留。仍可打开其他对话。'
         : empty
-        ? '还没有对话'
+        ? emptyMessage
         : null;
     if (message == null) return const SizedBox.shrink();
     return Padding(
