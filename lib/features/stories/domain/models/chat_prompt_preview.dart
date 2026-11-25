@@ -1,0 +1,48 @@
+// 只保留有界角色标记请求文本，展示截断不参与真实请求裁剪。
+import 'chat_message.dart';
+
+final class ChatPromptPreview {
+  ChatPromptPreview._(this.messages, this.omitted, this.isRetry);
+  static const maxMessages = 200;
+  static const maxTextCodeUnits = 65536;
+  factory ChatPromptPreview.fromMessages(
+    List<ChatMessage> request, {
+    required bool isRetry,
+  }) {
+    final shown = <ChatMessage>[];
+    var remaining = maxTextCodeUnits;
+    var omitted = false;
+    for (final message in request) {
+      remaining -= message.role.value.length + 3 + (shown.isEmpty ? 0 : 2);
+      if (shown.length == maxMessages || remaining <= 0) {
+        omitted = true;
+        break;
+      }
+      var end = message.content.length;
+      if (end > remaining) {
+        end = remaining;
+        if (end > 0 &&
+            message.content.codeUnitAt(end - 1) >= 0xd800 &&
+            message.content.codeUnitAt(end - 1) <= 0xdbff)
+          end--;
+        omitted = true;
+      }
+      shown.add(
+        ChatMessage(
+          role: message.role,
+          content: message.content.substring(0, end),
+        ),
+      );
+      remaining -= end;
+      if (omitted) break;
+    }
+    return ChatPromptPreview._(List.unmodifiable(shown), omitted, isRetry);
+  }
+  final List<ChatMessage> messages;
+  final bool omitted;
+  final bool isRetry;
+  String get requestText => [
+    for (final message in messages)
+      '[${message.role.value}]\n${message.content}',
+  ].join('\n\n');
+}
