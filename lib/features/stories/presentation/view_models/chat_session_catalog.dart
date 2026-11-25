@@ -29,6 +29,12 @@ final class ChatSessionCatalog {
   bool get ready => !loading && !loadFailed;
   ChatSession? find(String id) => _sessions[id];
 
+  void remove(ChatSession session) {
+    if (!identical(find(session.id), session)) return;
+    _sessions.remove(session.id);
+    if (identical(current, session)) current = null;
+  }
+
   String nextId(String prefix) => '$prefix-${newOpaqueId()}';
 
   Future<void> load() {

@@ -9,7 +9,8 @@ import '../services/chat_session_file_store.dart';
 import '../services/chat_session_mapper.dart';
 import '../services/chat_session_portrait_resolver.dart';
 
-final class LocalChatSessionRepository implements ChatSessionRepository {
+final class LocalChatSessionRepository
+    implements ChatSessionRepository, ChatSessionDeletion {
   const LocalChatSessionRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this.directoryName = ChatSessionFileStore.defaultDirectoryName,
@@ -79,29 +80,66 @@ final class LocalChatSessionRepository implements ChatSessionRepository {
       final documents = await _fileStore.documents(await _documentsDirectory());
       final root = (await _fileStore.root(documents, create: true))!;
       final destination = _fileStore.sessionFile(root, snapshot.id);
-      final key = Platform.isWindows
-          ? destination.path.toLowerCase()
-          : destination.path;
-      final previous = _writes[key] ?? Future<void>.value();
-      final operation = previous.then((_) async {
+      await _enqueue(destination, () async {
         if (!await _shouldPublish(root, snapshot, bytes)) return;
         final pending = await _fileStore.stage(root, snapshot.id, bytes);
         // Recheck after IO, never overwrite a newly corrupt/foreign main file.
         if (!await _shouldPublish(root, snapshot, bytes)) return;
         await _fileStore.publish(pending, destination);
       });
-      // The queue continues after a failed write; callers still see the failure.
-      final settled = operation.then<void>((_) {}, onError: (Object _) {});
-      _writes[key] = settled;
-      try {
-        await operation;
-      } finally {
-        if (identical(_writes[key], settled)) _writes.remove(key);
-      }
     } on ChatSessionFailure {
       rethrow;
     } catch (_) {
       throw const ChatSessionFailure(ChatSessionFailureKind.save);
+    }
+  }
+
+  Future<void> _enqueue(File file, Future<void> Function() action) async {
+    final key = Platform.isWindows ? file.path.toLowerCase() : file.path;
+    final previous = _writes[key] ?? Future<void>.value();
+    final operation = previous.then((_) => action());
+    final settled = operation.then<void>((_) {}, onError: (Object _) {});
+    _writes[key] = settled;
+    try {
+      await operation;
+    } finally {
+      if (identical(_writes[key], settled)) _writes.remove(key);
+    }
+  }
+
+  @override
+  Future<void> delete(ChatSessionSnapshot snapshot, {required int savedRevision}) async {
+    try {
+      if (!ChatSessionMapper.isSafeId(snapshot.id)) _conflict();
+      final documents = await _fileStore.documents(await _documentsDirectory());
+      final root = await _fileStore.root(documents, create: false);
+      if (root == null) return;
+      final file = _fileStore.sessionFile(root, snapshot.id);
+      await _enqueue(file, () async {
+        await _fileStore.checkRoot(root);
+        final kind = await _fileStore.childType(root, '${snapshot.id}.json');
+        if (kind == FileSystemEntityType.notFound) return;
+        if (kind != FileSystemEntityType.file) _conflict();
+        final stored = ChatSessionMapper.decode(await _fileStore.read(file),
+            fileId: snapshot.id, recoverInterrupted: false);
+        if (stored.character.id != snapshot.character.id ||
+            !stored.createdAt.isAtSameMomentAs(snapshot.createdAt) ||
+            stored.revision != savedRevision) _conflict();
+        if (snapshot.revision == savedRevision) {
+          final expected = ChatSessionMapper.encodeBytes(snapshot);
+          final actual = ChatSessionMapper.encodeBytes(stored);
+          if (expected.length != actual.length) _conflict();
+          for (var i = 0; i < expected.length; i++) {
+            if (expected[i] != actual[i]) _conflict();
+          }
+        }
+        await _fileStore.checkRoot(root);
+        await file.delete();
+      });
+    } on ChatSessionFailure {
+      rethrow;
+    } catch (_) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.delete);
     }
   }
 

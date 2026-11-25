@@ -10,6 +10,7 @@ import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_resource_selection.dart';
+import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
@@ -24,7 +25,7 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  static const currentVersion = 10;
+  static const currentVersion = 12;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -94,6 +95,7 @@ abstract final class ChatSessionMapper {
       'appearance': ChatAppearanceMapper.encode(value.appearanceOverrides),
       'id': value.id,
       'revision': value.revision,
+      'customTitle': value.customTitle,
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       'character': <String, Object?>{
@@ -180,7 +182,7 @@ abstract final class ChatSessionMapper {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
     // Version 9 is reserved for the separately integrated worldbook timing schema.
-    if (version is! int || version < 1 || version == 9 || version > currentVersion) _invalid();
+    if (version is! int || version < 1 || version == 9 || version == 11 || version > currentVersion) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -189,6 +191,7 @@ abstract final class ChatSessionMapper {
       if (version >= 5) 'pluginGrants',
       if (version >= 7) 'personaId',
       if (version >= 10) 'openingVisibility',
+      if (version >= 12) 'customTitle',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -286,8 +289,12 @@ abstract final class ChatSessionMapper {
         ? _enum(ChatMessageVisibility.values, root['openingVisibility'])
         : ChatMessageVisibility.visible;
     if (openingVisibility == ChatMessageVisibility.deleted && opening.isNotEmpty) _invalid();
+    final customTitle = root['customTitle'];
+    if (customTitle != null &&
+        (customTitle is! String || !ChatSession.isValidTitle(customTitle))) _invalid();
     return ChatSessionSnapshot(
       id: fileId,
+      customTitle: customTitle as String?,
       character: character,
       opening: opening,
       openingVisibility: openingVisibility,

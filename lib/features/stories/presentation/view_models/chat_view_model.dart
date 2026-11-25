@@ -84,7 +84,8 @@ final class ChatViewModel extends ChangeNotifier {
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
-    if (_disposed || !_catalog.ready || session == null) return null;
+    if (_disposed || !_catalog.ready || session == null ||
+        _persistence.isDeleting(session.id)) return null;
     return ChatSessionSettingsToken(
       sessionId: session.id,
       epoch: _settingsEpoch,
@@ -95,16 +96,56 @@ final class ChatViewModel extends ChangeNotifier {
       !_disposed &&
       _catalog.ready &&
       token.epoch == _settingsEpoch &&
-      token.sessionId == sessionId;
+      token.sessionId == sessionId && !_persistence.isDeleting(token.sessionId);
 
   bool get canChangeModel =>
       captureSettings() != null &&
       !busy &&
       !_editingMessage &&
+      !_persistence.isDeleting(sessionId!) &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
 
   bool get canChangeResources => canChangeModel;
+
+  bool canManageSession(String id) => !_disposed && _catalog.ready &&
+      _catalog.find(id) != null && !_persistence.isDeleting(id) &&
+      !_editingMessage && _attempt?.session.id != id &&
+      !_acceptanceSaves.containsKey(id) && !_pluginGrantSaves.containsKey(id);
+
+  bool get isCurrentSessionDeleting {
+    final id = sessionId;
+    return id != null && _persistence.isDeleting(id);
+  }
+
+  bool canDeleteSession(String id) => canManageSession(id) && _persistence.supportsDeletion;
+
+  Future<bool> renameSession(String id, String value) async {
+    final title = value.trim();
+    if (!canManageSession(id) || !ChatSession.isValidTitle(title)) return false;
+    final session = _catalog.find(id)!;
+    if (session.customTitle != title) {
+      session.customTitle = title;
+      session.changed(DateTime.now().toUtc());
+    }
+    return _persistence.save(session);
+  }
+
+  Future<bool> deleteSession(String id) async {
+    if (!canDeleteSession(id)) return false;
+    final session = _catalog.find(id)!;
+    if (identical(currentSession, session)) _settingsEpoch++;
+    final operation = _persistence.delete(session);
+    _notify();
+    final deleted = await operation;
+    if (deleted) {
+      if (identical(currentSession, session)) _settingsEpoch++;
+      _catalog.remove(session);
+      _persistence.finishDeletion(id);
+    }
+    _notify();
+    return deleted;
+  }
 
   bool get canEditMessages => canChangeModel;
 
@@ -410,6 +451,7 @@ final class ChatViewModel extends ChangeNotifier {
       _catalog.ready &&
       !busy &&
       character != null &&
+      !_persistence.isDeleting(sessionId!) &&
       !_editingMessage &&
       !_pluginGrantSaves.containsKey(sessionId);
   ChatFailureKind? get failure => currentSession?.failure;
@@ -452,7 +494,8 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   void setDraft(String value) {
-    if (_disposed || !_catalog.ready || value == draft) return;
+    if (_disposed || !_catalog.ready || value == draft ||
+        (sessionId != null && _persistence.isDeleting(sessionId!))) return;
     final session = currentSession;
     if (session == null) {
       _unselectedDraft = value;
@@ -482,6 +525,7 @@ final class ChatViewModel extends ChangeNotifier {
     if (_disposed ||
         !_catalog.ready ||
         next == null ||
+        _persistence.isDeleting(id) ||
         next == currentSession) {
       return;
     }

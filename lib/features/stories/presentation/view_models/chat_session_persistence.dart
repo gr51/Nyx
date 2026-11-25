@@ -17,10 +17,14 @@ final class ChatSessionPersistence {
   final Duration checkpointInterval;
   final Map<String, Timer> _timers = {};
   final Map<String, _SaveSlot> _slots = {};
+  final Set<String> _deleting = {};
+
+  bool get supportsDeletion => repository is ChatSessionDeletion;
+  bool isDeleting(String id) => _deleting.contains(id);
   bool _disposed = false;
 
   void checkpoint(ChatSession session) {
-    if (_disposed || session.saveFailed) return;
+    if (_disposed || session.saveFailed || isDeleting(session.id)) return;
     _timers.putIfAbsent(
       session.id,
       () => Timer(checkpointInterval, () {
@@ -31,6 +35,7 @@ final class ChatSessionPersistence {
   }
 
   Future<bool> save(ChatSession session) {
+    if (isDeleting(session.id)) return Future.value(false);
     _timers.remove(session.id)?.cancel();
     if (!session.dirty) return Future.value(true);
     final slot = _slots.putIfAbsent(session.id, () => _SaveSlot(session));
@@ -45,11 +50,34 @@ final class ChatSessionPersistence {
     session.saving = true;
     if (!slot.running) {
       slot.running = true;
-      unawaited(_drain(slot));
+      slot.drained = _drain(slot);
     }
     if (!_disposed) onChanged();
     return waiter.result.future;
   }
+
+  Future<bool> delete(ChatSession session) async {
+    final deletion = repository;
+    if (_disposed || deletion is! ChatSessionDeletion || !_deleting.add(session.id)) {
+      return false;
+    }
+    _timers.remove(session.id)?.cancel();
+    try {
+      await _slots[session.id]?.drained;
+      await deletion.delete(
+        session.snapshot(), savedRevision: session.savedRevision,
+      );
+      _slots.remove(session.id);
+      // Keep the barrier until the owner removes the session from its catalog.
+      return true;
+    } catch (_) {
+      _deleting.remove(session.id);
+      if (session.dirty) checkpoint(session);
+      return false;
+    }
+  }
+
+  void finishDeletion(String id) => _deleting.remove(id);
 
   Future<void> _drain(_SaveSlot slot) async {
     while (slot.pending != null) {
@@ -106,6 +134,7 @@ final class _SaveSlot {
   ChatSessionSnapshot? pending;
   int writingRevision = 0;
   bool running = false;
+  Future<void>? drained;
   final List<_SaveWaiter> waiters = [];
 }
 

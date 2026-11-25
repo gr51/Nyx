@@ -9,3 +9,8 @@ abstract interface class ChatSessionRepository {
   Future<ChatSessionsLoadResult> loadAll();
   Future<void> save(ChatSessionSnapshot snapshot);
 }
+
+/// Optional capability; in-memory read/write-only adapters need not delete.
+abstract interface class ChatSessionDeletion {
+  Future<void> delete(ChatSessionSnapshot snapshot, {required int savedRevision});
+}
