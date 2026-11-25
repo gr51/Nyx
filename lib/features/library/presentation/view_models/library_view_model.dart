@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import '../../data/repositories/built_in_characters.dart';
 import '../../data/repositories/test_character_catalog.dart';
 import '../../domain/models/character_card.dart';
+import '../../domain/models/character_export.dart';
 import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 
@@ -25,6 +26,8 @@ class LibraryViewModel extends ChangeNotifier {
   bool _loadFailed = false;
   bool _testLoadFailed = false;
   bool _loading = false;
+  bool _disposed = false;
+  String? _exportingId;
   int _loadRequest = 0;
   String _query = '';
   LibraryFilter _filter = LibraryFilter.all;
@@ -32,7 +35,6 @@ class LibraryViewModel extends ChangeNotifier {
   final _saving = <String>{};
   bool _organizationLoadFailed = false;
   bool _organizationLoaded = false;
-  bool _disposed = false;
   int _organizationRevision = 0;
   bool _favoritesOnly = false;
   String? _tag;
@@ -94,6 +96,29 @@ class LibraryViewModel extends ChangeNotifier {
         (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
       );
     return result;
+  }
+
+  bool get canExport => _repository != null;
+  String? get exportingId => _exportingId;
+
+  Future<CharacterExportResult?> exportCard(CharacterCard card) async {
+    if (_disposed || _exportingId != null) return null;
+    final repository = _repository;
+    if (repository == null) {
+      throw const CharacterExportException(CharacterExportIssue.unavailable);
+    }
+    _exportingId = card.id;
+    notifyListeners();
+    try {
+      return await repository.exportCard(card);
+    } on CharacterExportException {
+      rethrow;
+    } on Exception {
+      throw const CharacterExportException(CharacterExportIssue.saveFailed);
+    } finally {
+      _exportingId = null;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   Iterable<CharacterCard> get visibleCharacters {

@@ -15,6 +15,9 @@ class LibraryCharacterTile extends StatelessWidget {
     this.tags,
     this.onFavorite,
     this.onEditTags,
+    this.onExport,
+    this.exportEnabled = true,
+    this.exporting = false,
   });
 
   final CharacterCard card;
@@ -23,6 +26,9 @@ class LibraryCharacterTile extends StatelessWidget {
   final List<String>? tags;
   final VoidCallback? onFavorite;
   final VoidCallback? onEditTags;
+  final ValueChanged<CharacterCard>? onExport;
+  final bool exportEnabled;
+  final bool exporting;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +69,16 @@ class LibraryCharacterTile extends StatelessWidget {
                       children: [
                         Text(card.name, style: theme.textTheme.titleMedium),
                         Text(sourceLabel, style: theme.textTheme.labelSmall),
+                        if (onExport case final export?)
+                          IconButton(
+                            tooltip: exporting
+                                ? '正在导出${card.name}'
+                                : '导出${card.name}为 JSON',
+                            onPressed: exportEnabled
+                                ? () => export(card)
+                                : null,
+                            icon: const Icon(Icons.file_download_outlined),
+                          ),
                       ],
                     ),
                     if (description.isNotEmpty)

@@ -1,5 +1,7 @@
 # Nyx
 
+角色库支持用户主动导出角色卡 JSON，优先保留原始 V1/V2/V3 元数据及未知公开扩展；使用 Android 系统保存入口，取消静默处理。行为边界、参考证据、变更路径及未验证事项见 [角色卡 JSON 导出](docs/character-card-export.md)。
+
 **现在只做 Android。** 共享 Dart/Flutter 代码注意未来 iOS、鸿蒙移植，不提前生成其他平台工程。
 
 ## 调试

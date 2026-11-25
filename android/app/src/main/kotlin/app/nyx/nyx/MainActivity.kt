@@ -25,6 +25,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (!flutterEngine.plugins.has(app.nyx.nyx.documents.LocalDocumentSavePlugin::class.java)) {
+            flutterEngine.plugins.add(app.nyx.nyx.documents.LocalDocumentSavePlugin())
+        }
         app.nyx.nyx.plugins.LocalPluginViewFactory.registerWith(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->

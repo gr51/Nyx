@@ -18,6 +18,8 @@ class LibraryContent extends StatelessWidget {
     required this.onFavorite,
     required this.onEditTags,
     required this.onImport,
+    this.onExport,
+    this.exportingId,
     this.loadStatus,
     this.testLoadFailed = false,
   });
@@ -27,6 +29,8 @@ class LibraryContent extends StatelessWidget {
   final ValueChanged<CharacterCard> onFavorite;
   final ValueChanged<CharacterCard> onEditTags;
   final VoidCallback onImport;
+  final ValueChanged<CharacterCard>? onExport;
+  final String? exportingId;
   final Widget? loadStatus;
   final bool testLoadFailed;
 
@@ -117,6 +121,11 @@ class LibraryContent extends StatelessWidget {
                   onEditTags: viewModel.canOrganize(card)
                       ? () => onEditTags(card)
                       : null,
+                  onExport: card.source == TestCharacterSource.test
+                      ? null
+                      : onExport,
+                  exportEnabled: exportingId == null,
+                  exporting: exportingId == card.id,
                 );
               },
             ),

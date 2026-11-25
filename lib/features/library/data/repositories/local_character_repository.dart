@@ -1,25 +1,122 @@
 // 在应用文档目录中加载和保存导入角色卡及头像，并避免重复导入。
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/character_card.dart';
+import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../services/character_card_decoder.dart';
+import '../services/character_card_encoder.dart';
 import '../services/character_organization_mapper.dart';
 import '../services/character_organization_store.dart';
 
 final class LocalCharacterRepository implements CharacterRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
+    this._saveDocument = saveLocalDocument,
   });
 
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   final Future<Directory> Function() _documentsDirectory;
+  final SaveLocalDocument _saveDocument;
+
+  @override
+  Future<CharacterExportResult> exportCard(CharacterCard card) async {
+    if (card.source == TestCharacterSource.test) {
+      throw const CharacterExportException(
+        CharacterExportIssue.unsupportedSource,
+      );
+    }
+    final source = card.source == TestCharacterSource.imported
+        ? await _readExportSource(card.id)
+        : null;
+    final document = encodeCharacterCardExport(card, sourceDocument: source);
+    try {
+      final result = await _saveDocument(
+        suggestedName: document.suggestedName,
+        mimeType: 'application/json',
+        bytes: document.bytes,
+      );
+      return switch (result) {
+        LocalDocumentSaveResult.saved => CharacterExportResult.saved,
+        LocalDocumentSaveResult.cancelled => CharacterExportResult.cancelled,
+      };
+    } on LocalDocumentSaveException catch (error) {
+      throw CharacterExportException(switch (error.issue) {
+        LocalDocumentSaveIssue.unavailable => CharacterExportIssue.unavailable,
+        LocalDocumentSaveIssue.busy => CharacterExportIssue.busy,
+        LocalDocumentSaveIssue.failed => CharacterExportIssue.saveFailed,
+      });
+    } on Exception {
+      throw const CharacterExportException(CharacterExportIssue.saveFailed);
+    }
+  }
+
+  Future<Uint8List> _readExportSource(String id) async {
+    if (!_importId.hasMatch(id)) {
+      throw const CharacterExportException(CharacterExportIssue.invalidCard);
+    }
+    try {
+      final documents = await _documentsDirectory();
+      final root = Directory.fromUri(documents.uri.resolve('characters-v1/'));
+      final directory = Directory.fromUri(root.uri.resolve('$id/'));
+      for (final folder in [documents, root, directory]) {
+        final type = await FileSystemEntity.type(
+          folder.path,
+          followLinks: false,
+        );
+        if (type == FileSystemEntityType.notFound) {
+          throw const CharacterExportException(
+            CharacterExportIssue.missingSource,
+          );
+        }
+        if (type != FileSystemEntityType.directory) {
+          throw const CharacterExportException(
+            CharacterExportIssue.unreadableSource,
+          );
+        }
+      }
+      final document = _document(directory);
+      final type = await FileSystemEntity.type(
+        document.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.notFound) {
+        throw const CharacterExportException(
+          CharacterExportIssue.missingSource,
+        );
+      }
+      if (type != FileSystemEntityType.file) {
+        throw const CharacterExportException(
+          CharacterExportIssue.unreadableSource,
+        );
+      }
+      final bytes = BytesBuilder(copy: false);
+      await for (final chunk in document.openRead(
+        0,
+        maxCardDocumentBytes + 1,
+      )) {
+        if (chunk.length > maxCardDocumentBytes - bytes.length) {
+          throw const CharacterExportException(CharacterExportIssue.tooLarge);
+        }
+        bytes.add(chunk);
+      }
+      return bytes.takeBytes();
+    } on CharacterExportException {
+      rethrow;
+    } on Exception {
+      throw const CharacterExportException(
+        CharacterExportIssue.unreadableSource,
+      );
+    }
+  }
 
   CharacterOrganizationStore get _organization => CharacterOrganizationStore(
     AtomicDocumentFile(

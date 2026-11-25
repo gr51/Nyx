@@ -1,5 +1,6 @@
 // 提供测试用内存角色仓库，记录保存次数并模拟重复导入与保存失败。
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_export.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/character_organization.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -34,6 +35,17 @@ final class MemoryCharacterRepository implements CharacterRepository {
     );
     organization[id] = next;
     return next;
+  }
+
+  int exportAttempts = 0;
+  CharacterCard? exportedCard;
+  Future<CharacterExportResult> Function(CharacterCard)? onExport;
+
+  @override
+  Future<CharacterExportResult> exportCard(CharacterCard card) async {
+    exportAttempts++;
+    exportedCard = card;
+    return await onExport?.call(card) ?? CharacterExportResult.cancelled;
   }
 
   @override

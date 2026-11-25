@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/features/library/data/repositories/test_character_catalog.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_export.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.dart';
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
+import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
 
 /// Character library as a pushed destination; the app owns the root scene.
 class LibraryPage extends StatefulWidget {
@@ -57,10 +59,32 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _selectCharacter(CharacterCard card) {
-    if (_returningSelection) return;
+    if (_returningSelection || _viewModel.exportingId != null) return;
     _returningSelection = true;
     FocusManager.instance.primaryFocus?.unfocus();
     widget.onSelect(card);
+  }
+
+  Future<void> _exportCharacter(CharacterCard card) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final result = await _viewModel.exportCard(card);
+      if (!mounted || result != CharacterExportResult.saved) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已导出角色卡')),
+      );
+    } on CharacterExportException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(characterExportFailureMessage(error.issue)),
+          action: SnackBarAction(
+            label: '重试',
+            onPressed: () => unawaited(_exportCharacter(card)),
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -117,6 +141,10 @@ class _LibraryPageState extends State<LibraryPage> {
           onSelect: _selectCharacter,
           onFavorite: _favorite,
           onEditTags: _editTags,
+          onExport: _viewModel.canExport
+              ? (card) => unawaited(_exportCharacter(card))
+              : null,
+          exportingId: _viewModel.exportingId,
           onImport: _import,
           loadStatus: _loadStatus(),
           testLoadFailed: _viewModel.testLoadFailed,
