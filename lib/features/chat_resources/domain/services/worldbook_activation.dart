@@ -48,12 +48,14 @@ ActivatedLore activateWorldbooks({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
+  void Function(WorldbookEntry entry, String text)? onActivated,
 }) => evaluateWorldbooks(
   books: books,
   messages: messages,
   settings: settings,
   expand: expand,
   random: random,
+  onActivated: onActivated,
 ).lore;
 
 /// Evaluates an attempt without mutating the input timing state. A caller must
@@ -64,6 +66,7 @@ WorldbookActivationResult evaluateWorldbooks({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
+  void Function(WorldbookEntry entry, String text)? onActivated,
   WorldbookTimingState timing = const WorldbookTimingState.empty(),
   int? messageCount,
 }) {
@@ -103,12 +106,15 @@ WorldbookActivationResult evaluateWorldbooks({
     }
   }
   bool sticky(_Candidate candidate) =>
-      count < (effects[(candidate.book.id, candidate.entry.id)]?.stickyUntil ?? 0);
+      count <
+      (effects[(candidate.book.id, candidate.entry.id)]?.stickyUntil ?? 0);
   bool eligible(_Candidate candidate) =>
       count >= (candidate.entry.delay ?? 0) &&
       (sticky(candidate) ||
           count >=
-              (effects[(candidate.book.id, candidate.entry.id)]?.cooldownUntil ?? 0));
+              (effects[(candidate.book.id, candidate.entry.id)]
+                      ?.cooldownUntil ??
+                  0));
 
   final activated = <_Candidate, String>{};
   final failed = <_Candidate>{};
@@ -117,9 +123,12 @@ WorldbookActivationResult evaluateWorldbooks({
   var recursing = false;
   var depth = settings.scanDepth.clamp(0, WorldbookEntry.maxScanDepth);
   var recursionPasses = 0;
-  final maximumDepth = min(messages.length, settings.minimumDepthMax > 0
-      ? min(settings.minimumDepthMax, WorldbookEntry.maxScanDepth)
-      : WorldbookEntry.maxScanDepth);
+  final maximumDepth = min(
+    messages.length,
+    settings.minimumDepthMax > 0
+        ? min(settings.minimumDepthMax, WorldbookEntry.maxScanDepth)
+        : WorldbookEntry.maxScanDepth,
+  );
   while (true) {
     scan.beginPass(depth, recursing);
     final matching = <_Candidate>[
@@ -158,6 +167,7 @@ WorldbookActivationResult evaluateWorldbooks({
       }
       used += text.length + 1;
       activated[candidate] = text;
+      onActivated?.call(entry, text);
       if (!entry.preventRecursion) added.add(text);
     }
     if (overflowed) break;
@@ -172,7 +182,8 @@ WorldbookActivationResult evaluateWorldbooks({
     }
     if (settings.minimumActivations <= 0 ||
         activated.length >= settings.minimumActivations ||
-        depth >= maximumDepth) break;
+        depth >= maximumDepth)
+      break;
     depth++;
     recursing = false;
   }
@@ -189,7 +200,9 @@ WorldbookActivationResult evaluateWorldbooks({
       revision: candidate.book.revision,
       activatedAt: count,
       stickyUntil: count + (entry.sticky ?? 0),
-      cooldownUntil: (entry.sticky ?? 0) > 0 ? 0 : count + (entry.cooldown ?? 0),
+      cooldownUntil: (entry.sticky ?? 0) > 0
+          ? 0
+          : count + (entry.cooldown ?? 0),
     );
   }
   return WorldbookActivationResult(
@@ -242,7 +255,8 @@ void _keepOnePerGroup(
       continue;
     }
     if (live.length < 2) continue;
-    final winner = live.where((entry) => entry.entry.groupOverride).firstOrNull ??
+    final winner =
+        live.where((entry) => entry.entry.groupOverride).firstOrNull ??
         _drawByWeight(live, dice);
     removed.addAll(live.where((entry) => entry != winner));
   }
@@ -267,7 +281,8 @@ ActivatedLore _byPosition(
   final ascending = <_Candidate>[];
   for (var end = entries.length; end > 0;) {
     var start = end - 1;
-    while (start > 0 && entries[start - 1].entry.order == entries[end - 1].entry.order) {
+    while (start > 0 &&
+        entries[start - 1].entry.order == entries[end - 1].entry.order) {
       start--;
     }
     ascending.addAll(entries.getRange(start, end).where(activated.containsKey));
@@ -322,7 +337,10 @@ final class _ScanText {
   }
 
   bool matches(WorldbookEntry entry) {
-    final depth = (entry.scanDepth ?? _depth).clamp(0, WorldbookEntry.maxScanDepth);
+    final depth = (entry.scanDepth ?? _depth).clamp(
+      0,
+      WorldbookEntry.maxScanDepth,
+    );
     if (depth <= 0) return false;
     final caseSensitive = entry.caseSensitive ?? _settings.caseSensitive;
     final text = _texts[(depth, caseSensitive)] ??= _text(depth, caseSensitive);
@@ -341,7 +359,10 @@ final class _ScanText {
 
   String _text(int depth, bool caseSensitive) {
     final from = _messages.length > depth ? _messages.length - depth : 0;
-    final text = [..._messages.skip(from).toList().reversed, if (_includeRecursion) ..._recursion].join('\n');
+    final text = [
+      ..._messages.skip(from).toList().reversed,
+      if (_includeRecursion) ..._recursion,
+    ].join('\n');
     return caseSensitive ? text : text.toLowerCase();
   }
 
