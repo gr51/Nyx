@@ -26,6 +26,7 @@ CharacterCard storageCharacter({
 void stripFieldsAfterV8(Map<String, dynamic> document) {
   document.remove('worldbookTiming');
   document.remove('worldbookSettings');
+  document.remove('customTitle');
   document.remove('openingVisibility');
   for (final turn in document['turns'] as List) {
     (turn as Map).remove('userVisibility');

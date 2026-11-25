@@ -11,12 +11,14 @@ class ChatHistoryTile extends StatelessWidget {
     required this.selected,
     required this.onOpen,
     required this.onRetrySave,
+    this.actions,
   });
 
   final ChatSession session;
   final bool selected;
   final VoidCallback onOpen;
   final VoidCallback onRetrySave;
+  final Widget? actions;
 
   @override
   Widget build(BuildContext context) {
@@ -103,6 +105,7 @@ class ChatHistoryTile extends StatelessWidget {
               ),
             ),
           ),
+          ?actions,
           if (session.saveFailed)
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),

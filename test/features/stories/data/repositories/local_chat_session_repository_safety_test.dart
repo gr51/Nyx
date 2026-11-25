@@ -66,6 +66,17 @@ void main() {
     );
   }
 
+  test('delete rejects another writer’s newer committed revision', () async {
+    final old = storageSnapshot();
+    await repository.save(old);
+    await repository.save(storageSnapshot(revision: 2));
+    await expectLater(repository.delete(old, savedRevision: 1),
+        _failure(ChatSessionFailureKind.invalidRecord));
+    expect(await mainFile().exists(), isTrue);
+    await repository.delete(storageSnapshot(revision: 2), savedRevision: 2);
+    expect(await mainFile().exists(), isFalse);
+  });
+
   test('directory at a committed file is warned and never replaced', () async {
     await Directory(mainFile().path).create(recursive: true);
     final result = await repository.loadAll();

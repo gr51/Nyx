@@ -20,6 +20,7 @@ class ChatHistoryDrawer extends StatelessWidget {
     this.onOpenSession,
     this.onRetrySave,
     this.onRetryLoad,
+    this.sessionActions,
   });
 
   final VoidCallback? onOpenCharacters;
@@ -34,6 +35,7 @@ class ChatHistoryDrawer extends StatelessWidget {
   final ValueChanged<String>? onOpenSession;
   final ValueChanged<String>? onRetrySave;
   final VoidCallback? onRetryLoad;
+  final Widget? Function(ChatSession)? sessionActions;
 
   @override
   Widget build(BuildContext context) {
@@ -90,6 +92,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                             selected: session.id == selectedSessionId,
                             onOpen: () => onOpenSession?.call(session.id),
                             onRetrySave: () => onRetrySave?.call(session.id),
+                            actions: sessionActions?.call(session),
                           );
                         },
                         separatorBuilder: (context, index) =>

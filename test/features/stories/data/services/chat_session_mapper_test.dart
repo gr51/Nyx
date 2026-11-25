@@ -155,6 +155,18 @@ void main() {
     );
   });
 
+  test('v10 visibility survives migration to optional custom titles', () {
+    final document = _document()..['version'] = 10;
+    document.remove('worldbookSettings');
+    document.remove('customTitle');
+    expect(_decode(document).customTitle, isNull);
+    expect(ChatSessionMapper.encode(_decode(document))['customTitle'], isNull);
+    final current = _document()..['customTitle'] = 'My renamed chat';
+    expect(_decode(current).customTitle, 'My renamed chat');
+    current['customTitle'] = 'invalid\nline';
+    expect(() => _decode(current), _failure(ChatSessionFailureKind.invalidRecord));
+  });
+
   test('round trips the persona reference', () {
     for (final personaId in [null, 'persona-1', 'a' * 96]) {
       final result = ChatSessionMapper.decode(

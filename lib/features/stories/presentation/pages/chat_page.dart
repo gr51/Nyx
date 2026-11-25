@@ -34,6 +34,7 @@ import '../widgets/chat_header.dart';
 import '../widgets/chat_history_drawer.dart';
 import '../widgets/chat_message_editor.dart';
 import '../widgets/chat_session_status.dart';
+import '../widgets/chat_session_actions.dart';
 import '../widgets/current_session_drawer.dart';
 
 /// Chat presentation and overlays; the app owns all destination navigation.
@@ -621,6 +622,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenSession: _openSession,
         onRetryLoad: model?.loadSessions,
         onRetrySave: (id) => model?.retrySave(id),
+        sessionActions: model == null ? null : (session) => ChatSessionActions(
+          session: session,
+          onRename: model.canManageSession(session.id)
+              ? (title) => model.renameSession(session.id, title) : null,
+          onDelete: model.canDeleteSession(session.id)
+              ? () => model.deleteSession(session.id) : null,
+        ),
       ),
       endDrawer: CurrentSessionDrawer(
         onOpenAppearance: _openSessionAppearance,
@@ -704,7 +712,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       : null,
                 ),
           draftController: model == null ? widget.draftController : _draft,
-          inputEnabled: _ready,
+          inputEnabled: _ready && !(model?.isCurrentSessionDeleting ?? false),
           onOpenActions: () => _openComposerActions(context),
           stageBackground: widget.stageBackground,
           stageSprite: widget.stageSprite,

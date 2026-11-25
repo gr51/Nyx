@@ -22,6 +22,7 @@ final class ChatSessionSnapshot {
     required this.updatedAt,
     required this.revision,
     required List<ChatTurn> turns,
+    this.customTitle,
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -46,6 +47,7 @@ final class ChatSessionSnapshot {
   final DateTime createdAt;
   final DateTime updatedAt;
   final int revision;
+  final String? customTitle;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -80,6 +82,7 @@ final class ChatSessionSnapshot {
     createdAt: createdAt,
     updatedAt: updatedAt,
     revision: revision,
+    customTitle: customTitle,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

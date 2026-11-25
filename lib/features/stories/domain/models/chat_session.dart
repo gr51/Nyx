@@ -44,6 +44,7 @@ final class ChatSession {
       openingVisibility = snapshot.openingVisibility,
       createdAt = snapshot.createdAt,
       updatedAt = snapshot.updatedAt,
+      customTitle = snapshot.customTitle,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -154,7 +155,17 @@ final class ChatSession {
     repeatable: repeatable,
   ).withValues({MacroValue.greeting: opening});
 
+  static const maxTitleLength = 120;
+
+  static final _invalidTitleCharacters = RegExp(r'[\x00-\x1f\x7f  ]');
+
+  static bool isValidTitle(String value) => value.trim().isNotEmpty &&
+      value.length <= maxTitleLength && !_invalidTitleCharacters.hasMatch(value);
+
+  String? customTitle;
+
   String get title {
+    if (customTitle != null) return customTitle!;
     for (final turn in turns) {
       if (turn.userVisibility.includedInHistory) return turn.userText;
     }
@@ -187,6 +198,7 @@ final class ChatSession {
     createdAt: createdAt,
     updatedAt: updatedAt,
     revision: revision,
+    customTitle: customTitle,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
