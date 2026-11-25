@@ -21,6 +21,11 @@ import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/repositories/chat_history_repository.dart';
+import '../../domain/models/chat_bookmark.dart';
+import '../../domain/repositories/chat_bookmark_repository.dart';
+import '../view_models/chat_bookmarks_view_model.dart';
+import '../view_models/chat_message_target.dart';
+import '../widgets/chat_bookmarks_sheet.dart';
 import '../view_models/chat_history_view_model.dart';
 import '../widgets/chat_history_controls.dart';
 import '../services/chat_message_presenter.dart';
@@ -76,6 +81,7 @@ class ChatPage extends StatefulWidget {
     this.sessionRepository,
     this.characterRepository,
     this.historyRepository,
+    this.bookmarkRepository,
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
@@ -123,6 +129,7 @@ class ChatPage extends StatefulWidget {
   final ChatSessionRepository? sessionRepository;
   final CharacterRepository? characterRepository;
   final ChatHistoryRepository? historyRepository;
+  final ChatBookmarkRepository? bookmarkRepository;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
 
@@ -139,6 +146,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _draft = TextEditingController();
   ChatViewModel? _model;
   ChatHistoryViewModel? _history;
+  ChatBookmarksViewModel? _bookmarks;
   ChatModelSelectionViewModel? _modelChoices;
   ChatDisplayText? _display;
   CharacterCard? _fixtureCharacter;
@@ -173,6 +181,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
+      if (widget.bookmarkRepository case final repository?) {
+        _bookmarks = ChatBookmarksViewModel(repository)..addListener(_onChoicesChanged);
+        _bookmarks!.show(_model!.currentSession);
+      }
       if (widget.historyRepository case final repository?) {
         _history = ChatHistoryViewModel(repository: repository, onChanged: _onChoicesChanged);
         unawaited(_history!.load());
@@ -392,8 +404,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _toggleBookmark(ChatMessageTarget target, ChatBookmark bookmark) async {
+    final model = _model;
+    final bookmarks = _bookmarks;
+    if (model == null || bookmarks == null || !model.isMessageCurrent(target) ||
+        !bookmarks.canChange || !bookmark.existsIn(model.currentSession)) return;
+    await bookmarks.set(bookmark, added: !bookmarks.contains(bookmark));
+    if (!mounted || !model.isSettingsCurrent(target.session) || bookmarks.error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(bookmarks.error!),
+      action: SnackBarAction(label: '书签', onPressed: _openBookmarks)));
+  }
+
+  Future<void> _openBookmarks() async {
+    final model = _model;
+    final bookmarks = _bookmarks;
+    final token = model?.captureSettings();
+    if (model == null || bookmarks == null || token == null) return;
+    await showModalBottomSheet<void>(context: context, useSafeArea: true,
+      showDragHandle: true, isScrollControlled: true,
+      builder: (_) => ListenableBuilder(listenable: model, builder: (context, _) => ChatBookmarksSheet(
+        model: bookmarks, isCurrent: model.isSettingsCurrent(token), onNavigate: (bookmark) {
+          if (!model.isSettingsCurrent(token) || !bookmark.existsIn(model.currentSession) ||
+              !bookmarks.navigate(bookmark)) return;
+          setState(() => _searchOpen = false);
+          Navigator.pop(context);
+        })));
+  }
+
   void _onModelChanged() {
     if (!mounted) return;
+    _bookmarks?.show(_model!.isCurrentSessionDeleting ? null : _model!.currentSession);
     final text = _model!.draft;
     if (_draft.text != text) {
       _syncingDraft = true;
@@ -443,6 +483,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _display?.removeListener(_onChoicesChanged);
     _display?.dispose();
     _history?.dispose();
+    _bookmarks?.removeListener(_onChoicesChanged);
+    _bookmarks?.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -680,6 +722,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
       endDrawer: CurrentSessionDrawer(
+        onOpenBookmarks: _bookmarks == null ? null : _openBookmarks,
         onOpenSessionNote: model == null ? null : _openSessionNote,
         sessionNoteEnabled: model?.sessionNote.enabled == true &&
             (model?.sessionNote.text.trim().isNotEmpty ?? false),
@@ -730,6 +773,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
           header: conversationHeader,
           searchOpen: _searchOpen,
+          bookmarkTarget: _bookmarks?.target,
+          bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
+          onCloseBookmark: _bookmarks?.closeNavigation,
           onSearchQueryChanged: widget.onSearchQueryChanged,
           onCloseSearch: () => setState(() => _searchOpen = false),
           messages: presentChatMessages(
@@ -749,6 +795,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onEdit: model?.canEditMessages == true ? _editMessage : null,
             openingVisibility: model?.currentSession?.openingVisibility ?? ChatMessageVisibility.visible,
             actions: model == null ? null : ChatMessageActions(context, model),
+            bookmarks: _bookmarks,
+            onBookmark: _bookmarks == null ? null : _toggleBookmark,
           ),
           emptyState: !_ready && status != null
               ? status

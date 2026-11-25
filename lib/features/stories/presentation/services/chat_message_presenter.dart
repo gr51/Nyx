@@ -4,6 +4,9 @@ import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_bookmark.dart';
+import '../view_models/chat_message_target.dart';
+import '../view_models/chat_bookmarks_view_model.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
 import '../view_models/chat_display_text.dart';
@@ -20,6 +23,8 @@ List<Widget> presentChatMessages({
   void Function(ChatMessagePart part, String? turnId)? onEdit,
   ChatMessageVisibility openingVisibility = ChatMessageVisibility.visible,
   ChatMessageActions? actions,
+  ChatBookmarksViewModel? bookmarks,
+  void Function(ChatMessageTarget, ChatBookmark)? onBookmark,
 }) {
   String shown(String Function(String sessionId) key, String text) =>
       display == null || sessionId == null ? text : display.of(key(sessionId), text);
@@ -37,6 +42,7 @@ List<Widget> presentChatMessages({
   }) {
     final target = actions?.model.captureMessage(part, turnId);
     final portraitPath = isUser ? null : character?.portraitPath;
+    final bookmark = sessionId == null ? null : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
     return ChatDialogueMessage(
       key: key, body: body, isUser: isUser, speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
@@ -54,6 +60,11 @@ List<Widget> presentChatMessages({
               visibility == ChatMessageVisibility.folded
                   ? ChatMessageVisibility.visible : ChatMessageVisibility.folded),
       onDelete: target == null ? null : () => actions!.delete(target),
+      bookmark: bookmark,
+      bookmarked: bookmark != null && (bookmarks?.contains(bookmark) ?? false),
+      onBookmark: target == null || bookmark == null || onBookmark == null ||
+          bookmarks?.canChange != true || !editable || isStreaming || !visibility.includedInHistory
+          ? null : () => onBookmark(target, bookmark),
     );
   }
   return [
