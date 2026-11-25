@@ -4,6 +4,8 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 
 import 'chat_composer.dart';
 import 'chat_dialogue_message.dart';
+import 'chat_draft_field.dart';
+import 'chat_expanded_draft_editor.dart';
 import 'chat_search_transcript.dart';
 import 'chat_transcript.dart';
 import 'galgame_backlog.dart';
@@ -53,6 +55,10 @@ class ChatConversation extends StatefulWidget {
 class _ChatConversationState extends State<ChatConversation> {
   final _ownedDraft = TextEditingController();
   final _selectedReplies = <Object, int>{};
+  final _editorKey = GlobalKey();
+  final _draftFocus = FocusNode();
+  LocalHistoryEntry? _editorHistory;
+  bool _expanded = false;
   int _latestRequest = 0;
 
   TextEditingController get _draft => widget.draftController ?? _ownedDraft;
@@ -72,6 +78,12 @@ class _ChatConversationState extends State<ChatConversation> {
 
   @override
   void dispose() {
+    final history = _editorHistory;
+    _editorHistory = null;
+    if (history != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => history.remove());
+    }
+    _draftFocus.dispose();
     _ownedDraft.dispose();
     super.dispose();
   }
@@ -80,6 +92,44 @@ class _ChatConversationState extends State<ChatConversation> {
     final accepted = widget.onSubmit?.call(text) ?? false;
     if (accepted && mounted) setState(() => _latestRequest++);
     return accepted;
+  }
+
+  void _openEditor() {
+    if (_expanded || !widget.inputEnabled) return;
+    final history = LocalHistoryEntry(onRemove: _editorRemoved);
+    _editorHistory = history;
+    ModalRoute.of(context)?.addLocalHistoryEntry(history);
+    setState(() => _expanded = true);
+    if (!_draftFocus.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _expanded && widget.inputEnabled) _draftFocus.requestFocus();
+      });
+    }
+  }
+
+  void _editorRemoved() {
+    if (_editorHistory == null || !mounted) return;
+    _editorHistory = null;
+    setState(() => _expanded = false);
+  }
+
+  void _closeEditor() {
+    final history = _editorHistory;
+    _editorHistory = null;
+    history?.remove();
+    setState(() => _expanded = false);
+  }
+
+  void _sendExpanded() {
+    if (!widget.inputEnabled || widget.onStop != null) return;
+    final text = _draft.text.trim();
+    if (text.isEmpty) return;
+    if (widget.onSubmit != null) {
+      _submit(text);
+    } else if (widget.onSend != null) {
+      widget.onSend!(text);
+      _draft.clear();
+    }
   }
 
   Object _turnId(ChatDialogueMessage turn) => turn.key ?? turn;
@@ -123,6 +173,41 @@ class _ChatConversationState extends State<ChatConversation> {
 
   @override
   Widget build(BuildContext context) {
+    final editor = ChatDraftField(
+      key: _editorKey,
+      controller: _draft,
+      focusNode: _draftFocus,
+      enabled: widget.inputEnabled,
+      expanded: _expanded,
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: _expanded,
+          child: TickerMode(
+            enabled: !_expanded,
+            child: FocusTraversalGroup(
+              descendantsAreTraversable: !_expanded,
+              child: _buildConversation(_expanded ? const SizedBox.shrink() : editor),
+            ),
+          ),
+        ),
+        if (_expanded)
+          ChatExpandedDraftEditor(
+            editor: editor,
+            controller: _draft,
+            onClose: _closeEditor,
+            onSend: widget.inputEnabled && (widget.onSubmit != null || widget.onSend != null)
+                ? _sendExpanded : null,
+            onStop: widget.onStop,
+            status: widget.status,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildConversation(Widget editor) {
     final turn =
         !widget.searchOpen && context.nyx.layoutMode == NyxLayoutMode.galgame
         ? _latestDialogue()
@@ -144,6 +229,10 @@ class _ChatConversationState extends State<ChatConversation> {
         background: widget.stageBackground,
         sprite: widget.stageSprite,
         draft: _draft,
+        draftEditor: editor,
+        draftFocus: _draftFocus,
+        keepReplyOpen: _expanded || _draftFocus.hasFocus,
+        onExpandDraft: _openEditor,
         onSend: widget.onSend,
         onSubmit: widget.onSubmit == null ? null : _submit,
         onStop: widget.onStop,
@@ -183,6 +272,8 @@ class _ChatConversationState extends State<ChatConversation> {
         ),
         ChatComposer(
           controller: _draft,
+          editor: editor,
+          onExpand: _openEditor,
           onOpenActions: widget.onOpenActions,
           onSend: widget.onSend,
           onSubmit: widget.onSubmit == null ? null : _submit,
