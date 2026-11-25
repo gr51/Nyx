@@ -62,7 +62,9 @@ final class ChatViewModel extends ChangeNotifier {
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
-  }) : _defaultMaxTokens = generation is ChatGenerationDefaults ? generation.maxTokens : 1024,
+  }) : _defaultMaxTokens = generation is ChatGenerationDefaults
+           ? (generation as ChatGenerationDefaults).maxTokens
+           : 1024,
        _runner = ChatGenerationRunner(generation),
        _characters = characters,
        _regexMatcher = regexMatcher,

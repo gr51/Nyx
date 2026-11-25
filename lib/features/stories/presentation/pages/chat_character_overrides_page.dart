@@ -65,5 +65,5 @@ class _ChatCharacterOverridesPageState extends State<ChatCharacterOverridesPage>
         const SizedBox(height: 16),
         FilledButton(onPressed: widget.canApply && !_saving && _draft.value.isValid ? _apply : null,
           child: const Text('应用')),
-      ])));
+      ]))));
 }

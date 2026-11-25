@@ -64,7 +64,7 @@ final class ChatSessionPersistence {
     _timers.remove(session.id)?.cancel();
     try {
       await _slots[session.id]?.drained;
-      await deletion.delete(
+      await (deletion as ChatSessionDeletion).delete(
         session.snapshot(), savedRevision: session.savedRevision,
       );
       _slots.remove(session.id);

@@ -74,7 +74,7 @@ final class ChatAppearanceOverrides {
       throw RangeError.range(messageSpacing!, 0, 32, 'messageSpacing');
     if (lineHeight != null &&
         (!lineHeight!.isFinite || lineHeight! < 1.35 || lineHeight! > 2.1))
-      throw RangeError.value(lineHeight, 'lineHeight', '必须在 1.35 至 2.1 之间');
+      throw RangeError.value(lineHeight!, 'lineHeight', '必须在 1.35 至 2.1 之间');
     final size = readingSize;
     if (size != null && !isValidReadingSize(size)) {
       throw RangeError.range(

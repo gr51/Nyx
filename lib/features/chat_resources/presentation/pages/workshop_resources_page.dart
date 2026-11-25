@@ -280,7 +280,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                         phrases: values.whereType<QuickPhrase>().toList(
                           growable: false,
                         ),
-                        exporter: exporter,
+                        exporter: exporter as QuickPhraseBatchExport,
                       ),
                     )
                   : null,

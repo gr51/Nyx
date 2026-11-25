@@ -59,5 +59,5 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
         if (_failed) const Text('未保存或设置已变化，请重试。'),
         TextButton(onPressed: widget.canApply && !_saving ? _draft.reset : null, child: const Text('恢复沿用')),
         FilledButton(onPressed: widget.canApply && !_saving && _draft.value != null ? _apply : null, child: const Text('应用')),
-      ])));
+      ]))));
 }

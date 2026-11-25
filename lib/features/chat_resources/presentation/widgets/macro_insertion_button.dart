@@ -123,11 +123,13 @@ class _MacroInsertionButtonState extends State<MacroInsertionButton> {
         builder: (context, value, _) => TextFieldTapRegion(
           child: Align(
             alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: !_picking && _canInsert(value) ? _open : null,
-              icon: const Icon(Icons.code, size: 18),
-              label: const Text('插入宏'),
-              tooltip: value.composing.isCollapsed ? '在正文选区插入宏' : '请先完成输入法输入',
+            child: Tooltip(
+              message: value.composing.isCollapsed ? '在正文选区插入宏' : '请先完成输入法输入',
+              child: TextButton.icon(
+                onPressed: !_picking && _canInsert(value) ? _open : null,
+                icon: const Icon(Icons.code, size: 18),
+                label: const Text('插入宏'),
+              ),
             ),
           ),
         ),

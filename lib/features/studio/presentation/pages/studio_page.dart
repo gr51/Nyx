@@ -56,6 +56,8 @@ class StudioPage extends StatelessWidget {
         StudioModuleTile(title: '快捷短语', onTap: open),
       StudioModuleTile(title: '人设', onTap: onOpenPersonas),
       StudioModuleTile(title: '本地资源管理器', onTap: onOpenLocalAssets),
+      if (onOpenResourceBackup case final open?)
+        StudioModuleTile(title: '资源备份', subtitle: '世界书、预设、正则与快捷短语', onTap: open),
     ];
 
     return NyxPageScaffold(
@@ -67,10 +69,6 @@ class StudioPage extends StatelessWidget {
           StudioModelSummary(onOpenModelSettings: onOpenModelSettings),
           const SizedBox(height: 24),
           StudioModuleNavigation(modules: modules),
-          if (onOpenResourceBackup case final open?) ...[
-            const SizedBox(height: 24),
-            StudioModuleTile(title: '资源备份', subtitle: '世界书、预设、正则与快捷短语', onTap: open),
-          ],
         ],
       ),
     );
