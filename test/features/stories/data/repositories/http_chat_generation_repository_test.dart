@@ -1,4 +1,4 @@
-// 验证真实请求格式、隐私边界、超时、取消和传输清理的稳定行为。
+// 验证真实请求格式、推理分离、隐私边界、暂停、超时、取消和传输清理的稳定行为。
 import 'dart:async';
 import 'dart:convert';
 
@@ -28,6 +28,270 @@ const _messages = [
 ];
 
 void main() {
+  test('reasoning fields and split inline tags stay separate from reply', () async {
+    final source = [
+      _chunk(reasoning: 'field ', text: ' \n<TH'),
+      _chunk(text: 'INK>inline'),
+      _chunk(text: ' thought</th'),
+      _chunk(text: 'ink>\r\n'),
+      _chunk(text: ' \tanswer <think>literal</think>', finish: 'stop'),
+    ].join();
+    final bytes = utf8.encode(source);
+    final client = _ProbeClient((_) async => http.StreamedResponse(
+      Stream.fromIterable(bytes.map((byte) => [byte])), 200,
+    ));
+    final result = await _collect(_generate(client));
+    expect(result.values, [
+      ('reasoning', 'field '),
+      ('reasoning', 'inline'),
+      ('reasoning', ' thought'),
+      'answer <think>literal</think>',
+      ChatFinishReason.stop,
+    ]);
+    expect(result.errors, isEmpty);
+    expect(client.closes, 1);
+  });
+
+  test('reasoning-only inline replies use the existing empty-result reasons', () async {
+    for (final text in ['<think>private', '<think>private</thi', '<think>private</think>\n ']) {
+      for (final entry in {
+        'stop': ChatFailureKind.emptyResponse,
+        'length': ChatFailureKind.length,
+        'content_filter': ChatFailureKind.contentFilter,
+      }.entries) {
+        final client = _ProbeClient((_) async => _response(_chunk(text: text, finish: entry.key)));
+        final result = await _collect(_generate(client));
+        _expectFailure(result, entry.value, hasPartial: true);
+        expect(result.events.whereType<ChatTextDelta>(), isEmpty);
+        expect(result.events.whereType<ChatCompleted>(), isEmpty);
+        expect(result.events.whereType<ChatReasoningDelta>().map((event) => event.text).join(),
+            text.endsWith('</thi') ? 'private</thi' : 'private');
+        expect((result.errors.single as ChatFailure).phase, ChatFailurePhase.responseAccepted);
+      }
+    }
+  });
+
+  test('completion releases undecided prefix first and preserves truncation', () async {
+    for (final reason in ['stop', 'length']) {
+      final client = _ProbeClient((_) async => _response(_chunk(text: ' \n<thi', finish: reason)));
+      final result = await _collect(_generate(client));
+      expect(result.values, [' \n<thi', reason == 'stop' ? ChatFinishReason.stop : ChatFinishReason.length]);
+      expect(result.errors, isEmpty);
+    }
+  });
+
+  test('completion waits for a paused residual prefix and cancellation wins', () async {
+    for (final cancel in [false, true]) {
+      final client = _ProbeClient(
+        (_) async => _response(_chunk(text: '<thi', finish: 'stop')),
+      );
+      final generation = _generate(client);
+      final result = _Result();
+      final paused = Completer<void>();
+      final done = Completer<void>();
+      late StreamSubscription<ChatGenerationEvent> subscription;
+      subscription = generation.events.listen((event) {
+        result.events.add(event);
+        if (event is ChatTextDelta) {
+          subscription.pause();
+          paused.complete();
+        }
+      }, onError: result.errors.add, onDone: done.complete);
+      await paused.future;
+      expect(result.values, ['<thi']);
+      if (cancel) {
+        generation.cancel();
+      }
+      subscription.resume();
+      await done.future.timeout(const Duration(seconds: 1));
+      expect(result.values, ['<thi', if (!cancel) ChatFinishReason.stop]);
+      expect(result.errors, isEmpty);
+      expect(client.closes, 1);
+    }
+  });
+
+  test('cancellation discards a buffered opening prefix without releasing it', () async {
+    final body = StreamController<List<int>>();
+    final client = _ProbeClient(
+      (_) async => http.StreamedResponse(body.stream, 200),
+    );
+    final generation = _generate(client);
+    final result = _Result();
+    final done = Completer<void>();
+    generation.events.listen(
+      result.events.add,
+      onError: result.errors.add,
+      onDone: done.complete,
+    );
+    await client.sent.future;
+    body.add(utf8.encode(_chunk(text: ' \n<thi')));
+    await _turn();
+    expect(result.values, isEmpty);
+    generation.cancel();
+    await done.future.timeout(const Duration(seconds: 1));
+    expect(result.values, isEmpty);
+    expect(result.errors, isEmpty);
+    expect(client.closes, 1);
+    await body.close();
+  });
+
+  test('EOF and malformed events release only previously accepted residual text', () async {
+    for (final malformed in [false, true]) {
+      final client = _ProbeClient((_) async => _response(
+        '${_chunk(text: '<thi')}${malformed ? 'data: {bad}\n\n' : ''}',
+      ));
+      final result = await _collect(_generate(client));
+      _expectFailure(result, malformed ? ChatFailureKind.invalidResponse : ChatFailureKind.interrupted,
+          hasPartial: true);
+      expect(result.values, ['<thi']);
+    }
+  });
+
+  test('body error and timeout flush opening or closing prefix before failure', () async {
+    for (final timeout in [false, true]) {
+      for (final inline in [false, true]) {
+        final body = StreamController<List<int>>();
+        body.add(utf8.encode(_chunk(text: inline ? '<think>private</thi' : '<thi')));
+        if (!timeout) {
+          body.addError(StateError('private body error'));
+        }
+        final client = _ProbeClient((_) async => http.StreamedResponse(body.stream, 200));
+        final result = await _collect(HttpChatGenerationRepository(
+          clientFactory: () => client,
+          idleTimeout: const Duration(milliseconds: 20),
+        ).generate(connection: _connection, messages: _messages));
+        _expectFailure(result, timeout ? ChatFailureKind.timeout : ChatFailureKind.interrupted,
+            hasPartial: true);
+        expect(result.values, inline
+            ? [('reasoning', 'private'), ('reasoning', '</thi')]
+            : ['<thi']);
+        expect(client.closes, 1);
+        await body.close();
+      }
+    }
+  });
+
+  test('configured reasoning byte limit reaches the parser independently', () async {
+    final client = _ProbeClient((_) async => _response(
+      '${_chunk(reasoning: '你')}${_chunk(reasoning: '好', text: 'x')}',
+    ));
+    final result = await _collect(HttpChatGenerationRepository(
+      clientFactory: () => client, maxReasoningBytes: 5, maxContentBytes: 1,
+    ).generate(connection: _connection, messages: _messages));
+    _expectFailure(result, ChatFailureKind.responseTooLarge, hasPartial: true);
+    expect(result.values, [('reasoning', '你')]);
+    expect(client.closes, 1);
+  });
+
+  test('pause after reasoning preserves same-event reply or cancellation drops it', () async {
+    for (final inline in [false, true]) {
+      for (final cancel in [false, true]) {
+        final client = _ProbeClient((_) async => _response(inline
+            ? _chunk(text: '<think>private</think>answer', finish: 'stop')
+            : _chunk(reasoning: 'private', text: 'answer', finish: 'stop')));
+        final generation = _generate(client);
+        final result = _Result();
+        final paused = Completer<void>();
+        final done = Completer<void>();
+        late StreamSubscription<ChatGenerationEvent> subscription;
+        subscription = generation.events.listen((event) {
+          result.events.add(event);
+          if (event is ChatReasoningDelta) {
+            subscription.pause();
+            paused.complete();
+          }
+        }, onError: result.errors.add, onDone: done.complete);
+        await paused.future;
+        expect(result.values, [('reasoning', 'private')]);
+        if (cancel) {
+          generation.cancel();
+        }
+        subscription.resume();
+        await done.future.timeout(const Duration(seconds: 1));
+        expect(result.values, [
+          ('reasoning', 'private'),
+          if (!cancel) ...['answer', ChatFinishReason.stop],
+        ]);
+        expect(result.errors, isEmpty);
+        expect(client.closes, 1);
+      }
+    }
+  });
+
+  test('cancel inside reasoning callback suppresses same-event text and finish', () async {
+    for (final inline in [false, true]) {
+      final client = _ProbeClient((_) async => _response(inline
+          ? _chunk(text: '<think>private</think>answer', finish: 'stop')
+          : _chunk(reasoning: 'private', text: 'answer', finish: 'stop')));
+      final generation = _generate(client);
+      final result = _Result();
+      final done = Completer<void>();
+      generation.events.listen((event) {
+        result.events.add(event);
+        generation.cancel();
+      }, onError: result.errors.add, onDone: done.complete);
+      await done.future.timeout(const Duration(seconds: 1));
+      expect(result.values, [('reasoning', 'private')]);
+      expect(result.errors, isEmpty);
+    }
+  });
+
+  test('failure tail can pause and cancel without leaking its held error', () async {
+    for (final cancel in [false, true]) {
+      final client = _ProbeClient((_) async => _response(_chunk(text: '<thi')));
+      final generation = _generate(client);
+      final result = _Result();
+      final paused = Completer<void>();
+      final done = Completer<void>();
+      late StreamSubscription<ChatGenerationEvent> subscription;
+      subscription = generation.events.listen((event) {
+        result.events.add(event);
+        subscription.pause();
+        paused.complete();
+      }, onError: result.errors.add, onDone: done.complete);
+      await paused.future;
+      expect(result.values, ['<thi']);
+      expect(result.errors, isEmpty);
+      if (cancel) {
+        generation.cancel();
+      }
+      subscription.resume();
+      await done.future.timeout(const Duration(seconds: 1));
+      expect(result.values, ['<thi']);
+      if (cancel) {
+        expect(result.errors, isEmpty);
+      } else {
+        expect((result.errors.single as ChatFailure).kind, ChatFailureKind.interrupted);
+      }
+    }
+  });
+
+  test('cancel after a paused timeout drops pending tag suffix and failure', () async {
+    final body = StreamController<List<int>>();
+    body.add(utf8.encode(_chunk(text: '<think>private</thi')));
+    final client = _ProbeClient((_) async => http.StreamedResponse(body.stream, 200));
+    final generation = HttpChatGenerationRepository(
+      clientFactory: () => client, idleTimeout: const Duration(milliseconds: 20),
+    ).generate(connection: _connection, messages: _messages);
+    final result = _Result();
+    final paused = Completer<void>();
+    final done = Completer<void>();
+    late StreamSubscription<ChatGenerationEvent> subscription;
+    subscription = generation.events.listen((event) {
+      result.events.add(event);
+      subscription.pause();
+      paused.complete();
+    }, onError: result.errors.add, onDone: done.complete);
+    await paused.future;
+    await (client.request! as http.AbortableRequest).abortTrigger;
+    generation.cancel();
+    subscription.resume();
+    await done.future.timeout(const Duration(seconds: 1));
+    expect(result.values, [('reasoning', 'private')]);
+    expect(result.errors, isEmpty);
+    await body.close();
+  });
+
   test('explicit omission bypasses transport max token fallback', () async {
     final client = _ProbeClient((_) async => _response(_answer));
     final repository = HttpChatGenerationRepository(clientFactory: () => client, maxTokens: 800);
@@ -47,6 +311,7 @@ void main() {
       expect(repository.maxResponseBytes, 4 * 1024 * 1024);
       expect(repository.maxEventBytes, 64 * 1024);
       expect(repository.maxContentBytes, 512 * 1024);
+      expect(repository.maxReasoningBytes, 1024 * 1024);
       const enlarged = HttpChatGenerationRepository(
         maxRequestBytes: 8 * 1024 * 1024,
       );
@@ -1017,11 +1282,11 @@ http.StreamedResponse _response(String data, {Map<String, String>? headers}) =>
       headers: headers ?? {},
     );
 
-String _chunk({String? text, String? finish}) =>
+String _chunk({String? text, String? finish, String? reasoning}) =>
     'data: ${jsonEncode({
       'choices': [
         {
-          'delta': {'content': ?text},
+          'delta': {'content': ?text, 'reasoning_content': ?reasoning},
           'finish_reason': finish,
         },
       ],
@@ -1067,6 +1332,7 @@ final class _Result {
   List<Object> get values => events
       .map(
         (event) => switch (event) {
+          ChatReasoningDelta(:final text) => ('reasoning', text),
           ChatTextDelta(:final text) => text,
           ChatCompleted(:final reason) => reason,
         },

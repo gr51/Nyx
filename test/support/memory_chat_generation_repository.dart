@@ -54,6 +54,7 @@ final class MemoryChatGeneration implements ChatGeneration {
   }
 
   void text(String text) => controller.add(ChatTextDelta(text));
+  void reasoning(String text) => controller.add(ChatReasoningDelta(text));
   void finish([ChatFinishReason reason = ChatFinishReason.stop]) =>
       controller.add(ChatCompleted(reason));
   void fail(Object error) => controller.addError(error);

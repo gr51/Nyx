@@ -1,4 +1,4 @@
-// 协调会话选择、发送前落盘和可取消生成，保持草稿、历史与保存状态的一致性。
+// 协调会话选择、发送前落盘和可取消生成，独立暴露临时推理并保持草稿、历史与保存状态一致。
 import 'dart:async';
 import 'dart:math';
 
@@ -575,6 +575,18 @@ final class ChatViewModel extends ChangeNotifier {
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy => _attempt != null;
+
+  /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
+  /// 接收有效推理增量时只通知监听者，不标脏或保存；达到累积上限后忽略后续增量。
+  String? get generatingReasoning {
+    final attempt = _attempt;
+    if (attempt == null || !_current(attempt)) {
+      return null;
+    }
+    final reasoning = attempt.reasoning;
+    return reasoning.isEmpty ? null : reasoning;
+  }
+
   bool get canSend =>
       !_disposed &&
       _catalog.ready &&
@@ -1045,6 +1057,7 @@ final class ChatViewModel extends ChangeNotifier {
           _changed(session);
           _notify();
         },
+        onReasoningDelta: _notify,
         onComplete: () => _finish(attempt),
         onFailure: (kind, status) => _fail(attempt, kind, status),
         rewriteReply: attempt.rules.isEmpty

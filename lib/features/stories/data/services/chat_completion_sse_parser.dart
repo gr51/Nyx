@@ -1,4 +1,4 @@
-// 有界解析流式聊天事件，处理字节分帧、完成证据和脱敏协议错误。
+// 有界解析流式聊天的独立正文与推理事件，处理字节分帧、完成证据和脱敏协议错误。
 import 'dart:convert';
 
 import '../../domain/models/chat_failure.dart';
@@ -14,19 +14,23 @@ final class ChatCompletionSseParser {
     this.maxResponseBytes = 4 * 1024 * 1024,
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
+    this.maxReasoningBytes = 1024 * 1024,
   }) : assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
-       assert(maxContentBytes > 0);
+       assert(maxContentBytes > 0),
+       assert(maxReasoningBytes > 0);
 
   final int maxResponseBytes;
   final int maxEventBytes;
   final int maxContentBytes;
+  final int maxReasoningBytes;
 
   final _line = <int>[];
   final _data = StringBuffer();
   int _responseBytes = 0;
   int _eventBytes = 0;
   int _contentBytes = 0;
+  int _reasoningBytes = 0;
   bool _afterCr = false;
   bool _firstLine = true;
   bool _hasData = false;
@@ -177,7 +181,7 @@ final class ChatCompletionSseParser {
         (refusal != null && refusal is! String)) {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
-    // Decode/validate the whole event before exposing either text field. Each
+    // Decode/validate the whole event before exposing any text field. Each
     // field is already bounded by the event limit before its UTF-8 allocation.
     final texts = [
       if (content is String) content,
@@ -190,8 +194,30 @@ final class ChatCompletionSseParser {
         throw const ChatFailure(ChatFailureKind.responseTooLarge);
       }
     }
+    // Some gateways use structured reasoning. Only a plain string is exposed;
+    // all other shapes remain ignored metadata within the response/event caps.
+    // A gateway mirroring one thought under both names must not double it, so
+    // the first non-empty field wins.
+    String? reasoning;
+    for (final key in const ['reasoning_content', 'reasoning']) {
+      if (delta[key] case final String text when text.isNotEmpty) {
+        reasoning = text;
+        break;
+      }
+    }
+    var addedReasoningBytes = 0;
+    if (reasoning != null) {
+      addedReasoningBytes = utf8.encode(reasoning).length;
+      if (addedReasoningBytes > maxReasoningBytes - _reasoningBytes) {
+        throw const ChatFailure(ChatFailureKind.responseTooLarge);
+      }
+    }
     _contentBytes += addedBytes;
+    _reasoningBytes += addedReasoningBytes;
     if (refusal is String && refusal.isNotEmpty) _hasRefusal = true;
+    if (reasoning != null) {
+      yield ChatReasoningDelta(reasoning);
+    }
     for (final text in texts) {
       if (text.isNotEmpty) yield ChatTextDelta(text);
     }

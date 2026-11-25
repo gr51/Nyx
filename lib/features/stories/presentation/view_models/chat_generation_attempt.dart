@@ -1,4 +1,4 @@
-// 保存单次生成的身份、草稿版本和取消句柄，隔离迟到结果与后续用户输入。
+// 保存单次生成的身份、有界临时推理、草稿版本和取消句柄，隔离迟到结果与后续输入。
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -35,6 +35,38 @@ final class ChatGenerationAttempt {
   ModelExecutionPlan? plan;
   List<ChatMessage> messages = const [];
   SamplingParameters sampling = const SamplingParameters();
+  static const maxReasoningCodeUnits = 256 * 1024;
+  final _reasoning = StringBuffer();
+  bool _reasoningFull = false;
+
+  /// Transient only: never copied into the turn or a session snapshot.
+  String get reasoning => _reasoning.toString();
+
+  /// Returns whether visible reasoning changed. Once capped, later deltas are
+  /// ignored without affecting the reply or splitting a UTF-16 surrogate pair.
+  bool appendReasoning(String text) {
+    if (_reasoningFull || text.isEmpty) {
+      return false;
+    }
+    final available = maxReasoningCodeUnits - _reasoning.length;
+    var kept = text.length;
+    if (kept >= available) {
+      kept = available;
+      _reasoningFull = true;
+      if (kept > 0) {
+        final last = text.codeUnitAt(kept - 1);
+        // Its low surrogate may arrive in a later delta that the cap drops.
+        if (last >= 0xd800 && last <= 0xdbff) {
+          kept--;
+        }
+      }
+    }
+    if (kept == 0) {
+      return false;
+    }
+    _reasoning.write(kept == text.length ? text : text.substring(0, kept));
+    return true;
+  }
 
   /// The rules this turn runs under, for its reply.
   List<RegexRule> rules = const [];

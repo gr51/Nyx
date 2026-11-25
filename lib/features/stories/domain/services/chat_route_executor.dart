@@ -159,10 +159,12 @@ final class _RoutedGeneration implements ChatGeneration {
 
   void _event(int identity, ChatGenerationEvent event) {
     if (!_active || identity != _identity) return;
-    // Text or a finish event is already sufficient to prohibit any fallback.
+    // Reasoning, text or a finish event is sufficient to prohibit any fallback.
     // HTTP 200 with no event is represented by the transport failure phase.
     _acceptedEvent = true;
-    if (event is ChatTextDelta) _hasText |= event.text.trim().isNotEmpty;
+    if (event is ChatTextDelta) {
+      _hasText |= event.text.trim().isNotEmpty;
+    }
     if (event is ChatCompleted) {
       final kind = !_hasText
           ? ChatFailureKind.emptyResponse

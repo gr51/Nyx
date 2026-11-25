@@ -1,4 +1,4 @@
-// 验证发送、停止和重试在本地保存边界下的角色隔离及草稿保护。
+// 验证发送、停止和重试的角色隔离与草稿保护，以及临时推理的通知和保存隔离。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -41,14 +41,16 @@ Future<void> tick() => Future<void>.delayed(Duration.zero);
 void main() {
   late MemoryModelConnectionRepository connections;
   late MemoryChatGenerationRepository transport;
+  late MemoryChatSessionRepository sessions;
   late ChatViewModel model;
   setUp(() async {
     connections = MemoryModelConnectionRepository()..connection = connection;
     transport = MemoryChatGenerationRepository();
+    sessions = MemoryChatSessionRepository();
     model = ChatViewModel(
       connections: connections,
       generation: transport,
-      sessions: MemoryChatSessionRepository(),
+      sessions: sessions,
     );
     await model.ready;
   });
@@ -64,6 +66,126 @@ void main() {
     expect(model.opening, 'Hello A');
     expect(connections.loadAttempts, 0);
     expect(transport.calls, isEmpty);
+  });
+
+  test('reasoning notifies without dirtying, saving, or entering next request', () async {
+    await model.selectCharacter(a);
+    expect(model.generatingReasoning, isNull);
+    model.send('first');
+    await tick();
+    await model.flush();
+    final revision = model.currentSession!.revision;
+    final saves = sessions.saveAttempts;
+    final turn = model.turns.single;
+    final seen = <String?>[];
+    void listener() => seen.add(model.generatingReasoning);
+    model.addListener(listener);
+    final first = transport.calls.single;
+    first.reasoning('private ');
+    first.reasoning('thought');
+    first.reasoning('');
+    await tick();
+    expect(seen, ['private ', 'private thought']);
+    expect(model.generatingReasoning, 'private thought');
+    expect(model.busy, isTrue);
+    expect(identical(model.turns.single, turn), isTrue);
+    expect(model.turns.single.assistantText, isEmpty);
+    expect(model.currentSession!.revision, revision);
+    expect(model.currentSession!.dirty, isFalse);
+    await model.flush();
+    expect(sessions.saveAttempts, saves);
+    first.text('answer');
+    first.finish();
+    await tick();
+    expect(model.generatingReasoning, isNull);
+    expect(seen.last, isNull);
+    model.removeListener(listener);
+    await model.flush();
+    expect(sessions.records[model.sessionId]!.turns.single.assistantText, 'answer');
+    model.send('second');
+    await tick();
+    expect(model.generatingReasoning, isNull);
+    expect(transport.calls.last.messages.map((message) => message.content).skip(2), [
+      'Hello A', 'first', 'answer', 'second',
+    ]);
+  });
+
+  test('completion, failure, truncation and stop clear live reasoning', () async {
+    for (final ending in ['stop', 'complete', 'failure', 'length', 'filter', 'empty', 'eof']) {
+      await model.newSession(a);
+      model.send('question');
+      await tick();
+      final call = transport.calls.last;
+      call.reasoning('private');
+      if (ending == 'complete' || ending == 'length' || ending == 'filter') {
+        call.text('answer');
+      }
+      await tick();
+      expect(model.generatingReasoning, 'private');
+      final seen = <String?>[];
+      void listener() => seen.add(model.generatingReasoning);
+      model.addListener(listener);
+      switch (ending) {
+        case 'stop':
+          model.stop();
+        case 'complete':
+        case 'empty':
+          call.finish();
+        case 'failure':
+          call.fail(const ChatFailure(ChatFailureKind.timeout));
+        case 'length':
+          call.finish(ChatFinishReason.length);
+        case 'filter':
+          call.finish(ChatFinishReason.contentFilter);
+        case 'eof':
+          await call.controller.close();
+      }
+      await tick();
+      expect(model.generatingReasoning, isNull);
+      expect(model.busy, isFalse);
+      expect(seen.last, isNull);
+      model.removeListener(listener);
+      if (ending == 'empty') {
+        expect(model.failure, ChatFailureKind.emptyResponse);
+      }
+    }
+  });
+
+  test('switch, retry and new generation isolate late reasoning', () async {
+    await model.selectCharacter(a);
+    model.send('first');
+    await tick();
+    final oldSession = model.sessionId!;
+    final old = transport.calls.single;
+    old.reasoning('old private');
+    await tick();
+    expect(model.generatingReasoning, 'old private');
+    await model.newSession(a);
+    expect(model.generatingReasoning, isNull);
+    model.send('second');
+    await tick();
+    old.reasoning('late');
+    old.finish();
+    await tick();
+    expect(model.generatingReasoning, isNull);
+    final current = transport.calls.last;
+    current.reasoning('current private');
+    await tick();
+    expect(model.generatingReasoning, 'current private');
+    current.fail(const ChatFailure(ChatFailureKind.timeout));
+    await tick();
+    expect(model.generatingReasoning, isNull);
+    expect(model.retryLast(), isTrue);
+    expect(model.generatingReasoning, isNull);
+    await tick();
+    current.reasoning('late retry');
+    transport.calls.last.reasoning('retry private');
+    await tick();
+    expect(model.generatingReasoning, 'retry private');
+    model.openSession(oldSession);
+    expect(model.generatingReasoning, isNull);
+    expect(model.busy, isFalse);
+    expect(model.turns.single.assistantText, isEmpty);
   });
 
   test('single accepted send snapshots context, stable turn, only completed history', () async {
@@ -338,8 +460,13 @@ void main() {
       other.send('bye');
       await tick();
       final call = transport.calls.single;
+      call.reasoning('private');
+      await tick();
+      expect(other.generatingReasoning, 'private');
       other.dispose();
+      expect(other.generatingReasoning, isNull);
       final before = notifications;
+      call.reasoning('late private');
       call.text('late');
       call.finish();
       await tick();

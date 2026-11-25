@@ -1,4 +1,4 @@
-// 验证聊天 SSE 的字节边界、完成判断、错误类型和大小上限。
+// 验证聊天 SSE 的推理与正文事件、字节边界、完成判断、错误类型和独立大小上限。
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +7,117 @@ import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 
 void main() {
+  test('reasoning precedes content and refusal with byte splits', () {
+    final bytes = utf8.encode(_chunk(
+      delta: {
+        'reasoning_content': '思考',
+        'content': '正文',
+        'refusal': '拒绝',
+      },
+      finish: 'stop',
+    ));
+    for (var i = 0; i <= bytes.length; i++) {
+      expect(_parse([bytes.sublist(0, i), bytes.sublist(i)]), [
+        ('reasoning', '思考'),
+        '正文',
+        '拒绝',
+        ChatFinishReason.contentFilter,
+      ]);
+    }
+    expect(const ChatReasoningDelta('private').toString(), 'ChatReasoningDelta(<redacted>)');
+  });
+
+  test('a thought mirrored under both names is emitted once', () {
+    for (final entry in <Map<String, Object?>, String>{
+      {'reasoning_content': '思考', 'reasoning': '思考'}: '思考',
+      {'reasoning_content': '甲', 'reasoning': '乙'}: '甲',
+      {'reasoning_content': '', 'reasoning': '乙'}: '乙',
+      {'reasoning_content': null, 'reasoning': '乙'}: '乙',
+      {'reasoning_content': <Object?>[], 'reasoning': '乙'}: '乙',
+      {'reasoning': '乙'}: '乙',
+    }.entries) {
+      expect(_parse([utf8.encode(_chunk(
+        delta: {...entry.key, 'content': 'ok'}, finish: 'stop',
+      ))]), [('reasoning', entry.value), 'ok', ChatFinishReason.stop]);
+    }
+  });
+
+  test('empty, null and structured reasoning fields are ignored', () {
+    for (final value in <Object?>[null, '', {}, [], 3, true]) {
+      expect(_parse([utf8.encode(_chunk(
+        delta: {'reasoning_content': value, 'reasoning': value, 'content': 'ok'},
+        finish: 'stop',
+      ))]), ['ok', ChatFinishReason.stop]);
+    }
+  });
+
+  test('reasoning alone preserves empty, length and filter classifications', () {
+    for (final entry in {
+      'stop': ChatFailureKind.emptyResponse,
+      'length': ChatFailureKind.length,
+      'content_filter': ChatFailureKind.contentFilter,
+    }.entries) {
+      final parser = ChatCompletionSseParser();
+      final received = <ChatGenerationEvent>[];
+      expect(() {
+        for (final event in parser.add(utf8.encode(_chunk(
+          delta: {'reasoning_content': 'private'}, finish: entry.key,
+        )))) {
+          received.add(event);
+        }
+      }, throwsA(_failure(entry.value)));
+      expect(_values(received), [('reasoning', 'private')]);
+      expect(parser.isComplete, isFalse);
+    }
+    expect(
+      () => _parse([utf8.encode('${_chunk(delta: {'reasoning': 'private'})}data: [DONE]\n\n')]),
+      throwsA(_failure(ChatFailureKind.emptyResponse)),
+    );
+  });
+
+  test('reasoning has its own UTF-8 cap and still counts toward response cap', () {
+    final parser = ChatCompletionSseParser(maxContentBytes: 1, maxReasoningBytes: 6);
+    expect(_values(parser.add(utf8.encode(_chunk(delta: {'reasoning_content': '你'})))), [
+      ('reasoning', '你'),
+    ]);
+    expect(_values(parser.add(utf8.encode(_chunk(delta: {'reasoning': '好'})))), [
+      ('reasoning', '好'),
+    ]);
+    expect(
+      () => parser.add(utf8.encode(_chunk(delta: {'reasoning': 'a'}))).toList(),
+      throwsA(_failure(ChatFailureKind.responseTooLarge)),
+    );
+    final bytes = utf8.encode(_chunk(
+      delta: {'reasoning_content': '你好', 'content': 'x'}, finish: 'stop',
+    ));
+    expect(_parse([bytes], parser: ChatCompletionSseParser(
+      maxContentBytes: 1, maxReasoningBytes: 6, maxResponseBytes: bytes.length,
+    )), [('reasoning', '你好'), 'x', ChatFinishReason.stop]);
+    expect(
+      () => _parse([bytes], parser: ChatCompletionSseParser(maxResponseBytes: bytes.length - 1)),
+      throwsA(_failure(ChatFailureKind.responseTooLarge)),
+    );
+  });
+
+  test('whole-event validation precedes both reasoning and body emission', () {
+    for (final delta in <Map<String, Object?>>[
+      {'reasoning_content': 'ok', 'content': []},
+      {'reasoning_content': 'over', 'content': 'x'},
+      {'reasoning_content': '', 'reasoning': 'over', 'content': 'x'},
+      {'reasoning': 'ok', 'content': 'over'},
+    ]) {
+      final parser = ChatCompletionSseParser(maxReasoningBytes: 2, maxContentBytes: 1);
+      final received = <ChatGenerationEvent>[];
+      expect(() {
+        for (final event in parser.add(utf8.encode(_chunk(delta: delta)))) {
+          received.add(event);
+        }
+      }, throwsA(_failure(delta['content'] is List
+          ? ChatFailureKind.invalidResponse : ChatFailureKind.responseTooLarge)));
+      expect(received, isEmpty);
+    }
+  });
+
   test('UTF-8, BOM and CRLF survive every possible network split', () {
     const text = '你好 café \u{10400}';
     final bytes = utf8.encode(
@@ -401,6 +512,7 @@ List<Object> _parse(
 List<Object> _values(Iterable<ChatGenerationEvent> events) => events
     .map(
       (event) => switch (event) {
+        ChatReasoningDelta(:final text) => ('reasoning', text),
         ChatTextDelta(:final text) => text,
         ChatCompleted(:final reason) => reason,
       },

@@ -1,4 +1,4 @@
-// 使用独立 HTTP 客户端执行可取消、有限时和有界的兼容接口流式生成。
+// 使用独立 HTTP 客户端执行可取消、有界的流式生成，并在输出前分离开头思考块。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -12,6 +12,7 @@ import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
+import '../../domain/services/chat_reasoning_splitter.dart';
 import '../services/chat_completion_sse_parser.dart';
 
 /// One owned HTTP client per generation, with no retries, discovery or fallback.
@@ -26,6 +27,7 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository, Ch
     this.maxResponseBytes = 4 * 1024 * 1024,
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
+    this.maxReasoningBytes = 1024 * 1024,
   }) : // The request ceiling is a hard bound, even with assertions disabled.
        maxRequestBytes = maxRequestBytes > hardMaxRequestBytes
            ? hardMaxRequestBytes
@@ -34,7 +36,8 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository, Ch
        assert(maxRequestBytes > 0),
        assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
-       assert(maxContentBytes > 0);
+       assert(maxContentBytes > 0),
+       assert(maxReasoningBytes > 0);
 
   /// Room for a long preset and the conversation it frames.
   static const hardMaxRequestBytes = 1024 * 1024;
@@ -51,6 +54,7 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository, Ch
   final int maxResponseBytes;
   final int maxEventBytes;
   final int maxContentBytes;
+  final int maxReasoningBytes;
 
   @override
   ChatGeneration generate({
@@ -97,11 +101,15 @@ final class _HttpChatGeneration implements ChatGeneration {
   final List<ChatMessage>? _messages;
   final SamplingParameters _sampling;
   final _abort = Completer<void>();
+  late final _splitter = ChatReasoningSplitter(
+    maxInputCodeUnits: _settings.maxContentBytes,
+  );
   late final StreamController<ChatGenerationEvent> _controller;
   http.Client? _client;
   StreamSubscription<List<int>>? _body;
   ChatCompletionSseParser? _parser;
   Iterator<ChatGenerationEvent>? _pending;
+  Iterator<ChatGenerationEvent>? _tail;
   ChatFailure? _failure;
   Timer? _headersTimer;
   Timer? _idleTimer;
@@ -206,20 +214,21 @@ final class _HttpChatGeneration implements ChatGeneration {
         maxResponseBytes: _settings.maxResponseBytes,
         maxEventBytes: _settings.maxEventBytes,
         maxContentBytes: _settings.maxContentBytes,
+        maxReasoningBytes: _settings.maxReasoningBytes,
       );
       _resetIdle();
       final subscription = response.stream.listen(
         (chunk) {
           if (_stopped || chunk.isEmpty) return;
           _resetIdle();
-          _pending = _parser!.add(chunk).iterator;
+          _pending = _separate(_parser!.add(chunk)).iterator;
           _pump();
         },
         onError: (Object _) =>
             _fail(const ChatFailure(ChatFailureKind.interrupted)),
         onDone: () {
           if (_stopped) return;
-          _pending = _parser!.close().iterator;
+          _pending = _separate(_parser!.close()).iterator;
           _pump();
         },
       );
@@ -274,6 +283,31 @@ final class _HttpChatGeneration implements ChatGeneration {
     }
     sink.add(const [125]);
     return sink.bytes.takeBytes();
+  }
+
+  Iterable<ChatGenerationEvent> _separate(
+    Iterable<ChatGenerationEvent> events,
+  ) sync* {
+    for (final event in events) {
+      switch (event) {
+        case ChatTextDelta(:final text):
+          yield* _splitter.add(text);
+        case ChatReasoningDelta():
+          yield event;
+        case ChatCompleted(:final reason):
+          yield* _splitter.close();
+          // The SSE parser counts raw content. An inline thought is not a
+          // reply, so apply the same empty-result rules after separating it.
+          if (!_splitter.hasContent) {
+            throw ChatFailure(switch (reason) {
+              ChatFinishReason.stop => ChatFailureKind.emptyResponse,
+              ChatFinishReason.length => ChatFailureKind.length,
+              ChatFinishReason.contentFilter => ChatFailureKind.contentFilter,
+            });
+          }
+          yield event;
+      }
+    }
   }
 
   void _pump() {
@@ -352,6 +386,23 @@ final class _HttpChatGeneration implements ChatGeneration {
     // Synchronous delivery prevents queued content escaping after cancel().
     // Do not buffer a failure while paused: cancel() may still suppress it.
     if (_emitting || (_paused && !_cancelled)) return;
+    if (!_cancelled) {
+      // Release a pending prefix before failures too (EOF/body error/timeout).
+      // Keep the tail resumable, and let cancellation suppress it and the error.
+      final tail = _tail ??= _splitter.close().iterator;
+      while (!_paused && !_cancelled && tail.moveNext()) {
+        _emitting = true;
+        try {
+          _controller.add(tail.current);
+        } finally {
+          _emitting = false;
+        }
+      }
+      if (_paused && !_cancelled) {
+        return;
+      }
+    }
+    _tail = null;
     final failure = _failure;
     _failure = null;
     _emitting = true;

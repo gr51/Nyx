@@ -1,4 +1,4 @@
-// 定义流式文本增量与完成原因，供生成状态机按类型消费。
+// 定义独立的流式正文、推理增量与完成原因，供生成状态机按类型消费。
 sealed class ChatGenerationEvent {
   const ChatGenerationEvent();
 }
@@ -10,6 +10,15 @@ final class ChatTextDelta extends ChatGenerationEvent {
 
   @override
   String toString() => 'ChatTextDelta(<redacted>)';
+}
+
+final class ChatReasoningDelta extends ChatGenerationEvent {
+  const ChatReasoningDelta(this.text);
+
+  final String text;
+
+  @override
+  String toString() => 'ChatReasoningDelta(<redacted>)';
 }
 
 enum ChatFinishReason { stop, length, contentFilter }

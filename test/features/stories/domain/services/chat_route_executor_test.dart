@@ -153,6 +153,8 @@ void main() {
   }
 
   final successfulBodies = <String, String>{
+    'reasoning EOF': 'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n',
+    'inline reasoning only': 'data: {"choices":[{"delta":{"content":"<think>private</think>"},"finish_reason":"stop"}]}\n\n',
     'empty EOF': '',
     'role then EOF': 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n',
     'invalid JSON': 'data: not-json\n\n',
@@ -476,6 +478,42 @@ void main() {
       (result.errors.single as ChatFailure).phase,
       ChatFailurePhase.responseAccepted,
     );
+    await transport.dispose();
+  });
+
+  test('reasoning prohibits fallback even when the failure claims rejection', () async {
+    final transport = MemoryChatGenerationRepository();
+    var attempts = <ChatRouteAttempt>[];
+    final done = _collect(_generate(transport, onAttempts: (value) => attempts = value));
+    await _tick();
+    transport.calls.single.reasoning('private');
+    transport.calls.single.fail(const ChatFailure(
+      ChatFailureKind.request,
+      phase: ChatFailurePhase.responseRejected,
+      statusCode: 503,
+    ));
+    final result = await done;
+    expect(transport.calls, hasLength(1));
+    expect(result.events.whereType<ChatReasoningDelta>().single.text, 'private');
+    expect(result.events.whereType<ChatTextDelta>(), isEmpty);
+    expect((result.errors.single as ChatFailure).phase, ChatFailurePhase.responseAccepted);
+    expect(attempts.single.result, ChatRouteResult.failed);
+    expect(attempts.single.failure!.permitsOrderedFallback, isFalse);
+    await transport.dispose();
+  });
+
+  test('reasoning does not count as reply when recording route completion', () async {
+    final transport = MemoryChatGenerationRepository();
+    var attempts = <ChatRouteAttempt>[];
+    final done = _collect(_generate(transport, onAttempts: (value) => attempts = value));
+    await _tick();
+    transport.calls.single.reasoning('private');
+    transport.calls.single.finish();
+    final result = await done;
+    expect(result.errors, isEmpty);
+    expect(attempts.single.result, ChatRouteResult.failed);
+    expect(attempts.single.failure!.kind, ChatFailureKind.emptyResponse);
+    expect(transport.calls, hasLength(1));
     await transport.dispose();
   });
 }

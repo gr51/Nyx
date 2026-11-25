@@ -1,4 +1,4 @@
-// 消费单次流式生成并转换回合状态，所有事件先检查当前会话身份以屏蔽迟到结果；回复结束时交给规则改写。
+// 消费流式正文与临时推理并隔离通知，检查会话身份屏蔽迟到结果，仅对正文转换状态和改写。
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_turn.dart';
@@ -14,6 +14,7 @@ final class ChatGenerationRunner {
     required ChatGenerationAttempt attempt,
     required bool Function() isCurrent,
     required void Function() onDelta,
+    required void Function() onReasoningDelta,
     required void Function() onComplete,
     required void Function(ChatFailureKind, ChatTurnStatus) onFailure,
 
@@ -37,6 +38,10 @@ final class ChatGenerationRunner {
       await for (final event in operation.events) {
         if (!isCurrent()) return;
         switch (event) {
+          case ChatReasoningDelta(:final text):
+            if (attempt.appendReasoning(text)) {
+              onReasoningDelta();
+            }
           case ChatTextDelta(:final text):
             attempt.replace(
               (turn) => turn.withReply(
