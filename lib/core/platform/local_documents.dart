@@ -30,12 +30,16 @@ Future<LocalFile?> pickLocalFile({
   required List<String> extensions,
   required int maxBytes,
 }) async {
-  const mimeTypes = {'png': 'image/png', 'json': 'application/json'};
+  const mimeTypes = {
+    'png': ['image/png'],
+    'json': ['application/json'],
+    'charx': ['application/zip', 'application/octet-stream'],
+  };
   final file = await openFile(
     acceptedTypeGroups: [
       XTypeGroup(
         extensions: extensions,
-        mimeTypes: [for (final extension in extensions) mimeTypes[extension]!],
+        mimeTypes: {for (final extension in extensions) ...mimeTypes[extension]!}.toList(),
       ),
     ],
   );

@@ -8,6 +8,7 @@ import 'package:nyx/core/platform/local_documents.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_card_decoder.dart';
+import 'charx_character_decoder.dart';
 import 'png_character_metadata.dart';
 
 final class CharacterImportFiles {
@@ -16,9 +17,9 @@ final class CharacterImportFiles {
   final PickLocalDocument _pick;
 
   Future<CharacterImportDraft?> pickCard() async {
-    final bytes = await _read(['png', 'json']);
+    final bytes = await _read(['png', 'json', 'charx']);
     if (bytes == null) return null;
-    final draft = await compute(decodeCharacterFile, bytes);
+    final draft = await compute(_decode, bytes);
     if (draft.portraitBytes case final portrait?) {
       await _validateDecode(portrait);
     }
@@ -43,6 +44,9 @@ final class CharacterImportFiles {
     }
   }
 }
+
+CharacterImportDraft _decode(Uint8List bytes) => isCharacterArchive(bytes)
+    ? decodeCharacterArchive(bytes) : decodeCharacterFile(bytes);
 
 void _inspectPortrait(Uint8List bytes) {
   inspectCharacterPng(bytes, readMetadata: false);

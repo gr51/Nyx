@@ -55,7 +55,7 @@ class CharacterImportViewModel extends ChangeNotifier {
     } on CharacterImportException catch (error) {
       if (replaceCard) _draft = null;
       _error = switch (error.issue) {
-        CharacterImportIssue.unsupported => '请选择 PNG 角色卡或 JSON 角色卡。',
+        CharacterImportIssue.unsupported => '请选择 PNG、JSON 或 CHARX 角色卡。',
         CharacterImportIssue.missingCardMetadata =>
           '这张 PNG 不含角色资料，请选择导出的 PNG 角色卡。',
         CharacterImportIssue.invalidCard => '角色资料不完整或无法读取，请重新导出角色卡。',
