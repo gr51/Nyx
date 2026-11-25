@@ -190,6 +190,32 @@ void main() {
     expect(saved.single.pattern, '/({{char}}/g');
   });
 
+  testWidgets(
+    'migrated literal mode is visible, preserved and can be changed',
+    (tester) async {
+      final saved = await _open(
+        tester,
+        rule: _think.copyWith(
+          pattern: '/cat/',
+          replacement: r'$1 {{match}}',
+          literalReplacement: true,
+        ),
+        matcher: InlineRegexMatcher(),
+      );
+      final toggle = find.byKey(const Key('regex-literal-replacement'));
+      expect(toggle, findsOneWidget);
+      expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+      await tester.enterText(find.byKey(_sample), 'cat');
+      await _rest(tester);
+      expect(_text(_result), r'$1 {{match}}');
+      await tester.tap(toggle);
+      await _rest(tester);
+      expect(_text(_result), ' cat');
+      await _save(tester);
+      expect(saved.single.literalReplacement, isFalse);
+    },
+  );
+
   testWidgets('the rule is tried on a sample as it is written', (tester) async {
     final matcher = InlineRegexMatcher();
     await _open(

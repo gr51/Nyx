@@ -171,6 +171,7 @@ final class RegexRule extends CatalogResource {
     this.scope = RegexScope.message,
     this.enabled = true,
     this.runOnEdit = false,
+    this.literalReplacement = false,
     this.macroMode = RegexMacroMode.none,
     this.minDepth,
     this.maxDepth,
@@ -196,6 +197,10 @@ final class RegexRule extends CatalogResource {
 
   /// Whether the rule runs again when a message is edited by hand.
   final bool runOnEdit;
+
+  /// Migrated fixed-width rules inserted their replacement literally rather
+  /// than interpreting captures or {{match}}. Keep that meaning on reload.
+  final bool literalReplacement;
   final RegexMacroMode macroMode;
 
   /// The rule leaves alone messages fewer than [minDepth] or more than
@@ -218,6 +223,7 @@ final class RegexRule extends CatalogResource {
     RegexScope? scope,
     bool? enabled,
     bool? runOnEdit,
+    bool? literalReplacement,
     RegexMacroMode? macroMode,
     int? Function()? minDepth,
     int? Function()? maxDepth,
@@ -232,6 +238,7 @@ final class RegexRule extends CatalogResource {
     scope: scope ?? this.scope,
     enabled: enabled ?? this.enabled,
     runOnEdit: runOnEdit ?? this.runOnEdit,
+    literalReplacement: literalReplacement ?? this.literalReplacement,
     macroMode: macroMode ?? this.macroMode,
     minDepth: minDepth == null ? this.minDepth : minDepth(),
     maxDepth: maxDepth == null ? this.maxDepth : maxDepth(),
@@ -249,6 +256,7 @@ final class RegexRule extends CatalogResource {
         other.scope != scope ||
         other.enabled != enabled ||
         other.runOnEdit != runOnEdit ||
+        other.literalReplacement != literalReplacement ||
         other.macroMode != macroMode ||
         other.minDepth != minDepth ||
         other.maxDepth != maxDepth ||
@@ -275,6 +283,7 @@ final class RegexRule extends CatalogResource {
     scope,
     enabled,
     runOnEdit,
+    literalReplacement,
     macroMode,
     minDepth,
     maxDepth,

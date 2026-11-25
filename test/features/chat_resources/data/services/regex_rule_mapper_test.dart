@@ -5,6 +5,9 @@ import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dar
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rules.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+
+import '../../../../support/inline_regex_matcher.dart';
 
 final _full = RegexRule(
   id: 'r',
@@ -31,6 +34,45 @@ void main() {
     expect(encoded['placements'], ['userInput', 'aiOutput']);
     expect(RegexRuleMapper.decode(encoded), plain);
   });
+
+  test('v5 rules retain capture expansion without the new mode field', () {
+    final v5 = RegexRuleMapper.encode(_full)..remove('literalReplacement');
+    expect(RegexRuleMapper.decodeV5(v5), _full);
+    expect(() => RegexRuleMapper.decode(v5), throwsFormatException);
+    expect(
+      () => RegexRuleMapper.decodeV5(RegexRuleMapper.encode(_full)),
+      throwsFormatException,
+    );
+  });
+
+  test(
+    'a migrated literal replacement survives save, reload and execution',
+    () async {
+      const replacement = r'$1 $0 $<name> $$ $& {{match}}';
+      final migrated = RegexRuleMapper.decodeLegacy({
+        'id': 'old',
+        'name': '旧规则',
+        'revision': 1,
+        'pattern': 'cat',
+        'replacement': replacement,
+        'enabled': true,
+        'order': 0,
+      });
+      final loaded = RegexRuleMapper.decode(RegexRuleMapper.encode(migrated));
+      expect(loaded, migrated);
+      final rewriter = RegexRewriter(InlineRegexMatcher());
+      expect(
+        await rewriter.rewriteOne(
+          'cat cat',
+          [loaded],
+          stage: RegexStage.prompt,
+          placement: RegexPlacement.userInput,
+        ),
+        '$replacement $replacement',
+      );
+      expect(loaded, isNot(loaded.copyWith(literalReplacement: false)));
+    },
+  );
 
   test('unknown, missing and mistyped fields are refused', () {
     final sound = RegexRuleMapper.encode(_full);
@@ -71,6 +113,7 @@ void main() {
         revision: 7,
         pattern: r'/^a.{2}\d$/gs',
         replacement: r'$1 kept',
+        literalReplacement: true,
         // It only ever rewrote the user's messages on their way out.
         placements: const [RegexPlacement.userInput],
         scope: RegexScope.prompt,

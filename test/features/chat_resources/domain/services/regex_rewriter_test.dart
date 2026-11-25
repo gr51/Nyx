@@ -156,6 +156,32 @@ void main() {
       expect(await reply('a', [_rule('/(a)|(b)/', r'<$2$9$<none>>')]), '<>');
     });
 
+    test(
+      'replacement tokens follow the SillyTavern callback, not JS strings',
+      () async {
+        expect(
+          await reply('cat', [_rule('/cat/', r'$$ | $& | $0 | {{match}}')]),
+          r'$$ | $& | cat | cat',
+        );
+        expect(await reply('cat', [_rule('/(cat)/', r'$$1')]), r'$cat');
+      },
+    );
+
+    test(
+      'literal replacements do not interpret captures or match macros',
+      () async {
+        const text = r'$0 $1 $<name> $$ $& {{match}}';
+        final literal = _rule('/cat/', text).copyWith(literalReplacement: true);
+        expect(await reply('cat', [literal]), text);
+        expect(await reply('cat cat', [literal]), '$text cat');
+        expect(literal.copyWith(name: 'renamed').literalReplacement, isTrue);
+        expect(
+          await reply('cat', [literal.copyWith(literalReplacement: false)]),
+          r'cat   $$ $& cat',
+        );
+      },
+    );
+
     test('trim strings are taken out of what groups captured', () async {
       expect(
         await reply('say "hello, world"', [

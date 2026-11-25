@@ -16,10 +16,20 @@ abstract final class RegexRuleMapper {
     'scope': rule.scope.name,
     'enabled': rule.enabled,
     'runOnEdit': rule.runOnEdit,
+    'literalReplacement': rule.literalReplacement,
     'macros': rule.macroMode.name,
     'minDepth': rule.minDepth,
     'maxDepth': rule.maxDepth,
   };
+
+  /// Version 5 did not store literal replacement mode.
+  static RegexRule decodeV5(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value.containsKey('literalReplacement')) {
+      throw const FormatException();
+    }
+    return decode({...value, 'literalReplacement': false});
+  }
 
   static RegexRule decode(Object? value) {
     final map = jsonObject(value, const {
@@ -33,6 +43,7 @@ abstract final class RegexRuleMapper {
       'scope',
       'enabled',
       'runOnEdit',
+      'literalReplacement',
       'macros',
       'minDepth',
       'maxDepth',
@@ -62,6 +73,7 @@ abstract final class RegexRuleMapper {
       scope: jsonEnum(RegexScope.values, map, 'scope'),
       enabled: jsonBool(map, 'enabled'),
       runOnEdit: jsonBool(map, 'runOnEdit'),
+      literalReplacement: jsonBool(map, 'literalReplacement'),
       macroMode: jsonEnum(RegexMacroMode.values, map, 'macros'),
       minDepth: jsonOptional<int>(map, 'minDepth'),
       maxDepth: jsonOptional<int>(map, 'maxDepth'),
@@ -89,6 +101,7 @@ abstract final class RegexRuleMapper {
       revision: jsonInt(map, 'revision'),
       pattern: '/${jsonString(map, 'pattern')}/gs',
       replacement: jsonString(map, 'replacement'),
+      literalReplacement: true,
       placements: const [RegexPlacement.userInput],
       scope: RegexScope.prompt,
       enabled: jsonBool(map, 'enabled'),
