@@ -1,12 +1,15 @@
-// 加载角色库的用户导入与临时测试卡，并管理搜索和格式筛选状态。
+// 加载角色库、持久化整理信息，并管理组合搜索、筛选与排序状态。
 import 'package:flutter/foundation.dart';
 
 import '../../data/repositories/built_in_characters.dart';
 import '../../data/repositories/test_character_catalog.dart';
 import '../../domain/models/character_card.dart';
+import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 
 enum LibraryFilter { all, v3, v2, lorebook }
+
+enum LibrarySort { libraryOrder, name, favoritesFirst }
 
 /// Page-local state for the character library.
 ///
@@ -25,22 +28,108 @@ class LibraryViewModel extends ChangeNotifier {
   int _loadRequest = 0;
   String _query = '';
   LibraryFilter _filter = LibraryFilter.all;
+  Map<String, CharacterOrganization> _organization = const {};
+  final _saving = <String>{};
+  bool _organizationLoadFailed = false;
+  bool _organizationLoaded = false;
+  bool _disposed = false;
+  int _organizationRevision = 0;
+  bool _favoritesOnly = false;
+  String? _tag;
+  TestCharacterSource? _source;
+  LibrarySort _sort = LibrarySort.libraryOrder;
 
   String get query => _query;
   LibraryFilter get filter => _filter;
   bool get loadFailed => _loadFailed;
   bool get testLoadFailed => _testLoadFailed;
   bool get loading => _loading;
+  bool get organizationLoadFailed => _organizationLoadFailed;
+  bool get favoritesOnly => _favoritesOnly;
+  String? get tag => _tag;
+  TestCharacterSource? get source => _source;
+  LibrarySort get sort => _sort;
+  bool get hasConstraints =>
+      _query.isNotEmpty ||
+      _filter != LibraryFilter.all ||
+      _favoritesOnly ||
+      _tag != null ||
+      _source != null;
+  List<CharacterCard> get _characters => [
+    ..._imported,
+    ..._testDefaults,
+    ...builtInCharacters,
+  ];
+  int get totalCount => _characters.length;
+
+  CharacterOrganization organizationFor(CharacterCard card) =>
+      _organization[card.id] ?? CharacterOrganization();
+
+  bool canOrganize(CharacterCard card) =>
+      !_disposed &&
+      !_loading &&
+      _repository != null &&
+      _organizationLoaded &&
+      !_organizationLoadFailed &&
+      !_saving.contains(card.id);
+
+  List<String> tagsFor(CharacterCard card) {
+    final tags = <String, String>{};
+    for (final value in [...card.tags, ...organizationFor(card).tags]) {
+      final tag = value.trim();
+      if (tag.isNotEmpty) tags.putIfAbsent(tag.toLowerCase(), () => tag);
+    }
+    return List.unmodifiable(tags.values);
+  }
+
+  List<String> get availableTags {
+    final tags = <String, String>{};
+    for (final card in _characters) {
+      for (final tag in tagsFor(card)) {
+        tags.putIfAbsent(tag.toLowerCase(), () => tag);
+      }
+    }
+    final result = tags.values.toList()
+      ..sort(
+        (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
+      );
+    return result;
+  }
 
   Iterable<CharacterCard> get visibleCharacters {
     final query = _query.trim().toLowerCase();
-    return [..._imported, ..._testDefaults, ...builtInCharacters].where(
-      (card) =>
-          _matchesFilter(card) &&
-          (query.isEmpty ||
-              card.name.toLowerCase().contains(query) ||
-              card.tags.any((tag) => tag.toLowerCase().contains(query))),
-    );
+    final result = _characters
+        .where(
+          (card) =>
+              _matchesFilter(card) &&
+              (!_favoritesOnly || organizationFor(card).isFavorite) &&
+              (_source == null || card.source == _source) &&
+              (_tag == null ||
+                  tagsFor(
+                    card,
+                  ).any((tag) => tag.toLowerCase() == _tag!.toLowerCase())) &&
+              (query.isEmpty ||
+                  card.name.toLowerCase().contains(query) ||
+                  card.creator.toLowerCase().contains(query) ||
+                  tagsFor(card)
+                      .any((tag) => tag.toLowerCase().contains(query))),
+        )
+        .toList();
+    if (_sort != LibrarySort.libraryOrder) {
+      result.sort((first, second) {
+        if (_sort == LibrarySort.favoritesFirst) {
+          final favoriteOrder =
+              (organizationFor(second).isFavorite ? 1 : 0) -
+              (organizationFor(first).isFavorite ? 1 : 0);
+          if (favoriteOrder != 0) return favoriteOrder;
+        }
+        final nameOrder = first.name.toLowerCase().compareTo(
+          second.name.toLowerCase(),
+        );
+        return nameOrder == 0 ? first.id.compareTo(second.id) : nameOrder;
+      });
+    }
+    return result;
   }
 
   bool _matchesFilter(CharacterCard card) => switch (_filter) {
@@ -58,13 +147,28 @@ class LibraryViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final imported = await _repository?.loadImported() ?? const <CharacterCard>[];
+      final imported =
+          await _repository?.loadImported() ?? const <CharacterCard>[];
       if (request == _loadRequest) _imported = imported;
     } on Exception {
       if (request == _loadRequest) _loadFailed = true;
     }
     try {
-      final testDefaults = await _testCatalog?.load() ?? const <CharacterCard>[];
+      final revision = _organizationRevision;
+      final organization =
+          await _repository?.loadOrganization() ??
+          const <String, CharacterOrganization>{};
+      if (request == _loadRequest && revision == _organizationRevision) {
+        _organization = organization;
+        _organizationLoaded = true;
+        _organizationLoadFailed = false;
+      }
+    } on Exception {
+      if (request == _loadRequest) _organizationLoadFailed = true;
+    }
+    try {
+      final testDefaults =
+          await _testCatalog?.load() ?? const <CharacterCard>[];
       if (request == _loadRequest) _testDefaults = testDefaults;
     } on Exception {
       if (request == _loadRequest) {
@@ -97,8 +201,76 @@ class LibraryViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void updateFavoritesOnly(bool value) {
+    if (_favoritesOnly == value) return;
+    _favoritesOnly = value;
+    notifyListeners();
+  }
+
+  void updateTag(String? value) {
+    if (_tag == value) return;
+    _tag = value;
+    notifyListeners();
+  }
+
+  void updateSource(TestCharacterSource? value) {
+    if (_source == value) return;
+    _source = value;
+    notifyListeners();
+  }
+
+  void updateSort(LibrarySort value) {
+    if (_sort == value) return;
+    _sort = value;
+    notifyListeners();
+  }
+
+  void resetFilters() {
+    _query = '';
+    _filter = LibraryFilter.all;
+    _favoritesOnly = false;
+    _tag = null;
+    _source = null;
+    _sort = LibrarySort.libraryOrder;
+    notifyListeners();
+  }
+
+  Future<bool> toggleFavorite(CharacterCard card) =>
+      _updateOrganization(card, isFavorite: !organizationFor(card).isFavorite);
+
+  Future<bool> updateTags(CharacterCard card, List<String> tags) =>
+      _updateOrganization(card, tags: tags);
+
+  Future<bool> _updateOrganization(
+    CharacterCard card, {
+    bool? isFavorite,
+    List<String>? tags,
+  }) async {
+    if (!canOrganize(card)) return false;
+    _saving.add(card.id);
+    _organizationRevision++;
+    notifyListeners();
+    try {
+      final next = await _repository!.updateOrganization(
+        card.id,
+        isFavorite: isFavorite,
+        tags: tags,
+      );
+      if (_disposed) return false;
+      _organization = {..._organization, card.id: next};
+      return true;
+    } on Exception {
+      return false;
+    } finally {
+      _saving.remove(card.id);
+      _organizationRevision++;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _loadRequest++;
     super.dispose();
   }

@@ -9,10 +9,12 @@ class LibrarySearchField extends StatefulWidget {
   const LibrarySearchField({
     super.key,
     required this.onQueryChanged,
+    this.query = '',
     this.onSubmitted,
   });
 
   final ValueChanged<String> onQueryChanged;
+  final String query;
   final VoidCallback? onSubmitted;
 
   @override
@@ -20,8 +22,19 @@ class LibrarySearchField extends StatefulWidget {
 }
 
 class _LibrarySearchFieldState extends State<LibrarySearchField> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
+
+  @override
+  void didUpdateWidget(covariant LibrarySearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_controller.text != widget.query) {
+      _controller.value = TextEditingValue(
+        text: widget.query,
+        selection: TextSelection.collapsed(offset: widget.query.length),
+      );
+    }
+  }
 
   @override
   void dispose() {

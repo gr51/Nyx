@@ -1,26 +1,21 @@
 // 展示角色库为空或筛选无结果时的说明，并提供角色导入入口。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 
 /// Describes an empty library or a search with no matches.
 class LibraryEmptyState extends StatelessWidget {
   const LibraryEmptyState({
     super.key,
     required this.onImport,
-    this.query = '',
-    this.filter = LibraryFilter.all,
+    this.hasConstraints = false,
   });
 
   final VoidCallback onImport;
-  final String query;
-  final LibraryFilter filter;
+  final bool hasConstraints;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final hasQuery = query.trim().isNotEmpty;
-    final hasConstraints = hasQuery || filter != LibraryFilter.all;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 32, 24, 56),

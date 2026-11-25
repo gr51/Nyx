@@ -11,10 +11,18 @@ class LibraryCharacterTile extends StatelessWidget {
     super.key,
     required this.card,
     required this.onSelect,
+    this.isFavorite = false,
+    this.tags,
+    this.onFavorite,
+    this.onEditTags,
   });
 
   final CharacterCard card;
   final ValueChanged<CharacterCard> onSelect;
+  final bool isFavorite;
+  final List<String>? tags;
+  final VoidCallback? onFavorite;
+  final VoidCallback? onEditTags;
 
   @override
   Widget build(BuildContext context) {
@@ -59,15 +67,36 @@ class LibraryCharacterTile extends StatelessWidget {
                     ),
                     if (description.isNotEmpty)
                       _Description(text: description, name: card.name),
-                    if (card.tags.isNotEmpty)
+                    if ((tags ?? card.tags).isNotEmpty)
                       Wrap(
                         spacing: 8,
                         runSpacing: 4,
                         children: [
-                          for (final tag in card.tags.take(5))
+                          for (final tag in (tags ?? card.tags).take(5))
                             Text(tag, style: theme.textTheme.labelMedium),
                         ],
                       ),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      children: [
+                        IconButton(
+                          tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
+                          isSelected: isFavorite,
+                          onPressed: onFavorite,
+                          icon: const Icon(Icons.star_outline_rounded),
+                          selectedIcon: Icon(
+                            Icons.star_rounded,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: onEditTags,
+                          icon: const Icon(Icons.label_outline, size: 18),
+                          label: const Text('标签'),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),

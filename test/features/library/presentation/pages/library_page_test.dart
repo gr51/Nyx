@@ -5,14 +5,279 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_organization.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/library/presentation/widgets/library_character_tile.dart';
 
 import '../../../../support/character_card_fixture.dart';
 import '../../../../support/memory_character_repository.dart';
 
 void main() {
+  testWidgets(
+    'organizing does not select a card; favorites survive reopening',
+    (tester) async {
+      final repository = MemoryCharacterRepository();
+      var selections = 0;
+      await _pumpPage(
+        tester,
+        size: const Size(360, 800),
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) => selections++,
+        onOpenSettings: () {},
+      );
+      final favorite = find.byTooltip('收藏林渡');
+      await tester.ensureVisible(favorite);
+      await tester.tap(favorite);
+      await _pump(tester);
+      expect(repository.organization['lin-du']!.isFavorite, isTrue);
+      expect(selections, 0);
+      expect(find.byTooltip('取消收藏林渡'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pumpPage(
+        tester,
+        size: const Size(360, 800),
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) => selections++,
+        onOpenSettings: () {},
+      );
+      expect(find.byTooltip('取消收藏林渡'), findsOneWidget);
+      final filter = find.widgetWithText(FilterChip, '收藏');
+      await tester.tap(filter);
+      await _pump(tester);
+      expect(find.text('林渡'), findsOneWidget);
+      final remove = find.byTooltip('取消收藏林渡');
+      await tester.ensureVisible(remove);
+      await tester.tap(remove);
+      await _pump(tester);
+      expect(find.text('没有找到符合条件的角色'), findsOneWidget);
+      expect(find.text('0 / 1 个角色'), findsOneWidget);
+      final reset = find.text('重置筛选');
+      await tester.ensureVisible(reset);
+      await tester.tap(reset);
+      await _pump(tester);
+      expect(find.text('林渡'), findsOneWidget);
+      expect(selections, 0);
+    },
+  );
+
+  testWidgets(
+    'tag dialog preserves input after failure and filters local tags',
+    (tester) async {
+      final repository = MemoryCharacterRepository()
+        ..failOrganizationSave = true;
+      var selections = 0;
+      await _pumpPage(
+        tester,
+        size: const Size(320, 640),
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) => selections++,
+        onOpenSettings: () {},
+      );
+      final edit = find.descendant(
+        of: find.byType(LibraryCharacterTile),
+        matching: find.widgetWithText(TextButton, '标签'),
+      );
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      final input = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == '本地标签',
+      );
+      expect(find.text('渡口 · 日常 · 轻悬疑'), findsOneWidget);
+      await tester.enterText(input, 'x' * 41);
+      await tester.tap(find.widgetWithText(FilledButton, '保存'));
+      await _pump(tester);
+      expect(find.textContaining('最多 20 个标签'), findsOneWidget);
+      expect(repository.organization, isEmpty);
+      await tester.enterText(input, '  自定义分类  \nCUSTOM\ncustom');
+      await tester.tap(find.widgetWithText(FilledButton, '保存'));
+      await _pump(tester);
+      expect(find.text('无法保存标签，请重试。'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(input).controller!.text,
+        contains('自定义分类'),
+      );
+      repository.failOrganizationSave = false;
+      await tester.tap(find.widgetWithText(FilledButton, '保存'));
+      await tester.pumpAndSettle();
+      expect(repository.organization['lin-du']!.tags, ['自定义分类', 'CUSTOM']);
+      expect(selections, 0);
+      final tagFilter = find.byTooltip('筛选标签');
+      await tester.ensureVisible(tagFilter);
+      await tester.tap(tagFilter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, '自定义分类'));
+      await tester.pumpAndSettle();
+      expect(find.text('林渡'), findsOneWidget);
+      await tester.ensureVisible(find.byType(TextField));
+      await tester.enterText(find.byType(TextField), '没有匹配');
+      await _pump(tester);
+      await tester.ensureVisible(find.text('重置筛选'));
+      await tester.tap(find.text('重置筛选'));
+      await _pump(tester);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(find.text('林渡'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'source and sort menus update the local library without selecting cards',
+    (tester) async {
+      final repository = MemoryCharacterRepository();
+      final zulu = (await repository.saveImport(
+        decodeCharacterFile(cardDocument(name: 'Zulu')),
+      )).card;
+      final alpha = (await repository.saveImport(
+        decodeCharacterFile(cardDocument(name: 'Alpha')),
+      )).card;
+      repository.organization['lin-du'] = CharacterOrganization(
+        isFavorite: true,
+      );
+      var selections = 0;
+      await _pumpPage(
+        tester,
+        size: const Size(360, 800),
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) => selections++,
+        onOpenSettings: () {},
+      );
+      String firstCardId() => tester
+          .widget<LibraryCharacterTile>(find.byType(LibraryCharacterTile).first)
+          .card
+          .id;
+      expect(firstCardId(), zulu.id);
+      await tester.tap(find.byTooltip('角色排序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('名称排序'));
+      await tester.pumpAndSettle();
+      expect(firstCardId(), alpha.id);
+      await tester.tap(find.byTooltip('角色排序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('收藏优先'));
+      await tester.pumpAndSettle();
+      expect(firstCardId(), 'lin-du');
+      await tester.tap(find.byTooltip('筛选来源'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, '已导入'));
+      await tester.pumpAndSettle();
+      expect(firstCardId(), alpha.id);
+      expect(find.text('2 / 3 个角色'), findsOneWidget);
+      await tester.tap(find.byTooltip('筛选来源'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, '内置'));
+      await tester.pumpAndSettle();
+      expect(firstCardId(), 'lin-du');
+      expect(find.text('1 / 3 个角色'), findsOneWidget);
+      await tester.tap(find.text('重置筛选'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 3 个角色'), findsOneWidget);
+      await tester.tap(find.byTooltip('角色排序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('名称排序'));
+      await tester.pumpAndSettle();
+      expect(find.text('重置筛选'), findsOneWidget);
+      expect(firstCardId(), alpha.id);
+      await tester.tap(find.text('重置筛选'));
+      await tester.pumpAndSettle();
+      expect(firstCardId(), zulu.id);
+      expect(find.text('重置筛选'), findsNothing);
+      expect(selections, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'organization load and save failures expose recovery without hiding cards',
+    (tester) async {
+      final repository = MemoryCharacterRepository()
+        ..failOrganizationLoad = true;
+      await _pumpPage(
+        tester,
+        size: const Size(360, 800),
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) {},
+        onOpenSettings: () {},
+      );
+      expect(find.text('无法加载收藏与本地标签'), findsOneWidget);
+      expect(find.text('林渡'), findsOneWidget);
+      expect(
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) => widget is IconButton && widget.tooltip == '收藏林渡',
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      repository.failOrganizationLoad = false;
+      repository.failOrganizationSave = true;
+      await tester.tap(find.byTooltip('重新加载角色'));
+      await _pump(tester);
+      expect(find.text('无法加载收藏与本地标签'), findsNothing);
+      await tester.ensureVisible(find.byTooltip('收藏林渡'));
+      await tester.tap(find.byTooltip('收藏林渡'));
+      await _pump(tester);
+      expect(find.text('无法更新收藏，请重试。'), findsOneWidget);
+      repository.failOrganizationSave = false;
+      await tester.tap(find.text('重试'));
+      await _pump(tester);
+      expect(repository.organization['lin-du']!.isFavorite, isTrue);
+    },
+  );
+
+  testWidgets(
+    'organization filters and tag editor fit narrow screens at 2x text',
+    (tester) async {
+      final repository = MemoryCharacterRepository();
+      repository.organization['lin-du'] = CharacterOrganization(
+        isFavorite: true,
+        tags: ['自定义'],
+      );
+      await _pumpPage(
+        tester,
+        size: const Size(320, 640),
+        textScale: 2,
+        repository: repository,
+        onImport: () async => null,
+        onSelect: (_) {},
+        onOpenSettings: () {},
+      );
+      await tester.ensureVisible(find.byTooltip('筛选来源'));
+      await tester.tap(find.byTooltip('筛选来源'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, '已导入'));
+      await tester.pumpAndSettle();
+      expect(find.text('没有找到符合条件的角色'), findsOneWidget);
+      await tester.ensureVisible(find.text('重置筛选'));
+      await tester.tap(find.text('重置筛选'));
+      await _pump(tester);
+      final edit = find.descendant(
+        of: find.byType(LibraryCharacterTile),
+        matching: find.widgetWithText(TextButton, '标签'),
+      );
+      await tester.ensureVisible(edit);
+      await tester.tap(edit);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('取消'));
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('角色首页只通过显式回调请求导入角色卡与打开设置', (tester) async {
     var importRequests = 0;
     var settingsRequests = 0;
