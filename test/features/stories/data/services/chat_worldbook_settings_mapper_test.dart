@@ -5,8 +5,39 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 import 'package:nyx/features/stories/data/services/chat_worldbook_settings_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
+import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
+import 'package:nyx/features/stories/domain/models/chat_session.dart';
+
+import '../../../../support/chat_session_storage_fixture.dart';
 
 void main() {
+  test('combined schema preserves timing, deleted text and sparse zero budget', () {
+    final session = ChatSession.fromSnapshot(storageSnapshot());
+    session.worldbookTiming = const WorldbookTimingCheckpoint(
+      turnId: 'turn-1',
+      before: WorldbookTimingState.empty(),
+      after: WorldbookTimingState.empty(),
+    );
+    session.worldbookSettings = ChatWorldbookSettings(scanDepth: 0, characterBudget: 0);
+    session.turns[0] = session.turns[0].withVisibility(
+      assistant: ChatMessageVisibility.deleted,
+    );
+    final encoded = ChatSessionMapper.encodeBytes(session.snapshot());
+    final restored = ChatSessionMapper.decode(encoded, fileId: session.id);
+    expect(restored.worldbookTiming!.turnId, 'turn-1');
+    expect(restored.worldbookSettings.scanDepth, 0);
+    expect(restored.worldbookSettings.characterBudget, 0);
+    expect(restored.turns.single.assistantVisibility, ChatMessageVisibility.deleted);
+    expect(restored.turns.single.assistantText, isEmpty);
+    expect(restored.turns.single.resourcePins, session.turns.single.resourcePins);
+    expect(restored.draft, session.draft);
+    final document = ChatSessionMapper.encode(restored);
+    expect(document['version'], ChatSessionMapper.currentVersion);
+    expect(document['worldbookSettings'], {'scanDepth': 0, 'characterBudget': 0});
+  });
+
   test('默认值归一化为稀疏对象且零值不被吞掉', () {
     expect(ChatWorldbookSettingsMapper.encode(ChatWorldbookSettings(scanDepth: 2, characterBudget: 32768)), isEmpty);
     final zero = ChatWorldbookSettingsMapper.read({'scanDepth': 0, 'characterBudget': 0});
