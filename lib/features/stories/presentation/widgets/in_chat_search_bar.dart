@@ -1,5 +1,8 @@
-// 提供对话内搜索输入、匹配数和关闭入口，搜索行为交由调用方处理。
+// 提供会话搜索输入、可访问的匹配计数与前后导航和关闭入口。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../view_models/chat_search_view_model.dart';
 
 class InChatSearchBar extends StatelessWidget {
   const InChatSearchBar({
@@ -9,6 +12,11 @@ class InChatSearchBar extends StatelessWidget {
     this.controller,
     this.autofocus = false,
     this.matchCount,
+    this.currentMatch,
+    this.searching = false,
+    this.limited = false,
+    this.onPrevious,
+    this.onNext,
   });
 
   final ValueChanged<String> onQueryChanged;
@@ -16,48 +24,90 @@ class InChatSearchBar extends StatelessWidget {
   final TextEditingController? controller;
   final bool autofocus;
   final int? matchCount;
+  final int? currentMatch;
+  final bool searching;
+  final bool limited;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final count = searching
+        ? '搜索中…'
+        : matchCount == 0
+        ? '无匹配${limited ? ' · 已限量' : ''}'
+        : '${currentMatch ?? 0}/$matchCount${limited ? '+' : ''}';
     return Material(
       color: colors.surface,
       child: Padding(
         padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.search_rounded, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: TextField(
-                controller: controller,
-                autofocus: autofocus,
-                onChanged: onQueryChanged,
-                textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  labelText: '搜索当前对话内容',
-                  floatingLabelBehavior: FloatingLabelBehavior.never,
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(vertical: 12),
+            TextField(
+              controller: controller,
+              autofocus: autofocus,
+              onChanged: onQueryChanged,
+              onSubmitted: (_) => onNext?.call(),
+              inputFormatters: [
+                TextInputFormatter.withFunction(
+                  (previous, next) =>
+                      next.text.length <= ChatSearchViewModel.maxQueryLength
+                      ? next
+                      : previous,
                 ),
+              ],
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(
+                labelText: '搜索当前对话内容',
+                floatingLabelBehavior: FloatingLabelBehavior.never,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(vertical: 12),
               ),
             ),
-            if (matchCount != null)
-              Padding(
-                padding: const EdgeInsetsDirectional.only(start: 4),
-                child: Text(
-                  '$matchCount',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: colors.onSurfaceVariant),
+            Row(
+              children: [
+                Expanded(
+                  child: searching || matchCount != null
+                      ? Semantics(
+                          liveRegion: true,
+                          excludeSemantics: true,
+                          label: searching
+                              ? '正在搜索'
+                              : '${matchCount == 0 ? '无匹配' : '第${currentMatch ?? 0}个匹配，共$matchCount个'}${limited ? '，搜索达到上限，仅显示部分结果' : ''}',
+                          child: Text(
+                            count,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
-              ),
-            IconButton(
-              tooltip: '关闭搜索',
-              onPressed: onClose,
-              icon: const Icon(Icons.close_rounded),
+                IconButton(
+                  tooltip: '上一个匹配',
+                  onPressed: currentMatch == null || currentMatch! <= 1
+                      ? null
+                      : onPrevious,
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                ),
+                IconButton(
+                  tooltip: '下一个匹配',
+                  onPressed:
+                      currentMatch == null || currentMatch! >= (matchCount ?? 0)
+                      ? null
+                      : onNext,
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                ),
+                IconButton(
+                  tooltip: '关闭搜索',
+                  onPressed: onClose,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
             ),
           ],
         ),

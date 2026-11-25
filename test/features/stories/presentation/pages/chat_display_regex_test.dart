@@ -8,6 +8,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/library/data/repositories/built_in_characters.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/features/stories/presentation/widgets/current_session_drawer.dart';
+import 'package:nyx/features/stories/presentation/widgets/in_chat_search_bar.dart';
 
 import '../../../../support/inline_regex_matcher.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
@@ -87,5 +88,33 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text(opening.replaceAll('船票', '机票')), findsOneWidget);
+
+    final saves = sessions.saveAttempts;
+    final snapshot = sessions.records.values.single;
+    await tester.tap(find.byTooltip('打开当前会话侧栏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.pumpAndSettle();
+    final search = find.descendant(
+      of: find.byType(InChatSearchBar),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, '机票');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    expect(
+      find.text(opening.replaceAll('船票', '机票'), findRichText: true),
+      findsOneWidget,
+    );
+    await tester.enterText(search, '船票');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pumpAndSettle();
+    expect(sessions.saveAttempts, saves);
+    expect(sessions.records.values.single, same(snapshot));
+    expect(snapshot.opening, opening);
   });
 }

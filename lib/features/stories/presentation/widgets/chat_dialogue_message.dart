@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import 'chat_search_text.dart';
 import 'message_context_sheet.dart';
 
 /// A conversation turn. Alternatives are additional versions of [body].
@@ -93,7 +94,7 @@ class ChatDialogueMessage extends StatelessWidget {
           spacing: 4,
           children: [
             if (body.isNotEmpty)
-              Text(
+              ChatSearchText(
                 body,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: userBubble ? nyx.bubbleUserText : nyx.text,
