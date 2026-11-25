@@ -1,5 +1,6 @@
 // 将角色开场白与对话回合映射为三种排版共用的消息组件，正文可经显示规则改写。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_message_part.dart';
@@ -27,6 +28,9 @@ List<Widget> presentChatMessages({
       ChatDialogueMessage(
         key: ValueKey('opening:${character.id}'),
         speaker: character.name,
+        portrait: character.portraitPath == null
+            ? null
+            : localImageProvider(character.portraitPath!),
         body: shown(ChatDisplayText.openingKey, opening),
         isUser: false,
         onEdit: onEdit == null
@@ -49,6 +53,9 @@ List<Widget> presentChatMessages({
       ChatDialogueMessage(
         key: ValueKey('assistant:${turn.id}'),
         speaker: character?.name,
+        portrait: character?.portraitPath == null
+            ? null
+            : localImageProvider(character!.portraitPath!),
         body: shown(
           (id) => ChatDisplayText.replyKey(id, turn.id),
           turn.assistantText,

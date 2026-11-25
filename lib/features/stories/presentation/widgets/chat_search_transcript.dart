@@ -1,5 +1,6 @@
 // 组装会话搜索栏与惰性定位的完整记录，只为当前命中消息提供高亮范围。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../view_models/chat_search_view_model.dart';
 import 'chat_dialogue_message.dart';
@@ -119,7 +120,10 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
 
   Widget _message(int index) => ChatSearchModeScope(
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: context.nyx.messageSpacing / 2 + 2,
+      ),
       child: widget.messages[index],
     ),
   );

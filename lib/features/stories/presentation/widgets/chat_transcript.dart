@@ -1,5 +1,6 @@
 // 渲染可滚动对话记录，保留上翻位置并提供返回最新消息的入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 class ChatTranscript extends StatefulWidget {
   const ChatTranscript({
@@ -127,7 +128,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                       itemCount: widget.messages.length,
                       itemBuilder: (context, index) => widget.messages[index],
                       separatorBuilder: (context, index) =>
-                          const SizedBox(height: 12),
+                          SizedBox(height: context.nyx.messageSpacing),
                     ),
                   ),
                 if (widget.status != null)

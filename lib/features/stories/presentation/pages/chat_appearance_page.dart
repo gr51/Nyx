@@ -10,6 +10,7 @@ import 'package:nyx/features/appearance/presentation/widgets/reading_layout_sele
 import '../../domain/models/chat_appearance_overrides.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/canvas_settings_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/bubble_style_controls.dart';
 
 import '../widgets/chat_appearance_scope.dart';
 
@@ -84,6 +85,47 @@ class ChatAppearancePage extends StatelessWidget {
       spacing: 16,
       children: [
         themeControls,
+        AppearanceControlPanel(
+          children: [
+            BubbleStyleControls(
+              onRadiusChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  bubbleRadius: v,
+                ),
+              ),
+              onBlurChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  bubbleBlur: v,
+                ),
+              ),
+              onMaxWidthChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  bubbleMaxWidth: v,
+                ),
+              ),
+              onSpacingChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  messageSpacing: v,
+                ),
+              ),
+              onAlignmentChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  bubbleAlignment: v,
+                ),
+              ),
+              onShowAvatarChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  showAvatar: v,
+                ),
+              ),
+              onShowNameChanged: (v) => onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  showName: v,
+                ),
+              ),
+            ),
+          ],
+        ),
         CanvasControlPanel(
           onBackgroundChanged: (value) => onChanged(
             (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(

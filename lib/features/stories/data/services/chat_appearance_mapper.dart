@@ -13,6 +13,13 @@ abstract final class ChatAppearanceMapper {
     'background',
     'backgroundDim',
     'backgroundBlur',
+    'bubbleRadius',
+    'bubbleBlur',
+    'bubbleMaxWidth',
+    'messageSpacing',
+    'bubbleAlignment',
+    'showAvatar',
+    'showName',
   };
 
   static Map<String, Object?>? encode(ChatAppearanceOverrides? overrides) {
@@ -31,6 +38,17 @@ abstract final class ChatAppearanceMapper {
         'backgroundDim': overrides.backgroundDim,
       if (overrides.backgroundBlur != null)
         'backgroundBlur': overrides.backgroundBlur,
+      if (overrides.bubbleRadius != null)
+        'bubbleRadius': overrides.bubbleRadius,
+      if (overrides.bubbleBlur != null) 'bubbleBlur': overrides.bubbleBlur,
+      if (overrides.bubbleMaxWidth != null)
+        'bubbleMaxWidth': overrides.bubbleMaxWidth,
+      if (overrides.messageSpacing != null)
+        'messageSpacing': overrides.messageSpacing,
+      if (overrides.bubbleAlignment != null)
+        'bubbleAlignment': overrides.bubbleAlignment!.name,
+      if (overrides.showAvatar != null) 'showAvatar': overrides.showAvatar,
+      if (overrides.showName != null) 'showName': overrides.showName,
     };
   }
 
@@ -61,7 +79,31 @@ abstract final class ChatAppearanceMapper {
       background: _readEnum(value, 'background', AppearanceBackground.values),
       backgroundDim: (dim as num?)?.toDouble(),
       backgroundBlur: (blur as num?)?.toDouble(),
+      bubbleRadius: _number(value['bubbleRadius'], 4, 26),
+      bubbleBlur: _number(value['bubbleBlur'], 0, 24),
+      bubbleMaxWidth: _number(value['bubbleMaxWidth'], 160, 420),
+      messageSpacing: _number(value['messageSpacing'], 0, 32),
+      bubbleAlignment: _readEnum(
+        value,
+        'bubbleAlignment',
+        BubbleAlignment.values,
+      ),
+      showAvatar: _boolean(value['showAvatar']),
+      showName: _boolean(value['showName']),
     );
+  }
+
+  static double? _number(Object? value, double min, double max) {
+    if (value == null) return null;
+    if (value is! num || !value.isFinite || value < min || value > max)
+      throw const FormatException('气泡数值无效');
+    return value.toDouble();
+  }
+
+  static bool? _boolean(Object? value) {
+    if (value == null) return null;
+    if (value is! bool) throw const FormatException('气泡开关无效');
+    return value;
   }
 
   static T? _readEnum<T extends Enum>(Map map, String key, List<T> choices) {

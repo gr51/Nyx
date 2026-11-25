@@ -18,6 +18,13 @@ enum ChatAppearanceField {
   background,
   backgroundDim,
   backgroundBlur,
+  bubbleRadius,
+  bubbleBlur,
+  bubbleMaxWidth,
+  messageSpacing,
+  bubbleAlignment,
+  showAvatar,
+  showName,
 }
 
 final class ChatAppearanceOverrides {
@@ -30,11 +37,34 @@ final class ChatAppearanceOverrides {
     this.background,
     this.backgroundDim,
     this.backgroundBlur,
+    this.bubbleRadius,
+    this.bubbleBlur,
+    this.bubbleMaxWidth,
+    this.messageSpacing,
+    this.bubbleAlignment,
+    this.showAvatar,
+    this.showName,
   }) {
     if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!))
       throw RangeError.range(backgroundDim!, 0, 75, 'backgroundDim');
     if (backgroundBlur != null && !isValidBackgroundBlur(backgroundBlur!))
       throw RangeError.range(backgroundBlur!, 0, 20, 'backgroundBlur');
+    if (bubbleRadius != null &&
+        (!bubbleRadius!.isFinite || bubbleRadius! < 4 || bubbleRadius! > 26))
+      throw RangeError.range(bubbleRadius!, 4, 26, 'bubbleRadius');
+    if (bubbleBlur != null &&
+        (!bubbleBlur!.isFinite || bubbleBlur! < 0 || bubbleBlur! > 24))
+      throw RangeError.range(bubbleBlur!, 0, 24, 'bubbleBlur');
+    if (bubbleMaxWidth != null &&
+        (!bubbleMaxWidth!.isFinite ||
+            bubbleMaxWidth! < 160 ||
+            bubbleMaxWidth! > 420))
+      throw RangeError.range(bubbleMaxWidth!, 160, 420, 'bubbleMaxWidth');
+    if (messageSpacing != null &&
+        (!messageSpacing!.isFinite ||
+            messageSpacing! < 0 ||
+            messageSpacing! > 32))
+      throw RangeError.range(messageSpacing!, 0, 32, 'messageSpacing');
     final size = readingSize;
     if (size != null && !isValidReadingSize(size)) {
       throw RangeError.range(
@@ -54,7 +84,14 @@ final class ChatAppearanceOverrides {
       readingSize = null,
       background = null,
       backgroundDim = null,
-      backgroundBlur = null;
+      backgroundBlur = null,
+      bubbleRadius = null,
+      bubbleBlur = null,
+      bubbleMaxWidth = null,
+      messageSpacing = null,
+      bubbleAlignment = null,
+      showAvatar = null,
+      showName = null;
 
   static const minReadingSize = 12;
   static const maxReadingSize = 19;
@@ -69,6 +106,13 @@ final class ChatAppearanceOverrides {
   final AppearanceBackground? background;
   final double? backgroundDim;
   final double? backgroundBlur;
+  final double? bubbleRadius;
+  final double? bubbleBlur;
+  final double? bubbleMaxWidth;
+  final double? messageSpacing;
+  final BubbleAlignment? bubbleAlignment;
+  final bool? showAvatar;
+  final bool? showName;
 
   bool get isEmpty => this == const ChatAppearanceOverrides.empty();
 
@@ -82,6 +126,13 @@ final class ChatAppearanceOverrides {
     AppearanceBackground? background,
     double? backgroundDim,
     double? backgroundBlur,
+    double? bubbleRadius,
+    double? bubbleBlur,
+    double? bubbleMaxWidth,
+    double? messageSpacing,
+    BubbleAlignment? bubbleAlignment,
+    bool? showAvatar,
+    bool? showName,
   }) => ChatAppearanceOverrides(
     mode: mode ?? this.mode,
     lightPreset: lightPreset ?? this.lightPreset,
@@ -91,6 +142,13 @@ final class ChatAppearanceOverrides {
     background: background ?? this.background,
     backgroundDim: backgroundDim ?? this.backgroundDim,
     backgroundBlur: backgroundBlur ?? this.backgroundBlur,
+    bubbleRadius: bubbleRadius ?? this.bubbleRadius,
+    bubbleBlur: bubbleBlur ?? this.bubbleBlur,
+    bubbleMaxWidth: bubbleMaxWidth ?? this.bubbleMaxWidth,
+    messageSpacing: messageSpacing ?? this.messageSpacing,
+    bubbleAlignment: bubbleAlignment ?? this.bubbleAlignment,
+    showAvatar: showAvatar ?? this.showAvatar,
+    showName: showName ?? this.showName,
   );
 
   ChatAppearanceOverrides reset([ChatAppearanceField? field]) => field == null
@@ -116,6 +174,25 @@ final class ChatAppearanceOverrides {
           backgroundBlur: field == ChatAppearanceField.backgroundBlur
               ? null
               : backgroundBlur,
+          bubbleRadius: field == ChatAppearanceField.bubbleRadius
+              ? null
+              : bubbleRadius,
+          bubbleBlur: field == ChatAppearanceField.bubbleBlur
+              ? null
+              : bubbleBlur,
+          bubbleMaxWidth: field == ChatAppearanceField.bubbleMaxWidth
+              ? null
+              : bubbleMaxWidth,
+          messageSpacing: field == ChatAppearanceField.messageSpacing
+              ? null
+              : messageSpacing,
+          bubbleAlignment: field == ChatAppearanceField.bubbleAlignment
+              ? null
+              : bubbleAlignment,
+          showAvatar: field == ChatAppearanceField.showAvatar
+              ? null
+              : showAvatar,
+          showName: field == ChatAppearanceField.showName ? null : showName,
         );
 
   @override
@@ -128,7 +205,14 @@ final class ChatAppearanceOverrides {
       other.readingSize == readingSize &&
       other.background == background &&
       other.backgroundDim == backgroundDim &&
-      other.backgroundBlur == backgroundBlur;
+      other.backgroundBlur == backgroundBlur &&
+      other.bubbleRadius == bubbleRadius &&
+      other.bubbleBlur == bubbleBlur &&
+      other.bubbleMaxWidth == bubbleMaxWidth &&
+      other.messageSpacing == messageSpacing &&
+      other.bubbleAlignment == bubbleAlignment &&
+      other.showAvatar == showAvatar &&
+      other.showName == showName;
 
   @override
   int get hashCode => Object.hash(
@@ -140,5 +224,12 @@ final class ChatAppearanceOverrides {
     background,
     backgroundDim,
     backgroundBlur,
+    bubbleRadius,
+    bubbleBlur,
+    bubbleMaxWidth,
+    messageSpacing,
+    bubbleAlignment,
+    showAvatar,
+    showName,
   );
 }

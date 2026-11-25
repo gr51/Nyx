@@ -7,6 +7,8 @@ enum DarkPresetId { darkStar, indigoMist }
 
 enum AppearanceLayout { bubble, novel, galgame }
 
+enum BubbleAlignment { bySpeaker, start, end }
+
 enum AppearanceBackground { plain, mist, paper }
 
 bool isValidBackgroundDim(num value) =>
@@ -23,4 +25,11 @@ typedef AppearanceDefaults = ({
   AppearanceBackground background,
   double backgroundDim,
   double backgroundBlur,
+  double bubbleRadius,
+  double bubbleBlur,
+  double bubbleMaxWidth,
+  double messageSpacing,
+  BubbleAlignment bubbleAlignment,
+  bool showAvatar,
+  bool showName,
 });

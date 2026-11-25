@@ -21,6 +21,13 @@ const initial = (
   background: AppearanceBackground.plain,
   backgroundDim: 0.0,
   backgroundBlur: 0.0,
+  bubbleRadius: 18.0,
+  bubbleBlur: 0.0,
+  bubbleMaxWidth: 310.0,
+  messageSpacing: 12.0,
+  bubbleAlignment: BubbleAlignment.bySpeaker,
+  showAvatar: false,
+  showName: true,
 );
 
 final class _MemoryRepository implements AppearanceRepository {
@@ -250,6 +257,13 @@ void main() {
       background: AppearanceBackground.plain,
       backgroundDim: 0.0,
       backgroundBlur: 0.0,
+      bubbleRadius: 18.0,
+      bubbleBlur: 0.0,
+      bubbleMaxWidth: 310.0,
+      messageSpacing: 12.0,
+      bubbleAlignment: BubbleAlignment.bySpeaker,
+      showAvatar: false,
+      showName: true,
     );
     await expectLater(failing.save(next), throwsA(isA<FileSystemException>()));
     expect(await file.readAsBytes(), orderedEquals(old));

@@ -204,6 +204,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       background: tokens.background,
       backgroundDim: tokens.backgroundDim,
       backgroundBlur: tokens.backgroundBlur,
+      bubbleRadius: tokens.bubbleRadius,
+      bubbleBlur: tokens.bubbleBlur,
+      bubbleMaxWidth: tokens.bubbleMaxWidth,
+      messageSpacing: tokens.messageSpacing,
+      bubbleAlignment: tokens.bubbleAlignment,
+      showAvatar: tokens.showAvatar,
+      showName: tokens.showName,
     );
   }
 

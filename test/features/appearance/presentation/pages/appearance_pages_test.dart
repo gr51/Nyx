@@ -102,12 +102,12 @@ void main() {
     expect(appearance.value.backgroundBlur, greaterThan(0));
   });
 
-  testWidgets('三种阅读排版更新预览，网页卡片仍是独立开关', (tester) async {
+  testWidgets('三种阅读排版更新预览，气泡开关真实写回', (tester) async {
     final appearance = NyxAppearanceController();
     addTearDown(appearance.dispose);
     await pumpPage(
       tester,
-      BubbleLayoutPage(onLayoutChanged: appearance.setLayout),
+      BubbleLayoutPage(appearance: appearance),
       appearance: appearance,
     );
     expect(find.text('18 像素'), findsOneWidget);
@@ -127,12 +127,13 @@ void main() {
         layout == NyxLayoutMode.galgame ? findsOneWidget : findsNothing,
       );
     }
-    expect(preview(tester).transparentCard, isTrue);
-    final toggle = find.widgetWithText(SwitchListTile, '网页卡片透明接管');
+    expect(appearance.value.showAvatar, isFalse);
+    final toggle = find.widgetWithText(SwitchListTile, '显示头像');
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(preview(tester).transparentCard, isFalse);
+    expect(appearance.value.showAvatar, isTrue);
+    expect(find.text('网页卡片透明接管'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

@@ -39,6 +39,12 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.backgroundDim = 0.0,
     this.backgroundBlur = 0.0,
     this.bubbleRadius = 18,
+    this.bubbleBlur = 0.0,
+    this.bubbleMaxWidth = 310.0,
+    this.messageSpacing = 12.0,
+    this.bubbleAlignment = BubbleAlignment.bySpeaker,
+    this.showAvatar = false,
+    this.showName = true,
     this.blurSigma = 10,
     this.htmlPassthrough = true,
     this.customCss = '',
@@ -69,6 +75,12 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
   double get readingSize => fontScale * nyxDefaultReadingSize;
 
   final double bubbleRadius;
+  final double bubbleBlur;
+  final double bubbleMaxWidth;
+  final double messageSpacing;
+  final BubbleAlignment bubbleAlignment;
+  final bool showAvatar;
+  final bool showName;
   final double blurSigma;
   final bool htmlPassthrough;
   final String customCss;
@@ -176,6 +188,12 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     double? backgroundDim,
     double? backgroundBlur,
     double? bubbleRadius,
+    double? bubbleBlur,
+    double? bubbleMaxWidth,
+    double? messageSpacing,
+    BubbleAlignment? bubbleAlignment,
+    bool? showAvatar,
+    bool? showName,
     double? blurSigma,
     bool? htmlPassthrough,
     String? customCss,
@@ -203,6 +221,12 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     backgroundDim: backgroundDim ?? this.backgroundDim,
     backgroundBlur: backgroundBlur ?? this.backgroundBlur,
     bubbleRadius: bubbleRadius ?? this.bubbleRadius,
+    bubbleBlur: bubbleBlur ?? this.bubbleBlur,
+    bubbleMaxWidth: bubbleMaxWidth ?? this.bubbleMaxWidth,
+    messageSpacing: messageSpacing ?? this.messageSpacing,
+    bubbleAlignment: bubbleAlignment ?? this.bubbleAlignment,
+    showAvatar: showAvatar ?? this.showAvatar,
+    showName: showName ?? this.showName,
     blurSigma: blurSigma ?? this.blurSigma,
     htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
     customCss: customCss ?? this.customCss,
@@ -235,6 +259,12 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
       backgroundDim: lerpDouble(backgroundDim, other.backgroundDim, t)!,
       backgroundBlur: lerpDouble(backgroundBlur, other.backgroundBlur, t)!,
       bubbleRadius: lerpDouble(bubbleRadius, other.bubbleRadius, t)!,
+      bubbleBlur: lerpDouble(bubbleBlur, other.bubbleBlur, t)!,
+      bubbleMaxWidth: lerpDouble(bubbleMaxWidth, other.bubbleMaxWidth, t)!,
+      messageSpacing: lerpDouble(messageSpacing, other.messageSpacing, t)!,
+      bubbleAlignment: t < 0.5 ? bubbleAlignment : other.bubbleAlignment,
+      showAvatar: t < 0.5 ? showAvatar : other.showAvatar,
+      showName: t < 0.5 ? showName : other.showName,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
       htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,
       customCss: t < 0.5 ? customCss : other.customCss,

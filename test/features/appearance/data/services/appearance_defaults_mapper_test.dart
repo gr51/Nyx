@@ -15,6 +15,13 @@ void main() {
     background: AppearanceBackground.plain,
     backgroundDim: 0.0,
     backgroundBlur: 0.0,
+    bubbleRadius: 18.0,
+    bubbleBlur: 0.0,
+    bubbleMaxWidth: 310.0,
+    messageSpacing: 12.0,
+    bubbleAlignment: BubbleAlignment.bySpeaker,
+    showAvatar: false,
+    showName: true,
   );
   final json = utf8.decode(AppearanceDefaultsMapper.encode(valid));
 
@@ -24,12 +31,46 @@ void main() {
     legacy.remove('background');
     legacy.remove('backgroundDim');
     legacy.remove('backgroundBlur');
+    for (final key in [
+      'bubbleRadius',
+      'bubbleBlur',
+      'bubbleMaxWidth',
+      'messageSpacing',
+      'bubbleAlignment',
+      'showAvatar',
+      'showName',
+    ]) {
+      legacy.remove(key);
+    }
     final restored = AppearanceDefaultsMapper.decode(
       utf8.encode(jsonEncode(legacy)),
     );
     expect(restored.background, AppearanceBackground.plain);
     expect(restored.backgroundDim, 0);
     expect(restored.backgroundBlur, 0);
+  });
+
+  test('第二版迁移保持原聊天气泡默认', () {
+    final old = jsonDecode(json) as Map<String, dynamic>;
+    old['version'] = 2;
+    for (final key in [
+      'bubbleRadius',
+      'bubbleBlur',
+      'bubbleMaxWidth',
+      'messageSpacing',
+      'bubbleAlignment',
+      'showAvatar',
+      'showName',
+    ]) {
+      old.remove(key);
+    }
+    final migrated = AppearanceDefaultsMapper.decode(
+      utf8.encode(jsonEncode(old)),
+    );
+    expect(migrated.bubbleBlur, 0);
+    expect(migrated.showAvatar, isFalse);
+    expect(migrated.bubbleMaxWidth, 310);
+    expect(migrated.messageSpacing, 12);
   });
 
   test('保存与恢复不丢失非整数字号', () {
@@ -88,6 +129,13 @@ void main() {
         background: AppearanceBackground.plain,
         backgroundDim: 0.0,
         backgroundBlur: 0.0,
+        bubbleRadius: 18.0,
+        bubbleBlur: 0.0,
+        bubbleMaxWidth: 310.0,
+        messageSpacing: 12.0,
+        bubbleAlignment: BubbleAlignment.bySpeaker,
+        showAvatar: false,
+        showName: true,
       )),
       throwsFormatException,
     );

@@ -1,5 +1,10 @@
 // 以气泡或小说排版展示单条对话、替代回复与状态，并承接消息操作。
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
+import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
@@ -14,6 +19,7 @@ class ChatDialogueMessage extends StatelessWidget {
     required this.body,
     required this.isUser,
     this.speaker,
+    this.portrait,
     this.alternatives = const [],
     this.onCopy,
     this.onEdit,
@@ -28,6 +34,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final String body;
   final bool isUser;
   final String? speaker;
+  final ImageProvider<Object>? portrait;
   final List<String> alternatives;
   final VoidCallback? onCopy;
   final VoidCallback? onEdit;
@@ -55,6 +62,7 @@ class ChatDialogueMessage extends StatelessWidget {
           body: textAt(replyIndex),
           isUser: isUser,
           speaker: speaker,
+          portrait: portrait,
           onCopy: onCopy,
           onEdit: onEdit,
           onHide: onHide,
@@ -129,38 +137,85 @@ class ChatDialogueMessage extends StatelessWidget {
       );
     }
 
-    final alignment = userBubble
-        ? AlignmentDirectional.centerEnd
-        : AlignmentDirectional.centerStart;
+    final atEnd = switch (nyx.bubbleAlignment) {
+      BubbleAlignment.bySpeaker => isUser,
+      BubbleAlignment.start => false,
+      BubbleAlignment.end => true,
+    };
+    final avatar = isUser
+        ? PersonaAvatar(name: speakerLabel, size: 32)
+        : CharacterPortrait(
+            name: speakerLabel,
+            image: portrait,
+            width: 32,
+            height: 32,
+            radius: 16,
+            canOpen: false,
+            showZoomIcon: false,
+          );
     return LayoutBuilder(
       builder: (context, constraints) => Align(
-        alignment: alignment,
+        alignment: atEnd
+            ? AlignmentDirectional.centerEnd
+            : AlignmentDirectional.centerStart,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxWidth: math.min(310.0, constraints.maxWidth * 0.88),
+            maxWidth: math.min(
+              nyx.bubbleMaxWidth + (nyx.showAvatar ? 40 : 0),
+              constraints.maxWidth * 0.88,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: userBubble
-                ? CrossAxisAlignment.end
-                : CrossAxisAlignment.start,
+          child: Row(
             mainAxisSize: MainAxisSize.min,
-            spacing: 4,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: nyx.showAvatar ? 8 : 0,
             children: [
-              if (speaker?.trim().isNotEmpty ?? false) _speaker(theme, nyx),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: userBubble ? nyx.bubbleUser : nyx.bubbleAi,
-                  border: userBubble ? null : Border.all(color: nyx.border),
-                  borderRadius: BorderRadius.circular(nyx.bubbleRadius),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 15,
-                    vertical: 12,
-                  ),
-                  child: content,
+              if (nyx.showAvatar && !atEnd) avatar,
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: atEnd
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
+                      _speaker(theme, nyx),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(nyx.bubbleRadius),
+                      child: BackdropFilter(
+                        enabled: nyx.bubbleBlur > 0,
+                        filter: ImageFilter.blur(
+                          sigmaX: nyx.bubbleBlur,
+                          sigmaY: nyx.bubbleBlur,
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: (userBubble ? nyx.bubbleUser : nyx.bubbleAi)
+                                .withValues(
+                                  alpha: nyx.bubbleBlur > 0 ? 0.94 : 1,
+                                ),
+                            border: userBubble
+                                ? null
+                                : Border.all(color: nyx.border),
+                            borderRadius: BorderRadius.circular(
+                              nyx.bubbleRadius,
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 15,
+                              vertical: 12,
+                            ),
+                            child: content,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              if (nyx.showAvatar && atEnd) avatar,
             ],
           ),
         ),

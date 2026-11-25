@@ -121,7 +121,7 @@ abstract final class NyxRoutes {
         ),
       ),
       bubbleLayout: (context) =>
-          BubbleLayoutPage(onLayoutChanged: appearance.setLayout),
+          BubbleLayoutPage(appearance: appearance),
       typography: (context) => TypographySettingsPage(
         onReadingSizeChanged: appearance.setReadingSize,
       ),
