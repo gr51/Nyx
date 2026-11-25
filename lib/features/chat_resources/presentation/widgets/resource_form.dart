@@ -1,4 +1,4 @@
-// 复用资源编辑的弹窗、字段与限制提示，保持工坊表单一致。
+// 资源编辑共用的称呼、名称校验、弹窗与文字字段，保持工坊表单一致。
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -22,6 +22,16 @@ String resourceImportIssueMessage(
     ResourceImportIssue.unrecognized => '不是可识别的$title文件。',
     ResourceImportIssue.tooLarge => '$title内容超出限制。',
   };
+}
+
+/// What is wrong with the name typed for a resource or one of its items, or
+/// null. Spaces around it are not kept.
+String? checkResourceName(String? value) {
+  final text = (value ?? '').trim();
+  if (text.isEmpty) return '请填写名称';
+  return ResourceCatalogLimits.validLabel(text, ResourceCatalogLimits.name)
+      ? null
+      : '名称包含无效字符';
 }
 
 class ResourceFormDialog extends StatelessWidget {
@@ -117,21 +127,15 @@ class ResourceTextField extends StatelessWidget {
     required this.label,
     required this.max,
     this.lines = 1,
-    this.allowEmpty = false,
     this.labelOnly = false,
-    this.helper,
-    this.validator,
-    this.keyboardType,
   });
   final TextEditingController controller;
   final String label;
   final int max;
   final int lines;
-  final bool allowEmpty;
+
+  /// A name rather than free text: one line without control characters.
   final bool labelOnly;
-  final String? helper;
-  final String? Function(String?)? validator;
-  final TextInputType? keyboardType;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -141,26 +145,18 @@ class ResourceTextField extends StatelessWidget {
       minLines: lines,
       maxLines: lines == 1 ? 1 : lines + 4,
       maxLength: max,
-      keyboardType:
-          keyboardType ??
-          (lines > 1 ? TextInputType.multiline : TextInputType.text),
-      decoration: InputDecoration(
-        labelText: label,
-        helperText: helper,
-        helperMaxLines: 3,
-      ),
-      validator:
-          validator ??
-          (value) {
-            final text = value ?? '';
-            if (!allowEmpty && text.trim().isEmpty) return '请填写$label';
-            if (text.length > max) return '最多 $max 个字符';
-            if (text.contains('\u0000') ||
-                (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
-              return '$label包含无效字符';
-            }
-            return null;
-          },
+      keyboardType: lines > 1 ? TextInputType.multiline : TextInputType.text,
+      decoration: InputDecoration(labelText: label),
+      validator: (value) {
+        final text = value ?? '';
+        if (text.trim().isEmpty) return '请填写$label';
+        if (text.length > max) return '最多 $max 个字符';
+        if (text.contains('\u0000') ||
+            (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
+          return '$label包含无效字符';
+        }
+        return null;
+      },
     ),
   );
 }

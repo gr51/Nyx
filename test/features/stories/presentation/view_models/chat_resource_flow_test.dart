@@ -1,8 +1,9 @@
-// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合；新会话默认使用角色自带的世界书。
+// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合；新会话默认使用角色自带的世界书；正则改写保存的消息与回复。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -12,8 +13,10 @@ import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
+import '../../../../support/inline_regex_matcher.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -45,16 +48,44 @@ ResourceCatalogSnapshot _catalog({int revision = 1}) => ResourceCatalogSnapshot(
       ],
     ),
   ],
-  regexRules: const [
+  regexRules: [
     RegexRule(
       id: 'rule-a',
       name: '规则',
-      pattern: 'dock',
+      pattern: '/dock/g',
       replacement: 'pier',
+      placements: const [RegexPlacement.userInput],
+      scope: RegexScope.prompt,
       revision: 1,
     ),
   ],
 );
+
+/// The catalog with [rules] in place of its own, all of them chosen.
+ResourceCatalogSnapshot _withRules(List<RegexRule> rules) =>
+    ResourceCatalogSnapshot(
+      revision: 1,
+      defaultPresetId: _preset.id,
+      presets: [_preset],
+      regexRules: rules,
+    );
+
+RegexRule _kept(
+  String id,
+  String pattern,
+  String replacement,
+  RegexPlacement placement, {
+  RegexScope scope = RegexScope.message,
+}) => RegexRule(
+  id: id,
+  name: id,
+  revision: 1,
+  pattern: pattern,
+  replacement: replacement,
+  placements: [placement],
+  scope: scope,
+);
+
 Future<void> _tick() async {
   for (var i = 0; i < 5; i++) {
     await Future<void>.delayed(Duration.zero);
@@ -91,6 +122,7 @@ void main() {
       generation: transport,
       sessions: storage,
       resources: resources,
+      regexMatcher: InlineRegexMatcher(),
       initialCharacter: _card,
     );
     await model.ready;
@@ -316,5 +348,98 @@ void main() {
     expect(model.turns, isEmpty);
     expect(model.draft, 'draft');
     storage.failSave = false;
+  });
+
+  group('正则', () {
+    void choose(List<RegexRule> rules) {
+      resources.catalog = _withRules(rules);
+      model.setResources(
+        model.captureSettings()!,
+        ChatResourceSelection(regexRuleIds: [for (final r in rules) r.id]),
+      );
+    }
+
+    test('改写消息的规则在发送时改写用户消息、完成时改写回复，并照此保存', () async {
+      choose([
+        _kept('user', '/cat/g', 'cat cat', RegexPlacement.userInput),
+        _kept('think', '/<think>.*?</think>/gs', '', RegexPlacement.aiOutput),
+        // Shown only: neither kept nor sent.
+        _kept(
+          'shown',
+          '/答/g',
+          '显',
+          RegexPlacement.aiOutput,
+          scope: RegexScope.display,
+        ),
+      ]);
+      model.setDraft('a cat');
+      model.send(model.draft);
+      await _tick();
+
+      expect(model.turns.single.userText, 'a cat cat');
+      expect(transport.calls.single.messages.last.content, 'a cat cat');
+      expect(model.draft, isEmpty);
+
+      transport.calls.single
+        ..text('<think>想')
+        ..text('</think>答')
+        ..finish();
+      await _tick();
+      expect(model.turns.single.status, ChatTurnStatus.complete);
+      expect(model.turns.single.assistantText, '答');
+      await model.flush();
+      final stored = storage.records[model.sessionId]!.turns.single;
+      expect((stored.userText, stored.assistantText), ('a cat cat', '答'));
+    });
+
+    test('重试不再改写已保存的用户消息', () async {
+      choose([_kept('user', '/cat/g', 'cat cat', RegexPlacement.userInput)]);
+      model.setDraft('a cat');
+      model.send(model.draft);
+      await _tick();
+      model.stop();
+      await _tick();
+
+      model.retryLast();
+      await _tick();
+      expect(transport.calls, hasLength(2));
+      expect(transport.calls.last.messages.last.content, 'a cat cat');
+      expect(model.turns.single.userText, 'a cat cat');
+      model.stop();
+    });
+
+    test('把回复改成空白的规则不丢回复', () async {
+      choose([_kept('wipe', '/.+/gs', '', RegexPlacement.aiOutput)]);
+      model.setDraft('问');
+      model.send(model.draft);
+      await _tick();
+      transport.calls.single
+        ..text('答')
+        ..finish();
+      await _tick();
+
+      expect(model.turns.single.status, ChatTurnStatus.complete);
+      expect(model.turns.single.assistantText, '答');
+    });
+
+    test('无法运行的规则在发送前失败，不落回合、不清草稿', () async {
+      choose([
+        _kept(
+          'broken',
+          '/(/g',
+          '',
+          RegexPlacement.userInput,
+          scope: RegexScope.prompt,
+        ),
+      ]);
+      model.setDraft('draft');
+      model.send(model.draft);
+      await _tick();
+
+      expect(model.failure, ChatFailureKind.resourceProcessing);
+      expect(transport.calls, isEmpty);
+      expect(model.turns, isEmpty);
+      expect(model.draft, 'draft');
+    });
   });
 }

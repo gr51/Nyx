@@ -11,6 +11,7 @@ import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
 import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
@@ -52,7 +53,8 @@ abstract final class NyxRoutes {
     required ValueChanged<CharacterCard> onSelectCharacter,
     CharacterRepository? characterRepository,
     required ResourceCatalogRepository resourceRepository,
-    Future<CatalogResource?> Function(ResourceKind kind)? onImportResource,
+    Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
+    RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
     ModelConnectionRepository? modelConnectionRepository,
@@ -60,7 +62,7 @@ abstract final class NyxRoutes {
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
-    Future<CatalogResource?> Function()? importOf(ResourceKind kind) =>
+    Future<List<CatalogResource>> Function()? importOf(ResourceKind kind) =>
         onImportResource == null ? null : () => onImportResource(kind);
 
     return {
@@ -128,6 +130,8 @@ abstract final class NyxRoutes {
       regex: (context) => WorkshopResourcesPage(
         kind: ResourceKind.regex,
         repository: resources,
+        onImport: importOf(ResourceKind.regex),
+        regexMatcher: regexMatcher,
       ),
       plugins: (context) => PluginsPage(repository: pluginPackageRepository),
       quickPhrases: (context) => WorkshopResourcesPage(

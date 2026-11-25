@@ -6,6 +6,8 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'package:nyx/features/chat_resources/domain/services/chat_turn_planner.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
@@ -39,9 +41,11 @@ final class ChatViewModel extends ChangeNotifier {
     required ChatSessionRepository sessions,
     CharacterCard? initialCharacter,
     this.resources,
+    RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _runner = ChatGenerationRunner(generation),
+       _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
     _catalog = ChatSessionCatalog(repository: sessions, onChanged: _notify);
     _persistence = ChatSessionPersistence(
@@ -56,6 +60,7 @@ final class ChatViewModel extends ChangeNotifier {
   final ModelConnectionRepository _connections;
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
+  final ChatTurnPlanner _planner;
   final ChatPersonaBinding _personas;
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
@@ -412,9 +417,10 @@ final class ChatViewModel extends ChangeNotifier {
       attempt.turnId = id;
       attempt.previousTurn = previous;
       attempt.previousRestoredTurnId = session.restoredTurnId;
+      attempt.rules = compiled.rules;
       final pending = ChatTurn(
         id: id,
-        userText: attempt.text,
+        userText: compiled.userText,
         routing: ChatTurnRouting.fromPlan(allocation.plan),
         resourcePins: compiled.pins,
       );
@@ -464,6 +470,10 @@ final class ChatViewModel extends ChangeNotifier {
         },
         onComplete: () => _finish(attempt),
         onFailure: (kind, status) => _fail(attempt, kind, status),
+        rewriteReply: attempt.rules.isEmpty
+            ? null
+            : (text) =>
+                  _planner.reply(text, attempt.rules, macros: session.macros),
       );
     } on ChatResourceCompileException catch (failure) {
       if (_current(attempt)) {
@@ -493,7 +503,7 @@ final class ChatViewModel extends ChangeNotifier {
     }
   }
 
-  Future<ChatResourceCompileResult> _compileResources(
+  Future<ChatTurnPlan> _compileResources(
     ChatSession session,
     ChatGenerationAttempt attempt,
     ChatTurn? previous,
@@ -506,9 +516,7 @@ final class ChatViewModel extends ChangeNotifier {
     final pins = attempt.retryId == null
         ? null
         : previous?.resourcePins ?? const [];
-    if (pins != null && pins.isEmpty) {
-      return ChatResourceCompileResult(messages: messages, pins: const []);
-    }
+    if (pins != null && pins.isEmpty) return ChatTurnPlan.plain(messages);
     ResourceCatalogSnapshot catalog;
     try {
       if (resources == null) {
@@ -521,7 +529,7 @@ final class ChatViewModel extends ChangeNotifier {
             'Resource catalog unavailable',
           );
         }
-        return ChatResourceCompileResult(messages: messages, pins: const []);
+        return ChatTurnPlan.plain(messages);
       }
       catalog = await resources!.load();
     } on ChatResourceCompileException {
@@ -532,7 +540,7 @@ final class ChatViewModel extends ChangeNotifier {
         'Resource catalog unavailable',
       );
     }
-    return const ChatResourceCompiler().compile(
+    return _planner.plan(
       catalog: catalog,
       selection: session.resources,
       messages: messages,

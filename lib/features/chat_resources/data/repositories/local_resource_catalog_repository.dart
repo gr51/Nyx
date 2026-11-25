@@ -60,19 +60,23 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
 
   Future<ResourceCatalogSnapshot> _edit(
     ResourceCatalogSnapshot Function(ResourceCatalogSnapshot) transform,
-  ) => _run((directory) async {
-    final before = await _fileStore.read(directory);
-    final current = before == null
-        ? ResourceCatalogSnapshot()
-        : ResourceCatalogMapper.decode(before);
-    if (current.revision >= ResourceCatalogLimits.revision) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-    }
-    final next = transform(current);
-    final bytes = ResourceCatalogMapper.encode(next);
-    await _fileStore.publish(directory, before, bytes);
-    return next;
-  }, ResourceCatalogIssue.save);
+  ) async {
+    final changed = await _run((directory) async {
+      final before = await _fileStore.read(directory);
+      final current = before == null
+          ? ResourceCatalogSnapshot()
+          : ResourceCatalogMapper.decode(before);
+      if (current.revision >= ResourceCatalogLimits.revision) {
+        throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+      }
+      final next = transform(current);
+      final bytes = ResourceCatalogMapper.encode(next);
+      await _fileStore.publish(directory, before, bytes);
+      return next;
+    }, ResourceCatalogIssue.save);
+    notifyChanged();
+    return changed;
+  }
 
   @override
   Future<ResourceCatalogSnapshot> create(CatalogResource resource) =>

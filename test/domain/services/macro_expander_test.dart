@@ -280,6 +280,30 @@ void main() {
     });
   });
 
+  group('rewriting values', () {
+    test('each macro of the text has its value rewritten once', () {
+      String mark(String value) => '<$value>';
+      expect(
+        expandMacros('{{char}}与{{user}}', _context(), onValue: mark),
+        '<青禾>与<旅人>',
+      );
+      // Macros inside a value belong to that value.
+      expect(
+        expandMacros(
+          '{{description}}',
+          _context(values: {'description': '{{char}}的设定'}),
+          onValue: mark,
+        ),
+        '<青禾的设定>',
+      );
+      // Text around the macros and unknown ones stay as written.
+      expect(
+        expandMacros('a.b {{unknown}}', _context(), onValue: mark),
+        'a.b {{unknown}}',
+      );
+    });
+  });
+
   group('limits', () {
     test('leaves macros nested too deeply as written', () {
       var text = '{{char}}';

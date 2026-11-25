@@ -1,11 +1,10 @@
-// 解析会话选用的资源并固定修订：给出生效的预设、激活的世界书正文和替换后的对话副本。
+// 解析会话选用的资源并固定修订：给出生效的预设、激活的世界书正文和待执行的正则规则。
 import 'dart:math';
 
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
-import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
@@ -36,15 +35,13 @@ final class ChatResourceCompileException implements Exception {
 /// Pins include disabled/no-hit request resources, never draft-only phrases.
 final class ChatResourceCompileResult {
   ChatResourceCompileResult({
-    required List<ChatMessage> messages,
     required List<ChatResourcePin> pins,
     this.preset,
     this.lore = const ActivatedLore.none(),
-  }) : messages = List.unmodifiable(messages),
-       pins = List.unmodifiable(pins);
+    List<RegexRule> rules = const [],
+  }) : pins = List.unmodifiable(pins),
+       rules = List.unmodifiable(rules);
 
-  /// The conversation as it is to be sent, replacements applied.
-  final List<ChatMessage> messages;
   final List<ChatResourcePin> pins;
 
   /// The preset in effect, which lays out and samples the request.
@@ -52,99 +49,77 @@ final class ChatResourceCompileResult {
 
   /// Text of the activated worldbook entries, sorted by where it is sent.
   final ActivatedLore lore;
+
+  /// The rules switched on, in the order they run. Running them is left to
+  /// the caller, for matching may not be done in passing.
+  final List<RegexRule> rules;
 }
 
-/// Pure, synchronous compilation from the raw conversation.
+/// Pure, synchronous compilation from the conversation.
 ///
 /// Inputs are the conversation alone, without any prompt of the request, and
-/// must end in the current raw user prompt. Only that user message and
-/// the last three completed adjacent user/assistant pairs are eligible for
-/// replacement. Older users, assistants, and stored/rendered text are untouched.
-/// Worldbooks scan the RAW conversation, never preset text or replacement
-/// output; see [activateWorldbooks] for how entries are chosen.
+/// must end in the current user prompt. Worldbooks scan the conversation as
+/// it is kept, never preset text or what rules make of it for sending; see
+/// [activateWorldbooks] for how entries are chosen.
 ///
-/// All size limits count UTF-16 code units. Compilation either returns a whole
-/// immutable plan or throws a typed failure without modifying any input.
+/// Compilation either returns a whole immutable plan or throws a typed
+/// failure without modifying any input.
 final class ChatResourceCompiler {
   const ChatResourceCompiler();
 
-  static const int maxRecentCompletedTurns = 3;
   static const int maxResourcesPerKind = 32;
 
   /// One preset, the character's own worldbook, and the selected worldbooks
   /// and rules.
   static const int maxPins = 2 + maxResourcesPerKind * 2;
 
-  /// `null` retry pins resolve current selections/defaults; an empty retry list
-  /// intentionally disables ALL resources, including the default preset.
-  ///
+  /// The resources a turn uses, in effect order: what [selection] and the
+  /// global default name, or on a retry exactly what [retryPins] fixed. An
+  /// empty retry list intentionally means no resources at all, the default
+  /// preset included.
+  List<CatalogResource> resolve({
+    required ResourceCatalogSnapshot catalog,
+    required ChatResourceSelection selection,
+    List<ChatResourcePin>? retryPins,
+  }) => retryPins == null
+      ? _resolveNew(catalog, selection)
+      : _resolveRetry(catalog, retryPins);
+
+  /// The rules among [resources] that are switched on, in running order.
+  static List<RegexRule> rulesOf(List<CatalogResource> resources) => [
+    for (final rule in resources.whereType<RegexRule>())
+      if (rule.enabled) rule,
+  ];
+
   /// With [macros], worldbook keys and text have their macros expanded and
   /// every scanned message is headed by its speaker's name, so a name can be
   /// a key. [random] decides entry probabilities and group draws.
   ChatResourceCompileResult compile({
-    required ResourceCatalogSnapshot catalog,
-    required ChatResourceSelection selection,
+    required List<CatalogResource> resources,
     required List<ChatMessage> messages,
-    List<ChatResourcePin>? retryPins,
     MacroContext? macros,
     Random? random,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
         ChatResourceCompileFailureKind.invalid,
-        'Raw messages must end in the current user prompt',
+        'Messages must end in the current user prompt',
       );
     }
-    final resources = retryPins == null
-        ? _resolveNew(catalog, selection)
-        : _resolveRetry(catalog, retryPins);
-    final currentIndex = messages.length - 1;
-
-    // All activation reads occur before any outbound replacement.
-    final lore = activateWorldbooks(
-      books: resources.whereType<Worldbook>().toList(),
-      messages: [
-        for (final message in messages)
-          macros == null
-              ? message.content
-              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
-      ],
-      expand: macros == null ? null : (text) => expandMacros(text, macros),
-      random: random,
-    );
-    final effects = _compileRules(resources);
-    final eligible = <int>{
-      currentIndex,
-      ..._recentCompletedUsers(messages, currentIndex),
-    };
-    final output = List<ChatMessage>.of(messages);
-    for (final index in eligible) {
-      var text = messages[index].content;
-      if (effects.isNotEmpty &&
-          text.length > SafeChatPattern.maxMessageLength) {
-        throw const ChatResourceCompileException(
-          ChatResourceCompileFailureKind.limit,
-          'User message exceeds the replacement limit',
-        );
-      }
-      for (final effect in effects) {
-        try {
-          text = effect.pattern.replace(text, effect.rule.replacement);
-        } on FormatException {
-          throw ChatResourceCompileException(
-            ChatResourceCompileFailureKind.limit,
-            'User replacement exceeds its limit',
-            resourceKind: ResourceKind.regex,
-            resourceId: effect.rule.id,
-          );
-        }
-      }
-      output[index] = ChatMessage(role: ChatMessageRole.user, content: text);
-    }
     return ChatResourceCompileResult(
-      messages: output,
       preset: resources.whereType<Preset>().firstOrNull,
-      lore: lore,
+      lore: activateWorldbooks(
+        books: resources.whereType<Worldbook>().toList(),
+        messages: [
+          for (final message in messages)
+            macros == null
+                ? message.content
+                : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
+        ],
+        expand: macros == null ? null : (text) => expandMacros(text, macros),
+        random: random,
+      ),
+      rules: rulesOf(resources),
       pins: [
         for (final resource in resources)
           ChatResourcePin(
@@ -155,24 +130,6 @@ final class ChatResourceCompiler {
       ],
     );
   }
-
-  ChatResourceCompileResult compileNewTurn({
-    required ResourceCatalogSnapshot catalog,
-    required ChatResourceSelection selection,
-    required List<ChatMessage> messages,
-  }) => compile(catalog: catalog, selection: selection, messages: messages);
-
-  /// The current selection and global default are never consulted on retry.
-  ChatResourceCompileResult compileRetry({
-    required ResourceCatalogSnapshot catalog,
-    required List<ChatMessage> messages,
-    required List<ChatResourcePin> pins,
-  }) => compile(
-    catalog: catalog,
-    selection: const ChatResourceSelection.empty(),
-    messages: messages,
-    retryPins: pins,
-  );
 
   List<CatalogResource> _resolveNew(
     ResourceCatalogSnapshot catalog,
@@ -336,64 +293,4 @@ final class ChatResourceCompiler {
     }
     return true;
   }
-
-  /// Where the users of the latest completed user/assistant pairs stand.
-  List<int> _recentCompletedUsers(
-    List<ChatMessage> messages,
-    int currentIndex,
-  ) {
-    final users = <int>[];
-    for (
-      var index = currentIndex - 1;
-      index > 0 && users.length < maxRecentCompletedTurns;
-      index--
-    ) {
-      if (messages[index].role == ChatMessageRole.assistant &&
-          messages[index - 1].role == ChatMessageRole.user) {
-        users.add(index - 1);
-        index--;
-      }
-    }
-    return users;
-  }
-
-  List<_RuleEffect> _compileRules(List<CatalogResource> resources) {
-    final effects = <_RuleEffect>[];
-    for (final rule in resources.whereType<RegexRule>()) {
-      if (!rule.enabled) continue;
-      if (rule.replacement.length > SafeChatPattern.maxReplacementLength) {
-        throw ChatResourceCompileException(
-          ChatResourceCompileFailureKind.limit,
-          'Rule replacement exceeds its limit',
-          resourceKind: ResourceKind.regex,
-          resourceId: rule.id,
-        );
-      }
-      try {
-        effects.add(_RuleEffect(rule, SafeChatPattern.compile(rule.pattern)));
-      } on SafeChatPatternLimitException {
-        throw ChatResourceCompileException(
-          ChatResourceCompileFailureKind.limit,
-          'Selected rule pattern exceeds its limit',
-          resourceKind: ResourceKind.regex,
-          resourceId: rule.id,
-        );
-      } on FormatException {
-        throw ChatResourceCompileException(
-          ChatResourceCompileFailureKind.invalid,
-          'Selected rule has unsupported pattern syntax',
-          resourceKind: ResourceKind.regex,
-          resourceId: rule.id,
-        );
-      }
-    }
-    return effects;
-  }
-}
-
-final class _RuleEffect {
-  const _RuleEffect(this.rule, this.pattern);
-
-  final RegexRule rule;
-  final SafeChatPattern pattern;
 }

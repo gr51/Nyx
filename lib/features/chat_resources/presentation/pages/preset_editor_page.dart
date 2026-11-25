@@ -11,6 +11,7 @@ import '../../domain/services/preset_rules.dart';
 import '../widgets/editable_item_tile.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_labels.dart';
+import '../widgets/resource_form.dart';
 import '../widgets/preset_sampling_fields.dart';
 import 'preset_prompt_editor_page.dart';
 
@@ -106,17 +107,6 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     _prompts.insert(to, _prompts.removeAt(from));
   });
 
-  String? _checkName(String? value) {
-    final text = value ?? '';
-    if (text.trim().isEmpty) return '请填写名称';
-    return ResourceCatalogLimits.validLabel(
-          text.trim(),
-          ResourceCatalogLimits.name,
-        )
-        ? null
-        : '名称包含无效字符';
-  }
-
   String? _checkHeading(String? value) =>
       (value ?? '').contains('\u0000') ? '包含无效字符' : null;
 
@@ -150,7 +140,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                   controller: _name,
                   maxLength: ResourceCatalogLimits.name,
                   decoration: const InputDecoration(labelText: '名称'),
-                  validator: _checkName,
+                  validator: checkResourceName,
                 ),
               ],
             ),

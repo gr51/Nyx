@@ -1,4 +1,6 @@
-// 约定共享目录读写与修订冲突的边界，不向调用方泄漏文档内容。
+// 约定共享目录读写、修订冲突与变更通知的边界，不向调用方泄漏文档内容。
+import 'dart:async';
+
 import '../models/resource_catalog_snapshot.dart';
 
 enum ResourceCatalogIssue {
@@ -17,6 +19,15 @@ final class ResourceCatalogException implements Exception {
 }
 
 abstract class ResourceCatalogRepository {
+  final _changes = StreamController<void>.broadcast();
+
+  /// Fires after every change made through this repository, for whoever
+  /// shows something the catalog decides.
+  Stream<void> get changes => _changes.stream;
+
+  /// For implementations: a change went through.
+  void notifyChanged() => _changes.add(null);
+
   Future<ResourceCatalogSnapshot> load();
   Future<ResourceCatalogSnapshot> read() => load();
 

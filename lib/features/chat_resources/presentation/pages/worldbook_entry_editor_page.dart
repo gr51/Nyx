@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
-import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -127,36 +126,12 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
           const SizedBox(height: 12),
           WorldbookPlacementFields(draft: _draft),
           const SizedBox(height: 12),
-          InkWell(
-            key: const Key('worldbook-entry-advanced'),
-            borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() => _advanced = !_advanced),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '进阶设置',
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ),
-                  AnimatedRotation(
-                    turns: _advanced ? 0.5 : 0,
-                    duration: NyxMotion.duration(context),
-                    curve: NyxMotion.curve,
-                    child: const Icon(Icons.expand_more),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          RevealedFields(
-            visible: _advanced,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: WorldbookAdvancedFields(draft: _draft),
-            ),
+          FoldedFields(
+            toggleKey: const Key('worldbook-entry-advanced'),
+            title: '进阶设置',
+            open: _advanced,
+            onToggle: () => setState(() => _advanced = !_advanced),
+            child: WorldbookAdvancedFields(draft: _draft),
           ),
         ],
       ),

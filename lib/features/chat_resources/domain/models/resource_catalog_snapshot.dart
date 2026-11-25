@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import 'preset_prompt.dart';
+import 'regex_rule_options.dart';
 import 'worldbook_entry.dart';
 
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
@@ -154,31 +155,131 @@ final class Worldbook extends CatalogResource {
   int get hashCode => Object.hash(id, name, revision, Object.hashAll(entries));
 }
 
+/// Finds text by a regular expression and puts other text in its place:
+/// in the message itself, in what is shown, or in what is sent.
 final class RegexRule extends CatalogResource {
-  const RegexRule({
+  RegexRule({
     required super.id,
     required super.name,
     required this.pattern,
     required this.replacement,
+    List<String> trimStrings = const [],
+    List<RegexPlacement> placements = const [
+      RegexPlacement.userInput,
+      RegexPlacement.aiOutput,
+    ],
+    this.scope = RegexScope.message,
     this.enabled = true,
-    this.order = 0,
+    this.runOnEdit = false,
+    this.macroMode = RegexMacroMode.none,
+    this.minDepth,
+    this.maxDepth,
     super.revision,
-  });
+  }) : trimStrings = List.unmodifiable(trimStrings),
+       placements = List.unmodifiable(placements);
+
+  /// As written: `/source/flags`, or a bare expression that replaces its
+  /// first match only.
   final String pattern;
+
+  /// May refer to groups as `$1` and `$<name>`, to the whole match as
+  /// `{{match}}`, and use macros.
   final String replacement;
+
+  /// Removed from what a group captured before it is put in.
+  final List<String> trimStrings;
+
+  /// Whose text is read, without repeats.
+  final List<RegexPlacement> placements;
+  final RegexScope scope;
   final bool enabled;
-  final int order;
+
+  /// Whether the rule runs again when a message is edited by hand.
+  final bool runOnEdit;
+  final RegexMacroMode macroMode;
+
+  /// The rule leaves alone messages fewer than [minDepth] or more than
+  /// [maxDepth] back from the latest, which is at depth 0. Null sets no limit.
+  final int? minDepth;
+  final int? maxDepth;
+
   @override
   ResourceKind get kind => ResourceKind.regex;
+
   @override
-  RegexRule withRevision(int revision) => RegexRule(
+  RegexRule withRevision(int revision) => copyWith(revision: revision);
+
+  RegexRule copyWith({
+    String? name,
+    String? pattern,
+    String? replacement,
+    List<String>? trimStrings,
+    List<RegexPlacement>? placements,
+    RegexScope? scope,
+    bool? enabled,
+    bool? runOnEdit,
+    RegexMacroMode? macroMode,
+    int? Function()? minDepth,
+    int? Function()? maxDepth,
+    int? revision,
+  }) => RegexRule(
     id: id,
-    name: name,
-    pattern: pattern,
-    replacement: replacement,
-    enabled: enabled,
-    order: order,
-    revision: revision,
+    name: name ?? this.name,
+    pattern: pattern ?? this.pattern,
+    replacement: replacement ?? this.replacement,
+    trimStrings: trimStrings ?? this.trimStrings,
+    placements: placements ?? this.placements,
+    scope: scope ?? this.scope,
+    enabled: enabled ?? this.enabled,
+    runOnEdit: runOnEdit ?? this.runOnEdit,
+    macroMode: macroMode ?? this.macroMode,
+    minDepth: minDepth == null ? this.minDepth : minDepth(),
+    maxDepth: maxDepth == null ? this.maxDepth : maxDepth(),
+    revision: revision ?? this.revision,
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (other is! RegexRule ||
+        other.id != id ||
+        other.name != name ||
+        other.revision != revision ||
+        other.pattern != pattern ||
+        other.replacement != replacement ||
+        other.scope != scope ||
+        other.enabled != enabled ||
+        other.runOnEdit != runOnEdit ||
+        other.macroMode != macroMode ||
+        other.minDepth != minDepth ||
+        other.maxDepth != maxDepth ||
+        other.trimStrings.length != trimStrings.length ||
+        other.placements.length != placements.length) {
+      return false;
+    }
+    for (var index = 0; index < trimStrings.length; index++) {
+      if (other.trimStrings[index] != trimStrings[index]) return false;
+    }
+    for (var index = 0; index < placements.length; index++) {
+      if (other.placements[index] != placements[index]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    name,
+    revision,
+    pattern,
+    replacement,
+    scope,
+    enabled,
+    runOnEdit,
+    macroMode,
+    minDepth,
+    maxDepth,
+    Object.hashAll(trimStrings),
+    Object.hashAll(placements),
   );
 }
 

@@ -6,15 +6,16 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/preset_rules.dart';
-import '../../domain/services/safe_chat_pattern.dart';
+import '../../domain/services/regex_rules.dart';
 import '../../domain/services/worldbook_rules.dart';
 import 'catalog_json.dart';
 import 'preset_mapper.dart';
+import 'regex_rule_mapper.dart';
 import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
-  static const version = 4;
+  static const version = 5;
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
@@ -64,7 +65,14 @@ abstract final class ResourceCatalogMapper {
                   : WorldbookMapper.decode,
             )
             .toList(),
-        regexRules: jsonList(map, 'regexRules').map(_regex).toList(),
+        // Until version 5 a rule was a fixed-width pattern and its text.
+        regexRules: jsonList(map, 'regexRules')
+            .map(
+              documentVersion < 5
+                  ? RegexRuleMapper.decodeLegacy
+                  : RegexRuleMapper.decode,
+            )
+            .toList(),
         quickPhrases: jsonList(map, phraseKey).map(_quickPhrase).toList(),
       );
       validate(snapshot);
@@ -91,14 +99,7 @@ abstract final class ResourceCatalogMapper {
           for (final b in snapshot.worldbooks) WorldbookMapper.encode(b),
         ],
         'regexRules': [
-          for (final r in snapshot.regexRules)
-            {
-              ..._base(r),
-              'pattern': r.pattern,
-              'replacement': r.replacement,
-              'enabled': r.enabled,
-              'order': r.order,
-            },
+          for (final r in snapshot.regexRules) RegexRuleMapper.encode(r),
         ],
         'quickPhrases': [
           for (final p in snapshot.quickPhrases)
@@ -156,20 +157,12 @@ abstract final class ResourceCatalogMapper {
           case null:
         }
       case RegexRule():
-        if (resource.order < 0 ||
-            resource.order > ResourceCatalogLimits.order) {
-          _fail(ResourceCatalogIssue.invalid);
-        }
-        _text(resource.pattern, ResourceCatalogLimits.pattern);
-        _text(
-          resource.replacement,
-          ResourceCatalogLimits.replacement,
-          empty: true,
-        );
-        try {
-          SafeChatPattern.compile(resource.pattern);
-        } on FormatException {
-          _fail(ResourceCatalogIssue.invalid);
+        switch (checkRegexRule(resource)) {
+          case RegexRuleProblem.invalid:
+            _fail(ResourceCatalogIssue.invalid);
+          case RegexRuleProblem.tooLarge:
+            _fail(ResourceCatalogIssue.tooLarge);
+          case null:
         }
       case QuickPhrase():
         _label(resource.actionName, ResourceCatalogLimits.name);
@@ -182,27 +175,6 @@ abstract final class ResourceCatalogMapper {
     'name': r.name,
     'revision': r.revision,
   };
-  static RegexRule _regex(Object? value) {
-    final m = jsonObject(value, {
-      'id',
-      'name',
-      'revision',
-      'pattern',
-      'replacement',
-      'enabled',
-      'order',
-    });
-    return RegexRule(
-      id: jsonString(m, 'id'),
-      name: jsonString(m, 'name'),
-      revision: jsonInt(m, 'revision'),
-      pattern: jsonString(m, 'pattern'),
-      replacement: jsonString(m, 'replacement'),
-      enabled: jsonBool(m, 'enabled'),
-      order: jsonInt(m, 'order'),
-    );
-  }
-
   static QuickPhrase _quickPhrase(Object? value) {
     final m = jsonObject(value, {
       'id',
@@ -238,9 +210,9 @@ abstract final class ResourceCatalogMapper {
     }
   }
 
-  static void _text(String value, int max, {bool empty = false}) {
+  static void _text(String value, int max) {
     if (value.length > max) _fail(ResourceCatalogIssue.tooLarge);
-    if (value.contains('\u0000') || (!empty && value.trim().isEmpty)) {
+    if (value.contains('\u0000') || value.trim().isEmpty) {
       _fail(ResourceCatalogIssue.invalid);
     }
   }

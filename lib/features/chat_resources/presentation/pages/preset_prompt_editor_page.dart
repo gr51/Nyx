@@ -10,6 +10,7 @@ import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_labels.dart';
+import '../widgets/resource_form.dart';
 
 /// Pops with an [ItemEdit] of the prompt, or nothing when left unchanged.
 class PresetPromptEditorPage extends StatefulWidget {
@@ -78,17 +79,6 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
     if (mounted) Navigator.of(context).pop(const ItemRemoved<PresetPrompt>());
   }
 
-  String? _checkName(String? value) {
-    final text = value ?? '';
-    if (text.trim().isEmpty) return '请填写名称';
-    return ResourceCatalogLimits.validLabel(
-          text.trim(),
-          ResourceCatalogLimits.name,
-        )
-        ? null
-        : '名称包含无效字符';
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -118,7 +108,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
               maxLength: ResourceCatalogLimits.name,
               textInputAction: TextInputAction.next,
               decoration: const InputDecoration(labelText: '名称'),
-              validator: _checkName,
+              validator: checkResourceName,
             ),
             const SizedBox(height: 12),
             if (_initial.hasContent)

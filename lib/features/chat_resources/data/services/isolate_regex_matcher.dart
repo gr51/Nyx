@@ -1,0 +1,189 @@
+// 在可随时终止的后台 isolate 里做正则匹配：失控的表达式到时即被中止，下次匹配另起一个。
+import 'dart:async';
+import 'dart:isolate';
+
+import '../../domain/services/regex_matcher.dart';
+import '../../domain/services/regex_pattern.dart';
+
+/// Matches off the calling isolate, one request after another.
+///
+/// A backtracking expression can run for longer than anyone will wait, and
+/// nothing can interrupt it from inside. A worker of its own can be killed
+/// from outside, which is all [timeout] relies on.
+final class IsolateRegexMatcher implements RegexMatcher {
+  IsolateRegexMatcher({this.timeout = const Duration(seconds: 2)});
+
+  /// How long one request may take before its worker is given up on.
+  final Duration timeout;
+
+  _Worker? _worker;
+  Future<void> _turn = Future.value();
+  bool _closed = false;
+
+  @override
+  Future<List<List<RegexHit>>> find(RegexPattern pattern, List<String> texts) {
+    final result = _turn.then((_) => _find(pattern, texts));
+    _turn = result.then((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<List<List<RegexHit>>> _find(
+    RegexPattern pattern,
+    List<String> texts,
+  ) async {
+    if (_closed) throw const RegexFailure(RegexFailureKind.timeout);
+    final Object? reply;
+    try {
+      final worker = _worker ??= await _Worker.spawn();
+      reply = await worker
+          .ask([
+            pattern.source,
+            pattern.ignoreCase,
+            pattern.multiLine,
+            pattern.dotAll,
+            pattern.unicode,
+            pattern.global,
+            texts,
+          ])
+          .timeout(timeout);
+    } catch (_) {
+      // Whether it ran out of time or could not start, it is not asked again.
+      _worker?.kill();
+      _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
+    if (reply is! List) {
+      if (reply == _invalid) throw const RegexFailure(RegexFailureKind.invalid);
+      _worker?.kill();
+      _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
+    final names = (reply[0] as List).cast<String>();
+    return [
+      for (final hits in reply[1] as List)
+        [
+          for (final hit in hits as List)
+            RegexHit(
+              start: hit[0] as int,
+              end: hit[1] as int,
+              groups: (hit[2] as List).cast<String?>(),
+              named: {
+                for (final (index, name) in names.indexed)
+                  name: (hit[3] as List)[index] as String?,
+              },
+            ),
+        ],
+    ];
+  }
+
+  /// Ends the worker; later requests fail.
+  void close() {
+    _closed = true;
+    _worker?.kill();
+    _worker = null;
+  }
+}
+
+const _invalid = 'invalid';
+const _failed = 'failed';
+
+final class _Worker {
+  _Worker(this._isolate, this._replies);
+
+  final Isolate _isolate;
+  final ReceivePort _replies;
+  late final SendPort _requests;
+  Completer<Object?>? _pending;
+
+  static Future<_Worker> spawn() async {
+    final replies = ReceivePort();
+    final Isolate isolate;
+    try {
+      isolate = await Isolate.spawn(
+        _serve,
+        replies.sendPort,
+        debugName: 'nyx-regex',
+      );
+    } catch (_) {
+      replies.close();
+      rethrow;
+    }
+    final worker = _Worker(isolate, replies);
+    final ready = worker._pending = Completer<Object?>();
+    replies.listen((message) {
+      final pending = worker._pending;
+      worker._pending = null;
+      pending?.complete(message);
+    });
+    worker._requests = await ready.future as SendPort;
+    return worker;
+  }
+
+  Future<Object?> ask(List<Object?> request) {
+    final pending = _pending = Completer<Object?>();
+    _requests.send(request);
+    return pending.future;
+  }
+
+  void kill() {
+    _isolate.kill(priority: Isolate.immediate);
+    _replies.close();
+  }
+}
+
+/// The worker: answers each request with the names of the pattern's groups
+/// and, per text, its hits as `[start, end, groups, named values]`; or with
+/// [_invalid] or [_failed].
+void _serve(SendPort replies) {
+  final requests = ReceivePort();
+  replies.send(requests.sendPort);
+  requests.listen((message) {
+    final request = message as List;
+    final RegExp expression;
+    try {
+      expression = RegexPattern(
+        source: request[0] as String,
+        ignoreCase: request[1] as bool,
+        multiLine: request[2] as bool,
+        dotAll: request[3] as bool,
+        unicode: request[4] as bool,
+      ).compile();
+    } on FormatException {
+      replies.send(_invalid);
+      return;
+    }
+    try {
+      final found = [
+        for (final text in request[6] as List)
+          findRegexHits(expression, text as String, global: request[5] as bool),
+      ];
+      // Every hit of one pattern names the same groups.
+      final names = [
+        ...?found
+            .where((hits) => hits.isNotEmpty)
+            .firstOrNull
+            ?.first
+            .named
+            .keys,
+      ];
+      replies.send([
+        names,
+        [
+          for (final hits in found)
+            [
+              for (final hit in hits)
+                [
+                  hit.start,
+                  hit.end,
+                  hit.groups,
+                  [for (final name in names) hit.named[name]],
+                ],
+            ],
+        ],
+      ]);
+    } catch (_) {
+      // The engine itself gave up, as on a stack it could not grow.
+      replies.send(_failed);
+    }
+  });
+}

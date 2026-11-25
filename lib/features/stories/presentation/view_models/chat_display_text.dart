@@ -1,0 +1,282 @@
+// 按会话选用的正则规则算出对话该显示成什么样：匹配在后台进行，算好之前沿用上一次的结果。
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+
+import '../../domain/models/chat_turn.dart';
+
+/// One message as the conversation holds it. A reply still being written is
+/// not [settled]: the rules that rewrite it for keeping have yet to run.
+typedef ChatDisplayLine = ({
+  String key,
+  String text,
+  bool isUser,
+  bool settled,
+});
+
+/// The messages of a conversation from the oldest on, under keys that tell
+/// them apart across conversations.
+List<ChatDisplayLine> chatDisplayLines({
+  required String sessionId,
+  required String opening,
+  required List<ChatTurn> turns,
+}) => [
+  if (opening.trim().isNotEmpty)
+    (
+      key: ChatDisplayText.openingKey(sessionId),
+      text: opening,
+      isUser: false,
+      settled: true,
+    ),
+  for (final turn in turns) ...[
+    (
+      key: ChatDisplayText.userKey(sessionId, turn.id),
+      text: turn.userText,
+      isUser: true,
+      settled: true,
+    ),
+    (
+      key: ChatDisplayText.replyKey(sessionId, turn.id),
+      text: turn.assistantText,
+      isUser: false,
+      settled: turn.status != ChatTurnStatus.generating,
+    ),
+  ],
+];
+
+/// What the rules for display make of a conversation. Nothing it works out
+/// is kept or sent.
+final class ChatDisplayText extends ChangeNotifier {
+  ChatDisplayText({ResourceCatalogRepository? resources, RegexMatcher? matcher})
+    : _resources = resources,
+      _matcher = matcher {
+    // A rule edited in the workshop shows at once.
+    if (matcher != null) {
+      _watch = resources?.changes.listen((_) => unawaited(_reload()));
+    }
+  }
+
+  static String openingKey(String sessionId) => '$sessionId/opening';
+  static String userKey(String sessionId, String turnId) =>
+      '$sessionId/user/$turnId';
+  static String replyKey(String sessionId, String turnId) =>
+      '$sessionId/reply/$turnId';
+
+  final ResourceCatalogRepository? _resources;
+  final RegexMatcher? _matcher;
+  StreamSubscription<void>? _watch;
+  bool _disposed = false;
+
+  List<ChatDisplayLine> _lines = const [];
+  MacroContext? _macros;
+  List<String> _ruleIds = const [];
+
+  /// The catalog's rules by ID; null until read, and after a failed read.
+  Map<String, RegexRule>? _catalog;
+  int _reads = 0;
+
+  /// The chosen rules that have a say in what is shown, in running order.
+  List<RegexRule> _rules = const [];
+
+  /// Counts every change to [_rules]; results of an earlier count are stale.
+  int _generation = 0;
+
+  /// Rules that could not be applied, left out until the rules change.
+  final _broken = <String>{};
+  final _shown = <String, _Shown>{};
+  bool _working = false;
+  bool _again = false;
+
+  /// Takes in the conversation as it is now, with the rules it has chosen.
+  /// [macros] is asked for only where rules are chosen.
+  void show(
+    List<ChatDisplayLine> lines, {
+    required List<String> ruleIds,
+    required MacroContext Function() macros,
+  }) {
+    if (_disposed || _resources == null || _matcher == null) return;
+    _lines = lines;
+    _macros = ruleIds.isEmpty ? null : macros();
+    if (!listEquals(ruleIds, _ruleIds)) {
+      _ruleIds = List.of(ruleIds);
+      _resolve();
+      if (_catalog == null) unawaited(_reload());
+    }
+    unawaited(_work());
+  }
+
+  /// The text to show for the message under [key], which is kept as [raw].
+  /// Until a changed message has been worked out, what it showed before
+  /// stays, so that a reply does not flicker while it is written.
+  String of(String key, String raw) => _shown[key]?.text ?? raw;
+
+  Future<void> _reload() async {
+    // Nothing chosen needs no catalog; it is read once something is.
+    if (_ruleIds.isEmpty) {
+      _catalog = null;
+      return;
+    }
+    final read = ++_reads;
+    try {
+      final catalog = await _resources!.read();
+      if (_disposed || read != _reads) return;
+      _catalog = {for (final rule in catalog.regexRules) rule.id: rule};
+    } on ResourceCatalogException {
+      // What was read before keeps showing.
+      return;
+    }
+    _resolve();
+    unawaited(_work());
+  }
+
+  void _resolve() {
+    final catalog = _catalog;
+    final rules = [
+      if (catalog != null)
+        for (final id in _ruleIds)
+          if (catalog[id] case final rule?
+              when rule.enabled && rule.scope != RegexScope.prompt)
+            rule,
+    ];
+    if (listEquals(rules, _rules)) return;
+    _rules = rules;
+    _generation++;
+    _broken.clear();
+  }
+
+  Future<void> _work() async {
+    if (_working) {
+      _again = true;
+      return;
+    }
+    _working = true;
+    try {
+      do {
+        _again = false;
+        final changed = await _pass();
+        if (_disposed) return;
+        if (changed) notifyListeners();
+      } while (_again);
+    } finally {
+      _working = false;
+    }
+  }
+
+  /// Works out every message whose text or rules changed. Returns whether
+  /// anything shown did.
+  Future<bool> _pass() async {
+    final lines = _lines;
+    final generation = _generation;
+    final macros = _macros;
+    final rules = [
+      for (final rule in _rules)
+        if (!_broken.contains(rule.id)) rule,
+    ];
+    if (rules.isEmpty) {
+      if (_shown.isEmpty) return false;
+      _shown.clear();
+      return true;
+    }
+    // Without depth limits a message reads the same wherever it stands.
+    final byDepth = rules.any(
+      (rule) => rule.minDepth != null || rule.maxDepth != null,
+    );
+    final present = {for (final line in lines) line.key};
+    _shown.removeWhere((key, _) => !present.contains(key));
+    final stale = <({ChatDisplayLine line, int? depth})>[];
+    for (final (index, line) in lines.indexed) {
+      final depth = byDepth ? lines.length - index - 1 : null;
+      final shown = _shown[line.key];
+      if (shown == null ||
+          shown.raw != line.text ||
+          shown.settled != line.settled ||
+          shown.depth != depth ||
+          shown.generation != generation) {
+        stale.add((line: line, depth: depth));
+      }
+    }
+    if (stale.isEmpty) return false;
+    RegexSubject subject(int index, String text) => (
+      text: text,
+      placement: stale[index].line.isUser
+          ? RegexPlacement.userInput
+          : RegexPlacement.aiOutput,
+      depth: stale[index].depth,
+    );
+    final List<String> texts;
+    try {
+      final rewriter = RegexRewriter(_matcher!);
+      // A reply still being written is shown the way it will be kept.
+      final unsettled = [
+        for (final (index, entry) in stale.indexed)
+          if (!entry.line.settled && !entry.line.isUser) index,
+      ];
+      final kept = await rewriter.rewrite(
+        [for (final index in unsettled) subject(index, stale[index].line.text)],
+        rules,
+        stage: RegexStage.message,
+        macros: macros,
+      );
+      final written = [for (final entry in stale) entry.line.text];
+      for (final (position, index) in unsettled.indexed) {
+        written[index] = kept[position];
+      }
+      texts = await rewriter.rewrite(
+        [for (final (index, text) in written.indexed) subject(index, text)],
+        rules,
+        stage: RegexStage.display,
+        macros: macros,
+      );
+    } on RegexFailure catch (failure) {
+      // The conversation stays readable without the rule that failed.
+      if (failure.ruleId case final id?) {
+        _broken.add(id);
+      } else {
+        _broken.addAll(rules.map((rule) => rule.id));
+      }
+      _again = true;
+      return false;
+    }
+    if (_disposed) return false;
+    for (final (index, entry) in stale.indexed) {
+      _shown[entry.line.key] = _Shown(
+        raw: entry.line.text,
+        settled: entry.line.settled,
+        depth: entry.depth,
+        generation: generation,
+        text: texts[index],
+      );
+    }
+    return true;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(_watch?.cancel());
+    super.dispose();
+  }
+}
+
+/// What a message shows, and what that was worked out from.
+final class _Shown {
+  const _Shown({
+    required this.raw,
+    required this.settled,
+    required this.depth,
+    required this.generation,
+    required this.text,
+  });
+
+  final String raw;
+  final bool settled;
+  final int? depth;
+  final int generation;
+  final String text;
+}

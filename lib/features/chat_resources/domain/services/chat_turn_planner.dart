@@ -1,0 +1,213 @@
+// 为一次发送备齐资源：先按规则改写要保存的用户消息，再激活世界书，最后给出发送用的对话与设定副本。
+import 'dart:math';
+
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
+import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+
+/// What the resources in effect make of one turn.
+final class ChatTurnPlan {
+  ChatTurnPlan({
+    required List<ChatMessage> messages,
+    required this.userText,
+    required List<ChatResourcePin> pins,
+    this.preset,
+    this.lore = const ActivatedLore.none(),
+    List<RegexRule> rules = const [],
+  }) : messages = List.unmodifiable(messages),
+       pins = List.unmodifiable(pins),
+       rules = List.unmodifiable(rules);
+
+  /// A turn that uses no resources: [messages] go out as they are.
+  ChatTurnPlan.plain(List<ChatMessage> messages)
+    : this(messages: messages, userText: messages.last.content, pins: const []);
+
+  /// The conversation as it is to be sent.
+  final List<ChatMessage> messages;
+
+  /// The user's message as it is to be kept.
+  final String userText;
+
+  /// Pins include disabled and unused request resources, never draft-only
+  /// phrases.
+  final List<ChatResourcePin> pins;
+  final Preset? preset;
+
+  /// Worldbook text as it is to be sent.
+  final ActivatedLore lore;
+
+  /// The rules of this turn, for the reply once it arrives.
+  final List<RegexRule> rules;
+}
+
+/// Brings the session's resources to bear on a turn, in SillyTavern's order:
+/// rules that rewrite a message do so before it is kept, worldbooks read the
+/// conversation as kept, and rules for the request alone touch only the
+/// copies that are sent.
+final class ChatTurnPlanner {
+  const ChatTurnPlanner(this._matcher);
+
+  /// Null where nothing can match safely; a turn that needs a rule to run
+  /// then fails rather than go out unrewritten.
+  final RegexMatcher? _matcher;
+
+  RegexRewriter get _rewriter => RegexRewriter(_matcher ?? const _NoMatcher());
+
+  /// [messages] are the conversation alone and end in the user's message of
+  /// this turn. On a retry, [retryPins] fix the resources and the message is
+  /// already as it was kept.
+  ///
+  /// Throws [ChatResourceCompileException]; nothing is changed in part.
+  Future<ChatTurnPlan> plan({
+    required ResourceCatalogSnapshot catalog,
+    required ChatResourceSelection selection,
+    required List<ChatMessage> messages,
+    List<ChatResourcePin>? retryPins,
+    MacroContext? macros,
+    Random? random,
+  }) async {
+    const compiler = ChatResourceCompiler();
+    final resources = compiler.resolve(
+      catalog: catalog,
+      selection: selection,
+      retryPins: retryPins,
+    );
+    final rules = ChatResourceCompiler.rulesOf(resources);
+    try {
+      var kept = messages;
+      if (retryPins == null && messages.isNotEmpty) {
+        final written = messages.last.content;
+        final rewritten = await _rewriter.rewriteOne(
+          written,
+          rules,
+          stage: RegexStage.message,
+          placement: RegexPlacement.userInput,
+          depth: 0,
+          macros: macros,
+        );
+        // A message rewritten to nothing would leave nothing to answer.
+        if (rewritten != written && rewritten.trim().isNotEmpty) {
+          kept = [
+            ...messages.take(messages.length - 1),
+            ChatMessage(role: ChatMessageRole.user, content: rewritten),
+          ];
+        }
+      }
+      final compiled = compiler.compile(
+        resources: resources,
+        messages: kept,
+        macros: macros,
+        random: random,
+      );
+      final lore = compiled.lore;
+      final sent = await _rewriter.rewrite(
+        [
+          for (final (index, message) in kept.indexed)
+            (
+              text: message.content,
+              placement: message.role == ChatMessageRole.user
+                  ? RegexPlacement.userInput
+                  : RegexPlacement.aiOutput,
+              depth: kept.length - index - 1,
+            ),
+          for (final text in [
+            ...lore.before,
+            ...lore.after,
+            ...lore.examplesTop,
+            ...lore.examplesBottom,
+          ])
+            (text: text, placement: RegexPlacement.worldInfo, depth: null),
+          for (final block in lore.atDepth)
+            (
+              text: block.text,
+              placement: RegexPlacement.worldInfo,
+              depth: block.depth,
+            ),
+        ],
+        rules,
+        stage: RegexStage.prompt,
+        macros: macros,
+      );
+      // The same order they were handed over in.
+      var next = kept.length;
+      List<String> take(int count) => sent.sublist(next, next += count);
+      List<String> present(List<String> texts) => [
+        for (final text in texts)
+          if (text.trim().isNotEmpty) text,
+      ];
+      final before = take(lore.before.length);
+      final after = take(lore.after.length);
+      final examplesTop = take(lore.examplesTop.length);
+      final examplesBottom = take(lore.examplesBottom.length);
+      final atDepth = take(lore.atDepth.length);
+      return ChatTurnPlan(
+        messages: [
+          for (final (index, message) in kept.indexed)
+            ChatMessage(role: message.role, content: sent[index]),
+        ],
+        userText: kept.last.content,
+        pins: compiled.pins,
+        preset: compiled.preset,
+        lore: ActivatedLore(
+          before: present(before),
+          after: present(after),
+          examplesTop: present(examplesTop),
+          examplesBottom: present(examplesBottom),
+          atDepth: [
+            for (final (index, block) in lore.atDepth.indexed)
+              if (atDepth[index].trim().isNotEmpty)
+                (depth: block.depth, role: block.role, text: atDepth[index]),
+          ],
+        ),
+        rules: rules,
+      );
+    } on RegexFailure catch (failure) {
+      throw ChatResourceCompileException(
+        failure.kind == RegexFailureKind.invalid
+            ? ChatResourceCompileFailureKind.invalid
+            : ChatResourceCompileFailureKind.limit,
+        'A replacement rule could not be applied',
+        resourceKind: ResourceKind.regex,
+        resourceId: failure.ruleId,
+      );
+    }
+  }
+
+  /// A finished reply as [rules] have it kept. A reply is never lost to a
+  /// rule: where one cannot be applied, or leaves nothing, [text] stays.
+  Future<String> reply(
+    String text,
+    List<RegexRule> rules, {
+    MacroContext? macros,
+  }) async {
+    try {
+      final rewritten = await _rewriter.rewriteOne(
+        text,
+        rules,
+        stage: RegexStage.message,
+        placement: RegexPlacement.aiOutput,
+        depth: 0,
+        macros: macros,
+      );
+      return rewritten.trim().isEmpty ? text : rewritten;
+    } on RegexFailure {
+      return text;
+    }
+  }
+}
+
+final class _NoMatcher implements RegexMatcher {
+  const _NoMatcher();
+
+  @override
+  Future<List<List<RegexHit>>> find(RegexPattern pattern, List<String> texts) =>
+      throw const RegexFailure(RegexFailureKind.timeout);
+}

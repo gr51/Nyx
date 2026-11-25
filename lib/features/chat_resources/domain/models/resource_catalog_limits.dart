@@ -15,11 +15,15 @@ abstract final class ResourceCatalogLimits {
 
   /// All entry text of one worldbook together.
   static const worldbookContent = 524288;
-  static const pattern = 64;
-  static const replacement = 4096;
+  static const pattern = 4096;
+  static const replacement = 32768;
+  static const trimStrings = 32;
+  static const trimString = 256;
+
+  /// How far back a rule's depth limits may reach.
+  static const regexDepth = 9999;
   static const sample = 4096;
   static const phrase = 4096;
-  static const order = 9999;
   static const revision = 0x1fffffffffffff;
 
   static final _id = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');

@@ -7,6 +7,7 @@ import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
@@ -18,6 +19,7 @@ import '../../domain/repositories/chat_session_repository.dart';
 import '../services/chat_message_presenter.dart';
 import '../services/chat_quick_phrase_draft_actions.dart';
 import '../services/chat_session_settings_routes.dart';
+import '../view_models/chat_display_text.dart';
 import '../view_models/chat_model_selection_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../view_models/chat_view_model.dart';
@@ -64,6 +66,7 @@ class ChatPage extends StatefulWidget {
     this.generationRepository,
     this.sessionRepository,
     this.resourceRepository,
+    this.regexMatcher,
     this.personaRepository,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
@@ -108,6 +111,7 @@ class ChatPage extends StatefulWidget {
   final ChatGenerationRepository? generationRepository;
   final ChatSessionRepository? sessionRepository;
   final ResourceCatalogRepository? resourceRepository;
+  final RegexMatcher? regexMatcher;
 
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
@@ -122,6 +126,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _draft = TextEditingController();
   ChatViewModel? _model;
   ChatModelSelectionViewModel? _modelChoices;
+  ChatDisplayText? _display;
   CharacterCard? _fixtureCharacter;
   bool _syncingDraft = false;
   bool _searchOpen = false;
@@ -142,9 +147,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         generation: widget.generationRepository!,
         sessions: widget.sessionRepository!,
         resources: widget.resourceRepository,
+        regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
         initialCharacter: widget.initialCharacter,
       )..addListener(_onModelChanged);
+      _display = ChatDisplayText(
+        resources: widget.resourceRepository,
+        matcher: widget.regexMatcher,
+      )..addListener(_onChoicesChanged);
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
@@ -334,7 +344,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       );
       _syncingDraft = false;
     }
+    _showConversation();
     setState(() {});
+  }
+
+  /// Hands the conversation as it is now to the rules for display.
+  void _showConversation() {
+    final session = _model?.currentSession;
+    _display?.show(
+      session == null
+          ? const []
+          : chatDisplayLines(
+              sessionId: session.id,
+              opening: session.openingText,
+              turns: session.turns,
+            ),
+      ruleIds: session?.resources.regexRuleIds ?? const [],
+      macros: () => session!.macros,
+    );
   }
 
   @override
@@ -354,6 +381,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _model?.dispose();
     _modelChoices?.removeListener(_onChoicesChanged);
     _modelChoices?.dispose();
+    _display?.removeListener(_onChoicesChanged);
+    _display?.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -613,6 +642,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       )),
             turns: model?.turns ?? const [],
             fixtures: model == null ? widget.messages : const [],
+            display: _display,
+            sessionId: model?.sessionId,
           ),
           emptyState: !_ready && status != null
               ? status

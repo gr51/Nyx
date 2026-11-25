@@ -70,7 +70,7 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
       for (final kind in ResourceKind.values) ...catalog.resources(kind),
     ];
     final defaultPresetId = change(values);
-    return catalog = ResourceCatalogSnapshot(
+    catalog = ResourceCatalogSnapshot(
       revision: catalog.revision + 1,
       defaultPresetId: defaultPresetId,
       presets: values.whereType<Preset>().toList(),
@@ -78,6 +78,8 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
       regexRules: values.whereType<RegexRule>().toList(),
       quickPhrases: values.whereType<QuickPhrase>().toList(),
     );
+    notifyChanged();
+    return catalog;
   }
 
   int _index(List<CatalogResource> values, CatalogResource resource) {

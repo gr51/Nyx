@@ -7,12 +7,15 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../../domain/services/regex_matcher.dart';
 import '../widgets/preset_labels.dart';
-import '../widgets/resource_editor.dart';
+import '../widgets/quick_phrase_editor.dart';
+import '../widgets/regex_labels.dart';
 import '../widgets/resource_form.dart';
 import '../widgets/resource_workshop_controller.dart';
 import '../widgets/worldbook_labels.dart';
 import 'preset_editor_page.dart';
+import 'regex_rule_editor_page.dart';
 import 'worldbook_editor_page.dart';
 
 class WorkshopResourcesPage extends StatefulWidget {
@@ -21,14 +24,18 @@ class WorkshopResourcesPage extends StatefulWidget {
     required this.kind,
     required this.repository,
     this.onImport,
+    this.regexMatcher,
   });
   final ResourceKind kind;
   final ResourceCatalogRepository repository;
 
-  /// Lets the user choose a file to become a resource of [kind]; null where
-  /// that kind has no files to import. Null result: nothing was chosen;
-  /// [ResourceImportException]: the file cannot become one.
-  final Future<CatalogResource?> Function()? onImport;
+  /// Lets the user choose a file to become resources of [kind]; null where
+  /// that kind has no files to import. Empty result: nothing was chosen;
+  /// [ResourceImportException]: the file holds none.
+  final Future<List<CatalogResource>> Function()? onImport;
+
+  /// Lets a rule being written be tried on a sample.
+  final RegexMatcher? regexMatcher;
   @override
   State<WorkshopResourcesPage> createState() => _WorkshopResourcesPageState();
 }
@@ -73,9 +80,17 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             );
     }
 
-    // Presets and worldbooks are long lists and get a page; the rest fit a
-    // dialog.
-    final Widget? page = switch (kind) {
+    // A quick phrase fits a dialog; the rest get a page.
+    if (kind == ResourceKind.quickPhrase) {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) =>
+            QuickPhraseEditor(phrase: resource as QuickPhrase?, onSave: save),
+      );
+      return;
+    }
+    final Widget page = switch (kind) {
       ResourceKind.preset => PresetEditorPage(
         preset: resource as Preset?,
         onSave: save,
@@ -84,42 +99,52 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
         worldbook: resource as Worldbook?,
         onSave: save,
       ),
-      ResourceKind.regex || ResourceKind.quickPhrase => null,
+      ResourceKind.regex => RegexRuleEditorPage(
+        rule: resource as RegexRule?,
+        onSave: save,
+        matcher: widget.regexMatcher,
+      ),
+      ResourceKind.quickPhrase => throw StateError(kind.name),
     };
-    if (page != null) {
-      await Navigator.of(context)
-          .push<void>(MaterialPageRoute(builder: (_) => page));
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) =>
-          ResourceEditor(kind: kind, resource: resource, onSave: save),
-    );
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => page));
   }
 
   Future<void> _import() async {
     final controller = _controller;
     final kind = widget.kind;
-    final CatalogResource? resource;
+    final List<CatalogResource> found;
     try {
-      resource = await widget.onImport!();
+      found = await widget.onImport!();
     } on ResourceImportException catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(resourceImportIssueMessage(kind, error.issue))),
-      );
+      _say(resourceImportIssueMessage(kind, error.issue));
       return;
     }
-    if (resource == null ||
-        resource.kind != kind ||
-        !mounted ||
-        !identical(controller, _controller)) {
-      return;
+    // One file may hold several, and the catalog may have room for fewer.
+    var left = found.length;
+    for (final resource in found) {
+      if (resource.kind != kind ||
+          !mounted ||
+          !identical(controller, _controller)) {
+        return;
+      }
+      final room =
+          ResourceCatalogLimits.resourcesPerKind -
+          (controller.catalog?.resources(kind).length ?? 0);
+      if (room <= 0) {
+        _say('已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，还有 $left 项未导入。');
+        return;
+      }
+      // A failure is shown by the page and stops the rest.
+      if (!await controller.save(resource, create: true)) return;
+      left--;
     }
-    await controller.save(resource, create: true);
   }
+
+  void _say(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _delete(CatalogResource resource) async {
     final controller = _controller;
@@ -142,8 +167,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     Preset() =>
       '${catalog.defaultPresetId == resource.id ? '全局默认 · ' : ''}${presetSummary(resource)}',
     Worldbook() => worldbookSummary(resource),
-    RegexRule() =>
-      '顺序 ${resource.order}，${resource.enabled ? '启用' : '停用'}\n${resource.pattern}',
+    RegexRule() => '${regexRuleSummary(resource)}\n${resource.pattern}',
     QuickPhrase() => '${resource.actionName}\n${resource.text}',
   };
 
@@ -167,23 +191,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       final catalog = _controller.catalog;
       final usable =
           catalog != null && !_controller.busy && _controller.failure == null;
-      final values = catalog == null
-          ? <CatalogResource>[]
-          : List<CatalogResource>.of(catalog.resources(widget.kind));
-      if (widget.kind == ResourceKind.regex) {
-        final original = {
-          for (var index = 0; index < values.length; index++)
-            values[index].id: index,
-        };
-        values.sort((a, b) {
-          final order = (a as RegexRule).order.compareTo(
-            (b as RegexRule).order,
-          );
-          return order == 0
-              ? original[a.id]!.compareTo(original[b.id]!)
-              : order;
-        });
-      }
+      final values = catalog?.resources(widget.kind) ?? const [];
       final canAdd =
           usable && values.length < ResourceCatalogLimits.resourcesPerKind;
       final canImport = widget.onImport != null;

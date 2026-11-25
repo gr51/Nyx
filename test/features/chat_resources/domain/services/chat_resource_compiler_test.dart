@@ -1,4 +1,4 @@
-// 验证定长匹配、世界书只扫描原始对话、出站消息隔离和回合重试的资源钉选。
+// 验证世界书只扫描原始对话、正则规则按会话顺序交出，以及回合重试的资源钉选。
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,7 +6,6 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
-import 'package:nyx/features/chat_resources/domain/services/safe_chat_pattern.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -16,71 +15,10 @@ import '../../../../support/preset_fixtures.dart';
 const _compiler = ChatResourceCompiler();
 
 void main() {
-  group('SafeChatPattern', () {
-    test('定长匹配、绝对锚点和字面替换', () {
-      final pattern = SafeChatPattern.compile(r'^[a-c]{2}\d\s.$');
-      const replacement = r'$1\text';
-      expect(pattern.replace('bc7\t文', replacement), replacement);
-      for (final text in ['xbc7\t文', 'bc7\t文\n', 'bc7\t\n']) {
-        expect(pattern.replace(text, replacement), text);
-      }
-      expect(SafeChatPattern.compile(r'a\.b').replace('a.b axb', '!'), '! axb');
-      expect(SafeChatPattern.compile('aa').replace('aaa', 'aaaa'), 'aaaaa');
-    });
-
-    test('编译时拒绝语法子集以外的模式', () {
-      for (final pattern in [
-        '',
-        r'^$',
-        'a?',
-        'a*',
-        'a+',
-        'a{1,2}',
-        'a{2,}',
-        'a{0}',
-        'a{9}',
-        '(a)',
-        'a|b',
-        r'\1',
-        '(?=a)',
-        r'\w',
-        '[z-a]',
-        '[a',
-        '[]',
-      ]) {
-        expect(
-          () => SafeChatPattern.compile(pattern),
-          throwsFormatException,
-          reason: 'pattern: $pattern',
-        );
-      }
-    });
-
-    test('分别限制源模式、展开宽度、输入、替换和输出', () {
-      final literal = ''.padRight(64, 'a');
-      final repeated = List.filled(8, 'a{8}').join();
-      for (final pattern in [literal, repeated]) {
-        expect(SafeChatPattern.compile(pattern).replace(literal, 'ok'), 'ok');
-        expect(
-          () => SafeChatPattern.compile('${pattern}a'),
-          throwsFormatException,
-        );
-      }
-      final pattern = SafeChatPattern.compile('x');
-      final atLimit = ''.padRight(4096, 'x');
-      expect(pattern.replace(atLimit, 'x'), atLimit);
-      expect(pattern.replace('x', atLimit), atLimit);
-      expect(() => pattern.replace('${atLimit}x', ''), throwsFormatException);
-      expect(() => pattern.replace('', '${atLimit}x'), throwsFormatException);
-      expect(() => pattern.replace('xx', atLimit), throwsFormatException);
-    });
-  });
-
   group('世界书', () {
-    test('只扫描原始对话，不读预设正文与替换结果，按会话书序固定修订', () {
+    test('只扫描原始对话，不读预设正文，按会话书序固定修订', () {
       final first = _book('first', [
         _entry('preset', '不应读取预设正文', keys: ['preset-token']),
-        _entry('regex', '不应读取正则输出', keys: ['rewritten']),
         _entry('disabled', '已关闭', constant: true, enabled: false),
         _entry('raw', 'lore-token', keys: ['RAW.A+B']),
         _entry('constant', '常驻', constant: true),
@@ -92,7 +30,7 @@ void main() {
         presets: [_preset('style', 'preset-token')],
         defaultPresetId: 'style',
         worldbooks: [second, first],
-        regexRules: [_rule('rewrite', r'RAW\.A\+B', 'rewritten')],
+        regexRules: [_rule('rewrite', r'/RAW\.A\+B/g', 'rewritten')],
       );
       final messages = [
         _user('earlier'),
@@ -100,7 +38,7 @@ void main() {
         _user('before RAW.A+B after'),
       ];
       final before = _contents(messages);
-      final result = _compiler.compileNewTurn(
+      final result = _compiler.newTurn(
         catalog: catalog,
         selection: ChatResourceSelection(
           worldbookIds: ['first', 'second'],
@@ -108,12 +46,8 @@ void main() {
         ),
         messages: messages,
       );
-      expect(_contents(result.messages), [
-        'earlier',
-        'HiStOrY',
-        'before rewritten after',
-      ]);
       expect(result.lore.before, ['lore-token', '常驻', '历史命中']);
+      expect(result.rules.map((rule) => rule.id), ['rewrite']);
       expect(result.preset, same(catalog.presets.single));
       expect(result.pins.map((p) => p.id), [
         'style',
@@ -125,7 +59,7 @@ void main() {
     });
 
     test('没有选用世界书时不产生正文', () {
-      final result = _compiler.compileNewTurn(
+      final result = _compiler.newTurn(
         catalog: ResourceCatalogSnapshot(
           worldbooks: [
             _book('book', [_entry('constant', '常驻', constant: true)]),
@@ -144,7 +78,7 @@ void main() {
       ChatResourceCompileResult compile(
         List<Worldbook> books,
         ChatResourceSelection selection,
-      ) => _compiler.compileNewTurn(
+      ) => _compiler.newTurn(
         catalog: ResourceCatalogSnapshot(worldbooks: books),
         selection: selection,
         messages: [_user('原文')],
@@ -185,7 +119,7 @@ void main() {
           _book('book-$index', [_entry('entry-$index', '第 $index 本')]),
       ];
       final catalog = ResourceCatalogSnapshot(worldbooks: books);
-      final first = _compiler.compileNewTurn(
+      final first = _compiler.newTurn(
         catalog: catalog,
         selection: ChatResourceSelection(
           characterWorldbookId: 'lore-card',
@@ -201,7 +135,7 @@ void main() {
         lessThanOrEqualTo(ChatResourceCompiler.maxPins),
       );
 
-      final retried = _compiler.compileRetry(
+      final retried = _compiler.retry(
         catalog: catalog,
         messages: [_user('原文')],
         pins: first.pins,
@@ -209,7 +143,7 @@ void main() {
       expect(retried.pins, first.pins);
       expect(retried.lore.before, ['自带']);
       expect(
-        () => _compiler.compileRetry(
+        () => _compiler.retry(
           catalog: ResourceCatalogSnapshot(
             worldbooks: [...books, _book('extra', const [])],
           ),
@@ -231,8 +165,10 @@ void main() {
       );
       ChatResourceCompileResult compile(String prompt, MacroContext? macros) =>
           _compiler.compile(
-            catalog: catalog,
-            selection: ChatResourceSelection(worldbookIds: ['book']),
+            resources: _compiler.resolve(
+              catalog: catalog,
+              selection: ChatResourceSelection(worldbookIds: ['book']),
+            ),
             messages: [_user(prompt)],
             macros: macros,
             random: Random(1),
@@ -241,8 +177,6 @@ void main() {
 
       final named = compile('提到青禾', macros);
       expect(named.lore.before, ['旅人认识青禾。', '旅人在说话。']);
-      // The conversation itself is sent as written.
-      expect(_contents(named.messages), ['提到青禾']);
       expect(compile('你好', macros).lore.before, ['旅人在说话。']);
       // Without macros keys are literal and no speaker is named.
       expect(compile('提到青禾', null).lore.isEmpty, isTrue);
@@ -256,7 +190,7 @@ void main() {
       defaultPresetId: 'global',
     );
     Preset? compile(ChatResourceSelection selection) => _compiler
-        .compileNewTurn(
+        .newTurn(
           catalog: catalog,
           selection: selection,
           messages: [_user('原文')],
@@ -286,7 +220,7 @@ void main() {
         [_user('原文'), _assistant('回复')],
       ]) {
         expect(
-          () => _compiler.compileNewTurn(
+          () => _compiler.newTurn(
             catalog: catalog,
             selection: const ChatResourceSelection.empty(),
             messages: messages,
@@ -297,19 +231,13 @@ void main() {
     });
   });
 
-  group('出站消息副本', () {
-    test('只变换当前和近三组已完成 user，按会话顺序执行；快捷短语不参与编译', () {
+  group('正则规则', () {
+    test('按会话顺序交出启用的规则，停用的只固定修订；快捷短语不参与编译', () {
       final catalog = ResourceCatalogSnapshot(
-        worldbooks: [
-          _book('nohit', [
-            // 只出现在扫描深度之外的旧消息里。
-            _entry('outside', '不应命中', keys: ['old-only']),
-          ]),
-        ],
-        // 目录展示顺序与会话选择顺序相反。
+        // 目录顺序与会话选择顺序相反。
         regexRules: [
-          _rule('second', 'stage', 'done', order: 1, revision: 3),
-          _rule('first', 'raw', 'stage', order: 9, revision: 8),
+          _rule('second', 'stage', 'done', revision: 3),
+          _rule('first', 'raw', 'stage', revision: 8),
           _rule('off', 'done', 'disabled', enabled: false, revision: 13),
         ],
         quickPhrases: const [
@@ -321,69 +249,25 @@ void main() {
           ),
         ],
       );
-      final messages = [
-        _user('raw old-only'),
-        _assistant('raw old-only'),
-        for (var i = 1; i <= 3; i++) ...[_user('raw $i'), _assistant('raw $i')],
-        _user('raw pending-only'),
-        _user('raw now'),
-      ];
-      final before = _contents(messages);
-      final result = _compiler.compileNewTurn(
+      final messages = [_user('raw now')];
+      final result = _compiler.newTurn(
         catalog: catalog,
         selection: ChatResourceSelection(
-          worldbookIds: ['nohit'],
           regexRuleIds: ['first', 'second', 'off'],
           quickPhraseIds: ['phrase', 'deletedPlugin'], // 草稿引用缺失也不阻塞发送。
         ),
         messages: messages,
       );
-      expect(_contents(result.messages), [
-        'raw old-only',
-        'raw old-only',
-        for (var i = 1; i <= 3; i++) ...['done $i', 'raw $i'],
-        'raw pending-only',
-        'done now',
-      ]);
-      expect(result.messages.map((m) => m.role), messages.map((m) => m.role));
-      expect(result.lore.isEmpty, isTrue);
-      expect(result.preset, isNull);
+      expect(result.rules.map((rule) => rule.id), ['first', 'second']);
       expect(result.pins, [
-        _pin(ResourceKind.worldbook, 'nohit', 1),
         _pin(ResourceKind.regex, 'first', 8),
         _pin(ResourceKind.regex, 'second', 3),
         _pin(ResourceKind.regex, 'off', 13),
       ]);
-      expect(result.messages.clear, throwsUnsupportedError);
+      expect(result.rules.clear, throwsUnsupportedError);
       expect(result.pins.clear, throwsUnsupportedError);
-      expect(_contents(messages), before);
-    });
-
-    test('不支持的规则或中途替换超限均整体失败，不写回原始消息', () {
-      final messages = [
-        _user(''.padRight(2049, 'x')),
-        _assistant('x'),
-        _user('x'),
-      ];
-      final before = _contents(messages);
-      ChatResourceCompileResult compile(RegexRule second) =>
-          _compiler.compileNewTurn(
-            catalog: ResourceCatalogSnapshot(
-              regexRules: [_rule('one', 'x', 'y'), second],
-            ),
-            selection: ChatResourceSelection(regexRuleIds: ['one', 'two']),
-            messages: messages,
-          );
-      expect(
-        () => compile(_rule('two', 'y?', 'z')),
-        _throwsKind(ChatResourceCompileFailureKind.invalid),
-      );
-      expect(_contents(messages), before);
-      expect(
-        () => compile(_rule('two', 'y', 'yy')),
-        _throwsKind(ChatResourceCompileFailureKind.limit),
-      );
-      expect(_contents(messages), before);
+      // 编译只挑出规则，改写由调用方在后台匹配。
+      expect(_contents(messages), ['raw now']);
     });
   });
 
@@ -394,7 +278,7 @@ void main() {
       final one = _rule('one', 'x', 'y', revision: 9);
       final two = _rule('two', 'y', 'z', revision: 12);
       final messages = [_user('x')];
-      final initial = _compiler.compileNewTurn(
+      final initial = _compiler.newTurn(
         catalog: ResourceCatalogSnapshot(
           revision: 12,
           presets: [original],
@@ -417,33 +301,34 @@ void main() {
       );
       ChatResourceCompileResult retry(List<ChatResourcePin> pins) =>
           _compiler.compile(
-            catalog: latest,
-            selection: ChatResourceSelection(regexRuleIds: ['absent']),
+            resources: _compiler.resolve(
+              catalog: latest,
+              selection: ChatResourceSelection(regexRuleIds: ['absent']),
+              retryPins: pins,
+            ),
             messages: messages,
-            retryPins: pins,
           );
       final same = retry(initial.pins);
       expect(same.pins, initial.pins);
       expect(same.preset?.id, 'original');
-      expect(_contents(same.messages), ['z']);
+      expect(same.rules.map((rule) => rule.id), ['one', 'two']);
       final reversed = retry([initial.pins[2], initial.pins[1]]);
       expect(reversed.preset, isNull);
-      expect(_contents(reversed.messages), ['y']);
+      expect(reversed.rules.map((rule) => rule.id), ['two', 'one']);
       final empty = retry([]);
       expect(empty.pins, isEmpty);
       expect(empty.preset, isNull);
-      expect(_contents(empty.messages), _contents(messages));
+      expect(empty.rules, isEmpty);
     });
 
     test('固定资源被删除或修订不一致分别返回 missing 和 changed', () {
       final messages = [_user('原文')];
       final pins = [_pin(ResourceKind.preset, 'p', 7)];
-      ChatResourceCompileResult retry(List<Preset> presets) =>
-          _compiler.compileRetry(
-            catalog: ResourceCatalogSnapshot(presets: presets),
-            messages: messages,
-            pins: pins,
-          );
+      ChatResourceCompileResult retry(List<Preset> presets) => _compiler.retry(
+        catalog: ResourceCatalogSnapshot(presets: presets),
+        messages: messages,
+        pins: pins,
+      );
       expect(
         () => retry([]),
         _throwsKind(ChatResourceCompileFailureKind.missing),
@@ -486,7 +371,6 @@ RegexRule _rule(
   String id,
   String pattern,
   String replacement, {
-  int order = 0,
   int revision = 1,
   bool enabled = true,
 }) => RegexRule(
@@ -495,7 +379,6 @@ RegexRule _rule(
   revision: revision,
   pattern: pattern,
   replacement: replacement,
-  order: order,
   enabled: enabled,
 );
 ChatResourcePin _pin(ResourceKind kind, String id, int revision) =>
@@ -506,3 +389,28 @@ ChatMessage _assistant(String text) =>
     ChatMessage(role: ChatMessageRole.assistant, content: text);
 List<String> _contents(List<ChatMessage> messages) =>
     messages.map((m) => m.content).toList();
+
+extension on ChatResourceCompiler {
+  ChatResourceCompileResult newTurn({
+    required ResourceCatalogSnapshot catalog,
+    required ChatResourceSelection selection,
+    required List<ChatMessage> messages,
+  }) => compile(
+    resources: resolve(catalog: catalog, selection: selection),
+    messages: messages,
+  );
+
+  /// The current selection and global default are never consulted on retry.
+  ChatResourceCompileResult retry({
+    required ResourceCatalogSnapshot catalog,
+    required List<ChatMessage> messages,
+    required List<ChatResourcePin> pins,
+  }) => compile(
+    resources: resolve(
+      catalog: catalog,
+      selection: const ChatResourceSelection.empty(),
+      retryPins: pins,
+    ),
+    messages: messages,
+  );
+}

@@ -1,5 +1,6 @@
 // 保存单次生成的身份、草稿版本和取消句柄，隔离迟到结果与后续用户输入。
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 
 import '../../domain/models/chat_message.dart';
@@ -19,6 +20,8 @@ final class ChatGenerationAttempt {
            : session.restoredTurnId == retryId && session.draft.trim() == text;
 
   final ChatSession session;
+
+  /// What was typed. The turn keeps what the rules of the session made of it.
   final String text;
   final String? retryId;
   final int draftRevision;
@@ -31,6 +34,9 @@ final class ChatGenerationAttempt {
   ModelExecutionPlan? plan;
   List<ChatMessage> messages = const [];
   SamplingParameters sampling = const SamplingParameters();
+
+  /// The rules this turn runs under, for its reply.
+  List<RegexRule> rules = const [];
   List<ChatRoutingCursor>? previousCursors;
   List<ChatRoutingCursor>? allocatedCursors;
 
@@ -54,11 +60,11 @@ final class ChatGenerationAttempt {
 
   void restoreDraft() {
     if (restoreRevision == session.draftRevision) {
-      session.draft = text;
+      // A turn that stays is retried as it was kept, not rewritten again.
+      final kept = turn;
+      session.draft = kept?.userText ?? text;
       session.draftRevision++;
-      session.restoredTurnId = session.turns.any((turn) => turn.id == turnId)
-          ? turnId
-          : null;
+      session.restoredTurnId = kept?.id;
     }
   }
 }

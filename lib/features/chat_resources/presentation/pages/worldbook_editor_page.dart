@@ -10,6 +10,7 @@ import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/worldbook_rules.dart';
 import '../widgets/editable_item_tile.dart';
 import '../widgets/item_edit.dart';
+import '../widgets/resource_form.dart';
 import '../widgets/worldbook_labels.dart';
 import 'worldbook_entry_editor_page.dart';
 
@@ -89,14 +90,6 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     _entries[index] = _entries[index].copyWith(enabled: enabled);
   });
 
-  String? _checkName(String? value) {
-    final text = (value ?? '').trim();
-    if (text.isEmpty) return '请填写名称';
-    return ResourceCatalogLimits.validLabel(text, ResourceCatalogLimits.name)
-        ? null
-        : '名称包含无效字符';
-  }
-
   Widget _note(String text) => SliverToBoxAdapter(
     child: Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
@@ -132,7 +125,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                   controller: _name,
                   maxLength: ResourceCatalogLimits.name,
                   decoration: const InputDecoration(labelText: '名称'),
-                  validator: _checkName,
+                  validator: checkResourceName,
                 ),
               ],
             ),

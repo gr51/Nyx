@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/services/character_worldbook_adopter.dart';
+import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
@@ -48,6 +50,7 @@ class NyxApp extends StatefulWidget {
     this.chatSessionRepository = const LocalChatSessionRepository(),
     this.resourceRepository,
     this.resourceImportFiles = const ResourceImportFiles(),
+    this.regexMatcher,
     this.pluginPackageRepository,
     this.appearanceRepository,
     this.personaRepository = const LocalPersonaRepository(),
@@ -62,6 +65,9 @@ class NyxApp extends StatefulWidget {
   final ChatSessionRepository chatSessionRepository;
   final ResourceCatalogRepository? resourceRepository;
   final ResourceImportFiles resourceImportFiles;
+
+  /// 为空时在应用自己的后台 isolate 里匹配。
+  final RegexMatcher? regexMatcher;
   final PluginPackageRepository? pluginPackageRepository;
   final PersonaRepository personaRepository;
 
@@ -80,6 +86,9 @@ class _NyxAppState extends State<NyxApp> {
       widget.resourceRepository ?? LocalResourceCatalogRepository();
   late final _plugins =
       widget.pluginPackageRepository ?? LocalPluginPackageRepository();
+  IsolateRegexMatcher? _ownRegex;
+  late final RegexMatcher _regex =
+      widget.regexMatcher ?? (_ownRegex = IsolateRegexMatcher());
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _importSheetOpen = false;
   late final _onboarding = OnboardingViewModel(
@@ -108,6 +117,7 @@ class _NyxAppState extends State<NyxApp> {
   void dispose() {
     _onboarding.dispose();
     _appearance.dispose();
+    _ownRegex?.close();
     super.dispose();
   }
 
@@ -218,6 +228,7 @@ class _NyxAppState extends State<NyxApp> {
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
         resources: _resources,
+        regex: _regex,
         personas: widget.personaRepository,
       ),
       builder: (context, appearance, home) => MaterialApp(
@@ -238,6 +249,7 @@ class _NyxAppState extends State<NyxApp> {
           characterRepository: widget.characterRepository,
           resourceRepository: _resources,
           onImportResource: widget.resourceImportFiles.pick,
+          regexMatcher: _regex,
           pluginPackageRepository: _plugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
@@ -263,6 +275,7 @@ class _NyxHome extends StatelessWidget {
     required this.generation,
     required this.sessions,
     required this.resources,
+    required this.regex,
     required this.personas,
     this.entranceReady,
   });
@@ -278,6 +291,7 @@ class _NyxHome extends StatelessWidget {
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
   final ResourceCatalogRepository resources;
+  final RegexMatcher regex;
   final PersonaRepository personas;
 
   void _go(BuildContext context, String route) {
@@ -336,6 +350,7 @@ class _NyxHome extends StatelessWidget {
     generationRepository: generation,
     sessionRepository: sessions,
     resourceRepository: resources,
+    regexMatcher: regex,
     personaRepository: personas,
     onOpenHistory: () {},
     onOpenSessionContext: () {},

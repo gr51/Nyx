@@ -1,4 +1,4 @@
-// 消费单次流式生成并转换回合状态，所有事件先检查当前会话身份以屏蔽迟到结果。
+// 消费单次流式生成并转换回合状态，所有事件先检查当前会话身份以屏蔽迟到结果；回复结束时交给规则改写。
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_turn.dart';
@@ -16,6 +16,9 @@ final class ChatGenerationRunner {
     required void Function() onDelta,
     required void Function() onComplete,
     required void Function(ChatFailureKind, ChatTurnStatus) onFailure,
+
+    /// What a finished reply is kept as; null keeps it as it arrived.
+    Future<String> Function(String text)? rewriteReply,
   }) async {
     try {
       final operation = ChatRouteExecutor(repository).generate(
@@ -45,7 +48,19 @@ final class ChatGenerationRunner {
           case ChatCompleted(:final reason):
             if (attempt.turn!.assistantText.trim().isEmpty) {
               onFailure(ChatFailureKind.emptyResponse, ChatTurnStatus.failed);
-            } else if (reason == ChatFinishReason.stop) {
+              return;
+            }
+            if (rewriteReply != null) {
+              final kept = await rewriteReply(attempt.turn!.assistantText);
+              if (!isCurrent()) return;
+              attempt.replace(
+                (turn) => turn.withReply(
+                  text: kept,
+                  status: ChatTurnStatus.generating,
+                ),
+              );
+            }
+            if (reason == ChatFinishReason.stop) {
               attempt.replace(
                 (turn) => turn.withReply(
                   text: turn.assistantText,

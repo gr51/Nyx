@@ -9,9 +9,16 @@ import '../models/macro_context.dart';
 /// `{{random::{{user}}::{{char}}}}`. An unknown macro stays as written, apart
 /// from known macros inside it, because a later stage or the model itself may
 /// be its real reader. `\{\{` and `\}\}` produce literal double braces.
-String expandMacros(String text, MacroContext context) {
+///
+/// [onValue] rewrites what each macro of [text] itself stands for, nested
+/// ones included in it, before it joins the surrounding text.
+String expandMacros(
+  String text,
+  MacroContext context, {
+  String Function(String value)? onValue,
+}) {
   if (!_mayContainMacros.hasMatch(text)) return text;
-  return _Expansion(context, _modernize(text)).run();
+  return _Expansion(context, _modernize(text), onValue).run();
 }
 
 final _mayContainMacros = RegExp(
@@ -53,7 +60,7 @@ String _modernize(String text) => text
     .replaceAll(_legacyChar, '{{char}}');
 
 final class _Expansion {
-  _Expansion(this.context, this.source);
+  _Expansion(this.context, this.source, this.onValue);
 
   /// Nested values and arguments deeper than this stay unexpanded.
   static const maxDepth = 12;
@@ -64,6 +71,7 @@ final class _Expansion {
 
   final MacroContext context;
   final String source;
+  final String Function(String value)? onValue;
   final _active = <String>{};
   var _evaluations = 0;
   var _produced = 0;
@@ -157,7 +165,10 @@ final class _Expansion {
     final result = known ? _resolve(name, arguments, depth, path) : null;
     if (result == null) return '{{${_expand(body, depth + 1, path)}}}';
     _produced += result.length;
-    return result;
+    // The trim marker is no value; it is resolved once everything else is.
+    return depth == 0 && name != 'trim'
+        ? onValue?.call(result) ?? result
+        : result;
   }
 
   /// The value of a well-formed macro, or null when its name is unknown.

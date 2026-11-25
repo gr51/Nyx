@@ -1,4 +1,4 @@
-// 提示词的发送身份选择、整数输入与字段的展开收起，供人设、预设与世界书的编辑界面共用。
+// 提示词的发送身份选择、整数输入、字段的展开收起与可折叠的分节，供人设与各类资源的编辑界面共用。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
@@ -74,6 +74,69 @@ class PromptNumberField extends StatelessWidget {
           ? '填写 $min 到 $max 的整数'
           : null;
     },
+  );
+}
+
+/// A heading that opens and closes the fields under it, for settings most
+/// drafts leave alone.
+class FoldedFields extends StatelessWidget {
+  const FoldedFields({
+    super.key,
+    required this.title,
+    required this.open,
+    required this.onToggle,
+    required this.child,
+    this.toggleKey,
+  });
+
+  final String title;
+  final bool open;
+  final VoidCallback onToggle;
+  final Widget child;
+
+  /// Finds the heading alone, which is what gets tapped.
+  final Key? toggleKey;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          key: toggleKey,
+          borderRadius: BorderRadius.circular(12),
+          onTap: onToggle,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ),
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: NyxMotion.duration(context),
+                  curve: NyxMotion.curve,
+                  child: const Icon(Icons.expand_more),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      RevealedFields(
+        visible: open,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: child,
+        ),
+      ),
+    ],
   );
 }
 
