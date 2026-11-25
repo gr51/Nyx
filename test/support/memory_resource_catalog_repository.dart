@@ -38,21 +38,18 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
   Future<ResourceCatalogSnapshot> append(
     List<CatalogResource> drafts, {
     required int expectedRevision,
-  }) => _edit((values) {
-    final current = ResourceCatalogSnapshot(
-      revision: catalog.revision,
-      defaultPresetId: catalog.defaultPresetId,
-      presets: values.whereType<Preset>().toList(),
-      worldbooks: values.whereType<Worldbook>().toList(),
-      regexRules: values.whereType<RegexRule>().toList(),
-      quickPhrases: values.whereType<QuickPhrase>().toList(),
-    );
-    return prepareCatalogAppend(
-      current,
+  }) async {
+    saves++;
+    if (saveFailure case final issue?) throw ResourceCatalogException(issue);
+    final next = prepareCatalogAppend(
+      catalog,
       drafts,
       expectedRevision: expectedRevision,
-    ).defaultPresetId;
-  }, append: drafts);
+    );
+    catalog = next;
+    notifyChanged();
+    return next;
+  }
 
   @override
   Future<ResourceCatalogSnapshot> update(CatalogResource resource) =>
@@ -83,21 +80,14 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
 
   /// [change] edits the resources in place and returns the default preset.
   Future<ResourceCatalogSnapshot> _edit(
-    String? Function(List<CatalogResource> values) change, {
-    List<CatalogResource> append = const [],
-  }) async {
+    String? Function(List<CatalogResource> values) change,
+  ) async {
     saves++;
     if (saveFailure case final issue?) throw ResourceCatalogException(issue);
     final values = <CatalogResource>[
       for (final kind in ResourceKind.values) ...catalog.resources(kind),
     ];
     final defaultPresetId = change(values);
-    if (append.isNotEmpty) {
-      values.addAll([
-        for (final resource in append)
-          resource.withRevision(catalog.revision + 1),
-      ]);
-    }
     catalog = ResourceCatalogSnapshot(
       revision: catalog.revision + 1,
       defaultPresetId: defaultPresetId,

@@ -1,4 +1,4 @@
-// 验证工坊资源页：预设、世界书与正则的新建、编辑、导入预览与原子追加、预设默认，以及快捷短语对话框。
+// 验证工坊资源页的新建、编辑、原子导入、默认、搜索与副本草稿。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -79,6 +80,156 @@ Future<void> _confirmImport(WidgetTester tester) async {
 }
 
 void main() {
+  for (final kind in ResourceKind.values) {
+    testWidgets('${kind.name} duplication stays a draft until saved', (
+      tester,
+    ) async {
+      final CatalogResource source = switch (kind) {
+        ResourceKind.preset => presetWithMain(
+          'source', '正文', name: '原件', revision: 1,
+        ),
+        ResourceKind.worldbook => _town(revision: 1).copyWith(name: '原件'),
+        ResourceKind.regex => RegexRule(
+          id: 'source', name: '原件', revision: 1,
+          pattern: '/(cat)/gi', replacement: r'$1 {{match}}',
+          trimStrings: const ['a\nb', ' ', ' '],
+          placements: const [RegexPlacement.worldInfo, RegexPlacement.userInput],
+          scope: RegexScope.displayAndPrompt,
+          enabled: false, runOnEdit: true, literalReplacement: true,
+          macroMode: RegexMacroMode.escaped, minDepth: 2, maxDepth: 9,
+        ),
+        ResourceKind.quickPhrase => const QuickPhrase(
+          id: 'source', name: '原件', revision: 1,
+          actionName: ' 动作 ', text: ' 原文\n',
+        ),
+      };
+      final snapshot = ResourceCatalogSnapshot(
+        revision: 1,
+        defaultPresetId: source is Preset ? source.id : null,
+        presets: [if (source is Preset) source],
+        worldbooks: [if (source is Worldbook) source],
+        regexRules: [if (source is RegexRule) source],
+        quickPhrases: [if (source is QuickPhrase) source],
+      );
+      final repository = MemoryResourceCatalogRepository(snapshot);
+      await _pump(tester, repository, kind: kind);
+
+      CatalogResource openedDraft() => switch (kind) {
+        ResourceKind.preset => tester.widget<PresetEditorPage>(
+          find.byType(PresetEditorPage),
+        ).preset!,
+        ResourceKind.worldbook => tester.widget<WorldbookEditorPage>(
+          find.byType(WorldbookEditorPage),
+        ).worldbook!,
+        ResourceKind.regex => tester.widget<RegexRuleEditorPage>(
+          find.byType(RegexRuleEditorPage),
+        ).rule!,
+        ResourceKind.quickPhrase => tester.widget<QuickPhraseEditor>(
+          find.byType(QuickPhraseEditor),
+        ).phrase!,
+      };
+
+      await _menu(tester, '原件', '复制为新资源');
+      final cancelled = openedDraft();
+      expect(cancelled.id, isNot(source.id));
+      expect(cancelled.revision, 0);
+      expect(cancelled.name, '原件 副本');
+      expect(repository.saves, 0);
+      await tester.enterText(find.byType(TextFormField).first, '放弃的草稿');
+      if (kind == ResourceKind.quickPhrase) {
+        await tester.tap(find.widgetWithText(TextButton, '取消'));
+      } else {
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, '放弃'));
+      }
+      await tester.pumpAndSettle();
+      expect(repository.catalog, same(snapshot));
+      expect(repository.saves, 0);
+
+      await _menu(tester, '原件', '复制为新资源');
+      final draft = openedDraft();
+      expect(draft.id, isNot(cancelled.id));
+      final saveButton = kind == ResourceKind.quickPhrase
+          ? find.widgetWithText(FilledButton, '保存')
+          : find.widgetWithText(TextButton, '保存');
+      repository.saveFailure = ResourceCatalogIssue.save;
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(openedDraft(), same(draft));
+      expect(repository.catalog, same(snapshot));
+      expect(find.text('无法写入资源，草稿已保留。'), findsOneWidget);
+
+      repository.saveFailure = null;
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      final resources = repository.catalog.resources(kind);
+      expect(resources, hasLength(2));
+      expect(resources.first, same(source));
+      final saved = resources.last;
+      expect(saved.id, draft.id);
+      expect(saved.revision, 2);
+      expect(repository.catalog.defaultPresetId, snapshot.defaultPresetId);
+      switch (draft) {
+        case Preset():
+          expect(saved, draft.withRevision(2));
+          final original = source as Preset;
+          expect(draft.prompts.map((prompt) => prompt.id).toSet().intersection(
+            original.prompts.map((prompt) => prompt.id).toSet(),
+          ), isEmpty);
+        case Worldbook():
+          expect(saved, draft.withRevision(2));
+          final original = source as Worldbook;
+          for (var index = 0; index < draft.entries.length; index++) {
+            expect(draft.entries[index].id, isNot(original.entries[index].id));
+          }
+        case RegexRule():
+          expect(saved, draft.withRevision(2));
+        case QuickPhrase():
+          final phrase = saved as QuickPhrase;
+          expect(phrase.actionName, draft.actionName);
+          expect(phrase.text, draft.text);
+      }
+    });
+  }
+
+  testWidgets('search filters locally, clears and retains full-list limits', (
+    tester,
+  ) async {
+    final repository = _with([
+      for (var index = 0; index < ResourceCatalogLimits.resourcesPerKind; index++)
+        presetWithMain('preset$index', index == 0 ? 'Needle' : '其他',
+            name: '预设 $index', revision: 1),
+    ]);
+    await _pump(tester, repository);
+    final search = find.byKey(const Key('workshop-resource-search'));
+    await tester.enterText(search, ' NEEDLE ');
+    await tester.pumpAndSettle();
+    expect(find.text('预设 0'), findsOneWidget);
+    expect(find.text('预设 1'), findsNothing);
+    expect(tester.widget<TextButton>(find.widgetWithText(TextButton, '新建'))
+        .onPressed, isNull);
+    await tester.tap(find.byTooltip('预设 0操作'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<PopupMenuItem<String>>(
+      find.widgetWithText(PopupMenuItem<String>, '复制为新资源'),
+    ).enabled, isFalse);
+    await tester.tap(find.text('编辑').last);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.enterText(search, 'missing');
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的资源'), findsOneWidget);
+    expect(find.text('还没有预设'), findsNothing);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('预设 0'), findsOneWidget);
+    expect(find.text('预设 1'), findsOneWidget);
+    expect(repository.loads, 1);
+    expect(repository.saves, 0);
+  });
+
   testWidgets('the first preset is created on its own page', (tester) async {
     final repository = MemoryResourceCatalogRepository();
     await _pump(tester, repository, onImport: () async => const []);
@@ -193,7 +344,28 @@ void main() {
     expect(find.text('还没有预设'), findsOneWidget);
   });
 
-  testWidgets('an import that cannot be written offers to read again', (
+  testWidgets('cancelling the import preview writes nothing', (tester) async {
+    final repository = MemoryResourceCatalogRepository();
+    final original = repository.catalog;
+    await _pump(
+      tester,
+      repository,
+      onImport: () async => [newPresetDraft(id: 'imported', name: '导入')],
+    );
+
+    await tester.tap(find.widgetWithText(TextButton, '导入预设文件'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilledButton, '确认导入'), findsOneWidget);
+    expect(repository.saves, 0);
+    await tester.tap(find.widgetWithText(TextButton, '取消'));
+    await tester.pumpAndSettle();
+
+    expect(repository.catalog, same(original));
+    expect(repository.saves, 0);
+    expect(find.text('还没有预设'), findsOneWidget);
+  });
+
+  testWidgets('a failed import retains its preview for retry', (
     tester,
   ) async {
     final repository = MemoryResourceCatalogRepository()
@@ -214,7 +386,9 @@ void main() {
     repository.saveFailure = null;
     await _confirmImport(tester);
     expect(repository.catalog.presets.single.id, 'imported');
-    expect(repository.catalog.presets.single.revision, 2);
+    expect(repository.catalog.presets.single.revision, 1);
+    expect(repository.catalog.revision, 1);
+    expect(repository.saves, 2);
   });
 
   testWidgets('one preset at a time is the global default', (tester) async {
@@ -392,7 +566,7 @@ void main() {
     expect(repository.catalog.regexRules.single.name, '去掉思考');
   });
 
-  testWidgets('a file of several rules adds them all, up to the limit', (
+  testWidgets('an oversized rule selection writes only after it fits', (
     tester,
   ) async {
     RegexRule rule(int index) => RegexRule(
@@ -400,6 +574,7 @@ void main() {
       name: '规则 $index',
       pattern: 'a',
       replacement: '',
+      enabled: true,
     );
     final repository = MemoryResourceCatalogRepository(
       ResourceCatalogSnapshot(
@@ -421,6 +596,12 @@ void main() {
     await tester.tap(find.byTooltip('导入正则文件'));
     await tester.pumpAndSettle();
 
+    final original = repository.catalog;
+    await _confirmImport(tester);
+    expect(find.text('所选资源超过剩余容量，请减少选择。'), findsOneWidget);
+    expect(repository.saves, 0);
+    expect(repository.catalog, same(original));
+
     final choices = find.byType(CheckboxListTile);
     expect(choices, findsNWidgets(5));
     for (var index = 2; index < 5; index++) {
@@ -434,24 +615,25 @@ void main() {
       'r31',
     ]);
     expect(repository.catalog.regexRules, hasLength(32));
+    expect(repository.catalog.revision, 2);
+    expect(repository.catalog.regexRules.take(30), original.regexRules);
+    for (final imported in repository.catalog.regexRules.skip(30)) {
+      expect(imported.revision, 2);
+      expect(imported.enabled, isFalse);
+    }
     expect(repository.saves, 1);
     expect(find.byType(SnackBar), findsNothing);
   });
 
-  testWidgets('quick phrases keep the dialog and have nothing to import', (
+  testWidgets('quick phrases keep the dialog without a file picker', (
     tester,
   ) async {
     final repository = MemoryResourceCatalogRepository();
-    await _pump(
-      tester,
-      repository,
-      kind: ResourceKind.quickPhrase,
-      onImport: () async => fail('not a preset list'),
-    );
+    await _pump(tester, repository, kind: ResourceKind.quickPhrase);
 
     expect(find.text('还没有快捷短语'), findsOneWidget);
-    expect(find.text('导入预设文件'), findsNothing);
-    expect(find.byTooltip('导入预设文件'), findsNothing);
+    expect(find.text('导入快捷短语文件'), findsNothing);
+    expect(find.byTooltip('导入快捷短语文件'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, '新建'));
     await tester.pumpAndSettle();
     expect(find.byType(QuickPhraseEditor), findsOneWidget);
