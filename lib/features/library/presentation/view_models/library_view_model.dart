@@ -2,7 +2,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../data/repositories/built_in_characters.dart';
-import '../../data/repositories/test_character_catalog.dart';
+import '../../domain/repositories/read_only_character_catalog.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_organization.dart';
@@ -20,7 +20,7 @@ class LibraryViewModel extends ChangeNotifier {
   LibraryViewModel({this._repository, this._testCatalog});
 
   final CharacterRepository? _repository;
-  final TestCharacterCatalog? _testCatalog;
+  final ReadOnlyCharacterCatalog? _testCatalog;
   List<CharacterCard> _imported = const [];
   List<CharacterCard> _testDefaults = const [];
   bool _loadFailed = false;
