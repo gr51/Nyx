@@ -1,0 +1,31 @@
+// 将共享世界书和正则快照编码后交给唯一平台保存入口，不更新目录。
+import 'package:nyx/core/platform/local_document_save.dart';
+
+import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/repositories/resource_export_repository.dart';
+import '../services/st_resource_exporter.dart';
+
+final class LocalResourceExportRepository implements ResourceExportRepository {
+  LocalResourceExportRepository({this.save = saveLocalDocument});
+  final SaveLocalDocument save;
+  @override
+  Future<ResourceExportResult> export(CatalogResource resource) async {
+    try {
+      final bytes = exportStResource(resource);
+      final result = await save(
+        suggestedName: stResourceExportFilename(resource),
+        mimeType: 'application/json',
+        bytes: bytes,
+      );
+      return result == LocalDocumentSaveResult.saved
+          ? ResourceExportResult.saved
+          : ResourceExportResult.cancelled;
+    } on StResourceExportTooLarge {
+      throw const ResourceExportException(ResourceExportIssue.tooLarge);
+    } on ArgumentError {
+      throw const ResourceExportException(ResourceExportIssue.unsupported);
+    } on LocalDocumentSaveException {
+      throw const ResourceExportException(ResourceExportIssue.save);
+    }
+  }
+}

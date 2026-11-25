@@ -7,6 +7,7 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../../domain/repositories/resource_export_repository.dart';
 import '../../domain/services/regex_matcher.dart';
 import '../../domain/services/worldbook_trial.dart';
 import '../widgets/preset_labels.dart';
@@ -28,9 +29,11 @@ class WorkshopResourcesPage extends StatefulWidget {
     this.onImport,
     this.regexMatcher,
     this.createWorldbookTrialRunner,
+    this.exportRepository,
   });
   final ResourceKind kind;
   final ResourceCatalogRepository repository;
+  final ResourceExportRepository? exportRepository;
 
   /// Lets the user choose a file to become resources of [kind]; null where
   /// that kind has no files to import. Empty result: nothing was chosen;
@@ -190,6 +193,11 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       case 'duplicate':
         if (!_controller.canAdd) return;
         await _edit(resource: duplicateResourceDraft(resource), asNew: true);
+      case 'export':
+        final exporter = widget.exportRepository;
+        if (exporter == null) return;
+        final message = await _controller.export(resource, exporter);
+        if (mounted && message != null) _say(message);
       case 'delete':
         await _delete(resource);
       case 'default':
@@ -352,6 +360,12 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                         onSelected: (value) => _action(resource, value),
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'edit', child: Text('编辑')),
+                          if (widget.exportRepository != null &&
+                              (resource is Worldbook || resource is RegexRule))
+                            const PopupMenuItem(
+                              value: 'export',
+                              child: Text('导出 JSON'),
+                            ),
                           PopupMenuItem(
                             value: 'duplicate',
                             enabled: canAdd,
