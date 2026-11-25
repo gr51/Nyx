@@ -70,7 +70,12 @@ class ChatDialogueMessage extends StatelessWidget {
         builder: (context) => MessageContextSheet(
           preview: body,
           onCopy: onCopy,
-          onEdit: onEdit,
+          onEdit: onEdit == null
+              ? null
+              : () {
+                  Navigator.pop(context);
+                  onEdit!();
+                },
           onHide: onHide,
           onFold: onFold,
           onDelete: onDelete,

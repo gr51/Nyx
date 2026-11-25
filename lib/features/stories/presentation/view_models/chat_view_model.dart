@@ -19,6 +19,7 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import '../../domain/models/chat_appearance_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
@@ -26,9 +27,11 @@ import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
+import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
+import 'chat_message_edit.dart';
 import 'chat_persona_binding.dart';
 import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
@@ -45,6 +48,7 @@ final class ChatViewModel extends ChangeNotifier {
     PersonaRepository? personas,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _runner = ChatGenerationRunner(generation),
+       _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
     _catalog = ChatSessionCatalog(repository: sessions, onChanged: _notify);
@@ -61,6 +65,7 @@ final class ChatViewModel extends ChangeNotifier {
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
   final ChatTurnPlanner _planner;
+  final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
@@ -72,6 +77,8 @@ final class ChatViewModel extends ChangeNotifier {
   String _unselectedDraft = '';
   CharacterCard? _pendingInitialCharacter;
   int _settingsEpoch = 0;
+  int _generationEpoch = 0;
+  bool _editingMessage = false;
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
@@ -91,10 +98,111 @@ final class ChatViewModel extends ChangeNotifier {
   bool get canChangeModel =>
       captureSettings() != null &&
       !busy &&
+      !_editingMessage &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
 
   bool get canChangeResources => canChangeModel;
+
+  bool get canEditMessages => canChangeModel;
+
+  ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) {
+    if (!canEditMessages) return null;
+    final session = currentSession!;
+    ChatTurn? selected;
+    if (part != ChatMessagePart.opening) {
+      for (final turn in session.turns) {
+        if (turn.id == turnId) selected = turn;
+      }
+      if (selected == null || selected.status == ChatTurnStatus.generating) {
+        return null;
+      }
+    }
+    final text = switch (part) {
+      ChatMessagePart.opening => session.opening,
+      ChatMessagePart.user => selected!.userText,
+      ChatMessagePart.assistant => selected!.assistantText,
+    };
+    if (text.trim().isEmpty) return null;
+    return ChatMessageEdit(
+      settings: captureSettings()!,
+      generation: _generationEpoch,
+      part: part,
+      original: text,
+      turn: selected,
+    );
+  }
+
+  bool _editIsCurrent(ChatMessageEdit edit) {
+    if (!isSettingsCurrent(edit.settings) ||
+        edit.generation != _generationEpoch ||
+        busy) {
+      return false;
+    }
+    final session = currentSession!;
+    return edit.part == ChatMessagePart.opening
+        ? session.opening == edit.original
+        : session.turns.any((turn) => identical(turn, edit.turn));
+  }
+
+  Future<ChatMessageEditResult> saveMessageEdit(
+    ChatMessageEdit edit,
+    String text,
+  ) async {
+    if (!canEditMessages || !_editIsCurrent(edit)) {
+      return ChatMessageEditResult.stale;
+    }
+    if (!ChatMessageLimits.accepts(edit.part, text)) {
+      return ChatMessageEditResult.invalid;
+    }
+    if (text == edit.original) return ChatMessageEditResult.unchanged;
+    final session = currentSession!;
+    final selection = session.resources;
+    _editingMessage = true;
+    _notify();
+    try {
+      final String rewritten;
+      try {
+        rewritten = await rewriteChatMessageEdit(
+          text: text,
+          part: edit.part,
+          ruleIds: selection.regexRuleIds,
+          resources: resources,
+          matcher: _regexMatcher,
+          macros: session.macros,
+        );
+      } catch (_) {
+        return ChatMessageEditResult.regexFailed;
+      }
+      if (!_editIsCurrent(edit) || session.resources != selection) {
+        return ChatMessageEditResult.stale;
+      }
+      if (!ChatMessageLimits.accepts(edit.part, rewritten)) {
+        return ChatMessageEditResult.invalid;
+      }
+      if (rewritten == edit.original) return ChatMessageEditResult.unchanged;
+      if (edit.part == ChatMessagePart.opening) {
+        session.opening = rewritten;
+      } else {
+        final index = session.turns.indexOf(edit.turn!);
+        session.turns[index] = edit.part == ChatMessagePart.user
+            ? edit.turn!.withText(userText: rewritten)
+            : edit.turn!.withText(assistantText: rewritten);
+        if (edit.part == ChatMessagePart.user &&
+            session.restoredTurnId == edit.turn!.id) {
+          session.restoredTurnId = null;
+        }
+      }
+      session.changed(DateTime.now().toUtc());
+      final saved = await _persistence.save(session);
+      return saved
+          ? ChatMessageEditResult.saved
+          : ChatMessageEditResult.saveFailed;
+    } finally {
+      _editingMessage = false;
+      _notify();
+    }
+  }
 
   bool setResources(
     ChatSessionSettingsToken token,
@@ -109,8 +217,12 @@ final class ChatViewModel extends ChangeNotifier {
     return true;
   }
 
-  bool isPluginGrantActive(ChatSessionSettingsToken token, ChatPluginGrant grant) =>
-      isSettingsCurrent(token) && !_pluginGrantSaves.containsKey(token.sessionId) &&
+  bool isPluginGrantActive(
+    ChatSessionSettingsToken token,
+    ChatPluginGrant grant,
+  ) =>
+      isSettingsCurrent(token) &&
+      !_pluginGrantSaves.containsKey(token.sessionId) &&
       currentSession!.pluginGrants.contains(grant);
 
   Future<bool> setPluginGrants(
@@ -136,7 +248,9 @@ final class ChatViewModel extends ChangeNotifier {
     } finally {
       _pluginGrantSaves.remove(session.id);
       completion.complete(saved);
-      if (saved && session.dirty && !_disposed) _persistence.checkpoint(session);
+      if (saved && session.dirty && !_disposed) {
+        _persistence.checkpoint(session);
+      }
       _notify();
     }
     return saved && isSettingsCurrent(token);
@@ -210,7 +324,11 @@ final class ChatViewModel extends ChangeNotifier {
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy => _attempt != null;
   bool get canSend =>
-      !_disposed && _catalog.ready && !busy && character != null &&
+      !_disposed &&
+      _catalog.ready &&
+      !busy &&
+      character != null &&
+      !_editingMessage &&
       !_pluginGrantSaves.containsKey(sessionId);
   ChatFailureKind? get failure => currentSession?.failure;
   ChatTurn? get retryableTurn {
@@ -351,6 +469,7 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   bool _start(ChatSession session, String text, String? retryId) {
+    _generationEpoch++;
     final attempt = ChatGenerationAttempt(
       session: session,
       text: text,
@@ -684,8 +803,11 @@ final class ChatViewModel extends ChangeNotifier {
     _stop(notify: false);
     _catalog.dispose();
     _persistence.dispose(
-      sessions.where((session) => !_acceptanceSaves.containsKey(session.id) &&
-          !_pluginGrantSaves.containsKey(session.id)),
+      sessions.where(
+        (session) =>
+            !_acceptanceSaves.containsKey(session.id) &&
+            !_pluginGrantSaves.containsKey(session.id),
+      ),
     );
     super.dispose();
   }

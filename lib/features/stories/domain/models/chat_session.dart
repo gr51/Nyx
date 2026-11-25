@@ -57,7 +57,7 @@ final class ChatSession {
   final CharacterCard character;
 
   /// The greeting as stored: the card's text with its macros left in place.
-  final String opening;
+  String opening;
   final DateTime createdAt;
   DateTime updatedAt;
   ModelTarget? modelTarget;
@@ -83,14 +83,20 @@ final class ChatSession {
   bool saving = false;
 
   String? _openingText;
+  String? _openingSource;
   Persona? _openingPersona;
 
   /// The greeting as shown and sent. Its time and random macros are tied to
   /// this conversation, so every rebuild and request reads the same text; only
-  /// a change of [persona] rewrites it.
+  /// a change of [persona] or [opening] rewrites it.
   String get openingText {
     final shown = _openingText;
-    if (shown != null && _openingPersona == persona) return shown;
+    if (shown != null &&
+        _openingPersona == persona &&
+        _openingSource == opening) {
+      return shown;
+    }
+    _openingSource = opening;
     _openingPersona = persona;
     return _openingText = expandMacros(
       opening,

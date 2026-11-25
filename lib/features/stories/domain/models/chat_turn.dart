@@ -25,6 +25,16 @@ final class ChatTurn {
   final ChatTurnRouting? routing;
   final List<ChatResourcePin>? resourcePins;
 
+  ChatTurn withText({String? userText, String? assistantText}) => ChatTurn(
+    id: id,
+    userText: userText ?? this.userText,
+    assistantText: assistantText ?? this.assistantText,
+    status: status,
+    failure: failure,
+    routing: routing,
+    resourcePins: resourcePins,
+  );
+
   ChatTurn withRouting(ChatTurnRouting? value) => ChatTurn(
     id: id,
     userText: userText,

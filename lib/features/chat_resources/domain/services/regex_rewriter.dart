@@ -20,8 +20,10 @@ bool regexRuleApplies(
   required RegexStage stage,
   required RegexPlacement placement,
   int? depth,
+  bool isEdit = false,
 }) {
   if (!rule.enabled || !rule.placements.contains(placement)) return false;
+  if (isEdit && !rule.runOnEdit) return false;
   final scope = rule.scope;
   final staged = switch (stage) {
     RegexStage.message => scope == RegexScope.message,
@@ -60,6 +62,7 @@ final class RegexRewriter {
     List<RegexRule> rules, {
     required RegexStage stage,
     MacroContext? macros,
+    bool isEdit = false,
   }) async {
     final texts = [for (final subject in subjects) subject.text];
     for (final rule in rules) {
@@ -71,6 +74,7 @@ final class RegexRewriter {
                 stage: stage,
                 placement: subject.placement,
                 depth: subject.depth,
+                isEdit: isEdit,
               ))
             index,
       ];
@@ -111,11 +115,13 @@ final class RegexRewriter {
     required RegexPlacement placement,
     int? depth,
     MacroContext? macros,
+    bool isEdit = false,
   }) async => (await rewrite(
     [(text: text, placement: placement, depth: depth)],
     rules,
     stage: stage,
     macros: macros,
+    isEdit: isEdit,
   )).single;
 
   static RegexPattern _pattern(RegexRule rule, MacroContext? macros) =>

@@ -1,0 +1,97 @@
+// 使用独立输入框编辑消息原文，取消不改会话，保存失败沿用会话重试入口。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/chat_message_part.dart';
+import '../view_models/chat_message_edit.dart';
+
+class ChatMessageEditor extends StatefulWidget {
+  const ChatMessageEditor({
+    super.key,
+    required this.edit,
+    required this.onSave,
+  });
+
+  final ChatMessageEdit edit;
+  final Future<ChatMessageEditResult> Function(String) onSave;
+
+  @override
+  State<ChatMessageEditor> createState() => _ChatMessageEditorState();
+}
+
+class _ChatMessageEditorState extends State<ChatMessageEditor> {
+  late final _text = TextEditingController(text: widget.edit.original);
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final result = await widget.onSave(_text.text);
+    if (!mounted) return;
+    switch (result) {
+      case ChatMessageEditResult.saved:
+      case ChatMessageEditResult.unchanged:
+      case ChatMessageEditResult.saveFailed:
+        setState(() => _saving = false);
+        Navigator.pop(context);
+      case ChatMessageEditResult.invalid:
+      case ChatMessageEditResult.stale:
+      case ChatMessageEditResult.regexFailed:
+        setState(() {
+          _saving = false;
+          _error = switch (result) {
+            ChatMessageEditResult.invalid => '正文不能为空、过长或包含无效字符',
+            ChatMessageEditResult.stale => '消息已变化，请关闭后重新编辑',
+            _ => '正则处理失败，请检查会话规则后重试',
+          };
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('编辑消息'),
+      scrollable: true,
+      content: SizedBox(
+        width: 480,
+        child: TextField(
+          key: const Key('chat-message-edit-text'),
+          controller: _text,
+          autofocus: true,
+          enabled: !_saving,
+          minLines: 3,
+          maxLines: 12,
+          keyboardType: TextInputType.multiline,
+          maxLength: ChatMessageLimits.forPart(widget.edit.part),
+          decoration: InputDecoration(
+            labelText: '消息正文',
+            errorText: _error,
+            counterText: '',
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        TextButton(
+          key: const Key('chat-message-edit-save'),
+          onPressed: _saving ? null : _save,
+          child: const Text('保存'),
+        ),
+      ],
+    ),
+  );
+}

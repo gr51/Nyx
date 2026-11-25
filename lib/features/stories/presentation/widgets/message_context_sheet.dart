@@ -1,4 +1,4 @@
-// 展示消息操作底部面板，并明确禁用尚未接入的编辑和删除等动作。
+// 展示消息操作底部面板，并明确禁用尚未接入的动作。
 import 'package:material_ui/material_ui.dart';
 
 /// A message action menu. Unwired actions remain visibly disabled.

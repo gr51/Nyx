@@ -6,22 +6,24 @@ typedef GalgameBacklogEntry = ({String speaker, String text});
 
 Future<void> showGalgameBacklog(
   BuildContext context,
-  List<GalgameBacklogEntry> entries,
-) => showModalBottomSheet<void>(
+  List<GalgameBacklogEntry> entries, {
+  List<VoidCallback?> onEdit = const [],
+}) => showModalBottomSheet<void>(
   context: context,
   useSafeArea: true,
   isScrollControlled: true,
   constraints: const BoxConstraints(maxWidth: 560),
   builder: (context) => FractionallySizedBox(
     heightFactor: 0.74,
-    child: _GalgameBacklog(entries: entries),
+    child: _GalgameBacklog(entries: entries, onEdit: onEdit),
   ),
 );
 
 class _GalgameBacklog extends StatelessWidget {
-  const _GalgameBacklog({required this.entries});
+  const _GalgameBacklog({required this.entries, required this.onEdit});
 
   final List<GalgameBacklogEntry> entries;
+  final List<VoidCallback?> onEdit;
 
   @override
   Widget build(BuildContext context) {
@@ -73,6 +75,15 @@ class _GalgameBacklog extends StatelessWidget {
                         fontSize: nyx.readingSize,
                       ),
                     ),
+                    if (index < onEdit.length && onEdit[index] != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          onEdit[index]!();
+                        },
+                        icon: const Icon(Icons.edit_outlined),
+                        label: const Text('编辑消息'),
+                      ),
                   ],
                 );
               },
