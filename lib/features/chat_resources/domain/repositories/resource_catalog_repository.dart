@@ -35,6 +35,14 @@ abstract class ResourceCatalogRepository {
   /// returned snapshot: the repository, not the editor, assigns revisions.
   Future<ResourceCatalogSnapshot> create(CatalogResource resource);
 
+  /// Implementations must publish the entire batch once or leave it untouched.
+  Future<ResourceCatalogSnapshot> append(
+    List<CatalogResource> drafts, {
+    required int expectedRevision,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
   /// Both operations compare the ID, kind and revision of the opened resource.
   /// Concurrent edits to unrelated resources need not invalidate this draft.
   Future<ResourceCatalogSnapshot> update(CatalogResource resource);

@@ -18,12 +18,21 @@ abstract final class ResourceCatalogMapper {
   // v6 preserves literalReplacement; v7 adds optional worldbook timing fields.
   static const version = 7;
 
-  static ResourceCatalogSnapshot decode(List<int> bytes) {
+  static Object? decodeJson(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
     try {
       final source = utf8.decode(bytes);
       _JsonShapeCheck(source).check();
-      final root = jsonDecode(source);
+      return jsonDecode(source);
+    } catch (_) {
+      _fail(ResourceCatalogIssue.corrupt);
+    }
+  }
+
+  static ResourceCatalogSnapshot decode(List<int> bytes) {
+    if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
+    try {
+      final root = decodeJson(bytes);
       if (root is! Map<String, dynamic> || root['version'] is! int) {
         _fail(ResourceCatalogIssue.corrupt);
       }

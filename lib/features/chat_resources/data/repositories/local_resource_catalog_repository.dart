@@ -9,6 +9,7 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../services/resource_catalog_file_store.dart';
 import '../services/resource_catalog_mapper.dart';
+import '../services/resource_catalog_append.dart';
 
 final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   LocalResourceCatalogRepository({
@@ -90,6 +91,21 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
         values.add(resource.withRevision(current.revision + 1));
         return _snapshot(current, values, current.defaultPresetId);
       });
+
+  @override
+  Future<ResourceCatalogSnapshot> append(
+    List<CatalogResource> drafts, {
+    required int expectedRevision,
+  }) {
+    final frozen = List<CatalogResource>.unmodifiable(drafts);
+    return _edit(
+      (current) => prepareCatalogAppend(
+        current,
+        frozen,
+        expectedRevision: expectedRevision,
+      ),
+    );
+  }
 
   @override
   Future<ResourceCatalogSnapshot> update(CatalogResource resource) =>
