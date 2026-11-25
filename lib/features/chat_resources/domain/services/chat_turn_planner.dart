@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
@@ -21,6 +22,7 @@ final class ChatTurnPlan {
     required List<ChatResourcePin> pins,
     this.preset,
     this.lore = const ActivatedLore.none(),
+    this.timing = const WorldbookTimingState.empty(),
     List<RegexRule> rules = const [],
   }) : messages = List.unmodifiable(messages),
        pins = List.unmodifiable(pins),
@@ -43,6 +45,7 @@ final class ChatTurnPlan {
 
   /// Worldbook text as it is to be sent.
   final ActivatedLore lore;
+  final WorldbookTimingState timing;
 
   /// The rules of this turn, for the reply once it arrives.
   final List<RegexRule> rules;
@@ -73,6 +76,8 @@ final class ChatTurnPlanner {
     List<ChatResourcePin>? retryPins,
     MacroContext? macros,
     Random? random,
+    WorldbookTimingState timing = const WorldbookTimingState.empty(),
+    int? messageCount,
   }) async {
     const compiler = ChatResourceCompiler();
     final resources = compiler.resolve(
@@ -106,6 +111,8 @@ final class ChatTurnPlanner {
         messages: kept,
         macros: macros,
         random: random,
+        timing: timing,
+        messageCount: messageCount,
       );
       final lore = compiled.lore;
       final sent = await _rewriter.rewrite(
@@ -155,6 +162,7 @@ final class ChatTurnPlanner {
         ],
         userText: kept.last.content,
         pins: compiled.pins,
+        timing: compiled.timing,
         preset: compiled.preset,
         lore: ActivatedLore(
           before: present(before),

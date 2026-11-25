@@ -15,7 +15,8 @@ import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
-  static const version = 6;
+  // v6 preserves literalReplacement; v7 adds optional worldbook timing fields.
+  static const version = 7;
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);

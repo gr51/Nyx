@@ -1,9 +1,11 @@
 // 协调会话选择、发送前落盘和可取消生成，保持草稿、历史与保存状态的一致性。
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/chat_resources/domain/services/chat_turn_planner.dart';
@@ -549,6 +551,14 @@ final class ChatViewModel extends ChangeNotifier {
       attempt.allocatedCursors = allocation.cursors;
       session.routingCursors = allocation.cursors;
       final id = attempt.retryId ?? _catalog.nextId('turn');
+      attempt.previousWorldbookTiming = session.worldbookTiming;
+      attempt.allocatedWorldbookTiming = WorldbookTimingCheckpoint(
+        turnId: id,
+        before: session.worldbookTiming?.forTurn(attempt.retryId) ??
+            const WorldbookTimingState.empty(),
+        after: compiled.timing,
+      );
+      session.worldbookTiming = attempt.allocatedWorldbookTiming;
       attempt.turnId = id;
       attempt.previousTurn = previous;
       attempt.previousRestoredTurnId = session.restoredTurnId;
@@ -648,6 +658,11 @@ final class ChatViewModel extends ChangeNotifier {
       userText: attempt.text,
     );
     final messages = session.historyFor(messageBoundary);
+    final messageCount = session.worldbookMessageCountFor(messageBoundary);
+    var seed = messageCount;
+    for (final unit in session.id.codeUnits) {
+      seed = (seed * 31 + unit) & 0x7fffffff;
+    }
     final pins = attempt.retryId == null
         ? null
         : previous?.resourcePins ?? const [];
@@ -680,6 +695,10 @@ final class ChatViewModel extends ChangeNotifier {
       selection: session.resources,
       messages: messages,
       retryPins: pins,
+      timing: session.worldbookTiming?.forTurn(attempt.retryId) ??
+          const WorldbookTimingState.empty(),
+      messageCount: messageCount,
+      random: Random(seed),
       macros: session.macros,
     );
   }
