@@ -95,6 +95,7 @@ void main() {
           excludeRecursion: true,
           preventRecursion: true,
           delayUntilRecursion: true,
+          sticky: 3,
           ignoreBudget: true,
           group: '地点',
           groupOverride: true,

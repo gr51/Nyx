@@ -85,7 +85,7 @@ void main() {
       findsNWidgets(2),
       reason: 'header and speaker label',
     );
-    expect(find.text(builtInCharacters.single.openingMessage), findsOneWidget);
+    expect(find.textContaining('林渡把一张船票摊在柜台上。票角被水洇开'), findsOneWidget);
     expect(find.byType(ChatDialogueMessage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

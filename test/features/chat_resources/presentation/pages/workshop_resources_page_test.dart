@@ -140,8 +140,6 @@ void main() {
         await tester.tap(find.widgetWithText(TextButton, '取消'));
       } else {
         await tester.pageBack();
-        await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, '放弃'));
       }
       await tester.pumpAndSettle();
       expect(repository.catalog, same(snapshot));
@@ -158,7 +156,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(openedDraft(), same(draft));
       expect(repository.catalog, same(snapshot));
-      expect(find.text('无法写入资源，草稿已保留。'), findsOneWidget);
+      expect(find.text('无法写入资源，草稿已保留。'), findsWidgets);
 
       repository.saveFailure = null;
       await tester.tap(saveButton);

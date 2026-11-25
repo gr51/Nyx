@@ -72,7 +72,7 @@ void main() {
       'name of the wrong type': (map) => map['name'] = 1,
       'entries of the wrong type': (map) => map['entries'] = {},
       'entry of the wrong type': (map) => map['entries'] = ['entry'],
-      'extra entry key': (map) => _firstEntry(map)['sticky'] = 2,
+      'extra entry key': (map) => _firstEntry(map)['bogus'] = 2,
       'missing entry key': (map) => _firstEntry(map).remove('groupWeight'),
       'keys of the wrong type': (map) => _firstEntry(map)['keys'] = '钟楼',
       'a key of the wrong type': (map) => _firstEntry(map)['keys'] = [1],

@@ -120,7 +120,7 @@ void main() {
     await importCardWithWorldbook(tester);
 
     expect(resources.catalog.worldbooks, isEmpty);
-    expect(find.text('已导入 测试角色，自带的世界书未能保存'), findsOneWidget);
+    expect(find.text('已导入 测试角色，世界书未能完整导入'), findsOneWidget);
     expect(find.byType(LibraryPage), findsOneWidget);
   });
 

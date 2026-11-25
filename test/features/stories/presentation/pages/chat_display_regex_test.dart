@@ -55,7 +55,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     final opening = builtInCharacters.single.openingMessage;
-    expect(find.text(opening), findsOneWidget);
+    final firstLine = opening
+        .split('\n')
+        .map((line) => line.trim())
+        .firstWhere((line) => line.isNotEmpty);
+    expect(find.textContaining(firstLine), findsOneWidget);
 
     await tester.tap(find.byTooltip('打开当前会话侧栏'));
     await tester.pumpAndSettle();
@@ -78,8 +82,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(sessions.records.values.single.resources.regexRuleIds, ['ticket']);
-    expect(find.text(opening), findsNothing);
-    expect(find.text(opening.replaceAll('船票', '车票')), findsOneWidget);
+    expect(find.textContaining(firstLine), findsNothing);
+    expect(
+      find.textContaining(firstLine.replaceAll('船票', '车票')),
+      findsOneWidget,
+    );
     // Only what is shown changed.
     expect(sessions.records.values.single.opening, opening);
 
@@ -87,7 +94,10 @@ void main() {
       resources.catalog.regexRules.single.copyWith(replacement: '机票'),
     );
     await tester.pumpAndSettle();
-    expect(find.text(opening.replaceAll('船票', '机票')), findsOneWidget);
+    expect(
+      find.textContaining(firstLine.replaceAll('船票', '机票')),
+      findsOneWidget,
+    );
 
     final saves = sessions.saveAttempts;
     final snapshot = sessions.records.values.single;

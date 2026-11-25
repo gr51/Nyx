@@ -15,6 +15,9 @@ import '../../../../support/memory_model_connection_repository.dart';
 
 class _ReadOnlyCatalog extends Fake implements ResourceCatalogRepository {
   @override
+  Stream<void> get changes => const Stream<void>.empty();
+
+  @override
   Future<ResourceCatalogSnapshot> load() async => ResourceCatalogSnapshot(
     quickPhrases: const [
       QuickPhrase(id: 'greeting', name: '问候', actionName: '插入问候', text: '你好'),
@@ -60,6 +63,8 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
       await tester.tap(tile);
       await tester.pumpAndSettle();
     }

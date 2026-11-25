@@ -248,8 +248,10 @@ void main() {
       transport.calls.single.text('更新');
       await tester.pumpAndSettle();
       expect(find.text('逐步更新'), findsOneWidget);
-      await tester.tap(find.widgetWithText(TextButton, '回复'));
-      await tester.pumpAndSettle();
+      if (find.byType(TextField).evaluate().isEmpty) {
+        await tester.tap(find.widgetWithText(TextButton, '回复'));
+        await tester.pumpAndSettle();
+      }
       expect(
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         '下条草稿',
