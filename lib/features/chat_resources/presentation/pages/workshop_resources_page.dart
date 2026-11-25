@@ -8,6 +8,7 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/regex_matcher.dart';
+import '../../domain/services/worldbook_trial.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/quick_phrase_editor.dart';
 import '../widgets/regex_labels.dart';
@@ -26,6 +27,7 @@ class WorkshopResourcesPage extends StatefulWidget {
     required this.repository,
     this.onImport,
     this.regexMatcher,
+    this.createWorldbookTrialRunner,
   });
   final ResourceKind kind;
   final ResourceCatalogRepository repository;
@@ -37,6 +39,7 @@ class WorkshopResourcesPage extends StatefulWidget {
 
   /// Lets a rule being written be tried on a sample.
   final RegexMatcher? regexMatcher;
+  final WorldbookTrialRunner Function()? createWorldbookTrialRunner;
   @override
   State<WorkshopResourcesPage> createState() => _WorkshopResourcesPageState();
 }
@@ -50,14 +53,18 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
   }
 
   void _attach() {
-    _controller = WorkshopResourcesViewModel(repository: widget.repository, kind: widget.kind);
+    _controller = WorkshopResourcesViewModel(
+      repository: widget.repository,
+      kind: widget.kind,
+    );
     _controller.load();
   }
 
   @override
   void didUpdateWidget(WorkshopResourcesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.repository, widget.repository) || oldWidget.kind != widget.kind) {
+    if (!identical(oldWidget.repository, widget.repository) ||
+        oldWidget.kind != widget.kind) {
       _controller.dispose();
       _attach();
     }
@@ -73,7 +80,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     final controller = _controller;
     final kind = widget.kind;
     Future<String?> save(CatalogResource value) async {
-      final success = await controller.save(value, create: resource == null || asNew);
+      final success = await controller.save(
+        value,
+        create: resource == null || asNew,
+      );
       return success
           ? null
           : resourceCatalogIssueMessage(
@@ -98,6 +108,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       ),
       ResourceKind.worldbook => WorldbookEditorPage(
         worldbook: resource as Worldbook?,
+        createTrialRunner: widget.createWorldbookTrialRunner,
         onSave: save,
       ),
       ResourceKind.regex => RegexRuleEditorPage(
@@ -249,10 +260,16 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                   controller: _controller.search,
                   textInputAction: TextInputAction.search,
                   decoration: InputDecoration(
-                    hintText: '搜索名称或内容', prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _controller.search.text.isEmpty ? null : IconButton(
-                      tooltip: '清除搜索', onPressed: _controller.search.clear, icon: const Icon(Icons.clear),
-                    ), isDense: true,
+                    hintText: '搜索名称或内容',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _controller.search.text.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: '清除搜索',
+                            onPressed: _controller.search.clear,
+                            icon: const Icon(Icons.clear),
+                          ),
+                    isDense: true,
                   ),
                 ),
               ),
@@ -291,18 +308,26 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 ),
               )
             else if (shown.isEmpty)
-              Expanded(child: Center(child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('没有匹配的资源'),
-                  TextButton(onPressed: _controller.search.clear, child: const Text('清除搜索')),
-                ],
-              )))
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('没有匹配的资源'),
+                      TextButton(
+                        onPressed: _controller.search.clear,
+                        child: const Text('清除搜索'),
+                      ),
+                    ],
+                  ),
+                ),
+              )
             else
               Expanded(
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(8, 8, 8, 32),
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   itemCount: shown.length,
                   separatorBuilder: (_, _) =>
                       const Divider(height: 1, indent: 12, endIndent: 12),
@@ -327,7 +352,11 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                         onSelected: (value) => _action(resource, value),
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                          PopupMenuItem(value: 'duplicate', enabled: canAdd, child: const Text('复制为新资源')),
+                          PopupMenuItem(
+                            value: 'duplicate',
+                            enabled: canAdd,
+                            child: const Text('复制为新资源'),
+                          ),
                           if (resource is Preset)
                             PopupMenuItem(
                               value: catalog.defaultPresetId == resource.id

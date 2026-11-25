@@ -8,6 +8,8 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/worldbook_rules.dart';
+import '../../domain/services/worldbook_trial.dart';
+import '../widgets/worldbook_trial_sheet.dart';
 import '../widgets/editable_item_tile.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/resource_form.dart';
@@ -15,10 +17,16 @@ import '../widgets/worldbook_labels.dart';
 import 'worldbook_entry_editor_page.dart';
 
 class WorldbookEditorPage extends StatefulWidget {
-  const WorldbookEditorPage({super.key, this.worldbook, required this.onSave});
+  const WorldbookEditorPage({
+    super.key,
+    this.worldbook,
+    required this.onSave,
+    this.createTrialRunner,
+  });
 
   /// The worldbook to change, or null to start an empty one.
   final Worldbook? worldbook;
+  final WorldbookTrialRunner Function()? createTrialRunner;
 
   /// Stores the worldbook. Returns null on success, otherwise the reason to
   /// show; the page then stays open with the draft intact.
@@ -50,6 +58,22 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
 
   Worldbook get _draft =>
       _initial.copyWith(name: _name.text.trim(), entries: _entries);
+
+  Future<void> _trial() async {
+    final factory = widget.createTrialRunner;
+    if (saving || factory == null) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    final draft = _draft;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.9,
+        child: WorldbookTrialSheet(book: draft, createRunner: factory),
+      ),
+    );
+  }
 
   Future<void> _save() async {
     if (saving || !validateAndReveal(context, _form.currentState!)) return;
@@ -111,6 +135,14 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
       busy: saving,
       error: saveError,
       onSave: _save,
+      actions: [
+        if (widget.createTrialRunner != null)
+          TextButton(
+            key: const Key('worldbook-trial-open'),
+            onPressed: saving ? null : _trial,
+            child: const Text('离线试算'),
+          ),
+      ],
       body: Form(
         key: _form,
         autovalidateMode: AutovalidateMode.onUserInteraction,
