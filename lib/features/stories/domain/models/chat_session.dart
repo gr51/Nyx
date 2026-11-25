@@ -86,6 +86,32 @@ final class ChatSession {
   String? _openingSource;
   Persona? _openingPersona;
 
+  List<String> get openingChoices => List.unmodifiable([
+    character.openingMessage,
+    ...character.alternateGreetings,
+  ]);
+
+  int get openingIndex => openingChoices.indexOf(opening);
+
+  String previewOpening(int index) => _expandOpening(openingChoices[index]);
+
+  bool selectOpening(int index) {
+    final choices = openingChoices;
+    if (turns.isNotEmpty || index < 0 || index >= choices.length) return false;
+    if (opening == choices[index]) return true;
+    opening = choices[index];
+    _openingText = null;
+    return true;
+  }
+
+  String _expandOpening(String text) => expandMacros(
+    text,
+    _macros(
+      now: createdAt.toLocal,
+      repeatable: true,
+    ).withValues({MacroValue.greeting: text}),
+  );
+
   /// The greeting as shown and sent. Its time and random macros are tied to
   /// this conversation, so every rebuild and request reads the same text; only
   /// a change of [persona] or [opening] rewrites it.
@@ -98,10 +124,7 @@ final class ChatSession {
     }
     _openingSource = opening;
     _openingPersona = persona;
-    return _openingText = expandMacros(
-      opening,
-      _macros(now: createdAt.toLocal, repeatable: true),
-    );
+    return _openingText = _expandOpening(opening);
   }
 
   /// What macros in this conversation's prompts and resources resolve to.
@@ -117,7 +140,7 @@ final class ChatSession {
     now: now,
     stableSeed: id,
     repeatable: repeatable,
-  );
+  ).withValues({MacroValue.greeting: opening});
 
   String get title => turns.isEmpty ? '新对话' : turns.first.userText;
   String get preview {

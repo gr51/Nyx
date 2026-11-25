@@ -99,7 +99,7 @@ void main() {
           'system_prompt': '{{original}} 保持简短。',
           'post_history_instructions': '只写一段。',
           'mes_example': '<START>\n{{char}}: 示例。',
-          'alternate_greetings': ['第二种开场。', null, ' ', 7, '第三种开场。'],
+          'alternate_greetings': ['第二种开场。', null, ' ', 7, '', '第三种开场。'],
           'creator_notes': '适合慢节奏对话。',
           'creator': ' 合成作者 ',
           'character_version': 1.2,
@@ -112,7 +112,7 @@ void main() {
     expect(card.systemPrompt, '{{original}} 保持简短。');
     expect(card.postHistoryInstructions, '只写一段。');
     expect(card.messageExample, '<START>\n{{char}}: 示例。');
-    expect(card.alternateGreetings, ['第二种开场。', '第三种开场。']);
+    expect(card.alternateGreetings, ['第二种开场。', '', '第三种开场。']);
     expect(card.creatorNotes, '适合慢节奏对话。');
     expect(card.creator, '合成作者');
     expect(card.characterVersion, '1.2');

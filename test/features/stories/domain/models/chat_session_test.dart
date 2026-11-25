@@ -1,5 +1,6 @@
 // 验证会话保存开场白原文，以本会话固定的时间与随机结果展示和发送，并随人设更新称呼。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -160,5 +161,87 @@ void main() {
     );
 
     expect(restored.openingText, '青禾向你问好。');
+  });
+
+  test(
+    'selecting an alternate keeps its raw template and expands consistently',
+    () {
+      final session = _session(
+        'session-1',
+        card: CharacterCard(
+          id: 'card',
+          name: '青禾',
+          description: '',
+          tags: const [],
+          openingMessage: '默认 {{char}}',
+          alternateGreetings: const ['你好，{{user}}，我是{{char}}。'],
+        ),
+      )..draft = '保留草稿';
+
+      expect(session.selectOpening(1), isTrue);
+      expect(session.opening, '你好，{{user}}，我是{{char}}。');
+      expect(session.snapshot().opening, session.opening);
+      expect(session.openingText, '你好，User，我是青禾。');
+      expect(expandMacros('{{greeting}}', session.macros), session.openingText);
+      expect(
+        session
+            .historyFor(const ChatTurn(id: 'turn-1', userText: '继续'))
+            .first
+            .content,
+        session.openingText,
+      );
+      expect(session.draft, '保留草稿');
+      expect(
+        ChatSession.fromSnapshot(session.snapshot()).opening,
+        session.opening,
+      );
+    },
+  );
+
+  test(
+    'preview and selection share repeatable macros without changing the card',
+    () {
+      final session = _session(
+        'session-1',
+        card: CharacterCard(
+          id: 'card',
+          name: '青禾',
+          description: '',
+          tags: const [],
+          openingMessage: '默认',
+          alternateGreetings: const [_template],
+        ),
+      );
+      final preview = session.previewOpening(1);
+      expect(session.opening, '默认');
+      expect(session.previewOpening(1), preview);
+      expect(session.selectOpening(1), isTrue);
+      expect(session.openingText, preview);
+      expect(ChatSession.fromSnapshot(session.snapshot()).openingText, preview);
+      expect(session.character.openingMessage, '默认');
+      expect(session.selectOpening(-1), isFalse);
+      expect(session.selectOpening(2), isFalse);
+      expect(session.openingText, preview);
+    },
+  );
+
+  test('blank alternatives are selectable and turns lock greeting changes', () {
+    final session = _session(
+      'session-1',
+      card: CharacterCard(
+        id: 'card',
+        name: '青禾',
+        description: '',
+        tags: const [],
+        openingMessage: '默认',
+        alternateGreetings: const [''],
+      ),
+    );
+
+    expect(session.selectOpening(1), isTrue);
+    expect(session.opening, '');
+    session.turns.add(const ChatTurn(id: 'turn-1', userText: '你好'));
+    expect(session.selectOpening(0), isFalse);
+    expect(session.opening, '');
   });
 }

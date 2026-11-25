@@ -11,10 +11,71 @@ import '../pages/chat_resource_picker.dart';
 import '../pages/chat_appearance_page.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
+import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_model_picker.dart';
 import '../widgets/chat_persona_picker.dart';
 
 abstract final class ChatSessionSettingsRoutes {
+  static Future<void> openGreeting({
+    required BuildContext context,
+    required ChatViewModel model,
+    required NyxAppearance defaults,
+  }) async {
+    final token = model.captureSettings();
+    if (token == null || !model.canChangeOpening) return;
+    final initialAppearance = model.currentSession!.appearanceOverrides;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      sheetAnimationStyle: NyxMotion.reduced(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) {
+          final current = model.isSettingsCurrent(token);
+          final session = current ? model.currentSession! : null;
+          return ChatAppearanceScope(
+            overrides: current
+                ? session!.appearanceOverrides
+                : initialAppearance,
+            defaults: defaults,
+            child: Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: SizedBox(
+                height: MediaQuery.sizeOf(context).height * 0.65,
+                child: current && model.canChangeOpening
+                    ? ChatGreetingPicker(
+                        choices: session!.openingChoices,
+                        previews: [
+                          for (var index = 0;
+                              index < session.openingChoices.length;
+                              index++)
+                            session.previewOpening(index),
+                        ],
+                        selectedIndex: session.openingIndex,
+                        onSelect: (index) {
+                          if (model.selectOpening(token, index)) {
+                            Navigator.of(context).pop();
+                          }
+                        },
+                      )
+                    : const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('当前会话无法更改开场白'),
+                      ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   static Future<void> openModel({
     required BuildContext context,
     required ChatViewModel model,
