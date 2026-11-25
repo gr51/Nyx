@@ -1,4 +1,4 @@
-// 验证工坊资源页：预设、世界书与正则的新建、编辑、导入，预设的全局默认，以及快捷短语仍用对话框编辑。
+// 验证工坊资源页：预设、世界书与正则的新建、编辑、导入预览与原子追加、预设默认，以及快捷短语对话框。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -72,6 +72,12 @@ Future<void> _menu(WidgetTester tester, String name, String action) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _confirmImport(WidgetTester tester) async {
+  expect(find.text('作为新资源追加，不改变默认或会话选择。'), findsOneWidget);
+  await tester.tap(find.widgetWithText(FilledButton, '确认导入'));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('the first preset is created on its own page', (tester) async {
     final repository = MemoryResourceCatalogRepository();
@@ -137,6 +143,7 @@ void main() {
     expect(find.widgetWithText(TextButton, '导入预设文件'), findsNothing);
     await tester.tap(find.byTooltip('导入预设文件'));
     await tester.pumpAndSettle();
+    await _confirmImport(tester);
 
     expect(find.text('Roleplay v2'), findsOneWidget);
     expect(repository.catalog.presets.map((p) => p.id), ['a', 'imported']);
@@ -199,14 +206,15 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, '导入预设文件'));
     await tester.pumpAndSettle();
+    await _confirmImport(tester);
 
     expect(repository.catalog.presets, isEmpty);
-    expect(find.widgetWithText(TextButton, '重新读取'), findsOneWidget);
+    expect(find.text('无法导入，预览已保留，请重试。'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '确认导入'), findsOneWidget);
     repository.saveFailure = null;
-    await tester.tap(find.widgetWithText(TextButton, '重新读取'));
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextButton, '重新读取'), findsNothing);
-    expect(find.text('还没有预设'), findsOneWidget);
+    await _confirmImport(tester);
+    expect(repository.catalog.presets.single.id, 'imported');
+    expect(repository.catalog.presets.single.revision, 2);
   });
 
   testWidgets('one preset at a time is the global default', (tester) async {
@@ -302,6 +310,7 @@ void main() {
 
     await tester.tap(find.widgetWithText(TextButton, '导入世界书文件'));
     await tester.pumpAndSettle();
+    await _confirmImport(tester);
 
     expect(find.text('小镇'), findsOneWidget);
     expect(find.text('启用 1 / 2 个词条'), findsOneWidget);
@@ -412,14 +421,21 @@ void main() {
     await tester.tap(find.byTooltip('导入正则文件'));
     await tester.pumpAndSettle();
 
+    final choices = find.byType(CheckboxListTile);
+    expect(choices, findsNWidgets(5));
+    for (var index = 2; index < 5; index++) {
+      await tester.tap(choices.at(index));
+    }
+    await tester.pumpAndSettle();
+    await _confirmImport(tester);
+
     expect(repository.catalog.regexRules.map((rule) => rule.id).skip(30), [
       'r30',
       'r31',
     ]);
-    expect(
-      find.widgetWithText(SnackBar, '已达 32 项上限，还有 3 项未导入。'),
-      findsOneWidget,
-    );
+    expect(repository.catalog.regexRules, hasLength(32));
+    expect(repository.saves, 1);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('quick phrases keep the dialog and have nothing to import', (
