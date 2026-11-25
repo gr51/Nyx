@@ -70,6 +70,7 @@ class LibraryViewModel extends ChangeNotifier {
   bool canOrganize(CharacterCard card) =>
       !_disposed &&
       !_loading &&
+      !removalOpen &&
       _repository != null &&
       _organizationLoaded &&
       !_organizationLoadFailed &&
@@ -98,11 +99,60 @@ class LibraryViewModel extends ChangeNotifier {
     return result;
   }
 
+  String? _removalId;
+  bool _removing = false;
+  bool _removalFailed = false;
+  bool get removing => _removing;
+  bool get removalFailed => _removalFailed;
+  bool get removalOpen => _removalId != null;
+  bool canRemove(CharacterCard card) => !_disposed && !_loading &&
+      _exportingId == null && _removalId == null && _repository != null &&
+      !_saving.contains(card.id) && card.source == TestCharacterSource.imported &&
+      _imported.any((current) => current.id == card.id);
+
+  bool beginRemoval(CharacterCard card) {
+    if (!canRemove(card)) return false;
+    _removalId = card.id;
+    _removalFailed = false;
+    notifyListeners();
+    return true;
+  }
+
+  void cancelRemoval() {
+    if (_disposed || _removing) return;
+    _removalId = null;
+    _removalFailed = false;
+    notifyListeners();
+  }
+
+  Future<bool> confirmRemoval() async {
+    final id = _removalId;
+    if (_disposed || _removing || id == null) return false;
+    _removing = true;
+    _removalFailed = false;
+    notifyListeners();
+    try {
+      await _repository!.deleteImported(id);
+      if (_disposed) return false;
+      _loadRequest++;
+      _loading = false;
+      _imported = _imported.where((card) => card.id != id).toList();
+      _removalId = null;
+      return true;
+    } on Exception {
+      _removalFailed = true;
+      return false;
+    } finally {
+      _removing = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
   bool get canExport => _repository != null;
   String? get exportingId => _exportingId;
 
   Future<CharacterExportResult?> exportCard(CharacterCard card) async {
-    if (_disposed || _exportingId != null) return null;
+    if (_disposed || _exportingId != null || removalOpen) return null;
     final repository = _repository;
     if (repository == null) {
       throw const CharacterExportException(CharacterExportIssue.unavailable);

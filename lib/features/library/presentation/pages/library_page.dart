@@ -14,6 +14,7 @@ import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
 
 import 'character_editor_page.dart';
+import '../widgets/character_removal_dialog.dart';
 
 /// Character library as a pushed destination; the app owns the root scene.
 class LibraryPage extends StatefulWidget {
@@ -51,7 +52,7 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _import() async {
-    if (_importing) return;
+    if (_importing || _editing || _viewModel.removalOpen) return;
     _importing = true;
     try {
       final saved = await widget.onImport();
@@ -65,7 +66,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _editCharacter([CharacterCard? card]) async {
     final repository = widget.repository;
-    if (repository == null || _editing || _importing || _returningSelection ||
+    if (repository == null || _editing || _importing || _returningSelection || _viewModel.removalOpen ||
         _viewModel.exportingId != null || card?.source == TestCharacterSource.test) return;
     _editing = true;
     FocusManager.instance.primaryFocus?.unfocus();
@@ -79,8 +80,19 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  Future<void> _removeCharacter(CharacterCard card) async {
+    if (_editing || _importing || _returningSelection || !_viewModel.beginRemoval(card)) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await showDialog<void>(context: context, barrierDismissible: false,
+        builder: (_) => CharacterRemovalDialog(viewModel: _viewModel, name: card.name));
+    } finally {
+      if (mounted) _viewModel.cancelRemoval();
+    }
+  }
+
   void _selectCharacter(CharacterCard card) {
-    if (_returningSelection || _viewModel.exportingId != null) return;
+    if (_returningSelection || _editing || _viewModel.removalOpen || _viewModel.exportingId != null) return;
     _returningSelection = true;
     FocusManager.instance.primaryFocus?.unfocus();
     widget.onSelect(card);
@@ -169,6 +181,7 @@ class _LibraryPageState extends State<LibraryPage> {
           onFavorite: _favorite,
           onEditTags: _editTags,
           onEditCharacter: widget.repository == null ? null : _editCharacter,
+          onRemove: _removeCharacter,
           onExport: _viewModel.canExport
               ? (card) => unawaited(_exportCharacter(card))
               : null,

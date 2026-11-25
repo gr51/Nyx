@@ -20,6 +20,7 @@ class LibraryContent extends StatelessWidget {
     required this.onImport,
     this.onExport,
     this.onEditCharacter,
+    this.onRemove,
     this.exportingId,
     this.loadStatus,
     this.testLoadFailed = false,
@@ -32,6 +33,7 @@ class LibraryContent extends StatelessWidget {
   final VoidCallback onImport;
   final ValueChanged<CharacterCard>? onExport;
   final ValueChanged<CharacterCard>? onEditCharacter;
+  final ValueChanged<CharacterCard>? onRemove;
   final String? exportingId;
   final Widget? loadStatus;
   final bool testLoadFailed;
@@ -128,7 +130,8 @@ class LibraryContent extends StatelessWidget {
                       : onExport,
                   onEdit: card.source == TestCharacterSource.test || onEditCharacter == null
                       ? null : () => onEditCharacter!(card),
-                  exportEnabled: exportingId == null,
+                  onRemove: onRemove != null && viewModel.canRemove(card) ? () => onRemove!(card) : null,
+                  exportEnabled: exportingId == null && !viewModel.removalOpen,
                   exporting: exportingId == card.id,
                 );
               },

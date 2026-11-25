@@ -17,6 +17,7 @@ class LibraryCharacterTile extends StatelessWidget {
     this.onEditTags,
     this.onExport,
     this.onEdit,
+    this.onRemove,
     this.exportEnabled = true,
     this.exporting = false,
   });
@@ -29,6 +30,7 @@ class LibraryCharacterTile extends StatelessWidget {
   final VoidCallback? onEditTags;
   final ValueChanged<CharacterCard>? onExport;
   final VoidCallback? onEdit;
+  final VoidCallback? onRemove;
   final bool exportEnabled;
   final bool exporting;
 
@@ -108,6 +110,9 @@ class LibraryCharacterTile extends StatelessWidget {
                             color: theme.colorScheme.primary,
                           ),
                         ),
+                        if (onRemove case final remove?)
+                          IconButton(tooltip: '移除${card.name}', onPressed: remove,
+                            icon: const Icon(Icons.delete_outline_rounded)),
                         if (onEdit case final edit?)
                           TextButton.icon(
                             onPressed: exportEnabled ? edit : null,

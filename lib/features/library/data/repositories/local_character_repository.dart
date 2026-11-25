@@ -203,6 +203,9 @@ final class LocalCharacterRepository implements CharacterRepository {
         if (exists != (original != null)) {
           throw const CharacterSaveException(CharacterSaveIssue.conflict);
         }
+        if (exists && (await _removalState(directory))?.single == 49) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
         final source = exists ? await _storage(directory).read() : null;
         final baseline = source == null ? null : decodeCharacterDocument(source, id: draft.id);
         if (original != null && (baseline == null || !sameEditableCharacter(original, baseline))) {
@@ -238,6 +241,39 @@ final class LocalCharacterRepository implements CharacterRepository {
     }
   }
 
+  AtomicDocumentFile _removalFile(Directory directory) => AtomicDocumentFile(
+    fileName: 'library-removal.json', maxBytes: 1,
+    documentsDirectory: () async { await _checkDirectory(directory); return directory; },
+  );
+
+  Future<Uint8List?> _removalState(Directory directory) async {
+    final bytes = await _removalFile(directory).read();
+    if (bytes != null && (bytes.length != 1 || (bytes.single != 48 && bytes.single != 49))) {
+      throw const FormatException('Invalid character removal state');
+    }
+    return bytes;
+  }
+
+  @override
+  Future<void> deleteImported(String id) => _exclusive(id, (directory) async {
+    await _checkDirectory(directory);
+    final state = await _removalState(directory);
+    if (state?.single == 49) return;
+    if (await _storage(directory).read() == null) {
+      throw const FileSystemException('Missing character document');
+    }
+    await _removalFile(directory).replace(expected: state, next: Uint8List.fromList([49]));
+  });
+
+  @override
+  Future<bool> withAvailableImported(String id, void Function(CharacterCard) action) =>
+      _exclusive(id, (directory) async {
+        if (await _type(directory) == FileSystemEntityType.notFound) return false;
+        if ((await _removalState(directory))?.single == 49) return false;
+        action(await _readCard(directory, id));
+        return true;
+      });
+
   @override
   Future<List<CharacterCard>> loadImported() async {
     final root = await _root();
@@ -246,7 +282,8 @@ final class LocalCharacterRepository implements CharacterRepository {
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory) continue;
       final id = entity.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
-      if (_validId(id)) cards.add(await _readCard(entity, id));
+      if (!_validId(id)) continue;
+      await withAvailableImported(id, cards.add);
     }
     cards.sort((a, b) {
       final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -266,7 +303,13 @@ final class LocalCharacterRepository implements CharacterRepository {
     final id = draft.card.id;
     final root = await _root();
     if (await destination.exists()) {
-      return (card: await _readCard(destination, id), added: false);
+      final state = await _removalState(destination);
+      final card = await _readCard(destination, id);
+      final removed = state?.single == 49;
+      if (removed) {
+        await _removalFile(destination).replace(expected: state, next: Uint8List.fromList([48]));
+      }
+      return (card: card, added: removed);
     }
 
     // Publish a complete directory only after both files have been written.

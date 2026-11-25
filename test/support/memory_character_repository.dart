@@ -49,7 +49,21 @@ final class MemoryCharacterRepository implements CharacterRepository {
   }
 
   @override
-  Future<List<CharacterCard>> loadImported() async => cards.values.toList();
+  Future<List<CharacterCard>> loadImported() async => cards.values.where((card) => !removed.contains(card.id)).toList();
+
+  final removed = <String>{};
+  @override
+  Future<void> deleteImported(String id) async {
+    if (failSave || !cards.containsKey(id)) throw const FormatException('test removal failure');
+    removed.add(id);
+  }
+  @override
+  Future<bool> withAvailableImported(String id, void Function(CharacterCard) action) async {
+    final card = cards[id];
+    if (card == null || removed.contains(id)) return false;
+    action(card);
+    return true;
+  }
 
   @override
   Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original}) async {
@@ -67,7 +81,7 @@ final class MemoryCharacterRepository implements CharacterRepository {
     saveAttempts++;
     if (failSave) throw const FormatException('test save failure');
     final existing = cards[draft.card.id];
-    if (existing != null) return (card: existing, added: false);
+    if (existing != null) return (card: existing, added: removed.remove(existing.id));
     final path = portraitPath;
     final card = draft.portraitBytes != null && path != null
         ? draft.card.withPortraitPath(path)
