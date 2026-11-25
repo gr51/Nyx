@@ -190,6 +190,34 @@ void main() {
     expect(saved.single.pattern, '/({{char}}/g');
   });
 
+  testWidgets('manual edit policy is opt-in and saved', (tester) async {
+    final saved = await _open(tester, rule: _think);
+    await tester.tap(find.byKey(_advanced));
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const Key('regex-run-on-edit'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pump();
+    await _save(tester);
+
+    expect(saved.single.runOnEdit, isTrue);
+  });
+
+  testWidgets('an existing edit policy opens advanced and can be disabled', (
+    tester,
+  ) async {
+    final saved = await _open(tester, rule: _think.copyWith(runOnEdit: true));
+    final toggle = find.byKey(const Key('regex-run-on-edit'));
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pump();
+    await _save(tester);
+
+    expect(saved.single, _think);
+  });
+
   testWidgets('macro patterns still validate unknown and duplicate flags', (
     tester,
   ) async {
@@ -220,6 +248,7 @@ void main() {
           pattern: '/cat/',
           replacement: r'$1 {{match}}',
           literalReplacement: true,
+          runOnEdit: true,
         ),
         matcher: InlineRegexMatcher(),
       );
@@ -227,6 +256,9 @@ void main() {
       expect(toggle, findsOneWidget);
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
       await tester.enterText(find.byKey(_sample), 'cat');
+      await _rest(tester);
+      expect(_text(_result), r'$1 {{match}}');
+      await tester.tap(find.text('手动编辑'));
       await _rest(tester);
       expect(_text(_result), r'$1 {{match}}');
       await tester.tap(toggle);
@@ -241,9 +273,7 @@ void main() {
     final matcher = InlineRegexMatcher();
     await _open(
       tester,
-      // Tried whatever it is set to act on, switched on or not.
       rule: _think.copyWith(
-        enabled: false,
         placements: const [RegexPlacement.userInput],
         scope: RegexScope.prompt,
       ),
@@ -252,6 +282,7 @@ void main() {
 
     expect(find.byKey(_result), findsNothing);
     expect(find.byKey(_note), findsNothing);
+    await tester.tap(find.text('发送'));
     await tester.enterText(find.byKey(_sample), '<think>想</think>好的。');
     // Not before typing rests.
     await tester.pump(RegexRulePreview.pause ~/ 2);
@@ -288,6 +319,111 @@ void main() {
     await _rest(tester);
     expect(find.byKey(_result), findsNothing);
     expect(find.byKey(_note), findsNothing);
+  });
+
+  testWidgets('preview respects normal and manual edit policy', (tester) async {
+    final matcher = InlineRegexMatcher();
+    await _open(
+      tester,
+      rule: _think.copyWith(
+        placements: const [RegexPlacement.userInput],
+        pattern: '/cat/',
+        replacement: 'dog',
+        scope: RegexScope.message,
+      ),
+      matcher: matcher,
+    );
+    await tester.enterText(find.byKey(_sample), 'cat');
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+
+    await tester.tap(find.text('手动编辑'));
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+
+    await tester.tap(find.text('进阶设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('regex-run-on-edit')));
+    await tester.pump();
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+
+    await tester.tap(find.text('正常运行'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('消息'));
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+    await tester.tap(find.byKey(const Key('regex-run-on-edit')));
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+    await tester.tap(find.text('显示'));
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+  });
+
+  testWidgets('preview honors placement, depth, scope and enabled state', (
+    tester,
+  ) async {
+    final matcher = InlineRegexMatcher();
+    await _open(
+      tester,
+      rule: _think.copyWith(
+        pattern: '/cat/',
+        replacement: 'dog',
+        runOnEdit: true,
+        minDepth: () => 2,
+        maxDepth: () => 3,
+      ),
+      matcher: matcher,
+    );
+    await tester.enterText(find.byKey(_sample), 'cat');
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+    expect(matcher.asked, isEmpty);
+
+    await tester.enterText(find.byKey(const Key('regex-preview-depth')), '2');
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+    await chooseOption(tester, const Key('regex-preview-placement'), '用户输入');
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+
+    await tester.tap(find.text('手动编辑'));
+    await _rest(tester);
+    expect(find.byKey(const Key('regex-preview-depth')), findsNothing);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+    await chooseOption(tester, const Key('regex-preview-placement'), '角色回复');
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+
+    await chooseOption(tester, const Key('regex-scope'), '仅显示');
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+    await tester.tap(find.text('正常运行'));
+    await tester.pump();
+    await tester.tap(find.text('显示'));
+    await _rest(tester);
+    expect(_text(_result), 'dog');
+    await tester.tap(find.byKey(const Key('regex-enabled')));
+    await _rest(tester);
+    expect(_text(_note), '此规则不适用于当前预览条件');
+  });
+
+  testWidgets('preview depth neither blocks saving nor changes the draft', (
+    tester,
+  ) async {
+    final saved = await _open(
+      tester,
+      rule: _think,
+      matcher: InlineRegexMatcher(),
+    );
+    await tester.enterText(find.byKey(const Key('regex-preview-depth')), '');
+    await tester.enterText(find.byKey(_sample), 'cat');
+    await _rest(tester);
+    expect(_text(_note), '请填写有效的预览深度');
+    await _save(tester);
+
+    expect(saved.single, _think);
   });
 
   testWidgets('a failed save keeps the draft next to its reason', (

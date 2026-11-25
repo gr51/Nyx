@@ -231,6 +231,14 @@ class RegexAdvancedFields extends StatelessWidget {
           onChanged: (value) =>
               draft.choose((rule) => rule.copyWith(literalReplacement: value)),
         ),
+        SwitchListTile(
+          key: const Key('regex-run-on-edit'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('手动编辑消息时运行'),
+          value: chosen.runOnEdit,
+          onChanged: (value) =>
+              draft.choose((rule) => rule.copyWith(runOnEdit: value)),
+        ),
         const SizedBox(height: 16),
         OptionField<RegexMacroMode>(
           key: const Key('regex-macros'),
