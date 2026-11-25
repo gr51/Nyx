@@ -6,7 +6,7 @@ import 'package:nyx/core/widgets/nyx_motion.dart';
 import '../../domain/models/persona.dart';
 import 'persona_avatar.dart';
 
-enum PersonaAction { edit, makeDefault, clearDefault, delete }
+enum PersonaAction { edit, makeDefault, clearDefault, delete, export }
 
 class PersonaTile extends StatelessWidget {
   const PersonaTile({
@@ -14,10 +14,12 @@ class PersonaTile extends StatelessWidget {
     required this.persona,
     required this.isDefault,
     required this.onAction,
+    this.canExport = false,
   });
 
   final Persona persona;
   final bool isDefault;
+  final bool canExport;
 
   /// Null while the list cannot be changed.
   final ValueChanged<PersonaAction>? onAction;
@@ -85,6 +87,7 @@ class PersonaTile extends StatelessWidget {
                   value: PersonaAction.makeDefault,
                   child: Text('设为默认'),
                 ),
+          if (canExport) const PopupMenuItem(value: PersonaAction.export, child: Text('导出')),
           const PopupMenuItem(value: PersonaAction.delete, child: Text('删除')),
         ],
       ),

@@ -7,14 +7,17 @@ import 'package:nyx/core/widgets/nyx_motion.dart';
 import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_repository.dart';
+import '../../domain/repositories/persona_exchange_repository.dart';
 import '../view_models/personas_view_model.dart';
 import '../widgets/persona_tile.dart';
 import 'persona_editor_page.dart';
+import 'persona_import_page.dart';
 
 class PersonasPage extends StatefulWidget {
-  const PersonasPage({super.key, required this.repository});
+  const PersonasPage({super.key, required this.repository, this.exchange});
 
   final PersonaRepository repository;
+  final PersonaExchangeRepository? exchange;
 
   @override
   State<PersonasPage> createState() => _PersonasPageState();
@@ -30,14 +33,15 @@ class _PersonasPageState extends State<PersonasPage> {
   }
 
   void _attach() {
-    _model = PersonasViewModel(widget.repository);
+    _model = PersonasViewModel(widget.repository, exchange: widget.exchange);
     _model.load();
   }
 
   @override
   void didUpdateWidget(PersonasPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.repository, widget.repository)) {
+    if (!identical(oldWidget.repository, widget.repository) ||
+        !identical(oldWidget.exchange, widget.exchange)) {
       _model.dispose();
       _attach();
     }
@@ -77,6 +81,24 @@ class _PersonasPageState extends State<PersonasPage> {
     }
   }
 
+  Future<void> _exchange({required bool importing, Persona? persona}) async {
+    final model = _model;
+    if (importing) { await model.pickImport(); }
+    else { await model.exportPersonas(persona); }
+    if (!mounted || !identical(model, _model)) return;
+    if (model.exchangeFailure case final failure?) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure)));
+    }
+    if (!importing || model.preview == null) return;
+    try {
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => PersonaImportPage(model: model),
+      ));
+    } finally {
+      if (mounted && identical(model, _model)) model.cancelImport();
+    }
+  }
+
   void _act(Persona persona, PersonaAction action, {required bool isDefault}) {
     switch (action) {
       case PersonaAction.edit:
@@ -87,6 +109,8 @@ class _PersonasPageState extends State<PersonasPage> {
         _model.setDefault(null);
       case PersonaAction.delete:
         _delete(persona, isDefault: isDefault);
+      case PersonaAction.export:
+        _exchange(importing: false, persona: persona);
     }
   }
 
@@ -100,6 +124,16 @@ class _PersonasPageState extends State<PersonasPage> {
       return NyxPageScaffold(
         title: '人设',
         actions: [
+          if (widget.exchange != null)
+            PopupMenuButton<bool>(
+              tooltip: '交换人设', enabled: usable,
+              icon: const Icon(Icons.import_export),
+              onSelected: (value) => _exchange(importing: value),
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: true, child: Text('导入')),
+                PopupMenuItem(value: false, enabled: personas.isNotEmpty, child: const Text('导出全部')),
+              ],
+            ),
           TextButton.icon(
             onPressed: _model.canAdd ? _edit : null,
             icon: const Icon(Icons.add),
@@ -180,6 +214,7 @@ class _PersonasPageState extends State<PersonasPage> {
                             key: ValueKey(persona.id),
                             persona: persona,
                             isDefault: isDefault,
+                            canExport: widget.exchange != null,
                             onAction: usable
                                 ? (action) => _act(
                                     persona,
