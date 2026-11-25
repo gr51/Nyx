@@ -2,12 +2,16 @@
 import 'package:flutter/foundation.dart';
 import '../../domain/models/chat_transfer_failure.dart';
 import '../../domain/repositories/chat_transfer_repository.dart';
+import '../../domain/repositories/readable_transcript_exporter.dart';
+import '../../domain/models/readable_transcript_format.dart';
+import '../../domain/models/chat_session_snapshot.dart';
 import 'chat_view_model.dart';
 
 final class ChatTransferViewModel extends ChangeNotifier {
-  ChatTransferViewModel({required this.chat, required this.repository});
+  ChatTransferViewModel({required this.chat, this.repository, this.readableExporter});
   final ChatViewModel chat;
-  final ChatTransferRepository repository;
+  final ChatTransferRepository? repository;
+  final ReadableTranscriptExporter? readableExporter;
   bool busy = false;
   bool _disposed = false;
   String? error;
@@ -16,13 +20,13 @@ final class ChatTransferViewModel extends ChangeNotifier {
   Future<void> importChat() async {
     final token = chat.captureSettings();
     final session = chat.currentSession;
-    if (!available || token == null || session == null) return;
+    if (!available || token == null || session == null || repository == null) return;
     final revision = session.revision;
     busy = true;
     error = null;
     notifyListeners();
     try {
-      final snapshot = await repository.pick(session.character);
+      final snapshot = await repository!.pick(session.character);
       if (_disposed || snapshot == null) return;
       if (!chat.isSettingsCurrent(token) || !chat.canChangeModel || session.revision != revision) {
         throw const ChatTransferFailure(ChatTransferIssue.stale);
@@ -36,11 +40,20 @@ final class ChatTransferViewModel extends ChangeNotifier {
   }
 
   Future<void> exportChat(Future<bool> Function() confirm) async {
+    if (repository == null) return;
+    final userName = chat.currentSession?.persona?.name ?? 'User';
+    await _export(confirm, (snapshot, current) => repository!.export(snapshot, userName: userName, canSave: current));
+  }
+  Future<void> exportReadable(ReadableTranscriptFormat format, Future<bool> Function() confirm) async {
+    if (readableExporter == null) return;
+    await _export(confirm, (snapshot, current) => readableExporter!.export(snapshot, format, canSave: current));
+  }
+  Future<void> _export(Future<bool> Function() confirm,
+      Future<ChatTransferResult> Function(ChatSessionSnapshot, bool Function()) save) async {
     final token = chat.captureSettings();
     final session = chat.currentSession;
     if (!available || token == null || session == null) return;
     final snapshot = session.snapshot();
-    final userName = session.persona?.name ?? 'User';
     bool current() => !_disposed && chat.isSettingsCurrent(token) && chat.canChangeModel &&
         session.revision == snapshot.revision;
     busy = true;
@@ -48,7 +61,7 @@ final class ChatTransferViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       if (!await confirm()) return;
-      final result = await repository.export(snapshot, userName: userName, canSave: current);
+      final result = await save(snapshot, current);
       if (result == ChatTransferResult.stale) error = '会话已变化，请重新导出。';
     } on ChatTransferFailure catch (failure) { error = _message(failure.issue); }
     catch (_) { error = '无法导出聊天，请重试。'; }

@@ -28,6 +28,8 @@ import '../widgets/chat_bookmarks_sheet.dart';
 import '../view_models/chat_history_view_model.dart';
 import '../widgets/chat_history_controls.dart';
 import '../../domain/repositories/chat_transfer_repository.dart';
+import '../../domain/repositories/readable_transcript_exporter.dart';
+import '../../domain/models/readable_transcript_format.dart';
 import '../view_models/chat_transfer_view_model.dart';
 import '../widgets/chat_transfer_actions.dart';
 import '../services/chat_message_presenter.dart';
@@ -84,6 +86,7 @@ class ChatPage extends StatefulWidget {
     this.historyRepository,
     this.bookmarkRepository,
     this.transferRepository,
+    this.transcriptExporter,
     this.resourceRepository,
     this.regexMatcher,
     this.personaRepository,
@@ -132,6 +135,7 @@ class ChatPage extends StatefulWidget {
   final ChatHistoryRepository? historyRepository;
   final ChatBookmarkRepository? bookmarkRepository;
   final ChatTransferRepository? transferRepository;
+  final ReadableTranscriptExporter? transcriptExporter;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
 
@@ -183,8 +187,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
-      if (widget.transferRepository case final repository?) {
-        _transfer = ChatTransferViewModel(chat: _model!, repository: repository)..addListener(_onChoicesChanged);
+      if (widget.transferRepository != null || widget.transcriptExporter != null) {
+        _transfer = ChatTransferViewModel(chat: _model!, repository: widget.transferRepository,
+          readableExporter: widget.transcriptExporter)..addListener(_onChoicesChanged);
       }
       if (widget.bookmarkRepository case final repository?) {
         _bookmarks = ChatBookmarksViewModel(repository)..addListener(_onChoicesChanged);
@@ -702,8 +707,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onRetry: _history!.load),
         isPinned: _history?.isPinned,
         transferActions: _transfer == null ? null : ChatTransferActions(
-          onImport: _transfer!.available ? _transfer!.importChat : null,
-          onExportJsonl: _transfer!.available ? () => _transfer!.exportChat(() => confirmJsonlExport(context)) : null,
+          onImport: _transfer!.available && widget.transferRepository != null ? _transfer!.importChat : null,
+          onExportJsonl: _transfer!.available && widget.transferRepository != null
+              ? () => _transfer!.exportChat(() => confirmJsonlExport(context)) : null,
+          onExportText: _transfer!.available && widget.transcriptExporter != null
+              ? () => _transfer!.exportReadable(ReadableTranscriptFormat.txt, () => confirmReadableExport(context)) : null,
+          onExportMarkdown: _transfer!.available && widget.transcriptExporter != null
+              ? () => _transfer!.exportReadable(ReadableTranscriptFormat.markdown, () => confirmReadableExport(context)) : null,
           error: _transfer!.error),
         emptyMessage: _history?.query.trim().isNotEmpty == true ? '没有匹配的对话'
             : _history?.archivedView == true ? '没有已归档的对话' : '还没有对话',

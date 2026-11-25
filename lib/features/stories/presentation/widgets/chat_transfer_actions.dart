@@ -2,19 +2,28 @@
 import 'package:material_ui/material_ui.dart';
 
 class ChatTransferActions extends StatelessWidget {
-  const ChatTransferActions({super.key, this.onImport, this.onExportJsonl, this.error});
+  const ChatTransferActions({super.key, this.onImport, this.onExportJsonl, this.onExportText, this.onExportMarkdown, this.error});
   final VoidCallback? onImport;
   final VoidCallback? onExportJsonl;
+  final VoidCallback? onExportText;
+  final VoidCallback? onExportMarkdown;
   final String? error;
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       PopupMenuButton<String>(tooltip: '聊天文件',
-        enabled: onImport != null || onExportJsonl != null,
-        onSelected: (value) { if (value == 'import') onImport?.call(); else onExportJsonl?.call(); },
+        enabled: onImport != null || onExportJsonl != null || onExportText != null || onExportMarkdown != null,
+        onSelected: (value) {
+          if (value == 'import') onImport?.call();
+          if (value == 'export') onExportJsonl?.call();
+          if (value == 'txt') onExportText?.call();
+          if (value == 'md') onExportMarkdown?.call();
+        },
         itemBuilder: (_) => [
           PopupMenuItem(value: 'import', enabled: onImport != null, child: const Text('导入聊天 JSONL')),
           PopupMenuItem(value: 'export', enabled: onExportJsonl != null, child: const Text('导出聊天 JSONL')),
+          PopupMenuItem(value: 'txt', enabled: onExportText != null, child: const Text('导出原文 TXT')),
+          PopupMenuItem(value: 'md', enabled: onExportMarkdown != null, child: const Text('导出原文 Markdown')),
         ],
         child: const Padding(padding: EdgeInsets.all(12), child: Row(mainAxisAlignment: MainAxisAlignment.center,
           children: [Icon(Icons.import_export), SizedBox(width: 8), Text('聊天文件')]))),
@@ -22,6 +31,12 @@ class ChatTransferActions extends StatelessWidget {
         style: TextStyle(color: Theme.of(context).colorScheme.error))),
     ]);
 }
+
+Future<bool> confirmReadableExport(BuildContext context) async => await showDialog<bool>(
+  context: context, builder: (context) => AlertDialog(title: const Text('导出对话原文'),
+    content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
+    actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('导出'))])) ?? false;
 
 Future<bool> confirmJsonlExport(BuildContext context) async => await showDialog<bool>(
   context: context, builder: (context) => AlertDialog(title: const Text('导出聊天 JSONL'),
