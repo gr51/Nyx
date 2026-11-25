@@ -7,7 +7,7 @@ import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 import 'package:nyx/features/studio/presentation/widgets/studio_model_summary.dart';
 
 void main() {
-  testWidgets('工坊只通过回调请求导入和九个入口，备份保持不可用', (tester) async {
+  testWidgets('工坊仅展示已接入的入口，不开放长期记忆占位', (tester) async {
     final calls = <String>[];
     final callbacks = <String, VoidCallback>{
       '导入': () => calls.add('import'),
@@ -17,7 +17,6 @@ void main() {
       '正则': () => calls.add('regex'),
       '插件': () => calls.add('plugins'),
       '人设': () => calls.add('personas'),
-      '记忆': () => calls.add('memory'),
       '资源': () => calls.add('assets'),
     };
 
@@ -31,12 +30,12 @@ void main() {
         onOpenRegex: callbacks['正则']!,
         onOpenPlugins: callbacks['插件']!,
         onOpenPersonas: callbacks['人设']!,
-        onOpenMemory: callbacks['记忆']!,
         onOpenLocalAssets: callbacks['资源']!,
       ),
     );
 
     expect(find.text('工坊'), findsOneWidget);
+    expect(find.text('长期记忆'), findsNothing);
     expect(find.text('未配置'), findsNothing);
     expect(
       find.descendant(
@@ -72,7 +71,6 @@ void main() {
       '正则': 'regex',
       '插件': 'plugins',
       '人设': 'personas',
-      '长期记忆': 'memory',
       '本地资源管理器': 'assets',
     };
     for (final entry in actionLabels.entries) {
@@ -103,7 +101,6 @@ void main() {
       'regex',
       'plugins',
       'personas',
-      'memory',
       'assets',
     ]);
   });

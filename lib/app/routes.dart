@@ -13,7 +13,6 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
-import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
@@ -43,7 +42,6 @@ abstract final class NyxRoutes {
   static const plugins = '/plugins';
   static const quickPhrases = '/quick-phrases';
   static const personas = '/personas';
-  static const memory = '/memory';
   static const localAssets = '/local-assets';
 
   static Map<String, WidgetBuilder> builders({
@@ -91,7 +89,6 @@ abstract final class NyxRoutes {
         onOpenPlugins: () => Navigator.of(context).pushNamed(plugins),
         onOpenQuickPhrases: () => Navigator.of(context).pushNamed(quickPhrases),
         onOpenPersonas: () => Navigator.of(context).pushNamed(personas),
-        onOpenMemory: () => Navigator.of(context).pushNamed(memory),
         onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
         onOpenAppearance: () =>
             Navigator.of(context).pushNamed(NyxRoutes.appearance),
@@ -139,7 +136,6 @@ abstract final class NyxRoutes {
         repository: resources,
       ),
       personas: (context) => PersonasPage(repository: personaRepository),
-      memory: (context) => page(const MemorySettingsPage()),
       localAssets: (context) => LocalAssetsPage(onImport: onImport),
     };
   }

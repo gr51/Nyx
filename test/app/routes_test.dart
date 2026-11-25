@@ -12,7 +12,6 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
 import 'package:nyx/features/chat_resources/presentation/pages/workshop_resources_page.dart';
-import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
@@ -41,7 +40,6 @@ void main() {
     NyxRoutes.plugins: PluginsPage,
     NyxRoutes.quickPhrases: WorkshopResourcesPage,
     NyxRoutes.personas: PersonasPage,
-    NyxRoutes.memory: MemorySettingsPage,
     NyxRoutes.localAssets: LocalAssetsPage,
   };
 
@@ -71,6 +69,7 @@ void main() {
     final navigator = await _pumpHarness(tester);
     navigator.pushNamed(NyxRoutes.studio);
     await tester.pumpAndSettle();
+    expect(find.text('长期记忆'), findsNothing);
 
     await _tap(tester, find.text('世界书'));
     expect(find.byType(WorkshopResourcesPage), findsOneWidget);
