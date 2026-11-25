@@ -44,6 +44,30 @@ void main() {
     }
   });
 
+  test('气泡与画布组合保持稀疏且false不被继承覆盖', () {
+    final value = ChatAppearanceMapper.read({
+      'backgroundDim': 15,
+      'showAvatar': false,
+      'bubbleBlur': 4,
+    });
+    expect(ChatAppearanceMapper.encode(value), {
+      'backgroundDim': 15.0,
+      'showAvatar': false,
+      'bubbleBlur': 4.0,
+    });
+    expect(
+      ChatAppearanceMapper.encode(value!.reset(ChatAppearanceField.bubbleBlur)),
+      {'backgroundDim': 15.0, 'showAvatar': false},
+    );
+    for (final invalid in [
+      {'bubbleMaxWidth': 10},
+      {'showName': 1},
+      {'bubbleBlur': double.infinity},
+    ]) {
+      expect(() => ChatAppearanceMapper.read(invalid), throwsFormatException);
+    }
+  });
+
   test('null 字段与空映射解码为空覆盖', () {
     expect(ChatAppearanceMapper.read(null), isNull);
     expect(

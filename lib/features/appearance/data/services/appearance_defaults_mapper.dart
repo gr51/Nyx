@@ -5,7 +5,7 @@ import '../../domain/models/appearance_defaults.dart';
 
 abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
-  static const currentVersion = 2;
+  static const currentVersion = 3;
   static const _v1Keys = {
     'version',
     'mode',
@@ -20,7 +20,17 @@ abstract final class AppearanceDefaultsMapper {
     'backgroundDim',
     'backgroundBlur',
   };
-  static const _keys = _v2Keys;
+  static const _v3Keys = {
+    ..._v2Keys,
+    'bubbleRadius',
+    'bubbleBlur',
+    'bubbleMaxWidth',
+    'messageSpacing',
+    'bubbleAlignment',
+    'showAvatar',
+    'showName',
+  };
+  static const _keys = _v3Keys;
 
   static AppearanceDefaults decode(List<int> bytes) {
     if (bytes.length > maxBytes) throw const FormatException('外观文档过大');
@@ -41,12 +51,14 @@ abstract final class AppearanceDefaultsMapper {
     final keys = switch (json['version']) {
       1 => _v1Keys,
       2 => _v2Keys,
+      3 => _v3Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
       throw const FormatException('外观文档字段不符');
     }
     final legacy = json['version'] == 1;
+    final legacyBubble = (json['version'] as int) < 3;
     return (
       mode: _choice(json['mode'], AppearanceMode.values),
       lightPreset: _choice(json['lightPreset'], LightPresetId.values),
@@ -58,6 +70,19 @@ abstract final class AppearanceDefaultsMapper {
           : _choice(json['background'], AppearanceBackground.values),
       backgroundDim: legacy ? 0.0 : _number(json['backgroundDim'], 0, 75),
       backgroundBlur: legacy ? 0.0 : _number(json['backgroundBlur'], 0, 20),
+      bubbleRadius: legacyBubble ? 18.0 : _number(json['bubbleRadius'], 4, 26),
+      bubbleBlur: legacyBubble ? 0.0 : _number(json['bubbleBlur'], 0, 24),
+      bubbleMaxWidth: legacyBubble
+          ? 310.0
+          : _number(json['bubbleMaxWidth'], 160, 420),
+      messageSpacing: legacyBubble
+          ? 12.0
+          : _number(json['messageSpacing'], 0, 32),
+      bubbleAlignment: legacyBubble
+          ? BubbleAlignment.bySpeaker
+          : _choice(json['bubbleAlignment'], BubbleAlignment.values),
+      showAvatar: legacyBubble ? false : _boolean(json['showAvatar']),
+      showName: legacyBubble ? true : _boolean(json['showName']),
     );
   }
 
@@ -66,6 +91,11 @@ abstract final class AppearanceDefaultsMapper {
       if (choice.name == id) return choice;
     }
     throw const FormatException('无效的外观标识');
+  }
+
+  static bool _boolean(Object? value) {
+    if (value is! bool) throw const FormatException('气泡开关无效');
+    return value;
   }
 
   static double _number(Object? value, double min, double max) {
@@ -86,6 +116,13 @@ abstract final class AppearanceDefaultsMapper {
       'background': value.background.name,
       'backgroundDim': _number(value.backgroundDim, 0, 75),
       'backgroundBlur': _number(value.backgroundBlur, 0, 20),
+      'bubbleRadius': _number(value.bubbleRadius, 4, 26),
+      'bubbleBlur': _number(value.bubbleBlur, 0, 24),
+      'bubbleMaxWidth': _number(value.bubbleMaxWidth, 160, 420),
+      'messageSpacing': _number(value.messageSpacing, 0, 32),
+      'bubbleAlignment': value.bubbleAlignment.name,
+      'showAvatar': value.showAvatar,
+      'showName': value.showName,
     }),
   );
 }

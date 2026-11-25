@@ -11,16 +11,16 @@ import 'appearance_backdrop.dart';
 class AppearancePreview extends StatelessWidget {
   const AppearancePreview({
     super.key,
-    this.bubbleRadius = 18,
-    this.bubbleBlur = 14,
+    this.bubbleRadius,
+    this.bubbleBlur,
     this.transparentCard,
     this.lineHeight = 1.68,
     this.quoteColor,
     this.actionColor,
   });
 
-  final double bubbleRadius;
-  final double bubbleBlur;
+  final double? bubbleRadius;
+  final double? bubbleBlur;
   final bool? transparentCard;
   final double lineHeight;
   final Color? quoteColor;
@@ -63,6 +63,8 @@ class AppearancePreview extends StatelessWidget {
           ),
       ],
     );
+    final radius = bubbleRadius ?? nyx.bubbleRadius;
+    final blur = bubbleBlur ?? nyx.bubbleBlur;
     final layout = nyx.layoutMode;
     return Card.outlined(
       clipBehavior: Clip.antiAlias,
@@ -81,13 +83,10 @@ class AppearancePreview extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             child: switch (layout) {
               NyxLayoutMode.bubble => ClipRRect(
-                borderRadius: BorderRadius.circular(bubbleRadius),
+                borderRadius: BorderRadius.circular(radius),
                 child: BackdropFilter(
-                  enabled: bubbleBlur > 0,
-                  filter: ImageFilter.blur(
-                    sigmaX: bubbleBlur,
-                    sigmaY: bubbleBlur,
-                  ),
+                  enabled: blur > 0,
+                  filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
                   child: ColoredBox(
                     color: nyx.bubbleAi.withValues(alpha: 0.94),
                     child: Padding(
@@ -115,7 +114,7 @@ class AppearancePreview extends StatelessWidget {
                 child: GalgameDialogueBox(
                   speaker: '星野 · 零',
                   dialogue: sample,
-                  blur: bubbleBlur,
+                  blur: bubbleBlur ?? nyx.blurSigma,
                   minHeight: 0,
                 ),
               ),

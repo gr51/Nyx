@@ -26,6 +26,13 @@ const NyxAppearance _defaults = (
   background: AppearanceBackground.plain,
   backgroundDim: 0.0,
   backgroundBlur: 0.0,
+  bubbleRadius: 18.0,
+  bubbleBlur: 0.0,
+  bubbleMaxWidth: 310.0,
+  messageSpacing: 12.0,
+  bubbleAlignment: BubbleAlignment.bySpeaker,
+  showAvatar: false,
+  showName: true,
 );
 
 void main() {

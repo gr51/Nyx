@@ -1,5 +1,6 @@
 // 将保存原文投影为三种排版共用消息，组合显示规则、编辑和可见性动作。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_message_part.dart';
@@ -35,8 +36,10 @@ List<Widget> presentChatMessages({
     bool isStreaming = false,
   }) {
     final target = actions?.model.captureMessage(part, turnId);
+    final portraitPath = isUser ? null : character?.portraitPath;
     return ChatDialogueMessage(
       key: key, body: body, isUser: isUser, speaker: speaker,
+      portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
       statusLabel: visibility == ChatMessageVisibility.hidden ? null : statusLabel,
       isHidden: visibility == ChatMessageVisibility.hidden,

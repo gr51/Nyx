@@ -17,6 +17,13 @@ typedef NyxAppearance = ({
   AppearanceBackground background,
   double backgroundDim,
   double backgroundBlur,
+  double bubbleRadius,
+  double bubbleBlur,
+  double bubbleMaxWidth,
+  double messageSpacing,
+  BubbleAlignment bubbleAlignment,
+  bool showAvatar,
+  bool showName,
 });
 
 extension NyxAppearanceThemes on NyxAppearance {
@@ -28,6 +35,13 @@ extension NyxAppearanceThemes on NyxAppearance {
       background: background,
       backgroundDim: backgroundDim,
       backgroundBlur: backgroundBlur,
+      bubbleRadius: bubbleRadius,
+      bubbleBlur: bubbleBlur,
+      bubbleMaxWidth: bubbleMaxWidth,
+      messageSpacing: messageSpacing,
+      bubbleAlignment: bubbleAlignment,
+      showAvatar: showAvatar,
+      showName: showName,
     );
   }
 }
@@ -43,6 +57,13 @@ enum _Field {
   background,
   backgroundDim,
   backgroundBlur,
+  bubbleRadius,
+  bubbleBlur,
+  bubbleMaxWidth,
+  messageSpacing,
+  bubbleAlignment,
+  showAvatar,
+  showName,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -58,6 +79,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         background: AppearanceBackground.plain,
         backgroundDim: 0.0,
         backgroundBlur: 0.0,
+        bubbleRadius: 18.0,
+        bubbleBlur: 0.0,
+        bubbleMaxWidth: 310.0,
+        messageSpacing: 12.0,
+        bubbleAlignment: BubbleAlignment.bySpeaker,
+        showAvatar: false,
+        showName: true,
       )) {
     ready = repository == null ? Future<void>.value() : _startLoad();
   }
@@ -117,6 +145,27 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               backgroundBlur: _edited.contains(_Field.backgroundBlur)
                   ? local.backgroundBlur
                   : stored.backgroundBlur,
+              bubbleRadius: _edited.contains(_Field.bubbleRadius)
+                  ? local.bubbleRadius
+                  : stored.bubbleRadius,
+              bubbleBlur: _edited.contains(_Field.bubbleBlur)
+                  ? local.bubbleBlur
+                  : stored.bubbleBlur,
+              bubbleMaxWidth: _edited.contains(_Field.bubbleMaxWidth)
+                  ? local.bubbleMaxWidth
+                  : stored.bubbleMaxWidth,
+              messageSpacing: _edited.contains(_Field.messageSpacing)
+                  ? local.messageSpacing
+                  : stored.messageSpacing,
+              bubbleAlignment: _edited.contains(_Field.bubbleAlignment)
+                  ? local.bubbleAlignment
+                  : stored.bubbleAlignment,
+              showAvatar: _edited.contains(_Field.showAvatar)
+                  ? local.showAvatar
+                  : stored.showAvatar,
+              showName: _edited.contains(_Field.showName)
+                  ? local.showName
+                  : stored.showName,
             );
       if (_pending != null) _pending = restored;
       _edited.clear();
@@ -169,6 +218,35 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     _update(backgroundBlur: blur);
   }
 
+  void setBubbleRadius(double value) {
+    if (!value.isFinite || value < 4 || value > 26)
+      throw RangeError.range(value, 4, 26);
+    _update(bubbleRadius: value);
+  }
+
+  void setBubbleBlur(double value) {
+    if (!value.isFinite || value < 0 || value > 24)
+      throw RangeError.range(value, 0, 24);
+    _update(bubbleBlur: value);
+  }
+
+  void setBubbleMaxWidth(double value) {
+    if (!value.isFinite || value < 160 || value > 420)
+      throw RangeError.range(value, 160, 420);
+    _update(bubbleMaxWidth: value);
+  }
+
+  void setMessageSpacing(double value) {
+    if (!value.isFinite || value < 0 || value > 32)
+      throw RangeError.range(value, 0, 32);
+    _update(messageSpacing: value);
+  }
+
+  void setBubbleAlignment(BubbleAlignment value) =>
+      _update(bubbleAlignment: value);
+  void setShowAvatar(bool value) => _update(showAvatar: value);
+  void setShowName(bool value) => _update(showName: value);
+
   void _update({
     ThemeMode? mode,
     NyxTheme? lightPreset,
@@ -178,6 +256,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     AppearanceBackground? background,
     double? backgroundDim,
     double? backgroundBlur,
+    double? bubbleRadius,
+    double? bubbleBlur,
+    double? bubbleMaxWidth,
+    double? messageSpacing,
+    BubbleAlignment? bubbleAlignment,
+    bool? showAvatar,
+    bool? showName,
   }) {
     final current = value;
     final next = (
@@ -189,6 +274,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
       background: background ?? current.background,
       backgroundDim: backgroundDim ?? current.backgroundDim,
       backgroundBlur: backgroundBlur ?? current.backgroundBlur,
+      bubbleRadius: bubbleRadius ?? current.bubbleRadius,
+      bubbleBlur: bubbleBlur ?? current.bubbleBlur,
+      bubbleMaxWidth: bubbleMaxWidth ?? current.bubbleMaxWidth,
+      messageSpacing: messageSpacing ?? current.messageSpacing,
+      bubbleAlignment: bubbleAlignment ?? current.bubbleAlignment,
+      showAvatar: showAvatar ?? current.showAvatar,
+      showName: showName ?? current.showName,
     );
     if (_repository != null) {
       if (!_loaded) {
@@ -201,6 +293,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         if (background != null) _edited.add(_Field.background);
         if (backgroundDim != null) _edited.add(_Field.backgroundDim);
         if (backgroundBlur != null) _edited.add(_Field.backgroundBlur);
+        if (bubbleRadius != null) _edited.add(_Field.bubbleRadius);
+        if (bubbleBlur != null) _edited.add(_Field.bubbleBlur);
+        if (bubbleMaxWidth != null) _edited.add(_Field.bubbleMaxWidth);
+        if (messageSpacing != null) _edited.add(_Field.messageSpacing);
+        if (bubbleAlignment != null) _edited.add(_Field.bubbleAlignment);
+        if (showAvatar != null) _edited.add(_Field.showAvatar);
+        if (showName != null) _edited.add(_Field.showName);
       } else if (next == current) {
         return;
       }
@@ -233,6 +332,13 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               background: snapshot.background,
               backgroundDim: snapshot.backgroundDim,
               backgroundBlur: snapshot.backgroundBlur,
+              bubbleRadius: snapshot.bubbleRadius,
+              bubbleBlur: snapshot.bubbleBlur,
+              bubbleMaxWidth: snapshot.bubbleMaxWidth,
+              messageSpacing: snapshot.messageSpacing,
+              bubbleAlignment: snapshot.bubbleAlignment,
+              showAvatar: snapshot.showAvatar,
+              showName: snapshot.showName,
             ));
           } catch (_) {
             _pending ??= snapshot;

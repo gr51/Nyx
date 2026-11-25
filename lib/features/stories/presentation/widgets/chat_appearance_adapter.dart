@@ -36,6 +36,13 @@ abstract final class ChatAppearanceAdapter {
     background: overrides?.background ?? defaults.background,
     backgroundDim: overrides?.backgroundDim ?? defaults.backgroundDim,
     backgroundBlur: overrides?.backgroundBlur ?? defaults.backgroundBlur,
+    bubbleRadius: overrides?.bubbleRadius ?? defaults.bubbleRadius,
+    bubbleBlur: overrides?.bubbleBlur ?? defaults.bubbleBlur,
+    bubbleMaxWidth: overrides?.bubbleMaxWidth ?? defaults.bubbleMaxWidth,
+    messageSpacing: overrides?.messageSpacing ?? defaults.messageSpacing,
+    bubbleAlignment: overrides?.bubbleAlignment ?? defaults.bubbleAlignment,
+    showAvatar: overrides?.showAvatar ?? defaults.showAvatar,
+    showName: overrides?.showName ?? defaults.showName,
   );
 
   static Brightness brightnessFor(
