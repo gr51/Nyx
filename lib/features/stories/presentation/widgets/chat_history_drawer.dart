@@ -22,6 +22,7 @@ class ChatHistoryDrawer extends StatelessWidget {
     this.onRetryLoad,
     this.sessionActions,
     this.controls,
+    this.transferActions,
     this.emptyMessage = '还没有对话',
     this.isPinned,
   });
@@ -40,6 +41,7 @@ class ChatHistoryDrawer extends StatelessWidget {
   final VoidCallback? onRetryLoad;
   final Widget? Function(ChatSession)? sessionActions;
   final Widget? controls;
+  final Widget? transferActions;
   final String emptyMessage;
   final bool Function(String)? isPinned;
 
@@ -151,6 +153,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                             );
                     },
                   ),
+                  ?transferActions,
                   const SizedBox(height: 8),
                   Tooltip(
                     message: '智能导入',

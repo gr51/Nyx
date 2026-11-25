@@ -6,6 +6,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 
 final class ChatSessionCatalog {
@@ -87,6 +88,14 @@ final class ChatSessionCatalog {
     );
     _sessions[session.id] = session;
     current = session;
+    return session;
+  }
+
+  ChatSession accept(ChatSessionSnapshot snapshot, {required bool select}) {
+    if (_sessions.containsKey(snapshot.id)) throw StateError('Duplicate session');
+    final session = ChatSession.fromSnapshot(snapshot);
+    _sessions[session.id] = session;
+    if (select) current = session;
     return session;
   }
 
