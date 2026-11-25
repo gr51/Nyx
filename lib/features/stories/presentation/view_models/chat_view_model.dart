@@ -22,6 +22,7 @@ import '../../domain/models/chat_appearance_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
@@ -34,6 +35,7 @@ import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
 import 'chat_message_edit.dart';
+import 'chat_message_target.dart';
 import 'chat_persona_binding.dart';
 import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
@@ -108,8 +110,70 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool get canEditMessages => canChangeModel;
 
+  ChatMessageTarget? captureMessage(ChatMessagePart part, [String? turnId]) {
+    final token = captureSettings();
+    if (token == null || !canChangeModel) return null;
+    final session = currentSession!;
+    ChatTurn? selected;
+    if (part != ChatMessagePart.opening) {
+      for (final turn in session.turns) {
+        if (turn.id == turnId) selected = turn;
+      }
+      if (selected == null || selected.status == ChatTurnStatus.generating) return null;
+    }
+    final visibility = switch (part) {
+      ChatMessagePart.opening => session.openingVisibility,
+      ChatMessagePart.user => selected!.userVisibility,
+      ChatMessagePart.assistant => selected!.assistantVisibility,
+    };
+    final original = switch (part) {
+      ChatMessagePart.opening => session.opening,
+      ChatMessagePart.user => selected!.userText,
+      ChatMessagePart.assistant => selected!.assistantText,
+    };
+    if (visibility == ChatMessageVisibility.deleted ||
+        (part == ChatMessagePart.opening && original.isEmpty)) return null;
+    return ChatMessageTarget(
+      session: token, generation: _generationEpoch, part: part,
+      visibility: visibility, original: original, turn: selected,
+    );
+  }
+
+  bool isMessageCurrent(ChatMessageTarget target) {
+    if (!isSettingsCurrent(target.session) || !canChangeModel ||
+        target.generation != _generationEpoch) return false;
+    final current = captureMessage(target.part, target.turn?.id);
+    return current != null && identical(current.turn, target.turn) &&
+        current.visibility == target.visibility && current.original == target.original;
+  }
+
+  bool setMessageVisibility(ChatMessageTarget target, ChatMessageVisibility value) {
+    if (!isMessageCurrent(target)) return false;
+    if (target.visibility == value) return true;
+    final session = currentSession!;
+    if (target.part == ChatMessagePart.opening) {
+      session.openingVisibility = value;
+      if (value == ChatMessageVisibility.deleted) session.opening = '';
+    } else {
+      final index = session.turns.indexOf(target.turn!);
+      final next = target.turn!.withVisibility(
+        user: target.part == ChatMessagePart.user ? value : null,
+        assistant: target.part == ChatMessagePart.assistant ? value : null,
+      );
+      if (value == ChatMessageVisibility.deleted) {
+        if (session.restoredTurnId == next.id) session.restoredTurnId = null;
+        if (index == session.turns.length - 1) session.failure = null;
+      }
+      // Keep physical turn identity for resource timing and future history links.
+      session.turns[index] = next;
+    }
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
   ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) {
-    if (!canEditMessages) return null;
+    if (!canEditMessages || captureMessage(part, turnId) == null) return null;
     final session = currentSession!;
     ChatTurn? selected;
     if (part != ChatMessagePart.opening) {
@@ -143,7 +207,8 @@ final class ChatViewModel extends ChangeNotifier {
     }
     final session = currentSession!;
     return edit.part == ChatMessagePart.opening
-        ? session.opening == edit.original
+        ? session.openingVisibility != ChatMessageVisibility.deleted &&
+          session.opening == edit.original
         : session.turns.any((turn) => identical(turn, edit.turn));
   }
 
@@ -209,6 +274,7 @@ final class ChatViewModel extends ChangeNotifier {
   bool get canChangeOpening =>
       canChangeModel &&
       currentSession!.turns.isEmpty &&
+      currentSession!.openingVisibility != ChatMessageVisibility.deleted &&
       currentSession!.openingChoices.length > 1;
 
   bool selectOpening(ChatSessionSettingsToken token, int index) {
@@ -353,6 +419,8 @@ final class ChatViewModel extends ChangeNotifier {
     final turns = currentSession?.turns;
     if (turns == null || turns.isEmpty) return null;
     final last = turns.last;
+    if (!last.userVisibility.includedInHistory ||
+        !last.assistantVisibility.includedInHistory) return null;
     return switch (last.status) {
       ChatTurnStatus.failed ||
       ChatTurnStatus.stopped ||
@@ -568,6 +636,8 @@ final class ChatViewModel extends ChangeNotifier {
         userText: compiled.userText,
         routing: ChatTurnRouting.fromPlan(allocation.plan),
         resourcePins: compiled.pins,
+        userVisibility: previous?.userVisibility ?? ChatMessageVisibility.visible,
+        assistantVisibility: previous?.assistantVisibility ?? ChatMessageVisibility.visible,
       );
       if (attempt.previousTurn == null) {
         session.turns.add(pending);

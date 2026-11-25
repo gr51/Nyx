@@ -12,6 +12,7 @@ class MessageContextSheet extends StatelessWidget {
     this.onFold,
     this.onDelete,
     this.isFolded = false,
+    this.isHidden = false,
   });
 
   final String? preview;
@@ -21,6 +22,7 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
   final bool isFolded;
+  final bool isHidden;
 
   @override
   Widget build(BuildContext context) {
@@ -61,7 +63,7 @@ class MessageContextSheet extends StatelessWidget {
             ),
             _ContextAction(
               icon: Icons.visibility_off_outlined,
-              label: '隐藏',
+              label: isHidden ? '恢复显示' : '隐藏',
               onPressed: onHide,
             ),
             _ContextAction(

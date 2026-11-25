@@ -15,6 +15,8 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message_visibility.dart';
+import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../services/chat_message_presenter.dart';
@@ -682,6 +684,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             display: _display,
             sessionId: model?.sessionId,
             onEdit: model?.canEditMessages == true ? _editMessage : null,
+            openingVisibility: model?.currentSession?.openingVisibility ?? ChatMessageVisibility.visible,
+            actions: model == null ? null : ChatMessageActions(context, model),
           ),
           emptyState: !_ready && status != null
               ? status

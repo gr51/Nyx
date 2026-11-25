@@ -47,7 +47,8 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
 
   void _sync() => _search.replaceMessages([
     for (final message in widget.messages)
-      message is ChatDialogueMessage ? message.body : '',
+      message is ChatDialogueMessage && !message.isHidden && !message.isFolded
+          ? message.body : '',
   ]);
 
   @override

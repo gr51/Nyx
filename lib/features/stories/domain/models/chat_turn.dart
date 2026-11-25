@@ -1,11 +1,11 @@
-// 定义具有稳定身份的用户回合与回复状态，支持停止和原位重试。
+// 定义具有稳定身份的回合，保留编辑正文、消息可见性和生成状态。
 import 'chat_failure.dart';
+import 'chat_message_visibility.dart';
 import 'chat_resource_pin.dart';
 import 'chat_routing.dart';
 
 enum ChatTurnStatus { generating, complete, failed, stopped, truncated }
 
-/// One user submission and its reply, with stable identity across a retry.
 final class ChatTurn {
   const ChatTurn({
     required this.id,
@@ -15,6 +15,8 @@ final class ChatTurn {
     this.failure,
     this.routing,
     this.resourcePins,
+    this.userVisibility = ChatMessageVisibility.visible,
+    this.assistantVisibility = ChatMessageVisibility.visible,
   });
 
   final String id;
@@ -24,15 +26,36 @@ final class ChatTurn {
   final ChatFailureKind? failure;
   final ChatTurnRouting? routing;
   final List<ChatResourcePin>? resourcePins;
+  final ChatMessageVisibility userVisibility;
+  final ChatMessageVisibility assistantVisibility;
 
-  ChatTurn withText({String? userText, String? assistantText}) => ChatTurn(
+  ChatTurn withVisibility({
+    ChatMessageVisibility? user,
+    ChatMessageVisibility? assistant,
+  }) => ChatTurn(
     id: id,
-    userText: userText ?? this.userText,
-    assistantText: assistantText ?? this.assistantText,
+    userText: user == ChatMessageVisibility.deleted ? '' : userText,
+    assistantText: assistant == ChatMessageVisibility.deleted ? '' : assistantText,
     status: status,
     failure: failure,
     routing: routing,
     resourcePins: resourcePins,
+    userVisibility: user ?? userVisibility,
+    assistantVisibility: assistant ?? assistantVisibility,
+  );
+
+  ChatTurn withText({String? userText, String? assistantText}) => ChatTurn(
+    id: id,
+    userText: userVisibility == ChatMessageVisibility.deleted
+        ? '' : userText ?? this.userText,
+    assistantText: assistantVisibility == ChatMessageVisibility.deleted
+        ? '' : assistantText ?? this.assistantText,
+    status: status,
+    failure: failure,
+    routing: routing,
+    resourcePins: resourcePins,
+    userVisibility: userVisibility,
+    assistantVisibility: assistantVisibility,
   );
 
   ChatTurn withRouting(ChatTurnRouting? value) => ChatTurn(
@@ -43,6 +66,8 @@ final class ChatTurn {
     failure: failure,
     routing: value,
     resourcePins: resourcePins,
+    userVisibility: userVisibility,
+    assistantVisibility: assistantVisibility,
   );
 
   ChatTurn withReply({
@@ -52,11 +77,13 @@ final class ChatTurn {
   }) => ChatTurn(
     id: id,
     userText: userText,
-    assistantText: text,
+    assistantText: assistantVisibility == ChatMessageVisibility.deleted ? '' : text,
     status: status,
     failure: failure,
     routing: routing,
     resourcePins: resourcePins,
+    userVisibility: userVisibility,
+    assistantVisibility: assistantVisibility,
   );
 
   @override

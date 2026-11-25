@@ -5,6 +5,7 @@ import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 
 import 'chat_appearance_overrides.dart';
 import 'chat_failure.dart';
+import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
@@ -15,6 +16,7 @@ final class ChatSessionSnapshot {
     required this.id,
     required CharacterCard character,
     required this.opening,
+    this.openingVisibility = ChatMessageVisibility.visible,
     required this.createdAt,
     required this.updatedAt,
     required this.revision,
@@ -38,6 +40,7 @@ final class ChatSessionSnapshot {
   final String id;
   final CharacterCard character;
   final String opening;
+  final ChatMessageVisibility openingVisibility;
   final DateTime createdAt;
   final DateTime updatedAt;
   final int revision;
@@ -70,6 +73,7 @@ final class ChatSessionSnapshot {
     id: id,
     character: character ?? this.character,
     opening: opening,
+    openingVisibility: openingVisibility,
     createdAt: createdAt,
     updatedAt: updatedAt,
     revision: revision,

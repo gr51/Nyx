@@ -146,7 +146,7 @@ void main() {
     expect(character.alternateGreetings, isEmpty);
     expect(character.depthPrompt, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 8);
+    expect(written['version'], ChatSessionMapper.currentVersion);
     expect((written['character'] as Map)['alternateGreetings'], isEmpty);
     // A field from a newer version never passes as an older document.
     expect(
@@ -172,7 +172,7 @@ void main() {
     stripFieldsAfterV7(legacy);
     expect(_decode(legacy).personaId, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 8);
+    expect(written['version'], ChatSessionMapper.currentVersion);
     expect(written.containsKey('personaId'), isTrue);
     expect(written['personaId'], isNull);
     // A field from a newer version never passes as an older document.
@@ -187,7 +187,7 @@ void main() {
     stripFieldsAfterV7(legacy);
     expect(_decode(legacy).resources.characterWorldbookId, isNull);
     final written = ChatSessionMapper.encode(_decode(legacy));
-    expect(written['version'], 8);
+    expect(written['version'], ChatSessionMapper.currentVersion);
     final resources = written['resources'] as Map;
     expect(resources.containsKey('characterWorldbook'), isTrue);
     expect(resources['characterWorldbook'], isNull);
@@ -335,7 +335,7 @@ void main() {
   });
 
   final invalid = <String, void Function(Map<String, dynamic>)>{
-    'unsupported version': (d) => d['version'] = 9,
+    'unsupported version': (d) => d['version'] = ChatSessionMapper.currentVersion + 1,
     'noninteger version': (d) => d['version'] = 1.0,
     'missing required null': (d) => d.remove('failure'),
     'missing persona reference': (d) => d.remove('personaId'),

@@ -8,6 +8,7 @@ Future<void> showGalgameBacklog(
   BuildContext context,
   List<GalgameBacklogEntry> entries, {
   List<VoidCallback?> onEdit = const [],
+  List<VoidCallback?> onMessageActions = const [],
 }) => showModalBottomSheet<void>(
   context: context,
   useSafeArea: true,
@@ -15,15 +16,18 @@ Future<void> showGalgameBacklog(
   constraints: const BoxConstraints(maxWidth: 560),
   builder: (context) => FractionallySizedBox(
     heightFactor: 0.74,
-    child: _GalgameBacklog(entries: entries, onEdit: onEdit),
+    child: _GalgameBacklog(entries: entries, onEdit: onEdit,
+        onMessageActions: onMessageActions),
   ),
 );
 
 class _GalgameBacklog extends StatelessWidget {
-  const _GalgameBacklog({required this.entries, required this.onEdit});
+  const _GalgameBacklog({required this.entries, required this.onEdit,
+    required this.onMessageActions});
 
   final List<GalgameBacklogEntry> entries;
   final List<VoidCallback?> onEdit;
+  final List<VoidCallback?> onMessageActions;
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +79,15 @@ class _GalgameBacklog extends StatelessWidget {
                         fontSize: nyx.readingSize,
                       ),
                     ),
+                    if (index < onMessageActions.length && onMessageActions[index] != null)
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          onMessageActions[index]!();
+                        },
+                        icon: const Icon(Icons.more_horiz_rounded),
+                        label: const Text('消息操作'),
+                      ),
                     if (index < onEdit.length && onEdit[index] != null)
                       TextButton.icon(
                         onPressed: () {

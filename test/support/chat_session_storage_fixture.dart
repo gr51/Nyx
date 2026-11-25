@@ -22,9 +22,18 @@ CharacterCard storageCharacter({
   portraitPath: portraitPath,
 );
 
-/// Removes what versions 1-7 did not store yet: the reference to the
-/// character's own worldbook (added in 8).
+/// Removes timing (v9) and message visibility (v10) for legacy fixtures.
+void stripFieldsAfterV8(Map<String, dynamic> document) {
+  document.remove('worldbookTiming');
+  document.remove('openingVisibility');
+  for (final turn in document['turns'] as List) {
+    (turn as Map).remove('userVisibility');
+    turn.remove('assistantVisibility');
+  }
+}
+
 void stripFieldsAfterV7(Map<String, dynamic> document) {
+  stripFieldsAfterV8(document);
   (document['resources'] as Map?)?.remove('characterWorldbook');
 }
 

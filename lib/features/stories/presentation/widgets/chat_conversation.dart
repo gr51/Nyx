@@ -168,6 +168,10 @@ class _ChatConversationState extends State<ChatConversation> {
         for (final turn in widget.messages.whereType<ChatDialogueMessage>())
           turn.onEdit,
       ],
+      onMessageActions: [
+        for (final turn in widget.messages.whereType<ChatDialogueMessage>())
+          () => turn.showContextSheet(context),
+      ],
     );
   }
 
@@ -226,6 +230,8 @@ class _ChatConversationState extends State<ChatConversation> {
             : null,
         onOpenBacklog: _openBacklog,
         onEdit: turn.onEdit,
+        onMessageActions: () => turn.showContextSheet(context),
+        onReveal: turn.onReveal,
         background: widget.stageBackground,
         sprite: widget.stageSprite,
         draft: _draft,

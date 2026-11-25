@@ -8,6 +8,7 @@ import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session_failure.dart';
 import '../../domain/models/chat_session_snapshot.dart';
@@ -24,6 +25,7 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
+  static const currentVersion = 10;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -85,7 +87,7 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 9,
+      'version': currentVersion,
       'worldbookTiming': ChatWorldbookTimingMapper.encode(value.worldbookTiming),
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
@@ -121,6 +123,7 @@ abstract final class ChatSessionMapper {
       },
       // The rendered greeting and the original character template are distinct.
       'opening': value.opening,
+      'openingVisibility': value.openingVisibility.name,
       'draft': value.draft,
       'restoredTurnId': value.restoredTurnId,
       'failure': value.failure?.name,
@@ -130,6 +133,8 @@ abstract final class ChatSessionMapper {
           <String, Object?>{
             'id': turn.id,
             'userText': turn.userText,
+            'userVisibility': turn.userVisibility.name,
+            'assistantVisibility': turn.assistantVisibility.name,
             'assistantText': turn.assistantText,
             'status': turn.status.name,
             'failure': turn.failure?.name,
@@ -176,7 +181,7 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 9) _invalid();
+    if (version is! int || version < 1 || version > currentVersion) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -185,6 +190,7 @@ abstract final class ChatSessionMapper {
       if (version >= 5) 'pluginGrants',
       if (version >= 7) 'personaId',
       if (version >= 9) 'worldbookTiming',
+      if (version >= 10) 'openingVisibility',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -211,14 +217,27 @@ abstract final class ChatSessionMapper {
         ..._turnKeys,
         if (version >= 2) 'routing',
         if (version >= 4) 'resources',
+        if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
       });
       final id = _text(entry, 'id', 160, nonempty: true);
       if (_turnId.stringMatch(id) != id || !ids.add(id)) _invalid();
       final status = _enum(ChatTurnStatus.values, entry['status']);
       final failure = _failure(entry['failure']);
-      final user = _text(entry, 'userText', maxUserText, nonempty: true);
+      final userVisibility = version >= 10
+          ? _enum(ChatMessageVisibility.values, entry['userVisibility'])
+          : ChatMessageVisibility.visible;
+      final assistantVisibility = version >= 10
+          ? _enum(ChatMessageVisibility.values, entry['assistantVisibility'])
+          : ChatMessageVisibility.visible;
+      final user = _text(entry, 'userText', maxUserText,
+          nonempty: userVisibility != ChatMessageVisibility.deleted);
       final assistant = _text(entry, 'assistantText', maxAssistantText);
-      if ((status == ChatTurnStatus.complete && assistant.trim().isEmpty) ||
+      if ((userVisibility == ChatMessageVisibility.deleted && user.isNotEmpty) ||
+          (assistantVisibility == ChatMessageVisibility.deleted && assistant.isNotEmpty) ||
+          (status == ChatTurnStatus.generating &&
+              (!userVisibility.includedInHistory || !assistantVisibility.includedInHistory)) ||
+          (status == ChatTurnStatus.complete && assistant.trim().isEmpty &&
+              assistantVisibility != ChatMessageVisibility.deleted) ||
           ((status == ChatTurnStatus.complete ||
                   status == ChatTurnStatus.generating) &&
               failure != null) ||
@@ -231,6 +250,8 @@ abstract final class ChatSessionMapper {
         ChatTurn(
           id: id,
           userText: user,
+          userVisibility: userVisibility,
+          assistantVisibility: assistantVisibility,
           assistantText: assistant,
           status: status,
           failure: failure,
@@ -254,16 +275,24 @@ abstract final class ChatSessionMapper {
       if (restored is! String || turns.isEmpty) _invalid();
       final last = turns.last;
       if (last.id != restored ||
+          last.userVisibility == ChatMessageVisibility.deleted ||
+          last.assistantVisibility == ChatMessageVisibility.deleted ||
           draft.trim() != last.userText.trim() ||
           last.status == ChatTurnStatus.complete ||
           last.status == ChatTurnStatus.generating) {
         _invalid();
       }
     }
+    final opening = _text(root, 'opening', maxCharacterText);
+    final openingVisibility = version >= 10
+        ? _enum(ChatMessageVisibility.values, root['openingVisibility'])
+        : ChatMessageVisibility.visible;
+    if (openingVisibility == ChatMessageVisibility.deleted && opening.isNotEmpty) _invalid();
     return ChatSessionSnapshot(
       id: fileId,
       character: character,
-      opening: _text(root, 'opening', maxCharacterText),
+      opening: opening,
+      openingVisibility: openingVisibility,
       createdAt: created,
       updatedAt: updated,
       revision: revision,
