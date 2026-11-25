@@ -158,6 +158,9 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     preventRecursion: field('preventRecursion', 'prevent_recursion') == true,
     // Newer files give the recursion level to wait for instead of a switch.
     delayUntilRecursion: delay == true || (delay is num && delay > 0),
+    sticky: _timing(field('sticky', 'sticky')),
+    cooldown: _timing(field('cooldown', 'cooldown')),
+    delay: _timing(field('delay', 'delay')),
     ignoreBudget: field('ignoreBudget', 'ignore_budget') == true,
     group: importLine(
       field('group', 'group'),
@@ -172,6 +175,10 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     ),
   );
 }
+
+int? _timing(Object? value) => value is num && value.isFinite && value >= 1
+    ? value.round().clamp(1, WorldbookEntry.maxTiming)
+    : null;
 
 /// Where the entry is sent, with the depth that position fixes if any.
 /// Null for an entry SillyTavern would not send by itself: one that is only

@@ -3,6 +3,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
@@ -43,6 +44,7 @@ final class ChatSession {
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
       resources = snapshot.resources,
+      worldbookTiming = snapshot.worldbookTiming,
       pluginGrants = snapshot.pluginGrants,
       revision = snapshot.revision + (snapshot.wasInterrupted ? 1 : 0),
       savedRevision = snapshot.revision,
@@ -70,6 +72,7 @@ final class ChatSession {
   Persona? persona;
   ChatAppearanceOverrides? appearanceOverrides;
   ChatResourceSelection resources;
+  WorldbookTimingCheckpoint? worldbookTiming;
   List<ChatPluginGrant> pluginGrants = const [];
   final List<ChatTurn> turns = [];
   List<ChatRoutingCursor> routingCursors = const [];
@@ -168,6 +171,7 @@ final class ChatSession {
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
     resources: resources,
+    worldbookTiming: worldbookTiming,
     pluginGrants: pluginGrants,
     turns: turns,
     routingCursors: routingCursors,
@@ -179,6 +183,16 @@ final class ChatSession {
   /// The conversation up to and including [pending], as resources read it.
   List<ChatMessage> historyFor(ChatTurn pending) =>
       buildChatHistory(opening: openingText, turns: turns, pending: pending);
+
+  int worldbookMessageCountFor(ChatTurn pending) {
+    var count = openingText.trim().isEmpty ? 0 : 1;
+    for (final turn in turns) {
+      if (turn.id == pending.id) break;
+      count++;
+      if (turn.assistantText.isNotEmpty) count++;
+    }
+    return count + 1;
+  }
 
   /// The whole request around [history], laid out by [preset] or, without
   /// one, by the standard preset. [lore] is activated worldbook text.

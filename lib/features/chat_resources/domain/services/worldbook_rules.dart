@@ -36,6 +36,9 @@ WorldbookProblem? checkWorldbook(Worldbook book) {
         !_within(entry.depth, 0, WorldbookEntry.maxDepth) ||
         !_within(entry.probability, 0, 100) ||
         !_within(entry.groupWeight, 1, WorldbookEntry.maxGroupWeight) ||
+        [entry.sticky, entry.cooldown, entry.delay].any(
+          (value) => value != null && !_within(value, 0, WorldbookEntry.maxTiming),
+        ) ||
         (scanDepth != null &&
             !_within(scanDepth, 0, WorldbookEntry.maxScanDepth))) {
       return WorldbookProblem.invalid;

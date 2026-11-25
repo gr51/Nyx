@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
@@ -38,6 +39,7 @@ final class ChatResourceCompileResult {
     required List<ChatResourcePin> pins,
     this.preset,
     this.lore = const ActivatedLore.none(),
+    this.timing = const WorldbookTimingState.empty(),
     List<RegexRule> rules = const [],
   }) : pins = List.unmodifiable(pins),
        rules = List.unmodifiable(rules);
@@ -49,6 +51,7 @@ final class ChatResourceCompileResult {
 
   /// Text of the activated worldbook entries, sorted by where it is sent.
   final ActivatedLore lore;
+  final WorldbookTimingState timing;
 
   /// The rules switched on, in the order they run. Running them is left to
   /// the caller, for matching may not be done in passing.
@@ -99,6 +102,8 @@ final class ChatResourceCompiler {
     required List<ChatMessage> messages,
     MacroContext? macros,
     Random? random,
+    WorldbookTimingState timing = const WorldbookTimingState.empty(),
+    int? messageCount,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -106,19 +111,23 @@ final class ChatResourceCompiler {
         'Messages must end in the current user prompt',
       );
     }
+    final activation = evaluateWorldbooks(
+      books: resources.whereType<Worldbook>().toList(),
+      messages: [
+        for (final message in messages)
+          macros == null
+              ? message.content
+              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
+      ],
+      expand: macros == null ? null : (text) => expandMacros(text, macros),
+      random: random,
+      timing: timing,
+      messageCount: messageCount,
+    );
     return ChatResourceCompileResult(
       preset: resources.whereType<Preset>().firstOrNull,
-      lore: activateWorldbooks(
-        books: resources.whereType<Worldbook>().toList(),
-        messages: [
-          for (final message in messages)
-            macros == null
-                ? message.content
-                : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
-        ],
-        expand: macros == null ? null : (text) => expandMacros(text, macros),
-        random: random,
-      ),
+      lore: activation.lore,
+      timing: activation.timing,
       rules: rulesOf(resources),
       pins: [
         for (final resource in resources)

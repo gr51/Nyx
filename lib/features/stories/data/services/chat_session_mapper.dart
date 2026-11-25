@@ -18,6 +18,7 @@ import 'chat_plugin_grant_mapper.dart';
 import 'chat_resource_mapper.dart';
 import 'chat_session_target_mapper.dart';
 import 'chat_session_recovery.dart';
+import 'chat_worldbook_timing_mapper.dart';
 
 abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
@@ -84,7 +85,8 @@ abstract final class ChatSessionMapper {
     if (!isSafeId(value.id)) _invalid();
     if (value.turns.length > maxTurns) _tooLarge();
     final document = <String, Object?>{
-      'version': 8,
+      'version': 9,
+      'worldbookTiming': ChatWorldbookTimingMapper.encode(value.worldbookTiming),
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
@@ -174,7 +176,7 @@ abstract final class ChatSessionMapper {
   }) {
     if (value is! Map<String, Object?>) _invalid();
     final version = value['version'];
-    if (version is! int || version < 1 || version > 8) _invalid();
+    if (version is! int || version < 1 || version > 9) _invalid();
     final root = _object(value, {
       ..._rootKeys,
       if (version >= 2) 'routingCursors',
@@ -182,6 +184,7 @@ abstract final class ChatSessionMapper {
       if (version >= 4) 'resources',
       if (version >= 5) 'pluginGrants',
       if (version >= 7) 'personaId',
+      if (version >= 9) 'worldbookTiming',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -278,6 +281,11 @@ abstract final class ChatSessionMapper {
               characterWorldbook: version >= 8,
             )
           : const ChatResourceSelection.empty(),
+      worldbookTiming: version >= 9
+          ? ChatWorldbookTimingMapper.decode(
+              root['worldbookTiming'], turns.lastOrNull?.id,
+            )
+          : null,
       pluginGrants: version >= 5
           ? ChatPluginGrantMapper.decode(root['pluginGrants'])
           : const [],

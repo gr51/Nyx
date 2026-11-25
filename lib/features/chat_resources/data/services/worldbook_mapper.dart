@@ -33,6 +33,9 @@ abstract final class WorldbookMapper {
           'excludeRecursion': entry.excludeRecursion,
           'preventRecursion': entry.preventRecursion,
           'delayUntilRecursion': entry.delayUntilRecursion,
+          'sticky': entry.sticky,
+          'cooldown': entry.cooldown,
+          'delay': entry.delay,
           'ignoreBudget': entry.ignoreBudget,
           'group': entry.group,
           'groupOverride': entry.groupOverride,
@@ -64,7 +67,7 @@ abstract final class WorldbookMapper {
   }
 
   static WorldbookEntry _entry(Object? value) {
-    final map = jsonObject(value, const {
+    final map = jsonObject(value, {
       'id',
       'name',
       'keys',
@@ -84,6 +87,9 @@ abstract final class WorldbookMapper {
       'excludeRecursion',
       'preventRecursion',
       'delayUntilRecursion',
+      if (value is Map && value.containsKey('sticky')) 'sticky',
+      if (value is Map && value.containsKey('cooldown')) 'cooldown',
+      if (value is Map && value.containsKey('delay')) 'delay',
       'ignoreBudget',
       'group',
       'groupOverride',
@@ -113,6 +119,9 @@ abstract final class WorldbookMapper {
       excludeRecursion: jsonBool(map, 'excludeRecursion'),
       preventRecursion: jsonBool(map, 'preventRecursion'),
       delayUntilRecursion: jsonBool(map, 'delayUntilRecursion'),
+      sticky: jsonOptional<int>(map, 'sticky'),
+      cooldown: jsonOptional<int>(map, 'cooldown'),
+      delay: jsonOptional<int>(map, 'delay'),
       ignoreBudget: jsonBool(map, 'ignoreBudget'),
       group: jsonString(map, 'group'),
       groupOverride: jsonBool(map, 'groupOverride'),

@@ -48,6 +48,9 @@ final class WorldbookEntry {
     this.excludeRecursion = false,
     this.preventRecursion = false,
     this.delayUntilRecursion = false,
+    this.sticky,
+    this.cooldown,
+    this.delay,
     this.ignoreBudget = false,
     this.group = '',
     this.groupOverride = false,
@@ -62,6 +65,7 @@ final class WorldbookEntry {
   static const maxScanDepth = 1000;
   static const defaultGroupWeight = 100;
   static const maxGroupWeight = 10000;
+  static const maxTiming = 10000;
 
   final String id;
 
@@ -108,6 +112,15 @@ final class WorldbookEntry {
   /// Only activated by the text of other entries.
   final bool delayUntilRecursion;
 
+  /// Message interval starting at activation, with an exclusive end.
+  final int? sticky;
+
+  /// Message interval after activation, or after sticky expires.
+  final int? cooldown;
+
+  /// Minimum conversation message count before the entry can activate.
+  final int? delay;
+
   /// Sent even when the length budget is used up.
   final bool ignoreBudget;
 
@@ -144,6 +157,9 @@ final class WorldbookEntry {
     bool? excludeRecursion,
     bool? preventRecursion,
     bool? delayUntilRecursion,
+    int? Function()? sticky,
+    int? Function()? cooldown,
+    int? Function()? delay,
     bool? ignoreBudget,
     String? group,
     bool? groupOverride,
@@ -171,6 +187,9 @@ final class WorldbookEntry {
     excludeRecursion: excludeRecursion ?? this.excludeRecursion,
     preventRecursion: preventRecursion ?? this.preventRecursion,
     delayUntilRecursion: delayUntilRecursion ?? this.delayUntilRecursion,
+    sticky: sticky == null ? this.sticky : sticky(),
+    cooldown: cooldown == null ? this.cooldown : cooldown(),
+    delay: delay == null ? this.delay : delay(),
     ignoreBudget: ignoreBudget ?? this.ignoreBudget,
     group: group ?? this.group,
     groupOverride: groupOverride ?? this.groupOverride,
@@ -196,6 +215,9 @@ final class WorldbookEntry {
     excludeRecursion,
     preventRecursion,
     delayUntilRecursion,
+    sticky,
+    cooldown,
+    delay,
     ignoreBudget,
     group,
     groupOverride,

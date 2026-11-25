@@ -1,6 +1,7 @@
 // 保存单次生成的身份、草稿版本和取消句柄，隔离迟到结果与后续用户输入。
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 
 import '../../domain/models/chat_message.dart';
@@ -39,8 +40,13 @@ final class ChatGenerationAttempt {
   List<RegexRule> rules = const [];
   List<ChatRoutingCursor>? previousCursors;
   List<ChatRoutingCursor>? allocatedCursors;
+  WorldbookTimingCheckpoint? previousWorldbookTiming;
+  WorldbookTimingCheckpoint? allocatedWorldbookTiming;
 
   void rollbackAllocation() {
+    if (identical(session.worldbookTiming, allocatedWorldbookTiming)) {
+      session.worldbookTiming = previousWorldbookTiming;
+    }
     if (identical(session.routingCursors, allocatedCursors)) {
       session.routingCursors = previousCursors ?? const [];
     }

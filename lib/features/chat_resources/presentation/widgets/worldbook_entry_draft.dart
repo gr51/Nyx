@@ -16,6 +16,9 @@ final class WorldbookEntryDraft {
       order = TextEditingController(text: '${initial.order}'),
       probability = TextEditingController(text: '${initial.probability}'),
       scanDepth = TextEditingController(text: '${initial.scanDepth ?? ''}'),
+      sticky = TextEditingController(text: '${initial.sticky ?? ''}'),
+      cooldown = TextEditingController(text: '${initial.cooldown ?? ''}'),
+      delay = TextEditingController(text: '${initial.delay ?? ''}'),
       group = TextEditingController(text: initial.group),
       groupWeight = TextEditingController(text: '${initial.groupWeight}'),
       choices = ValueNotifier(initial);
@@ -35,6 +38,9 @@ final class WorldbookEntryDraft {
 
   /// Empty follows the scan settings in effect.
   final TextEditingController scanDepth;
+  final TextEditingController sticky;
+  final TextEditingController cooldown;
+  final TextEditingController delay;
   final TextEditingController group;
   final TextEditingController groupWeight;
 
@@ -51,6 +57,9 @@ final class WorldbookEntryDraft {
     order,
     probability,
     scanDepth,
+    sticky,
+    cooldown,
+    delay,
     group,
     groupWeight,
   ];
@@ -75,6 +84,15 @@ final class WorldbookEntryDraft {
         ? null
         : _number(scanDepth, 0, WorldbookEntry.maxScanDepth) ??
               initial.scanDepth,
+    sticky: () => sticky.text.isEmpty
+        ? null
+        : _number(sticky, 0, WorldbookEntry.maxTiming) ?? initial.sticky,
+    cooldown: () => cooldown.text.isEmpty
+        ? null
+        : _number(cooldown, 0, WorldbookEntry.maxTiming) ?? initial.cooldown,
+    delay: () => delay.text.isEmpty
+        ? null
+        : _number(delay, 0, WorldbookEntry.maxTiming) ?? initial.delay,
     group: group.text.trim(),
     groupWeight:
         _number(groupWeight, 1, WorldbookEntry.maxGroupWeight) ??

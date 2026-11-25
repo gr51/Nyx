@@ -1,4 +1,5 @@
 // 保存与可变会话分离的设置、角色、回合及草稿快照，不携带凭据。
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 
@@ -22,6 +23,7 @@ final class ChatSessionSnapshot {
     this.personaId,
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
+    this.worldbookTiming,
     Iterable<ChatPluginGrant> pluginGrants = const [],
     List<ChatRoutingCursor> routingCursors = const [],
     this.draft = '',
@@ -45,6 +47,7 @@ final class ChatSessionSnapshot {
   final String? personaId;
   final ChatAppearanceOverrides? appearanceOverrides;
   final ChatResourceSelection resources;
+  final WorldbookTimingCheckpoint? worldbookTiming;
   final List<ChatPluginGrant> pluginGrants;
   final List<ChatTurn> turns;
   final List<ChatRoutingCursor> routingCursors;
@@ -74,6 +77,7 @@ final class ChatSessionSnapshot {
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,
     resources: resources,
+    worldbookTiming: worldbookTiming,
     pluginGrants: pluginGrants,
     turns: turns ?? this.turns,
     routingCursors: routingCursors,
