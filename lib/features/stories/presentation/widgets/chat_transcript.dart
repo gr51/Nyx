@@ -5,7 +5,6 @@ class ChatTranscript extends StatefulWidget {
   const ChatTranscript({
     super.key,
     required this.header,
-    this.searchBar,
     required this.messages,
     required this.emptyState,
     this.status,
@@ -13,7 +12,6 @@ class ChatTranscript extends StatefulWidget {
   });
 
   final Widget header;
-  final Widget? searchBar;
   final List<Widget> messages;
   final Widget emptyState;
   final Widget? status;
@@ -116,12 +114,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
               controller: _scroll,
               primary: false,
               slivers: [
-                PinnedHeaderSliver(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [widget.header, ?widget.searchBar],
-                  ),
-                ),
+                PinnedHeaderSliver(child: widget.header),
                 if (widget.messages.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,

@@ -20,6 +20,7 @@ import 'package:nyx/features/stories/presentation/widgets/chat_history_drawer.da
 import 'package:nyx/features/stories/presentation/widgets/chat_history_tile.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_session_save_status.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_transcript.dart';
+import 'package:nyx/features/stories/presentation/widgets/in_chat_search_bar.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
@@ -151,6 +152,54 @@ void main() {
     await tester.tap(_openTile(id));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('搜索只读当前会话，切换会话清空查询且保留草稿和原文', (tester) async {
+    final first = _snapshot(
+      'search-first',
+      title: '目标提问',
+      reply: '目标回答',
+      draft: '原始草稿',
+    );
+    final second = _snapshot(
+      'search-second',
+      day: 2,
+      title: '别的提问',
+      reply: '别的回答',
+    );
+    sessions.records.addAll({first.id: first, second.id: second});
+    await launch(tester);
+    await open(tester, first.id);
+    await tester.tap(find.byTooltip('打开当前会话侧栏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '会话内搜索'));
+    await tester.pumpAndSettle();
+    final search = find.descendant(
+      of: find.byType(InChatSearchBar),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(search, '目标');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('1/2'), findsOneWidget);
+    await tester.tap(find.byTooltip('下一个匹配'));
+    await tester.pumpAndSettle();
+    expect(find.text('2/2'), findsOneWidget);
+    expect(find.text('原始草稿'), findsOneWidget);
+    expect(sessions.saveAttempts, 0);
+
+    await open(tester, second.id);
+    expect(tester.widget<TextField>(search).controller!.text, isEmpty);
+    expect(find.text('2/2'), findsNothing);
+    await tester.enterText(search, '目标');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配'), findsOneWidget);
+    expect(sessions.saveAttempts, 0);
+    expect(sessions.records[first.id], same(first));
+    expect(sessions.records[second.id], same(second));
+    expect(generation.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('冷启动只读取列表，按时间排序，打开后恢复完整内容与草稿', (tester) async {
     final longTitle = List.filled(12, '完整合成标题').join('，');

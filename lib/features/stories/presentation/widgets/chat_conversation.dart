@@ -4,6 +4,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 
 import 'chat_composer.dart';
 import 'chat_dialogue_message.dart';
+import 'chat_search_transcript.dart';
 import 'chat_transcript.dart';
 import 'galgame_backlog.dart';
 import 'nyx_galgame_stage.dart';
@@ -16,7 +17,9 @@ class ChatConversation extends StatefulWidget {
     required this.messages,
     required this.emptyState,
     required this.onOpenActions,
-    this.searchBar,
+    this.searchOpen = false,
+    this.onCloseSearch,
+    this.onSearchQueryChanged,
     this.draftController,
     this.stageBackground,
     this.stageSprite,
@@ -28,7 +31,9 @@ class ChatConversation extends StatefulWidget {
   });
 
   final Widget header;
-  final Widget? searchBar;
+  final bool searchOpen;
+  final VoidCallback? onCloseSearch;
+  final ValueChanged<String>? onSearchQueryChanged;
   final List<Widget> messages;
   final Widget emptyState;
   final VoidCallback onOpenActions;
@@ -111,16 +116,14 @@ class _ChatConversationState extends State<ChatConversation> {
 
   @override
   Widget build(BuildContext context) {
-    final turn = context.nyx.layoutMode == NyxLayoutMode.galgame
+    final turn =
+        !widget.searchOpen && context.nyx.layoutMode == NyxLayoutMode.galgame
         ? _latestDialogue()
         : null;
     if (turn != null) {
       final index = _replyIndex(turn);
       return NyxGalgameStage(
-        header: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [widget.header, ?widget.searchBar],
-        ),
+        header: widget.header,
         speaker: turn.speakerLabel,
         text: turn.textAt(index),
         replyIndex: index,
@@ -143,23 +146,32 @@ class _ChatConversationState extends State<ChatConversation> {
       );
     }
 
+    final messages = [
+      for (final message in widget.messages)
+        if (message is ChatDialogueMessage)
+          message.withReply(_replyIndex(message))
+        else
+          message,
+    ];
     return Column(
       children: [
         Expanded(
-          child: ChatTranscript(
-            header: widget.header,
-            searchBar: widget.searchBar,
-            emptyState: widget.emptyState,
-            status: widget.status,
-            latestRequest: _latestRequest,
-            messages: [
-              for (final message in widget.messages)
-                if (message is ChatDialogueMessage)
-                  message.withReply(_replyIndex(message))
-                else
-                  message,
-            ],
-          ),
+          child: widget.searchOpen
+              ? ChatSearchTranscript(
+                  header: widget.header,
+                  emptyState: widget.emptyState,
+                  status: widget.status,
+                  onClose: widget.onCloseSearch ?? () {},
+                  onQueryChanged: widget.onSearchQueryChanged,
+                  messages: messages,
+                )
+              : ChatTranscript(
+                  header: widget.header,
+                  emptyState: widget.emptyState,
+                  status: widget.status,
+                  latestRequest: _latestRequest,
+                  messages: messages,
+                ),
         ),
         ChatComposer(
           controller: _draft,

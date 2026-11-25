@@ -30,7 +30,6 @@ import '../widgets/chat_header.dart';
 import '../widgets/chat_history_drawer.dart';
 import '../widgets/chat_session_status.dart';
 import '../widgets/current_session_drawer.dart';
-import '../widgets/in_chat_search_bar.dart';
 
 /// Chat presentation and overlays; the app owns all destination navigation.
 class ChatPage extends StatefulWidget {
@@ -624,12 +623,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _scaffoldKey.currentState?.openEndDrawer();
             },
           ),
-          searchBar: _searchOpen
-              ? InChatSearchBar(
-                  onQueryChanged: widget.onSearchQueryChanged ?? (_) {},
-                  onClose: () => setState(() => _searchOpen = false),
-                )
-              : null,
+          searchOpen: _searchOpen,
+          onSearchQueryChanged: widget.onSearchQueryChanged,
+          onCloseSearch: () => setState(() => _searchOpen = false),
           messages: presentChatMessages(
             character: character,
             opening:
