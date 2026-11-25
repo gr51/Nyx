@@ -238,6 +238,7 @@ abstract final class ChatSessionSettingsRoutes {
                       title: title,
                       repository: model.resources,
                       initialSelection: initialSelection,
+                      characterId: model.currentSession!.character.id,
                       characterWorldbookId: characterWorldbookId(
                         model.currentSession!.character.id,
                       ),
