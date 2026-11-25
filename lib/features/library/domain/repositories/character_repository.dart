@@ -7,6 +7,7 @@ import '../models/character_organization.dart';
 abstract interface class CharacterRepository {
   Future<List<CharacterCard>> loadImported();
   Future<SavedCharacter> saveImport(CharacterImportDraft draft);
+  Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original});
   Future<Map<String, CharacterOrganization>> loadOrganization();
   Future<CharacterOrganization> updateOrganization(
     String id, {
@@ -17,3 +18,10 @@ abstract interface class CharacterRepository {
 }
 
 typedef SavedCharacter = ({CharacterCard card, bool added});
+
+enum CharacterSaveIssue { invalidDraft, readOnly, conflict, unavailable }
+
+final class CharacterSaveException implements Exception {
+  const CharacterSaveException(this.issue);
+  final CharacterSaveIssue issue;
+}

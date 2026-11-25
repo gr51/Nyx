@@ -14,6 +14,7 @@ import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../services/character_card_decoder.dart';
 import '../services/character_card_encoder.dart';
+import '../services/character_card_document_editor.dart';
 import '../services/character_organization_mapper.dart';
 import '../services/character_organization_store.dart';
 
@@ -24,6 +25,9 @@ final class LocalCharacterRepository implements CharacterRepository {
   });
 
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
+  static final _createdId = RegExp(r'^[0-9a-f]{32}$');
+  bool _validId(String id) => _importId.stringMatch(id) == id ||
+      _createdId.stringMatch(id) == id;
   final Future<Directory> Function() _documentsDirectory;
   final SaveLocalDocument _saveDocument;
 
@@ -60,7 +64,7 @@ final class LocalCharacterRepository implements CharacterRepository {
   }
 
   Future<Uint8List> _readExportSource(String id) async {
-    if (!_importId.hasMatch(id)) {
+    if (!_validId(id)) {
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
     }
     try {
@@ -137,9 +141,101 @@ final class LocalCharacterRepository implements CharacterRepository {
     List<String>? tags,
   }) => _organization.update(id, isFavorite: isFavorite, tags: tags);
 
-  Future<Directory> _root() async {
+  Future<Directory> _root({bool create = false}) async {
     final documents = await _documentsDirectory();
-    return Directory.fromUri(documents.uri.resolve('characters-v1/'));
+    await _checkDirectory(documents);
+    final root = Directory.fromUri(documents.uri.resolve('characters-v1/'));
+    if (create && await _type(root) == FileSystemEntityType.notFound) {
+      await root.create();
+    }
+    await _checkDirectory(root, allowMissing: !create);
+    return root;
+  }
+
+  Future<FileSystemEntityType> _type(Directory directory) =>
+      FileSystemEntity.type(directory.path, followLinks: false);
+
+  Future<void> _checkDirectory(Directory directory, {bool allowMissing = false}) async {
+    final type = await _type(directory);
+    if (type != FileSystemEntityType.directory &&
+        !(allowMissing && type == FileSystemEntityType.notFound)) {
+      throw const FileSystemException('Invalid character directory');
+    }
+  }
+
+  AtomicDocumentFile _storage(Directory directory) => AtomicDocumentFile(
+    fileName: 'card.json', maxBytes: maxCardDocumentBytes,
+    documentsDirectory: () async {
+      await _checkDirectory(await _root());
+      await _checkDirectory(directory);
+      return directory;
+    },
+  );
+
+  Future<T> _exclusive<T>(String id, Future<T> Function(Directory) action) async {
+    if (!_validId(id)) throw ArgumentError.value(id, 'id');
+    final root = await _root(create: true);
+    return AtomicDocumentFile(
+      fileName: '$id.lock', maxBytes: 1,
+      documentsDirectory: () async => root,
+    ).exclusive(() async {
+      await _checkDirectory(root);
+      final directory = Directory.fromUri(root.uri.resolve('$id/'));
+      await _checkDirectory(directory, allowMissing: true);
+      return action(directory);
+    });
+  }
+
+  @override
+  Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original}) async {
+    if (draft.source != TestCharacterSource.imported ||
+        (original != null && original.source != TestCharacterSource.imported)) {
+      throw const CharacterSaveException(CharacterSaveIssue.readOnly);
+    }
+    if (!_validId(draft.id) ||
+        (original == null && (_createdId.stringMatch(draft.id) != draft.id || draft.hasLorebook)) ||
+        (original != null && original.id != draft.id)) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    try {
+      return await _exclusive(draft.id, (directory) async {
+        final exists = await _type(directory) == FileSystemEntityType.directory;
+        if (exists != (original != null)) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
+        final source = exists ? await _storage(directory).read() : null;
+        final baseline = source == null ? null : decodeCharacterDocument(source, id: draft.id);
+        if (original != null && (baseline == null || !sameEditableCharacter(original, baseline))) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
+        final next = editCharacterDocument(draft, source: source, baseline: baseline);
+        final decoded = decodeCharacterDocument(next, id: draft.id);
+        if (!sameEditableCharacter(draft, decoded)) {
+          throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+        }
+        final result = exists ? await _withPortrait(decoded, directory) : decoded;
+        if (exists) {
+          await _storage(directory).replace(expected: source, next: next);
+        } else {
+          final root = await _root();
+          final staging = await root.createTemp('.card-');
+          try {
+            await _storage(staging).replace(expected: null, next: next);
+            if (await _type(directory) != FileSystemEntityType.notFound) {
+              throw const CharacterSaveException(CharacterSaveIssue.conflict);
+            }
+            await staging.rename(directory.path);
+          } finally {
+            if (await _type(staging) == FileSystemEntityType.directory) {
+              await staging.delete(recursive: true);
+            }
+          }
+        }
+        return (card: result, added: !exists);
+      });
+    } on DocumentConflictException {
+      throw const CharacterSaveException(CharacterSaveIssue.conflict);
+    }
   }
 
   @override
@@ -149,9 +245,8 @@ final class LocalCharacterRepository implements CharacterRepository {
     final cards = <CharacterCard>[];
     await for (final entity in root.list(followLinks: false)) {
       if (entity is! Directory) continue;
-      final parts = entity.uri.pathSegments;
-      final id = parts[parts.length - 2];
-      if (_importId.hasMatch(id)) cards.add(await _readCard(entity, id));
+      final id = entity.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+      if (_validId(id)) cards.add(await _readCard(entity, id));
     }
     cards.sort((a, b) {
       final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -163,10 +258,13 @@ final class LocalCharacterRepository implements CharacterRepository {
   @override
   Future<SavedCharacter> saveImport(CharacterImportDraft draft) async {
     final id = draft.card.id;
-    if (!_importId.hasMatch(id)) throw ArgumentError.value(id, 'id');
+    if (_importId.stringMatch(id) != id) throw ArgumentError.value(id, 'id');
+    return _exclusive(id, (destination) => _saveImport(draft, destination));
+  }
+
+  Future<SavedCharacter> _saveImport(CharacterImportDraft draft, Directory destination) async {
+    final id = draft.card.id;
     final root = await _root();
-    await root.create(recursive: true);
-    final destination = Directory.fromUri(root.uri.resolve('$id/'));
     if (await destination.exists()) {
       return (card: await _readCard(destination, id), added: false);
     }
@@ -197,15 +295,21 @@ final class LocalCharacterRepository implements CharacterRepository {
   }
 
   Future<CharacterCard> _readCard(Directory directory, String id) async {
-    final document = _document(directory);
-    if (await document.length() > maxCardDocumentBytes) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+    final bytes = await _storage(directory).read();
+    if (bytes == null) {
+      throw const CharacterImportException(CharacterImportIssue.invalidCard);
     }
-    final card = decodeCharacterDocument(await document.readAsBytes(), id: id);
+    return _withPortrait(decodeCharacterDocument(bytes, id: id), directory);
+  }
+
+  Future<CharacterCard> _withPortrait(CharacterCard card, Directory directory) async {
     final portrait = _portrait(directory);
-    return await portrait.exists()
-        ? card.withPortraitPath(portrait.path)
-        : card;
+    final type = await FileSystemEntity.type(portrait.path, followLinks: false);
+    if (type == FileSystemEntityType.notFound) return card;
+    if (type != FileSystemEntityType.file) {
+      throw const FileSystemException('Invalid character portrait');
+    }
+    return card.withPortraitPath(portrait.path);
   }
 
   File _document(Directory directory) =>

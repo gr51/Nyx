@@ -52,6 +52,17 @@ final class MemoryCharacterRepository implements CharacterRepository {
   Future<List<CharacterCard>> loadImported() async => cards.values.toList();
 
   @override
+  Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original}) async {
+    saveAttempts++;
+    if (failSave) throw const FormatException('test save failure');
+    if (cards.containsKey(draft.id) != (original != null)) {
+      throw const CharacterSaveException(CharacterSaveIssue.conflict);
+    }
+    cards[draft.id] = draft.frozen();
+    return (card: cards[draft.id]!, added: original == null);
+  }
+
+  @override
   Future<SavedCharacter> saveImport(CharacterImportDraft draft) async {
     saveAttempts++;
     if (failSave) throw const FormatException('test save failure');
