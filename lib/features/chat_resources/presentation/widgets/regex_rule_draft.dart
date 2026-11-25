@@ -51,7 +51,9 @@ final class RegexRuleDraft {
   /// What the page says. A field that is hidden goes unchecked, so one that
   /// does not hold a usable value counts as left the way it was opened.
   RegexRule get value {
-    final trims = regexTrimStringsFromText(trimStrings.text);
+    final trims = trimStrings.text == initial.trimStrings.join('\n')
+        ? initial.trimStrings
+        : regexTrimStringsFromText(trimStrings.text);
     return choices.value.copyWith(
       name: name.text.trim(),
       pattern: pattern.text,
