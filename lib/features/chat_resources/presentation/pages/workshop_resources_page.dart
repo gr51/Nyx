@@ -6,6 +6,7 @@ import 'package:nyx/core/widgets/confirm_delete.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
+import '../../domain/models/quick_phrase_exchange.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/repositories/resource_export_repository.dart';
 import '../../domain/services/regex_matcher.dart';
@@ -31,10 +32,12 @@ class WorkshopResourcesPage extends StatefulWidget {
     this.regexMatcher,
     this.createWorldbookTrialRunner,
     this.exportRepository,
+    this.pickQuickPhraseImport,
   });
   final ResourceKind kind;
   final ResourceCatalogRepository repository;
   final ResourceExportRepository? exportRepository;
+  final Future<QuickPhraseImportPreview?> Function()? pickQuickPhraseImport;
 
   /// Lets the user choose a file to become resources of [kind]; null where
   /// that kind has no files to import. Empty result: nothing was chosen;
@@ -133,7 +136,20 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     final controller = _controller;
     final kind = widget.kind;
     try {
-      final found = await widget.onImport!();
+      final picker = widget.pickQuickPhraseImport;
+      final quick = kind == ResourceKind.quickPhrase && picker != null
+          ? await picker()
+          : null;
+      if (kind == ResourceKind.quickPhrase && picker != null && quick == null)
+        return;
+      final List<CatalogResource> found =
+          quick?.phrases ?? await widget.onImport!();
+      if (mounted &&
+          identical(controller, _controller) &&
+          found.isEmpty &&
+          (quick?.skipped.isNotEmpty ?? false)) {
+        _say('没有可导入的纯文本短语。');
+      }
       if (!mounted || !identical(controller, _controller) || found.isEmpty)
         return;
       if (found.any(
@@ -161,10 +177,18 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           expectedRevision: catalog.revision,
           existingCount: catalog.resources(kind).length,
           drafts: drafts,
+          skipped: quick?.skipped ?? const [],
         ),
       );
       if (mounted && identical(controller, _controller))
         await controller.load();
+    } on QuickPhraseExchangeException catch (error) {
+      if (mounted)
+        _say(switch (error.issue) {
+          QuickPhraseExchangeIssue.unsafe => '短语含命令、宏或自动执行设置。',
+          QuickPhraseExchangeIssue.tooLarge => '短语文件超出限制。',
+          _ => '不是受支持的纯文本短语文件。',
+        });
     } on ResourceImportException catch (error) {
       if (mounted) _say(resourceImportIssueMessage(kind, error.issue));
     } catch (_) {
@@ -233,7 +257,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
       final values = _controller.resources;
       final shown = _controller.visibleResources;
       final canAdd = _controller.canAdd && !_importing;
-      final canImport = widget.onImport != null;
+      final canImport =
+          widget.onImport != null ||
+          (widget.kind == ResourceKind.quickPhrase &&
+              widget.pickQuickPhraseImport != null);
       final importLabel = '导入${resourceKindTitle(widget.kind)}文件';
       return NyxPageScaffold(
         title: resourceKindTitle(widget.kind),
@@ -377,10 +404,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                         onSelected: (value) => _action(resource, value),
                         itemBuilder: (_) => [
                           const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                          if (widget.exportRepository != null &&
-                              (resource is Worldbook ||
-                                  resource is RegexRule ||
-                                  resource is Preset))
+                          if (widget.exportRepository != null)
                             const PopupMenuItem(
                               value: 'export',
                               child: Text('导出 JSON'),

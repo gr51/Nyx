@@ -14,12 +14,14 @@ class ResourceImportPreviewDialog extends StatefulWidget {
     required this.expectedRevision,
     required this.existingCount,
     required this.drafts,
+    this.skipped = const [],
   });
   final ResourceCatalogRepository repository;
   final ResourceKind kind;
   final int expectedRevision;
   final int existingCount;
   final List<CatalogResource> drafts;
+  final List<String> skipped;
   @override
   State<ResourceImportPreviewDialog> createState() =>
       _ResourceImportPreviewDialogState();
@@ -61,9 +63,36 @@ class _ResourceImportPreviewDialogState
                   constraints: const BoxConstraints(maxHeight: 360),
                   child: ListView.builder(
                     shrinkWrap: true,
-                    itemCount: _model.drafts.length,
+                    itemCount: _model.drafts.length + widget.skipped.length,
                     itemBuilder: (context, index) {
+                      if (index >= _model.drafts.length) {
+                        return ListTile(
+                          leading: const Icon(Icons.block_outlined),
+                          title: Text(
+                            widget.skipped[index - _model.drafts.length],
+                          ),
+                        );
+                      }
                       final value = _model.drafts[index];
+                      if (value is QuickPhrase) {
+                        return Column(
+                          children: [
+                            CheckboxListTile(
+                              title: Text(value.name),
+                              subtitle: Text(value.actionName),
+                              value: _model.selected(value),
+                              onChanged: _model.busy
+                                  ? null
+                                  : (selected) =>
+                                        _model.select(value, selected ?? false),
+                            ),
+                            ExpansionTile(
+                              title: const Text('查看正文'),
+                              children: [SelectableText(value.text)],
+                            ),
+                          ],
+                        );
+                      }
                       return CheckboxListTile(
                         title: Text(value.name),
                         value: _model.selected(value),
