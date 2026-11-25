@@ -1,4 +1,5 @@
 // 编辑世界书中的一个词条：名称、触发、正文、位置与进阶设置；改动随世界书一起保存。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
@@ -20,12 +21,14 @@ class WorldbookEntryEditorPage extends StatefulWidget {
     super.key,
     required this.entry,
     this.isNew = false,
+    this.contentLimit = ResourceCatalogLimits.entryContent,
   });
 
   final WorldbookEntry entry;
 
   /// An entry that is not in the worldbook yet, so there is none to delete.
   final bool isNew;
+  final int contentLimit;
 
   @override
   State<WorldbookEntryEditorPage> createState() =>
@@ -46,6 +49,9 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
       entry.excludeRecursion ||
       entry.preventRecursion ||
       entry.delayUntilRecursion ||
+      entry.sticky != null ||
+      entry.cooldown != null ||
+      entry.delay != null ||
       entry.ignoreBudget ||
       entry.group.isNotEmpty;
 
@@ -111,7 +117,8 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             controller: _draft.content,
             minLines: 6,
             maxLines: 16,
-            maxLength: ResourceCatalogLimits.entryContent,
+            maxLength: widget.contentLimit == 0 ? null : widget.contentLimit,
+            maxLengthEnforcement: MaxLengthEnforcement.none,
             keyboardType: TextInputType.multiline,
             decoration: const InputDecoration(
               labelText: '正文',
@@ -120,6 +127,9 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             validator: (value) {
               final text = value ?? '';
               if (text.trim().isEmpty) return '请填写正文';
+              if (text.length > widget.contentLimit) {
+                return '正文最多 ${widget.contentLimit} 个字符（受世界书总长度限制）';
+              }
               return text.contains('\u0000') ? '正文包含无效字符' : null;
             },
           ),
