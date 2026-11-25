@@ -13,3 +13,7 @@ final class ResourceExportException implements Exception {
 abstract interface class ResourceExportRepository {
   Future<ResourceExportResult> export(CatalogResource resource);
 }
+
+abstract interface class QuickPhraseBatchExport {
+  Future<ResourceExportResult> exportQuickPhrases(List<QuickPhrase> phrases);
+}

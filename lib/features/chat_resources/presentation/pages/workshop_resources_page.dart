@@ -13,6 +13,7 @@ import '../../domain/services/regex_matcher.dart';
 import '../../domain/services/worldbook_trial.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/quick_phrase_editor.dart';
+import '../widgets/quick_phrase_export_dialog.dart';
 import '../widgets/regex_labels.dart';
 import '../widgets/resource_import_preview_dialog.dart';
 import '../widgets/resource_form.dart';
@@ -262,9 +263,28 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
           (widget.kind == ResourceKind.quickPhrase &&
               widget.pickQuickPhraseImport != null);
       final importLabel = '导入${resourceKindTitle(widget.kind)}文件';
+      final exporter = widget.exportRepository;
       return NyxPageScaffold(
         title: resourceKindTitle(widget.kind),
         actions: [
+          if (widget.kind == ResourceKind.quickPhrase &&
+              exporter is QuickPhraseBatchExport)
+            IconButton(
+              tooltip: '批量导出快捷短语',
+              icon: const Icon(Icons.file_upload_outlined),
+              onPressed: usable && values.isNotEmpty
+                  ? () => showDialog<void>(
+                      context: context,
+                      barrierDismissible: false,
+                      builder: (_) => QuickPhraseExportDialog(
+                        phrases: values.whereType<QuickPhrase>().toList(
+                          growable: false,
+                        ),
+                        exporter: exporter,
+                      ),
+                    )
+                  : null,
+            ),
           if (canImport)
             IconButton(
               tooltip: importLabel,
