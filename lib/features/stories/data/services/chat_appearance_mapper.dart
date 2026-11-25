@@ -20,6 +20,8 @@ abstract final class ChatAppearanceMapper {
     'bubbleAlignment',
     'showAvatar',
     'showName',
+    'lineHeight',
+    'readingFont',
   };
 
   static Map<String, Object?>? encode(ChatAppearanceOverrides? overrides) {
@@ -49,6 +51,9 @@ abstract final class ChatAppearanceMapper {
         'bubbleAlignment': overrides.bubbleAlignment!.name,
       if (overrides.showAvatar != null) 'showAvatar': overrides.showAvatar,
       if (overrides.showName != null) 'showName': overrides.showName,
+      if (overrides.lineHeight != null) 'lineHeight': overrides.lineHeight,
+      if (overrides.readingFont != null)
+        'readingFont': overrides.readingFont!.name,
     };
   }
 
@@ -90,6 +95,8 @@ abstract final class ChatAppearanceMapper {
       ),
       showAvatar: _boolean(value['showAvatar']),
       showName: _boolean(value['showName']),
+      lineHeight: _number(value['lineHeight'], 1.35, 2.1),
+      readingFont: _readEnum(value, 'readingFont', ReadingFont.values),
     );
   }
 

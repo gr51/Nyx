@@ -120,10 +120,17 @@ abstract final class NyxRoutes {
           onRetry: appearance.retrySave,
         ),
       ),
-      bubbleLayout: (context) =>
-          BubbleLayoutPage(appearance: appearance),
-      typography: (context) => TypographySettingsPage(
-        onReadingSizeChanged: appearance.setReadingSize,
+      bubbleLayout: (context) => BubbleLayoutPage(appearance: appearance),
+      typography: (context) => ListenableBuilder(
+        listenable: Listenable.merge([appearance, appearance.failure]),
+        builder: (context, child) => TypographySettingsPage(
+          onReadingSizeChanged: appearance.setReadingSize,
+          onLineHeightChanged: appearance.setLineHeight,
+          onReadingFontChanged: appearance.setReadingFont,
+          onResetLineHeight: appearance.resetLineHeight,
+          error: appearance.failure.value == null ? null : '外观设置未能保存，请重试',
+          onRetry: appearance.retrySave,
+        ),
       ),
       customStyle: (context) => page(const CustomStylePage()),
       lorebooks: (context) => WorkshopResourcesPage(

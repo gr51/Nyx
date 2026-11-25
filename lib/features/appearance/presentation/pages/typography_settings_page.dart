@@ -3,17 +3,36 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
 import '../widgets/typography_settings_controls.dart';
+import '../../domain/models/appearance_defaults.dart';
 
 class TypographySettingsPage extends StatelessWidget {
-  const TypographySettingsPage({super.key, required this.onReadingSizeChanged});
+  const TypographySettingsPage({
+    super.key,
+    required this.onReadingSizeChanged,
+    required this.onLineHeightChanged,
+    required this.onReadingFontChanged,
+    required this.onResetLineHeight,
+    this.error,
+    this.onRetry,
+  });
 
   final ValueChanged<double> onReadingSizeChanged;
+  final ValueChanged<double> onLineHeightChanged;
+  final ValueChanged<ReadingFont> onReadingFontChanged;
+  final VoidCallback onResetLineHeight;
+  final String? error;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) => NyxPageScaffold(
     title: '字体与高亮',
     body: TypographySettingsControls(
       onReadingSizeChanged: onReadingSizeChanged,
+      onLineHeightChanged: onLineHeightChanged,
+      onReadingFontChanged: onReadingFontChanged,
+      onResetLineHeight: onResetLineHeight,
+      error: error,
+      onRetry: onRetry,
     ),
   );
 }

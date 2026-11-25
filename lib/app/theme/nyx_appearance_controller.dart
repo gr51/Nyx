@@ -24,6 +24,8 @@ typedef NyxAppearance = ({
   BubbleAlignment bubbleAlignment,
   bool showAvatar,
   bool showName,
+  double? lineHeight,
+  ReadingFont readingFont,
 });
 
 extension NyxAppearanceThemes on NyxAppearance {
@@ -42,6 +44,9 @@ extension NyxAppearanceThemes on NyxAppearance {
       bubbleAlignment: bubbleAlignment,
       showAvatar: showAvatar,
       showName: showName,
+      lineHeight: lineHeight,
+      clearLineHeight: lineHeight == null,
+      readingFont: readingFont,
     );
   }
 }
@@ -64,6 +69,8 @@ enum _Field {
   bubbleAlignment,
   showAvatar,
   showName,
+  lineHeight,
+  readingFont,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -86,6 +93,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         bubbleAlignment: BubbleAlignment.bySpeaker,
         showAvatar: false,
         showName: true,
+        lineHeight: null,
+        readingFont: ReadingFont.system,
       )) {
     ready = repository == null ? Future<void>.value() : _startLoad();
   }
@@ -166,6 +175,12 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               showName: _edited.contains(_Field.showName)
                   ? local.showName
                   : stored.showName,
+              lineHeight: _edited.contains(_Field.lineHeight)
+                  ? local.lineHeight
+                  : stored.lineHeight,
+              readingFont: _edited.contains(_Field.readingFont)
+                  ? local.readingFont
+                  : stored.readingFont,
             );
       if (_pending != null) _pending = restored;
       _edited.clear();
@@ -247,6 +262,15 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   void setShowAvatar(bool value) => _update(showAvatar: value);
   void setShowName(bool value) => _update(showName: value);
 
+  void setLineHeight(double height) {
+    if (!height.isFinite || height < 1.35 || height > 2.1)
+      throw RangeError.range(height, 1.35, 2.1);
+    _update(lineHeight: height);
+  }
+
+  void resetLineHeight() => _update(clearLineHeight: true);
+  void setReadingFont(ReadingFont font) => _update(readingFont: font);
+
   void _update({
     ThemeMode? mode,
     NyxTheme? lightPreset,
@@ -263,6 +287,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     BubbleAlignment? bubbleAlignment,
     bool? showAvatar,
     bool? showName,
+    double? lineHeight,
+    bool clearLineHeight = false,
+    ReadingFont? readingFont,
   }) {
     final current = value;
     final next = (
@@ -281,6 +308,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
       bubbleAlignment: bubbleAlignment ?? current.bubbleAlignment,
       showAvatar: showAvatar ?? current.showAvatar,
       showName: showName ?? current.showName,
+      lineHeight: clearLineHeight ? null : lineHeight ?? current.lineHeight,
+      readingFont: readingFont ?? current.readingFont,
     );
     if (_repository != null) {
       if (!_loaded) {
@@ -300,6 +329,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
         if (bubbleAlignment != null) _edited.add(_Field.bubbleAlignment);
         if (showAvatar != null) _edited.add(_Field.showAvatar);
         if (showName != null) _edited.add(_Field.showName);
+        if (lineHeight != null || clearLineHeight)
+          _edited.add(_Field.lineHeight);
+        if (readingFont != null) _edited.add(_Field.readingFont);
       } else if (next == current) {
         return;
       }
@@ -339,6 +371,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
               bubbleAlignment: snapshot.bubbleAlignment,
               showAvatar: snapshot.showAvatar,
               showName: snapshot.showName,
+              lineHeight: snapshot.lineHeight,
+              readingFont: snapshot.readingFont,
             ));
           } catch (_) {
             _pending ??= snapshot;

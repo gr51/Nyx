@@ -43,6 +43,8 @@ abstract final class ChatAppearanceAdapter {
     bubbleAlignment: overrides?.bubbleAlignment ?? defaults.bubbleAlignment,
     showAvatar: overrides?.showAvatar ?? defaults.showAvatar,
     showName: overrides?.showName ?? defaults.showName,
+    lineHeight: overrides?.lineHeight ?? defaults.lineHeight,
+    readingFont: overrides?.readingFont ?? defaults.readingFont,
   );
 
   static Brightness brightnessFor(

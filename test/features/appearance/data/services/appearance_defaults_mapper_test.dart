@@ -22,12 +22,16 @@ void main() {
     bubbleAlignment: BubbleAlignment.bySpeaker,
     showAvatar: false,
     showName: true,
+    lineHeight: null,
+    readingFont: ReadingFont.system,
   );
   final json = utf8.decode(AppearanceDefaultsMapper.encode(valid));
 
   test('第一版迁移保持无图且零遮罩模糊', () {
     final legacy = jsonDecode(json) as Map<String, dynamic>;
     legacy['version'] = 1;
+    legacy.remove('lineHeight');
+    legacy.remove('readingFont');
     legacy.remove('background');
     legacy.remove('backgroundDim');
     legacy.remove('backgroundBlur');
@@ -53,6 +57,8 @@ void main() {
   test('第二版迁移保持原聊天气泡默认', () {
     final old = jsonDecode(json) as Map<String, dynamic>;
     old['version'] = 2;
+    old.remove('lineHeight');
+    old.remove('readingFont');
     for (final key in [
       'bubbleRadius',
       'bubbleBlur',
@@ -71,6 +77,29 @@ void main() {
     expect(migrated.showAvatar, isFalse);
     expect(migrated.bubbleMaxWidth, 310);
     expect(migrated.messageSpacing, 12);
+  });
+
+  test('第三版迁移保留每种布局原行高，第四版可明确选择', () {
+    final data = jsonDecode(json) as Map<String, dynamic>;
+    data['version'] = 3;
+    data.remove('lineHeight');
+    data.remove('readingFont');
+    final old = AppearanceDefaultsMapper.decode(utf8.encode(jsonEncode(data)));
+    expect(old.lineHeight, isNull);
+    expect(old.readingFont, ReadingFont.system);
+    data['version'] = 4;
+    data['lineHeight'] = 1.9;
+    data['readingFont'] = 'serif';
+    final current = AppearanceDefaultsMapper.decode(
+      utf8.encode(jsonEncode(data)),
+    );
+    expect(current.lineHeight, 1.9);
+    expect(current.readingFont, ReadingFont.serif);
+    data['lineHeight'] = 10;
+    expect(
+      () => AppearanceDefaultsMapper.decode(utf8.encode(jsonEncode(data))),
+      throwsFormatException,
+    );
   });
 
   test('保存与恢复不丢失非整数字号', () {
@@ -136,6 +165,8 @@ void main() {
         bubbleAlignment: BubbleAlignment.bySpeaker,
         showAvatar: false,
         showName: true,
+        lineHeight: null,
+        readingFont: ReadingFont.system,
       )),
       throwsFormatException,
     );

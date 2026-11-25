@@ -70,6 +70,8 @@ void main() {
             bubbleAlignment: BubbleAlignment.bySpeaker,
             showAvatar: false,
             showName: true,
+            lineHeight: null,
+            readingFont: ReadingFont.system,
           ),
           connectionRepository: MemoryModelConnectionRepository()
             ..connection = const ModelConnection(

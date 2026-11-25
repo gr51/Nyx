@@ -25,6 +25,8 @@ enum ChatAppearanceField {
   bubbleAlignment,
   showAvatar,
   showName,
+  lineHeight,
+  readingFont,
 }
 
 final class ChatAppearanceOverrides {
@@ -44,6 +46,8 @@ final class ChatAppearanceOverrides {
     this.bubbleAlignment,
     this.showAvatar,
     this.showName,
+    this.lineHeight,
+    this.readingFont,
   }) {
     if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!))
       throw RangeError.range(backgroundDim!, 0, 75, 'backgroundDim');
@@ -65,6 +69,9 @@ final class ChatAppearanceOverrides {
             messageSpacing! < 0 ||
             messageSpacing! > 32))
       throw RangeError.range(messageSpacing!, 0, 32, 'messageSpacing');
+    if (lineHeight != null &&
+        (!lineHeight!.isFinite || lineHeight! < 1.35 || lineHeight! > 2.1))
+      throw RangeError.range(lineHeight!, 1.35, 2.1);
     final size = readingSize;
     if (size != null && !isValidReadingSize(size)) {
       throw RangeError.range(
@@ -91,7 +98,9 @@ final class ChatAppearanceOverrides {
       messageSpacing = null,
       bubbleAlignment = null,
       showAvatar = null,
-      showName = null;
+      showName = null,
+      lineHeight = null,
+      readingFont = null;
 
   static const minReadingSize = 12;
   static const maxReadingSize = 19;
@@ -113,6 +122,8 @@ final class ChatAppearanceOverrides {
   final BubbleAlignment? bubbleAlignment;
   final bool? showAvatar;
   final bool? showName;
+  final double? lineHeight;
+  final ReadingFont? readingFont;
 
   bool get isEmpty => this == const ChatAppearanceOverrides.empty();
 
@@ -133,6 +144,8 @@ final class ChatAppearanceOverrides {
     BubbleAlignment? bubbleAlignment,
     bool? showAvatar,
     bool? showName,
+    double? lineHeight,
+    ReadingFont? readingFont,
   }) => ChatAppearanceOverrides(
     mode: mode ?? this.mode,
     lightPreset: lightPreset ?? this.lightPreset,
@@ -149,6 +162,8 @@ final class ChatAppearanceOverrides {
     bubbleAlignment: bubbleAlignment ?? this.bubbleAlignment,
     showAvatar: showAvatar ?? this.showAvatar,
     showName: showName ?? this.showName,
+    lineHeight: lineHeight ?? this.lineHeight,
+    readingFont: readingFont ?? this.readingFont,
   );
 
   ChatAppearanceOverrides reset([ChatAppearanceField? field]) => field == null
@@ -193,6 +208,12 @@ final class ChatAppearanceOverrides {
               ? null
               : showAvatar,
           showName: field == ChatAppearanceField.showName ? null : showName,
+          lineHeight: field == ChatAppearanceField.lineHeight
+              ? null
+              : lineHeight,
+          readingFont: field == ChatAppearanceField.readingFont
+              ? null
+              : readingFont,
         );
 
   @override
@@ -212,7 +233,9 @@ final class ChatAppearanceOverrides {
       other.messageSpacing == messageSpacing &&
       other.bubbleAlignment == bubbleAlignment &&
       other.showAvatar == showAvatar &&
-      other.showName == showName;
+      other.showName == showName &&
+      other.lineHeight == lineHeight &&
+      other.readingFont == readingFont;
 
   @override
   int get hashCode => Object.hash(
@@ -231,5 +254,7 @@ final class ChatAppearanceOverrides {
     bubbleAlignment,
     showAvatar,
     showName,
+    lineHeight,
+    readingFont,
   );
 }

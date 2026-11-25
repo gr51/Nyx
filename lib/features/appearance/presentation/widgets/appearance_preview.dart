@@ -14,7 +14,7 @@ class AppearancePreview extends StatelessWidget {
     this.bubbleRadius,
     this.bubbleBlur,
     this.transparentCard,
-    this.lineHeight = 1.68,
+    this.lineHeight,
     this.quoteColor,
     this.actionColor,
   });
@@ -22,7 +22,7 @@ class AppearancePreview extends StatelessWidget {
   final double? bubbleRadius;
   final double? bubbleBlur;
   final bool? transparentCard;
-  final double lineHeight;
+  final double? lineHeight;
   final Color? quoteColor;
   final Color? actionColor;
 
@@ -32,7 +32,8 @@ class AppearancePreview extends StatelessWidget {
     final nyx = context.nyx;
     final style = theme.textTheme.bodyMedium?.copyWith(
       fontSize: nyx.readingSize,
-      height: lineHeight,
+      height: lineHeight ?? nyx.lineHeight ?? 1.68,
+      fontFamily: nyx.readingFontFamily,
     );
     final sample = Column(
       mainAxisSize: MainAxisSize.min,

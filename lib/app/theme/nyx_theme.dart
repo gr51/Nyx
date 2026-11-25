@@ -45,6 +45,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.bubbleAlignment = BubbleAlignment.bySpeaker,
     this.showAvatar = false,
     this.showName = true,
+    this.lineHeight,
+    this.readingFont = ReadingFont.system,
     this.blurSigma = 10,
     this.htmlPassthrough = true,
     this.customCss = '',
@@ -81,6 +83,14 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
   final BubbleAlignment bubbleAlignment;
   final bool showAvatar;
   final bool showName;
+  final double? lineHeight;
+  final ReadingFont readingFont;
+  String? get readingFontFamily => switch (readingFont) {
+    ReadingFont.system => null,
+    ReadingFont.sansSerif => 'sans-serif',
+    ReadingFont.serif => 'serif',
+    ReadingFont.monospace => 'monospace',
+  };
   final double blurSigma;
   final bool htmlPassthrough;
   final String customCss;
@@ -194,6 +204,9 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     BubbleAlignment? bubbleAlignment,
     bool? showAvatar,
     bool? showName,
+    double? lineHeight,
+    bool clearLineHeight = false,
+    ReadingFont? readingFont,
     double? blurSigma,
     bool? htmlPassthrough,
     String? customCss,
@@ -227,6 +240,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     bubbleAlignment: bubbleAlignment ?? this.bubbleAlignment,
     showAvatar: showAvatar ?? this.showAvatar,
     showName: showName ?? this.showName,
+    lineHeight: clearLineHeight ? null : lineHeight ?? this.lineHeight,
+    readingFont: readingFont ?? this.readingFont,
     blurSigma: blurSigma ?? this.blurSigma,
     htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
     customCss: customCss ?? this.customCss,
@@ -265,6 +280,10 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
       bubbleAlignment: t < 0.5 ? bubbleAlignment : other.bubbleAlignment,
       showAvatar: t < 0.5 ? showAvatar : other.showAvatar,
       showName: t < 0.5 ? showName : other.showName,
+      lineHeight: lineHeight == null || other.lineHeight == null
+          ? (t < 0.5 ? lineHeight : other.lineHeight)
+          : lerpDouble(lineHeight, other.lineHeight, t),
+      readingFont: t < 0.5 ? readingFont : other.readingFont,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
       htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,
       customCss: t < 0.5 ? customCss : other.customCss,

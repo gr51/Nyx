@@ -11,6 +11,7 @@ import '../../domain/models/chat_appearance_overrides.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/canvas_settings_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/bubble_style_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/reading_font_selector.dart';
 
 import '../widgets/chat_appearance_scope.dart';
 
@@ -60,6 +61,40 @@ class ChatAppearancePage extends StatelessWidget {
                 )
               : null,
         ),
+        ReadingFontSelector(
+          selected: context.nyx.readingFont,
+          onChanged: enabled
+              ? (v) => onChanged(
+                  (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                    readingFont: v,
+                  ),
+                )
+              : null,
+        ),
+        AppearanceSlider(
+          label: '正文行高',
+          value: context.nyx.lineHeight ?? 1.68,
+          min: 1.35,
+          max: 2.1,
+          formatValue: (v) => v.toStringAsFixed(2),
+          onChanged: (v) {
+            if (enabled)
+              onChanged(
+                (overrides ?? const ChatAppearanceOverrides.empty()).copyWith(
+                  lineHeight: v,
+                ),
+              );
+          },
+        ),
+        if (overrides?.lineHeight != null)
+          TextButton(
+            onPressed: enabled
+                ? () => onChanged(
+                    overrides!.reset(ChatAppearanceField.lineHeight),
+                  )
+                : null,
+            child: const Text('恢复全局行高'),
+          ),
         AppearanceSlider(
           label: '正文字号',
           value: context.nyx.readingSize.clamp(

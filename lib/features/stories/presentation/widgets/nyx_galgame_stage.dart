@@ -260,7 +260,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                           ?.copyWith(
                                             color: nyx.text,
                                             fontSize: nyx.readingSize,
-                                            height: 1.65,
+                                            height: nyx.lineHeight ?? 1.65,
+                                            fontFamily: nyx.readingFontFamily,
                                           ),
                                     ),
                                   ),
