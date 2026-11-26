@@ -18,9 +18,11 @@ void restoreLegacyTurnFields(Map<String, dynamic> document) {
   if (!document.containsKey('messages')) {
     return;
   }
-  final messages = {for (final raw in document['messages'] as List)
-    (raw as Map)['id']: raw};
-  document['opening'] = (messages[document['openingMessageId']] as Map?)?['mes'] ?? '';
+  final messages = {
+    for (final raw in document['messages'] as List)
+      (raw as Map)['id']: raw,
+  };
+  document['opening'] = messages[document['openingMessageId']]?['mes'] ?? '';
   final turns = <Map<String, Object?>>[];
   for (final raw in document['turnLinks'] as List) {
     final link = raw as Map<String, Object?>;
@@ -44,7 +46,7 @@ void restoreLegacyTurnFields(Map<String, dynamic> document) {
 Map<String, dynamic> v16SessionDocument(ChatSessionSnapshot snapshot) {
   final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
   final messages = {
-    for (final raw in document['messages'] as List) (raw as Map)['id']: raw as Map,
+    for (final raw in document['messages'] as List) (raw as Map)['id']: raw,
   };
   document['opening'] = (messages[document['openingMessageId']])?['mes'] ?? '';
   final turns = <Map<String, Object?>>[];

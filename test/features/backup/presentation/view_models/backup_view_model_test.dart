@@ -75,16 +75,15 @@ final class _Repository implements BackupRepository {
 }
 
 final class _Lease implements BackupWriterLease {
-  _Lease(this.onRelease, {this.onCommit});
+  _Lease(this.onRelease);
 
   final Future<void> Function() onRelease;
-  final void Function()? onCommit;
 
   @override
   Future<void> release() => onRelease();
 
   @override
-  void commitReplacement() => onCommit?.call();
+  void commitReplacement() {}
 }
 
 BackupWriterLease _lease(Future<void> Function() onRelease) => _Lease(onRelease);

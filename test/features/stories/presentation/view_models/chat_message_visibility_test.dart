@@ -14,8 +14,6 @@ import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
 
-import '../../../../support/chat_session_storage_fixture.dart';
-
 void main() {
   late ChatViewModel model;
   late MemoryChatGenerationRepository generation;
