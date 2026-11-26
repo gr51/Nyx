@@ -6,6 +6,7 @@ import '../models/regex_rule_options.dart';
 import '../models/resource_catalog_snapshot.dart';
 import 'regex_matcher.dart';
 import 'regex_pattern.dart';
+import 'regex_script_compiler.dart';
 
 /// A text rules may rewrite, and what decides which of them do.
 typedef RegexSubject = ({String text, RegexPlacement placement, int? depth});
@@ -22,8 +23,12 @@ bool regexRuleApplies(
   int? depth,
   bool isEdit = false,
 }) {
-  if (!rule.enabled || !rule.placements.contains(placement)) return false;
-  if (isEdit && !rule.runOnEdit) return false;
+  if (!rule.canExecute || !rule.placements.contains(placement)) {
+    return false;
+  }
+  if (isEdit && !rule.runOnEdit) {
+    return false;
+  }
   final scope = rule.scope;
   final staged = switch (stage) {
     RegexStage.message => scope == RegexScope.message,
@@ -37,8 +42,12 @@ bool regexRuleApplies(
           (scope == RegexScope.message &&
               placement == RegexPlacement.worldInfo),
   };
-  if (!staged) return false;
-  if (depth == null) return true;
+  if (!staged) {
+    return false;
+  }
+  if (depth == null) {
+    return true;
+  }
   final min = rule.minDepth;
   final max = rule.maxDepth;
   return (min == null || depth >= min) && (max == null || depth <= max);
@@ -47,12 +56,16 @@ bool regexRuleApplies(
 /// Applies rules the way SillyTavern does: one after another, each reading
 /// what the one before it wrote.
 final class RegexRewriter {
-  const RegexRewriter(this._matcher);
+  const RegexRewriter(
+    this._matcher, {
+    this.order = RegexExecutionOrder.resourceList,
+  });
 
   /// What one text may grow to, in UTF-16 code units.
   static const maxResultLength = 1024 * 1024;
 
   final RegexMatcher _matcher;
+  final RegexExecutionOrder order;
 
   /// [subjects] as [rules] leave them at [stage], in the same order. Throws
   /// [RegexFailure] naming the rule that could not be applied; nothing is
@@ -65,7 +78,7 @@ final class RegexRewriter {
     bool isEdit = false,
   }) async {
     final texts = [for (final subject in subjects) subject.text];
-    for (final rule in rules) {
+    for (final rule in compileRegexScripts(rules, order: order)) {
       final targets = [
         for (final (index, subject) in subjects.indexed)
           if (texts[index].isNotEmpty &&
@@ -78,7 +91,9 @@ final class RegexRewriter {
               ))
             index,
       ];
-      if (targets.isEmpty) continue;
+      if (targets.isEmpty) {
+        continue;
+      }
       try {
         final found = await _matcher.find(_pattern(rule, macros), [
           for (final index in targets) texts[index],
@@ -144,7 +159,9 @@ final class RegexRewriter {
     MacroContext? macros,
     bool literalReplacement,
   ) {
-    if (hits.isEmpty) return text;
+    if (hits.isEmpty) {
+      return text;
+    }
     final template = literalReplacement
         ? replacement
         : replacement.replaceAll(_wholeMatch, r'$0');

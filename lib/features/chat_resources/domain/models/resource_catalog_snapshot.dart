@@ -3,6 +3,7 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import 'preset_prompt.dart';
 import 'regex_rule_options.dart';
+import 'regex_script_source.dart';
 import 'worldbook_entry.dart';
 
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
@@ -168,6 +169,9 @@ final class RegexRule extends CatalogResource {
       RegexPlacement.userInput,
       RegexPlacement.aiOutput,
     ],
+    List<RegexScriptPlacement>? scriptPlacements,
+    this.scriptType = RegexScriptType.global,
+    this.scriptSource,
     this.scope = RegexScope.message,
     this.enabled = true,
     this.runOnEdit = false,
@@ -177,7 +181,9 @@ final class RegexRule extends CatalogResource {
     this.maxDepth,
     super.revision,
   }) : trimStrings = List.unmodifiable(trimStrings),
-       placements = List.unmodifiable(placements);
+       scriptPlacements = List.unmodifiable(
+         scriptPlacements ?? placements.map(RegexScriptPlacement.fromExecution),
+       );
 
   /// As written: `/source/flags`, or a bare expression that replaces its
   /// first match only.
@@ -190,8 +196,22 @@ final class RegexRule extends CatalogResource {
   /// Removed from what a group captured before it is put in.
   final List<String> trimStrings;
 
-  /// Whose text is read, without repeats.
-  final List<RegexPlacement> placements;
+  /// Full supported source targets, including targets that are export-only.
+  final List<RegexScriptPlacement> scriptPlacements;
+  final RegexScriptType scriptType;
+
+  /// The bounded original document; execution never reads it.
+  final RegexScriptSource? scriptSource;
+
+  /// Projection used by the existing editor and every execution path.
+  late final List<RegexPlacement> placements = List.unmodifiable([
+    for (final target in scriptPlacements) ?target.executionPlacement,
+  ]);
+
+  bool get canExecute =>
+      enabled &&
+      placements.isNotEmpty &&
+      scriptType != RegexScriptType.unknown;
   final RegexScope scope;
   final bool enabled;
 
@@ -220,6 +240,9 @@ final class RegexRule extends CatalogResource {
     String? replacement,
     List<String>? trimStrings,
     List<RegexPlacement>? placements,
+    List<RegexScriptPlacement>? scriptPlacements,
+    RegexScriptType? scriptType,
+    RegexScriptSource? Function()? scriptSource,
     RegexScope? scope,
     bool? enabled,
     bool? runOnEdit,
@@ -234,7 +257,13 @@ final class RegexRule extends CatalogResource {
     pattern: pattern ?? this.pattern,
     replacement: replacement ?? this.replacement,
     trimStrings: trimStrings ?? this.trimStrings,
-    placements: placements ?? this.placements,
+    scriptPlacements:
+        scriptPlacements ??
+        (placements == null
+            ? this.scriptPlacements
+            : _withExecutionPlacements(placements)),
+    scriptType: scriptType ?? this.scriptType,
+    scriptSource: scriptSource == null ? this.scriptSource : scriptSource(),
     scope: scope ?? this.scope,
     enabled: enabled ?? this.enabled,
     runOnEdit: runOnEdit ?? this.runOnEdit,
@@ -244,6 +273,26 @@ final class RegexRule extends CatalogResource {
     maxDepth: maxDepth == null ? this.maxDepth : maxDepth(),
     revision: revision ?? this.revision,
   );
+
+  List<RegexScriptPlacement> _withExecutionPlacements(List<RegexPlacement> next) {
+    final incoming = next.map(RegexScriptPlacement.fromExecution).iterator;
+    return [
+      for (final target in scriptPlacements)
+        if (target.executionPlacement == null)
+          target
+        else if (incoming.moveNext())
+          incoming.current,
+      ..._remaining(incoming),
+    ];
+  }
+
+  static Iterable<RegexScriptPlacement> _remaining(
+    Iterator<RegexScriptPlacement> incoming,
+  ) sync* {
+    while (incoming.moveNext()) {
+      yield incoming.current;
+    }
+  }
 
   @override
   bool operator ==(Object other) {
@@ -261,14 +310,20 @@ final class RegexRule extends CatalogResource {
         other.minDepth != minDepth ||
         other.maxDepth != maxDepth ||
         other.trimStrings.length != trimStrings.length ||
-        other.placements.length != placements.length) {
+        other.scriptSource != scriptSource ||
+        other.scriptType != scriptType ||
+        other.scriptPlacements.length != scriptPlacements.length) {
       return false;
     }
     for (var index = 0; index < trimStrings.length; index++) {
-      if (other.trimStrings[index] != trimStrings[index]) return false;
+      if (other.trimStrings[index] != trimStrings[index]) {
+        return false;
+      }
     }
-    for (var index = 0; index < placements.length; index++) {
-      if (other.placements[index] != placements[index]) return false;
+    for (var index = 0; index < scriptPlacements.length; index++) {
+      if (other.scriptPlacements[index] != scriptPlacements[index]) {
+        return false;
+      }
     }
     return true;
   }
@@ -288,7 +343,9 @@ final class RegexRule extends CatalogResource {
     minDepth,
     maxDepth,
     Object.hashAll(trimStrings),
-    Object.hashAll(placements),
+    Object.hashAll(scriptPlacements),
+    scriptType,
+    scriptSource,
   );
 }
 

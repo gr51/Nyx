@@ -36,7 +36,11 @@ void main() {
   });
 
   test('v5 rules retain capture expansion without the new mode field', () {
-    final v5 = RegexRuleMapper.encode(_full)..remove('literalReplacement');
+    final v5 = RegexRuleMapper.encode(_full)
+      ..remove('scriptPlacements')
+      ..remove('scriptType')
+      ..remove('scriptSource')
+      ..remove('literalReplacement');
     expect(RegexRuleMapper.decodeV5(v5), _full);
     expect(() => RegexRuleMapper.decode(v5), throwsFormatException);
     expect(

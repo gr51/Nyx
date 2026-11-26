@@ -1,7 +1,42 @@
-// 定义正则规则读取哪类文本、改写落在哪里，以及查找式里的宏如何处理。
+// 定义正则的安全执行目标、来源目标与类型、执行顺序，以及范围、宏和阶段选项。
 
 /// Whose text a rule reads.
 enum RegexPlacement { userInput, aiOutput, worldInfo }
+
+/// An ST script target. Null executionPlacement means preserve/export only.
+enum RegexScriptPlacement {
+  userInput(1, RegexPlacement.userInput),
+  aiOutput(2, RegexPlacement.aiOutput),
+  slashCommand(3, null),
+  worldInfo(5, RegexPlacement.worldInfo),
+  reasoning(6, null);
+
+  const RegexScriptPlacement(this.code, this.executionPlacement);
+  final int code;
+  final RegexPlacement? executionPlacement;
+
+  static RegexScriptPlacement fromExecution(RegexPlacement placement) =>
+      values.firstWhere((value) => value.executionPlacement == placement);
+}
+
+/// A source category, not permission to use the script in a conversation.
+enum RegexScriptType {
+  global(0),
+  scoped(1),
+  preset(2),
+  unknown(-1);
+
+  const RegexScriptType(this.code);
+  final int code;
+}
+
+enum RegexExecutionOrder {
+  /// Existing sessions retain the order of their explicitly bound resources.
+  resourceList,
+
+  /// Stable within each category; never implicitly selects other resources.
+  globalPresetScoped,
+}
 
 /// What a rule's result takes the place of.
 enum RegexScope {

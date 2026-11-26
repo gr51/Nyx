@@ -52,7 +52,7 @@ void main() {
     expect(restored!.after.effects.single.cooldownUntil, 22050);
   });
 
-  test('目录 v7 保留 v6 literalReplacement，不复用时序分支的 v6', () {
+  test('新版目录保留 v6 literalReplacement，不复用时序分支的 v6', () {
     final original = ResourceCatalogSnapshot(
       revision: 1, worldbooks: [book()],
       regexRules: [RegexRule(
@@ -62,7 +62,12 @@ void main() {
     );
     final encoded = ResourceCatalogMapper.encode(original);
     final document = jsonDecode(utf8.decode(encoded)) as Map<String, dynamic>;
-    expect(document['version'], 7);
+    expect(document['version'], ResourceCatalogMapper.version);
+    final regex = (document['regexRules'] as List).single as Map;
+    regex
+      ..remove('scriptPlacements')
+      ..remove('scriptType')
+      ..remove('scriptSource');
     final entries = ((document['worldbooks'] as List).single as Map)['entries'] as List;
     (entries.single as Map).remove('sticky');
     (entries.single as Map).remove('cooldown');

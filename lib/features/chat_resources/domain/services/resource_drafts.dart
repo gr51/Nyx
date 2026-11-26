@@ -26,7 +26,8 @@ CatalogResource duplicateResourceDraft(CatalogResource source) {
     ),
     RegexRule() => RegexRule(
       id: id, name: name, pattern: source.pattern, replacement: source.replacement,
-      trimStrings: source.trimStrings, placements: source.placements, scope: source.scope,
+      trimStrings: source.trimStrings, scriptPlacements: source.scriptPlacements,
+      scriptType: source.scriptType, scriptSource: source.scriptSource, scope: source.scope,
       enabled: false, runOnEdit: source.runOnEdit, literalReplacement: source.literalReplacement,
       macroMode: source.macroMode, minDepth: source.minDepth, maxDepth: source.maxDepth,
     ),

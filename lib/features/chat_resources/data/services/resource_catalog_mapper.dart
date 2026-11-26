@@ -8,6 +8,7 @@ import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/preset_rules.dart';
 import '../../domain/services/regex_rules.dart';
 import '../../domain/services/worldbook_rules.dart';
+import 'bounded_resource_json.dart';
 import 'catalog_json.dart';
 import 'preset_mapper.dart';
 import 'regex_rule_mapper.dart';
@@ -15,15 +16,16 @@ import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
-  // v6 preserves literalReplacement; v7 adds optional worldbook timing fields.
-  static const version = 7;
+  // v8 adds regex script targets, source type and an opaque original document.
+  static const version = 8;
 
   static Object? decodeJson(List<int> bytes) {
     if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
     try {
       final source = utf8.decode(bytes);
-      _JsonShapeCheck(source).check();
-      return jsonDecode(source);
+      return decodeBoundedResourceJson(source, maxDepth: 8);
+    } on ResourceJsonLimit {
+      _fail(ResourceCatalogIssue.tooLarge);
     } catch (_) {
       _fail(ResourceCatalogIssue.corrupt);
     }
@@ -81,6 +83,7 @@ abstract final class ResourceCatalogMapper {
               (value) => switch (documentVersion) {
                 < 5 => RegexRuleMapper.decodeLegacy(value),
                 5 => RegexRuleMapper.decodeV5(value),
+                6 || 7 => RegexRuleMapper.decodeV6(value),
                 _ => RegexRuleMapper.decode(value),
               },
             )
@@ -176,6 +179,7 @@ abstract final class ResourceCatalogMapper {
             _fail(ResourceCatalogIssue.tooLarge);
           case null:
         }
+        RegexRuleMapper.validateSource(resource.scriptSource);
       case QuickPhrase():
         _label(resource.actionName, ResourceCatalogLimits.name);
         _text(resource.text, ResourceCatalogLimits.phrase);
@@ -231,83 +235,4 @@ abstract final class ResourceCatalogMapper {
 
   static Never _fail(ResourceCatalogIssue issue) =>
       throw ResourceCatalogException(issue);
-}
-
-/// A bounded structural pass catches duplicate object keys before jsonDecode
-/// could silently discard them. jsonDecode still owns full JSON syntax checks.
-final class _JsonShapeCheck {
-  _JsonShapeCheck(this.source);
-  final String source;
-  int offset = 0;
-  void check() {
-    _value(0);
-    _space();
-    if (offset != source.length) throw const FormatException();
-  }
-
-  void _space() {
-    while (offset < source.length &&
-        [9, 10, 13, 32].contains(source.codeUnitAt(offset))) {
-      offset++;
-    }
-  }
-
-  bool _take(String token) {
-    _space();
-    if (source.startsWith(token, offset)) {
-      offset += token.length;
-      return true;
-    }
-    return false;
-  }
-
-  void _need(String token) {
-    if (!_take(token)) throw const FormatException();
-  }
-
-  String jsonString() {
-    _space();
-    final start = offset;
-    _need('"');
-    while (offset < source.length) {
-      final character = source.codeUnitAt(offset++);
-      if (character == 92) {
-        offset++;
-      } else if (character == 34) {
-        return jsonDecode(source.substring(start, offset)) as String;
-      }
-    }
-    throw const FormatException();
-  }
-
-  void _value(int depth) {
-    if (depth > 8) throw const FormatException();
-    _space();
-    if (_take('{')) {
-      final keys = <String>{};
-      if (_take('}')) return;
-      do {
-        if (!keys.add(jsonString())) throw const FormatException();
-        _need(':');
-        _value(depth + 1);
-      } while (_take(','));
-      _need('}');
-    } else if (_take('[')) {
-      if (_take(']')) return;
-      do {
-        _value(depth + 1);
-      } while (_take(','));
-      _need(']');
-    } else if (offset < source.length && source.codeUnitAt(offset) == 34) {
-      jsonString();
-    } else {
-      final start = offset;
-      while (offset < source.length &&
-          ![9, 10, 13, 32, 44, 93, 125].contains(source.codeUnitAt(offset))) {
-        offset++;
-      }
-      if (offset == start) throw const FormatException();
-      jsonDecode(source.substring(start, offset));
-    }
-  }
 }

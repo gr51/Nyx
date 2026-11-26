@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/chat_resources/data/services/character_regex_adopter.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 import '../../../../support/memory_resource_catalog_repository.dart';
 
@@ -18,6 +19,8 @@ void main() {
     final rules = repository.catalog.regexRules;
     expect(rules.map((rule) => rule.id), [characterRegexRuleId('test-card', 0), characterRegexRuleId('test-card', 1)]);
     expect(rules.last.enabled, isFalse);
+    expect(rules.every((rule) => rule.scriptType == RegexScriptType.scoped), isTrue);
+    expect(rules.every((rule) => rule.scriptSource != null), isTrue);
     expect(repository.catalog.defaultPresetId, isNull);
     await repository.update(rules.first.copyWith(name: '本地编辑'));
     expect(await adopt(), isTrue);

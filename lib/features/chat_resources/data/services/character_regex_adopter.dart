@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'package:nyx/features/library/domain/models/character_import_limits.dart';
 import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/character_regex.dart';
@@ -34,7 +35,8 @@ final class CharacterRegexAdopter {
         if (catalog.regexRules.length >= ResourceCatalogLimits.resourcesPerKind) { complete = false; break; }
         try {
           final rule = importStRegexScripts(utf8.encode(jsonEncode([scripts[index]])),
-            name: '$characterName 的正则 ${index + 1}', newId: () => id).single;
+            name: '$characterName 的正则 ${index + 1}',
+            scriptType: RegexScriptType.scoped, newId: () => id).single;
           catalog = await _catalog.create(rule);
         } on ResourceImportException {
           complete = false;

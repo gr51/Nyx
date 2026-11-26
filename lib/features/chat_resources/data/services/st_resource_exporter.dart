@@ -5,25 +5,24 @@ import 'dart:typed_data';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
-import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/worldbook_entry.dart';
+import 'bounded_resource_json.dart';
+import 'st_regex_exporter.dart';
 
 const stResourceExportMaxBytes = 1048576;
 Uint8List exportStResource(CatalogResource resource) {
-  // SillyTavern has no flag that preserves Nyx legacy literal replacement.
-  // Refuse instead of silently interpreting captures/macros on reimport.
-  if (resource is RegexRule && resource.literalReplacement) {
-    throw ArgumentError.value(
-      resource,
-      'resource',
-      'Literal replacement cannot be represented',
-    );
+  final Object value;
+  try {
+    value = switch (resource) {
+      Worldbook book => _worldbook(book),
+      RegexRule rule => exportStRegexScript(rule),
+      _ => throw ArgumentError.value(resource.kind, 'resource.kind'),
+    };
+  } on ResourceJsonLimit {
+    throw const StResourceExportTooLarge();
+  } on FormatException {
+    throw ArgumentError('Invalid regex source');
   }
-  final Object value = switch (resource) {
-    Worldbook book => _worldbook(book),
-    RegexRule rule => _regexRule(rule),
-    _ => throw ArgumentError.value(resource.kind, 'resource.kind'),
-  };
   final bytes = Uint8List.fromList(
     utf8.encode(const JsonEncoder.withIndent('  ').convert(value)),
   );
@@ -103,36 +102,6 @@ Map<String, Object?> _worldbookEntry(WorldbookEntry entry, int uid) {
     'groupWeight': entry.groupWeight,
   };
 }
-
-Map<String, Object?> _regexRule(RegexRule rule) => {
-  'scriptName': rule.name,
-  'findRegex': rule.pattern,
-  'replaceString': rule.replacement,
-  'trimStrings': rule.trimStrings,
-  'placement': [
-    for (final placement in rule.placements)
-      switch (placement) {
-        RegexPlacement.userInput => 1,
-        RegexPlacement.aiOutput => 2,
-        RegexPlacement.worldInfo => 5,
-      },
-  ],
-  'markdownOnly':
-      rule.scope == RegexScope.display ||
-      rule.scope == RegexScope.displayAndPrompt,
-  'promptOnly':
-      rule.scope == RegexScope.prompt ||
-      rule.scope == RegexScope.displayAndPrompt,
-  'disabled': !rule.enabled,
-  'runOnEdit': rule.runOnEdit,
-  'substituteRegex': switch (rule.macroMode) {
-    RegexMacroMode.none => 0,
-    RegexMacroMode.raw => 1,
-    RegexMacroMode.escaped => 2,
-  },
-  'minDepth': rule.minDepth,
-  'maxDepth': rule.maxDepth,
-};
 
 final class StResourceExportTooLarge implements Exception {
   const StResourceExportTooLarge();

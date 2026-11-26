@@ -1,4 +1,6 @@
 // 提供新正则规则的草稿与检查规则内容的约束，供编辑、导入和存储共用。
+import 'dart:convert';
+
 import '../models/regex_rule_options.dart';
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
@@ -20,7 +22,13 @@ RegexRule newRegexRule(String id) => RegexRule(
 /// name and identity are checked elsewhere, and whether the pattern compiles
 /// is found out where it is written and where it runs.
 RegexRuleProblem? checkRegexRule(RegexRule rule) {
-  if (rule.pattern.length > ResourceCatalogLimits.pattern ||
+  final source = rule.scriptSource;
+  if ((source != null &&
+          (source.document.length > ResourceCatalogLimits.regexSourceBytes ||
+              utf8.encode(source.document).length >
+                  ResourceCatalogLimits.regexSourceBytes)) ||
+      rule.scriptPlacements.length > RegexScriptPlacement.values.length ||
+      rule.pattern.length > ResourceCatalogLimits.pattern ||
       rule.replacement.length > ResourceCatalogLimits.replacement ||
       rule.trimStrings.length > ResourceCatalogLimits.trimStrings ||
       rule.trimStrings.any(
@@ -32,7 +40,12 @@ RegexRuleProblem? checkRegexRule(RegexRule rule) {
       rule.pattern.contains('\u0000') ||
       rule.replacement.contains('\u0000') ||
       rule.trimStrings.any((trim) => trim.isEmpty || trim.contains('\u0000')) ||
-      rule.placements.toSet().length != rule.placements.length ||
+      rule.scriptPlacements.toSet().length != rule.scriptPlacements.length ||
+      (source != null &&
+          !ResourceCatalogLimits.validLabel(
+            source.fallbackName,
+            ResourceCatalogLimits.name,
+          )) ||
       !_depth(rule.minDepth) ||
       !_depth(rule.maxDepth)) {
     return RegexRuleProblem.invalid;

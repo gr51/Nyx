@@ -58,6 +58,7 @@ void main() {
         scope: RegexScope.display,
         runOnEdit: true,
         maxDepth: 2,
+        scriptSource: rule.scriptSource,
       ),
     );
     expect(checkRegexRule(rule), isNull);
@@ -79,12 +80,12 @@ void main() {
   );
 
   test(
-    'the texts a script reads are mapped, and those unknown here dropped',
+    'only executable texts enter the legacy placement projection',
     () {
       List<RegexPlacement> placements(Object? value) =>
           _import(_script({'placement': value})).single.placements;
       expect(placements([1, 2, 5]), RegexPlacement.values);
-      // Slash commands, sendas and reasoning have no counterpart.
+      // Slash/reasoning stay in scriptPlacements, sendas in the opaque source.
       expect(placements([3, 4, 6, 2, 2]), [RegexPlacement.aiOutput]);
       expect(placements([3]), isEmpty);
       expect(placements(null), isEmpty);
@@ -198,12 +199,63 @@ void main() {
     expect(_import([long, _script()]).single.name, '去掉思考');
   });
 
-  test('no more rules are read than a catalog holds', () {
-    final rules = _import([
-      for (var index = 0; index < 40; index++)
+  test('oversized script lists fail instead of silently truncating', () {
+    expect(
+      () => _import([
+        for (var index = 0; index <= ResourceCatalogLimits.resourcesPerKind; index++)
+          _script({'scriptName': '$index'}),
+      ]),
+      _fails(ResourceImportIssue.tooLarge),
+    );
+    expect(_import([
+      for (var index = 0; index < ResourceCatalogLimits.resourcesPerKind; index++)
         _script({'scriptName': '$index'}),
-    ]);
-    expect(rules, hasLength(ResourceCatalogLimits.resourcesPerKind));
-    expect(rules.last.name, '31');
+    ]), hasLength(ResourceCatalogLimits.resourcesPerKind));
+  });
+
+  test('import byte boundary counts the whole file including whitespace', () {
+    final document = utf8.encode(jsonEncode(_script()));
+    final fit = [
+      ...document,
+      ...List.filled(ResourceCatalogLimits.regexImportBytes - document.length, 32),
+    ];
+    expect(importStRegexScripts(fit, name: '边界'), hasLength(1));
+    expect(
+      () => importStRegexScripts([...fit, 32], name: '边界'),
+      _fails(ResourceImportIssue.tooLarge),
+    );
+  });
+
+  test('invalid UTF-8, duplicate keys and nonfinite JSON are unreadable', () {
+    for (final bytes in [
+      [0xc3, 0x28],
+      utf8.encode('{"findRegex":"a","findRegex":"b"}'),
+      utf8.encode('{"findRegex":"a","future":1e999}'),
+    ]) {
+      expect(
+        () => importStRegexScripts(bytes, name: '来源'),
+        _fails(ResourceImportIssue.unreadable),
+      );
+    }
+  });
+
+  test('opaque source and trim limits refuse oversized unknown data', () {
+    for (final fields in <Map<String, Object?>>[
+      {'future': ''.padRight(ResourceCatalogLimits.regexSourceBytes, '值')},
+      {'trimStrings': List.filled(ResourceCatalogLimits.trimStrings + 1, 'x')},
+      {'trimStrings': [''.padRight(ResourceCatalogLimits.trimString + 1, 'x')]},
+      {'future': List.filled(ResourceCatalogLimits.regexSourceItems + 1, null)},
+    ]) {
+      expect(
+        () => _import(_script(fields)),
+        _fails(ResourceImportIssue.tooLarge),
+      );
+    }
+    final trims = [
+      for (var index = 0; index < ResourceCatalogLimits.trimStrings; index++)
+        '$index'.padRight(ResourceCatalogLimits.trimString, 'x'),
+    ];
+    final rule = _import(_script({'trimStrings': trims})).single;
+    expect(rule.trimStrings, trims);
   });
 }

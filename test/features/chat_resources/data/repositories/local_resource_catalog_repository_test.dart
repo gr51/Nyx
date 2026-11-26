@@ -261,7 +261,12 @@ void main() {
       ),
     ) as Map<String, dynamic>;
     document['version'] = 5;
-    (document['regexRules'] as List).single.remove('literalReplacement');
+    final storedRule = (document['regexRules'] as List).single as Map;
+    storedRule
+      ..remove('scriptPlacements')
+      ..remove('scriptType')
+      ..remove('scriptSource')
+      ..remove('literalReplacement');
     final file = File.fromUri(
       directory.uri.resolve(ResourceCatalogFileStore.fileName),
     );

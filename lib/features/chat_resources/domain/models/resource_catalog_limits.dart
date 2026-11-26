@@ -22,6 +22,10 @@ abstract final class ResourceCatalogLimits {
 
   /// How far back a rule's depth limits may reach.
   static const regexDepth = 9999;
+  static const regexSourceBytes = 256 * 1024;
+  static const regexImportBytes = 2 * 1024 * 1024;
+  static const regexSourceDepth = 24;
+  static const regexSourceItems = 1024;
   static const sample = 4096;
   static const phrase = 4096;
   static const revision = 0x1fffffffffffff;
