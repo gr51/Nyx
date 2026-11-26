@@ -12,6 +12,8 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
+import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
@@ -116,6 +118,7 @@ class ChatPage extends StatefulWidget {
     this.regexMatcher,
     this.readCompatibilityVariables,
     this.personaRepository,
+    this.memoryRepository,
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.kernelDiagnostics,
@@ -174,6 +177,7 @@ class ChatPage extends StatefulWidget {
 
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
+  final MemoryRepository? memoryRepository;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
   final KernelDiagnosticsViewModel? kernelDiagnostics;
@@ -492,6 +496,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(ChatSessionSettingsRoutes.openSessionNote(
       context: context, model: model, defaults: _appearanceDefaults,
     ));
+  }
+
+  void _openSessionMemory() {
+    final model = _model;
+    final repo = widget.memoryRepository;
+    final session = model?.currentSession;
+    if (model == null || repo == null || session == null) return;
+    final appearance = session.appearanceOverrides;
+    final defaults = _appearanceDefaults;
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatAppearanceScope(
+            overrides: appearance,
+            defaults: defaults,
+            child: MemorySettingsPage(
+              repository: repo,
+              sessionId: session.id,
+              sessionTitle: session.title,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _openSessionAppearance() {
@@ -1017,6 +1045,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ChatSessionSettingsRoutes.openCharacterOverrides(context: context, model: model,
               defaults: _appearanceDefaults),
         onOpenSessionNote: model == null ? null : _openSessionNote,
+        onOpenSessionMemory:
+            model == null || widget.memoryRepository == null
+            ? null
+            : _openSessionMemory,
         sessionNoteEnabled: model?.sessionNote.enabled == true &&
             (model?.sessionNote.text.trim().isNotEmpty ?? false),
         onOpenAppearance: _openSessionAppearance,

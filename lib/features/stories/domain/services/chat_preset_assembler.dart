@@ -34,13 +34,20 @@ List<ChatMessage> assemblePresetRequest({
   ChatSessionNote sessionNote = const ChatSessionNote(),
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
+  DepthNote? memoryNote,
+  Map<String, Object?>? templateVariables,
 }) {
   final context = withHistoryMacros(
     macros ?? characterMacros(character),
     history,
   );
   final outlets = lore.outletValues;
-  String expand(String text) => expandMacros(text, context, outlets: outlets).trim();
+  String expand(String text) => expandMacros(
+    text,
+    context,
+    outlets: outlets,
+    templateVariables: templateVariables,
+  ).trim();
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
@@ -107,6 +114,7 @@ List<ChatMessage> assemblePresetRequest({
       sessionNote: sessionNote,
       lore: lore,
       expand: expand,
+      memoryNote: memoryNote,
     ),
   );
   final newChat = expand(preset.newChatPrompt);

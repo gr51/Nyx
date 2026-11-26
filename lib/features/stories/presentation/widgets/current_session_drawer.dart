@@ -21,6 +21,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onUseGlobalModel,
     this.onOpenPersona,
     this.onOpenSessionNote,
+    this.onOpenSessionMemory,
     this.onOpenBookmarks,
     this.onOpenCharacterOverrides,
     this.onOpenSampling,
@@ -53,6 +54,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   /// Null where personas are not available; the entry is then hidden.
   final VoidCallback? onOpenPersona;
   final VoidCallback? onOpenSessionNote;
+  final VoidCallback? onOpenSessionMemory;
   final VoidCallback? onOpenBookmarks;
   final VoidCallback? onOpenCharacterOverrides;
   final VoidCallback? onOpenSampling;
@@ -192,6 +194,15 @@ class CurrentSessionDrawer extends StatelessWidget {
                       leading: const Icon(Icons.sticky_note_2_outlined),
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: hasSession ? _afterClose(context, note) : null,
+                    ),
+                  if (onOpenSessionMemory case final memory?)
+                    ListTile(
+                      key: const Key('current-session-memory'),
+                      title: const Text('长期记忆'),
+                      subtitle: const Text('管理本会话记忆条目与注入'),
+                      leading: const Icon(Icons.psychology_outlined),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: hasSession ? _afterClose(context, memory) : null,
                     ),
                   if (onPreviewPrompt case final preview?)
                     ListTile(

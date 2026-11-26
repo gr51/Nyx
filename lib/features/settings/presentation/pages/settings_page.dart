@@ -12,6 +12,9 @@ class SettingsPage extends StatelessWidget {
     this.onRetrySave,
     this.onOpenKernelDiagnosis,
     this.onOpenBackup,
+    this.onOpenTrash,
+    this.onOpenStorage,
+    this.onOpenUsageStats,
   });
 
   final ThemeMode themeMode;
@@ -22,6 +25,9 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onRetrySave;
   final VoidCallback? onOpenKernelDiagnosis;
   final VoidCallback? onOpenBackup;
+  final VoidCallback? onOpenTrash;
+  final VoidCallback? onOpenStorage;
+  final VoidCallback? onOpenUsageStats;
 
   @override
   Widget build(BuildContext context) {
@@ -124,15 +130,90 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
-            if (onOpenBackup != null) ...[
+            if (onOpenBackup != null ||
+                onOpenTrash != null ||
+                onOpenStorage != null ||
+                onOpenUsageStats != null) ...[
               const SizedBox(height: 20),
-              ListTile(
-                key: const Key('settings-backup'),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-                leading: const Icon(Icons.settings_backup_restore_outlined),
-                title: const Text('备份与恢复'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: onOpenBackup,
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    if (onOpenBackup != null)
+                      ListTile(
+                        key: const Key('settings-backup'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.settings_backup_restore_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('备份与恢复'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenBackup,
+                      ),
+                    if (onOpenTrash != null) ...[
+                      if (onOpenBackup != null) const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-trash'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.delete_outline_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('回收站'),
+                        subtitle: const Text('30 天内可恢复已删除项'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenTrash,
+                      ),
+                    ],
+                    if (onOpenStorage != null) ...[
+                      if (onOpenBackup != null || onOpenTrash != null)
+                        const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-storage'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.storage_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('存储管理'),
+                        subtitle: const Text('分类查看空间占用与清理缓存'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenStorage,
+                      ),
+                    ],
+                    if (onOpenUsageStats != null) ...[
+                      if (onOpenBackup != null ||
+                          onOpenTrash != null ||
+                          onOpenStorage != null)
+                        const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-usage-stats'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.bar_chart_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('用量统计'),
+                        subtitle: const Text('本机请求次数与估算 Token 趋势'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenUsageStats,
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
             const SizedBox(height: 24),

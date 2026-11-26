@@ -34,8 +34,16 @@ import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_p
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
+import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
+import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
+import 'package:nyx/features/storage_stats/presentation/pages/storage_management_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
+import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
+import 'package:nyx/features/trash/presentation/pages/trash_page.dart';
+import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
+import 'package:nyx/features/usage_stats/presentation/pages/usage_stats_page.dart';
 
 import 'theme/nyx_appearance_controller.dart';
 
@@ -43,9 +51,13 @@ import 'theme/nyx_appearance_controller.dart';
 abstract final class NyxRoutes {
   static const settings = '/settings';
   static const backup = '/settings/backup';
+  static const trash = '/settings/trash';
+  static const storage = '/settings/storage';
+  static const usageStats = '/settings/usage-stats';
   static const kernelDiagnosis = '/settings/kernel-diagnosis';
   static const characters = '/characters';
   static const studio = '/studio';
+  static const memory = '/memory';
   static const modelSettings = '/model-settings';
   static const appearance = '/appearance';
   static const canvas = '/appearance/canvas';
@@ -86,6 +98,10 @@ abstract final class NyxRoutes {
     VoidCallback? onOpenBackup,
     BackupViewModel? backupViewModel,
     VoidCallback? onCloseBackup,
+    MemoryRepository? memoryRepository,
+    TrashRepository? trashRepository,
+    StorageStatsRepository? storageStatsRepository,
+    UsageStatsRepository? usageStatsRepository,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -106,6 +122,15 @@ abstract final class NyxRoutes {
               (backupViewModel == null
                   ? null
                   : () => Navigator.of(context).pushNamed(backup)),
+          onOpenTrash: trashRepository == null
+              ? null
+              : () => Navigator.of(context).pushNamed(trash),
+          onOpenStorage: storageStatsRepository == null
+              ? null
+              : () => Navigator.of(context).pushNamed(storage),
+          onOpenUsageStats: usageStatsRepository == null
+              ? null
+              : () => Navigator.of(context).pushNamed(usageStats),
         ),
       ),
       if (backupViewModel != null)
@@ -113,6 +138,16 @@ abstract final class NyxRoutes {
           model: backupViewModel,
           onClose: onCloseBackup,
         ),
+      if (trashRepository != null)
+        trash: (context) => TrashPage(repository: trashRepository),
+      if (storageStatsRepository != null)
+        storage: (context) =>
+            StorageManagementPage(repository: storageStatsRepository),
+      if (usageStatsRepository != null)
+        usageStats: (context) =>
+            UsageStatsPage(repository: usageStatsRepository),
+      if (memoryRepository != null)
+        memory: (context) => MemorySettingsPage(repository: memoryRepository),
       kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
@@ -134,6 +169,9 @@ abstract final class NyxRoutes {
         onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
         onOpenAppearance: () =>
             Navigator.of(context).pushNamed(NyxRoutes.appearance),
+        onOpenMemory: memoryRepository == null
+            ? null
+            : () => Navigator.of(context).pushNamed(memory),
         onOpenResourceBackup: resourceBackupService == null ? null :
             () => Navigator.of(context).pushNamed(resourceBackup),
       ),

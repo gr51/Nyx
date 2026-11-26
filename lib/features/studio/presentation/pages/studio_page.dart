@@ -20,6 +20,7 @@ class StudioPage extends StatelessWidget {
     required this.onOpenPersonas,
     required this.onOpenLocalAssets,
     this.onOpenAppearance,
+    this.onOpenMemory,
     this.onOpenResourceBackup,
   });
 
@@ -33,6 +34,7 @@ class StudioPage extends StatelessWidget {
   final VoidCallback onOpenPersonas;
   final VoidCallback onOpenLocalAssets;
   final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenMemory;
   final VoidCallback? onOpenResourceBackup;
 
   @override
@@ -55,6 +57,8 @@ class StudioPage extends StatelessWidget {
       if (onOpenQuickPhrases case final open?)
         StudioModuleTile(title: '快捷短语', onTap: open),
       StudioModuleTile(title: '人设', onTap: onOpenPersonas),
+      if (onOpenMemory case final open?)
+        StudioModuleTile(title: '长期记忆', subtitle: '记忆注入策略与摘要模板', onTap: open),
       StudioModuleTile(title: '本地资源管理器', onTap: onOpenLocalAssets),
       if (onOpenResourceBackup case final open?)
         StudioModuleTile(title: '资源备份', subtitle: '世界书、预设、正则与快捷短语', onTap: open),

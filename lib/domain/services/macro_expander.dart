@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../models/macro_context.dart';
 import 'macro_variable_resolver.dart';
+import 'template_evaluator.dart';
 
 /// Replaces every macro the app understands and leaves all other text alone.
 ///
@@ -23,7 +24,11 @@ String expandMacros(
   String Function(String value)? onValue,
   MacroVariableResolver? variables,
   Map<String, String>? outlets,
+  Map<String, Object?>? templateVariables,
 }) {
+  if (templateVariables != null && text.contains('<%')) {
+    text = const TemplateEvaluator().evaluate(text, templateVariables);
+  }
   if (!_mayContainMacros.hasMatch(text)) {
     return text;
   }

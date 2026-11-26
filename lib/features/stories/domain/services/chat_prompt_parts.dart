@@ -108,6 +108,7 @@ List<DepthNote> contextNotes({
   ChatSessionNote sessionNote = const ChatSessionNote(),
   required ActivatedLore lore,
   required String Function(String text) expand,
+  DepthNote? memoryNote,
 }) {
   final cardNote = character.depthPrompt;
   return [
@@ -118,6 +119,7 @@ List<DepthNote> contextNotes({
         role: cardNote.role,
         text: expand(cardNote.prompt),
       ),
+    if (memoryNote != null && memoryNote.text.trim().isNotEmpty) memoryNote,
     if (sessionNote.enabled && sessionNote.valid)
       (
         depth: sessionNote.depth,

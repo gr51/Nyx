@@ -72,7 +72,15 @@ import 'package:nyx/features/backup/data/repositories/local_backup_repository.da
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
+import 'package:nyx/features/memory/data/repositories/local_memory_repository.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
+import 'package:nyx/features/storage_stats/data/repositories/local_storage_stats_repository.dart';
+import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
+import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart';
+import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
+import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
+import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
 import 'routes.dart';
 import 'theme/app_theme.dart';
@@ -109,6 +117,10 @@ class NyxApp extends StatefulWidget {
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.personaRepository = const LocalPersonaRepository(),
     this.backupRepository,
+    this.memoryRepository,
+    this.trashRepository,
+    this.storageStatsRepository,
+    this.usageStatsRepository,
   });
 
   final Future<void>? entranceReady;
@@ -142,6 +154,10 @@ class NyxApp extends StatefulWidget {
   final AppearanceRepository? appearanceRepository;
   final BackgroundImageRepository backgroundImageRepository;
   final BackupRepository? backupRepository;
+  final MemoryRepository? memoryRepository;
+  final TrashRepository? trashRepository;
+  final StorageStatsRepository? storageStatsRepository;
+  final UsageStatsRepository? usageStatsRepository;
 
   @override
   State<NyxApp> createState() => _NyxAppState();
@@ -176,6 +192,14 @@ class _NyxAppState extends State<NyxApp> {
   late OnboardingViewModel _onboarding = _createOnboarding();
   late final BackupRepository _backupRepository =
       widget.backupRepository ?? LocalBackupRepository();
+  late final MemoryRepository _memoryRepository =
+      widget.memoryRepository ?? const LocalMemoryRepository();
+  late final TrashRepository _trashRepository =
+      widget.trashRepository ?? LocalTrashRepository();
+  late final StorageStatsRepository _storageStatsRepository =
+      widget.storageStatsRepository ?? LocalStorageStatsRepository();
+  late final UsageStatsRepository _usageStatsRepository =
+      widget.usageStatsRepository ?? LocalUsageStatsRepository();
   late final BackupLifecycleCoordinator _backupLifecycle =
       BackupLifecycleCoordinator(reloadApplication: _reloadAfterBackupRestore);
   late final BackupViewModel _backupViewModel = BackupViewModel(
@@ -470,6 +494,7 @@ class _NyxAppState extends State<NyxApp> {
         resources: _resources,
         regex: _regex,
         personas: widget.personaRepository,
+        memory: _memoryRepository,
         plugins: _plugins,
         pluginStates: _pluginStates,
         kernelDiagnostics: _kernelDiagnostics,
@@ -495,6 +520,10 @@ class _NyxAppState extends State<NyxApp> {
           kernelDiagnostics: _kernelDiagnostics,
           backupViewModel: _backupViewModel,
           onCloseBackup: _closeBackupPage,
+          memoryRepository: _memoryRepository,
+          trashRepository: _trashRepository,
+          storageStatsRepository: _storageStatsRepository,
+          usageStatsRepository: _usageStatsRepository,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,
@@ -541,6 +570,7 @@ class _NyxHome extends StatelessWidget {
     required this.resources,
     required this.regex,
     required this.personas,
+    required this.memory,
     required this.plugins,
     required this.pluginStates,
     required this.kernelDiagnostics,
@@ -566,6 +596,7 @@ class _NyxHome extends StatelessWidget {
   final ResourceCatalogRepository resources;
   final RegexMatcher regex;
   final PersonaRepository personas;
+  final MemoryRepository memory;
   final PluginPackageRepository plugins;
   final PluginSessionStateRepository pluginStates;
   final KernelDiagnosticsViewModel kernelDiagnostics;
@@ -635,6 +666,7 @@ class _NyxHome extends StatelessWidget {
     resourceRepository: resources,
     regexMatcher: regex,
     personaRepository: personas,
+    memoryRepository: memory,
     pluginPackageRepository: plugins,
     pluginStateRepository: pluginStates,
     kernelDiagnostics: kernelDiagnostics,
