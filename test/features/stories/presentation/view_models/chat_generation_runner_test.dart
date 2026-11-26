@@ -1,11 +1,16 @@
-// 验证推理仅通知界面，正文独立改写与完成，并屏蔽失效生成的迟到事件。
+// 验证可信原生历史的传输边界、临时推理与正文完成，并屏蔽失效生成的迟到事件。
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_routing_group.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_request.dart';
@@ -13,6 +18,7 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_routing.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/services/chat_generation_prompt_planner.dart';
 import 'package:nyx/features/stories/domain/services/chat_generation_service.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_generation_attempt.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_generation_runner.dart';
@@ -49,6 +55,86 @@ ChatGenerationAttempt _attempt() {
 Future<void> _tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  for (final scenario in ['257 messages', 'aggregate above 512 KiB', 'single above 256 KiB']) {
+    test('native runner without request options preserves $scenario', () async {
+      final messages = switch (scenario) {
+        '257 messages' => [
+          for (var i = 0; i < 257; i++)
+            ChatMessage(
+              role: i.isEven ? ChatMessageRole.user : ChatMessageRole.assistant,
+              content: 'short $i',
+            ),
+        ],
+        'aggregate above 512 KiB' => [
+          for (var i = 0; i < 3; i++)
+            ChatMessage(role: ChatMessageRole.user, content: 'a' * (180 * 1024)),
+        ],
+        _ => [ChatMessage(role: ChatMessageRole.user, content: 'a' * (600 * 1024))],
+      };
+      final requests = <http.Request>[];
+      final transport = HttpChatGenerationRepository(
+        clientFactory: () => MockClient((request) async {
+          requests.add(request);
+          return http.Response(
+            'data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\n',
+            200,
+            headers: {'content-type': 'text/event-stream'},
+          );
+        }),
+      );
+      final attempt = _attempt()..messages = messages;
+      final failures = <ChatFailureKind>[];
+      var completed = 0;
+      expect(attempt.generationRequest, isNull);
+      await ChatGenerationRunner(transport).run(
+        attempt: attempt, isCurrent: () => true,
+        onDelta: () {}, onReasoningDelta: () {}, onComplete: () => completed++,
+        onFailure: (kind, _) => failures.add(kind),
+      );
+      expect(failures, isEmpty);
+      expect(completed, 1);
+      expect(attempt.turn!.status, ChatTurnStatus.complete);
+      expect(attempt.turn!.assistantText, 'answer');
+      expect(attempt.generationId, isNotNull);
+      expect(requests, hasLength(1));
+      expect(requests.single.bodyBytes.length, lessThan(HttpChatGenerationRepository.hardMaxRequestBytes));
+      final body = jsonDecode(requests.single.body) as Map<String, dynamic>;
+      expect(body['messages'], [
+        for (final message in messages)
+          {'role': message.role.name, 'content': message.content},
+      ]);
+    });
+  }
+
+  test('native content below host cap still fails when escaped JSON exceeds transport cap', () async {
+    // Backslashes double in JSON: content passes the host budget, while the
+    // actual body must still fail at the unchanged transport encoder.
+    final text = '\\' * (180 * 1024);
+    final messages = [for (var i = 0; i < 3; i++)
+      ChatMessage(role: ChatMessageRole.user, content: text),
+    ];
+    expect(utf8.encode(text).length * messages.length,
+        lessThan(ChatGenerationPromptPlanner.maxAssembledBytes));
+    var clientCreations = 0;
+    final transport = HttpChatGenerationRepository(clientFactory: () {
+      clientCreations++;
+      return MockClient((_) async => throw StateError('Oversized body reached HTTP'));
+    });
+    final attempt = _attempt()..messages = messages;
+    final failures = <(ChatFailureKind, ChatTurnStatus)>[];
+    var completed = 0;
+    await ChatGenerationRunner(transport).run(
+      attempt: attempt, isCurrent: () => true,
+      onDelta: () {}, onReasoningDelta: () {}, onComplete: () => completed++,
+      onFailure: (kind, status) => failures.add((kind, status)),
+    );
+    // Assigned only after synchronous service/planner validation succeeds.
+    expect(attempt.generationId, isNotNull);
+    expect(failures, [(ChatFailureKind.requestTooLarge, ChatTurnStatus.failed)]);
+    expect(completed, 0);
+    expect(clientCreations, 0);
+  });
+
   test('runner exposes generated id and adapts bounded prompt options', () async {
     final transport = MemoryChatGenerationRepository();
     final generations = ChatGenerationService(transport);

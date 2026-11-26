@@ -32,6 +32,9 @@ final class ChatGenerationService {
   /// Validation is synchronous and atomic. Accepted requests freeze prompts
   /// and consume once injections immediately, even if cancelled before listen.
   /// The selected route is only supplied by the trusted host, never the DTO.
+  /// [messages] is trusted assembled session/preset history, with an independent
+  /// 1 MiB content bound; external options retain their smaller input budgets.
+  /// A raw request without a history marker never reads or budgets [messages].
   ChatManagedGeneration start({
     required String targetTurnId,
     required ModelExecutionPlan plan,
@@ -56,6 +59,7 @@ final class ChatGenerationService {
       messages: messages,
       request: options,
       registered: registered,
+      trustedHistory: true,
     );
     // 192 random bits; generation ids are never supplied by scripts or callers.
     String id;

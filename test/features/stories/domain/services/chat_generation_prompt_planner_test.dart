@@ -12,6 +12,114 @@ const _history = [
 const _planner = ChatGenerationPromptPlanner();
 
 void main() {
+  test('trusted history has independent count and byte budgets alongside external blocks', () {
+    final history = [
+      ...List.filled(257, _history.last),
+      ChatMessage(role: ChatMessageRole.assistant, content: 'h' * (600 * 1024)),
+    ];
+    final messages = _planner.assemble(
+      messages: history,
+      trustedHistory: true,
+      request: ChatGenerationRequest(orderedPrompts: const [
+        ChatOrderedPrompt(id: 'main', role: ChatMessageRole.system, content: 'external'),
+        ChatOrderedPrompt.history(),
+      ], injects: const [
+        ChatPromptInjection(id: 'tail', role: ChatMessageRole.user, content: 'injection'),
+      ]),
+    );
+    expect(messages, hasLength(history.length + 2));
+    expect(messages.first.content, 'external');
+    expect(messages.skip(1).take(history.length), history);
+    expect(messages.last.content, 'injection');
+  });
+
+  test('trusted mode preserves external single, aggregate, override and injection limits', () {
+    final tooLarge = isA<ChatFailure>().having(
+      (failure) => failure.kind, 'kind', ChatFailureKind.requestTooLarge,
+    );
+    final block = 'a' * ChatGenerationPromptPlanner.maxPromptBytes;
+    for (final request in [
+      ChatGenerationRequest(orderedPrompts: [
+        ChatOrderedPrompt(id: 'utf8', role: ChatMessageRole.user, content: '界' * 90000),
+      ]),
+      ChatGenerationRequest(orderedPrompts: [
+        for (var i = 0; i < 3; i++)
+          ChatOrderedPrompt(id: 'block-$i', role: ChatMessageRole.user, content: block),
+      ]),
+      ChatGenerationRequest(orderedPrompts: const [
+        ChatOrderedPrompt(id: 'override', role: ChatMessageRole.user, content: ''),
+      ], overrides: {'override': '$block!'}),
+      ChatGenerationRequest(injects: [
+        ChatPromptInjection(id: 'big', role: ChatMessageRole.system, content: '$block!'),
+      ]),
+      ChatGenerationRequest(orderedPrompts: [
+        ChatOrderedPrompt(id: 'block', role: ChatMessageRole.user, content: block),
+      ], overrides: {'block': block}, injects: const [
+        ChatPromptInjection(id: 'extra', role: ChatMessageRole.user, content: 'x'),
+      ]),
+      ChatGenerationRequest(orderedPrompts: [
+        for (var i = 0; i < 256; i++)
+          ChatOrderedPrompt(id: 'block-$i', role: ChatMessageRole.user, content: ''),
+      ], injects: const [
+        ChatPromptInjection(id: 'extra', role: ChatMessageRole.user, content: ''),
+      ]),
+    ]) {
+      expect(() => _planner.assemble(
+        messages: _history, request: request, trustedHistory: true,
+      ), throwsA(tooLarge));
+    }
+    expect(() => _planner.assemble(
+      messages: _history, request: ChatGenerationRequest(), trustedHistory: true,
+      registered: [for (var i = 0; i < 257; i++)
+        ChatPromptInjection(id: 'injection-$i', role: ChatMessageRole.user, content: ''),
+      ],
+    ), throwsA(tooLarge));
+    expect(() => ChatGenerationRequest(injects: [for (var i = 0; i < 257; i++)
+      ChatPromptInjection(id: 'injection-$i', role: ChatMessageRole.user, content: ''),
+    ]), throwsA(tooLarge));
+  });
+
+  test('trusted history and final assembled request still have explicit hard limits', () {
+    final tooLarge = isA<ChatFailure>().having(
+      (failure) => failure.kind, 'kind', ChatFailureKind.requestTooLarge,
+    );
+    final full = 'h' * ChatGenerationPromptPlanner.maxAssembledBytes;
+    for (final history in [
+      [ChatMessage(role: ChatMessageRole.user, content: '$full!')],
+      [ChatMessage(role: ChatMessageRole.user, content: '界' * (400 * 1024))],
+      List.filled(ChatGenerationPromptPlanner.maxAssembledMessages + 1, _history.last),
+    ]) {
+      expect(() => _planner.assemble(
+        messages: history, request: ChatGenerationRequest(), trustedHistory: true,
+      ), throwsA(tooLarge));
+    }
+    expect(() => _planner.assemble(
+      messages: [ChatMessage(role: ChatMessageRole.user, content: full)],
+      request: ChatGenerationRequest(injects: const [
+        ChatPromptInjection(id: 'extra', role: ChatMessageRole.user, content: 'x'),
+      ]),
+      trustedHistory: true,
+    ), throwsA(tooLarge));
+  });
+
+  test('raw prompts never inspect unused historical count or bytes', () {
+    final history = List.filled(
+      ChatGenerationPromptPlanner.maxAssembledMessages + 1,
+      ChatMessage(role: ChatMessageRole.user,
+          content: 'h' * (ChatGenerationPromptPlanner.maxAssembledBytes + 1)),
+    );
+    for (final trustedHistory in [false, true]) {
+      final messages = _planner.assemble(
+        messages: history,
+        trustedHistory: trustedHistory,
+        request: ChatGenerationRequest(orderedPrompts: const [
+          ChatOrderedPrompt(id: 'raw', role: ChatMessageRole.user, content: 'raw'),
+        ]),
+      );
+      expect(messages.map((message) => message.content), ['raw']);
+    }
+  });
+
   test('ordered prompts keep role/order and override only the named block', () {
     final messages = _planner.assemble(
       messages: _history,

@@ -1,4 +1,4 @@
-// 通过真实插件运行时与可录制平台桥验证成功回复订阅、恢复候选及切会话去重。
+// 异步回调只录制事实，经真实插件运行时验证成功回复订阅、候选恢复及切会话去重。
 import 'dart:async';
 import 'dart:convert';
 
@@ -40,6 +40,8 @@ final class _RecordingPluginBridge {
 
   final TestDefaultBinaryMessenger messenger;
   final Map<int, MethodChannel> channels = {};
+  final List<Map<String, Object?>> viewCreations = [];
+  final List<int> startOrder = [];
   final Map<int, Map<String, Object?>> starts = {};
   final List<Map<String, dynamic>> events = [];
 
@@ -52,12 +54,13 @@ final class _RecordingPluginBridge {
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
       if (call.method == 'create') {
         final arguments = call.arguments as Map;
-        expect(arguments['viewType'], localPluginViewType);
+        viewCreations.add(Map<String, Object?>.from(arguments));
         final id = arguments['id'] as int;
         final channel = MethodChannel('$localPluginViewType/$id');
         channels[id] = channel;
         messenger.setMockMethodCallHandler(channel, (call) async {
           if (call.method == 'start') {
+            startOrder.add(id);
             starts[id] = Map<String, Object?>.from(call.arguments as Map);
           } else if (call.method == 'event') {
             events.add(jsonDecode(call.arguments as String) as Map<String, dynamic>);
@@ -74,10 +77,8 @@ final class _RecordingPluginBridge {
     });
   }
 
-  Future<void> readyLatest(String sessionId) async {
-    expect(starts, isNotEmpty);
+  Future<void> readyLatest() async {
     final latest = starts.entries.last;
-    expect(latest.value['sessionId'], sessionId);
     final channel = channels[latest.key]!;
     final response = Completer<ByteData?>();
     await messenger.handlePlatformMessage(
@@ -104,9 +105,21 @@ final class _RecordingPluginBridge {
 }
 
 final class _PanelPackages implements PluginPackageRepository {
+  _PanelPackages(this.model);
+
+  final ChatViewModel model;
+  final List<Map<String, Object?>> reads = [];
+
+  Map<String, Object?> _scope(String operation) => {
+    'operation': operation,
+    'sessionId': model.sessionId,
+    'epoch': model.captureSettings()?.epoch,
+  };
+
   @override
-  Future<List<PluginInstallation>> listInstalled() async => [
-    PluginInstallation(
+  Future<List<PluginInstallation>> listInstalled() async {
+    reads.add(_scope('listInstalled'));
+    return [PluginInstallation(
       manifest: PluginManifest(
         schemaVersion: 1,
         abiVersion: 1,
@@ -119,13 +132,14 @@ final class _PanelPackages implements PluginPackageRepository {
       digest: _grant.digest,
       installedAt: DateTime.utc(2026),
       grantedCapabilities: {PluginCapability.uiRender, PluginCapability.chatRead},
-    ),
-  ];
+    )];
+  }
 
   @override
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) async {
-    expect(id, _grant.id);
-    expect(digest, _grant.digest);
+    final read = {..._scope('readRuntimeFiles'), 'id': id, 'digest': digest};
+    reads.add(read);
+    read['returnedFiles'] = ['main.js'];
     return {'main.js': const <int>[]};
   }
 
@@ -168,32 +182,103 @@ final class _UnusedPluginStates implements PluginSessionStateRepository {
 }
 
 final class _Fixture {
-  _Fixture(this.model, this.transport, this.bridge, this.draft);
+  _Fixture(this.model, this.transport, this.bridge, this.draft,
+      this.packages, this.notifications);
 
   final ChatViewModel model;
   final MemoryChatGenerationRepository transport;
   final _RecordingPluginBridge bridge;
   final TextEditingController draft;
+  final _PanelPackages packages;
+  final List<Map<String, Object?>> notifications;
+
+  String _diagnostics(WidgetTester tester) {
+    final token = model.captureSettings();
+    final texts = tester.widgetList<Text>(find.byType(Text))
+        .map((text) => text.data).whereType<String>().take(6).toList();
+    return 'session=${model.sessionId}, epoch=${token?.epoch}, '
+        'lifecycle=${tester.binding.lifecycleState}, '
+        'dirty=${model.currentSession?.dirty}, '
+        'saving=${model.currentSession?.saving}, '
+        'grants=${model.currentSession?.pluginGrants}, '
+        'active=${token != null && model.isPluginGrantActive(token, _grant)}, '
+        'recentReads=${packages.reads.reversed.take(4).toList()}, '
+        'notifications=$notifications, '
+        'recentStarts=${bridge.starts.values.toList().reversed.take(2).map((start) => {
+          'sessionId': start['sessionId'],
+          'sessionEpoch': start['sessionEpoch'],
+          'instanceId': start['instanceId'],
+        }).toList()}, texts=$texts';
+  }
 
   Future<void> mount(WidgetTester tester) async {
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: ChatPluginPanels(
           model: model,
-          packages: _PanelPackages(),
+          packages: packages,
           states: _UnusedPluginStates(),
           draft: draft,
           onOpenSettings: () {},
         ),
       ),
     ));
-    await ready(tester);
+    await ready(tester, sessionId: _firstSession);
   }
 
-  Future<void> ready(WidgetTester tester) async {
+  Future<void> ready(WidgetTester tester, {required String sessionId}) async {
     await tester.pumpAndSettle();
-    expect(find.byType(PluginRuntimePanel), findsOneWidget);
-    await bridge.readyLatest(model.sessionId!);
+    final reason = _diagnostics(tester);
+    expect(tester.takeException(), isNull, reason: reason);
+    expect(model.sessionId, sessionId, reason: reason);
+    expect(model.currentSession!.pluginGrants, [_grant], reason: reason);
+    final token = model.captureSettings();
+    expect(token, isNotNull, reason: reason);
+    expect(model.isPluginGrantActive(token!, _grant), isTrue, reason: reason);
+    final epoch = token.epoch;
+    // Production awaits these fakes outside the guarded pump zone. Assert the
+    // complete recording here so guard failures cannot become fallback UI.
+    expect(packages.reads.where((read) =>
+        read['sessionId'] == sessionId && read['epoch'] == epoch).toList(), [
+      {'operation': 'listInstalled', 'sessionId': sessionId, 'epoch': epoch},
+      {
+        'operation': 'readRuntimeFiles',
+        'sessionId': sessionId,
+        'epoch': epoch,
+        'id': _grant.id,
+        'digest': _grant.digest,
+        'returnedFiles': ['main.js'],
+      },
+    ], reason: reason);
+    expect(packages.reads.where((read) =>
+        read['operation'] == 'readRuntimeFiles').map((read) => {
+          'id': read['id'],
+          'digest': read['digest'],
+          'returnedFiles': read['returnedFiles'],
+        }), everyElement(equals({
+          'id': _grant.id,
+          'digest': _grant.digest,
+          'returnedFiles': ['main.js'],
+        })), reason: reason);
+    expect(find.text('合成回复观察器未能载入，检查授权'), findsNothing, reason: reason);
+    expect(find.text('插件未能运行，重试'), findsNothing, reason: reason);
+    expect(find.byType(PluginRuntimePanel), findsOneWidget, reason: reason);
+    final loaded = tester.widget<PluginRuntimePanel>(find.byType(PluginRuntimePanel));
+    expect(loaded.runtime.configuration.sessionId, sessionId, reason: reason);
+    expect(loaded.runtime.configuration.epoch, epoch, reason: reason);
+    expect(bridge.starts, isNotEmpty, reason: reason);
+    expect(bridge.viewCreations, hasLength(bridge.starts.length), reason: reason);
+    expect(bridge.viewCreations.map((view) => view['viewType']),
+        everyElement(localPluginViewType), reason: reason);
+    final viewIds = bridge.viewCreations.map((view) => view['id']).toList();
+    expect(viewIds, bridge.startOrder, reason: reason);
+    expect(viewIds, bridge.starts.keys.toList(), reason: reason);
+    final latestStart = bridge.starts.values.last;
+    expect(latestStart['sessionId'], sessionId, reason: reason);
+    expect(latestStart['sessionEpoch'], epoch, reason: reason);
+    expect(latestStart['instanceId'], loaded.runtime.configuration.instanceId,
+        reason: reason);
+    await bridge.readyLatest();
     await tester.pumpAndSettle();
     final panel = tester.widget<PluginRuntimePanel>(find.byType(PluginRuntimePanel));
     expect(panel.runtime.state.value, PluginRuntimeState.ready);
@@ -243,6 +328,18 @@ Future<_Fixture> _createFixture(WidgetTester tester) async {
     sessions: storage,
   );
   final draft = TextEditingController(text: '合成草稿');
+  final packages = _PanelPackages(model);
+  final notifications = <Map<String, Object?>>[];
+  model.addListener(() {
+    final token = model.captureSettings();
+    notifications.add({
+      'sessionId': model.sessionId,
+      'epoch': token?.epoch,
+    });
+    if (notifications.length > 4) {
+      notifications.removeAt(0);
+    }
+  });
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -254,8 +351,9 @@ Future<_Fixture> _createFixture(WidgetTester tester) async {
   });
   await model.ready;
   model.openSession(_firstSession);
+  expect(model.sessionId, _firstSession);
   await model.flush();
-  return _Fixture(model, transport, bridge, draft);
+  return _Fixture(model, transport, bridge, draft, packages, notifications);
 }
 
 void main() {
@@ -359,6 +457,7 @@ void main() {
     // 在挂载订阅前制造两个不同的 serial，并让另一会话也有 accepted 事件。
     await fixture.regenerate(tester, '首会话挂载前已完成');
     fixture.model.openSession(_otherSession);
+    expect(fixture.model.sessionId, _otherSession);
     for (var i = 0; i < 2; i++) {
       expect(fixture.model.send('另一会话历史问题 $i'), isTrue);
       await tester.pumpAndSettle();
@@ -370,14 +469,23 @@ void main() {
     expect(fixture.model.acceptedTurnSerial, 2);
     expect(fixture.model.completedReplySerial, 2);
     fixture.model.openSession(_firstSession);
+    expect(fixture.model.sessionId, _firstSession);
     expect(fixture.model.completedReplySerial, 1);
     await fixture.mount(tester);
     expect(fixture.bridge.named('reply.completed'), isEmpty);
     expect(fixture.bridge.named('turn.saved'), isEmpty);
 
     for (final id in [_otherSession, _firstSession, _otherSession, _firstSession]) {
+      final previousId = fixture.model.sessionId;
+      fixture.notifications.clear();
+      expect(id, isNot(previousId));
       fixture.model.openSession(id);
-      await fixture.ready(tester);
+      expect(fixture.model.sessionId, id);
+      expect(fixture.model.sessionId, isNot(previousId));
+      expect(fixture.notifications.where(
+        (notification) => notification['sessionId'] == id,
+      ), isNotEmpty);
+      await fixture.ready(tester, sessionId: id);
       fixture.model.setDraft('切换后通知 ${fixture.bridge.starts.length}');
       await tester.pumpAndSettle();
       expect(fixture.bridge.named('reply.completed'), isEmpty);

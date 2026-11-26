@@ -1,4 +1,4 @@
-// 校验单轮提示的数量和字节预算，并以稳定顺序合并覆盖及深度注入。
+// 分离外部提示与可信历史的有界预算，并稳定合并覆盖及深度注入。
 import 'dart:convert';
 
 import '../models/chat_failure.dart';
@@ -11,6 +11,11 @@ final class ChatGenerationPromptPlanner {
   static const maxItems = ChatGenerationRequest.maxItems;
   static const maxPromptBytes = 256 * 1024;
   static const maxTotalBytes = 512 * 1024;
+  // Content alone cannot exceed the native transport's 1 MiB JSON budget.
+  // JSON framing/escaping and provider fields remain the transport's concern.
+  static const maxAssembledBytes = 1024 * 1024;
+  // Even an empty serialized chat message needs at least 29 bytes.
+  static const maxAssembledMessages = maxAssembledBytes ~/ 29;
   static const maxIdLength = 128;
   static const maxDepth = 10000;
 
@@ -51,9 +56,12 @@ final class ChatGenerationPromptPlanner {
     required List<ChatMessage> messages,
     required ChatGenerationRequest request,
     List<ChatPromptInjection> registered = const [],
+    // Only the host may opt in for messages already assembled from its session
+    // and preset. This never changes the limits on request/registered input.
+    bool trustedHistory = false,
   }) {
     final prompts = request.orderedPrompts;
-    if (messages.length > maxItems || (prompts?.length ?? 0) > maxItems ||
+    if ((prompts?.length ?? 0) > maxItems ||
         request.overrides.length > maxItems ||
         request.injects.length + registered.length > maxItems) {
       throw const ChatFailure(ChatFailureKind.requestTooLarge);
@@ -66,9 +74,6 @@ final class ChatGenerationPromptPlanner {
       }
     }
 
-    for (final message in messages) {
-      count(message.content);
-    }
     final ids = <String>{};
     var histories = 0;
     for (final prompt in prompts ?? const <ChatOrderedPrompt>[]) {
@@ -83,6 +88,16 @@ final class ChatGenerationPromptPlanner {
     }
     if (histories > 1 || request.customApi?.sampling.isValid == false) {
       throw const ChatFailure(ChatFailureKind.request);
+    }
+    final usesHistory = prompts == null || histories == 1;
+    final messageLimit = trustedHistory ? maxAssembledMessages : maxItems;
+    if (usesHistory && messages.length > messageLimit) {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    }
+    if (usesHistory && !trustedHistory) {
+      for (final message in messages) {
+        count(message.content);
+      }
     }
     for (final entry in request.overrides.entries) {
       validateId(entry.key);
@@ -104,6 +119,12 @@ final class ChatGenerationPromptPlanner {
         throw const ChatFailure(ChatFailureKind.request);
       }
     }
+    // The history marker expands trusted host messages; it does not grant
+    // additional slots to external content blocks or injections.
+    if ((prompts?.where((prompt) => !prompt.isHistory).length ?? 0) +
+        injections.length > maxItems) {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    }
     final base = prompts == null ? messages : <ChatMessage>[
       for (final prompt in prompts)
         if (prompt.isHistory)
@@ -115,8 +136,13 @@ final class ChatGenerationPromptPlanner {
           ),
     ];
     final result = <ChatMessage>[];
+    var assembledBytes = 0;
     void add(ChatMessage message) {
-      if (result.length >= maxItems) {
+      if (result.length >= messageLimit) {
+        throw const ChatFailure(ChatFailureKind.requestTooLarge);
+      }
+      assembledBytes += _assembledContentBytes(message.content);
+      if (assembledBytes > maxAssembledBytes) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }
       result.add(message);
@@ -149,5 +175,16 @@ final class ChatGenerationPromptPlanner {
       throw const ChatFailure(ChatFailureKind.request);
     }
     return List.unmodifiable(result);
+  }
+
+  static int _assembledContentBytes(String text) {
+    if (text.length > maxAssembledBytes) {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    }
+    final bytes = utf8.encode(text).length;
+    if (bytes > maxAssembledBytes) {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    }
+    return bytes;
   }
 }

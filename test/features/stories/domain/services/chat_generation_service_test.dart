@@ -36,12 +36,13 @@ ModelExecutionPlan _plan() => ModelExecutionPlan(
 ChatManagedGeneration _start(
   ChatGenerationService service, {
   String target = 'turn',
+  List<ChatMessage> messages = _messages,
   ChatGenerationRequest? request,
   bool Function()? isCurrent,
 }) => service.start(
   targetTurnId: target,
   plan: _plan(),
-  messages: _messages,
+  messages: messages,
   isCurrent: isCurrent ?? () => true,
   onAttempts: (_) {},
   request: request,
@@ -50,6 +51,59 @@ ChatManagedGeneration _start(
 Future<void> _tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('raw prompt transport excludes oversized unused host history', () async {
+    final recorded = <http.Request>[];
+    final service = ChatGenerationService(HttpChatGenerationRepository(
+      clientFactory: () => MockClient((request) async {
+        recorded.add(request);
+        return http.Response(
+          'data: {"choices":[{"delta":{"content":"raw answer"},"finish_reason":"stop"}]}\n\n',
+          200,
+          headers: {'content-type': 'text/event-stream'},
+        );
+      }),
+    ));
+    addTearDown(service.dispose);
+    final generation = _start(service,
+      messages: List.filled(
+        ChatGenerationPromptPlanner.maxAssembledMessages + 1,
+        ChatMessage(role: ChatMessageRole.assistant,
+            content: 'h' * (ChatGenerationPromptPlanner.maxAssembledBytes + 1)),
+      ),
+      request: ChatGenerationRequest(orderedPrompts: const [
+        ChatOrderedPrompt(id: 'raw', role: ChatMessageRole.user, content: 'raw question'),
+      ]),
+    );
+    final signals = await generation.signals.toList();
+    expect((await generation.result).text, 'raw answer');
+    expect(signals.last.kind, ChatGenerationSignalKind.ended);
+    final body = jsonDecode(recorded.single.body) as Map<String, dynamic>;
+    expect(body['messages'], [{'role': 'user', 'content': 'raw question'}]);
+  });
+
+  test('external combined injection overflow and trusted overflow keep once reservations', () async {
+    final transport = MemoryChatGenerationRepository();
+    final service = ChatGenerationService(transport);
+    service.injections.inject('turn', const [
+      ChatPromptInjection(id: 'reserved', role: ChatMessageRole.user, content: 'once', once: true),
+    ]);
+    final tooLarge = isA<ChatFailure>().having(
+      (failure) => failure.kind, 'kind', ChatFailureKind.requestTooLarge,
+    );
+    expect(() => _start(service, request: ChatGenerationRequest(injects: [
+      for (var i = 0; i < 256; i++)
+        ChatPromptInjection(id: 'inline-$i', role: ChatMessageRole.user, content: ''),
+    ])), throwsA(tooLarge));
+    expect(() => _start(service, messages: [
+      ChatMessage(role: ChatMessageRole.user,
+          content: 'h' * (ChatGenerationPromptPlanner.maxAssembledBytes + 1)),
+    ]), throwsA(tooLarge));
+    expect(service.injections.snapshot('turn').map((injection) => injection.id), ['reserved']);
+    expect(transport.calls, isEmpty);
+    service.dispose();
+    await transport.dispose();
+  });
+
   test('concurrency is bounded and disposing settles every reserved generation', () async {
     final transport = MemoryChatGenerationRepository();
     final service = ChatGenerationService(transport);
