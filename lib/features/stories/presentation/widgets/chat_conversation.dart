@@ -242,7 +242,9 @@ class _ChatConversationState extends State<ChatConversation> {
 
   Widget _buildConversation(Widget editor) {
     final turn =
-        !widget.searchOpen && widget.bookmarkTarget == null && context.nyx.layoutMode == NyxLayoutMode.galgame
+        !widget.searchOpen &&
+            widget.bookmarkTarget == null &&
+            context.nyx.layoutMode == NyxLayoutMode.galgame
         ? _latestDialogue()
         : null;
     if (turn != null) {
@@ -251,6 +253,10 @@ class _ChatConversationState extends State<ChatConversation> {
         header: widget.header,
         speaker: turn.speakerLabel,
         text: turn.textAt(index),
+        reasoning:
+            turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
+            ? null
+            : turn.reasoning,
         replyIndex: index,
         replyCount: turn.replyCount,
         onPreviousReply: _replyStep(turn, -1),
@@ -301,9 +307,14 @@ class _ChatConversationState extends State<ChatConversation> {
                       messages: messages,
                     )
                   : widget.bookmarkTarget != null
-                  ? ChatBookmarkTranscript(header: widget.header, messages: messages,
-                      target: widget.bookmarkTarget!, request: widget.bookmarkRequest,
-                      onClose: widget.onCloseBookmark ?? () {}, status: widget.status)
+                  ? ChatBookmarkTranscript(
+                      header: widget.header,
+                      messages: messages,
+                      target: widget.bookmarkTarget!,
+                      request: widget.bookmarkRequest,
+                      onClose: widget.onCloseBookmark ?? () {},
+                      status: widget.status,
+                    )
                   : ChatTranscript(
                       header: widget.header,
                       emptyState: widget.emptyState,

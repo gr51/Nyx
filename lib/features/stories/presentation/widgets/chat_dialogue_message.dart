@@ -11,6 +11,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/chat_bookmark.dart';
 import 'chat_markdown_body.dart';
+import 'chat_reasoning_panel.dart';
 import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
 
@@ -45,6 +46,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.isFolded = false,
     this.isHidden = false,
     this.statusLabel,
+    this.reasoning,
     this.isStreaming = false,
   });
 
@@ -68,6 +70,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final bool isFolded;
   final bool isHidden;
   final String? statusLabel;
+  final String? reasoning;
   final bool isStreaming;
 
   String get speakerLabel {
@@ -75,15 +78,22 @@ class ChatDialogueMessage extends StatelessWidget {
     return name == null || name.isEmpty ? (isUser ? '你' : '角色') : name;
   }
 
-  int get replyCount => isUser ? 1 : replyControls?.total ?? alternatives.length + 1;
+  int get replyCount =>
+      isUser ? 1 : replyControls?.total ?? alternatives.length + 1;
 
   String textAt(int replyIndex) => isHidden
       ? '消息已隐藏'
       : isFolded
       ? '消息已折叠'
-      : replyControls != null || replyIndex == 0 ? body : alternatives[replyIndex - 1];
+      : replyControls != null || replyIndex == 0
+      ? body
+      : alternatives[replyIndex - 1];
 
-  VoidCallback? get onReveal => isHidden ? onHide : isFolded ? onFold : null;
+  VoidCallback? get onReveal => isHidden
+      ? onHide
+      : isFolded
+      ? onFold
+      : null;
 
   Widget withReply(int replyIndex) => replyControls != null || replyIndex == 0
       ? this
@@ -105,6 +115,7 @@ class ChatDialogueMessage extends StatelessWidget {
           isFolded: isFolded,
           isHidden: isHidden,
           statusLabel: statusLabel,
+          reasoning: reasoning,
           isStreaming: isStreaming,
         );
 
@@ -136,10 +147,12 @@ class ChatDialogueMessage extends StatelessWidget {
       );
 
   VoidCallback? _dismissThen(BuildContext context, VoidCallback? action) =>
-      action == null ? null : () {
-        Navigator.pop(context);
-        action();
-      };
+      action == null
+      ? null
+      : () {
+          Navigator.pop(context);
+          action();
+        };
 
   @override
   Widget build(BuildContext context) {
@@ -156,10 +169,21 @@ class ChatDialogueMessage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
+            if (!isUser &&
+                !isHidden &&
+                !isFolded &&
+                isStreaming &&
+                reasoning != null &&
+                reasoning!.isNotEmpty)
+              ChatReasoningPanel(text: reasoning!),
             if (isHidden || isFolded)
               TextButton.icon(
                 onPressed: onReveal,
-                icon: Icon(isHidden ? Icons.visibility_outlined : Icons.unfold_more_rounded),
+                icon: Icon(
+                  isHidden
+                      ? Icons.visibility_outlined
+                      : Icons.unfold_more_rounded,
+                ),
                 label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
               )
             else if (body.isNotEmpty)
@@ -181,12 +205,14 @@ class ChatDialogueMessage extends StatelessWidget {
     );
 
     final controls = replyControls;
-    final pager = controls == null ? null : GalgameReplyPager(
-      index: controls.index,
-      total: controls.total,
-      onPrevious: controls.previous,
-      onNext: controls.next,
-    );
+    final pager = controls == null
+        ? null
+        : GalgameReplyPager(
+            index: controls.index,
+            total: controls.total,
+            onPrevious: controls.previous,
+            onNext: controls.next,
+          );
 
     if (novel) {
       return Padding(

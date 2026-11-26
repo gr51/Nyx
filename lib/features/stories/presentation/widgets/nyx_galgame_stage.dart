@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import 'chat_reasoning_panel.dart';
 import 'galgame_dialogue_box.dart';
 import 'galgame_replies.dart';
 import 'galgame_reply_input.dart';
@@ -35,6 +36,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.messageId,
     this.status,
     this.statusLabel,
+    this.reasoning,
     this.pluginPanel,
     this.inputEnabled = true,
     this.draftEditor,
@@ -64,6 +66,7 @@ class NyxGalgameStage extends StatefulWidget {
   final Object? messageId;
   final Widget? status;
   final String? statusLabel;
+  final String? reasoning;
   final Widget? pluginPanel;
   final bool inputEnabled;
   final Widget? draftEditor;
@@ -226,7 +229,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                     icon: const Icon(Icons.more_horiz_rounded),
                                   ),
                                 if (widget.onReveal != null)
-                                  TextButton(onPressed: widget.onReveal, child: const Text('展开消息')),
+                                  TextButton(
+                                    onPressed: widget.onReveal,
+                                    child: const Text('展开消息'),
+                                  ),
                                 if (widget.onEdit != null)
                                   IconButton(
                                     tooltip: '编辑消息',
@@ -247,39 +253,55 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                   child: Text(_replyOpen ? '收起' : '回复'),
                                 ),
                               ],
-                              dialogue: GalgameReplySwipe(
-                                onPrevious: widget.onPreviousReply,
-                                onNext: widget.onNextReply,
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    maxHeight: math.min(
-                                      168.0,
-                                      math.max(
-                                        52.0,
-                                        constraints.maxHeight * 0.36,
+                              dialogue: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (widget.reasoning case final text?
+                                      when text.isNotEmpty)
+                                    ChatReasoningPanel(
+                                      key: ValueKey((
+                                        widget.messageId,
+                                        widget.replyIndex,
+                                      )),
+                                      text: text,
+                                    ),
+                                  GalgameReplySwipe(
+                                    onPrevious: widget.onPreviousReply,
+                                    onNext: widget.onNextReply,
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        maxHeight: math.min(
+                                          168.0,
+                                          math.max(
+                                            52.0,
+                                            constraints.maxHeight * 0.36,
+                                          ),
+                                        ),
+                                      ),
+                                      child: SingleChildScrollView(
+                                        key: ValueKey((
+                                          widget.messageId ?? widget.speaker,
+                                          widget.replyIndex,
+                                        )),
+                                        primary: false,
+                                        child: Text(
+                                          widget.text,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodyMedium
+                                              ?.copyWith(
+                                                color: nyx.text,
+                                                fontSize: nyx.readingSize,
+                                                height: nyx.lineHeight ?? 1.65,
+                                                fontFamily:
+                                                    nyx.readingFontFamily,
+                                              ),
+                                        ),
                                       ),
                                     ),
                                   ),
-                                  child: SingleChildScrollView(
-                                    key: ValueKey((
-                                      widget.messageId ?? widget.speaker,
-                                      widget.replyIndex,
-                                    )),
-                                    primary: false,
-                                    child: Text(
-                                      widget.text,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            color: nyx.text,
-                                            fontSize: nyx.readingSize,
-                                            height: nyx.lineHeight ?? 1.65,
-                                            fontFamily: nyx.readingFontFamily,
-                                          ),
-                                    ),
-                                  ),
-                                ),
+                                ],
                               ),
                               footer: Wrap(
                                 alignment: WrapAlignment.spaceBetween,

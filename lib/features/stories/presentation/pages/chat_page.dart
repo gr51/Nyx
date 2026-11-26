@@ -883,6 +883,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             fixtures: model == null ? widget.messages : const [],
             display: _display,
             sessionId: model?.sessionId,
+            generatingReasoning: model?.generatingReasoning,
             onEdit: model?.canEditMessages == true ? _editMessage : null,
             openingVisibility: model?.currentSession?.openingVisibility ?? ChatMessageVisibility.visible,
             actions: model == null ? null : ChatMessageActions(context, model),

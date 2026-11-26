@@ -20,6 +20,7 @@ List<Widget> presentChatMessages({
   List<Widget> fixtures = const [],
   ChatDisplayText? display,
   String? sessionId,
+  String? generatingReasoning,
   void Function(ChatMessagePart part, String? turnId)? onEdit,
   ChatMessageVisibility openingVisibility = ChatMessageVisibility.visible,
   ChatMessageActions? actions,
@@ -27,7 +28,9 @@ List<Widget> presentChatMessages({
   void Function(ChatMessageTarget, ChatBookmark)? onBookmark,
 }) {
   String shown(String Function(String sessionId) key, String text) =>
-      display == null || sessionId == null ? text : display.of(key(sessionId), text);
+      display == null || sessionId == null
+      ? text
+      : display.of(key(sessionId), text);
   ChatDialogueMessage message({
     required Key key,
     required String body,
@@ -43,85 +46,158 @@ List<Widget> presentChatMessages({
     bool isStreaming = false,
   }) {
     final target = actions?.model.captureMessage(part, turnId);
-    final canShowReplies = replyTurn != null && isLatest &&
-        visibility == ChatMessageVisibility.visible && !isStreaming;
-    final canSelect = canShowReplies && actions?.model.canSelectReply(replyTurn.id) == true;
+    final canShowReplies =
+        replyTurn != null &&
+        isLatest &&
+        visibility == ChatMessageVisibility.visible &&
+        !isStreaming;
+    final canSelect =
+        canShowReplies && actions?.model.canSelectReply(replyTurn.id) == true;
     void select(int index) {
       if (target != null && actions!.model.isMessageCurrent(target)) {
         actions.model.selectReply(replyTurn!.id, index);
       }
     }
+
     final portraitPath = isUser ? null : character?.portraitPath;
-    final bookmark = sessionId == null ? null : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
+    final bookmark = sessionId == null
+        ? null
+        : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
     return ChatDialogueMessage(
-      key: key, body: body, isUser: isUser, speaker: speaker,
+      key: key,
+      body: body,
+      isUser: isUser,
+      speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
+      reasoning:
+          isLatest && isStreaming && visibility == ChatMessageVisibility.visible
+          ? generatingReasoning
+          : null,
       replyControls: canShowReplies && replyTurn.replies.length > 1
           ? (
               index: replyTurn.selectedReply,
               total: replyTurn.replies.length,
               previous: canSelect && replyTurn.selectedReply > 0
-                  ? () => select(replyTurn.selectedReply - 1) : null,
-              next: canSelect && replyTurn.selectedReply + 1 < replyTurn.replies.length
-                  ? () => select(replyTurn.selectedReply + 1) : null,
+                  ? () => select(replyTurn.selectedReply - 1)
+                  : null,
+              next:
+                  canSelect &&
+                      replyTurn.selectedReply + 1 < replyTurn.replies.length
+                  ? () => select(replyTurn.selectedReply + 1)
+                  : null,
             )
           : null,
-      onRegenerate: target != null && actions != null && replyTurn != null &&
-          isLatest && visibility == ChatMessageVisibility.visible && actions.model.canRegenerate
-          ? () => actions.regenerate(target) : null,
-      onDeleteReply: target != null && actions != null && canShowReplies &&
-          actions.model.canDeleteReply(target) ? () => actions.deleteReply(target) : null,
-      statusLabel: visibility == ChatMessageVisibility.hidden ? null : statusLabel,
+      onRegenerate:
+          target != null &&
+              actions != null &&
+              replyTurn != null &&
+              isLatest &&
+              visibility == ChatMessageVisibility.visible &&
+              actions.model.canRegenerate
+          ? () => actions.regenerate(target)
+          : null,
+      onDeleteReply:
+          target != null &&
+              actions != null &&
+              canShowReplies &&
+              actions.model.canDeleteReply(target)
+          ? () => actions.deleteReply(target)
+          : null,
+      statusLabel: visibility == ChatMessageVisibility.hidden
+          ? null
+          : statusLabel,
       isHidden: visibility == ChatMessageVisibility.hidden,
       isFolded: visibility == ChatMessageVisibility.folded,
-      onEdit: onEdit == null || !editable || visibility == ChatMessageVisibility.hidden
-          ? null : () => onEdit(part, turnId),
-      onHide: target == null ? null : () => actions!.change(target,
-          visibility == ChatMessageVisibility.hidden
-              ? ChatMessageVisibility.visible : ChatMessageVisibility.hidden),
+      onEdit:
+          onEdit == null ||
+              !editable ||
+              visibility == ChatMessageVisibility.hidden
+          ? null
+          : () => onEdit(part, turnId),
+      onHide: target == null
+          ? null
+          : () => actions!.change(
+              target,
+              visibility == ChatMessageVisibility.hidden
+                  ? ChatMessageVisibility.visible
+                  : ChatMessageVisibility.hidden,
+            ),
       onFold: target == null || visibility == ChatMessageVisibility.hidden
-          ? null : () => actions!.change(target,
+          ? null
+          : () => actions!.change(
+              target,
               visibility == ChatMessageVisibility.folded
-                  ? ChatMessageVisibility.visible : ChatMessageVisibility.folded),
+                  ? ChatMessageVisibility.visible
+                  : ChatMessageVisibility.folded,
+            ),
       onDelete: target == null ? null : () => actions!.delete(target),
-      onFork: target != null && actions != null && actions.model.canForkMessage(target)
-          ? () => actions.fork(target) : null,
+      onFork:
+          target != null &&
+              actions != null &&
+              actions.model.canForkMessage(target)
+          ? () => actions.fork(target)
+          : null,
       bookmark: bookmark,
       bookmarked: bookmark != null && (bookmarks?.contains(bookmark) ?? false),
-      onBookmark: target == null || bookmark == null || onBookmark == null ||
-          bookmarks?.canChange != true || !editable || isStreaming || !visibility.includedInHistory
-          ? null : () => onBookmark(target, bookmark),
+      onBookmark:
+          target == null ||
+              bookmark == null ||
+              onBookmark == null ||
+              bookmarks?.canChange != true ||
+              !editable ||
+              isStreaming ||
+              !visibility.includedInHistory
+          ? null
+          : () => onBookmark(target, bookmark),
     );
   }
+
   return [
-    if (character != null && opening.trim().isNotEmpty &&
+    if (character != null &&
+        opening.trim().isNotEmpty &&
         openingVisibility != ChatMessageVisibility.deleted)
       message(
-        key: ValueKey('opening:${character.id}'), part: ChatMessagePart.opening,
-        visibility: openingVisibility, speaker: character.name,
-        body: shown(ChatDisplayText.openingKey, opening), isUser: false,
+        key: ValueKey('opening:${character.id}'),
+        part: ChatMessagePart.opening,
+        visibility: openingVisibility,
+        speaker: character.name,
+        body: shown(ChatDisplayText.openingKey, opening),
+        isUser: false,
       ),
     ...fixtures,
     for (final turn in turns) ...[
       if (turn.userVisibility != ChatMessageVisibility.deleted)
         message(
-          key: ValueKey('user:${turn.id}'), part: ChatMessagePart.user,
-          turnId: turn.id, visibility: turn.userVisibility,
-          body: shown((id) => ChatDisplayText.userKey(id, turn.id), turn.userText),
-          isUser: true, editable: turn.status != ChatTurnStatus.generating,
+          key: ValueKey('user:${turn.id}'),
+          part: ChatMessagePart.user,
+          turnId: turn.id,
+          visibility: turn.userVisibility,
+          body: shown(
+            (id) => ChatDisplayText.userKey(id, turn.id),
+            turn.userText,
+          ),
+          isUser: true,
+          editable: turn.status != ChatTurnStatus.generating,
         ),
       if (turn.assistantVisibility != ChatMessageVisibility.deleted)
         message(
-          key: ValueKey('assistant:${turn.id}'), part: ChatMessagePart.assistant,
-          turnId: turn.id, visibility: turn.assistantVisibility,
+          key: ValueKey('assistant:${turn.id}'),
+          part: ChatMessagePart.assistant,
+          turnId: turn.id,
+          visibility: turn.assistantVisibility,
           speaker: character?.name,
           replyTurn: turn,
           isLatest: identical(turn, turns.last),
-          body: shown((id) => ChatDisplayText.replyKey(id, turn.id), turn.assistantText),
+          body: shown(
+            (id) => ChatDisplayText.replyKey(id, turn.id),
+            turn.assistantText,
+          ),
           isUser: false,
           isStreaming: turn.status == ChatTurnStatus.generating,
-          editable: turn.status != ChatTurnStatus.generating && turn.assistantText.trim().isNotEmpty,
+          editable:
+              turn.status != ChatTurnStatus.generating &&
+              turn.assistantText.trim().isNotEmpty,
           statusLabel: switch (turn.status) {
             ChatTurnStatus.generating => '正在回复…',
             ChatTurnStatus.stopped => '已停止，回复未完成',
