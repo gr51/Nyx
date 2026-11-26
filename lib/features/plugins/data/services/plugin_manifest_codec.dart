@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_manifest.dart';
 import '../../domain/models/plugin_package.dart';
+import 'plugin_json_reader.dart';
 
 abstract final class PluginManifestCodec {
   static final _id = RegExp(r'^[a-z][a-z0-9_-]{0,63}$');
@@ -20,9 +21,13 @@ abstract final class PluginManifestCodec {
       RegExp(r'^[a-f0-9]{64}$').hasMatch(digest);
 
   static void checkPath(String path) {
-    if (path.isEmpty || path.length > 240) _fail('path', '插件路径不安全');
+    if (path.isEmpty || path.length > 240) {
+      _fail('path', '插件路径不安全');
+    }
     final parts = path.split('/');
-    if (parts.length > 12) _fail('path', '插件目录层级过深');
+    if (parts.length > 12) {
+      _fail('path', '插件目录层级过深');
+    }
     for (final part in parts) {
       final base = part.split('.').first.toUpperCase();
       if (!_segment.hasMatch(part) ||
@@ -36,11 +41,15 @@ abstract final class PluginManifestCodec {
 
   static PluginManifest decode(List<int> bytes) {
     try {
-      if (bytes.length > 64 * 1024) _fail('manifest', '插件清单过大');
+      if (bytes.length > 64 * 1024) {
+        _fail('manifest', '插件清单过大');
+      }
       final text = utf8.decode(bytes);
-      _JsonKeys(text).check();
+      PluginJsonReader(text).check();
       final value = jsonDecode(text);
-      if (value is! Map<String, dynamic>) _fail('manifest', '插件清单必须是对象');
+      if (value is! Map<String, dynamic>) {
+        _fail('manifest', '插件清单必须是对象');
+      }
       const requiredKeys = {
         'schemaVersion',
         'abiVersion',
@@ -84,7 +93,9 @@ abstract final class PluginManifestCodec {
         _fail('entry', '插件入口必须是 ESM 文件');
       }
       List<String> paths(String key) {
-        if (!value.containsKey(key)) return [];
+        if (!value.containsKey(key)) {
+          return [];
+        }
         final items = value[key];
         if (items is! List ||
             items.length > 256 ||
@@ -121,7 +132,9 @@ abstract final class PluginManifestCodec {
         final matches = PluginApi.supportedCapabilities.where(
           (item) => item.id == raw,
         );
-        if (matches.isEmpty) _fail('capability', '插件请求未知或暂不支持的权限');
+        if (matches.isEmpty) {
+          _fail('capability', '插件请求未知或暂不支持的权限');
+        }
         capabilities.add(matches.single);
       }
       return PluginManifest(
@@ -156,85 +169,4 @@ abstract final class PluginManifestCodec {
 
   static Never _fail(String code, String message) =>
       throw PluginPackageException(code, message);
-}
-
-// 在标准 JSON 解码前拒绝重复键和过深结构，避免静默覆盖安全字段。
-final class _JsonKeys {
-  _JsonKeys(this.text);
-  final String text;
-  int offset = 0;
-  void check() {
-    _value(0);
-    _space();
-    if (offset != text.length) throw const FormatException();
-  }
-
-  void _space() {
-    while (offset < text.length && ' \t\r\n'.contains(text[offset])) {
-      offset++;
-    }
-  }
-
-  String _string() {
-    final start = offset++;
-    while (offset < text.length) {
-      final char = text[offset++];
-      if (char == '\\') {
-        offset++;
-        continue;
-      }
-      if (char == '"') {
-        return jsonDecode(text.substring(start, offset)) as String;
-      }
-    }
-    throw const FormatException();
-  }
-
-  void _value(int depth) {
-    if (depth > 32) throw const FormatException();
-    _space();
-    if (offset >= text.length) throw const FormatException();
-    final char = text[offset];
-    if (char == '"') {
-      _string();
-      return;
-    }
-    if (char == '{' || char == '[') {
-      final object = char == '{';
-      final end = object ? '}' : ']';
-      final keys = <String>{};
-      offset++;
-      _space();
-      if (offset < text.length && text[offset] == end) {
-        offset++;
-        return;
-      }
-      while (true) {
-        _space();
-        if (object) {
-          if (offset >= text.length ||
-              text[offset] != '"' ||
-              !keys.add(_string())) {
-            throw const FormatException();
-          }
-          _space();
-          if (offset >= text.length || text[offset++] != ':') {
-            throw const FormatException();
-          }
-        }
-        _value(depth + 1);
-        _space();
-        if (offset >= text.length) throw const FormatException();
-        final separator = text[offset++];
-        if (separator == end) return;
-        if (separator != ',') throw const FormatException();
-      }
-    }
-    final start = offset;
-    while (offset < text.length && !',]} \t\r\n'.contains(text[offset])) {
-      offset++;
-    }
-    if (start == offset) throw const FormatException();
-    jsonDecode(text.substring(start, offset));
-  }
 }
