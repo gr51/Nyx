@@ -58,6 +58,21 @@ function Set-NyxFlutterEnvironment {
         throw 'Expected the local Java installation to be JDK 21.'
     }
 
+    $noProxyEntries = @()
+    if (-not [string]::IsNullOrWhiteSpace($env:NO_PROXY)) {
+        foreach ($entry in $env:NO_PROXY.Split(',')) {
+            $normalizedEntry = $entry.Trim()
+            if ($normalizedEntry -and $noProxyEntries -notcontains $normalizedEntry) {
+                $noProxyEntries += $normalizedEntry
+            }
+        }
+    }
+    foreach ($loopback in @('localhost', '127.0.0.1', '::1')) {
+        if ($noProxyEntries -notcontains $loopback) {
+            $noProxyEntries += $loopback
+        }
+    }
+
     $env:JAVA_HOME = $javaRoot
     $env:ANDROID_HOME = $androidRoot
     $env:ANDROID_SDK_ROOT = $androidRoot
@@ -71,6 +86,7 @@ function Set-NyxFlutterEnvironment {
         (Join-Path $androidRoot 'build-tools\37.0.0')
         $env:PATH.TrimEnd(';')
     ) | Where-Object { $_ }) -join ';'
+    $env:NO_PROXY = $noProxyEntries -join ','
 
     Write-Verbose "Flutter 3.50.1 / Dart 3.14.0 environment set for $($projectRoot.FullName)."
 }

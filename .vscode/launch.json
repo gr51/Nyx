@@ -9,6 +9,9 @@
       "cwd": "${workspaceFolder}",
       "deviceId": "emulator-5590",
       "flutterMode": "debug",
+      "env": {
+        "NO_PROXY": "${env:NO_PROXY},localhost,127.0.0.1,::1"
+      },
       "toolArgs": ["--host-vmservice-port=8181"]
     }
   ]

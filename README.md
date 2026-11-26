@@ -16,7 +16,7 @@ flutter test
 .\scripts\dev.ps1 -DeviceId emulator-5590
 ```
 
-也可使用 CodeBuddy 的 Android 运行与调试配置。DevTools 是调试工具，不是 Web 应用端。
+`Set-NyxFlutterEnvironment` 校验本机工具链后，只为当前 PowerShell 进程在 `NO_PROXY` 中保留已有条目并补齐 `localhost`、`127.0.0.1` 和 `::1`，供 Flutter VM Service 与 DevTools 回环通信使用。它不修改 `HTTP_PROXY`/`HTTPS_PROXY` 或系统环境。CodeBuddy 的 Android 调试配置也为其启动的 Dart 进程追加这些回环地址，并用 `${env:NO_PROXY}` 保留 VS Code 主进程继承的值；想保留自定义绕过项时，应先在设置好 `NO_PROXY` 的终端中启动 CodeBuddy。变量未定义时，VS Code 会展开为空值，配置中的列表会以空项开头；不要把用户代理变量设为空来代替缺失配置。此配置只影响由它启动的调试进程，不改系统代理。DevTools 是调试工具，不是 Web 应用端。
 
 Material 组件使用 Flutter 官方拆分包 `material_ui`（当前锁定 1.11.1）。本机 Flutter 3.50.1 已将 `package:flutter/material.dart` 标为弃用并指向该包，因此保留现有导入与依赖，不反向迁回旧入口；主题令牌与组件样式仍由 `app/theme/` 管理。
 
