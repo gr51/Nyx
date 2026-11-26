@@ -13,6 +13,8 @@ import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
 
+import '../../../../support/chat_session_storage_fixture.dart';
+
 void main() {
   late ChatViewModel model;
   late MemoryChatGenerationRepository generation;
@@ -91,8 +93,7 @@ void main() {
     document.remove('worldbookSettings');
     document.remove('sessionNote');
     document.remove('characterOverrides');
-    document.remove('samplingOverrides');
-    for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
+    stripSamplingFields(document);
     document.remove('customTitle');
     document.remove('openingVisibility');
     for (final turn in document['turns'] as List) {

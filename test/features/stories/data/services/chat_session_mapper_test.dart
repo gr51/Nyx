@@ -403,29 +403,29 @@ void main() {
     'bad turn entry': (d) => d['turns'] = [null],
     'unsafe turn id': (d) => d['turns'][0]['id'] = 'turn-../outside',
     'duplicate turn': (d) => (d['turns'] as List).add(d['turns'][0]),
-    'unknown status': (d) => d['turns'][0]['status'] = 'unknown',
+    'unknown status': (d) => d['turns'][0]['replies'][0]['status'] = 'unknown',
     'unknown failure': (d) => d['failure'] = 'unknown',
-    'unknown turn failure': (d) => d['turns'][0]['failure'] = 'unknown',
+    'unknown turn failure': (d) => d['turns'][0]['replies'][0]['failure'] = 'unknown',
     'bad failure type': (d) => d['failure'] = 4,
     'empty user text': (d) => d['turns'][0]['userText'] = ' ',
-    'empty completed reply': (d) => d['turns'][0]['assistantText'] = '',
-    'complete failure conflict': (d) => d['turns'][0]['failure'] = 'request',
-    'failed missing failure': (d) => d['turns'][0]['status'] = 'failed',
-    'truncated missing failure': (d) => d['turns'][0]['status'] = 'truncated',
+    'empty completed reply': (d) => d['turns'][0]['replies'][0]['assistantText'] = '',
+    'complete failure conflict': (d) => d['turns'][0]['replies'][0]['failure'] = 'request',
+    'failed missing failure': (d) => d['turns'][0]['replies'][0]['status'] = 'failed',
+    'truncated missing failure': (d) => d['turns'][0]['replies'][0]['status'] = 'truncated',
     'generating failure conflict': (d) {
-      d['turns'][0]['status'] = 'generating';
-      d['turns'][0]['failure'] = 'request';
+      d['turns'][0]['replies'][0]['status'] = 'generating';
+      d['turns'][0]['replies'][0]['failure'] = 'request';
     },
     'nonfinal generating': (d) {
       final first = d['turns'][0] as Map<String, dynamic>;
       (d['turns'] as List).add({...first, 'id': 'turn-2'});
-      first['status'] = 'generating';
+      first['replies'] = [{...(first['replies'] as List).first as Map, 'status': 'generating'}];
     },
     'missing restored turn': (d) => d['restoredTurnId'] = 'turn-999',
     'invalid restored type': (d) => d['restoredTurnId'] = 1,
-    'completed restored turn': (d) => d['restoredTurnId'] = 'turn-1',
+    'completed restored turn with mismatched draft': (d) => d['restoredTurnId'] = 'turn-1',
     'mismatched restored draft': (d) {
-      d['turns'][0]['status'] = 'stopped';
+      d['turns'][0]['replies'][0]['status'] = 'stopped';
       d['restoredTurnId'] = 'turn-1';
     },
   };
@@ -501,7 +501,7 @@ void main() {
     'draft': (d) => d['draft'] = 'x' * (ChatSessionMapper.maxUserText + 1),
     'user text': (d) =>
         d['turns'][0]['userText'] = 'x' * (ChatSessionMapper.maxUserText + 1),
-    'assistant text': (d) => d['turns'][0]['assistantText'] =
+    'assistant text': (d) => d['turns'][0]['replies'][0]['assistantText'] =
         'x' * (ChatSessionMapper.maxAssistantText + 1),
     'turn count': (d) =>
         d['turns'] = List.filled(ChatSessionMapper.maxTurns + 1, d['turns'][0]),
@@ -534,7 +534,7 @@ void main() {
     document['opening'] = 'x' * ChatSessionMapper.maxCharacterText;
     document['draft'] = 'x' * ChatSessionMapper.maxUserText;
     document['turns'][0]['userText'] = 'x' * ChatSessionMapper.maxUserText;
-    document['turns'][0]['assistantText'] =
+    document['turns'][0]['replies'][0]['assistantText'] =
         'x' * ChatSessionMapper.maxAssistantText;
     expect(_decode(document).revision, ChatSessionMapper.maxRevision);
     final smallTurns = _document();

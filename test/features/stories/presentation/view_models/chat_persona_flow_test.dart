@@ -1,4 +1,4 @@
-// 验证会话的人设引用：沿用默认、单独选择、冷恢复、发送前刷新与不可读时拒绝发送。
+// 验证会话人设引用、发送和重新生成前刷新，以及不可读时拒绝请求。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
@@ -198,6 +198,22 @@ void main() {
     expect(personas.loads, loads + 1);
     expect(messages.first.$2, endsWith('刚回到镇上。\n青禾在等归人。'));
     expect(model.persona!.name, '归人');
+  });
+
+  test('regeneration refreshes the persona but keeps the saved question and draft', () async {
+    await request('原问题');
+    model.setDraft('下一轮草稿');
+    personas.library = personas.library.withPersona(
+      const Persona(id: 'traveler', name: '归人', description: '刚回到镇上。'),
+    );
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    final call = transport.calls.last;
+    expect(call.messages.first.content, endsWith('刚回到镇上。\n青禾在等归人。'));
+    expect(call.messages.last.content, '原问题');
+    expect(model.draft, '下一轮草稿');
+    expect(model.turns.single.replies, hasLength(2));
+    model.stop();
   });
 
   test(

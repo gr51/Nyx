@@ -1,4 +1,4 @@
-// 验证路由快照、持久化门禁、轮询重试与冷启动不会意外发起请求。
+// 验证路由快照、持久化门禁、轮询重试和重新生成分配，冷启动不自动请求。
 import 'dart:async';
 import 'dart:convert';
 
@@ -146,6 +146,48 @@ void main() {
     expect(model.turns.single.id, isNot('turn-1'));
     expect(transport.calls.single.connection.modelId, 'model-a');
     expect(model.currentSession!.routingCursors.single.nextIndex, 1);
+  });
+
+  test('regeneration allocates a fresh rotation while retry keeps the selected reply slot', () async {
+    await send('first');
+    transport.calls.last
+      ..text('original')
+      ..finish();
+    await _tick();
+    final original = model.turns.single;
+    final cursors = model.currentSession!.routingCursors;
+    storage.failSave = true;
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    expect(transport.calls, hasLength(1));
+    expect(model.turns.single, same(original));
+    expect(model.currentSession!.routingCursors, same(cursors));
+
+    storage.failSave = false;
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    expect(transport.calls.last.connection.modelId, 'group/remote');
+    expect(model.turns.single.routing!.rotationIndex, 1);
+    expect(model.currentSession!.routingCursors.single.nextIndex, 0);
+    transport.calls.last.text('partial');
+    await _tick();
+    model.stop();
+    expect(model.retryLast(), isTrue);
+    await _tick();
+    expect(transport.calls.last.connection.modelId, 'group/remote');
+    expect(model.turns.single.replies, hasLength(2));
+    expect(model.currentSession!.routingCursors.single.nextIndex, 0);
+    transport.calls.last
+      ..text('retried')
+      ..finish();
+    await _tick();
+
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    expect(transport.calls.last.connection.modelId, 'model-a');
+    expect(model.turns.single.replies, hasLength(3));
+    expect(model.currentSession!.routingCursors.single.nextIndex, 1);
+    model.stop();
   });
 
   test(

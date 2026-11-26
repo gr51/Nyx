@@ -38,8 +38,21 @@ void stripFieldsAfterV8(Map<String, dynamic> document) {
 }
 
 void stripSamplingFields(Map<String, dynamic> document) {
+  flattenReplyFields(document);
   document.remove('samplingOverrides');
   for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
+}
+
+/// Restores the single flat reply layout used through v15.
+void flattenReplyFields(Map<String, dynamic> document) {
+  for (final entry in document['turns'] as List) {
+    final turn = entry as Map;
+    final replies = turn.remove('replies') as List?;
+    final selected = turn.remove('selectedReply') as int?;
+    if (replies != null) {
+      turn.addAll(replies[selected ?? 0] as Map);
+    }
+  }
 }
 
 void stripFieldsAfterV7(Map<String, dynamic> document) {

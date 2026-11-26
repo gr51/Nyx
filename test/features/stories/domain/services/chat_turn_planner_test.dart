@@ -112,6 +112,21 @@ void main() {
     expect(_contents(result.messages), ['a cat']);
   });
 
+  test('fresh resources can skip rewriting an already saved user message', () async {
+    final result = await planner.plan(
+      catalog: ResourceCatalogSnapshot(revision: 2, regexRules: [
+        _rule('kept', '/cat/g', 'dog'),
+        _rule('request', '/cat/g', 'bird', scope: RegexScope.prompt),
+      ]),
+      selection: ChatResourceSelection(regexRuleIds: ['kept', 'request']),
+      messages: [_user('a cat')],
+      rewriteUserMessage: false,
+    );
+    expect(result.userText, 'a cat');
+    expect(result.messages.last.content, 'a bird');
+    expect(result.pins.map((pin) => pin.id), ['kept', 'request']);
+  });
+
   test('a message rewritten to nothing is kept as written', () async {
     final result = await plan([_rule('wipe', '/.+/s', ' ')], [_user('你好')]);
     expect(result.userText, '你好');

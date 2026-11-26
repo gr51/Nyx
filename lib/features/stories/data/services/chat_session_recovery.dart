@@ -1,29 +1,55 @@
-// 将磁盘上未结束的生成恢复为可重试的中断状态，不启动任何请求。
+// 恢复中断的选中及替代回复，丢弃空生成槽并按原规则恢复草稿。
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 
 ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
-  if (snapshot.turns.isEmpty ||
-      snapshot.turns.last.status != ChatTurnStatus.generating) {
+  var changed = false;
+  var interruptedTail = false;
+  var restoreDraft = false;
+  String? restoredTurnId;
+  String? draft;
+  final turns = <ChatTurn>[];
+  for (final (turnIndex, original) in snapshot.turns.indexed) {
+    var turn = original;
+    for (final (replyIndex, reply) in original.replies.indexed) {
+      if (replyIndex == original.selectedReply || reply.status != ChatTurnStatus.generating) {
+        continue;
+      }
+      changed = true;
+      turn = turn.replaceReply(reply.withReply(
+        text: reply.text,
+        status: ChatTurnStatus.stopped,
+        failure: ChatFailureKind.interrupted,
+      ).withRouting(reply.routing?.recoverInterrupted()), replyIndex);
+    }
+    if (turnIndex == snapshot.turns.length - 1 && turn.status == ChatTurnStatus.generating) {
+      changed = true;
+      interruptedTail = true;
+      if (turn.assistantText.isEmpty && turn.replies.length > 1) {
+        final previous = turn.selectedReply > 0 ? turn.selectedReply - 1 : 0;
+        turn = turn.deleteReply().selectReply(previous);
+      } else {
+        turn = turn.withReply(
+          text: turn.assistantText,
+          status: ChatTurnStatus.stopped,
+          failure: ChatFailureKind.interrupted,
+        ).withRouting(turn.routing?.recoverInterrupted());
+        restoreDraft = snapshot.draft.isEmpty;
+        draft = turn.userText;
+        restoredTurnId = turn.id;
+      }
+    }
+    turns.add(turn);
+  }
+  if (!changed) {
     return snapshot;
   }
-  final interrupted = snapshot.turns.last;
-  final restoreDraft = snapshot.draft.isEmpty;
   return snapshot.copyWith(
-    turns: [
-      ...snapshot.turns.take(snapshot.turns.length - 1),
-      interrupted
-          .withReply(
-            text: interrupted.assistantText,
-            status: ChatTurnStatus.stopped,
-            failure: ChatFailureKind.interrupted,
-          )
-          .withRouting(interrupted.routing?.recoverInterrupted()),
-    ],
-    draft: restoreDraft ? interrupted.userText : null,
-    restoredTurnId: restoreDraft ? interrupted.id : null,
-    failure: ChatFailureKind.interrupted,
+    turns: turns,
+    draft: restoreDraft ? draft : null,
+    restoredTurnId: restoreDraft ? restoredTurnId : null,
+    failure: interruptedTail ? ChatFailureKind.interrupted : null,
     wasInterrupted: true,
   );
 }

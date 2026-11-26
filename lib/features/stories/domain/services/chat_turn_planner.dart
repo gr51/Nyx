@@ -1,4 +1,4 @@
-// 为一次发送备齐资源：先按规则改写要保存的用户消息，再激活世界书，最后给出发送用的对话与设定副本。
+// 规划发送、重试与重新生成的资源，按显式开关保留已保存的用户消息并编排请求。
 import 'dart:math';
 
 import 'package:nyx/domain/models/macro_context.dart';
@@ -70,6 +70,8 @@ final class ChatTurnPlanner {
   /// [messages] are the conversation alone and end in the user's message of
   /// this turn. On a retry, [retryPins] fix the resources and the message is
   /// already as it was kept.
+  /// Set [rewriteUserMessage] to false for regeneration with fresh resources
+  /// and a saved user message. Omitting it keeps the legacy retry behavior.
   ///
   /// Throws [ChatResourceCompileException]; nothing is changed in part.
   Future<ChatTurnPlan> plan({
@@ -77,6 +79,7 @@ final class ChatTurnPlanner {
     required ChatResourceSelection selection,
     required List<ChatMessage> messages,
     List<ChatResourcePin>? retryPins,
+    bool? rewriteUserMessage,
     MacroContext? macros,
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
@@ -92,7 +95,7 @@ final class ChatTurnPlanner {
     final rules = ChatResourceCompiler.rulesOf(resources);
     try {
       var kept = messages;
-      if (retryPins == null && messages.isNotEmpty) {
+      if ((rewriteUserMessage ?? retryPins == null) && messages.isNotEmpty) {
         final written = messages.last.content;
         final rewritten = await _rewriter.rewriteOne(
           written,

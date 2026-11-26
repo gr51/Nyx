@@ -9,6 +9,8 @@ import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_note.dart';
 import '../../../../support/chat_message_edit_fixture.dart';
 
+import '../../../../support/chat_session_storage_fixture.dart';
+
 void main() {
   test('v12 defaults disabled; current schema preserves all fields', () {
     final session = ChatSession.fromSnapshot(messageEditSnapshot())
@@ -24,8 +26,7 @@ void main() {
     encoded['version'] = 12;
     encoded.remove('sessionNote');
     encoded.remove('characterOverrides');
-    encoded.remove('samplingOverrides');
-    for (final turn in encoded['turns'] as List) { (turn as Map).remove('sampling'); }
+    stripSamplingFields(encoded);
     expect(ChatSessionMapper.decode(utf8.encode(jsonEncode(encoded)),
         fileId: session.id).sessionNote, const ChatSessionNote());
   });

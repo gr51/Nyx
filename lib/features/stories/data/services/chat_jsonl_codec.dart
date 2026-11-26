@@ -1,4 +1,4 @@
-// 按当前快照白名单编解码有界 JSONL，不保存或回填旧正文与回复变体。
+// 按白名单编解码有界 JSONL，交换已完成的替代回复并保留选中位置。
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -6,6 +6,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_transfer_failure.dart';
 import '../../domain/models/chat_turn.dart';
+import '../../domain/models/chat_reply.dart';
 import 'chat_session_mapper.dart';
 
 abstract final class ChatJsonlCodec {
@@ -53,10 +54,9 @@ abstract final class ChatJsonlCodec {
           if (started) _fail(ChatTransferIssue.unsupported);
           openings.add(text);
         } else {
-          if (text.trim().isEmpty) _fail(ChatTransferIssue.unsupported);
-          if (text.length > ChatSessionMapper.maxAssistantText) _fail(ChatTransferIssue.tooLarge);
-          turns.add(ChatTurn(id: 'turn-${newOpaqueId()}', userText: pending,
-            assistantText: text, status: ChatTurnStatus.complete));
+          final alternatives = _replies(message, text);
+          turns.add(ChatTurn.withReplies(id: 'turn-${newOpaqueId()}', userText: pending,
+            replies: alternatives.$1, selectedReply: alternatives.$2));
           pending = null;
         }
       }
@@ -78,25 +78,64 @@ abstract final class ChatJsonlCodec {
       if (bytes.length > maxLineBytes || output.length + bytes.length > maxBytes) _fail(ChatTransferIssue.tooLarge);
       output.add(bytes);
     }
-    void message(String text, bool user) {
+    void message(String text, bool user, {List<String>? swipes, int? selected}) {
       if (++messages > maxMessages) _fail(ChatTransferIssue.tooLarge);
       add({'name': user ? userName : snapshot.character.name, 'is_user': user, 'is_system': false,
-        'send_date': snapshot.updatedAt.toUtc().toIso8601String(), 'mes': text, 'extra': <String, Object?>{}});
+        'send_date': snapshot.updatedAt.toUtc().toIso8601String(), 'mes': text,
+        if (swipes != null) ...{'swipes': swipes, 'swipe_id': selected},
+        'extra': <String, Object?>{}});
     }
     add({'user_name': userName, 'character_name': snapshot.character.name,
       'create_date': snapshot.createdAt.toUtc().toIso8601String(), 'chat_metadata': <String, Object?>{}});
     if (snapshot.openingVisibility.includedInHistory && snapshot.opening.trim().isNotEmpty) message(snapshot.opening, false);
     for (final turn in snapshot.turns) {
       // Portable JSONL contains only complete pairs; readable export handles single sides.
-      if (turn.status != ChatTurnStatus.complete || !turn.userVisibility.includedInHistory ||
-          !turn.assistantVisibility.includedInHistory || turn.userText.trim().isEmpty || turn.assistantText.trim().isEmpty) {
+      if (!turn.userVisibility.includedInHistory ||
+          !turn.assistantVisibility.includedInHistory || turn.userText.trim().isEmpty) {
         continue;
       }
+      final eligible = [for (final entry in turn.replies.indexed)
+        if (entry.$2.status == ChatTurnStatus.complete && entry.$2.text.trim().isNotEmpty) entry];
+      if (eligible.isEmpty) {
+        continue;
+      }
+      var selected = eligible.indexWhere((entry) => entry.$1 == turn.selectedReply);
+      if (selected < 0) {
+        selected = eligible.indexWhere((entry) => entry.$1 > turn.selectedReply);
+        if (selected < 0) {
+          selected = eligible.length - 1;
+        }
+      }
+      final texts = [for (final entry in eligible) entry.$2.text];
       message(turn.userText, true);
-      message(turn.assistantText, false);
+      message(texts[selected], false, swipes: texts, selected: selected);
     }
     if (messages == 0) _fail(ChatTransferIssue.unsupported);
     return output.takeBytes();
+  }
+
+  static (List<ChatReply>, int) _replies(Map<String, Object?> message, String text) {
+    if (text.length > ChatSessionMapper.maxAssistantText) {
+      _fail(ChatTransferIssue.tooLarge);
+    }
+    final swipes = message['swipes'];
+    final selected = message['swipe_id'];
+    if (swipes is List && swipes.isNotEmpty && selected is int &&
+        selected >= 0 && selected < swipes.length &&
+        swipes.every((value) => value is String && value.trim().isNotEmpty && !value.contains('\u0000'))) {
+      if (swipes.any((value) => (value as String).length > ChatSessionMapper.maxAssistantText)) {
+        _fail(ChatTransferIssue.tooLarge);
+      }
+      // A bounded window always includes the selected source reply.
+      final start = selected >= ChatTurn.maxReplies ? selected - ChatTurn.maxReplies + 1 : 0;
+      final end = start + ChatTurn.maxReplies < swipes.length ? start + ChatTurn.maxReplies : swipes.length;
+      return ([for (final value in swipes.sublist(start, end))
+        ChatReply(text: value as String, status: ChatTurnStatus.complete)], selected - start);
+    }
+    if (text.trim().isEmpty) {
+      _fail(ChatTransferIssue.unsupported);
+    }
+    return ([ChatReply(text: text, status: ChatTurnStatus.complete)], 0);
   }
 
   static Never _fail(ChatTransferIssue issue) => throw ChatTransferFailure(issue);

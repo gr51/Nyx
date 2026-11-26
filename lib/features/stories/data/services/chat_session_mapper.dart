@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
@@ -34,8 +35,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v9–v14: timing, visibility, worldbook settings, title, note, character overrides.
-  static const currentVersion = 15;
+  // v16 nests frozen reply state; all older flat turn formats stay read-only.
+  static const currentVersion = 16;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -150,12 +151,18 @@ abstract final class ChatSessionMapper {
             'userText': turn.userText,
             'userVisibility': turn.userVisibility.name,
             'assistantVisibility': turn.assistantVisibility.name,
-            'assistantText': turn.assistantText,
-            'status': turn.status.name,
-            'failure': turn.failure?.name,
-            'routing': ChatRoutingMapper.routing(turn.routing),
-            'resources': ChatResourceMapper.pins(turn.resourcePins),
-            'sampling': ChatSamplingMapper.frozen(turn.sampling),
+            'selectedReply': turn.selectedReply,
+            'replies': [
+              for (final reply in turn.replies)
+                <String, Object?>{
+                  'assistantText': reply.text,
+                  'status': reply.status.name,
+                  'failure': reply.failure?.name,
+                  'routing': ChatRoutingMapper.routing(reply.routing),
+                  'resources': ChatResourceMapper.pins(reply.resourcePins),
+                  'sampling': ChatSamplingMapper.frozen(reply.sampling),
+                },
+            ],
           },
       ],
     };
@@ -235,16 +242,17 @@ abstract final class ChatSessionMapper {
     final ids = <String>{};
     for (final value in entries) {
       final entry = _object(value, {
-        ..._turnKeys,
-        if (version >= 2) 'routing',
-        if (version >= 4) 'resources',
+        if (version >= 16)
+          ...{'id', 'userText', 'replies', 'selectedReply'}
+        else
+          ..._turnKeys,
+        if (version >= 2 && version <= 15) 'routing',
+        if (version >= 4 && version <= 15) 'resources',
         if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
-        if (version >= 15) 'sampling',
+        if (version == 15) 'sampling',
       });
       final id = _text(entry, 'id', 160, nonempty: true);
       if (_turnId.stringMatch(id) != id || !ids.add(id)) _invalid();
-      final status = _enum(ChatTurnStatus.values, entry['status']);
-      final failure = _failure(entry['failure']);
       final userVisibility = version >= 10
           ? _enum(ChatMessageVisibility.values, entry['userVisibility'])
           : ChatMessageVisibility.visible;
@@ -253,37 +261,51 @@ abstract final class ChatSessionMapper {
           : ChatMessageVisibility.visible;
       final user = _text(entry, 'userText', maxUserText,
           nonempty: userVisibility != ChatMessageVisibility.deleted);
-      final assistant = _text(entry, 'assistantText', maxAssistantText);
+      final List<ChatReply> replies;
+      final int selected;
+      if (version >= 16) {
+        final raw = entry['replies'];
+        final index = entry['selectedReply'];
+        if (raw is! List || raw.isEmpty) {
+          _invalid();
+        }
+        if (raw.length > ChatTurn.maxReplies) {
+          _tooLarge();
+        }
+        if (index is! int || index < 0 || index >= raw.length) {
+          _invalid();
+        }
+        selected = index;
+        replies = [
+          for (final reply in raw)
+            _reply(
+              _object(reply, const {
+                'assistantText', 'status', 'failure', 'routing', 'resources', 'sampling',
+              }),
+              version,
+              assistantVisibility,
+            ),
+        ];
+      } else {
+        selected = 0;
+        replies = [_reply(entry, version, assistantVisibility)];
+      }
+      final reply = replies[selected];
       if ((userVisibility == ChatMessageVisibility.deleted && user.isNotEmpty) ||
-          (assistantVisibility == ChatMessageVisibility.deleted && assistant.isNotEmpty) ||
-          (status == ChatTurnStatus.generating &&
-              (!userVisibility.includedInHistory || !assistantVisibility.includedInHistory)) ||
-          (status == ChatTurnStatus.complete && assistant.trim().isEmpty &&
-              assistantVisibility != ChatMessageVisibility.deleted) ||
-          ((status == ChatTurnStatus.complete ||
-                  status == ChatTurnStatus.generating) &&
-              failure != null) ||
-          ((status == ChatTurnStatus.failed ||
-                  status == ChatTurnStatus.truncated) &&
-              failure == null)) {
+          (assistantVisibility == ChatMessageVisibility.deleted &&
+              (replies.length != 1 || reply.text.isNotEmpty)) ||
+          (reply.status == ChatTurnStatus.generating &&
+              (!userVisibility.includedInHistory || !assistantVisibility.includedInHistory))) {
         _invalid();
       }
       turns.add(
-        ChatTurn(
+        ChatTurn.withReplies(
           id: id,
           userText: user,
           userVisibility: userVisibility,
           assistantVisibility: assistantVisibility,
-          assistantText: assistant,
-          status: status,
-          failure: failure,
-          sampling: version >= 15 ? ChatSamplingMapper.readFrozen(entry['sampling']) : null,
-          resourcePins: version >= 4
-              ? ChatResourceMapper.readPins(entry['resources'])
-              : null,
-          routing: version >= 2
-              ? ChatRoutingMapper.readRouting(entry['routing'])
-              : null,
+          replies: replies,
+          selectedReply: selected,
         ),
       );
     }
@@ -301,8 +323,10 @@ abstract final class ChatSessionMapper {
           last.userVisibility == ChatMessageVisibility.deleted ||
           last.assistantVisibility == ChatMessageVisibility.deleted ||
           draft.trim() != last.userText.trim() ||
-          last.status == ChatTurnStatus.complete ||
-          last.status == ChatTurnStatus.generating) {
+          // Regeneration preserves the draft marker even through completion.
+          // Older documents could only restore an unfinished reply.
+          (version <= 15 && (last.status == ChatTurnStatus.complete ||
+              last.status == ChatTurnStatus.generating))) {
         _invalid();
       }
     }
@@ -365,6 +389,32 @@ abstract final class ChatSessionMapper {
       routingCursors: version >= 2
           ? ChatRoutingMapper.readCursors(root['routingCursors'])
           : const [],
+    );
+  }
+
+  static ChatReply _reply(
+    Map<String, Object?> entry,
+    int version,
+    ChatMessageVisibility visibility,
+  ) {
+    final text = _text(entry, 'assistantText', maxAssistantText);
+    final status = _enum(ChatTurnStatus.values, entry['status']);
+    final failure = _failure(entry['failure']);
+    if ((status == ChatTurnStatus.complete && text.trim().isEmpty &&
+            visibility != ChatMessageVisibility.deleted) ||
+        ((status == ChatTurnStatus.complete || status == ChatTurnStatus.generating) &&
+            failure != null) ||
+        ((status == ChatTurnStatus.failed || status == ChatTurnStatus.truncated) &&
+            failure == null)) {
+      _invalid();
+    }
+    return ChatReply(
+      text: text,
+      status: status,
+      failure: failure,
+      sampling: version >= 15 ? ChatSamplingMapper.readFrozen(entry['sampling']) : null,
+      resourcePins: version >= 4 ? ChatResourceMapper.readPins(entry['resources']) : null,
+      routing: version >= 2 ? ChatRoutingMapper.readRouting(entry['routing']) : null,
     );
   }
 

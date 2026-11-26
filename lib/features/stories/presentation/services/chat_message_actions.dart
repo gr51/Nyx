@@ -42,6 +42,38 @@ final class ChatMessageActions {
     }
   }
 
+  void regenerate(ChatMessageTarget target) {
+    if (!context.mounted) return;
+    if (!model.isMessageCurrent(target) ||
+        model.turns.isEmpty ||
+        model.turns.last.id != target.turn?.id ||
+        !model.regenerateLast()) {
+      _messageChanged();
+    }
+  }
+
+  Future<void> deleteReply(ChatMessageTarget target) async {
+    if (!context.mounted || !model.canDeleteReply(target)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('删除当前版本？'),
+        content: const Text('其他回复版本会保留。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted && !model.deleteReply(target)) {
+      _messageChanged();
+    }
+  }
+
+  void _messageChanged() => ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('消息已变化，请重新操作')),
+  );
+
   Future<void> delete(ChatMessageTarget target) async {
     if (!context.mounted || !model.isMessageCurrent(target)) return;
     final confirmed = await showDialog<bool>(

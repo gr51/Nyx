@@ -11,7 +11,15 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/chat_bookmark.dart';
 import 'chat_markdown_body.dart';
+import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
+
+typedef ChatReplyControls = ({
+  int index,
+  int total,
+  VoidCallback? previous,
+  VoidCallback? next,
+});
 
 /// A conversation turn. Alternatives are additional versions of [body].
 class ChatDialogueMessage extends StatelessWidget {
@@ -22,6 +30,9 @@ class ChatDialogueMessage extends StatelessWidget {
     this.speaker,
     this.portrait,
     this.alternatives = const [],
+    this.replyControls,
+    this.onRegenerate,
+    this.onDeleteReply,
     this.onCopy,
     this.onEdit,
     this.onHide,
@@ -42,6 +53,9 @@ class ChatDialogueMessage extends StatelessWidget {
   final String? speaker;
   final ImageProvider<Object>? portrait;
   final List<String> alternatives;
+  final ChatReplyControls? replyControls;
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onDeleteReply;
   final VoidCallback? onCopy;
   final VoidCallback? onEdit;
   final VoidCallback? onHide;
@@ -61,17 +75,17 @@ class ChatDialogueMessage extends StatelessWidget {
     return name == null || name.isEmpty ? (isUser ? '你' : '角色') : name;
   }
 
-  int get replyCount => isUser ? 1 : alternatives.length + 1;
+  int get replyCount => isUser ? 1 : replyControls?.total ?? alternatives.length + 1;
 
   String textAt(int replyIndex) => isHidden
       ? '消息已隐藏'
       : isFolded
       ? '消息已折叠'
-      : replyIndex == 0 ? body : alternatives[replyIndex - 1];
+      : replyControls != null || replyIndex == 0 ? body : alternatives[replyIndex - 1];
 
   VoidCallback? get onReveal => isHidden ? onHide : isFolded ? onFold : null;
 
-  Widget withReply(int replyIndex) => replyIndex == 0
+  Widget withReply(int replyIndex) => replyControls != null || replyIndex == 0
       ? this
       : ChatDialogueMessage(
           key: key,
@@ -111,6 +125,8 @@ class ChatDialogueMessage extends StatelessWidget {
           onHide: _dismissThen(context, onHide),
           onFold: _dismissThen(context, onFold),
           onDelete: _dismissThen(context, onDelete),
+          onRegenerate: _dismissThen(context, onRegenerate),
+          onDeleteReply: _dismissThen(context, onDeleteReply),
           onBookmark: _dismissThen(context, onBookmark),
           onFork: _dismissThen(context, onFork),
           bookmarked: bookmarked,
@@ -164,13 +180,21 @@ class ChatDialogueMessage extends StatelessWidget {
       ),
     );
 
+    final controls = replyControls;
+    final pager = controls == null ? null : GalgameReplyPager(
+      index: controls.index,
+      total: controls.total,
+      onPrevious: controls.previous,
+      onNext: controls.next,
+    );
+
     if (novel) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
-          children: [_speaker(theme, nyx), content],
+          children: [_speaker(theme, nyx), content, ?pager],
         ),
       );
     }
@@ -250,6 +274,7 @@ class ChatDialogueMessage extends StatelessWidget {
                         ),
                       ),
                     ),
+                    ?pager,
                   ],
                 ),
               ),

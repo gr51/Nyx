@@ -37,16 +37,41 @@ List<Widget> presentChatMessages({
     String? turnId,
     String? speaker,
     String? statusLabel,
+    ChatTurn? replyTurn,
+    bool isLatest = false,
     bool editable = true,
     bool isStreaming = false,
   }) {
     final target = actions?.model.captureMessage(part, turnId);
+    final canShowReplies = replyTurn != null && isLatest &&
+        visibility == ChatMessageVisibility.visible && !isStreaming;
+    final canSelect = canShowReplies && actions?.model.canSelectReply(replyTurn.id) == true;
+    void select(int index) {
+      if (target != null && actions!.model.isMessageCurrent(target)) {
+        actions.model.selectReply(replyTurn!.id, index);
+      }
+    }
     final portraitPath = isUser ? null : character?.portraitPath;
     final bookmark = sessionId == null ? null : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
     return ChatDialogueMessage(
       key: key, body: body, isUser: isUser, speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
+      replyControls: canShowReplies && replyTurn.replies.length > 1
+          ? (
+              index: replyTurn.selectedReply,
+              total: replyTurn.replies.length,
+              previous: canSelect && replyTurn.selectedReply > 0
+                  ? () => select(replyTurn.selectedReply - 1) : null,
+              next: canSelect && replyTurn.selectedReply + 1 < replyTurn.replies.length
+                  ? () => select(replyTurn.selectedReply + 1) : null,
+            )
+          : null,
+      onRegenerate: target != null && actions != null && replyTurn != null &&
+          isLatest && visibility == ChatMessageVisibility.visible && actions.model.canRegenerate
+          ? () => actions.regenerate(target) : null,
+      onDeleteReply: target != null && actions != null && canShowReplies &&
+          actions.model.canDeleteReply(target) ? () => actions.deleteReply(target) : null,
       statusLabel: visibility == ChatMessageVisibility.hidden ? null : statusLabel,
       isHidden: visibility == ChatMessageVisibility.hidden,
       isFolded: visibility == ChatMessageVisibility.folded,
@@ -91,6 +116,8 @@ List<Widget> presentChatMessages({
           key: ValueKey('assistant:${turn.id}'), part: ChatMessagePart.assistant,
           turnId: turn.id, visibility: turn.assistantVisibility,
           speaker: character?.name,
+          replyTurn: turn,
+          isLatest: identical(turn, turns.last),
           body: shown((id) => ChatDisplayText.replyKey(id, turn.id), turn.assistantText),
           isUser: false,
           isStreaming: turn.status == ChatTurnStatus.generating,

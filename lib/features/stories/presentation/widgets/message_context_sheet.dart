@@ -11,6 +11,8 @@ class MessageContextSheet extends StatelessWidget {
     this.onHide,
     this.onFold,
     this.onDelete,
+    this.onRegenerate,
+    this.onDeleteReply,
     this.onBookmark,
     this.onFork,
     this.bookmarked = false,
@@ -24,6 +26,8 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onHide;
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onDeleteReply;
   final VoidCallback? onBookmark;
   final VoidCallback? onFork;
   final bool bookmarked;
@@ -35,7 +39,7 @@ class MessageContextSheet extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return SafeArea(
       top: false,
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -82,6 +86,13 @@ class MessageContextSheet extends StatelessWidget {
             if (onBookmark != null)
               _ContextAction(icon: bookmarked ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
                 label: bookmarked ? '移除书签' : '添加书签', onPressed: onBookmark),
+            if (onRegenerate != null)
+              _ContextAction(icon: Icons.refresh_rounded,
+                label: '重新生成', onPressed: onRegenerate),
+            if (onDeleteReply != null)
+              _ContextAction(icon: Icons.remove_circle_outline_rounded,
+                label: '删除当前版本', onPressed: onDeleteReply,
+                foregroundColor: colors.error),
             _ContextAction(
               icon: Icons.delete_outline_rounded,
               label: '删除',

@@ -79,7 +79,7 @@ void main() {
       final written = ChatSessionMapper.encode(result);
       expect(written['version'], ChatSessionMapper.currentVersion);
       expect(written['routingCursors'], isEmpty);
-      expect((written['turns'] as List).single['routing'], isNull);
+      expect((written['turns'] as List).single['replies'][0]['routing'], isNull);
       legacy['routingCursors'] = [];
       expect(() => _decode(legacy), throwsA(isA<ChatSessionFailure>()));
     },
@@ -162,9 +162,9 @@ void main() {
 
   final invalid = <String, void Function(Map<String, dynamic>)>{
     'v2 missing cursor': (d) => d.remove('routingCursors'),
-    'v2 missing routing': (d) => (d['turns'][0] as Map).remove('routing'),
+    'v2 missing routing': (d) => (d['turns'][0]['replies'][0] as Map).remove('routing'),
     'unknown routing field': (d) =>
-        d['turns'][0]['routing']['apiKey'] = 'private',
+        d['turns'][0]['replies'][0]['routing']['apiKey'] = 'private',
     'duplicate cursor': (d) =>
         (d['routingCursors'] as List).add(d['routingCursors'][0]),
     'over-limit cursors': (d) =>
@@ -175,26 +175,26 @@ void main() {
     'cursor excessive index': (d) => d['routingCursors'][0]['nextIndex'] = 8,
     'cursor invalid id': (d) => d['routingCursors'][0]['groupId'] = 'bad/path',
     'cursor invalid version': (d) => d['routingCursors'][0]['groupVersion'] = 0,
-    'fractional index': (d) => d['turns'][0]['routing']['rotationIndex'] = 0.5,
-    'bad strategy': (d) => d['turns'][0]['routing']['strategy'] = 'random',
-    'missing version': (d) => d['turns'][0]['routing']['groupVersion'] = null,
-    'manual index': (d) => d['turns'][0]['routing']['strategy'] = 'manual',
+    'fractional index': (d) => d['turns'][0]['replies'][0]['routing']['rotationIndex'] = 0.5,
+    'bad strategy': (d) => d['turns'][0]['replies'][0]['routing']['strategy'] = 'random',
+    'missing version': (d) => d['turns'][0]['replies'][0]['routing']['groupVersion'] = null,
+    'manual index': (d) => d['turns'][0]['replies'][0]['routing']['strategy'] = 'manual',
     'unknown target kind': (d) =>
-        d['turns'][0]['routing']['target']['kind'] = 'unknown',
+        d['turns'][0]['replies'][0]['routing']['target']['kind'] = 'unknown',
     'invalid provider id': (d) =>
-        d['turns'][0]['routing']['attempts'][0]['reference']['providerId'] =
+        d['turns'][0]['replies'][0]['routing']['attempts'][0]['reference']['providerId'] =
             'bad/path',
     'invalid model id': (d) =>
-        d['turns'][0]['routing']['attempts'][0]['reference']['modelId'] =
+        d['turns'][0]['replies'][0]['routing']['attempts'][0]['reference']['modelId'] =
             'bad model',
-    'duplicate attempt': (d) => (d['turns'][0]['routing']['attempts'] as List)
-        .add(d['turns'][0]['routing']['attempts'][0]),
+    'duplicate attempt': (d) => (d['turns'][0]['replies'][0]['routing']['attempts'] as List)
+        .add(d['turns'][0]['replies'][0]['routing']['attempts'][0]),
     'failed without failure': (d) =>
-        d['turns'][0]['routing']['attempts'][0]['result'] = 'failed',
+        d['turns'][0]['replies'][0]['routing']['attempts'][0]['result'] = 'failed',
     'raw diagnostic': (d) =>
-        d['turns'][0]['routing']['attempts'][0]['error'] = 'private',
+        d['turns'][0]['replies'][0]['routing']['attempts'][0]['error'] = 'private',
     'unknown result': (d) =>
-        d['turns'][0]['routing']['attempts'][0]['result'] = 'unknown',
+        d['turns'][0]['replies'][0]['routing']['attempts'][0]['result'] = 'unknown',
   };
   for (final entry in invalid.entries) {
     test('strictly rejects ${entry.key}', () {
@@ -207,7 +207,7 @@ void main() {
   for (final status in [null, 99, 200, 600, '503']) {
     test('rejected response status $status is invalid persisted evidence', () {
       final document = _document();
-      final attempt = document['turns'][0]['routing']['attempts'][0] as Map;
+      final attempt = document['turns'][0]['replies'][0]['routing']['attempts'][0] as Map;
       attempt['result'] = 'failed';
       attempt['failure'] = {
         'kind': 'request',

@@ -150,11 +150,20 @@ class _ChatConversationState extends State<ChatConversation> {
   Object _turnId(ChatDialogueMessage turn) => turn.key ?? turn;
 
   int _replyIndex(ChatDialogueMessage turn) =>
+      turn.replyControls?.index ??
       (_selectedReplies[_turnId(turn)] ?? 0).clamp(0, turn.replyCount - 1);
 
-  void _stepReply(ChatDialogueMessage turn, int step) {
+  VoidCallback? _replyStep(ChatDialogueMessage turn, int step) {
+    if (turn.replyControls case final controls?) {
+      return step < 0 ? controls.previous : controls.next;
+    }
     final next = _replyIndex(turn) + step;
-    if (next < 0 || next >= turn.replyCount) return;
+    return next < 0 || next >= turn.replyCount
+        ? null
+        : () => _stepFixtureReply(turn, next);
+  }
+
+  void _stepFixtureReply(ChatDialogueMessage turn, int next) {
     setState(() {
       final id = _turnId(turn);
       if (next == 0) {
@@ -244,10 +253,8 @@ class _ChatConversationState extends State<ChatConversation> {
         text: turn.textAt(index),
         replyIndex: index,
         replyCount: turn.replyCount,
-        onPreviousReply: index > 0 ? () => _stepReply(turn, -1) : null,
-        onNextReply: index + 1 < turn.replyCount
-            ? () => _stepReply(turn, 1)
-            : null,
+        onPreviousReply: _replyStep(turn, -1),
+        onNextReply: _replyStep(turn, 1),
         onOpenBacklog: _openBacklog,
         onEdit: turn.onEdit,
         onMessageActions: () => turn.showContextSheet(context),
@@ -272,7 +279,7 @@ class _ChatConversationState extends State<ChatConversation> {
 
     final messages = [
       for (final message in widget.messages)
-        if (message is ChatDialogueMessage)
+        if (message is ChatDialogueMessage && message.replyControls == null)
           message.withReply(_replyIndex(message))
         else
           message,

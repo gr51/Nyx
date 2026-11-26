@@ -1,4 +1,4 @@
-// 仅从可追溯的当前尾部复制分支，映射身份但不倒退世界书时钟。
+// 从可追溯的当前尾部复制全部替代回复与选择，映射身份但不倒退世界书时钟。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import '../models/chat_routing.dart';
 import '../models/chat_session_snapshot.dart';
@@ -10,8 +10,9 @@ bool canForkTail(ChatSessionSnapshot source, String turnId) {
       tail.userVisibility.includedInHistory && tail.assistantVisibility.includedInHistory &&
       tail.assistantText.trim().isNotEmpty &&
       (source.worldbookTiming == null || source.worldbookTiming!.turnId == tail.id) &&
-      !source.turns.any((turn) => turn.status == ChatTurnStatus.generating ||
-        (turn.routing?.attempts.any((attempt) => attempt.result == ChatRouteResult.pending) ?? false));
+      !source.turns.any((turn) => turn.replies.any((reply) =>
+        reply.status == ChatTurnStatus.generating ||
+        (reply.routing?.attempts.any((attempt) => attempt.result == ChatRouteResult.pending) ?? false)));
 }
 
 ChatSessionSnapshot? forkChatSession(ChatSessionSnapshot source, {required String turnId,
@@ -19,10 +20,9 @@ ChatSessionSnapshot? forkChatSession(ChatSessionSnapshot source, {required Strin
   // Only the last physical turn has a timing checkpoint. Earlier boundaries
   // must wait for per-turn timing archives; never substitute the latest state.
   if (!canForkTail(source, turnId)) return null;
-  final copied = [for (final turn in source.turns) ChatTurn(id: nextId('turn'),
-    userText: turn.userText, assistantText: turn.assistantText, status: turn.status, failure: turn.failure,
-    resourcePins: turn.resourcePins == null ? null : List.unmodifiable(turn.resourcePins!),
-    sampling: turn.sampling, userVisibility: turn.userVisibility, assistantVisibility: turn.assistantVisibility)];
+  final copied = [for (final turn in source.turns) ChatTurn.withReplies(id: nextId('turn'),
+    userText: turn.userText, replies: turn.replies, selectedReply: turn.selectedReply,
+    userVisibility: turn.userVisibility, assistantVisibility: turn.assistantVisibility)];
   final timing = source.worldbookTiming;
   return ChatSessionSnapshot(id: nextId('session'), character: source.character,
     opening: source.opening, openingVisibility: source.openingVisibility,

@@ -4,10 +4,23 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart'
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/services/chat_session_fork.dart';
 import '../../../../support/chat_session_storage_fixture.dart';
 
 void main() {
+  test('fork retains all alternatives and the selected reply', () {
+    final turn = ChatTurn.withReplies(id: 'turn-1', userText: 'question', selectedReply: 1,
+      replies: [ChatReply(text: 'first', status: ChatTurnStatus.complete),
+        ChatReply(text: 'second', status: ChatTurnStatus.complete)]);
+    final source = storageSnapshot(turns: [turn]);
+    var serial = 0;
+    final fork = forkChatSession(source, turnId: turn.id,
+      nextId: (prefix) => '$prefix-${++serial}', now: DateTime.utc(2026))!;
+    expect(fork.turns.single.replies, turn.replies);
+    expect(fork.turns.single.selectedReply, 1);
+    expect(fork.turns.single.assistantText, 'second');
+  });
   test('fork only traceable tail and map timing identity without resetting it', () {
     final source = ChatSession.fromSnapshot(storageSnapshot());
     source.turns.insert(0, const ChatTurn(id: 'turn-deleted', userText: '', assistantText: '',

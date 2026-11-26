@@ -1,4 +1,4 @@
-// 验证资源在请求前解析、会话隔离、冷恢复和重试钉选，失败不写暂定回合；新会话默认使用角色自带的世界书；正则改写保存的消息与回复。
+// 验证资源解析、重试钉选与重新生成刷新，以及世界书计时回滚和消息正则边界。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +6,7 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_provider.dart';
@@ -309,6 +310,53 @@ void main() {
     model.stop();
   });
 
+  test('重新生成从本轮之前重算世界书计时，保存失败恢复原检查点', () async {
+    resources.catalog = ResourceCatalogSnapshot(
+      revision: 1,
+      worldbooks: [
+        Worldbook(id: 'timed', name: '计时书', revision: 1, entries: [
+          WorldbookEntry(id: 'tower', keys: ['塔'], content: '钟楼资料', cooldown: 3),
+        ]),
+      ],
+    );
+    model.setResources(model.captureSettings()!, ChatResourceSelection(
+      presetMode: ChatPresetMode.none, worldbookIds: ['timed'],
+    ));
+    model.send('塔');
+    await _tick();
+    transport.calls.last
+      ..text('原回复')
+      ..finish();
+    await _tick();
+    final session = model.currentSession!;
+    final before = session.worldbookTiming!.before;
+    final count = session.worldbookMessageCountFor(session.turns.single);
+    // A later checkpoint would suppress this entry. This turn must use before.
+    session.worldbookTiming = WorldbookTimingCheckpoint(
+      turnId: session.turns.single.id,
+      before: before,
+      after: WorldbookTimingState([WorldbookTimedEffect(
+        bookId: 'timed', entryId: 'tower', revision: 1,
+        activatedAt: count - 1, stickyUntil: count - 1, cooldownUntil: count + 2,
+      )]),
+    );
+    final previous = session.worldbookTiming;
+    storage.failSave = true;
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    expect(session.worldbookTiming, same(previous));
+    expect(transport.calls, hasLength(1));
+
+    storage.failSave = false;
+    expect(model.regenerateLast(), isTrue);
+    await _tick();
+    expect(transport.calls.last.messages.map((message) => message.content).join(), contains('钟楼资料'));
+    expect(session.worldbookTiming!.before, same(before));
+    expect(session.worldbookTiming!.after.effects.single.activatedAt, count);
+    expect(session.worldbookTiming!.turnId, session.turns.single.id);
+    model.stop();
+  });
+
   test('缺失资源在接受前失败，不消耗游标、不落回合、不清草稿', () async {
     model.setResources(
       model.captureSettings()!,
@@ -406,6 +454,36 @@ void main() {
       expect(transport.calls.last.messages.last.content, 'a cat cat');
       expect(model.turns.single.userText, 'a cat cat');
       model.stop();
+    });
+
+    test('重新生成使用新资源而不再次改写保存的用户消息', () async {
+      choose([_kept('user', '/cat/g', 'cat cat', RegexPlacement.userInput)]);
+      model.send('a cat');
+      await _tick();
+      transport.calls.last
+        ..text('old reply')
+        ..finish();
+      await _tick();
+      final original = model.turns.single.replies.single;
+      choose([
+        _kept('new-user', '/cat/g', 'wrong', RegexPlacement.userInput),
+        _kept('new-prompt', '/cat/g', 'kitten', RegexPlacement.userInput, scope: RegexScope.prompt),
+        _kept('new-output', '/answer/g', 'fresh reply', RegexPlacement.aiOutput),
+      ]);
+      model.setDraft('untouched');
+      expect(model.regenerateLast(), isTrue);
+      await _tick();
+      expect(model.turns.single.userText, 'a cat cat');
+      expect(transport.calls.last.messages.last.content, 'a kitten kitten');
+      expect(model.turns.single.resourcePins!.map((pin) => pin.id),
+        ['preset-a', 'new-user', 'new-prompt', 'new-output']);
+      transport.calls.last
+        ..text('answer')
+        ..finish();
+      await _tick();
+      expect(model.turns.single.assistantText, 'fresh reply');
+      expect(model.turns.single.replies.first, same(original));
+      expect(model.draft, 'untouched');
     });
 
     test('把回复改成空白的规则不丢回复', () async {

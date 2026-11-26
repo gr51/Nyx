@@ -1,4 +1,4 @@
-// 协调会话选择、发送前落盘和可取消生成，独立暴露临时推理并保持草稿、历史与保存状态一致。
+// 协调会话、替代回复与可取消生成，先落盘再生成并隔离临时推理和草稿。
 import 'dart:async';
 import 'dart:math';
 
@@ -26,6 +26,7 @@ import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
+import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
@@ -683,6 +684,9 @@ final class ChatViewModel extends ChangeNotifier {
       session: session,
       text: request.previous?.userText ?? session.draft.trim(),
       retryId: request.previous?.id,
+      mode: request.previous == null
+          ? ChatGenerationMode.send
+          : ChatGenerationMode.retry,
     );
     final compiled = await _compileResources(
       session,
@@ -911,17 +915,104 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool retryLast() {
     final turn = retryableTurn;
-    if (!canSend || turn == null) return false;
-    return _start(currentSession!, turn.userText, turn.id);
+    if (!canSend || turn == null) {
+      return false;
+    }
+    return _start(
+      currentSession!, turn.userText, turn.id,
+      mode: ChatGenerationMode.retry,
+    );
   }
 
-  bool _start(ChatSession session, String text, String? retryId) {
+  bool get canRegenerate {
+    final current = currentSession;
+    if (!canSend || current == null || current.turns.isEmpty) {
+      return false;
+    }
+    final turn = current.turns.last;
+    return turn.userVisibility.includedInHistory &&
+        turn.assistantVisibility.includedInHistory &&
+        turn.status != ChatTurnStatus.generating &&
+        (turn.assistantText.isEmpty || turn.replies.length < ChatTurn.maxReplies);
+  }
+
+  bool regenerateLast() {
+    if (!canRegenerate) {
+      return false;
+    }
+    final turn = currentSession!.turns.last;
+    return _start(
+      currentSession!, turn.userText, turn.id,
+      mode: ChatGenerationMode.regenerate,
+    );
+  }
+
+  bool canSelectReply(String turnId) {
+    final current = currentSession;
+    if (!canSend || !canChangeModel || current == null || current.turns.isEmpty) {
+      return false;
+    }
+    final turn = current.turns.last;
+    return turn.id == turnId &&
+        turn.replies.length > 1 &&
+        turn.assistantVisibility != ChatMessageVisibility.deleted &&
+        turn.status != ChatTurnStatus.generating;
+  }
+
+  bool selectReply(String turnId, int index) {
+    if (!canSelectReply(turnId)) {
+      return false;
+    }
+    final session = currentSession!;
+    final previous = session.turns.last;
+    if (index < 0 ||
+        index >= previous.replies.length ||
+        index == previous.selectedReply) {
+      return false;
+    }
+    final selected = previous.selectReply(index);
+    session.turns[session.turns.length - 1] = selected;
+    // Selection is now the source of the generation banner, including an
+    // error left by an empty alternative that was discarded after failing.
+    session.failure = selected.failure;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  bool canDeleteReply(ChatMessageTarget target) =>
+      isMessageCurrent(target) &&
+      target.part == ChatMessagePart.assistant &&
+      target.turn != null &&
+      canSelectReply(target.turn!.id);
+
+  bool deleteReply(ChatMessageTarget target) {
+    if (!canDeleteReply(target)) {
+      return false;
+    }
+    final session = currentSession!;
+    final previous = session.turns.last;
+    final selected = previous.deleteReply();
+    session.turns[session.turns.length - 1] = selected;
+    session.failure = selected.failure;
+    _changed(session, immediate: true);
+    _notify();
+    return true;
+  }
+
+  bool _start(
+    ChatSession session,
+    String text,
+    String? retryId, {
+    ChatGenerationMode mode = ChatGenerationMode.send,
+  }) {
     _selectionEpoch++;
     _generationEpoch++;
     final attempt = ChatGenerationAttempt(
       session: session,
       text: text,
       retryId: retryId,
+      mode: mode,
     );
     _attempt = attempt; // Synchronous: no double taps before load/save awaits.
     if (session.failure != null) {
@@ -944,6 +1035,14 @@ final class ChatViewModel extends ChangeNotifier {
       final earlierSave = _acceptanceSaves[attempt.session.id];
       if (earlierSave != null) await earlierSave;
       if (!_current(attempt)) return;
+      if (attempt.isRegeneration &&
+          attempt.session.turns.lastOrNull?.id != attempt.retryId) {
+        // A stopped send may disappear when its acceptance save rolls back.
+        // A queued regeneration still belongs to that exact user turn.
+        _attempt = null;
+        _notify();
+        return;
+      }
       final configuration = await _connections.loadConfiguration();
       if (!_current(attempt)) return;
       final session = attempt.session;
@@ -961,13 +1060,13 @@ final class ChatViewModel extends ChangeNotifier {
       _personas.apply(sessions);
       final previous = attempt.retryId == null ? null : session.turns.last;
       final target =
-          previous?.routing?.target ??
+          (attempt.isRetry ? previous?.routing?.target : null) ??
           session.modelTarget ??
           configuration.currentTarget;
       final allocation = ChatRouteAllocation.prepare(
         configuration: configuration.select(target),
         cursors: session.routingCursors,
-        retry: previous?.routing,
+        retry: attempt.isRetry ? previous?.routing : null,
       );
       if (allocation == null) {
         _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
@@ -996,18 +1095,28 @@ final class ChatViewModel extends ChangeNotifier {
       attempt.rules = compiled.rules;
       final baseSampling = _resolveSampling(compiled.preset?.sampling);
       // Legacy retries lack a snapshot: retain pinned preset/default behavior, never new overrides.
-      final sampling = previous?.sampling ?? (previous == null
-          ? session.samplingOverrides.apply(baseSampling) : baseSampling);
+      final sampling = (attempt.isRetry ? previous?.sampling : null) ??
+          (!attempt.isRetry
+              ? session.samplingOverrides.apply(baseSampling)
+              : baseSampling);
       attempt.sampling = sampling;
-      final pending = ChatTurn(
-        id: id,
-        userText: compiled.userText,
+      final reply = ChatReply(
         routing: ChatTurnRouting.fromPlan(allocation.plan),
         resourcePins: compiled.pins,
         sampling: sampling,
-        userVisibility: previous?.userVisibility ?? ChatMessageVisibility.visible,
-        assistantVisibility: previous?.assistantVisibility ?? ChatMessageVisibility.visible,
       );
+      final ChatTurn pending;
+      if (previous == null) {
+        pending = ChatTurn.withReplies(
+          id: id,
+          userText: compiled.userText,
+          replies: [reply],
+        );
+      } else if (attempt.isRegeneration && previous.assistantText.isNotEmpty) {
+        pending = previous.appendReply(reply);
+      } else {
+        pending = previous.replaceReply(reply);
+      }
       if (attempt.previousTurn == null) {
         session.turns.add(pending);
       } else {
@@ -1039,12 +1148,14 @@ final class ChatViewModel extends ChangeNotifier {
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
-      _turnEventIdBySession[session.id] = attempt.turnId;
-      _turnEventSerialBySession.update(
-        session.id,
-        (serial) => serial + 1,
-        ifAbsent: () => 1,
-      );
+      if (!attempt.isRegeneration) {
+        _turnEventIdBySession[session.id] = attempt.turnId;
+        _turnEventSerialBySession.update(
+          session.id,
+          (serial) => serial + 1,
+          ifAbsent: () => 1,
+        );
+      }
       _notify();
       // Stop/switch while saving cannot send late.
       if (!_current(attempt)) {
@@ -1058,7 +1169,7 @@ final class ChatViewModel extends ChangeNotifier {
           _notify();
         },
         onReasoningDelta: _notify,
-        onComplete: () => _finish(attempt),
+        onComplete: () => _complete(attempt),
         onFailure: (kind, status) => _fail(attempt, kind, status),
         rewriteReply: attempt.rules.isEmpty
             ? null
@@ -1109,9 +1220,7 @@ final class ChatViewModel extends ChangeNotifier {
     for (final unit in session.id.codeUnits) {
       seed = (seed * 31 + unit) & 0x7fffffff;
     }
-    final pins = attempt.retryId == null
-        ? null
-        : previous?.resourcePins ?? const [];
+    final pins = attempt.isRetry ? previous?.resourcePins ?? const [] : null;
     if (pins != null && pins.isEmpty) return ChatTurnPlan.plain(messages);
     ResourceCatalogSnapshot catalog;
     try {
@@ -1141,6 +1250,7 @@ final class ChatViewModel extends ChangeNotifier {
       selection: session.resources,
       messages: messages,
       retryPins: pins,
+      rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
       timing:
           session.worldbookTiming?.forTurn(attempt.retryId) ??
           const WorldbookTimingState.empty(),
@@ -1162,7 +1272,9 @@ final class ChatViewModel extends ChangeNotifier {
     } else {
       attempt.replace((_) => attempt.previousTurn!);
     }
-    if (attempt.turnId != null && session.restoredTurnId == attempt.turnId) {
+    if (!attempt.isRegeneration &&
+        attempt.turnId != null &&
+        session.restoredTurnId == attempt.turnId) {
       session.restoredTurnId =
           attempt.previousRestoredTurnId != null &&
               session.turns.any(
@@ -1172,7 +1284,8 @@ final class ChatViewModel extends ChangeNotifier {
           : null;
     }
     attempt.restoreDraft();
-    if (session.restoredTurnId != null &&
+    if (!attempt.isRegeneration &&
+        session.restoredTurnId != null &&
         !session.turns.any((turn) => turn.id == session.restoredTurnId)) {
       session.restoredTurnId = null;
     }
@@ -1199,8 +1312,23 @@ final class ChatViewModel extends ChangeNotifier {
     _finish(attempt);
   }
 
+  void _complete(ChatGenerationAttempt attempt) {
+    final session = attempt.session;
+    // The app restored this draft for a reply that is now regenerated. Text
+    // typed since then has already dropped the marker and stays untouched.
+    if (_current(attempt) &&
+        attempt.isRegeneration &&
+        session.restoredTurnId == attempt.turnId) {
+      session.draft = '';
+      session.draftRevision++;
+      session.restoredTurnId = null;
+    }
+    _finish(attempt);
+  }
+
   void _finish(ChatGenerationAttempt attempt) {
     if (!_current(attempt)) return;
+    attempt.discardEmptyRegeneration();
     _attempt = null;
     attempt.operation?.cancel();
     _changed(attempt.session, immediate: true);
@@ -1219,6 +1347,7 @@ final class ChatViewModel extends ChangeNotifier {
           .withRouting(turn.routing?.stopPending()),
     );
     attempt.restoreDraft();
+    attempt.discardEmptyRegeneration();
     attempt.operation?.cancel();
     final pendingSave = _acceptanceSaves[attempt.session.id];
     if (pendingSave == null) {
