@@ -52,7 +52,7 @@ ChatSessionSnapshot _snapshot() => ChatSessionSnapshot(
   ],
 );
 Map<String, dynamic> _document() =>
-    jsonDecode(utf8.decode(ChatSessionMapper.encodeBytes(_snapshot())))
+    jsonDecode(jsonEncode(legacySessionDocument(_snapshot())))
         as Map<String, dynamic>;
 ChatSessionSnapshot _decode(Map<String, dynamic> document) =>
     ChatSessionMapper.decode(utf8.encode(jsonEncode(document)), fileId: _id);
@@ -79,7 +79,7 @@ void main() {
       final written = ChatSessionMapper.encode(result);
       expect(written['version'], ChatSessionMapper.currentVersion);
       expect(written['routingCursors'], isEmpty);
-      expect((written['turns'] as List).single['routing'], isNull);
+      expect((written['turnLinks'] as List).single['routing'], isNull);
       legacy['routingCursors'] = [];
       expect(() => _decode(legacy), throwsA(isA<ChatSessionFailure>()));
     },

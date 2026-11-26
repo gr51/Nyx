@@ -8,6 +8,7 @@ import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart'
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_note.dart';
 import '../../../../support/chat_message_edit_fixture.dart';
+import '../../../../support/chat_session_storage_fixture.dart';
 
 void main() {
   test('v12 defaults disabled; current schema preserves all fields', () {
@@ -21,6 +22,7 @@ void main() {
     expect(restored.customTitle, 'named');
     expect(restored.openingVisibility, ChatMessageVisibility.hidden);
     expect(restored.turns.single.resourcePins, session.turns.single.resourcePins);
+    restoreLegacyTurnFields(encoded);
     encoded['version'] = 12;
     encoded.remove('sessionNote');
     encoded.remove('characterOverrides');

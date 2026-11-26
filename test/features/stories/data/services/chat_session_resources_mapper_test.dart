@@ -45,7 +45,7 @@ ChatSession _session() =>
         ),
       );
 Map<String, dynamic> _document() => jsonDecode(
-  utf8.decode(ChatSessionMapper.encodeBytes(_session().snapshot())),
+  jsonEncode(legacySessionDocument(_session().snapshot())),
 ) as Map<String, dynamic>;
 void main() {
   test('v5 保存选择与修订，恢复复制不丢引用或钉选且没有资源正文', () {
@@ -71,7 +71,7 @@ void main() {
     final written = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     // The card keeps its own system prompt; resource bodies stay out.
     expect(
-      jsonEncode([written['resources'], written['turns']]),
+      jsonEncode([written['resources'], written['turnLinks']]),
       isNot(contains('systemPrompt')),
     );
     expect(

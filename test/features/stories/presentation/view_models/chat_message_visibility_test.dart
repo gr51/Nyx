@@ -9,6 +9,7 @@ import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/chat_message_edit_fixture.dart';
+import '../../../../support/chat_session_storage_fixture.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -85,7 +86,7 @@ void main() {
   });
 
   test('legacy v8 defaults visible; current schema rejects deleted retained text', () {
-    final document = ChatSessionMapper.encode(messageEditSnapshot());
+    final document = legacySessionDocument(messageEditSnapshot());
     document['version'] = 8;
     document.remove('worldbookTiming');
     document.remove('worldbookSettings');
@@ -103,7 +104,7 @@ void main() {
         fileId: 'session-edit');
     expect(restored.turns.single.assistantVisibility, ChatMessageVisibility.visible);
     final invalid = ChatSessionMapper.encode(restored);
-    (invalid['turns'] as List).first['assistantVisibility'] = 'deleted';
+    (invalid['turnLinks'] as List).first['assistantVisibility'] = 'deleted';
     expect(() => ChatSessionMapper.decode(utf8.encode(jsonEncode(invalid)),
         fileId: 'session-edit'), throwsA(anything));
   });

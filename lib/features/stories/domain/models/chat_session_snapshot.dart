@@ -1,4 +1,4 @@
-// 保存与可变会话分离的设置、角色、回合及草稿快照，不携带凭据。
+// 保存独立消息流及会话设置快照，并为旧调用者提供只读回合投影。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
@@ -7,6 +7,7 @@ import 'chat_appearance_overrides.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message_visibility.dart';
+import 'chat_message_stream.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
@@ -19,12 +20,13 @@ final class ChatSessionSnapshot {
   ChatSessionSnapshot({
     required this.id,
     required CharacterCard character,
-    required this.opening,
-    this.openingVisibility = ChatMessageVisibility.visible,
+    required String opening,
+    ChatMessageVisibility openingVisibility = ChatMessageVisibility.visible,
     required this.createdAt,
     required this.updatedAt,
     required this.revision,
     required List<ChatTurn> turns,
+    ChatMessageStream? messageStream,
     this.customTitle,
     this.sessionNote = const ChatSessionNote(),
     this.characterOverrides = const ChatCharacterOverrides(),
@@ -42,8 +44,11 @@ final class ChatSessionSnapshot {
     this.failure,
     this.wasInterrupted = false,
   }) : character = character.frozen(),
+       opening = messageStream == null ? opening : messageStream.opening?.mes ?? '',
+       openingVisibility = messageStream?.openingVisibility ?? openingVisibility,
+       _messageStream = messageStream,
        pluginGrants = ChatPluginGrant.validated(pluginGrants),
-       turns = List<ChatTurn>.unmodifiable(turns),
+       turns = messageStream?.projectTurns() ?? List<ChatTurn>.unmodifiable(turns),
        routingCursors = List<ChatRoutingCursor>.unmodifiable(routingCursors);
 
   final String id;
@@ -67,6 +72,12 @@ final class ChatSessionSnapshot {
   final ChatWorldbookSettings worldbookSettings;
   final List<ChatPluginGrant> pluginGrants;
   final List<ChatTurn> turns;
+  final ChatMessageStream? _messageStream;
+
+  ChatMessageStream get messageStream => _messageStream ?? ChatMessageStream.fromTurns(
+    opening: opening, openingVisibility: openingVisibility, turns: turns,
+    characterName: character.name, createdAt: createdAt,
+  );
   final List<ChatRoutingCursor> routingCursors;
   final String draft;
   final String? restoredTurnId;
@@ -79,6 +90,7 @@ final class ChatSessionSnapshot {
   ChatSessionSnapshot copyWith({
     CharacterCard? character,
     List<ChatTurn>? turns,
+    ChatMessageStream? messageStream,
     String? draft,
     String? restoredTurnId,
     ChatFailureKind? failure,
@@ -103,6 +115,10 @@ final class ChatSessionSnapshot {
     worldbookSettings: worldbookSettings,
     pluginGrants: pluginGrants,
     turns: turns ?? this.turns,
+    messageStream: messageStream ?? (turns == null ? _messageStream : this.messageStream.reconcile(
+      opening: opening, openingVisibility: openingVisibility, turns: turns,
+      characterName: (character ?? this.character).name, createdAt: createdAt,
+    )),
     routingCursors: routingCursors,
     draft: draft ?? this.draft,
     restoredTurnId: restoredTurnId ?? this.restoredTurnId,

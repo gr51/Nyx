@@ -3,6 +3,41 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
+
+/// Synthetic v15 document assembled from the explicit compatibility projection.
+/// Never used by production writes; legacy tests must not just relabel v17.
+Map<String, dynamic> legacySessionDocument(ChatSessionSnapshot snapshot) {
+  final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
+  restoreLegacyTurnFields(document);
+  document['version'] = 15;
+  return document;
+}
+
+void restoreLegacyTurnFields(Map<String, dynamic> document) {
+  if (!document.containsKey('messages')) {
+    return;
+  }
+  final messages = {for (final raw in document['messages'] as List)
+    (raw as Map)['id']: raw};
+  document['opening'] = (messages[document['openingMessageId']] as Map?)?['mes'] ?? '';
+  final turns = <Map<String, Object?>>[];
+  for (final raw in document['turnLinks'] as List) {
+    final link = raw as Map<String, Object?>;
+    final turn = <String, Object?>{
+      ...link,
+      'userText': (messages[link['userMessageId']] as Map)['mes'],
+      'assistantText': (messages[link['assistantMessageId']] as Map)['mes'],
+    };
+    turn.remove('userMessageId');
+    turn.remove('assistantMessageId');
+    turns.add(turn);
+  }
+  document['turns'] = turns;
+  for (final key in ['messages', 'turnLinks', 'openingMessageId', 'chatMetadata', 'characterVariables']) {
+    document.remove(key);
+  }
+}
 
 CharacterCard storageCharacter({
   String id = 'synthetic-character',
@@ -38,8 +73,11 @@ void stripFieldsAfterV8(Map<String, dynamic> document) {
 }
 
 void stripSamplingFields(Map<String, dynamic> document) {
+  restoreLegacyTurnFields(document);
   document.remove('samplingOverrides');
-  for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
+  for (final turn in document['turns'] as List) {
+    (turn as Map).remove('sampling');
+  }
 }
 
 void stripFieldsAfterV7(Map<String, dynamic> document) {

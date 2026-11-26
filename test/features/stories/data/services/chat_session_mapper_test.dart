@@ -21,7 +21,7 @@ Matcher _failure(ChatSessionFailureKind kind) => throwsA(
 );
 
 Map<String, dynamic> _document() =>
-    jsonDecode(utf8.decode(ChatSessionMapper.encodeBytes(storageSnapshot())))
+    jsonDecode(jsonEncode(legacySessionDocument(storageSnapshot())))
         as Map<String, dynamic>;
 
 ChatSessionSnapshot _decode(Map<String, dynamic> document) =>
