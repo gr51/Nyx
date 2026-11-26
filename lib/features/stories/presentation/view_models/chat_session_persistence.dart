@@ -1,4 +1,4 @@
-// 调度每会话的合并检查点与串行写入，并维护独立的保存确认和失败状态。
+// 调度会话检查点与串行写入，并支持备份暂停、可靠排空和退役后禁止保存。
 import 'dart:async';
 
 import '../../domain/models/chat_session.dart';
@@ -22,22 +22,39 @@ final class ChatSessionPersistence {
   bool get supportsDeletion => repository is ChatSessionDeletion;
   bool isDeleting(String id) => _deleting.contains(id);
   bool _disposed = false;
+  bool _paused = false;
+  bool _retired = false;
 
   void checkpoint(ChatSession session) {
-    if (_disposed || session.saveFailed || isDeleting(session.id)) return;
+    if (_disposed ||
+        _paused ||
+        _retired ||
+        session.saveFailed ||
+        isDeleting(session.id)) {
+      return;
+    }
     _timers.putIfAbsent(
       session.id,
       () => Timer(checkpointInterval, () {
         _timers.remove(session.id);
-        if (!session.saveFailed) unawaited(save(session));
+        if (!session.saveFailed) {
+          unawaited(save(session));
+        }
       }),
     );
   }
 
-  Future<bool> save(ChatSession session) {
-    if (isDeleting(session.id)) return Future.value(false);
+  Future<bool> save(ChatSession session, {bool allowPaused = false}) {
+    if (_retired || (_paused && !allowPaused)) {
+      return Future.value(false);
+    }
+    if (isDeleting(session.id)) {
+      return Future.value(false);
+    }
     _timers.remove(session.id)?.cancel();
-    if (!session.dirty) return Future.value(true);
+    if (!session.dirty) {
+      return Future.value(true);
+    }
     final slot = _slots.putIfAbsent(session.id, () => _SaveSlot(session));
     // Freeze before enqueueing: later deltas must not mutate this write.
     final snapshot = session.snapshot();
@@ -52,18 +69,28 @@ final class ChatSessionPersistence {
       slot.running = true;
       slot.drained = _drain(slot);
     }
-    if (!_disposed) onChanged();
+    if (!_disposed) {
+      onChanged();
+    }
     return waiter.result.future;
   }
 
   Future<bool> delete(ChatSession session) async {
     final deletion = repository;
-    if (_disposed || deletion is! ChatSessionDeletion || !_deleting.add(session.id)) {
+    if (_disposed ||
+        _paused ||
+        _retired ||
+        deletion is! ChatSessionDeletion ||
+        !_deleting.add(session.id)) {
       return false;
     }
     _timers.remove(session.id)?.cancel();
     try {
       await _slots[session.id]?.drained;
+      if (_paused || _retired || _disposed) {
+        _deleting.remove(session.id);
+        return false;
+      }
       await (deletion as ChatSessionDeletion).delete(
         session.snapshot(), savedRevision: session.savedRevision,
       );
@@ -72,7 +99,9 @@ final class ChatSessionPersistence {
       return true;
     } catch (_) {
       _deleting.remove(session.id);
-      if (session.dirty) checkpoint(session);
+      if (session.dirty) {
+        checkpoint(session);
+      }
       return false;
     }
   }
@@ -106,25 +135,72 @@ final class ChatSessionPersistence {
         waiter.result.complete(succeeded);
       }
       slot.writingRevision = 0;
-      if (!_disposed) onChanged();
+      if (!_disposed) {
+        onChanged();
+      }
     }
     slot.running = false;
     slot.session.saving = false;
-    if (!_disposed) onChanged();
+    if (!_disposed) {
+      onChanged();
+    }
   }
 
-  Future<void> flush(Iterable<ChatSession> sessions) async {
-    await Future.wait([for (final session in sessions) save(session)]);
+  void pauseForBackup() {
+    _paused = true;
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
   }
 
-  void dispose(Iterable<ChatSession> sessions) {
+  void resumeAfterBackup() {
+    if (!_retired) {
+      _paused = false;
+    }
+  }
+
+  void retireAfterRestore() {
+    _paused = true;
+    _retired = true;
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+  }
+
+  /// Waits for already accepted writes without retrying a failed snapshot.
+  Future<void> drainAccepted() async {
+    while (_slots.values.any((slot) => slot.running)) {
+      await Future.wait([
+        for (final slot in _slots.values)
+          if (slot.running) slot.drained ?? Future<void>.value(),
+      ]);
+    }
+  }
+
+  Future<bool> flush(
+    Iterable<ChatSession> sessions, {
+    bool allowPaused = false,
+  }) async {
+    final results = await Future.wait([
+      for (final session in sessions)
+        save(session, allowPaused: allowPaused),
+    ]);
+    await drainAccepted();
+    return results.every((result) => result);
+  }
+
+  void dispose(Iterable<ChatSession> sessions, {bool flushOnDispose = true}) {
     _disposed = true;
     for (final timer in _timers.values) {
       timer.cancel();
     }
     _timers.clear();
     // Best effort only; normal operation already checkpoints and commits turns.
-    unawaited(flush(sessions));
+    if (flushOnDispose && !_paused && !_retired) {
+      unawaited(flush(sessions));
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-// 验证保存队列的快照冻结、版本合并、错误确认与定时检查点，不依赖真实磁盘。
+// 验证保存队列的快照、版本合并、错误确认及备份冻结排空和退役禁写。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +25,53 @@ void _change(ChatSession session, String draft) {
 }
 
 void main() {
+  test('frozen queues only accept controlled drain and retirement forbids all saves', () async {
+    final storage = MemoryChatSessionRepository();
+    final session = _session('session-backup');
+    final queue = ChatSessionPersistence(repository: storage, onChanged: () {});
+    queue.pauseForBackup();
+    expect(await queue.save(session), isFalse);
+    expect(await queue.flush([session]), isFalse);
+    expect(storage.saveAttempts, 0);
+    expect(await queue.flush([session], allowPaused: true), isTrue);
+    final saved = storage.saveAttempts;
+    queue.retireAfterRestore();
+    queue.resumeAfterBackup();
+    _change(session, 'stale cache');
+    expect(await queue.flush([session], allowPaused: true), isFalse);
+    queue.dispose([session]);
+    expect(storage.saveAttempts, saved);
+  });
+
+  test('accepted drain waits for every session without retrying failed records', () async {
+    final storage = MemoryChatSessionRepository();
+    final gate = Completer<void>();
+    storage.beforeSave = (snapshot) async {
+      if (snapshot.id == 'session-failed') {
+        throw const ChatSessionFailure(ChatSessionFailureKind.save);
+      }
+      await gate.future;
+    };
+    final queue = ChatSessionPersistence(repository: storage, onChanged: () {});
+    final failed = _session('session-failed');
+    final pending = _session('session-pending');
+    final first = queue.save(failed);
+    final second = queue.save(pending);
+    expect(await first, isFalse);
+    queue.pauseForBackup();
+    var drained = false;
+    final draining = queue.drainAccepted().then((_) { drained = true; });
+    expect(drained, isFalse);
+    expect(storage.saveAttempts, 2);
+    gate.complete();
+    expect(await second, isTrue);
+    await draining;
+    expect(failed.saveFailed, isTrue);
+    expect(storage.saveAttempts, 2);
+    queue.retireAfterRestore();
+    queue.dispose([failed, pending]);
+  });
+
   test(
     'writing snapshot is frozen and queued revisions coalesce in order',
     () async {

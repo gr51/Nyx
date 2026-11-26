@@ -76,6 +76,7 @@ abstract final class NyxRoutes {
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
+    VoidCallback? onOpenBackup,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -90,6 +91,7 @@ abstract final class NyxRoutes {
           onThemeModeChanged: appearance.setMode,
           saveFailed: appearance.failure.value != null,
           onRetrySave: appearance.retrySave,
+          onOpenBackup: onOpenBackup,
         ),
       ),
       characters: (context) => LibraryPage(

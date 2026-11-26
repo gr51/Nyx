@@ -106,6 +106,33 @@ void main() {
     await generation.dispose();
   });
 
+  test('backup freeze drains pending grants and invalidates late authorization', () async {
+    final token = model.captureSettings()!;
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    storage.beforeSave = (_) async {
+      if (!started.isCompleted) {
+        started.complete();
+        await gate.future;
+      }
+    };
+    final saving = model.setPluginGrants(token, [_grant]);
+    await started.future;
+    model.pauseForBackup();
+    final draining = model.drainForBackup();
+    expect(await model.setPluginGrants(token, []), isFalse);
+    gate.complete();
+    expect(await saving, isFalse);
+    await draining;
+    expect(storage.records[token.sessionId]!.pluginGrants, [_grant]);
+    expect(model.isPluginGrantActive(token, _grant), isFalse);
+    final count = storage.saveAttempts;
+    model.retireAfterRestore();
+    model.dispose();
+    expect(await model.flush(), isFalse);
+    expect(storage.saveAttempts, count);
+  });
+
   test('授权保存前零激活，失败回滚，不生成请求', () async {
     final token = model.captureSettings()!;
     final gate = Completer<void>();

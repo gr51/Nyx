@@ -1,8 +1,9 @@
-// 管理全局主题与阅读默认值，合并冷恢复期间的操作并串行保存最新选择。
+// 管理全局外观的串行保存，并支持备份冻结、排空及恢复后旧实例退役。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../features/appearance/domain/models/appearance_defaults.dart';
 import '../../features/appearance/domain/repositories/appearance_repository.dart';
@@ -74,7 +75,8 @@ enum _Field {
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
-class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
+class NyxAppearanceController extends ValueNotifier<NyxAppearance>
+    implements BackupWriterLifecycleOwner {
   NyxAppearanceController({AppearanceRepository? repository})
     : _repository = repository,
       super((
@@ -109,12 +111,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   final _edited = <_Field>{};
   bool _loaded = false;
   bool _disposed = false;
+  bool _pausedForBackup = false;
+  bool _retiredAfterRestore = false;
   NyxAppearance? _pending;
   Future<void>? _loading;
   Future<bool>? _saving;
 
   void _report(AppearancePersistenceFailure? reason) {
-    if (!_disposed) _failure.value = reason;
+    if (!_disposed) {
+      _failure.value = reason;
+    }
   }
 
   Future<void> _startLoad() => _loading ??= Future.microtask(() async {
@@ -182,10 +188,14 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
                   ? local.readingFont
                   : stored.readingFont,
             );
-      if (_pending != null) _pending = restored;
+      if (_pending != null) {
+        _pending = restored;
+      }
       _edited.clear();
       _loaded = true;
-      if (!_disposed) value = restored;
+      if (!_disposed) {
+        value = restored;
+      }
       _report(null);
       _scheduleSave();
     } on FormatException {
@@ -224,12 +234,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
   void setBackground(AppearanceBackground background) =>
       _update(background: background);
   void setBackgroundDim(double dim) {
-    if (!isValidBackgroundDim(dim)) throw RangeError.range(dim, 0, 75);
+    if (!isValidBackgroundDim(dim)) {
+      throw RangeError.range(dim, 0, 75);
+    }
     _update(backgroundDim: dim);
   }
 
   void setBackgroundBlur(double blur) {
-    if (!isValidBackgroundBlur(blur)) throw RangeError.range(blur, 0, 20);
+    if (!isValidBackgroundBlur(blur)) {
+      throw RangeError.range(blur, 0, 20);
+    }
     _update(backgroundBlur: blur);
   }
 
@@ -296,6 +310,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     bool clearLineHeight = false,
     ReadingFont? readingFont,
   }) {
+    if (_pausedForBackup || _retiredAfterRestore || _disposed) {
+      return;
+    }
     final current = value;
     final next = (
       mode: mode ?? current.mode,
@@ -319,25 +336,57 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     if (_repository != null) {
       if (!_loaded) {
         // 即使所选值等于启动占位值，也不能被迟到的旧值覆盖。
-        if (mode != null) _edited.add(_Field.mode);
-        if (lightPreset != null) _edited.add(_Field.lightPreset);
-        if (darkPreset != null) _edited.add(_Field.darkPreset);
-        if (layout != null) _edited.add(_Field.layout);
-        if (readingSize != null) _edited.add(_Field.readingSize);
-        if (background != null) _edited.add(_Field.background);
-        if (backgroundDim != null) _edited.add(_Field.backgroundDim);
-        if (backgroundBlur != null) _edited.add(_Field.backgroundBlur);
-        if (bubbleRadius != null) _edited.add(_Field.bubbleRadius);
-        if (bubbleBlur != null) _edited.add(_Field.bubbleBlur);
-        if (bubbleMaxWidth != null) _edited.add(_Field.bubbleMaxWidth);
-        if (messageSpacing != null) _edited.add(_Field.messageSpacing);
-        if (bubbleAlignment != null) _edited.add(_Field.bubbleAlignment);
-        if (showAvatar != null) _edited.add(_Field.showAvatar);
-        if (showName != null) _edited.add(_Field.showName);
+        if (mode != null) {
+          _edited.add(_Field.mode);
+        }
+        if (lightPreset != null) {
+          _edited.add(_Field.lightPreset);
+        }
+        if (darkPreset != null) {
+          _edited.add(_Field.darkPreset);
+        }
+        if (layout != null) {
+          _edited.add(_Field.layout);
+        }
+        if (readingSize != null) {
+          _edited.add(_Field.readingSize);
+        }
+        if (background != null) {
+          _edited.add(_Field.background);
+        }
+        if (backgroundDim != null) {
+          _edited.add(_Field.backgroundDim);
+        }
+        if (backgroundBlur != null) {
+          _edited.add(_Field.backgroundBlur);
+        }
+        if (bubbleRadius != null) {
+          _edited.add(_Field.bubbleRadius);
+        }
+        if (bubbleBlur != null) {
+          _edited.add(_Field.bubbleBlur);
+        }
+        if (bubbleMaxWidth != null) {
+          _edited.add(_Field.bubbleMaxWidth);
+        }
+        if (messageSpacing != null) {
+          _edited.add(_Field.messageSpacing);
+        }
+        if (bubbleAlignment != null) {
+          _edited.add(_Field.bubbleAlignment);
+        }
+        if (showAvatar != null) {
+          _edited.add(_Field.showAvatar);
+        }
+        if (showName != null) {
+          _edited.add(_Field.showName);
+        }
         if (lineHeight != null || clearLineHeight) {
           _edited.add(_Field.lineHeight);
         }
-        if (readingFont != null) _edited.add(_Field.readingFont);
+        if (readingFont != null) {
+          _edited.add(_Field.readingFont);
+        }
       } else if (next == current) {
         return;
       }
@@ -347,13 +396,22 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     value = next;
   }
 
-  Future<bool>? _scheduleSave({bool retry = false}) {
-    if (!_loaded || _pending == null || (!retry && _failure.value != null)) {
+  Future<bool>? _scheduleSave({bool retry = false, bool allowPaused = false}) {
+    if ((_pausedForBackup && !allowPaused) ||
+        _retiredAfterRestore ||
+        !_loaded ||
+        _pending == null ||
+        (!retry && _failure.value != null)) {
       return _saving;
     }
     return _saving ??= Future.microtask(() async {
       try {
         while (_pending != null) {
+          if ((_pausedForBackup && !allowPaused) ||
+              _retiredAfterRestore ||
+              _disposed) {
+            break;
+          }
           final snapshot = _pending!;
           _pending = null;
           try {
@@ -399,23 +457,93 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance> {
     });
   }
 
-  /// 等待已有操作；返回 false 表示仍有失败，不会隐式重试。
-  Future<bool> flush() async {
-    if (_repository == null) return true;
+  /// 等待已有操作；冻结、退役或保存失败时返回 false，不会隐式重试。
+  Future<bool> flush() => _flush();
+
+  Future<bool> _flush({bool forBackup = false}) async {
+    if (_retiredAfterRestore || (_pausedForBackup && !forBackup)) {
+      return false;
+    }
+    if (_repository == null) {
+      return true;
+    }
     await _loading;
-    return await _saving ?? (_loaded && _pending == null);
+    final existingSave = _saving;
+    if (existingSave != null) {
+      await existingSave;
+    }
+    if (_retiredAfterRestore || (_pausedForBackup && !forBackup)) {
+      return false;
+    }
+    if (_pending != null && _pausedForBackup && forBackup) {
+      await _scheduleSave(allowPaused: true);
+    }
+    final saved = await _saving ?? (_loaded && _pending == null);
+    return saved && _pending == null;
+  }
+
+  @override
+  void pauseForBackup() {
+    if (_retiredAfterRestore) {
+      return;
+    }
+    _pausedForBackup = true;
+  }
+
+  @override
+  Future<void> drainForBackup() async {
+    if (!_pausedForBackup || _retiredAfterRestore) {
+      return;
+    }
+    await ready;
+    // A retry may still own a newer load after ready has completed with failure.
+    // Always join that load and every accepted save before reporting failure.
+    final saved = await _flush(forBackup: true);
+    if (!saved) {
+      throw StateError('Appearance writes did not reach a stable state');
+    }
+  }
+
+  @override
+  Future<void> resumeAfterBackup() async {
+    if (_disposed || _retiredAfterRestore) {
+      return;
+    }
+    _pausedForBackup = false;
+    final saved = await _scheduleSave();
+    if (saved == false) {
+      throw StateError('Appearance save did not resume');
+    }
+  }
+
+  @override
+  void retireAfterRestore() {
+    _pausedForBackup = true;
+    _retiredAfterRestore = true;
   }
 
   /// 加载失败时先安全重读并合并本地操作；保存失败时只重试最新快照。
   Future<bool> retrySave() async {
-    if (_repository == null) return true;
-    if (!_loaded) await _startLoad();
-    if (!_loaded) return false;
+    if (_repository == null) {
+      return true;
+    }
+    if (_pausedForBackup || _retiredAfterRestore || _disposed) {
+      return false;
+    }
+    if (!_loaded) {
+      await _startLoad();
+    }
+    if (!_loaded) {
+      return false;
+    }
     return await _scheduleSave(retry: true) ?? true;
   }
 
   @override
   void dispose() {
+    if (_disposed) {
+      return;
+    }
     _disposed = true;
     _failure.dispose();
     super.dispose();

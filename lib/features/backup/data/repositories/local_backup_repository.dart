@@ -51,6 +51,8 @@ final class LocalBackupRepository implements BackupRepository {
   bool _busy = false;
   bool _disposed = false;
   bool _discardRequested = false;
+  final Set<Directory> _failedExportWorkspaces = {};
+  final Set<_LocalPreparedBackupExport> _preparedExports = {};
 
   @override
   Future<List<BackupSectionUsage>> measure() async {
@@ -73,11 +75,12 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   @override
-  Future<BackupExportOutcome> export(Set<BackupSection> sections) async {
+  Future<PreparedBackupExport> prepareExport(Set<BackupSection> sections) async {
     _begin();
     Directory? workspace;
     BackupWorkerClient? worker;
     try {
+      await _cleanupExports();
       if (sections.isEmpty) {
         throw const BackupFailure(BackupFailureKind.corrupted);
       }
@@ -95,22 +98,69 @@ final class LocalBackupRepository implements BackupRepository {
         modelBytes,
         createdAt,
       );
-      final outcome = await _platform.save(
-        sourcePath: '${workspace.path}/backup.zip',
+      await worker.close();
+      worker = null;
+      final prepared = _LocalPreparedBackupExport(
+        workspace: workspace,
+        archivePath: '${workspace.path}/backup.zip',
         suggestedName: _archiveName(createdAt),
+        platform: _platform,
+        onDiscarded: (prepared) {
+          _preparedExports.remove(prepared);
+        },
       );
-      return switch (outcome) {
-        LocalDocumentSaveResult.saved => BackupExportOutcome.saved,
-        LocalDocumentSaveResult.cancelled => BackupExportOutcome.cancelled,
-      };
+      _preparedExports.add(prepared);
+      workspace = null;
+      return prepared;
     } catch (error) {
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
-      await worker?.close();
-      if (workspace != null) {
-        await _deleteTree(workspace);
+      try {
+        await worker?.close();
+      } finally {
+        if (workspace != null) {
+          _failedExportWorkspaces.add(workspace);
+        }
+        try {
+          await _cleanupFailedPreparations();
+        } finally {
+          await _finish();
+        }
       }
+    }
+  }
+
+  Future<void> _cleanupFailedPreparations() async {
+    for (final workspace in List.of(_failedExportWorkspaces)) {
+      try {
+        await _deletePreparedWorkspace(workspace);
+        _failedExportWorkspaces.remove(workspace);
+      } catch (_) {
+        throw const BackupFailure(BackupFailureKind.storage);
+      }
+    }
+  }
+
+  @override
+  Future<void> cleanupExports() async {
+    if (_busy) {
+      throw const BackupFailure(BackupFailureKind.busy);
+    }
+    // Cleanup is also available after dispose: the root lifecycle owner keeps
+    // this repository until abandoned archives have actually been removed.
+    _busy = true;
+    try {
+      await _cleanupExports();
+    } finally {
       await _finish();
+    }
+  }
+
+  Future<void> _cleanupExports() async {
+    await _cleanupFailedPreparations();
+    for (final prepared in List.of(_preparedExports)) {
+      await prepared.discard();
+      _preparedExports.remove(prepared);
     }
   }
 
@@ -285,11 +335,14 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   Future<void> _finish() async {
-    if (_discardRequested || _disposed) {
-      _discardRequested = false;
-      await _discardPreviewNow();
+    try {
+      if (_discardRequested || _disposed) {
+        _discardRequested = false;
+        await _discardPreviewNow();
+      }
+    } finally {
+      _busy = false;
     }
-    _busy = false;
   }
 
   void _begin() {
@@ -374,6 +427,13 @@ final class LocalBackupRepository implements BackupRepository {
     }
   }
 
+  static Future<void> _deletePreparedWorkspace(Directory directory) async {
+    final type = await FileSystemEntity.type(directory.path, followLinks: false);
+    if (type == FileSystemEntityType.directory) {
+      await directory.delete(recursive: true);
+    }
+  }
+
   static String _archiveName(DateTime utc) {
     String two(int value) => value.toString().padLeft(2, '0');
     return 'nyx-backup-${utc.year}${two(utc.month)}${two(utc.day)}-'
@@ -400,5 +460,70 @@ final class LocalBackupRepository implements BackupRepository {
       );
     }
     return BackupFailure(fallback);
+  }
+}
+
+final class _LocalPreparedBackupExport implements PreparedBackupExport {
+  _LocalPreparedBackupExport({
+    required this.workspace,
+    required this.archivePath,
+    required this.suggestedName,
+    required this.platform,
+    required this.onDiscarded,
+  });
+
+  final Directory workspace;
+  final String archivePath;
+  final String suggestedName;
+  final BackupDocumentsPlatform platform;
+  final void Function(_LocalPreparedBackupExport) onDiscarded;
+  bool _done = false;
+  bool _saving = false;
+  Future<void>? _discarding;
+
+  @override
+  Future<BackupExportOutcome> save() async {
+    if (_done || _saving || _discarding != null) {
+      throw const BackupFailure(BackupFailureKind.busy);
+    }
+    _saving = true;
+    try {
+      final outcome = await platform.save(
+        sourcePath: archivePath,
+        suggestedName: suggestedName,
+      );
+      return switch (outcome) {
+        LocalDocumentSaveResult.saved => BackupExportOutcome.saved,
+        LocalDocumentSaveResult.cancelled => BackupExportOutcome.cancelled,
+      };
+    } catch (error) {
+      throw LocalBackupRepository._classify(
+        error,
+        fallback: BackupFailureKind.storage,
+      );
+    } finally {
+      _saving = false;
+    }
+  }
+
+  @override
+  Future<void> discard() {
+    if (_done) {
+      return Future<void>.value();
+    }
+    if (_saving) {
+      return Future<void>.error(const BackupFailure(BackupFailureKind.busy));
+    }
+    return _discarding ??= Future<void>.microtask(() async {
+      try {
+        await LocalBackupRepository._deletePreparedWorkspace(workspace);
+        _done = true;
+        onDiscarded(this);
+      } catch (_) {
+        throw const BackupFailure(BackupFailureKind.storage);
+      } finally {
+        _discarding = null;
+      }
+    });
   }
 }

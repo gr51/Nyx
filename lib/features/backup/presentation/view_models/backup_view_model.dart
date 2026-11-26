@@ -1,5 +1,6 @@
 // 管理全量备份的阶段、占用、预览、失败分类及恢复前后的应用静默与重建。
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../domain/backup_failure.dart';
 import '../../domain/backup_preview.dart';
@@ -16,27 +17,27 @@ enum BackupPhase {
   restoring,
 }
 
-/// Idempotently resumes write scheduling after a restore transaction ends.
-typedef BackupWriteLease = Future<void> Function();
+/// Root-owned lease: resumes snapshot owners, or only new owners after replacement.
+typedef BackupWriteLease = BackupWriterLease;
 
 final class BackupViewModel extends ChangeNotifier {
-  /// [quiesce] stops all writers and returns an idempotent release lease.
-  /// [onResume] is an idempotent, shell-wide fallback safe after partial
-  /// quiesce or repeated lease release failures.
+  /// [_quiesce] stops all writers and returns an idempotent release lease.
+  /// [_onResume] is an idempotent, shell-wide fallback safe after partial
+  /// _quiesce or repeated lease release failures.
+  /// Dart 3.14 exposes these named arguments as repository, quiesce, onResume
+  /// and onRestored. The root retains the operation Future through disposal,
+  /// then recovers its registry and export cleanup before discarding either.
   BackupViewModel({
-    required BackupRepository repository,
-    required Future<BackupWriteLease> Function() quiesce,
-    required Future<void> Function() onResume,
-    required void Function() onRestored,
-  }) : _repository = repository,
-       _quiesce = quiesce,
-       _onResume = onResume,
-       _onRestored = onRestored;
+    required this._repository,
+    required this._quiesce,
+    required this._onResume,
+    required this._onRestored,
+  });
 
   final BackupRepository _repository;
   final Future<BackupWriteLease> Function() _quiesce;
   final Future<void> Function() _onResume;
-  final void Function() _onRestored;
+  final Future<void> Function() _onRestored;
   List<BackupSectionUsage> _usage = const [];
   BackupPreview? _preview;
   BackupFailure? _failure;
@@ -44,10 +45,16 @@ final class BackupViewModel extends ChangeNotifier {
   bool _busy = false;
   bool _disposed = false;
   bool _restoreCommitted = false;
+  bool _replacementRetired = false;
+  bool _restoreInProgress = false;
   bool _rebuildFailed = false;
+  bool _rebuildCompleted = false;
   bool _resumeFailed = false;
   bool _discardAfterOperation = false;
   Future<void> Function()? _pendingResume;
+  BackupWriteLease? _heldWriteLease;
+  PreparedBackupExport? _pendingExportCleanup;
+  bool _exportCleanupPending = false;
 
   List<BackupSectionUsage> get usage => _usage;
   BackupPreview? get preview => _preview;
@@ -57,10 +64,15 @@ final class BackupViewModel extends ChangeNotifier {
   bool get restoreCommitted => _restoreCommitted;
   bool get rebuildFailed => _rebuildFailed;
   bool get resumeFailed => _resumeFailed;
-  bool get canClose => !_busy && !_rebuildFailed && !_resumeFailed;
+  bool get exportCleanupFailed => _exportCleanupPending;
+  bool get canClose =>
+      !_busy && !_rebuildFailed && !_resumeFailed && !exportCleanupFailed;
   Map<BackupSection, int> get skippedEntries => _repository.skippedEntries;
 
   Future<void> loadUsage() async {
+    if (_restoreCommitted) {
+      return;
+    }
     if (!_enter(BackupPhase.measuring)) {
       return;
     }
@@ -74,20 +86,106 @@ final class BackupViewModel extends ChangeNotifier {
   }
 
   Future<BackupExportOutcome> export(Set<BackupSection> sections) async {
+    if (_restoreCommitted) {
+      return BackupExportOutcome.failed;
+    }
     if (!_enter(BackupPhase.exporting)) {
       return BackupExportOutcome.failed;
     }
+    PreparedBackupExport? prepared;
+    BackupWriteLease? snapshotLease;
     try {
-      return await _repository.export(Set<BackupSection>.of(sections));
+      snapshotLease = await _quiesce();
+      try {
+        prepared = await _repository.prepareExport(
+          Set<BackupSection>.of(sections),
+        );
+      } finally {
+        await _releaseSnapshotLease(snapshotLease);
+      }
+      _notify();
+      if (_disposed) {
+        return BackupExportOutcome.cancelled;
+      }
+      return await prepared.save();
     } catch (error) {
       _failure = _mapFailure(error);
+      if (snapshotLease == null) {
+        // Quiesce may fail after synchronously freezing some owners, before
+        // returning its lease. Ask the shell's idempotent recovery hook.
+        await _resumeAfterRestore(null);
+      }
       return BackupExportOutcome.failed;
+    } finally {
+      if (prepared != null) {
+        try {
+          await prepared.discard();
+          _pendingExportCleanup = null;
+          _exportCleanupPending = false;
+        } catch (_) {
+          _pendingExportCleanup = prepared;
+          _exportCleanupPending = true;
+          _failure = const BackupFailure(BackupFailureKind.storage);
+        }
+      } else {
+        try {
+          await _repository.cleanupExports();
+        } catch (_) {
+          _exportCleanupPending = true;
+          _failure = const BackupFailure(BackupFailureKind.storage);
+        }
+      }
+      _leave();
+    }
+  }
+
+  Future<bool> retryExportCleanup() async {
+    final pending = _pendingExportCleanup;
+    if (_restoreCommitted) {
+      return false;
+    }
+    if (!_exportCleanupPending ||
+        !_enter(BackupPhase.exporting, allowCleanupRecovery: true)) {
+      return false;
+    }
+    try {
+      await pending?.discard();
+      await _repository.cleanupExports();
+      _pendingExportCleanup = null;
+      _exportCleanupPending = false;
+      _failure = null;
+      return true;
+    } catch (_) {
+      _failure = const BackupFailure(BackupFailureKind.storage);
+      return false;
     } finally {
       _leave();
     }
   }
 
+  Future<void> _releaseSnapshotLease(BackupWriteLease lease) async {
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await lease.release();
+        _heldWriteLease = null;
+        _resumeFailed = false;
+        _pendingResume = null;
+        return;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    _heldWriteLease = lease;
+    _pendingResume = lease.release;
+    _resumeFailed = true;
+    throw lastError ?? const BackupFailure(BackupFailureKind.storage);
+  }
+
   Future<bool> pickRestore() async {
+    if (_restoreCommitted) {
+      return false;
+    }
     if (!_enter(BackupPhase.picking)) {
       return false;
     }
@@ -108,6 +206,9 @@ final class BackupViewModel extends ChangeNotifier {
   }
 
   void discardPreview() {
+    if (_disposed || _restoreCommitted || _resumeFailed || _exportCleanupPending) {
+      return;
+    }
     if (_busy) {
       _failure = const BackupFailure(BackupFailureKind.busy);
       _notify();
@@ -118,8 +219,13 @@ final class BackupViewModel extends ChangeNotifier {
     _notify();
   }
 
+  /// True means files were committed, including when rebuilding failed.
+  /// In that case only retryRebuild is allowed and canClose remains false.
   Future<bool> restore(Set<BackupSection> sections) async {
-    if (_restoreCommitted || _resumeFailed) {
+    if (_restoreCommitted) {
+      return false;
+    }
+    if (_restoreInProgress || _resumeFailed) {
       _failure = const BackupFailure(BackupFailureKind.storage);
       _notify();
       return false;
@@ -135,24 +241,25 @@ final class BackupViewModel extends ChangeNotifier {
     if (!_enter(BackupPhase.restoring)) {
       return false;
     }
-    BackupWriteLease? releaseWrites;
-    var restored = false;
+    _restoreInProgress = true;
+    var committed = false;
     try {
-      // If quiesce fails, its implementation must undo any partial pause.
-      // A returned lease is always released after publish or rollback ends.
-      releaseWrites = await _quiesce();
-      restored = await _repository.restore(Set<BackupSection>.of(sections));
-      if (!restored) {
+      _heldWriteLease = await _quiesce();
+      committed = await _repository.restore(Set<BackupSection>.of(sections));
+      if (!committed) {
         _failure = const BackupFailure(BackupFailureKind.corrupted);
       } else {
         _restoreCommitted = true;
         _preview = null;
         _usage = const [];
         try {
-          _onRestored();
+          _heldWriteLease?.commitReplacement();
+          _replacementRetired = true;
+          await _onRestored();
+          _rebuildCompleted = true;
+          await _releaseHeldWrites();
         } catch (_) {
-          // Data is committed. Keep the prompt visible and prevent a second
-          // restore or closing until the shell resolves the stale state.
+          // New files are committed; stale writers remain paused until reload succeeds.
           _rebuildFailed = true;
           _failure = const BackupFailure(BackupFailureKind.storage);
         }
@@ -160,26 +267,79 @@ final class BackupViewModel extends ChangeNotifier {
     } catch (error) {
       _failure = _mapFailure(error);
     } finally {
-      final release = releaseWrites;
-      await _resumeAfterRestore(release);
+      if (!committed) {
+        await _resumeAfterRestore(_heldWriteLease);
+        _heldWriteLease = null;
+      }
+      _restoreInProgress = false;
       _leave();
-      if (restored) {
+      if (committed) {
         // The callback owns rebuilding, but an exported usage snapshot is stale.
         _usage = const [];
         _notify();
       }
     }
-    return restored;
+    return committed;
+  }
+
+  /// Rebuilds shell state after a committed restore without publishing again.
+  Future<bool> retryRebuild() async {
+    if (!_rebuildFailed ||
+        !_restoreCommitted ||
+        !_enter(BackupPhase.restoring, allowCommittedRecovery: true)) {
+      return false;
+    }
+    try {
+      if (!_replacementRetired) {
+        _heldWriteLease?.commitReplacement();
+        _replacementRetired = true;
+      }
+      if (!_rebuildCompleted) {
+        await _onRestored();
+        _rebuildCompleted = true;
+      }
+      await _releaseHeldWrites();
+      _rebuildFailed = false;
+      _failure = null;
+      return true;
+    } catch (_) {
+      _failure = const BackupFailure(BackupFailureKind.storage);
+      return false;
+    } finally {
+      _leave();
+    }
+  }
+
+  Future<void> _releaseHeldWrites() async {
+    final release = _heldWriteLease;
+    if (release == null) {
+      return;
+    }
+    try {
+      await release.release();
+      _heldWriteLease = null;
+      _resumeFailed = false;
+      _pendingResume = null;
+    } catch (_) {
+      // A committed restore must never resume stale writers as a fallback.
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
   }
 
   /// Retries the idempotent shell resume callback after a release failure.
   Future<bool> retryResume() async {
+    if (_restoreCommitted) {
+      return false;
+    }
     final retry = _pendingResume;
-    if (!_resumeFailed || retry == null || !_enter(BackupPhase.restoring)) {
+    if (!_resumeFailed ||
+        retry == null ||
+        !_enter(BackupPhase.restoring, allowCleanupRecovery: true)) {
       return false;
     }
     try {
       await retry();
+      _heldWriteLease = null;
       _pendingResume = null;
       _resumeFailed = false;
       _failure = null;
@@ -196,18 +356,24 @@ final class BackupViewModel extends ChangeNotifier {
     if (release != null) {
       for (var attempt = 0; attempt < 2; attempt++) {
         try {
-          await release();
+          await release.release();
+          _heldWriteLease = null;
+          _pendingResume = null;
+          _resumeFailed = false;
           return;
         } catch (_) {
           // Retry an idempotent release before using the shell fallback.
         }
       }
     }
-    // The fallback also covers a quiesce callback that throws after pausing
+    // The fallback also covers a _quiesce callback that throws after pausing
     // some producers but before it can return its lease.
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
         await _onResume();
+        _heldWriteLease = null;
+        _pendingResume = null;
+        _resumeFailed = false;
         return;
       } catch (_) {
         // Keep the callback available for an explicit UI retry.
@@ -218,8 +384,18 @@ final class BackupViewModel extends ChangeNotifier {
     _failure = const BackupFailure(BackupFailureKind.storage);
   }
 
-  bool _enter(BackupPhase phase) {
-    if (_disposed || _busy || (_resumeFailed && phase != BackupPhase.restoring)) {
+  bool _enter(
+    BackupPhase phase, {
+    bool allowCommittedRecovery = false,
+    bool allowCleanupRecovery = false,
+  }) {
+    if (_restoreCommitted && !allowCommittedRecovery) {
+      return false;
+    }
+    if (_disposed ||
+        _busy ||
+        (_exportCleanupPending && !allowCleanupRecovery) ||
+        (_resumeFailed && phase != BackupPhase.restoring)) {
       _failure = const BackupFailure(BackupFailureKind.busy);
       _notify();
       return false;
@@ -272,6 +448,9 @@ final class BackupViewModel extends ChangeNotifier {
     } else {
       _discardRepositoryPreviewSafely();
     }
+    // A committed restore with a failed rebuild deliberately leaves its lease
+    // with the injected lifecycle owner; the shell must call
+    // resolveCommittedRestore() there before allowing writers to resume.
     super.dispose();
   }
 }

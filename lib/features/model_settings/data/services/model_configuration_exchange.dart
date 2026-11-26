@@ -122,7 +122,7 @@ abstract final class ModelConfigurationExchange {
         (versionValue != 1 && versionValue != 2)) {
       _invalid();
     }
-    final version = versionValue as int;
+    final version = versionValue;
     final ids = <String, String>{};
     final providers = <ModelProvider>[];
     for (final entry in _list(root['providers'], 32)) {

@@ -25,6 +25,8 @@ final class _Platform implements BackupDocumentsPlatform {
   String? savedName;
   bool cancelSave = false;
   Completer<void>? picking;
+  Completer<void>? saving;
+  Completer<void>? saveStarted;
   @override
   Future<bool> pick({required String destinationPath}) async {
     await picking?.future;
@@ -38,6 +40,8 @@ final class _Platform implements BackupDocumentsPlatform {
   @override
   Future<LocalDocumentSaveResult> save({required String sourcePath, required String suggestedName}) async {
     savedName = suggestedName;
+    saveStarted?.complete();
+    await saving?.future;
     saved = await File(sourcePath).readAsBytes();
     return cancelSave ? LocalDocumentSaveResult.cancelled : LocalDocumentSaveResult.saved;
   }
@@ -79,7 +83,9 @@ void main() {
     final usage = await repository.measure();
     expect(usage.map((u) => u.section), BackupSection.values);
     expect(usage.firstWhere((u) => u.section == BackupSection.personas).byteCount, await personaFile.length());
-    expect(await repository.export({BackupSection.personas, BackupSection.models}), BackupExportOutcome.saved);
+    final prepared = await repository.prepareExport({BackupSection.personas, BackupSection.models});
+    expect(await prepared.save(), BackupExportOutcome.saved);
+    await prepared.discard();
     expect(platform.savedName, matches(RegExp(r'^nyx-backup-\d{8}-\d{6}\.zip$')));
     expect(utf8.decode(platform.saved!, allowMalformed: true), isNot(contains('synthetic-secret')));
     expect(await cache.list().toList(), isEmpty);
@@ -144,7 +150,47 @@ void main() {
     expect(await pending, isNull);
     expect(await cache.list().toList(), isEmpty);
     platform.cancelSave = true;
-    expect(await repository.export({BackupSection.personas}), BackupExportOutcome.cancelled);
+    final prepared = await repository.prepareExport({BackupSection.personas});
+    expect(await prepared.save(), BackupExportOutcome.cancelled);
+    await prepared.discard();
+    expect(await cache.list().toList(), isEmpty);
+  });
+
+  test('prepared archive survives platform wait and discard is idempotent', () async {
+    platform.saving = Completer<void>();
+    platform.saveStarted = Completer<void>();
+    final prepared = await repository.prepareExport({BackupSection.personas});
+    final saving = prepared.save();
+    await platform.saveStarted!.future;
+    final busy = throwsA(isA<BackupFailure>().having(
+      (failure) => failure.kind, 'kind', BackupFailureKind.busy,
+    ));
+    await expectLater(prepared.discard(), busy);
+    await expectLater(repository.cleanupExports(), busy);
+    expect(await cache.list().toList(), isNotEmpty);
+    platform.saving!.complete();
+    expect(await saving, BackupExportOutcome.saved);
+    final firstDiscard = prepared.discard();
+    final secondDiscard = prepared.discard();
+    expect(identical(firstDiscard, secondDiscard), isTrue);
+    await Future.wait([firstDiscard, secondDiscard]);
+    await prepared.discard();
+    expect(await cache.list().toList(), isEmpty);
+    await expectLater(prepared.save(), busy);
+  });
+
+  test('root can clean a prepared archive after repository disposal', () async {
+    // Use a second repository so the shared fixture can still clean its preview.
+    final other = LocalBackupRepository(
+      secureStore: secure,
+      platform: platform,
+      documentsDirectory: () async => docs,
+      supportDirectory: () async => Directory('${root.path}/support'),
+      cacheDirectory: () async => cache,
+    );
+    await other.prepareExport({BackupSection.personas});
+    other.dispose();
+    await other.cleanupExports();
     expect(await cache.list().toList(), isEmpty);
   });
 }
