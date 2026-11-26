@@ -7,6 +7,10 @@ abstract final class ModelConfigurationWriteQueue {
   static final _platform = Object();
   static final _tails = Expando<Future<void>>();
 
+  /// Call only after model configuration scheduling is stopped for restore.
+  static Future<void> drainWrites(SecureValueStore store) =>
+      run(store, () async {});
+
   static Future<T> run<T>(
     SecureValueStore store,
     Future<T> Function() action,
@@ -16,12 +20,16 @@ abstract final class ModelConfigurationWriteQueue {
     final release = Completer<void>();
     final turn = release.future;
     _tails[identity] = turn;
-    if (previous != null) await previous;
+    if (previous != null) {
+      await previous;
+    }
     try {
       return await action();
     } finally {
       release.complete();
-      if (identical(_tails[identity], turn)) _tails[identity] = null;
+      if (identical(_tails[identity], turn)) {
+        _tails[identity] = null;
+      }
     }
   }
 }

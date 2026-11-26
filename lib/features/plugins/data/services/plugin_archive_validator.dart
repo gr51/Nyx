@@ -1,4 +1,4 @@
-// 校验 Nyx 插件清单与声明文件，复用仅内存读取的安全 ZIP 校验器。
+// 校验插件清单和声明文件，复用共享有界 ZIP reader 的安全边界。
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';

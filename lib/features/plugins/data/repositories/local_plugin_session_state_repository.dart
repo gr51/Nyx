@@ -23,6 +23,13 @@ final class LocalPluginSessionStateRepository
   static int _sequence = 0;
   static const directoryName = 'plugin-session-state-v1';
 
+  /// Call only after plugin state scheduling is stopped for restore.
+  static Future<void> drainWrites() async {
+    while (_queues.isNotEmpty) {
+      await Future.wait(_queues.values.toList());
+    }
+  }
+
   Future<Directory?> _root({required bool create}) async {
     final documents = await _directoryProvider();
     _directory(documents);

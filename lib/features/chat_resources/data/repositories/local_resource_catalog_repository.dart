@@ -21,6 +21,13 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   final ResourceCatalogFileStore _fileStore;
   static final _tails = <String, Future<void>>{};
 
+  /// Call only after the shell has stopped catalog write scheduling.
+  static Future<void> drainWrites() async {
+    while (_tails.isNotEmpty) {
+      await Future.wait(_tails.values.toList());
+    }
+  }
+
   /// Every instance in this isolate shares a canonical per-file queue. This
   /// process owns the catalog; cross-isolate/process writers are not supported.
   Future<T> _run<T>(

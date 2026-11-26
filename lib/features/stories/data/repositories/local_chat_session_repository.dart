@@ -27,6 +27,13 @@ final class LocalChatSessionRepository
   // can disagree with the files. Cross-process writers are not supported.
   static final _writes = <String, Future<void>>{};
 
+  /// Call only after the shell has stopped session write scheduling.
+  static Future<void> drainWrites() async {
+    while (_writes.isNotEmpty) {
+      await Future.wait(_writes.values.toList());
+    }
+  }
+
   @override
   Future<ChatSessionsLoadResult> loadAll() async {
     try {

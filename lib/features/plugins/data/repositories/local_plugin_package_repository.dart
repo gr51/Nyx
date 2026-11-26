@@ -14,6 +14,11 @@ final class LocalPluginPackageRepository implements PluginPackageRepository {
   final PluginArchiveValidator _validator;
   final _pending = <PluginInstallPreview, ValidatedPluginPackage>{};
 
+  /// Drops package previews whose expected digest may no longer match disk.
+  void invalidatePending() {
+    _pending.clear();
+  }
+
   @override
   Future<List<PluginInstallation>> listInstalled() => _storage.listInstalled();
 

@@ -26,6 +26,13 @@ final class PluginPackageStorage {
   final int maxInstalled;
   static final _queues = <String, Future<void>>{};
 
+  /// Call only after plugin installation and removal scheduling is stopped.
+  static Future<void> drainWrites() async {
+    while (_queues.isNotEmpty) {
+      await Future.wait(_queues.values.toList());
+    }
+  }
+
   Future<Directory> _root({required bool create}) async {
     final support = (await _privateDirectory()).absolute;
     // 父目录只来自平台私有目录服务或测试 fake，不接受插件提供的路径。
