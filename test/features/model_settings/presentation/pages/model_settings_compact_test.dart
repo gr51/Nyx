@@ -8,13 +8,14 @@ import '../../../../support/memory_model_connection_repository.dart';
 import '../../../../support/model_settings_fixture.dart';
 
 void main() {
-  testWidgets('首页不显示协议和凭据，编辑字段精简且密钥默认遮蔽', (tester) async {
+  testWidgets('首页不显示凭据，编辑字段支持原生协议且密钥默认遮蔽', (tester) async {
     final repository = MemoryModelConnectionRepository();
     await pumpModelSettings(tester, repository);
     expect(find.byType(TextField), findsNothing);
+    expect(find.text('OpenAI 兼容'), findsNothing);
     await openNewProvider(tester);
     expect(find.byType(TextField), findsNWidgets(3));
-    expect(find.text('OpenAI 兼容'), findsNothing);
+    expect(find.byKey(const Key('provider-protocol-selector')), findsOneWidget);
     for (final text in ['保存在本机', '保存仅记录', '尚未验证', '已保存', '等待保存']) {
       expect(find.textContaining(text), findsNothing);
     }

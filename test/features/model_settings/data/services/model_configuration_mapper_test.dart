@@ -81,11 +81,19 @@ void main() {
       _rawProvider(missing).remove(key);
       _expectLoadFailure(missing);
     }
+    for (final key in ['protocol', 'reasoningEffort', 'thinkingMode']) {
+      final oldV4 = _document(4);
+      _rawProvider(oldV4)[key] = 'openAiChat';
+      _expectLoadFailure(oldV4);
+      final missingV5 = _document(5);
+      _rawProvider(missingV5).remove(key);
+      _expectLoadFailure(missingV5);
+    }
     final unknown = _document(3);
     _rawProvider(unknown)['unknown'] = null;
     _expectLoadFailure(unknown);
     _expectLoadFailure(_document(3)..['unknown'] = null);
-    _expectLoadFailure(_document(5));
+    _expectLoadFailure(_document(6));
     _expectLoadFailure(_document(3)..['version'] = 3.0);
   });
 

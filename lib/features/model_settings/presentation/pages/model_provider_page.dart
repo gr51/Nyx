@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/services/model_configuration_validation.dart';
@@ -13,6 +14,7 @@ import '../widgets/model_connection_form.dart';
 import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_extra_body_field.dart';
+import '../widgets/model_protocol_controls.dart';
 import '../widgets/model_request_headers.dart';
 
 class ModelProviderPage extends StatefulWidget {
@@ -46,7 +48,10 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   bool _pickerOpen = false;
   // Most providers need neither, so the section opens only around content.
   late bool _advancedOpen =
-      _model.headers.isNotEmpty || _model.extraBody.text.isNotEmpty;
+      _model.headers.isNotEmpty ||
+      _model.extraBody.text.isNotEmpty ||
+      _model.thinkingMode != ThinkingMode.auto ||
+      _model.reasoningEffort != ReasoningEffort.auto;
   int _bodyRejections = 0;
 
   Future<void> _add() async {
@@ -163,6 +168,10 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
               onPressed: _model.saving ? null : _reload,
               child: const Text('重新读取'),
             ),
+          if (widget.provider == null && !widget.duplicate) ...[
+            ModelProviderPresetStrip(viewModel: _model),
+            const SizedBox(height: 16),
+          ],
           ModelConnectionForm(
             viewModel: _model,
             nameFocus: _nameFocus,
@@ -178,6 +187,8 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ModelThinkingControls(viewModel: _model),
+                const SizedBox(height: 20),
                 ModelRequestHeaders(viewModel: _model),
                 const SizedBox(height: 16),
                 ModelExtraBodyField(

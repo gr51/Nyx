@@ -1,7 +1,9 @@
-// 组装供应商名称、地址和遮蔽密钥字段，不显示协议标签或无效占位。
+// 组装供应商名称、协议、地址和遮蔽密钥字段。
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/models/model_protocol.dart';
 import '../view_models/model_provider_view_model.dart';
+import 'model_protocol_controls.dart';
 
 class ModelConnectionForm extends StatelessWidget {
   const ModelConnectionForm({
@@ -14,10 +16,19 @@ class ModelConnectionForm extends StatelessWidget {
   final ModelProviderViewModel viewModel;
   final FocusNode nameFocus, addressFocus, keyFocus;
 
+  String get _addressHint => switch (viewModel.protocol) {
+    ModelProtocol.openAiChat => 'https://api.example.com/v1',
+    ModelProtocol.anthropicMessages => 'https://api.anthropic.com',
+    ModelProtocol.geminiGenerateContent =>
+      'https://generativelanguage.googleapis.com',
+  };
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      ModelProtocolSelector(viewModel: viewModel),
+      const SizedBox(height: 16),
       TextField(
         key: const Key('provider-name'),
         controller: viewModel.name,
@@ -43,7 +54,7 @@ class ModelConnectionForm extends StatelessWidget {
         enableSuggestions: false,
         decoration: InputDecoration(
           labelText: '接口地址',
-          hintText: 'https://api.example.com/v1',
+          hintText: _addressHint,
           errorText: viewModel.addressError,
           errorMaxLines: 4,
         ),

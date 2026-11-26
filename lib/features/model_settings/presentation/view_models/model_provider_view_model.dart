@@ -11,10 +11,12 @@ import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_connection_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
+import '../../domain/models/provider_presets.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
@@ -47,6 +49,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
         for (final name in provider.headers.keys) name: '',
       });
       _extraBody = provider.extraBody;
+      _protocol = provider.protocol;
+      _reasoningEffort = provider.reasoningEffort;
+      _thinkingMode = provider.thinkingMode;
       final bodyText = _formatExtraBody(_extraBody);
       extraBody.text = bodyText;
       _originalExtraBodyText = bodyText;
@@ -78,6 +83,12 @@ final class ModelProviderViewModel extends ChangeNotifier {
   Map<String, String> _originalHeaders = const {};
   Map<String, Object?> _extraBody = const {};
   String _originalExtraBodyText = '';
+  ModelProtocol _protocol = ModelProtocol.openAiChat;
+  ModelProtocol _originalProtocol = ModelProtocol.openAiChat;
+  ReasoningEffort _reasoningEffort = ReasoningEffort.auto;
+  ReasoningEffort _originalReasoningEffort = ReasoningEffort.auto;
+  ThinkingMode _thinkingMode = ThinkingMode.auto;
+  ThinkingMode _originalThinkingMode = ThinkingMode.auto;
   ModelRequestParametersFailureKind? _headerErrorKind;
   ModelRequestParametersFailureKind? _extraBodyErrorKind;
   int _endpointRevision = 0;
@@ -93,6 +104,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
 
   ModelConfiguration get configuration => _base;
   List<String> get modelIds => List.unmodifiable(_modelIds);
+  ModelProtocol get protocol => _protocol;
+  ReasoningEffort get reasoningEffort => _reasoningEffort;
+  ThinkingMode get thinkingMode => _thinkingMode;
 
   /// Values are credentials. Never log or include them in diagnostics.
   Map<String, String> get headers => _headers;
@@ -113,6 +127,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
       !listEquals(_modelIds, _originalModels) ||
       !_sameHeaders(_headers, _originalHeaders) ||
       extraBody.text != _originalExtraBodyText ||
+      _protocol != _originalProtocol ||
+      _reasoningEffort != _originalReasoningEffort ||
+      _thinkingMode != _originalThinkingMode ||
       _headerErrorKind != null ||
       _extraBodyErrorKind != null ||
       _target != _base.currentTarget;
@@ -126,6 +143,12 @@ final class ModelProviderViewModel extends ChangeNotifier {
     _headers = provider?.headers ?? const {};
     _originalHeaders = _headers;
     _extraBody = provider?.extraBody ?? const {};
+    _protocol = provider?.protocol ?? ModelProtocol.openAiChat;
+    _originalProtocol = _protocol;
+    _reasoningEffort = provider?.reasoningEffort ?? ReasoningEffort.auto;
+    _originalReasoningEffort = _reasoningEffort;
+    _thinkingMode = provider?.thinkingMode ?? ThinkingMode.auto;
+    _originalThinkingMode = _thinkingMode;
     final bodyText = _formatExtraBody(_extraBody);
     extraBody.text = bodyText;
     _originalExtraBodyText = bodyText;
@@ -178,6 +201,56 @@ final class ModelProviderViewModel extends ChangeNotifier {
   void toggleKeyVisibility() {
     if (_disposed || saving) return;
     _showKey = !_showKey;
+    notifyListeners();
+  }
+
+  void setProtocol(ModelProtocol value) {
+    if (_disposed || saving || _protocol == value) return;
+    _protocol = value;
+    _endpointRevision++;
+    _catalog = null;
+    catalogError = null;
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setReasoningEffort(ReasoningEffort value) {
+    if (_disposed || saving || _reasoningEffort == value) return;
+    _reasoningEffort = value;
+    saveError = null;
+    notifyListeners();
+  }
+
+  void setThinkingMode(ThinkingMode value) {
+    if (_disposed || saving || _thinkingMode == value) return;
+    _thinkingMode = value;
+    saveError = null;
+    notifyListeners();
+  }
+
+  /// 套用供应商快捷预设，仅填充名称、协议、接口地址和推荐模型，不改动已有 API Key。
+  void applyPreset(ProviderPreset preset) {
+    if (_disposed || saving) return;
+    _assigning = true;
+    if (preset.baseUrl.isNotEmpty) {
+      name.text = preset.name;
+      baseUrl.text = preset.baseUrl;
+    } else if (name.text.trim().isEmpty) {
+      name.text = preset.name;
+    }
+    _protocol = preset.protocol;
+    if (preset.modelIds.isNotEmpty) {
+      final merged = <String>{...preset.modelIds, ..._modelIds};
+      if (merged.length <= ModelConfigurationValidation.maxModels) {
+        _modelIds = merged.toList();
+      }
+    }
+    _endpointRevision++;
+    _catalog = null;
+    catalogError = null;
+    nameError = addressError = modelsError = saveError = null;
+    _last = _input;
+    _assigning = false;
     notifyListeners();
   }
 
@@ -429,11 +502,17 @@ final class ModelProviderViewModel extends ChangeNotifier {
       modelIds: _modelIds,
       headers: _headers,
       extraBody: body,
+      protocol: _protocol,
+      reasoningEffort: _reasoningEffort,
+      thinkingMode: _thinkingMode,
     );
     final draft = _base.putProvider(provider).select(_target);
     final input = _input;
     final models = [..._modelIds];
     final bodyText = extraBody.text;
+    final savedProtocol = _protocol;
+    final savedEffort = _reasoningEffort;
+    final savedThinking = _thinkingMode;
     _saving = true;
     notifyListeners();
     try {
@@ -448,9 +527,15 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalModels = [...provider.modelIds];
       _originalHeaders = provider.headers;
       _originalExtraBodyText = _formatExtraBody(provider.extraBody);
+      _originalProtocol = provider.protocol;
+      _originalReasoningEffort = provider.reasoningEffort;
+      _originalThinkingMode = provider.thinkingMode;
       if (_input == input &&
           listEquals(models, _modelIds) &&
-          extraBody.text == bodyText) {
+          extraBody.text == bodyText &&
+          _protocol == savedProtocol &&
+          _reasoningEffort == savedEffort &&
+          _thinkingMode == savedThinking) {
         _assign(provider);
       }
       conflict = false;
