@@ -1,0 +1,678 @@
+€…axisDirection
+controllerphysicsviewportBuilderincrementCalculatorexcludeFromSemanticshitTestBehaviorsemanticChildCountdragStartBehaviorrestorationIdscrollBehaviorclipBehavioraxiscreateStatedebugFillPropertiesmaybeOfof"recommendDeferredLoadingForContextensureVisible
+scrollablepositionupdateShouldNotify	_positionresolvedPhysics_physicsdeltaToScrollOrigin_effectiveScrollControllervsyncdevicePixelRatio_devicePixelRationotificationContextstorageContext_persistedScrollOffset_configuration_fallbackScrollController_mediaQueryGestureSettings_updatePositionrestoreState
+saveOffset	initStatedidChangeDependencies_shouldUpdatePositiondidUpdateWidgetdispose_scrollSemanticsKeysetSemanticsActions_gestureDetectorKey_ignorePointerKey_gestureRecognizers_shouldIgnorePointer_lastCanDrag_lastAxisDirection
+setCanDragsetIgnorePointer_drag_hold_handleDragDown_handleDragStart_handleDragUpdate_handleDragEnd_handleDragCancel_disposeHold_disposeDrag#_targetScrollOffsetForPointerScroll_pointerSignalEventDelta_receivedPointerSignal_handlePointerScroll _handleScrollMetricsNotification_buildChromebuild_performEnsureVisiblestatechild	registrar_selectionDelegate_kDefaultDragTargetSize%_kDefaultSelectToScrollVelocityScalar_autoScroller_scheduledLayoutChange _currentDragStartRelatedToOrigin_currentDragEndRelatedToOrigin_selectionStartsInScrollable_scheduleLayoutChange!_selectableStartEdgeUpdateRecords_selectableEndEdgeUpdateRecordsdidChangeSelectableshandleClearSelectionhandleSelectionEdgeUpdate_inferPositionRelatedToOrigin"_updateDragLocationsFromGeometrieshandleSelectAllhandleSelectWordhandleGranularlyExtendSelection"handleDirectionallyExtendSelection_jumpToEdge_globalPositionInScrollable_dragTargetFromEventdispatchSelectionEventToChildensureChildUpdatedallowImplicitScrollingcreateRenderObjectupdateRenderObject_allowImplicitScrolling_semanticChildCount_onScrollToOffsetdescribeSemanticsConfiguration
+_innerNodeassembleSemanticsNodeclearSemanticscreateDefaultValuedidUpdateValuefromPrimitivestoPrimitivesenablednoneweightedEventweightedContinuousfreediagonalDragBehaviorhorizontalDetailsverticalDetails_verticalFallbackController_horizontalFallbackController_verticalOuterScrollableKey_horizontalInnerScrollableKeyverticalScrollablehorizontalScrollabletwoDimensionalScrollablehorizontalKey
+lockedAxislastDragOffset_evaluateLockedAxisverticalOuterKeyViewportBuilderTwoDimensionalViewportBuilder_EnsureVisibleResults
+Scrollable_ScrollableScopeScrollableState_ScrollableSelectionHandler _ScrollableSelectionHandlerState%_ScrollableSelectionContainerDelegate_getDeltaToScrollOrigin_ScrollSemantics_RenderScrollSemantics_RestorableScrollOffsetDiagonalDragBehaviorTwoDimensionalScrollableTwoDimensionalScrollableState_TwoDimensionalScrollableScope_VerticalOuterDimension_VerticalOuterDimensionState_HorizontalInnerDimension_HorizontalInnerDimensionState¢	ToleranceWidgetBuildContextViewportOffsetListFuturevoidViewportListViewGridViewCustomScrollViewofensureVisibleSingleChildScrollViewShrinkWrappingViewportScrollControllerScrollPositionPageViewPageControllerPageStoragekeepScrollOffsetPageStorageKeykey
+ScrollViewScrollNotificationNotificationListenerStatefulWidgetdownAxisDirectionstartDragStartBehaviorhardEdgeClipopaqueHitTestBehavioraxisDirectionrightinitialScrollOffsetoffset	animateToScrollConfigurationScrollBehaviorscrollBehaviorScrollPhysicsphysicsAlwaysScrollableScrollPhysicsScrollActionScrollIncrementTypepagelineScrollIncrementCalculatorGestureDetectorexcludeFromSemanticsbool	separatedSemanticsConfigurationscrollChildCountintDragGestureRecognizerdragStartBehaviorRestorationBucketRestorationScopeRestorationManagerString	ScrollbarScrollableDetailsclipBehaviorAxisaxisDirectionToAxisoverrideDiagnosticPropertiesBuilderdebugFillPropertiesaddEnumPropertyDiagnosticsPropertyStringPropertyInheritedElement'getElementForInheritedWidgetOfExactType
+scrollablewidgetdependOnInheritedElementcontextmaybeOfaxis	fromPartsFlutterErrorDiagnosticsNodeErrorSummaryErrorDescription	ErrorHintrecommendDeferredLoadingactivityScrollActivityvelocitygetInheritedWidgetOfExactTypepositionawaitNotRequireddoubleDurationzeroCurveeaseCurvesScrollPositionAlignmentPolicyexplicitRenderObject_performEnsureVisiblefindRenderObject	alignmentdurationcurvealignmentPolicytargetRenderObjectaddAllisEmptyvaluelengthsinglethenwaitInheritedWidgetchildStateTickerProviderStateMixinRestorationMixinScrollContextcreateScrollPositionOffsetEdgeDraggingAutoScrolleruppixelsleft
+controllerTickerProvidercurrentContextrestorationIdDeviceGestureSettingsgetScrollPhysicsapplyTodetachscheduleMicrotaskdisposeattach	protectedregisterForRestorationrestoreOffsetinitialRestore!debugIsSerializableForRestoration	flushDatarestorationManagerinstanceServicesBinding	initStatemaybeGestureSettingsOf
+MediaQuerymaybeDevicePixelRatioOfdevicePixelRatioViewdidChangeDependenciesshouldNotifyruntimeTypeshouldUpdatedidUpdateWidget	GlobalKeySetSemanticsActioncurrentStatereplaceSemanticsActionsRawGestureDetectorStateMapTypeGestureRecognizerFactoryverticalVerticalDragGestureRecognizer$GestureRecognizerFactoryWithHandlerssupportedDevicesdragDevicesonDownonStartonUpdateonEndonCancelminFlingDistanceminFlingVelocitymaxFlingVelocityvelocityTrackerBuildermultitouchDragStrategygetMultitouchDragStrategygestureSettings
+horizontalHorizontalDragGestureRecognizerreplaceGestureRecognizersRenderIgnorePointerignoringDragScrollHoldControllerDragDownDetailsholdDragStartDetailsdragDragUpdateDetailsupdateDragEndDetailsendcancelminmaxminScrollExtentmaxScrollExtentPointerScrollEventLogicalKeyboardKeylogicalKeysPressedHardwareKeyboardanycontainspointerAxisModifierskindmousePointerDeviceKindflipAxisdxscrollDeltadyaxisDirectionIsReversedPointerSignalEventshouldAcceptUserOffsetregisterpointerSignalResolverGestureBindingPointerScrollInertiaCancelEventpointerScrollPointerEventrespondallowPlatformDefaultScrollMetricsNotificationdepthmarkNeedsSemanticsUpdate	directiondecorationClipBehaviorbuildScrollbarbuildOverscrollIndicatorListeneronPointerSignalRawGestureDetectorgesturesbehaviorhitTestBehavior	SemanticsexplicitChildNodesIgnorePointerviewportBuilderonNotificationallowImplicitScrollingsemanticChildCountSelectionRegistrarSelectionContainerstate	registrardelegate)MultiSelectableSelectionContainerDelegatevelocityScalaraddListenerremoveListeneraddPostFrameCallbackSchedulerBindinglayoutDidChange
+debugLabelSelectionEdgeUpdateEvent
+SelectabletoSetselectablesremoveWheredidChangeSelectablesSelectionResultClearSelectionEventclearhandleClearSelectionglobalPositiontypeendEdgeUpdateSelectionEventType	translateforEndgranularityforStarthandleSelectionEdgeUpdatependingstopAutoScrollallowSelectionEdgeScrollingresolvedPhysicsstartAutoScrollIfNecessary	scrolling	RenderBoxglobalToLocallocalToGlobalheightsizewidthinfiniteMatrix4getTransformTocurrentSelectionStartIndexSelectionGeometryhasSelectionSelectionPointstartSelectionPointtransformPointMatrixUtilslocalPosition
+lineHeightcurrentSelectionEndIndexendSelectionPointSelectAllSelectionEventhandleSelectAllSelectWordSelectionEventhandleSelectWordGranularlyExtendSelectionEventhandleGranularlyExtendSelectionforceUpdateStartisEndforceUpdateEnd!DirectionallyExtendSelectionEvent"handleDirectionallyExtendSelectionfromLTRBRect
+edgeBottombottomedgeToptopjumpTofromLTWH
+fromCentercenterSelectionEventstartEdgeUpdategranularlyExtendSelectiondirectionallyExtendSelectionremove	selectAll
+selectWordselectParagraphdispatchSelectionEventToChildabsprecisionErrorTolerancedispatchSelectionEventSemanticsNodeRenderViewportexcludeFromScrollingRenderAbstractViewportuseTwoPaneSemanticsdescribeSemanticsConfigurationSingleChildRenderObjectWidgetRenderProxyBoxisSemanticBoundaryhasImplicitScrollinghaveDimensionsscrollPositionscrollExtentMaxscrollExtentMinonScrollToOffsetIterableisTaggedfirstassembleSemanticsNoderectshowOnScreenisHiddenflagsCollectionindexInParentscrollIndex
+updateWithconfigchildrenInInversePaintOrderclearSemanticsRestorableValuenotifyListenersObject
+kTouchSlopTwoDimensionalViewportTwoDimensionalScrollViewnoneverticalScrollablehorizontalScrollable"dependOnInheritedWidgetOfExactTypetwoDimensionalScrollableScrollMetricsverticalDetailshorizontalDetailshorizontalKeyincrementCalculatordiagonalDragBehaviorverticalOuterKeyverticalOffsethorizontalOffsetweightedEventweightedContinuousfree_handleDragDown_handleDragStartsourceTimeStampdeltaprimaryDelta_handleDragUpdatepixelsPerSecondVelocityprimaryVelocity_handleDragEnd_handleDragCancel
+setCanDrag_gestureRecognizersPanGestureRecognizer_configuration_physics_mediaQueryGestureSettings_lastCanDrag_lastAxisDirection_gestureDetectorKey_effectiveScrollControllerStatefulWidgetInheritedWidgetStateTickerProviderStateMixinRestorationMixinScrollContext)MultiSelectableSelectionContainerDelegateSingleChildRenderObjectWidgetRenderProxyBoxRestorableValue
+ScrollableScrollableState½ÏÖ§(¼É1w§q6§Ò~…Á…Ï	Tolerance …›package:flutter/physics.dart   ‚@   
+dart:async  ‚V   ‚h‚kmath‚k	dart:math  ‚u   package:flutter/foundation.dart  ‚    package:flutter/gestures.dart  ‚É   package:flutter/rendering.dart  ‚ó   package:flutter/scheduler.dart  ƒ   package:flutter/services.dart  ƒH   
+basic.dart  ƒ^   framework.dart  ƒx   gesture_detector.dart  ƒ™   media_query.dart  ƒµ   notification_listener.dart  ƒÛ   restoration.dart  ƒ÷   restoration_properties.dart  „   scroll_activity.dart  „>   scroll_configuration.dart  „c   scroll_context.dart  „‚   scroll_controller.dart  „¤   scroll_physics.dart  „Ã   scroll_position.dart  „ã   scrollable_helpers.dart  …   selectable_region.dart  …(   selection_container.dart  …L   ticker_provider.dart  …l   	view.dart  …   viewport.dartÀ ¥¬ À‰§Š  =€ˆ€§€©€Ú€ß&MyÎ‚‚3‚=‚?‚U‚r‚t‚Ÿ‚È‚òƒƒEƒGƒ]ƒwƒ˜ƒ´ƒÚƒö„„=„b„„£„Â„â……'…K…k…€…™…›…Ò…Ô…í†††Z†€†Û†İ‡-‡]‡—‡°‡Ô‡ú‡şˆ ˆ.ˆ2ˆyˆÇˆï‰7‰9‰Š‰´‰¹ŠŠTŠ™ŠŠğ‹A‹‹¦‹«‹øŒHŒ[Œ`Œ¢Œ§ŒõE‰ÔÙ#e¶ş;@á.zÉÎİâ‘,‘]‘®‘Ì’’6’…’¤’ô““W“—“Â“è“ş””<”R”e”‰”¨”Ğ”î•%•>•X•€•´•û•ı–9–l–s–Â——]—«—ı˜˜!˜J˜`˜†˜ˆ˜Á™™$™+™z™Ëšš_š¯šù››&›v›±›¸›É›ĞœœEœ[œ‚œ„œºœïœöCovÅïö,~¶½ŸŸ\Ÿ®Ÿø I ™ ¼ Ã Ô Û¡-¡|¡Ï¡å¢¢¢V¢]¢¯¢ï¢ö£££Y£©£î¤¤¤\¤©¤÷¥¥¥b¥´¥ì¥ó¦,¦{¦µ¦Ë§§§I§—§µ§¼¨¨Z¨¥¨»¨Â¨Ó¨Ú©,©A©e©g©¥©ğ©÷ªHªª•ªœª­ª´ªü«&«(«q«x«É«Ğ¬¬i¬¶¬½­
+­R­Y­j­q­·®®4®6®®Î¯¯¯]¯ª¯õ°°°h°·°é°ğ±9±@±Q±X±¨±Ë±Ò±è²²²T²£²ª²ú³8³?³‹³Ø³ß³ğ³÷´E´X´n´´´Íµµ µnµ³µº¶ ¶J¶¶¨¶¾¶ç¶é· ·'·K·R·«·ÿ¸F¸b¸d¸™¸ ¸Ê¹¹¹¹H¹J¹W¹¹Éººhº­º²º´»»/»6»Z»a»p»²»½»Ä¼¼Y¼¦¼Í¼Ô½#½t½Â½à½ç¾4¾…¾¡¾¨¾¹¾À¿¿6¿¿Ç¿íÀ @SÀ @rÀ @ÍÀ A!À A^À AšÀ A¶À A¿À AäÀ B:À BAÀ BSÀ BXÀ BZÀ B«À B»À BÂÀ BæÀ BíÀ BüÀ C8À CCÀ CJÀ C—À CßÀ D,À DSÀ DZÀ D©À DúÀ EEÀ ELÀ E™À EêÀ FÀ FÀ FZÀ F•À FœÀ F­À F´À GÀ G4À GwÀ GÃÀ GÔÀ GúÀ H3À HLÀ HÀ HÁÀ HÏÀ HìÀ I)À IoÀ IÂÀ JÀ JPÀ JwÀ J’À J À J½À JÕÀ K,À K[À KkÀ KxÀ KÀ K•À K À K¾À KÃÀ KÅÀ LÀ LVÀ L]À L¬À LşÀ MOÀ MVÀ M¤À MôÀ N>À NEÀ N”À NŞÀ O)À OMÀ OTÀ O¤À OÁÀ PÀ PtÀ P’À PíÀ Q0À Q9À QeÀ Q°À Q·À QÊÀ QÏÀ QÑÀ R!À R?À RFÀ RŠÀ RÛÀ RşÀ SÀ S9À SVÀ SsÀ S›À S»À TÀ T À TGÀ TIÀ T™À TéÀ U9À UÀ U¯À U·À UøÀ VÀ V_À VÀ V­À VñÀ WÀ W6À WSÀ WjÀ W•À WÆÀ WĞÀ WóÀ WõÀ X/À XTÀ X…À XŒÀ XÀ XÇÀ XëÀ XòÀ YÀ Y0À Y7À Y‚À Y‡À YŠÀ YŒÀ YŞÀ Z À ZRÀ Z·À Z¹À ZŞÀ [ À [À [À [BÀ [hÀ [mÀ [pÀ [rÀ [ŸÀ [¤À [ïÀ \À \ À \fÀ \´À \¹À ]À ]AÀ ]rÀ ]§À ]ÇÀ ]ÕÀ ]×À ^À ^#À ^rÀ ^ÀÀ _À _=À _[À _]À _›À _ÎÀ _êÀ _ìÀ `<À `À `†À `ØÀ aÀ aNÀ a„À a»À aóÀ b+À b1À b3À biÀ b¡À b£À b°À bìÀ bîÀ bûÀ c À c"À c/À cdÀ c†À cˆÀ c•À cåÀ cçÀ côÀ d#À d%À d2À dhÀ d½À d¿À dæÀ eÀ eLÀ eNÀ e—À e³À fÀ f1À f~À f¸À fúÀ füÀ g0À gPÀ g‡À gÕÀ h"À hYÀ hˆÀ hÀ h‘À hñÀ iÀ iCÀ iHÀ iJÀ iXÀ ieÀ i¯À iîÀ jÀ j?À jÀ j¤À j©À j«À j¹À jÆÀ jêÀ k"À kNÀ kšÀ kãÀ l!À l&À l(À l6À lCÀ lYÀ lÀ l¶À l½À lÕÀ lÚÀ lÜÀ lêÀ l÷À mÀ mgÀ m€À mÛÀ móÀ nÀ nÀ nÀ nTÀ n¦À nºÀ nÁÀ nëÀ oÀ ocÀ owÀ o~À o€À o§À oôÀ pÀ pnÀ ppÀ p¯À pÃÀ pÊÀ q&À q:À qAÀ qCÀ q”À q™À q›À q©À q¶À qæÀ rÀ rÀ rEÀ rpÀ r¾À rãÀ sÀ sCÀ syÀ s¨À sÓÀ sãÀ tÀ tIÀ tsÀ t¿À tßÀ uÀ u%À u.À uhÀ uœÀ u£À u¥À uÒÀ uìÀ uóÀ uøÀ uúÀ vÀ vÀ v)À vOÀ v{À v‰À v½À vêÀ vñÀ vóÀ wÀ w3À wIÀ wNÀ wPÀ w`À wbÀ w˜À wšÀ w§À wµÀ wñÀ x&À xqÀ xxÀ x}À xÀ x®À x°À xòÀ yÀ ySÀ yUÀ y«À yèÀ zÀ z?À zAÀ zXÀ zuÀ zwÀ z„À z’À z³À {À {À {À {/À {vÀ {ÅÀ |À |OÀ |kÀ |yÀ |—À |´À |÷À }#À }yÀ }ßÀ ~À ~;À ~mÀ ~¡À ~×À À =À „À ËÀ €À €sÀ €¹À À cÀ «À ÁÀ ÕÀ ãÀ ‚À ‚EÀ ‚sÀ ‚ËÀ ‚äÀ ƒJÀ ƒŠÀ ƒ¨À ƒÚÀ „À „DÀ „tÀ „ªÀ „ñÀ …8À …À …àÀ †&À †ŠÀ †ĞÀ ‡À ‡.À ‡BÀ ‡PÀ ‡YÀ ‡`À ‡{À ‡¢À ‡×À ˆ0À ˆ7À ˆ<À ˆ>À ˆKÀ ˆYÀ ˆ€À ˆªÀ ˆ¹À ˆÀÀ ˆãÀ ‰À ‰1À ‰ŠÀ ‰¼À ‰ÃÀ ‰ÈÀ ‰ÊÀ ‰ßÀ ‰áÀ ‰ñÀ ŠÀ ŠÀ ŠFÀ ŠbÀ Š~À Š¨À Š­À Š¯À ŠäÀ ‹/À ‹À ‹«À ‹ÇÀ ‹úÀ ŒÀ ŒeÀ ŒÀ Œ–À ŒÀ Œ¢À Œ¤À ŒÛÀ +À XÀ uÀ zÀ |À ­À ıÀ *À DÀ `À eÀ gÀ …À ¼À À UÀ iÀ xÀ À °À  À -À CÀ YÀ uÀ ‘À –À ˜À ±À ÄÀ ÉÀ ËÀ äÀ ÷À üÀ şÀ ‘À ‘À ‘dÀ ‘ŸÀ ‘İÀ ‘óÀ ’7À ’XÀ ’`À ’eÀ ’gÀ ’³À “À “À “OÀ “ªÀ “ÅÀ ”À ”MÀ ” À ”ñÀ •BÀ •’À •¤À •ÔÀ •ÖÀ –À –GÀ –wÀ –¥À –­À –¯À –ûÀ — À —À —=À —zÀ —ÈÀ —ÙÀ —âÀ ˜À ˜tÀ ˜ÊÀ ™À ™lÀ ™}À ™†À ™ÂÀ ™äÀ š=À šDÀ šIÀ šKÀ š~À š¨À šŞÀ ›À ›rÀ ›´À ›ÚÀ œÀ œeÀ œÀ œ¥À œªÀ œ¬À œÿÀ #À À  À ÒÀ À À #À 6À ;À =À zÀ ¢À ÊÀ ùÀ Ÿ-À Ÿ5À Ÿ7À ŸbÀ ŸrÀ Ÿ»À ŸËÀ ŸÓÀ ŸØÀ ŸÚÀ ŸìÀ ŸîÀ ŸüÀ  	À  1À  QÀ  °À  øÀ ¡ À ¡)À ¡UÀ ¡]À ¡¼À ¢À ¢(À ¢AÀ ¢\À ¢tÀ ¢¦À ¢ÊÀ ¢ïÀ £À £FÀ £„À £¡À £àÀ ¤À ¤*À ¤YÀ ¤šÀ ¤ªÀ ¤¸À ¤ÄÀ ¤ÎÀ ¤ÖÀ ¤ØÀ ¥À ¥BÀ ¥}À ¥ŸÀ ¥ÄÀ ¥ãÀ ¦(À ¦FÀ ¦€À ¦šÀ ¦¦À ¦°À ¦·À ¦¹À ¦æÀ ¦èÀ §,À §|À §šÀ §ÇÀ §İÀ §úÀ ¨À ¨1À ¨;À ¨BÀ ¨DÀ ¨XÀ ¨]À ¨_À ¨®À ¨ûÀ ©BÀ ©rÀ ©À ©«À ©ÓÀ ©óÀ ªPÀ ªwÀ ªÀ ªÅÀ ªÔÀ ªñÀ «À «!À «JÀ «yÀ «À «ºÀ «¿À «ÁÀ «ÏÀ «ÜÀ ¬"À ¬NÀ ¬ŸÀ ¬÷À ¬üÀ ¬ÿÀ ­À ­5À ­:À ­xÀ ­»À ­÷À ®À ®8À ®UÀ ®sÀ ®À ®”À ®–À ®¶À ®ØÀ ®ïÀ ¯À ¯À ¯%À ¯~À ¯À ¯ƒÀ ¯ØÀ °À °À °)À °?À °WÀ °˜À °´À °ÖÀ °ŞÀ °ãÀ °åÀ °òÀ ±3À ±ZÀ ±ŒÀ ±ÂÀ ±ÉÀ ±ÎÀ ±ĞÀ ±İÀ ±ñÀ ²À ²*À ²/À ²1À ²>À ²fÀ ²†À ²ªÀ ²ÏÀ ²ëÀ ²óÀ ²øÀ ²ûÀ ²ıÀ ³MÀ ³yÀ ³~À ³ÏÀ ´!À ´mÀ ´~À ´ßÀ µ8À µiÀ µyÀ µ¹À µÄÀ µ÷À µüÀ µşÀ ¶?À ¶sÀ ¶uÀ ¶­À ¶ğÀ ¶òÀ ·À ·CÀ ·kÀ ·˜À ·ÃÀ ·ÅÀ ¸À ¸EÀ ¸GÀ ¸tÀ ¸‘À ¸¹À ¸ØÀ ¸çÀ ¸îÀ ¹$À ¹<À ¹oÀ ¹tÀ ¹vÀ ¹ÁÀ ºÀ º$À ºGÀ ºVÀ º]À ºÀ ºÌÀ ºòÀ »À »À »3À »MÀ »’À »—À »™À »İÀ ¼ À ¼À ¼TÀ ¼wÀ ¼~À ¼ÏÀ ½À ½mÀ ½¿À ½ÑÀ ½ØÀ ¾'À ¾xÀ ¾ÊÀ ¿
+À ¿gÀ ¿ÂÀ ¿ÄÀ ¿ÑÀ ¿òÀ À2À ÀfÀ À­À ÀµÀ ÀçÀ Á.À Á6À ÁYÀ Á^À Á`À ÁmÀ Á²À ÁâÀ ÂÀ Â>À ÂjÀ Â•À ÂÄÀ ÂÉÀ ÂËÀ ÂØÀ Ã'À Ã†À Ã´À ÄÀ ÄÀ ÄVÀ Ä‘À ÄîÀ Å9À ÅUÀ ÅqÀ Å{À Å«À ÅÏÀ ÅøÀ ÆÀ ÆÀ ÆoÀ Æ¾À ÆÚÀ ÆöÀ Ç À Ç2À ÇXÀ ÇÀ Ç‹À Ç’À ÇŞÀ ÇàÀ È3À È…À È˜À ÈÆÀ ÈíÀ ÉÀ É
+À É3À ÉƒÀ ÉÊÀ ÊÀ Ê?À ÊWÀ Ê`À Ê®À ÊÔÀ ÊıÀ ËÀ ËÀ Ë!À Ë&À Ë(À ËiÀ ËªÀ ËïÀ ÌÀ ÌkÀ Ì¹À Í
+À Í[À Í–À ÍÆÀ ÍÏÀ Î%À ÎFÀ ÎOÀ ÎVÀ Î˜À ÎôÀ ÎùÀ ÎûÀ Ï4À ÏoÀ ÏvÀ ÏÆÀ ÏıÀ ĞLÀ ĞÀ Ğ¼À ĞßÀ Ñ À ÑÀ ÑJÀ Ñ‹À ÑÄÀ ÑñÀ Ò<À Ò•À Ò»À ÒşÀ ÓaÀ Ó¢À Ó»À ÓüÀ ÔÀ ÔLÀ Ô`À Ô‰À Ô“À ÔšÀ ÔÅÀ ÕÀ ÕcÀ Õ‰À ÕÈÀ Ö)À ÖhÀ ÖÀ Ö¾À ÖÈÀ ×À × À ×GÀ ×QÀ ×XÀ ×]À ×_À ×lÀ ×°À ×ÜÀ ØÀ ØsÀ Ø À ØÍÀ ØÔÀ ØèÀ ØíÀ ØïÀ ØüÀ ÙBÀ Ù™À ÙÜÀ ÚÀ ÚÀ Ú À Ú"À Ú/À ÚŠÀ ÚÜÀ Û*À ÛzÀ ÛºÀ Ü À ÜIÀ ÜjÀ ÜqÀ Ü…À ÜŠÀ ÜŒÀ Ü™À ÜúÀ İOÀ İÀ İíÀ Ş-À Ş“À Ş¼À ŞİÀ ŞäÀ ŞøÀ ŞıÀ ŞÿÀ ß$À ßFÀ ßeÀ ß†À ß›À ßÖÀ àÀ àLÀ àZÀ à—À àËÀ áÀ áÀ áGÀ áVÀ á]À á¨À áñÀ âCÀ âUÀ âpÀ âxÀ âŞÀ ãÀ ã À ãiÀ ã¼À äÀ ä$À ä/À äbÀ ä´À äÇÀ äÒÀ äÿÀ åKÀ åVÀ ågÀ åˆÀ åËÀ æÀ æ*À æ5À æaÀ æ¬À æ¿À æÊÀ æõÀ ç?À çJÀ ç[À ç{À çÄÀ èÀ èlÀ èÀ èŠÀ è½À éÀ é"À é-À éZÀ é¦À é±À éÂÀ éâÀ ê%À êqÀ ê„À êÀ ê»À ëÀ ëÀ ë$À ëOÀ ë™À ë¤À ëµÀ ë¼À ëÁÀ ëÃÀ ì À ìAÀ ì†À ìÎÀ ìøÀ ìıÀ ìÿÀ í>À í[À í€À í§À íÏÀ í×À íÜÀ íŞÀ íëÀ îKÀ îfÀ î–À îæÀ ïÀ ï=À ï‹À ï´À ïîÀ ğ+À ğTÀ ğ¤À ğòÀ ñÀ ñUÀ ñ”À ñ¾À ñéÀ òÀ ògÀ ò·À ò¾À óÀ óÀ ó	À óÀ óJÀ óÀ ó×À ôÀ ô5À ôˆÀ ôÂÀ õÀ õUÀ õqÀ õÀ õ—À õÁÀ ö
+À öÀ ömÀ ö¤À öòÀ öùÀ ÷MÀ ÷€À ÷§À ÷øÀ ø2À øvÀ øÁÀ øİÀ øùÀ ùÀ ùiÀ ùÁÀ ùøÀ úDÀ úKÀ úPÀ úRÀ ú_À úsÀ ú£À úÑÀ úöÀ ûÀ û1À û6À û9À û;À û~À û±À û÷À ü>À ü†À üÎÀ üÔÀ ü×À üÙÀ ıÀ ı[À ı`À ıœÀ ıëÀ ş3À ş_À ş“À ş˜À şéÀ ÿ8À ÿ‰À ÿÒÀ ÿìÀ ,À HÀ XÀ uÀ  À ¹À àÀ òÀ9À;À]ÀƒÀ¥À¹À»ÀÈÀÀ1ÀLÀƒÀ²ÀÅÀÍÀÒÀÔÀáÀ9ÀKÀ„À™À¶ÀèÀíÀğÀòÀ)ÀEÀlÀ˜À±ÀÙÀğÀÀ%ÀZÀ_ÀaÀ§ÀÔÀñÀÀ8ÀGÀNÀ‡ÀŸÀÕÀöÀûÀıÀ2ÀqÀ’À¾ÀëÀúÀÀ'ÀHÀMÀOÀ]À_À–À³ÀÛÀ	À	À	À	;À	\À	aÀ	cÀ	”À	¿À	êÀ
+À
+À
+:À
+?À
+AÀ
+NÀ
+–À
+ÉÀ
+ÕÀ
+øÀ0ÀTÀbÀÀÆÀıÀ/À‹ÀÁÀÊÀÑÀÖÀØÀöÀøÀÀ$À=ÀaÀˆÀÀìÀÀBÀQÀXÀZÀ¬À®ÀËÀÿÀ(ÀMÀÀÒÀğÀ À0ÀfÀqÀÀ˜ÀŸÀÌÀÀkÀpÀrÀÀšÀ·ÀÏÀÔÀ×ÀÙÀ,À;À}ÀŠÀ³ÀµÀÂÀíÀÀ
+ÀÀÀBÀ_ÀdÀfÀsÀÀ¢À§À©À¶ÀÜÀßÀáÀòÀôÀ6ÀWÀ«ÀÈÀÀÀaÀÀŠÀŒÀÒÀòÀùÀJÀšÀ¬À®ÀôÀ/À6ÀƒÀÆÀÛÀòÀôÀ=ÀNÀWÀZÀ\À¥ÀğÀÀÀ_À§ÀäÀ,À>ÀCÀÀßÀÀÀ,À1À}ÀµÀÀÀOÀ‡ÀÀàÀğÀÀ$ÀJÀnÀ’À±ÀÊÀòÀ.ÀeÀ™À À¢ÀğÀÀ9À;ÀtÀ{ÀÄÀ À ?À AÀ xÀ À ÈÀ!À!?À!AÀ!À!–À!æÀ"1À"8À"IÀ"PÀ" À"ÆÀ"şÀ# À#?À#FÀ#nÀ#§À#©À#âÀ#éÀ$,À$~À$½À$İÀ$ßÀ%À%&À%NÀ%rÀ%tÀ%¯À%¶À%ŞÀ&À&
+À&GÀ&NÀ&vÀ&¤À&¦À&³À'À'
+À'[À'…À'ŒÀ'°À'·À'ÆÀ($À(/À(6À(yÀ(ÈÀ)À)[À)bÀ)²À)ÙÀ)àÀ)ñÀ)øÀ*EÀ*|À*ÅÀ+À+QÀ+À+„À+†À+×À+çÀ+îÀ,À,À,(À,€À,‹À,’À,ÕÀ-$À-vÀ-·À-¾À.À.TÀ.[À.­À.ÍÀ.ÔÀ.åÀ.ìÀ/:À/ˆÀ/ËÀ0À0*À0PÀ0‰À0¢À0ôÀ15À1CÀ1`À1´À2À2WÀ2¨À2ÏÀ2êÀ2øÀ3À3À3"À3-À3KÀ3PÀ3SÀ3UÀ3À3•À3çÀ48À4GÀ4LÀ4šÀ4áÀ5*À5nÀ5¡À5ğÀ6"À6VÀ6¶À7À7À7MÀ7TÀ7À7—À7æÀ8À82À8qÀ8¨À8­À8¯À8äÀ8ëÀ9'À9.À9À9ŸÀ9ÍÀ:À:GÀ:LÀ:NÀ:\À:iÀ:À:µÀ:îÀ:õÀ;-À;hÀ;oÀ;‡À;ŒÀ;À;œÀ;©À;çÀ<À<QÀ<SÀ<dÀ<ºÀ<õÀ=CÀ=hÀ=À=ÚÀ>À>8À>wÀ>ÁÀ>ßÀ?À?PÀ?YÀ?`À?bÀ?uÀ?ÏÀ@À@ZÀ@À@·À@õÀA(ÀAWÀA˜ÀAâÀB ÀB8ÀBuÀB~ÀB…ÀBŠÀBŒÀBšÀB§ÀBÏÀBÜÀC+ÀCuÀC}ÀCŠÀCİÀD+ÀD3ÀD5ÀDbÀDÀDµÀDàÀEÀE:ÀEtÀEÌÀEşÀFÀFIÀF‡ÀF£ÀFİÀGÀGZÀGÀGÌÀGşÀHPÀH}ÀH®ÀHêÀI*ÀIŠÀIÂÀIİÀJÀJ[ÀJ{ÀJ¹ÀJùÀK@ÀKzÀKºÀKğÀLHÀL¡ÀL±ÀL¿ÀLËÀLÕÀLİÀLßÀM%ÀM_ÀMaÀM¼ÀMÁÀMÃÀMÑÀMŞÀMòÀNÀNNÀNdÀNiÀNlÀNnÀN¥ÀNàÀOÀOBÀO‚ÀO¬ÀOÙÀOôÀOûÀOıÀP>ÀP@ÀPMÀP–ÀP™ÀP›ÀPÉÀPıÀQ ÀQ0ÀQRÀQwÀQšÀQ±ÀQÅÀQŞÀQşÀRÀR=ÀRWÀRsÀR¯ÀS	ÀSÀS?ÀSrÀStÀSÀSÒÀSÕÀS×ÀTÀTIÀTŠÀT¹ÀUÀUÀUÀU3ÀU5ÀUqÀU~ÀU®ÀUÊÀUçÀVÀV/ÀVŒÀV³ÀV»ÀVÈÀVÖÀW(ÀWzÀW¢ÀWªÀWĞÀWÕÀW×ÀXÀX)ÀXcÀXµÀXæÀYÀYZÀYhÀY‚ÀY‰ÀYÀYÀYÀYĞÀYõÀZÀZ,ÀZ\ÀZ‘ÀZ¸À[À[À[WÀ[^À[ƒÀ[ˆÀ[ŠÀ[—À[ÌÀ[úÀ\À\FÀ\VÀ\}À\¡À\ÜÀ]À]EÀ]zÀ]¥À]ÛÀ]úÀ^À^RÀ^‘À^ÎÀ^ïÀ_À_\À_qÀ_À_áÀ_ìÀ_óÀ`À`À` À`-À`dÀ`˜À`ÉÀ`öÀaÀaLÀayÀaÀa·ÀaèÀbÀb<ÀbkÀb˜Àb Àb¢ÀbÇÀbîÀc%Àc\ÀcmÀc”Àc±ÀcùÀd0ÀdAÀdvÀd¬ÀdâÀeÀeDÀeqÀe®ÀeàÀfÀfHÀfSÀfZÀfuÀf‡Àf·ÀfÿÀgÀg<Àg„Àg•Àg°ÀgÛÀgâÀhÀhÀhÀh)ÀhZÀhvÀhÀhÊÀiÀi7ÀitÀiÀi˜ÀiËÀjÀj$Àj,Àj.ÀjSÀjzÀjŠÀjºÀjïÀkÀk[ÀkbÀk’Àk—Àk™Àk¦ÀkÄÀkàÀkøÀlÀlDÀlTÀl„Àl¹ÀlàÀmÀmÀm:Àm?ÀmAÀmNÀmoÀm”Àm»ÀnÀn#ÀnEÀnVÀn†Àn»ÀnâÀnøÀoHÀo–ÀoáÀp1ÀpZÀpÀpüÀqUÀq†Àq ÀqÎÀqşÀr0Àr\ÀrÀrÑÀsÀsWÀs´ÀsöÀt9ÀtKÀt[ÀtiÀt¼ÀuÀuNÀunÀuÀu¼Àu÷ÀvVÀvcÀvnÀvÀv†Àv‹ÀvÀvšÀv×ÀvÿÀw'ÀwVÀw€ÀwˆÀwÏÀwöÀxDÀxIÀxLÀxNÀx~Àx´ÀxÙÀxéÀyÀy3ÀyVÀymÀyÀyšÀyºÀyÛÀyùÀzÀz/ÀzkÀzÈÀzÊÀ{ À{4À{6À{CÀ{˜À{›À{À{İÀ|	À|À|AÀ|€À|´À|÷À|ùÀ}À}(À}ZÀ}¯À}ÓÀ}ØÀ}ÚÀ~)À~vÀ~ÅÀ~ÒÀÀÀ;ÀcÀƒÀàÀ€À€À€7À€VÀ€gÀ€†À€£À€ºÀ€åÀ€ïÀ!À2ÀQÀnÀ…À°ÀºÀÂÀÄÀòÀ÷ÀùÀ‚À‚'À‚LÀ‚sÀ‚»À‚ÛÀ‚ıÀƒÀƒ>ÀƒsÀƒšÀƒ°ÀƒüÀ„LÀ„À„ëÀ…<À…‡À…ÄÀ†À†fÀ†©À†ÉÀ†êÀ‡À‡RÀ‡±À‡¾À‡ÉÀ‡ÚÀ‡áÀ‡æÀ‡èÀ‡õÀˆ2ÀˆZÀˆ‚Àˆ±ÀˆÛÀˆãÀ‰*À‰QÀ‰ŸÀ‰¤À‰§   /// @docImport 'package:flutter/material.dart';
+///
+/// @docImport 'page_storage.dart';
+/// @docImport 'page_view.dart';
+/// @docImport 'scroll_metrics.dart';
+/// @docImport 'scroll_notification.dart';
+/// @docImport 'scroll_view.dart';
+/// @docImport 'single_child_scroll_view.dart';
+/// @docImport 'two_dimensional_scroll_view.dart';
+/// @docImport 'two_dimensional_viewport.dart';‚?  ‚U‚k ‚t  ‚Ÿ  ‚È  ‚ò  ƒ  ƒG  ƒ]  ƒw  ƒ˜  ƒ´  ƒÚ  ƒö  „  „=  „b  „  „£  „Â  „â  …  …'  …K  …k  …€  …›…Á…Ï   “ğ “ú      ””	”   ””'”   ”@”@”E   ”V”V”[   ”i”i”w   ”””’   ”¬”¬!”±   ”Ô”Ô”Ù   ”ò”ò0”÷   •)•)•.   •B•B•G   •\•\!•a   •„•„-•‰ ”'”4”5”È••••p•t•u•›•ª•«•»•Á•÷•İ•Õ•Â•Ø•ó•à•ö“Ä“Ä‚5 "/// Creates a widget that scrolls.  ˜v•ÿ‚„˜v‚>/// {@template flutter.widgets.Scrollable.axisDirection}
+/// The direction in which this widget scrolls.
+///
+/// For example, if the [Scrollable.axisDirection] is [AxisDirection.down],
+/// increasing the scroll position will cause content below the bottom of the
+/// viewport to become visible through the viewport. Similarly, if the
+/// axisDirection is [AxisDirection.right], increasing the scroll position
+/// will cause content beyond the right edge of the viewport to become visible
+/// through the viewport.
+///
+/// Defaults to [AxisDirection.down].
+/// {@endtemplate} œu˜Šƒõœuƒ–/// {@template flutter.widgets.Scrollable.controller}
+/// An object that can be used to control the position to which this widget is
+/// scrolled.
+///
+/// A [ScrollController] serves several purposes. It can be used to control
+/// the initial scroll position (see [ScrollController.initialScrollOffset]).
+/// It can be used to control whether the scroll view should automatically
+/// save and restore its scroll position in the [PageStorage] (see
+/// [ScrollController.keepScrollOffset]). It can be used to read the current
+/// scroll position (see [ScrollController.offset]), or change it (see
+/// [ScrollController.animateTo]).
+///
+/// If null, a [ScrollController] will be created internally by [Scrollable]
+/// in order to create and manage the [ScrollPosition].
+///
+/// See also:
+///
+///  * [Scrollable.ensureVisible], which animates the scroll position to
+///    reveal a given [BuildContext].
+/// {@endtemplate} ¡üœ†…}¡ü…/// {@template flutter.widgets.Scrollable.physics}
+/// How the widgets should respond to user input.
+///
+/// For example, determines how the widget continues to animate after the
+/// user stops dragging the scroll view.
+///
+/// Defaults to matching platform conventions via the physics provided from
+/// the ambient [ScrollConfiguration].
+///
+/// If an explicit [ScrollBehavior] is provided to
+/// [Scrollable.scrollBehavior], the [ScrollPhysics] provided by that behavior
+/// will take precedence after [Scrollable.physics].
+///
+/// The physics can be changed dynamically, but new physics will only take
+/// effect if the _class_ of the provided object changes. Merely constructing
+/// a new instance with a different configuration is insufficient to cause the
+/// physics to be reapplied. (This is because the final object used is
+/// generated dynamically, which can be relatively expensive, and it would be
+/// inefficient to speculatively create this object each frame to see if the
+/// physics should be updated.)
+///
+/// See also:
+///
+///  * [AlwaysScrollableScrollPhysics], which can be used to indicate that the
+///    scrollable should react to scroll requests (and possible overscroll)
+///    even if the scrollable's contents fit without scrolling being necessary.
+/// {@endtemplate} ¤¢
+‚¤Ç/// Builds the viewport through which the scrollable content is displayed.
+///
+/// A typical viewport uses the given [ViewportOffset] to determine which part
+/// of its content is actually visible through the viewport.
+///
+/// See also:
+///
+///  * [Viewport], which is a viewport that displays a list of slivers.
+///  * [ShrinkWrappingViewport], which is a viewport that displays a list of
+///    slivers and sizes itself based on the size of the slivers. ¦î¤‚å¦î‚‰/// {@template flutter.widgets.Scrollable.incrementCalculator}
+/// An optional function that will be called to calculate the distance to
+/// scroll when the scrollable is asked to scroll via the keyboard using a
+/// [ScrollAction].
+///
+/// If not supplied, the [Scrollable] will scroll a default amount when a
+/// keyboard navigation key is pressed (e.g. pageUp/pageDown, control-upArrow,
+/// etc.), or otherwise invoked by a [ScrollAction].
+///
+/// If [incrementCalculator] is null, the default for
+/// [ScrollIncrementType.page] is 80% of the size of the scroll window, and
+/// for [ScrollIncrementType.line], 50 logical pixels.
+/// {@endtemplate} ©N§‚Z©N‚/// {@template flutter.widgets.scrollable.excludeFromSemantics}
+/// Whether the scroll actions introduced by this [Scrollable] are exposed
+/// in the semantics tree.
+///
+/// Text fields with an overflow are usually scrollable to make sure that the
+/// user can get to the beginning/end of the entered text. However, these
+/// scrolling actions are generally not exposed to the semantics layer.
+/// {@endtemplate}
+///
+/// See also:
+///
+///  * [GestureDetector.excludeFromSemantics], which is used to accomplish the
+///    exclusion. «©iº«v/// {@template flutter.widgets.scrollable.hitTestBehavior}
+/// Defines the behavior of gesture detector used in this [Scrollable].
+///
+/// This defaults to [HitTestBehavior.opaque] which means it prevents targets
+/// behind this [Scrollable] from receiving events.
+/// {@endtemplate}
+///
+/// See also:
+///
+///  * [HitTestBehavior], for an explanation on different behaviors. ®«*ƒ®‚¼/// The number of children that will contribute semantic information.
+///
+/// The value will be null if the number of children is unknown or unbounded.
+///
+/// Some subtypes of [ScrollView] can infer this value automatically. For
+/// example [ListView] will use the number of widgets in the child list,
+/// while the [ListView.separated] constructor will use half that amount.
+///
+/// For [CustomScrollView] and other types which do not receive a builder
+/// or list of widgets, the child count must be explicitly provided.
+///
+/// See also:
+///
+///  * [CustomScrollView], for an explanation of scroll semantics.
+///  * [SemanticsConfiguration.scrollChildCount], the corresponding semantics property. ²®ƒƒ²ƒ/// {@template flutter.widgets.scrollable.dragStartBehavior}
+/// Determines the way that drag start behavior is handled.
+///
+/// If set to [DragStartBehavior.start], scrolling drag behavior will
+/// begin at the position where the drag gesture won the arena. If set to
+/// [DragStartBehavior.down] it will begin at the position where a down
+/// event is first detected.
+///
+/// In general, setting this to [DragStartBehavior.start] will make drag
+/// animation smoother and setting it to [DragStartBehavior.down] will make
+/// drag behavior feel slightly more reactive.
+///
+/// By default, the drag start behavior is [DragStartBehavior.start].
+///
+/// See also:
+///
+///  * [DragGestureRecognizer.dragStartBehavior], which gives an example for
+///    the different behaviors.
+///
+/// {@endtemplate} ´~²‚q´~‚+/// {@template flutter.widgets.scrollable.restorationId}
+/// Restoration ID to save and restore the scroll offset of the scrollable.
+///
+/// If a restoration id is provided, the scrollable will persist its current
+/// scroll offset and restore it during state restoration.
+///
+/// The scroll offset is persisted in a [RestorationBucket] claimed from
+/// the surrounding [RestorationScope] using the provided restoration ID.
+///
+/// See also:
+///
+///  * [RestorationManager], which explains how state restoration works in
+///    Flutter.
+/// {@endtemplate} ¶Ö´’‚R¶Ö‚/// {@template flutter.widgets.scrollable.scrollBehavior}
+/// A [ScrollBehavior] that will be applied to this widget individually.
+///
+/// Defaults to null, wherein the inherited [ScrollBehavior] is copied and
+/// modified to alter the viewport decoration, like [Scrollbar]s.
+///
+/// [ScrollBehavior]s also provide [ScrollPhysics]. If an explicit
+/// [ScrollPhysics] is provided in [physics], it will take precedence,
+/// followed by [scrollBehavior], and then the inherited ancestor
+/// [ScrollBehavior].
+/// {@endtemplate} ¸S¶ët¸SG/// {@macro flutter.material.Material.clipBehavior}
+///
+/// Defaults to [Clip.hardEdge].
+///
+/// This is passed to decorators in [ScrollableDetails], and does not directly affect
+/// clipping of the [Scrollable]. This reflects the same [Clip] that is provided
+/// to [ScrollView.clipBehavior] and is supplied to the [Viewport].   ¸f¸f€š¸Õ\/// The axis along which the scroll view scrolls.
+///
+/// Determined by the [axisDirection].   ¹¹¹¹@¹#    ¹r¹r&¹ ¹L¹M¹L¹Ld¹^    ¿X¿X¿e   ¿o¿o
+¿u  º¶º¶‡ ¿P„0/// The state from the closest instance of this class that encloses the given
+/// context, or null if none is found.
+///
+/// Typical usage is as follows:
+///
+/// ```dart
+/// ScrollableState? scrollable = Scrollable.maybeOf(context);
+/// ```
+///
+/// Calling this method will create a dependency on the [ScrollableState]
+/// that is returned, if there is one. This is typically the closest
+/// [Scrollable], but may be a more distant ancestor if [axis] is used to
+/// target a specific [Scrollable].
+///
+/// Using the optional [Axis] is useful when Scrollables are nested and the
+/// target [Scrollable] is not the closest instance. When [axis] is provided,
+/// the nearest enclosing [ScrollableState] in that [Axis] is returned, or
+/// null if there is none.
+///
+/// This finds the nearest _ancestor_ [Scrollable] of the `context`. This
+/// means that if the `context` is that of a [Scrollable], it will _not_ find
+/// _that_ [Scrollable].
+///
+/// See also:
+///
+/// * [Scrollable.of], which is similar to this method, but asserts
+///   if no [Scrollable] ancestor is found.   À GPÀ GPÀ G]   À GgÀ Gg
+À Gm  À B\À B\‰eÀ GM„‚/// The state from the closest instance of this class that encloses the given
+/// context.
+///
+/// Typical usage is as follows:
+///
+/// ```dart
+/// ScrollableState scrollable = Scrollable.of(context);
+/// ```
+///
+/// Calling this method will create a dependency on the [ScrollableState]
+/// that is returned, if there is one. This is typically the closest
+/// [Scrollable], but may be a more distant ancestor if [axis] is used to
+/// target a specific [Scrollable].
+///
+/// Using the optional [Axis] is useful when Scrollables are nested and the
+/// target [Scrollable] is not the closest instance. When [axis] is provided,
+/// the nearest enclosing [ScrollableState] in that [Axis] is returned.
+///
+/// This finds the nearest _ancestor_ [Scrollable] of the `context`. This
+/// means that if the `context` is that of a [Scrollable], it will _not_ find
+/// _that_ [Scrollable].
+///
+/// If no [Scrollable] ancestor is found, then this method will assert in
+/// debug mode, and throw an exception in release mode.
+///
+/// See also:
+///
+/// * [Scrollable.maybeOf], which is similar to this method, but returns null
+///   if no [Scrollable] ancestor is found.   À OòÀ OòÀ Oÿ   À P	À P	
+À P  À KÇÀ KÇ†À OÏƒÅ/// Provides a heuristic to determine if expensive frame-bound tasks should be
+/// deferred for the [context] at a specific point in time.
+///
+/// Calling this method does _not_ create a dependency on any other widget.
+/// This also means that the value returned is only good for the point in time
+/// when it is called, and callers will not get updated if the value changes.
+///
+/// The heuristic used is determined by the [physics] of this [Scrollable]
+/// via [ScrollPhysics.recommendDeferredLoading]. That method is called with
+/// the current [ScrollPosition.activity]'s [ScrollActivity.velocity].
+///
+/// The optional [Axis] allows targeting of a specific [Scrollable] of that
+/// axis, useful when Scrollables are nested. When [axis] is provided,
+/// [ScrollPosition.recommendDeferredLoading] is called for the nearest
+/// [Scrollable] in that [Axis].
+///
+/// If there is no [Scrollable] in the widget tree above the [context], this
+/// method returns false.   À S=À S=À SJ   À SZÀ SZÀ Sa   À SwÀ Sw!À S€   À SŸÀ SŸÀ S¥   À S¿À S¿VÀ Sİ À S À SÀ SmÀ S‹À S“À S”À S­À S³À S´À SïÀ TÀ TÀ QÓÀ QÓ‡²À S)/// Scrolls all scrollables that enclose the given context so as to make the
+/// given context visible.
+///
+/// If a [Scrollable] enclosing the provided [BuildContext] is a
+/// [TwoDimensionalScrollable], both vertical and horizontal axes will ensure
+/// the target is made visible. ‰9‰9À PO“Š+/// A widget that manages scrolling in one dimension and informs the [Viewport]
+/// through which the content is viewed.
+///
+/// [Scrollable] implements the interaction model for a scrollable widget,
+/// including gesture recognition, but does not have an opinion about how the
+/// viewport, which actually displays the children, is constructed.
+///
+/// It's rare to construct a [Scrollable] directly. Instead, consider [ListView]
+/// or [GridView], which combine scrolling, viewporting, and a layout model. To
+/// combine layout models (or to use a custom layout mode), consider using
+/// [CustomScrollView].
+///
+/// The static [Scrollable.of] and [Scrollable.ensureVisible] functions are
+/// often used to interact with the [Scrollable] widget inside a [ListView] or
+/// a [GridView].
+///
+/// To further customize scrolling behavior with a [Scrollable]:
+///
+/// 1. You can provide a [viewportBuilder] to customize the child model. For
+///    example, [SingleChildScrollView] uses a viewport that displays a single
+///    box child whereas [CustomScrollView] uses a [Viewport] or a
+///    [ShrinkWrappingViewport], both of which display a list of slivers.
+///
+/// 2. You can provide a custom [ScrollController] that creates a custom
+///    [ScrollPosition] subclass. For example, [PageView] uses a
+///    [PageController], which creates a page-oriented scroll position subclass
+///    that keeps the same page visible when the [Scrollable] resizes.
+///
+/// ## Persisting the scroll position during a session
+///
+/// Scrollables attempt to persist their scroll position using [PageStorage].
+/// This can be disabled by setting [ScrollController.keepScrollOffset] to false
+/// on the [controller]. If it is enabled, using a [PageStorageKey] for the
+/// [key] of this widget (or one of its ancestors, e.g. a [ScrollView]) is
+/// recommended to help disambiguate different [Scrollable]s from each other.
+///
+/// See also:
+///
+///  * [ListView], which is a commonly used [ScrollView] that displays a
+///    scrolling, linear list of child widgets.
+///  * [PageView], which is a scrolling list of child widgets that are each the
+///    size of the viewport.
+///  * [GridView], which is a [ScrollView] that displays a scrolling, 2D array
+///    of child widgets.
+///  * [CustomScrollView], which is a [ScrollView] that creates custom scroll
+///    effects using slivers.
+///  * [SingleChildScrollView], which is a scrollable widget that has a single
+///    child.
+///  * [ScrollNotification] and [NotificationListener], which can be used to watch
+///    the scroll position without using a [ScrollController].  À ZZ À Zj      À ZlÀ ZlÀ Zz   À Z†À Z†À Z”   À ZÀ ZÀ Z­  À ZTÀ ZTa    À ZÑÀ Z» À ZÑ  À ZõÀ ZàÀ Zõ      À [)À [)À [: À [À [À [À [gÀ [  À Z À Z NÀ Z&    À _OÀ _?À _O  À _ßÀ _ĞÀ _ß  À crÀ cfÀ cr À d¡À d¸À d¹À dˆÀ djPÀ dˆ  À dÕÀ dÁ"À dÕ  À dúÀ dè+À dú  À e/À e1À e/ À wŠÀ w“À w”À wtÀ wd1À wt À xøÀ yÀ yÀ yÀ yÀ yÀ xÛÀ x²jÀ xÛ À yEÀ yNÀ yOÀ y1À y!/À y1 À yîÀ zÀ zÀ yôÀ zÀ yõÀ yûÀ yÑÀ y­iÀ yÑ À z7À z À z!À z   À zIÀ zCÀ zI  À z`À zZÀ z`  À ‰éÀ ‰ãÀ ‰é  À Š	À ‰óÀ Š	 
+   À ]ÙÀ ]ÙbÀ _$(/// The manager for this [Scrollable] widget's viewport position.
+///
+/// To control what kind of [ScrollPosition] is created for a [Scrollable],
+/// provide it with custom [ScrollController] that creates the appropriate
+/// [ScrollPosition] in its [ScrollController.createScrollPosition] method.   À __À __mÀ _°:/// The resolved [ScrollPhysics] of the [ScrollableState].   À _îÀ _î‚AÀ a/// An [Offset] that represents the absolute distance from the origin, or 0,
+/// of the [ScrollPosition] expressed in the associated [Axis].
+///
+/// Used by [EdgeDraggingAutoScroller] to progress the position forward when a
+/// drag gesture reaches the edge of the [Viewport].   À b5À b5jÀ bJ   À b¥À b¦À b¥À b¥EÀ bÄ   À bğÀ bñÀ bğÀ bğ.À c   À c$À c%À c$À c$>À c<   À cŠÀ c‹À cŠÀ cŠYÀ c©   À céÀ cêÀ céÀ cé8À d   À d'À d(À d'À d'?À d@     À e™À e™ƒ­À e    À iyÀ iyÀ iŒ   À i—À i—À iœ À iLÀ iMÀ iZÀ i[À iLÀ iL[À il    À jØÀ jØÀ jß À j­À j®À j»À j¼À j­À j­wÀ jÍ   À l*À l+À l8À l9À l*À l*€®À lJ   À lŞÀ lßÀ lìÀ líÀ lŞÀ lŞ<À lş    À n;À n;À nF  À n À n ƒwÀ n%    À qÍÀ qÍÀ qØ À qÀ qÀ q«À q¬À qÀ q„YÀ q½   À uüÀ uıÀ v
+À vÀ uüÀ uüPÀ v    À wĞÀ wĞÀ wå À wœÀ wÀ w©À wªÀ wœÀ wœ€ßÀ w¼    À z¤À z¤
+À z© À zyÀ zzÀ z†À z‡À zyÀ zyÁÀ z™    À ˆqÀ ˆq
+À ˆv À ˆ@À ˆAÀ ˆMÀ ˆNÀ ˆ@À ˆ@†À ˆ`    À Š*À Š*À Š:  À ŠÀ Š€–À Š    À ŠÇÀ ŠÇÀ ŠØ  À Š±À Š±ïÀ Š¶    À Œ½À Œ½À ŒÏ  À Œ¦À Œ¦€ÒÀ Œ«    À ’À ’À ¡  À ~À ~€åÀ ƒ    À iÀ i‚+À n    À šÀ š-À Ÿ    À ÍÀ Í-À Ò    À ‘ÌÀ ‘ÌÀ ‘Ó  À ‘¡À ‘¡€ÂÀ ‘¨    À “2À “2À “E  À “À “ƒìÀ “    À — À — À —3  À —À —ƒCÀ —	    À šgÀ šgÀ št  À šMÀ šM‚[À šR    À œÔÀ œÔ&À œî  À œ®À œ®‹À œ³    À SÀ SÀ `   À iÀ iÀ p  À ?À ?—À F    À  À  À  % À ŸğÀ ŸñÀ ŸşÀ ŸÿÀ ŸğÀ ŸğˆkÀ      À ©vÀ ©vÀ ©ƒ   À ©’À ©’À ©™   À ©¯À ©¯!À ©¸   À ©×À ©×À ©İ   À ©÷À ©÷VÀ ª   À ªTÀ ªT À ªb 
+À ©¥À ©ÃÀ ©ËÀ ©ÌÀ ©åÀ ©ëÀ ©ìÀ ª'À ªDÀ ªEÀ ©DÀ ©D‚yÀ ©Z    À «÷À «÷&À ¬ À «ÃÀ «ÄÀ «ÑÀ «ÒÀ «ÃÀ «Ã7À «ã  À [rÀ [rÀ Q‹À ]GÄ/// State object for a [Scrollable] widget.
+///
+/// To manipulate a [Scrollable] widget's scroll position, use the object
+/// obtained from the [position] property.
+///
+/// To be informed of when a [Scrollable] widget is scrolling, use a
+/// [NotificationListener] to listen for [ScrollNotification] notifications.
+///
+/// This class is not intended to be subclassed. To specialize the behavior of a
+/// [Scrollable], provide it with a [ScrollPhysics].  À ­ÿ À ®      À ®"À ®"À ®0   À ®<À ®<À ®J   À ®YÀ ®YÀ ®g   À ®wÀ ®wÀ ®…  À ­ùÀ ­ù€™    À ®®À ®˜À ®®  À ®ÍÀ ®¸À ®Í  À ®çÀ ®ÚÀ ®ç  À ¯
+À ®ñ"À ¯
+     À ¯À ¯À ¯À ¯bÀ ¯H  À ­À ­‚~À ­Á€µ/// A widget to handle selection for a scrollable.
+///
+/// This widget registers itself to the [registrar] and uses
+/// [SelectionContainer] to collect selectables from its subtree.   À °À ¯Ú=À °     À °À °À °À °€ÃÀ °0    À ±	À ±	%À ±% À °çÀ °èÀ °çÀ °ç€åÀ °ù   À ±ÒÀ ±ÓÀ ±ÒÀ ±Ò[À ±ä    À ²MÀ ²MÀ ²Z À ²3À ²4À ²3À ²3€ÃÀ ²G  À ¯ƒÀ ¯ƒƒvÀ ¯‰   À ´á À µ      À µÀ µÀ µ   À µÀ µÀ µ+ 	À µ>À µLÀ µNÀ µfÀ µ¿À µqÀ µÀ µÀ µ‘À ´áÀ ´á   À ¶oÀ ¶UÀ ¶A/À ¶U À ¶ëÀ ¶ÃÀ ¶¯>À ¶Ã  À ·
+À ¶ôÀ ·
+  À ·3À ·,À ·3 À ·cÀ ·JÀ ·E#À ·J  À ·uÀ ·m(À ·u  À ·¢À ·š&À ·¢ À ¸=À ¸À ¸)À ¸  À ¸…À ¸vÀ ¸… À ¿bÀ ¿cÀ ¿NÀ ¿aÀ ¿OÀ ¿[À ¿*À »›ƒÉÀ ¿*ƒ@/// Stores the scroll offset when a scrollable receives the last
+/// [SelectionEdgeUpdateEvent].
+///
+/// The stored scroll offset may be null if a scrollable never receives a
+/// [SelectionEdgeUpdateEvent].
+///
+/// When a new [SelectionEdgeUpdateEvent] is dispatched to a selectable, this
+/// updater checks the current scroll offset against the one stored in these
+/// records. If the scroll offset is different, it synthesizes an opposite
+/// [SelectionEdgeUpdateEvent] and dispatches the event before dispatching the
+/// new event.
+///
+/// For example, if a selectable receives an end [SelectionEdgeUpdateEvent]
+/// and its scroll offset in the records is different from the current value,
+/// it synthesizes a start [SelectionEdgeUpdateEvent] and dispatches it before
+/// dispatching the original end [SelectionEdgeUpdateEvent].À ¿½À ¿¾À ¿©À ¿¼À ¿ªÀ ¿¶À ¿‡À ¿iVÀ ¿‡    À ¸IÀ ¸I)À ¸\    À ¸ À ¸ À ¸¯  À ¸“À ¸“€ßÀ ¸—    À ºÀ º‘À º	   À ¿ÆÀ ¿ÇÀ ¿ÆÀ ¿Æ–À ¿Ø    À Á”À Á”À Á¨ À ÁbÀ ÁcÀ ÁbÀ ÁbeÀ Á    À ÃÀ ÃÀ Ã À ÂÍÀ ÂÎÀ ÂÍÀ ÂÍˆWÀ Âê    À ËOÀ ËOÀ ËV  À Ë*À Ë*ƒÍÀ Ë1    À ĞÀÀ ĞÀÀ ĞÅ   À ĞãÀ ĞãÀ Ğè À ĞØÀ ĞùÀ ÎıÀ Îıˆ^À Ğ–~/// Infers the [_currentDragStartRelatedToOrigin] and
+/// [_currentDragEndRelatedToOrigin] from the geometry.
+///
+/// This method is called after a select word and select all event where the
+/// selection is triggered by none drag events. The
+/// [_currentDragStartRelatedToOrigin] and [_currentDragEndRelatedToOrigin]
+/// are essential to handle future [SelectionEdgeUpdateEvent]s.   À ×À ×À ×¦ À ×aÀ ×bÀ ×aÀ ×aŠÀ ×~    À ÙÀ ÙÀ Ù8 À ØñÀ ØòÀ ØñÀ Øñ-À Ù    À ÚaÀ Úa$À Ú€ À Ú$À Ú%À Ú$À Ú$‚dÀ ÚA    À ÜÎÀ ÜÎ'À Üğ À ÜÀ ÜÀ ÜÀ Ü‚mÀ Ü«    À ßÀ ßÀ ß  À ßÀ ßŒ¾À ß    À ëæÀ ëæÀ ëí  À ëÅÀ ëÅ6À ëÊ    À íÀ íÀ í4  À íÀ í€ÙÀ í    À îÀ îÀ î&   À î2À î2À îA À íàÀ íáÀ íàÀ íà…%À íı    À ó0À ó0À ó; À óÀ óÀ óÀ ó‡CÀ ó   À úTÀ úUÀ úTÀ úT€àÀ úf  À ²ıÀ ²ıÀ H:À ´„y/// This updater handles the case where the selectables change frequently, and
+/// it optimizes toward scrolling updates.
+///
+/// It keeps track of the drag start offset relative to scroll origin for every
+/// selectable. The records are used to determine whether the selection is up to
+/// date with the scroll position when it sends the drag update event to a
+/// selectable.  À 4 À D      À LÀ L	À R   À \À \À j   À yÀ y$À ‡   À ¤À ¤À ²   À ½À ½ À Ë   À äÀ äÀ ê 
+À ùÀ ÿÀ5ÀÀÀ ÀÀ1ÀÀ4À .À .	    ÀRÀ=ÀR  ÀjÀ_!Àj  ÀÀ…À  À²À§À²      ÀôÀôÀ À½À¾À½À½Àá    ÀûÀûÀ   ÀÀ#À( ÀÖÀ×ÀÖÀÖÀè  À üÙÀ üÙ‡À ÿòƒ/// With [_ScrollSemantics] certain child [SemanticsNode]s can be
+/// excluded from the scrollable area for semantics purposes.
+///
+/// Nodes, that are to be excluded, have to be tagged with
+/// [RenderViewport.excludeFromScrolling] and the [RenderAbstractViewport] in
+/// use has to add the [RenderViewport.useTwoPaneSemantics] tag to its
+/// [SemanticsConfiguration] by overriding
+/// [RenderObject.describeSemanticsConfiguration].
+///
+/// If the tag [RenderViewport.useTwoPaneSemantics] is present on the viewport,
+/// two semantics nodes will be used to represent the [Scrollable]: The outer
+/// node will contain all children, that are excluded from scrolling. The inner
+/// node, which is annotated with the scrolling actions, will house the
+/// scrollable children.  À+ ÀA      ÀIÀI Àa   ÀpÀp%À~   ÀœÀœÀª   ÀµÀµ!ÀÃ   ÀİÀİÀè À÷ÀÀÀÀÀ ÀÀ+À+2    ÀåÀÖÀå  ÀxÀsÀx  ÀVÀQ	ÀV  ÀÀ˜À  ÀéÀÚÀé    ÀcÀcoÀ¼B/// Whether this render object is excluded from the semantic tree.   ÀÿÀÿpÀ=1/// Whether this node can be scrolled implicitly.   ÀaÀa3Àj    À À À  ÀóÀóÀ÷    À¯À¯
+À´  À”À”€·À˜    ÀÌÀÌ
+ÀÑ  ÀµÀµ€ªÀ¹    À	|À	|À	ƒ  À	eÀ	e€ØÀ	j    À
+tÀ
+tÀ
+‹ À
+CÀ
+DÀ
+CÀ
+C‚‘À
+U    À(À(À6   ÀAÀAÀX   ÀeÀe À} ÀúÀûÀúÀú„tÀ   ÀtÀuÀtÀt^À†  ÀòÀòãÀø      À«À¬À«À«/ÀÁ    ÀÀ€ÀÀ2À”    ÀØÀØÀà À·À¸À·À·QÀÉ    À1À1À9 ÀÀÀÀTÀ"   ÀhÀiÀhÀh=À}  À;À;¢ÀA   Àø À    
+  ÀÀ	À   À(À(À6   ÀNÀNÀ\   ÀrÀrÀ€   À–À–À›   ÀµÀµÀº   ÀÎÀÎ!ÀÓ   ÀöÀö5Àû   À2À20À7   ÀiÀi-Àn 
+ÀêÀÀ&À'ÀKÀ\À]À€ÀÀÀQÀQ‚M €”/// Creates a widget that scrolls in two dimensions.
+///
+/// The [horizontalDetails], [verticalDetails], and [viewportBuilder] must not
+/// be null. 	 À"À¤€’À"\/// How scrolling gestures should lock to one axis, or allow free movement
+/// in both axes. À +À=€ÿÀ +€É/// The configuration of the horizontal [Scrollable].
+///
+/// These [ScrollableDetails] can be used to set the [AxisDirection],
+/// [ScrollController], [ScrollPhysics] and more for the horizontal axis. À!-À C€ùÀ!-€Å/// The configuration of the vertical [Scrollable].
+///
+/// These [ScrollableDetails] can be used to set the [AxisDirection],
+/// [ScrollController], [ScrollPhysics] and more for the vertical axis. À"ìÀ!C¸À"ìi/// Builds the viewport through which the scrollable content is displayed.
+///
+/// A [TwoDimensionalViewport] uses two given [ViewportOffset]s to determine
+/// which part of its content is actually visible through the viewport.
+///
+/// See also:
+///
+///  * [TwoDimensionalViewport], which is a viewport that displays a span of
+///    widgets in both dimensions. À#‘À#€¢À#‘d/// {@macro flutter.widgets.Scrollable.incrementCalculator}
+///
+/// This value applies in both axes. À$ÍÀ#«/À$Í/// {@macro flutter.widgets.scrollable.restorationId}
+///
+/// Internally, the [TwoDimensionalScrollable] will introduce a
+/// [RestorationScope] that will be assigned this value. The two [Scrollable]s
+/// within will then be given unique IDs within this scope. À%[À$á€À%[e/// {@macro flutter.widgets.scrollable.excludeFromSemantics}
+///
+/// This value applies to both axes. À%öÀ%v€À%ö`/// {@macro flutter.widgets.scrollable.hitTestBehavior}
+///
+/// This value applies to both axes. À&À&€•À&b/// {@macro flutter.widgets.scrollable.dragStartBehavior}
+///
+/// This value applies in both axes.    À&¨À&©À&¨À&¨^À&Õ    À*¬À*¬À*¹  À'À'„vÀ*¤ƒ2/// The state from the closest instance of this class that encloses the given
+/// context, or null if none is found.
+///
+/// Typical usage is as follows:
+///
+/// ```dart
+/// TwoDimensionalScrollableState? scrollable = TwoDimensionalScrollable.maybeOf(context);
+/// ```
+///
+/// Calling this method will create a dependency on the closest
+/// [TwoDimensionalScrollable] in the [context]. The internal [Scrollable]s
+/// can be accessed through [TwoDimensionalScrollableState.verticalScrollable]
+/// and [TwoDimensionalScrollableState.horizontalScrollable].
+///
+/// Alternatively, [Scrollable.maybeOf] can be used by providing the desired
+/// [Axis] to the `axis` parameter.
+///
+/// See also:
+///
+/// * [TwoDimensionalScrollable.of], which is similar to this method, but
+///   asserts if no [Scrollable] ancestor is found.   À/²À/²À/¿  À+ˆÀ+ˆ‡ÆÀ/¯ƒ¹/// The state from the closest instance of this class that encloses the given
+/// context.
+///
+/// Typical usage is as follows:
+///
+/// ```dart
+/// TwoDimensionalScrollableState scrollable = TwoDimensionalScrollable.of(context);
+/// ```
+///
+/// Calling this method will create a dependency on the closest
+/// [TwoDimensionalScrollable] in the [context]. The internal [Scrollable]s
+/// can be accessed through [TwoDimensionalScrollableState.verticalScrollable]
+/// and [TwoDimensionalScrollableState.horizontalScrollable].
+///
+/// If no [TwoDimensionalScrollable] ancestor is found, then this method will
+/// assert in debug mode, and throw an exception in release mode.
+///
+/// Alternatively, [Scrollable.of] can be used by providing the desired [Axis]
+/// to the `axis` parameter.
+///
+/// See also:
+///
+/// * [TwoDimensionalScrollable.maybeOf], which is similar to this method,
+///   but returns null if no [TwoDimensionalScrollable] ancestor is found. À\À\šõÀƒ¥/// A widget that manages scrolling in both the vertical and horizontal
+/// dimensions and informs the [TwoDimensionalViewport] through which the
+/// content is viewed.
+///
+/// [TwoDimensionalScrollable] implements the interaction model for a scrollable
+/// widget in both the vertical and horizontal axes, including gesture
+/// recognition, but does not have an opinion about how the
+/// [TwoDimensionalViewport], which actually displays the children, is
+/// constructed.
+///
+/// It's rare to construct a [TwoDimensionalScrollable] directly. Instead,
+/// consider subclassing [TwoDimensionalScrollView], which combines scrolling,
+/// viewporting, and a layout model in both dimensions.
+///
+/// See also:
+///
+///  * [TwoDimensionalScrollView], an abstract base class for displaying a
+///    scrolling array of children in both directions.
+///  * [TwoDimensionalViewport], which can be used to customize the child layout
+///    model.   À6À5ò-À6  À66À6$/À66 À6—À6 À6°À6¡À6±À6²À6yÀ6X[À6y À6ùÀ7À7À7À7À7À6ÙÀ6¸]À6Ù    À7À7À8€Ù/// The [ScrollableState] of the vertical axis.
+///
+/// Accessible by calling [TwoDimensionalScrollable.of].
+///
+/// Alternatively, [Scrollable.of] can be used by providing [Axis.vertical]
+/// to the `axis` parameter.   À8±À8±™À9µ€İ/// The [ScrollableState] of the horizontal axis.
+///
+/// Accessible by calling [TwoDimensionalScrollable.of].
+///
+/// Alternatively, [Scrollable.of] can be used by providing [Axis.horizontal]
+/// to the `axis` parameter.   À:PÀ:QÀ:^À:_À:PÀ:P:À:p    À;ÀÀ;À"À;Ù À;À;‘À;À;ŸÀ;À;†øÀ;°    ÀB¶ÀB¶ÀBÃ ÀBÀBÀBœÀBÀBÀB‹1ÀB°   ÀMÅÀMÆÀMÓÀMÔÀMÅÀMÅ€¢ÀMå  À3UÀ3U›À5§‚@/// State object for a [TwoDimensionalScrollable] widget.
+///
+/// To manipulate one of the internal [Scrollable] widget's scroll position, use
+/// the object obtained from the [verticalScrollable] or [horizontalScrollable]
+/// property.
+///
+/// To be informed of when a [TwoDimensionalScrollable] widget is scrolling,
+/// use a [NotificationListener] to listen for [ScrollNotification]s.
+/// Both axes will have the same viewport depth since there is only one
+/// viewport, and so should be differentiated by the [Axis] of the
+/// [ScrollMetrics] provided by the notification.  ÀOŠ ÀO¨      ÀO°ÀO°&ÀO¾   ÀOİÀOİÀOì  ÀO„ÀO„u    ÀP#ÀOÿ<ÀP#      ÀPgÀPg"ÀP† ÀPBÀPCÀPBÀPBRÀPT  ÀOBÀOBUÀOH   ÀQ ÀQ      ÀQ$ÀQ$	ÀQ*   ÀQ4ÀQ4ÀQB   ÀQVÀQVÀQe   ÀQ{ÀQ{ÀQŠ   ÀQÀQÀQ¤   ÀQµÀQµÀQ»   ÀQÉÀQÉÀQÏ   ÀQâÀQâÀQè   ÀRÀRÀR   ÀR#ÀR#ÀR)   ÀRAÀRAÀRG   ÀR[ÀR[ÀRa   ÀRwÀRw5ÀR| ÀR“ÀR§ÀR¨ÀR¶ÀR¼ÀSÀRßÀRËÀR½ÀRÎÀRÛÀRÜÀRğÀRâÀRóÀS ÀSÀPÿÀPÿ‚    ÀS(ÀS/ÀS(  ÀSbÀSA.ÀSb     ÀSvÀSwÀSvÀSvZÀS   ÀPÉÀPÉƒ
+ÀPÏ    ÀUÀUÀU  ÀU"ÀUÀU"    ÀTÀTqÀT0    ÀTŒÀTŒsÀT   	   ÀU²ÀU²ÀU¿   ÀUÎÀUÎÀUÕ   ÀUëÀUë!ÀUô   ÀVÀVÀV   ÀV3ÀV3VÀVQ   ÀVÀV ÀV ÀUsÀUtÀUáÀUÿÀVÀVÀV!ÀV'ÀV(ÀVcÀV€ÀVÀUsÀUs‚`ÀU–    ÀWòÀWòÀWù  ÀWÙÀWÙ³ÀWŞ    ÀY´ÀY´ÀYÄ ÀY’ÀY“ÀY’ÀY’ôÀY¤    À[¯À[¯À[À À[ŒÀ[À[ŒÀ[Œ„À[    À`FÀ`FÀ`X À`"À`#À`"À`"‡öÀ`4    Àh?Àh?ÀhN ÀhÀhÀhÀhƒwÀh0   Àk›ÀkœÀk›Àk›¢Àk­    Àm`Àm`
+Àme ÀmCÀmDÀmCÀmC‰FÀmU    Àv°Àv°Àv½   ÀvÆÀvÆÀvÍ ÀvÀvÀvÀv¸Àv£  ÀS×ÀS×¤sÀSİ   Àx¼ ÀxÕ      ÀxİÀxİ	Àxã   ÀxíÀxíÀxû   ÀyÀyÀy!   Ày7Ày7ÀyF   ÀyZÀyZÀy`   ÀyqÀyqÀyw   Ày…Ày…Ày‹   ÀyÀyÀy¤   Ày¾Ày¾ÀyÄ   ÀyßÀyßÀyå   ÀyıÀyıÀz   ÀzÀzÀz   Àz3Àz35Àz8 ÀzOÀzcÀzdÀzrÀzxÀzÄÀzÀz‡ÀzyÀzŠÀz—Àz˜Àz®Àz Àz±Àz¾Àz¿Àx¶Àx¶‚    ÀzíÀzÌ1Àzí  À{À{/À{     À{8À{9À{8À{8^À{d  Àx~Àx~ƒÀx„    À{ôÀ{ß'À{ô    À|À|qÀ|,    À|‚À|‚sÀ|›    À|ûÀ|üÀ|ûÀ|û€ÛÀ}    ÀÀÀ   À"À"À)   À?À?!ÀH   ÀgÀgÀm   À‡À‡VÀ¥   ÀäÀä Àò À~ÇÀ~ÈÀ5ÀSÀ[À\ÀuÀ{À|À·ÀÔÀÕÀ~ÇÀ~Çƒ.À~ê    À‚À‚
+À‚ ÀûÀüÀûÀû…éÀ‚    ÀˆÀˆÀˆ   Àˆ!Àˆ!Àˆ( À‡êÀ‡ëÀ‡êÀ‡ê¸À‡ş  À{À{À{£     ÀÊÀÊ€½Àƒ€¬/// This behavior will not allow for any diagonal scrolling.
+///
+/// Drag gestures in one direction or the other will lock the input axis until
+/// the gesture is released. ÀÀÀœ€ş/// This behavior will only allow diagonal scrolling on a weighted
+/// scale per gesture event.
+///
+/// This means that after initially evaluating the drag gesture, the weighted
+/// evaluation (based on [kTouchSlop]) stands until the gesture is released. À°À°?Àİ/// This behavior will only allow diagonal scrolling on a weighted
+/// scale that is evaluated throughout a gesture event.
+///
+/// This means that during each update to the drag gesture, the scrolling
+/// axis will be allowed to scroll diagonally if it exceeds the
+/// [kTouchSlop]. ÀöÀö^ÀPS/// This behavior allows free movement in any and all directions when
+/// dragging.    ÀôÀô„dÀ°`/// Specifies how to configure the [DragGestureRecognizer]s of a
+/// [TwoDimensionalScrollable].      À ûZÀ ûZÀ ûj  À û;À û;šÀ ûB      ††€Ë†ˆo/// Signature used by [Scrollable] to build the viewport through which the
+/// scrollable content is displayed.  †İ†İ‡e}/// Signature used by [TwoDimensionalScrollable] to build the viewport through
+/// which the scrollable content is displayed.  ˆïˆïFˆ÷  	  €²  package:flutter/material.dart  €è  page_storage.dart    page_view.dart  /  scroll_metrics.dart  V  scroll_notification.dart  ‚  scroll_view.dart  ¦  single_child_scroll_view.dart  ×   two_dimensional_scroll_view.dart  ‚  two_dimensional_viewport.dart Š  =€ˆ€§€©€Ú€ß&MyÎ‚‚3‚=‚?‚U‚r‚t‚Ÿ‚È‚òƒƒEƒGƒ]ƒwƒ˜ƒ´ƒÚƒö„„=„b„„£„Â„â……'…K…k…€…™…›…Ò…Ô…í†††Z†€†Û†İ‡-‡]‡—‡°‡Ô‡ú‡şˆ ˆ.ˆ2ˆyˆÇˆï‰7‰9‰Š‰´‰¹ŠŠTŠ™ŠŠğ‹A‹‹¦‹«‹øŒHŒ[Œ`Œ¢Œ§ŒõE‰ÔÙ#e¶ş;@á.zÉÎİâ‘,‘]‘®‘Ì’’6’…’¤’ô““W“—“Â“è“ş””<”R”e”‰”¨”Ğ”î•%•>•X•€•´•û•ı–9–l–s–Â——]—«—ı˜˜!˜J˜`˜†˜ˆ˜Á™™$™+™z™Ëšš_š¯šù››&›v›±›¸›É›ĞœœEœ[œ‚œ„œºœïœöCovÅïö,~¶½ŸŸ\Ÿ®Ÿø I ™ ¼ Ã Ô Û¡-¡|¡Ï¡å¢¢¢V¢]¢¯¢ï¢ö£££Y£©£î¤¤¤\¤©¤÷¥¥¥b¥´¥ì¥ó¦,¦{¦µ¦Ë§§§I§—§µ§¼¨¨Z¨¥¨»¨Â¨Ó¨Ú©,©A©e©g©¥©ğ©÷ªHªª•ªœª­ª´ªü«&«(«q«x«É«Ğ¬¬i¬¶¬½­
+­R­Y­j­q­·®®4®6®®Î¯¯¯]¯ª¯õ°°°h°·°é°ğ±9±@±Q±X±¨±Ë±Ò±è²²²T²£²ª²ú³8³?³‹³Ø³ß³ğ³÷´E´X´n´´´Íµµ µnµ³µº¶ ¶J¶¶¨¶¾¶ç¶é· ·'·K·R·«·ÿ¸F¸b¸d¸™¸ ¸Ê¹¹¹¹H¹J¹W¹¹Éººhº­º²º´»»/»6»Z»a»p»²»½»Ä¼¼Y¼¦¼Í¼Ô½#½t½Â½à½ç¾4¾…¾¡¾¨¾¹¾À¿¿6¿¿Ç¿íÀ @SÀ @rÀ @ÍÀ A!À A^À AšÀ A¶À A¿À AäÀ B:À BAÀ BSÀ BXÀ BZÀ B«À B»À BÂÀ BæÀ BíÀ BüÀ C8À CCÀ CJÀ C—À CßÀ D,À DSÀ DZÀ D©À DúÀ EEÀ ELÀ E™À EêÀ FÀ FÀ FZÀ F•À FœÀ F­À F´À GÀ G4À GwÀ GÃÀ GÔÀ GúÀ H3À HLÀ HÀ HÁÀ HÏÀ HìÀ I)À IoÀ IÂÀ JÀ JPÀ JwÀ J’À J À J½À JÕÀ K,À K[À KkÀ KxÀ KÀ K•À K À K¾À KÃÀ KÅÀ LÀ LVÀ L]À L¬À LşÀ MOÀ MVÀ M¤À MôÀ N>À NEÀ N”À NŞÀ O)À OMÀ OTÀ O¤À OÁÀ PÀ PtÀ P’À PíÀ Q0À Q9À QeÀ Q°À Q·À QÊÀ QÏÀ QÑÀ R!À R?À RFÀ RŠÀ RÛÀ RşÀ SÀ S9À SVÀ SsÀ S›À S»À TÀ T À TGÀ TIÀ T™À TéÀ U9À UÀ U¯À U·À UøÀ VÀ V_À VÀ V­À VñÀ WÀ W6À WSÀ WjÀ W•À WÆÀ WĞÀ WóÀ WõÀ X/À XTÀ X…À XŒÀ XÀ XÇÀ XëÀ XòÀ YÀ Y0À Y7À Y‚À Y‡À YŠÀ YŒÀ YŞÀ Z À ZRÀ Z·À Z¹À ZŞÀ [ À [À [À [BÀ [hÀ [mÀ [pÀ [rÀ [ŸÀ [¤À [ïÀ \À \ À \fÀ \´À \¹À ]À ]AÀ ]rÀ ]§À ]ÇÀ ]ÕÀ ]×À ^À ^#À ^rÀ ^ÀÀ _À _=À _[À _]À _›À _ÎÀ _êÀ _ìÀ `<À `À `†À `ØÀ aÀ aNÀ a„À a»À aóÀ b+À b1À b3À biÀ b¡À b£À b°À bìÀ bîÀ bûÀ c À c"À c/À cdÀ c†À cˆÀ c•À cåÀ cçÀ côÀ d#À d%À d2À dhÀ d½À d¿À dæÀ eÀ eLÀ eNÀ e—À e³À fÀ f1À f~À f¸À fúÀ füÀ g0À gPÀ g‡À gÕÀ h"À hYÀ hˆÀ hÀ h‘À hñÀ iÀ iCÀ iHÀ iJÀ iXÀ ieÀ i¯À iîÀ jÀ j?À jÀ j¤À j©À j«À j¹À jÆÀ jêÀ k"À kNÀ kšÀ kãÀ l!À l&À l(À l6À lCÀ lYÀ lÀ l¶À l½À lÕÀ lÚÀ lÜÀ lêÀ l÷À mÀ mgÀ m€À mÛÀ móÀ nÀ nÀ nÀ nTÀ n¦À nºÀ nÁÀ nëÀ oÀ ocÀ owÀ o~À o€À o§À oôÀ pÀ pnÀ ppÀ p¯À pÃÀ pÊÀ q&À q:À qAÀ qCÀ q”À q™À q›À q©À q¶À qæÀ rÀ rÀ rEÀ rpÀ r¾À rãÀ sÀ sCÀ syÀ s¨À sÓÀ sãÀ tÀ tIÀ tsÀ t¿À tßÀ uÀ u%À u.À uhÀ uœÀ u£À u¥À uÒÀ uìÀ uóÀ uøÀ uúÀ vÀ vÀ v)À vOÀ v{À v‰À v½À vêÀ vñÀ vóÀ wÀ w3À wIÀ wNÀ wPÀ w`À wbÀ w˜À wšÀ w§À wµÀ wñÀ x&À xqÀ xxÀ x}À xÀ x®À x°À xòÀ yÀ ySÀ yUÀ y«À yèÀ zÀ z?À zAÀ zXÀ zuÀ zwÀ z„À z’À z³À {À {À {À {/À {vÀ {ÅÀ |À |OÀ |kÀ |yÀ |—À |´À |÷À }#À }yÀ }ßÀ ~À ~;À ~mÀ ~¡À ~×À À =À „À ËÀ €À €sÀ €¹À À cÀ «À ÁÀ ÕÀ ãÀ ‚À ‚EÀ ‚sÀ ‚ËÀ ‚äÀ ƒJÀ ƒŠÀ ƒ¨À ƒÚÀ „À „DÀ „tÀ „ªÀ „ñÀ …8À …À …àÀ †&À †ŠÀ †ĞÀ ‡À ‡.À ‡BÀ ‡PÀ ‡YÀ ‡`À ‡{À ‡¢À ‡×À ˆ0À ˆ7À ˆ<À ˆ>À ˆKÀ ˆYÀ ˆ€À ˆªÀ ˆ¹À ˆÀÀ ˆãÀ ‰À ‰1À ‰ŠÀ ‰¼À ‰ÃÀ ‰ÈÀ ‰ÊÀ ‰ßÀ ‰áÀ ‰ñÀ ŠÀ ŠÀ ŠFÀ ŠbÀ Š~À Š¨À Š­À Š¯À ŠäÀ ‹/À ‹À ‹«À ‹ÇÀ ‹úÀ ŒÀ ŒeÀ ŒÀ Œ–À ŒÀ Œ¢À Œ¤À ŒÛÀ +À XÀ uÀ zÀ |À ­À ıÀ *À DÀ `À eÀ gÀ …À ¼À À UÀ iÀ xÀ À °À  À -À CÀ YÀ uÀ ‘À –À ˜À ±À ÄÀ ÉÀ ËÀ äÀ ÷À üÀ şÀ ‘À ‘À ‘dÀ ‘ŸÀ ‘İÀ ‘óÀ ’7À ’XÀ ’`À ’eÀ ’gÀ ’³À “À “À “OÀ “ªÀ “ÅÀ ”À ”MÀ ” À ”ñÀ •BÀ •’À •¤À •ÔÀ •ÖÀ –À –GÀ –wÀ –¥À –­À –¯À –ûÀ — À —À —=À —zÀ —ÈÀ —ÙÀ —âÀ ˜À ˜tÀ ˜ÊÀ ™À ™lÀ ™}À ™†À ™ÂÀ ™äÀ š=À šDÀ šIÀ šKÀ š~À š¨À šŞÀ ›À ›rÀ ›´À ›ÚÀ œÀ œeÀ œÀ œ¥À œªÀ œ¬À œÿÀ #À À  À ÒÀ À À #À 6À ;À =À zÀ ¢À ÊÀ ùÀ Ÿ-À Ÿ5À Ÿ7À ŸbÀ ŸrÀ Ÿ»À ŸËÀ ŸÓÀ ŸØÀ ŸÚÀ ŸìÀ ŸîÀ ŸüÀ  	À  1À  QÀ  °À  øÀ ¡ À ¡)À ¡UÀ ¡]À ¡¼À ¢À ¢(À ¢AÀ ¢\À ¢tÀ ¢¦À ¢ÊÀ ¢ïÀ £À £FÀ £„À £¡À £àÀ ¤À ¤*À ¤YÀ ¤šÀ ¤ªÀ ¤¸À ¤ÄÀ ¤ÎÀ ¤ÖÀ ¤ØÀ ¥À ¥BÀ ¥}À ¥ŸÀ ¥ÄÀ ¥ãÀ ¦(À ¦FÀ ¦€À ¦šÀ ¦¦À ¦°À ¦·À ¦¹À ¦æÀ ¦èÀ §,À §|À §šÀ §ÇÀ §İÀ §úÀ ¨À ¨1À ¨;À ¨BÀ ¨DÀ ¨XÀ ¨]À ¨_À ¨®À ¨ûÀ ©BÀ ©rÀ ©À ©«À ©ÓÀ ©óÀ ªPÀ ªwÀ ªÀ ªÅÀ ªÔÀ ªñÀ «À «!À «JÀ «yÀ «À «ºÀ «¿À «ÁÀ «ÏÀ «ÜÀ ¬"À ¬NÀ ¬ŸÀ ¬÷À ¬üÀ ¬ÿÀ ­À ­5À ­:À ­xÀ ­»À ­÷À ®À ®8À ®UÀ ®sÀ ®À ®”À ®–À ®¶À ®ØÀ ®ïÀ ¯À ¯À ¯%À ¯~À ¯À ¯ƒÀ ¯ØÀ °À °À °)À °?À °WÀ °˜À °´À °ÖÀ °ŞÀ °ãÀ °åÀ °òÀ ±3À ±ZÀ ±ŒÀ ±ÂÀ ±ÉÀ ±ÎÀ ±ĞÀ ±İÀ ±ñÀ ²À ²*À ²/À ²1À ²>À ²fÀ ²†À ²ªÀ ²ÏÀ ²ëÀ ²óÀ ²øÀ ²ûÀ ²ıÀ ³MÀ ³yÀ ³~À ³ÏÀ ´!À ´mÀ ´~À ´ßÀ µ8À µiÀ µyÀ µ¹À µÄÀ µ÷À µüÀ µşÀ ¶?À ¶sÀ ¶uÀ ¶­À ¶ğÀ ¶òÀ ·À ·CÀ ·kÀ ·˜À ·ÃÀ ·ÅÀ ¸À ¸EÀ ¸GÀ ¸tÀ ¸‘À ¸¹À ¸ØÀ ¸çÀ ¸îÀ ¹$À ¹<À ¹oÀ ¹tÀ ¹vÀ ¹ÁÀ ºÀ º$À ºGÀ ºVÀ º]À ºÀ ºÌÀ ºòÀ »À »À »3À »MÀ »’À »—À »™À »İÀ ¼ À ¼À ¼TÀ ¼wÀ ¼~À ¼ÏÀ ½À ½mÀ ½¿À ½ÑÀ ½ØÀ ¾'À ¾xÀ ¾ÊÀ ¿
+À ¿gÀ ¿ÂÀ ¿ÄÀ ¿ÑÀ ¿òÀ À2À ÀfÀ À­À ÀµÀ ÀçÀ Á.À Á6À ÁYÀ Á^À Á`À ÁmÀ Á²À ÁâÀ ÂÀ Â>À ÂjÀ Â•À ÂÄÀ ÂÉÀ ÂËÀ ÂØÀ Ã'À Ã†À Ã´À ÄÀ ÄÀ ÄVÀ Ä‘À ÄîÀ Å9À ÅUÀ ÅqÀ Å{À Å«À ÅÏÀ ÅøÀ ÆÀ ÆÀ ÆoÀ Æ¾À ÆÚÀ ÆöÀ Ç À Ç2À ÇXÀ ÇÀ Ç‹À Ç’À ÇŞÀ ÇàÀ È3À È…À È˜À ÈÆÀ ÈíÀ ÉÀ É
+À É3À ÉƒÀ ÉÊÀ ÊÀ Ê?À ÊWÀ Ê`À Ê®À ÊÔÀ ÊıÀ ËÀ ËÀ Ë!À Ë&À Ë(À ËiÀ ËªÀ ËïÀ ÌÀ ÌkÀ Ì¹À Í
+À Í[À Í–À ÍÆÀ ÍÏÀ Î%À ÎFÀ ÎOÀ ÎVÀ Î˜À ÎôÀ ÎùÀ ÎûÀ Ï4À ÏoÀ ÏvÀ ÏÆÀ ÏıÀ ĞLÀ ĞÀ Ğ¼À ĞßÀ Ñ À ÑÀ ÑJÀ Ñ‹À ÑÄÀ ÑñÀ Ò<À Ò•À Ò»À ÒşÀ ÓaÀ Ó¢À Ó»À ÓüÀ ÔÀ ÔLÀ Ô`À Ô‰À Ô“À ÔšÀ ÔÅÀ ÕÀ ÕcÀ Õ‰À ÕÈÀ Ö)À ÖhÀ ÖÀ Ö¾À ÖÈÀ ×À × À ×GÀ ×QÀ ×XÀ ×]À ×_À ×lÀ ×°À ×ÜÀ ØÀ ØsÀ Ø À ØÍÀ ØÔÀ ØèÀ ØíÀ ØïÀ ØüÀ ÙBÀ Ù™À ÙÜÀ ÚÀ ÚÀ Ú À Ú"À Ú/À ÚŠÀ ÚÜÀ Û*À ÛzÀ ÛºÀ Ü À ÜIÀ ÜjÀ ÜqÀ Ü…À ÜŠÀ ÜŒÀ Ü™À ÜúÀ İOÀ İÀ İíÀ Ş-À Ş“À Ş¼À ŞİÀ ŞäÀ ŞøÀ ŞıÀ ŞÿÀ ß$À ßFÀ ßeÀ ß†À ß›À ßÖÀ àÀ àLÀ àZÀ à—À àËÀ áÀ áÀ áGÀ áVÀ á]À á¨À áñÀ âCÀ âUÀ âpÀ âxÀ âŞÀ ãÀ ã À ãiÀ ã¼À äÀ ä$À ä/À äbÀ ä´À äÇÀ äÒÀ äÿÀ åKÀ åVÀ ågÀ åˆÀ åËÀ æÀ æ*À æ5À æaÀ æ¬À æ¿À æÊÀ æõÀ ç?À çJÀ ç[À ç{À çÄÀ èÀ èlÀ èÀ èŠÀ è½À éÀ é"À é-À éZÀ é¦À é±À éÂÀ éâÀ ê%À êqÀ ê„À êÀ ê»À ëÀ ëÀ ë$À ëOÀ ë™À ë¤À ëµÀ ë¼À ëÁÀ ëÃÀ ì À ìAÀ ì†À ìÎÀ ìøÀ ìıÀ ìÿÀ í>À í[À í€À í§À íÏÀ í×À íÜÀ íŞÀ íëÀ îKÀ îfÀ î–À îæÀ ïÀ ï=À ï‹À ï´À ïîÀ ğ+À ğTÀ ğ¤À ğòÀ ñÀ ñUÀ ñ”À ñ¾À ñéÀ òÀ ògÀ ò·À ò¾À óÀ óÀ ó	À óÀ óJÀ óÀ ó×À ôÀ ô5À ôˆÀ ôÂÀ õÀ õUÀ õqÀ õÀ õ—À õÁÀ ö
+À öÀ ömÀ ö¤À öòÀ öùÀ ÷MÀ ÷€À ÷§À ÷øÀ ø2À øvÀ øÁÀ øİÀ øùÀ ùÀ ùiÀ ùÁÀ ùøÀ úDÀ úKÀ úPÀ úRÀ ú_À úsÀ ú£À úÑÀ úöÀ ûÀ û1À û6À û9À û;À û~À û±À û÷À ü>À ü†À üÎÀ üÔÀ ü×À üÙÀ ıÀ ı[À ı`À ıœÀ ıëÀ ş3À ş_À ş“À ş˜À şéÀ ÿ8À ÿ‰À ÿÒÀ ÿìÀ ,À HÀ XÀ uÀ  À ¹À àÀ òÀ9À;À]ÀƒÀ¥À¹À»ÀÈÀÀ1ÀLÀƒÀ²ÀÅÀÍÀÒÀÔÀáÀ9ÀKÀ„À™À¶ÀèÀíÀğÀòÀ)ÀEÀlÀ˜À±ÀÙÀğÀÀ%ÀZÀ_ÀaÀ§ÀÔÀñÀÀ8ÀGÀNÀ‡ÀŸÀÕÀöÀûÀıÀ2ÀqÀ’À¾ÀëÀúÀÀ'ÀHÀMÀOÀ]À_À–À³ÀÛÀ	À	À	À	;À	\À	aÀ	cÀ	”À	¿À	êÀ
+À
+À
+:À
+?À
+AÀ
+NÀ
+–À
+ÉÀ
+ÕÀ
+øÀ0ÀTÀbÀÀÆÀıÀ/À‹ÀÁÀÊÀÑÀÖÀØÀöÀøÀÀ$À=ÀaÀˆÀÀìÀÀBÀQÀXÀZÀ¬À®ÀËÀÿÀ(ÀMÀÀÒÀğÀ À0ÀfÀqÀÀ˜ÀŸÀÌÀÀkÀpÀrÀÀšÀ·ÀÏÀÔÀ×ÀÙÀ,À;À}ÀŠÀ³ÀµÀÂÀíÀÀ
+ÀÀÀBÀ_ÀdÀfÀsÀÀ¢À§À©À¶ÀÜÀßÀáÀòÀôÀ6ÀWÀ«ÀÈÀÀÀaÀÀŠÀŒÀÒÀòÀùÀJÀšÀ¬À®ÀôÀ/À6ÀƒÀÆÀÛÀòÀôÀ=ÀNÀWÀZÀ\À¥ÀğÀÀÀ_À§ÀäÀ,À>ÀCÀÀßÀÀÀ,À1À}ÀµÀÀÀOÀ‡ÀÀàÀğÀÀ$ÀJÀnÀ’À±ÀÊÀòÀ.ÀeÀ™À À¢ÀğÀÀ9À;ÀtÀ{ÀÄÀ À ?À AÀ xÀ À ÈÀ!À!?À!AÀ!À!–À!æÀ"1À"8À"IÀ"PÀ" À"ÆÀ"şÀ# À#?À#FÀ#nÀ#§À#©À#âÀ#éÀ$,À$~À$½À$İÀ$ßÀ%À%&À%NÀ%rÀ%tÀ%¯À%¶À%ŞÀ&À&
+À&GÀ&NÀ&vÀ&¤À&¦À&³À'À'
+À'[À'…À'ŒÀ'°À'·À'ÆÀ($À(/À(6À(yÀ(ÈÀ)À)[À)bÀ)²À)ÙÀ)àÀ)ñÀ)øÀ*EÀ*|À*ÅÀ+À+QÀ+À+„À+†À+×À+çÀ+îÀ,À,À,(À,€À,‹À,’À,ÕÀ-$À-vÀ-·À-¾À.À.TÀ.[À.­À.ÍÀ.ÔÀ.åÀ.ìÀ/:À/ˆÀ/ËÀ0À0*À0PÀ0‰À0¢À0ôÀ15À1CÀ1`À1´À2À2WÀ2¨À2ÏÀ2êÀ2øÀ3À3À3"À3-À3KÀ3PÀ3SÀ3UÀ3À3•À3çÀ48À4GÀ4LÀ4šÀ4áÀ5*À5nÀ5¡À5ğÀ6"À6VÀ6¶À7À7À7MÀ7TÀ7À7—À7æÀ8À82À8qÀ8¨À8­À8¯À8äÀ8ëÀ9'À9.À9À9ŸÀ9ÍÀ:À:GÀ:LÀ:NÀ:\À:iÀ:À:µÀ:îÀ:õÀ;-À;hÀ;oÀ;‡À;ŒÀ;À;œÀ;©À;çÀ<À<QÀ<SÀ<dÀ<ºÀ<õÀ=CÀ=hÀ=À=ÚÀ>À>8À>wÀ>ÁÀ>ßÀ?À?PÀ?YÀ?`À?bÀ?uÀ?ÏÀ@À@ZÀ@À@·À@õÀA(ÀAWÀA˜ÀAâÀB ÀB8ÀBuÀB~ÀB…ÀBŠÀBŒÀBšÀB§ÀBÏÀBÜÀC+ÀCuÀC}ÀCŠÀCİÀD+ÀD3ÀD5ÀDbÀDÀDµÀDàÀEÀE:ÀEtÀEÌÀEşÀFÀFIÀF‡ÀF£ÀFİÀGÀGZÀGÀGÌÀGşÀHPÀH}ÀH®ÀHêÀI*ÀIŠÀIÂÀIİÀJÀJ[ÀJ{ÀJ¹ÀJùÀK@ÀKzÀKºÀKğÀLHÀL¡ÀL±ÀL¿ÀLËÀLÕÀLİÀLßÀM%ÀM_ÀMaÀM¼ÀMÁÀMÃÀMÑÀMŞÀMòÀNÀNNÀNdÀNiÀNlÀNnÀN¥ÀNàÀOÀOBÀO‚ÀO¬ÀOÙÀOôÀOûÀOıÀP>ÀP@ÀPMÀP–ÀP™ÀP›ÀPÉÀPıÀQ ÀQ0ÀQRÀQwÀQšÀQ±ÀQÅÀQŞÀQşÀRÀR=ÀRWÀRsÀR¯ÀS	ÀSÀS?ÀSrÀStÀSÀSÒÀSÕÀS×ÀTÀTIÀTŠÀT¹ÀUÀUÀUÀU3ÀU5ÀUqÀU~ÀU®ÀUÊÀUçÀVÀV/ÀVŒÀV³ÀV»ÀVÈÀVÖÀW(ÀWzÀW¢ÀWªÀWĞÀWÕÀW×ÀXÀX)ÀXcÀXµÀXæÀYÀYZÀYhÀY‚ÀY‰ÀYÀYÀYÀYĞÀYõÀZÀZ,ÀZ\ÀZ‘ÀZ¸À[À[À[WÀ[^À[ƒÀ[ˆÀ[ŠÀ[—À[ÌÀ[úÀ\À\FÀ\VÀ\}À\¡À\ÜÀ]À]EÀ]zÀ]¥À]ÛÀ]úÀ^À^RÀ^‘À^ÎÀ^ïÀ_À_\À_qÀ_À_áÀ_ìÀ_óÀ`À`À` À`-À`dÀ`˜À`ÉÀ`öÀaÀaLÀayÀaÀa·ÀaèÀbÀb<ÀbkÀb˜Àb Àb¢ÀbÇÀbîÀc%Àc\ÀcmÀc”Àc±ÀcùÀd0ÀdAÀdvÀd¬ÀdâÀeÀeDÀeqÀe®ÀeàÀfÀfHÀfSÀfZÀfuÀf‡Àf·ÀfÿÀgÀg<Àg„Àg•Àg°ÀgÛÀgâÀhÀhÀhÀh)ÀhZÀhvÀhÀhÊÀiÀi7ÀitÀiÀi˜ÀiËÀjÀj$Àj,Àj.ÀjSÀjzÀjŠÀjºÀjïÀkÀk[ÀkbÀk’Àk—Àk™Àk¦ÀkÄÀkàÀkøÀlÀlDÀlTÀl„Àl¹ÀlàÀmÀmÀm:Àm?ÀmAÀmNÀmoÀm”Àm»ÀnÀn#ÀnEÀnVÀn†Àn»ÀnâÀnøÀoHÀo–ÀoáÀp1ÀpZÀpÀpüÀqUÀq†Àq ÀqÎÀqşÀr0Àr\ÀrÀrÑÀsÀsWÀs´ÀsöÀt9ÀtKÀt[ÀtiÀt¼ÀuÀuNÀunÀuÀu¼Àu÷ÀvVÀvcÀvnÀvÀv†Àv‹ÀvÀvšÀv×ÀvÿÀw'ÀwVÀw€ÀwˆÀwÏÀwöÀxDÀxIÀxLÀxNÀx~Àx´ÀxÙÀxéÀyÀy3ÀyVÀymÀyÀyšÀyºÀyÛÀyùÀzÀz/ÀzkÀzÈÀzÊÀ{ À{4À{6À{CÀ{˜À{›À{À{İÀ|	À|À|AÀ|€À|´À|÷À|ùÀ}À}(À}ZÀ}¯À}ÓÀ}ØÀ}ÚÀ~)À~vÀ~ÅÀ~ÒÀÀÀ;ÀcÀƒÀàÀ€À€À€7À€VÀ€gÀ€†À€£À€ºÀ€åÀ€ïÀ!À2ÀQÀnÀ…À°ÀºÀÂÀÄÀòÀ÷ÀùÀ‚À‚'À‚LÀ‚sÀ‚»À‚ÛÀ‚ıÀƒÀƒ>ÀƒsÀƒšÀƒ°ÀƒüÀ„LÀ„À„ëÀ…<À…‡À…ÄÀ†À†fÀ†©À†ÉÀ†êÀ‡À‡RÀ‡±À‡¾À‡ÉÀ‡ÚÀ‡áÀ‡æÀ‡èÀ‡õÀˆ2ÀˆZÀˆ‚Àˆ±ÀˆÛÀˆãÀ‰*À‰QÀ‰ŸÀ‰¤À‰§   
+Scrollable_ScrollableScopeScrollableState_ScrollableSelectionHandler _ScrollableSelectionHandlerState%_ScrollableSelectionContainerDelegate_getDeltaToScrollOrigin_ScrollSemantics_RenderScrollSemantics_RestorableScrollOffsetDiagonalDragBehaviorTwoDimensionalScrollableTwoDimensionalScrollableState_TwoDimensionalScrollableScope_VerticalOuterDimension_VerticalOuterDimensionState_HorizontalInnerDimension_HorizontalInnerDimensionState	(flutter.widgets.Scrollable.axisDirectionÌThe direction in which this widget scrolls.
+
+For example, if the [Scrollable.axisDirection] is [AxisDirection.down],
+increasing the scroll position will cause content below the bottom of the
+viewport to become visible through the viewport. Similarly, if the
+axisDirection is [AxisDirection.right], increasing the scroll position
+will cause content beyond the right edge of the viewport to become visible
+through the viewport.
+
+Defaults to [AxisDirection.down].%flutter.widgets.Scrollable.controllerƒ	An object that can be used to control the position to which this widget is
+scrolled.
+
+A [ScrollController] serves several purposes. It can be used to control
+the initial scroll position (see [ScrollController.initialScrollOffset]).
+It can be used to control whether the scroll view should automatically
+save and restore its scroll position in the [PageStorage] (see
+[ScrollController.keepScrollOffset]). It can be used to read the current
+scroll position (see [ScrollController.offset]), or change it (see
+[ScrollController.animateTo]).
+
+If null, a [ScrollController] will be created internally by [Scrollable]
+in order to create and manage the [ScrollPosition].
+
+See also:
+
+ * [Scrollable.ensureVisible], which animates the scroll position to
+   reveal a given [BuildContext]."flutter.widgets.Scrollable.physics„kHow the widgets should respond to user input.
+
+For example, determines how the widget continues to animate after the
+user stops dragging the scroll view.
+
+Defaults to matching platform conventions via the physics provided from
+the ambient [ScrollConfiguration].
+
+If an explicit [ScrollBehavior] is provided to
+[Scrollable.scrollBehavior], the [ScrollPhysics] provided by that behavior
+will take precedence after [Scrollable.physics].
+
+The physics can be changed dynamically, but new physics will only take
+effect if the _class_ of the provided object changes. Merely constructing
+a new instance with a different configuration is insufficient to cause the
+physics to be reapplied. (This is because the final object used is
+generated dynamically, which can be relatively expensive, and it would be
+inefficient to speculatively create this object each frame to see if the
+physics should be updated.)
+
+See also:
+
+ * [AlwaysScrollableScrollPhysics], which can be used to indicate that the
+   scrollable should react to scroll requests (and possible overscroll)
+   even if the scrollable's contents fit without scrolling being necessary..flutter.widgets.Scrollable.incrementCalculator‚An optional function that will be called to calculate the distance to
+scroll when the scrollable is asked to scroll via the keyboard using a
+[ScrollAction].
+
+If not supplied, the [Scrollable] will scroll a default amount when a
+keyboard navigation key is pressed (e.g. pageUp/pageDown, control-upArrow,
+etc.), or otherwise invoked by a [ScrollAction].
+
+If [incrementCalculator] is null, the default for
+[ScrollIncrementType.page] is 80% of the size of the scroll window, and
+for [ScrollIncrementType.line], 50 logical pixels./flutter.widgets.scrollable.excludeFromSemantics2Whether the scroll actions introduced by this [Scrollable] are exposed
+in the semantics tree.
+
+Text fields with an overflow are usually scrollable to make sure that the
+user can get to the beginning/end of the entered text. However, these
+scrolling actions are generally not exposed to the semantics layer.*flutter.widgets.scrollable.hitTestBehavior€¾Defines the behavior of gesture detector used in this [Scrollable].
+
+This defaults to [HitTestBehavior.opaque] which means it prevents targets
+behind this [Scrollable] from receiving events.,flutter.widgets.scrollable.dragStartBehavior‚ŠDetermines the way that drag start behavior is handled.
+
+If set to [DragStartBehavior.start], scrolling drag behavior will
+begin at the position where the drag gesture won the arena. If set to
+[DragStartBehavior.down] it will begin at the position where a down
+event is first detected.
+
+In general, setting this to [DragStartBehavior.start] will make drag
+animation smoother and setting it to [DragStartBehavior.down] will make
+drag behavior feel slightly more reactive.
+
+By default, the drag start behavior is [DragStartBehavior.start].
+
+See also:
+
+ * [DragGestureRecognizer.dragStartBehavior], which gives an example for
+   the different behaviors.(flutter.widgets.scrollable.restorationId³Restoration ID to save and restore the scroll offset of the scrollable.
+
+If a restoration id is provided, the scrollable will persist its current
+scroll offset and restore it during state restoration.
+
+The scroll offset is persisted in a [RestorationBucket] claimed from
+the surrounding [RestorationScope] using the provided restoration ID.
+
+See also:
+
+ * [RestorationManager], which explains how state restoration works in
+   Flutter.)flutter.widgets.scrollable.scrollBehaviorA [ScrollBehavior] that will be applied to this widget individually.
+
+Defaults to null, wherein the inherited [ScrollBehavior] is copied and
+modified to alter the viewport decoration, like [Scrollbar]s.
+
+[ScrollBehavior]s also provide [ScrollPhysics]. If an explicit
+[ScrollPhysics] is provided in [physics], it will take precedence,
+followed by [scrollBehavior], and then the inherited ancestor
+[ScrollBehavior]. ®K

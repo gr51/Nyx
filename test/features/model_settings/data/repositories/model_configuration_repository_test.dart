@@ -40,14 +40,17 @@ void main() {
       apiKey: 'private-api-key',
       modelIds: ['model-a'],
       headers: {'Authorization': 'private-header', 'X-Empty': ''},
-      extraBody: {'top_k': 9, 'options': [true, null]},
+      extraBody: {
+        'top_k': 9,
+        'options': [true, null],
+      },
     );
     final saved = await repository.commitConfiguration(
       ModelConfiguration(providers: [provider]),
       expectedRevision: 0,
     );
     final document = jsonDecode(store.value!) as Map<String, dynamic>;
-    expect(document['version'], 4);
+    expect(document['version'], 5);
     expect((document['providers'] as List).single['headers'], provider.headers);
     final loaded = await LocalModelConnectionRepository(secureStore: store)
         .loadConfiguration();
@@ -89,7 +92,7 @@ void main() {
       expectedRevision: 0,
     );
     expect(next.revision, 1);
-    expect((jsonDecode(store.value!) as Map)['version'], 4);
+    expect((jsonDecode(store.value!) as Map)['version'], 5);
     expect(next.providers, hasLength(2));
     final reopened = await LocalModelConnectionRepository(secureStore: store)
         .loadConfiguration();
@@ -385,7 +388,7 @@ void main() {
     expect(empty.revision, 2);
     expect((await repo.loadConfiguration()).providers, isEmpty);
     expect((await repo.loadConfiguration()).currentTarget, isNull);
-    expect((jsonDecode(store.value!) as Map)['version'], 4);
+    expect((jsonDecode(store.value!) as Map)['version'], 5);
   });
 
   test('非法名称、重复身份、当前引用、成员、策略和总大小拒绝写入', () async {

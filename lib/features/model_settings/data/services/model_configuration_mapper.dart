@@ -1,4 +1,4 @@
-// 写入有总大小限制的第四版加密配置及默认上下文窗口，并只读兼容旧版记录。
+// 写入有总大小限制的第五版加密配置及默认上下文窗口，并只读兼容旧版记录。
 import 'dart:convert';
 
 import '../../domain/models/model_configuration.dart';
@@ -6,6 +6,7 @@ import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_connection.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
@@ -63,7 +64,7 @@ abstract final class ModelConfigurationMapper {
         );
       }
       final version = root['version'];
-      if (version is! int || version < 2 || version > 4) {
+      if (version is! int || version < 2 || version > 5) {
         throw const FormatException();
       }
       final v2 = ModelReferenceMapper.object(root, {
@@ -101,7 +102,7 @@ abstract final class ModelConfigurationMapper {
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
     final record = jsonEncode({
-      'version': 4,
+      'version': 5,
       'contextTokens': value.contextTokens,
       'revision': value.revision,
       'providers': [
@@ -114,6 +115,9 @@ abstract final class ModelConfigurationMapper {
             'modelIds': p.modelIds,
             'headers': p.headers,
             'extraBody': p.extraBody,
+            'protocol': p.protocol.name,
+            'reasoningEffort': p.reasoningEffort.name,
+            'thinkingMode': p.thinkingMode.name,
           },
       ],
       'groups': [
@@ -145,6 +149,9 @@ abstract final class ModelConfigurationMapper {
       'modelIds',
       if (version >= 3) 'headers',
       if (version >= 3) 'extraBody',
+      if (version >= 5) 'protocol',
+      if (version >= 5) 'reasoningEffort',
+      if (version >= 5) 'thinkingMode',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
     if (ids.any((v) => v is! String)) throw const FormatException();
@@ -156,6 +163,21 @@ abstract final class ModelConfigurationMapper {
       modelIds: ids.cast<String>(),
       headers: version >= 3 ? _readHeaders(map['headers']) : const {},
       extraBody: version >= 3 ? _readExtraBody(map['extraBody']) : const {},
+      protocol: version >= 5
+          ? ModelProtocol.values.byName(
+              ModelReferenceMapper.string(map, 'protocol'),
+            )
+          : ModelProtocol.openAiChat,
+      reasoningEffort: version >= 5
+          ? ReasoningEffort.values.byName(
+              ModelReferenceMapper.string(map, 'reasoningEffort'),
+            )
+          : ReasoningEffort.auto,
+      thinkingMode: version >= 5
+          ? ThinkingMode.values.byName(
+              ModelReferenceMapper.string(map, 'thinkingMode'),
+            )
+          : ThinkingMode.auto,
     );
   }
 

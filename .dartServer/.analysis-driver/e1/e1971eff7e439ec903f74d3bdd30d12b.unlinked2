@@ -1,0 +1,756 @@
+€äbuildlayoutcompositingBitspaint	compositeflushSemanticssendSemanticsUpdatetestdeviceinitInstancesinstance	_instancedefaultBinaryMessengercreateBinaryMessengermessageviewIdtextDirectionassertiveness_nextViewId
+controller_platformDispatcherconstraints_viewIdonRenderdevicePixelRatiodisplaydisplayFeaturesgestureSettingspaddingphysicalConstraintsphysicalSizeplatformDispatchersystemGestureInsets
+viewInsetsviewPaddingdisplayCornerRadiirenderupdateSemantics	_childrenaddChildremoveChildremoveAllChildrengetFirstActivatableChild	_delegatewindowingOwner_size_constraints_title_isMaximized_isMinimized_isFullscreencontentSizetitleisActivatedisMaximizedisMinimizedisFullscreensetSizesetConstraintssetTitleactivatesetMaximizedsetMinimizedsetFullscreen_constrainToBoundsisDestroyed
+_destroyeddestroy_parentparent_anchorRect_positioner_lastRenderedSizeupdatePositionoffsetFromParent	setParent_activeWindowControlleractivateWindowController_tryActivateParentdeactivateWindowControllerisWindowControllerActivecreateWindowControllercreateDialogWindowControllercreateTooltipWindowControllercreatePopupWindowControllercreateSatelliteWindowControllerwindowrestorationManager_restorationManagerreset0_enableFocusManagerLifecycleAwarenessIfSupportedcreateRestorationManagerdebugPrintOverridedisableShadowsoverrideHttpClientregisterTestTextInputregisterTestWindowingOwnerdelayedensureInitializedinitLicensesdebugCheckZoneinTestmicrotaskCountdefaultTestTimeoutclockdebugSamplingClockpumprunAsync	setLocale
+setLocalesexitApplication-readTestInitialLifecycleStateFromNativeWindow_surfaceSizesetSurfaceSizeaddRenderView_insideAddRenderViewcreateViewConfigurationForidleglobalToLocallocalToGlobalpointerEventSource_pointerEventSource"shouldPropagateDevicePointerEventshandlePointerEventForSourcewithPointerEventSourcetestTextInput_testTextInputfocusedEditable_focusedEditable_resetFocusedEditabletakeException_oldExceptionHandler_oldStackTraceDemangler_pendingExceptionDetails_announcementHandler_announcementstakeAnnouncements_messageStyle_preTestMessage_postTestMessageshowAppDumpInErrorsrunTestasyncBarrier_parentZone	_testZone_createTestCompletionHandlerreportExceptionNoticed_handleAnnouncementMessage_runTest_runTestBody_currentTestDescription_beforeTestAutoUpdateGoldens_beforeTestReportTestException_beforeTestErrorWidgetBuilder-_beforeTestShouldPropagateDevicePointerEvents_beforeTestCheckIntrinsicSizes_shouldVerifyInvariants_verifyPostPumpInvariants_verifyInvariants_verifyAutoUpdateGoldensUnset_verifyReportTestExceptionUnset_verifyErrorWidgetBuilderUnset._verifyShouldPropagateDevicePointerEventsUnsetresetLayerspostTest_currentFakeAsync_pendingAsyncTasks_clockensureFrameCallbacksRegisteredscheduleWarmUpFrame_rootDelegate_captureRootZoneDelegatescheduleAttachRootWidget_firstFrameDeferredCount_firstFrameSentsendFramesToEnginedeferFirstFrameallowFirstFrameresetFirstFrameSent_phase	drawFrameelapseBlocking	onlyPumpsfadePointers	fullyLive	benchmarkbenchmarkLive	skipFrame_inTest_pendingFrame_expectingFrame_expectingFrameToReassemble_viewNeedsPaint_runningAsyncTasksframePolicyscheduleFramescheduleForcedFramereassembleApplication
+_drawFramehandleBeginFrame_handleBeginFramehandleDrawFrame_handleDrawFrame_markViewsNeedPaint_label_labelStylelabelsetLabel%_renderViewToPointerIdToPointerRecord_handleRenderViewPaintdeviceEventDispatcherhandlePointerEvent_handlePointerEventdispatchEventlogicalConstraints
+_getMatrix_paintMatrixtoMatrixshouldUpdateMatrix_physicalSizetoPhysicalSizetoStringnow	stopwatchpointercolorpositiondecayEnginePhase_MockMessageHandlerTestBindingEventSource_kDefaultTestViewportSize!TestDefaultBinaryMessengerBinding!CapturedAccessibilityAnnouncement_TestFlutterView_ChildWindowHierarchyMixin_TestWindowController_addChildToParent_removeChildFromParent_TestDialogWindowController_TestTooltipWindowController_TestPopupWindowController_TestSatelliteWindowController_TestWindowingOwnerTestWidgetsFlutterBinding"AutomatedTestWidgetsFlutterBinding(LiveTestWidgetsFlutterBindingFramePolicy_HandleDrawFrameLiveTestWidgetsFlutterBindingTestViewConfiguration_TestSamplingClock_kPointerDecay_LiveTestPointerRecordîisWindowingEnabledfailTimeoutWidgetTester
+pumpWidgetpumpWidgetsBinding	drawFrame
+BuildOwner
+buildScopePipelineOwnerflushLayoutflushCompositingBits
+flushPaint
+RenderViewcompositeFrameflushSemanticsSemanticsOwnersendSemanticsUpdateTestDefaultBinaryMessengersetMockDecodedMessageHandlerFuturevoidObjectdispatchEventTestGesturestartGestureSizeServicesBindingBindingBaseoverrideinitInstances	_instancecheckInstancedefaultBinaryMessengerByteDataencodeSuccessEnvelopeStandardMethodCodecintcreateBinaryMessengeroutboundHandlersStringMessageHandlerSemanticsServicesendAnnouncementtakeAnnouncementsTextDirectionAssertivenessFlutterViewTestPlatformDispatcher+addTestViewBaseWindowControllerBoxConstraintsdoubledevicePixelRatioDisplayfirstdisplaysListDisplayFeatureemptyGestureSettingsViewPaddingzeroViewConstraintsminWidthmaxWidth	minHeight	maxHeighttightcontentSizePlatformDispatcherDisplayCornerRadiiScenecallSemanticsUpdateadd	_childrenremovedestroychildclearisEmptyWindowControllergetFirstActivatableChildregularChildDialogWindowControllerdialogChildTooltipWindowControllerPopupWindowController
+popupChildSatelliteWindowControllersatelliteChildlooserootView
+controllerplatformDispatcherconstraintsWindowControllerDelegateboolsizedisplayisWindowControllerActivenotifyListenersactivateWindowControllerdeactivateWindowControllerconstrainWidthwidthconstrainHeightheightonWindowDestroyedremoveAllChildrenaddChild
+testParentremoveChildDialogWindowControllerDelegateonRenderscheduleMicrotaskTooltipWindowControllerDelegateRectWindowPositionerbiggestPopupWindowControllerDelegateOffset!SatelliteWindowControllerDelegateWindowingOwnerregularControllerleafdialogControlleractivateregularParentdialogParentpopupParentsatelliteParentparenttooltipControllerpopupControllersatelliteControllerinternaldelegatewindowingOwnertitle
+anchorRect
+positionertimeDilationSchedulerBindingGestureBindingSemanticsBindingRendererBindingPaintingBinding
+debugPrintinstancedefaultRouteNameTestValuedebugDisableShadowsTestFlutterViewviewviewOfwindow
+Deprecated
+TestWindowTestRestorationManagerdisposeresetGestureBindingresetregisterresetForTestsCustomSemanticsAction
+buildOwner.listenToApplicationLifecycleChangesIfSupportedfocusManagerprintToConsoleDebugPrintCallback	protected
+HttpClientTestTextInputisRegistereddelayedDurationtestWidgetsensureInitializedvisibleForTestingMapfromPlatformDispatchersetupHttpOverrides	onClearedClockSamplingClockTestFailureguardTestAsyncUtilsLocaledispatchLocalesChangedAppExitResponseAppExitType
+cancelablecancelrequiredFlutterErrorinitialLifecycleStateTestValue)readInitialLifecycleStateFromNativeWindowphysicalSizehandleMetricsChangedaddRenderViewViewConfigurationhasConfigurationconfiguration
+renderViewflutterViewimplicitViewlogicalConstraintsphysicalConstraintscreateViewConfigurationFor	CompleterrunTimercompletefuturehandlePointerEventdeviceWidgetControllertaptest	timedDragPointerEventVoidCallbackStateEditableTextEditableTextStateTextInputConnectionshowKeyboardrequestKeyboarddynamic	exceptionFlutterExceptionHandlerStackTraceDemanglerFlutterErrorDetails	TextStylecolorColorfontSizeWidgetCenterTextstyletextDirectionltr	FakeAsyncbenchmarkWidgetsverifyAllScopesClosedZonecurrentreportTestExceptionisCompleted_toStringdatavaluescheckMockMessageHandlernameaccessibilitySystemChannelsonErrordemangleStackTracedumpErrorToConsoleforceReportdetailslibrary
+StackTracestackTracevmTraceChaintoTracecontextErrorDescriptionDiagnosticsNodetoDiagnosticsNoderootElementmessagetoStringDeeplevelerrorDiagnosticLevelreportExpectCallreportErrorstackFilterIterabledefaultStackFilterskipframesinformationCollectorDiagnosticsProperty
+linePrefixflatDiagnosticsTreeStyle
+isNotEmptyerrorPropertyZoneSpecificationhandleUncaughtErrorZoneDelegateforkspecificationwhenComplete	runBinarydebugCheckIntrinsicSizesautoUpdateGoldenFiles	isBrowserbuilderErrorWidgetrunApp	Containerkey	UniqueKeyresetFirstFrameSent
+unregisterTestExceptionReporterErrorWidgetBuilder"debugDefaultTargetPlatformOverridedebugAssertNoTransientCallbacks+debugAssertNoPendingPerformanceModeRequestsdebugAssertNoTimeDilation!debugAssertAllFoundationVarsUnsetdebugPrintOverridedebugAssertAllGesturesVarsUnsetdebugAssertAllPaintingVarsUnsetdebugDisableShadowsOverridedebugAssertAllRenderVarsUnset debugCheckIntrinsicSizesOverridedebugAssertAllWidgetVarsUnset debugAssertAllSchedulerVarsUnsetdebugAssertAllServicesVarsUnsetrenderViewsaddTearDownmustCallSuperkeyMessageHandlerkeyEventManagerFocusManagerregisterGlobalHandlersclearKeysPressedRawKeyboard
+clearStateHardwareKeyboardinitMouseTrackerresetInternalStatemockFlutterAssetsdebugPrintSynchronouslyminutesmicrotaskCountelapsehasScheduledFrameflushMicrotaskshandleBeginFramemicrosecondsmicrosecondsSinceEpochnowhandleDrawFramevaluezonefcreateTimerdurationcreatePeriodicTimerperiod
+catchErrorthen	ErrorHintonDrawFrameonBeginFramerootRattachRootWidgetidle-debugBuildingDirtyElementsbuildrootPipelineOwnerlayoutcompositingBitspaint	compositefinalizeTreeelapseBlockinggetClockutcDateTimelocalFakeAsync_runTest	microtaskasyncBarrier_verifyPostPumpInvariants_verifyInvariantsperiodicTimerCountnonPeriodicTimerCount	FakeTimerpendingTimerstimer
+isPeriodicdebugPrintStack
+stackTracecreationStackTracepostTestframePolicyfadePointers	onlyPumps	fullyLivebenchmarkLiveTestPointerpumpBenchmarkscheduleFramepumpAndSettlehandlePointerEventRecordfling	benchmarkflutter_driverdebugAddPaintCallbacknoneWidgetsFlutterBindingscheduleForcedFramereassembleApplication	_testZonerunUnary
+StateError	skipFramewhereviewIdmarkNeedsPaintTextPainter
+fontFamily	textAlignleft	TextAligntextTextSpanExpandoPaintingContextshortestSidePathaddOval
+fromCirclecenterradiusmoveTolineToCanvascanvasPaintstrokeWidthstrokePaintingStylewithOpacityrecorddecaydrawPathshiftpositionforEachtoListkeyspointerHitTestDispatcher"shouldPropagateDevicePointerEventspointerEventSourcetargetdown
+firstWherercopyWithwithPointerEventSourceHitTestResultPointerAddedEventPointerRemovedEventErrorSummaryfromView_surfaceSizeMatrix4toMatrixinverttransformPointMatrixUtilsBoxFitcontaincomposeVector3identity
+QuaternioncloneruntimeType_paintMatrix	Stopwatch	stopwatchtoColorfromAHSVHSVColorBindingBaseServicesBindingFlutterViewWindowController_ChildWindowHierarchyMixinDialogWindowControllerTooltipWindowControllerPopupWindowControllerSatelliteWindowControllerWindowingOwnerSchedulerBindingGestureBindingSemanticsBindingRendererBindingPaintingBindingWidgetsBinding!TestDefaultBinaryMessengerBindingTestWidgetsFlutterBindingViewConfigurationSamplingClock|ä“®­18µò*¬€”÷µ    ¦   
+dart:async  ¼   ÌÏuiÏdart:ui  ×   package:clock/clock.dart  û   "package:fake_async/fake_async.dart  ‚)   package:flutter/foundation.dart  ‚T   package:flutter/gestures.dart  ‚}   package:flutter/rendering.dart  ‚§   package:flutter/scheduler.dart  ‚Ñ   package:flutter/services.dartƒ0ƒGisWindowingEnabled ‚ú   -package:flutter/src/foundation/_features.dart  ƒK   (package:flutter/src/widgets/_window.dart  ƒ   3package:flutter/src/widgets/_window_positioner.dart  ƒ¾   package:flutter/widgets.dart„
+„fail ƒæ   package:matcher/expect.dart  „   „D„Gstack_trace„G$package:stack_trace/stack_trace.dart„„œTimeout „V   „€„ƒtest_package„ƒ!package:test_api/scaffolding.dart  „    'package:vector_math/vector_math_64.dart dart.library.js_interop_binding_web.dart „Õ   ……"binding…"_binding_io.dart  …-   goldens.dart  …E   platform.dart  …^   restoration.dart  …z   stack_manipulation.dart  …   test_async_utils.dart  …¾   "test_default_binary_messenger.dart  …ì   test_exception_reporter.dart  †   test_text_input.dart  †4   window.dartÀ í# ÀîøB =€ˆ€§€©€İ	&+Ns™£¥»ÔÖú‚(‚S‚|‚¦‚Ğ‚ùƒJƒ~ƒ½ƒå„„U„Ÿ„Ò„Ô…,…D…]…y…œ…½…ë††3†J†L††´†¹‡‡‡/‡{‡…‡‡‡Ú‡å‡çˆ.ˆ[ˆoˆqˆÂˆÌˆÎ‰	‰X‰£‰±‰³‰õŠŠ/Š1ŠƒŠÊŠâŠåŠç‹2‹7‹Œ‹Ë‹ÍŒŒ)Œ.ŒhŒ’ŒÂŒá+hqsÅY[ ÃÈRzÅÒì$&wÙ‘‘‘ ‘\‘Ÿ‘¡‘®‘æ’(’w’~’€’¨’Î“&“.“3“6“8“Ÿ“¤“ù”M”¬”±”À”Å••F•t•‡•™•²•Ë•Ñ•Ó––)–+–h–}––¾–ä–æ—3—Y—\—^——¥—Ä—ı˜˜(˜Z˜|˜§˜¬˜®˜Í˜÷™,™R™h™–™˜™¥™á™ã™ğš0š2š?š’š”š¡šêšìšù›/›1›>›ƒ› ›ßœœ_œ œ«œÜœŞœë57DŒ›İßì
+RTa›ªäæóŸ%Ÿ@ŸEŸGŸTŸŠŸŸŸ³ŸıŸÿ ( W r w y ª Ü ú ÿ¡¡;¡Y¡”¡¬¡³¡Ë¡Ğ¡Ò¢¢P¢ ¢¾¢ê¢ñ¢ó£C£K£„£¿£ó¤5¤k¤ˆ¤Ã¤Û¥¥+¥f¥z¥‡¥å¦¦Q¦¬¦ü§§D§a§œ§°§½¨¨<¨z¨—¨Ò¨æ¨ó©@©l©u©|©~©˜©© ©¢©úªª3ªlªª ªÂªÖ««X««™«´«Ö«ï¬¬@¬H¬J¬‚¬“¬˜¬š¬Ç¬ô­­#­5­S­q­­’­Ÿ­÷­ù®®%®'®4®~®€®®¶®¸®Å®î®ğ®ı¯(¯*¯7¯T¯g¯‚¯š¯Ÿ¯¡¯®¯ã°°°7°<°>°K°l°°™°° °­°Â±±?±D±F±S±z±™±²±Ï±í±ô²²²² ²G²f²²·²¾²Ö²Û²İ²ê³*³K³e³‚³Ÿ³¦³¾³Ã³Å³ä´(´o´‘´–´˜´¥´Ì´è´ê´÷µµ#µGµaµ—µœµŸµ¡µõ¶¶%¶Z¶ ¶Ï··C·ˆ·À¸	¸0¸‹¸’¸—¸š¸œ¸õ¹¹%¹Z¹£¹ÒººIº‘ºÉ»»<»—»»£»¦»¨¼¼-¼K¼„¼§¼Ê¼Û¼ı½½+½Y½­½Ö½î¾	¾+¾D¾s¾•¾¾Ã¾Å¾ı¿¿¿¿H¿p¿¿¬¿Ì¿Ş¿ü¿şÀ @À @-À @/À @<À @lÀ @nÀ @{À @šÀ @œÀ @©À @óÀ @õÀ AÀ A+À A-À A:À AWÀ AjÀ A…À AÀ A¢À A¤À A±À AæÀ BÀ B"À B:À B?À BAÀ BNÀ BoÀ B„À BœÀ B¡À B£À B°À BÅÀ C À CBÀ CGÀ CIÀ CVÀ C}À C¦À CİÀ CäÀ CæÀ DÀ DÀ DVÀ D]À DuÀ DzÀ D|À D›À DßÀ E&À EHÀ EMÀ EOÀ E\À EƒÀ EŸÀ E¡À E®À EÂÀ EÚÀ EşÀ FÀ FNÀ FzÀ FÀ F‚À F„À FêÀ GÀ G*À GcÀ G†À G§À GÇÀ GçÀ HÀ H,À HDÀ HfÀ HÀ H®À HĞÀ HêÀ IÀ I9À I[À I{À IŠÀ I•À IŸÀ I§À IÍÀ IÒÀ IÔÀ JÀ J5À JUÀ JmÀ JÀ JµÀ JÑÀ JÓÀ JàÀ KBÀ KDÀ KQÀ K€À K‚À KÀ KÄÀ KåÀ KıÀ LÀ LÀ LÀ L\À LŠÀ L¸À L½À L¿À LÌÀ LóÀ MÀ MÀ MÀ M2À MJÀ MnÀ MˆÀ M¾À MéÀ MîÀ MñÀ MóÀ NUÀ NuÀ N“À NÌÀ NïÀ OÀ O0À OPÀ O{À O•À O­À OÏÀ OèÀ PÀ P9À PSÀ P}À P¢À PÄÀ PäÀ PóÀ PşÀ QÀ QÀ Q6À Q;À Q=À QoÀ QœÀ Q¼À QÔÀ QõÀ RÀ R8À R:À RGÀ R©À R«À R¸À RçÀ RéÀ RöÀ S+À SLÀ SdÀ SiÀ SkÀ SxÀ SÃÀ SñÀ TÀ T$À T&À T3À TZÀ TvÀ TxÀ T…À T™À T±À TÕÀ TïÀ U%À UPÀ UUÀ UWÀ UdÀ U–À U™À U›À UãÀ V
+À V.À VLÀ V…À V¨À VÓÀ VêÀ W
+À WÀ W=À WQÀ WkÀ W™À WíÀ XÀ X.À XIÀ XkÀ X„À X³À XÕÀ XİÀ YÀ YÀ Y=À YNÀ YSÀ YUÀ Y‹À Y¬À YÙÀ YôÀ ZÀ Z.À ZUÀ ZdÀ Z„À Z–À Z˜À Z¥À ZÇÀ ZÉÀ ZÖÀ [À [À [À [3À [5À [BÀ [ŒÀ [À [›À [ÌÀ [øÀ \À \5À \MÀ \RÀ \TÀ \aÀ \~À \‘À \¬À \ÄÀ \ÉÀ \ËÀ \ØÀ ]À ].À ]IÀ ]aÀ ]fÀ ]hÀ ]uÀ ]–À ]«À ]ÃÀ ]ÈÀ ]ÊÀ ]×À ]ìÀ ^GÀ ^iÀ ^nÀ ^pÀ ^À ^ÓÀ _À _<À _AÀ _CÀ _PÀ _wÀ _“À _•À _¢À _¶À _ÎÀ _òÀ `À `BÀ `nÀ `sÀ `vÀ `xÀ ` À `¥À `òÀ aÀ aÀ aÀ avÀ a†À a¯À aãÀ b À b"À bWÀ b‰À b‹À b´À b»À cÀ c+À c2À c‡À c¯À c¶À cëÀ d?À dZÀ dÀ dèÀ eÀ e;À eeÀ e À eıÀ f'À fPÀ fzÀ f§À fûÀ g&À g|À g¦À gÏÀ gùÀ h(À h‚À h¬À hÕÀ hÿÀ iÀ iÀ iÀ iHÀ icÀ ixÀ iÀ iÀ i˜À iÊÀ iíÀ j$À jFÀ jsÀ jÎÀ kÀ k$À kaÀ k†À kÀ kÀ k¡À k¦À k¨À kíÀ kôÀ l@À lGÀ l˜À lÒÀ lÙÀ m)À m~À mÄÀ möÀ nÀ nÀ nÀ n)À nOÀ nxÀ n³À nğÀ oÀ o&À ocÀ orÀ oÆÀ oñÀ oıÀ p6À prÀ pÀ p¨À péÀ q)À qTÀ q_À qfÀ qkÀ qmÀ q»À qÿÀ r2À r7À r9À rFÀ rSÀ r€À r±À rÂÀ räÀ sÀ sÀ sÀ sAÀ s\À sŒÀ s©À s¼À sİÀ sòÀ súÀ sÿÀ tÀ tÀ tÀ tTÀ t‹À tœÀ t¾À tÜÀ tÿÀ uÀ uÀ uDÀ u_À uÀ u¬À uÃÀ uÖÀ u÷À vÀ vÀ vÀ vÀ v(À vcÀ v›À vÅÀ väÀ wÀ w:À wBÀ wlÀ w‡À w·À wÔÀ wõÀ xÀ x3À xJÀ xRÀ xWÀ xYÀ xfÀ xÀ xÓÀ xıÀ yÀ yJÀ yuÀ y}À y¥À yÀÀ yğÀ zÀ z.À zMÀ zlÀ zƒÀ z‹À zÀ z’À zŸÀ z¬À zëÀ {%À {PÀ {‚À { À {±À {ÓÀ {ñÀ |À |À |9À |TÀ |„À |¡À |¸À |ŞÀ }À }À }8À }MÀ }UÀ }ZÀ }]À }_À }xÀ }¤À }¼À }¾À }úÀ }ÿÀ ~IÀ ~›À ~çÀ 7À vÀ {À ¾À şÀ €À €QÀ €ŸÀ €íÀ 4À …À À ¢À ½À ÂÀ ‚À ‚ZÀ ‚©À ‚úÀ ‚ÿÀ ƒJÀ ƒœÀ ƒáÀ ƒæÀ „7À „QÀ „À „™À „´À „ÎÀ „çÀ …À …À …6À …OÀ …|À …°À …·À †À †FÀ †eÀ †ËÀ ‡À ‡*À ‡UÀ ‡ZÀ ‡\À ‡ŸÀ ‡¦À ‡ñÀ ˆ)À ˆ0À ˆ‚À ˆÍÀ ‰À ‰qÀ ‰ÃÀ ŠÀ Š$À Š+À Š<À ŠCÀ Š”À ŠªÀ ŠüÀ ‹À ‹jÀ ‹†À ‹–À ‹àÀ Œ%À Œ_À ŒdÀ ŒqÀ Œ’À Œ”À Œ¡À ŒÕÀ Œ×À ŒäÀ À PÀ rÀ wÀ yÀ ©À «À ôÀ "À )À tÀ ·À ÉÀ îÀ À HÀ dÀ €À ¢À ÄÀ ËÀ ,À eÀ jÀ lÀ ©À ÈÀ ×À ŞÀ ‘cÀ ‘hÀ ‘jÀ ‘wÀ ‘®À ‘ÔÀ ‘ÙÀ ‘ÛÀ ’À ’#À ’pÀ ’©À ’òÀ “0À “7À “~À “ÅÀ ”À ”AÀ ”}À ”À ”ÉÀ ”ĞÀ •À •dÀ •µÀ •ŞÀ •ìÀ –À –À –aÀ –ŠÀ –‘À –áÀ —-À —uÀ —ÀÀ —ÎÀ —öÀ —øÀ ˜IÀ ˜pÀ ˜wÀ ˜ÃÀ ™À ™+À ™2À ™}À ™—À ™À ™íÀ š6À š…À šÀ š¤À šòÀ ›À ›À ›^À ›®À ›ùÀ œÀ œÀ œGÀ œIÀ œ›À œËÀ œÒÀ $À xÀ À ”À äÀ 4À €À •À £À ÓÀ ÕÀ úÀ ŸÀ ŸQÀ Ÿ¢À Ÿ±À Ÿ¸À  À  ZÀ  À  ­À  ¯À  øÀ  ÿÀ ¡PÀ ¡¢À ¡éÀ ¢CÀ ¢sÀ ¢uÀ ¢²À ¢óÀ £À £À £dÀ £–À £ÛÀ ¤À ¤`À ¤gÀ ¤²À ¥À ¥BÀ ¥IÀ ¥‚À ¥ÑÀ ¦À ¦À ¦eÀ ¦¦À ¦îÀ ¦õÀ §AÀ §À §ŞÀ ¨À ¨À ¨LÀ ¨„À ¨¾À ¨ÆÀ ©À ©À ©À ©À ©5À ©ˆÀ ©×À ª'À ªnÀ ªÇÀ ªÉÀ ªåÀ ªüÀ «_À «~À «£À «ªÀ «ñÀ «óÀ ¬0À ¬…À ¬ŒÀ ¬‘À ¬“À ¬ À ¬¾À ¬×À ­'À ­PÀ ­UÀ ­WÀ ­dÀ ­À ­èÀ ®;À ®MÀ ®RÀ ®TÀ ®ˆÀ ®œÀ ®À ®ØÀ ®óÀ ®õÀ ¯8À ¯?À ¯À ¯İÀ °À °eÀ °•À °—À °°À °·À ±À ±UÀ ±ŒÀ ±“À ±áÀ ²À ²À ²À ²+À ²rÀ ²tÀ ²¯À ²ÏÀ ²ÖÀ ³À ³CÀ ³JÀ ³›À ³ÏÀ ³ÖÀ ´$À ´fÀ ´ÊÀ ´ÌÀ µÀ µÀ µbÀ µ®À µÖÀ µİÀ ¶,À ¶8À ¶?À ¶ˆÀ ¶§À ¶®À ¶üÀ ·MÀ ·…À ·ŒÀ ·ÛÀ ¸*À ¸nÀ ¸—À ¸ÑÀ ¸ÓÀ ¹À ¹;À ¹BÀ ¹’À ¹§À ¹ìÀ ºÀ º5À º‰À ººÀ ºÃÀ ºÈÀ ºÊÀ »À »2À »eÀ »—À »®À »ÖÀ »ßÀ »äÀ »æÀ »óÀ ¼VÀ ¼oÀ ¼–À ¼İÀ ½À ½-À ½„À ½‹À ½À ½’À ½ßÀ ¾.À ¾hÀ ¾šÀ ¾ŸÀ ¾¡À ¾¸À ¾ºÀ ¿À ¿5À ¿<À ¿pÀ ¿wÀ ¿»À ÀÀ À1À À@À ÀqÀ À«À À¶À À½À ÁÀ ÁZÀ Á£À ÁÉÀ Â&À ÂSÀ Â…À ÂœÀ Â¿À ÂĞÀ ÂÙÀ ÂõÀ ÃÀ ÃÀ Ã"À Ã$À Ã1À ÃZÀ Ã|À Ã‡À Ã©À ÃºÀ ÃßÀ ÃæÀ ÃëÀ ÃíÀ ÄÀ ÄÀ Ä"À ÄkÀ ÄŒÀ Ä´À ÄòÀ ÅÀ ÅÀ ÆÀ Æ+À ÆŒÀ Æ´À Æ»À ÆñÀ Ç=À Ç}À ÇÀ ÇÈÀ ÈÀ È=À ÈGÀ ÈNÀ ÈˆÀ ÈÀ ÈÀ È¼À ÈÃÀ ÉÀ ÉdÀ ÉºÀ ÉÁÀ ÊÀ ÊdÀ Ê­À ÊÆÀ ÊòÀ ËÀ Ë4À ËSÀ Ë^À Ë~À Ë‡À ËŒÀ ËÀ ËŞÀ ÌÀ ÌÀ Ì]À Ì©À Ì¹À ÌÀÀ ÍÀ ÍPÀ ÍRÀ ÍŸÀ ÍÌÀ ÍÓÀ Î%À ÎnÀ ÎuÀ ÎÄÀ ÏÀ ÏÀ Ï7À Ï>À Ï‚À ÏÒÀ ÏêÀ ÏñÀ Ğ;À ĞfÀ ĞmÀ Ğ½À ÑÀ ÑYÀ Ñ¢À Ñ´À ÑıÀ ÒLÀ ÒNÀ Ò™À ÒÉÀ ÒĞÀ ÓÀ ÓoÀ Ó‚À Ó‰À Ó¯À ÓãÀ ÓåÀ Ô2À ÔjÀ ÔqÀ ÔÀÀ ÕÀ ÕÀ Õ#À ÕtÀ ÕÂÀ ÖÀ ÖcÀ Ö˜À ÖŸÀ ÖîÀ ×8À ×sÀ ×zÀ ×ÈÀ ×úÀ ØJÀ ØšÀ Ø¸À ØİÀ ØøÀ Ù<À ÙDÀ ÙŠÀ ÙÀ Ù‘À ÙáÀ ÙÿÀ ÚÀ Ú`À Ú¨À ÚËÀ ÚÖÀ ÚåÀ ÚöÀ Û#À Û*À Û/À Û1À ÛxÀ ÛªÀ ÛàÀ ÜÀ ÜÀ ÜZÀ ÜaÀ Ü²À ÜñÀ İÀ İÀ İbÀ İ„À İ‹À İÃÀ İçÀ İíÀ Ş8À ŞwÀ Ş¶À ŞŞÀ ßÀ ß7À ßXÀ ßyÀ ß€À ß…À ß‡À ß©À ßÇÀ ßÌÀ ßÎÀ àÀ à!À àoÀ à¹À àâÀ àéÀ á2À á„À áÎÀ âÀ âfÀ âmÀ â½À â×À âôÀ ã	À ãJÀ ãpÀ ã„À ã‰À ã‹À ã½À ãòÀ ä$À ä&À äTÀ ä·À ä¹À å À åQÀ åÀ å—À åîÀ æÀ æ'À æhÀ æ}À æĞÀ çÀ ç(À ç-À ç/À çÀ çÀ çÁÀ èÀ è%À è'À èYÀ èµÀ è»À è½À éÀ éÀ é>À é@À éˆÀ éÀ é¤À éãÀ éêÀ ê1À êDÀ êKÀ êšÀ êæÀ ë3À ë:À ëŒÀ ëÚÀ ì%À ìnÀ ìœÀ ì£À ìîÀ í<À ífÀ íÀ í¦À íËÀ íéÀ íğÀ íòÀ îAÀ îRÀ îYÀ îªÀ îëÀ ïÀ ï1À ï6À ï8À ïNÀ ïbÀ ïdÀ ïÆÀ ï×À ğ8À ğ^À ğŠÀ ğ¹À ñ.À ñxÀ ñ¢À ñ«À ñĞÀ ñïÀ ñøÀ ò À òÀ òÀ òXÀ òÀ òˆÀ òÙÀ ó*À ólÀ ózÀ óºÀ óÜÀ ô=À ôBÀ ôDÀ ôŒÀ ô©À ôÄÀ õÀ õÀ õ3À õaÀ õˆÀ õ«À õëÀ ö1À ö=À öGÀ öNÀ öSÀ öUÀ öoÀ ö–À ö¹À öÒÀ öÙÀ öîÀ öğÀ ÷)À ÷À ÷·À ÷ÄÀ ÷ÎÀ øÀ øQÀ ø„À ø¯À øÒÀ øàÀ øçÀ øéÀ ùÀ ùGÀ ù‡À ùÅÀ úÀ ú0À ú¦À úÊÀ úéÀ ûCÀ ûUÀ ûuÀ û€À ûÆÀ ûÿÀ üÀ ü¤À üÒÀ üŞÀ üîÀ ıÀ ı#À ısÀ ı À ı©À ı±À ıíÀ ş>À şŒÀ şÚÀ ÿ&À ÿOÀ ÿnÀ ÿwÀ ÿ À ÿÉÀ ÿÒÀ ÿçÀ ÿïÀ À kÀ À •À À áÀ	À3ÀÀíÀOÀ›ÀÀ.ÀNÀqÀŒÀéÀÀ'À?ÀKÀ\ÀeÀ±ÀüÀLÀ˜ÀçÀ3ÀÀ·ÀÁÀÀYÀ§À÷ÀDÀÀÜÀ	'À	gÀ	qÀ	ÀÀ
+
+À
+ZÀ
+À
+™À
+äÀ3ÀÀ ÀÁÀÎÀ,À’ÀõÀYÀ¶ÀØÀõÀ"ÀiÀ’ÀÀ§ÀÙÀ%ÀFÀdÀ…ÀÀÖÀÀ8ÀŒÀšÀÆÀïÀÀ#ÀKÀ†ÀØÀóÀÀIÀ[ÀjÀ•ÀÇÀôÀÀNÀ`ÀoÀ}À‰À“À·ÀÆÀñÀéÀóÀ)À0À2ÀqÀÀêÀÀ,À4ÀUÀ²ÀÍÀÛÀ%À>ÀSÀoÀzÀ©ÀËÀĞÀÒÀ7ÀLÀœÀÜÀ%À`ÀšÀóÀÀÀÀ”ÀæÀÀÀ À5ÀLÀÁÀÃÀğÀ=ÀÀËÀÚÀÀEÀZÀÀ¤ÀÈÀîÀ÷ÀÀ5À\ÀcÀeÀzÀŞÀãÀåÀ6ÀyÀ¡ÀÏÀ À GÀ †À ³À µÀ ÿÀ!À!RÀ!£À!ñÀ"@À"iÀ"kÀ"ºÀ#	À#À#\À#®À#õÀ#üÀ$MÀ$›À$ïÀ%=À%OÀ%vÀ%xÀ%ÄÀ%üÀ&À&UÀ&¢À&áÀ'/À'À'ÊÀ'ÑÀ'âÀ'éÀ(5À(…À(ĞÀ(îÀ(ûÀ)#À)vÀ)€À)ˆÀ)•À)ÉÀ*À*À*$À*‡À*”À*¾À+À+=À+GÀ+OÀ+\À+„À+ĞÀ+ÚÀ+âÀ+ïÀ,À,cÀ,™À,£À,«À,¸À,ŞÀ-+À-vÀ-€À-ˆÀ-•À-»À.À.À.À.$À.MÀ.šÀ.¤À.¬À.¹À.áÀ/-À/7À/?À/DÀ/FÀ/„À/•À/ÌÀ/ïÀ0À0tÀ0œÀ0ÌÀ0ÚÀ0æÀ0ïÀ1À1À1À1À1fÀ1wÀ1¬À1ùÀ2JÀ2šÀ2²À2âÀ3À3%À3ˆÀ3°À3àÀ3îÀ3úÀ4À4À4"À4'À4)À4vÀ4‡À4¼À4ßÀ4ÿÀ5bÀ5ŠÀ5ºÀ5ÈÀ5ÔÀ5İÀ5ñÀ5üÀ6À6À6RÀ6cÀ6§À6ÊÀ6êÀ7À7kÀ7{À7£À7ÓÀ7áÀ7íÀ7öÀ8
+À8À8À8À8jÀ8yÀ8€À8ÎÀ9À9cÀ9®À9ûÀ:LÀ:SÀ:›À:¢À:³À:ºÀ;
+À;À;EÀ;fÀ;À;ëÀ<+À<`À<ªÀ<´À=À=À=hÀ=oÀ=tÀ=vÀ=¼À=ÃÀ>À>cÀ>¡À>¿À>ÑÀ>æÀ>ûÀ?%À?IÀ?qÀ?~À?ÒÀ@À@dÀ@À@×À@ãÀAÀA!ÀAPÀAmÀA†ÀAÜÀB
+ÀBÀBÀBpÀB¯ÀBøÀCIÀC–ÀCäÀD ÀDlÀDÀD·ÀDâÀDôÀEkÀE¹ÀEÄÀEÍÀEÔÀFÀF4ÀFfÀF¦ÀFÌÀFåÀFüÀG%ÀG'ÀG‹ÀGµÀGÒÀGÜÀH%ÀHsÀH—ÀHÀHÛÀHİÀI%ÀIoÀIqÀIÃÀJÀJ!ÀJ[ÀJ‰ÀJÃÀJğÀK*ÀKMÀK‡ÀK¹ÀK»ÀKıÀL7ÀLkÀLmÀL›ÀLÀLÀÀM3ÀMpÀMwÀM|ÀMÀMÀMÍÀNÀNÀNgÀNuÀNzÀN¹ÀNÿÀOÀOSÀOlÀOqÀO¸ÀOøÀPÀPTÀPaÀP{ÀP—ÀP®ÀPĞÀPÕÀP×ÀQ)ÀQ0ÀQxÀQÀÀRÀRCÀR¦ÀRßÀRáÀSÀScÀS–ÀSÀSÙÀTÀTXÀTnÀT±ÀTòÀUÀU&ÀU_ÀUdÀUfÀU®ÀUÖÀUØÀUåÀUúÀVÀV$ÀV)ÀV+ÀV=ÀV?ÀVLÀV•ÀV—ÀV¤ÀVÈÀVÊÀWÀWfÀW®ÀW»ÀXÀXÀX*ÀX[ÀX]ÀXjÀXªÀX¬ÀX¹ÀYÀYJÀYaÀY€ÀYŸÀYÍÀYÖÀYğÀZÀZ?ÀZ˜ÀZÇÀZãÀZìÀ[À[=À[FÀ[KÀ[MÀ[ZÀ[•À[¦À[ÏÀ[åÀ[îÀ[ûÀ\-À\uÀ\¿À\øÀ]À]À]À]BÀ]kÀ]ÈÀ]ıÀ^	À^À^€À^ÄÀ^ÔÀ^òÀ_À_À_?À_YÀ_yÀ_¦À_·À`À`À`À`#À`%À`TÀ`{À`ªÀ`·ÀaÀa8ÀaZÀaÀaœÀaÎÀbÀbCÀb¥Àb·ÀbÇÀbÕÀbóÀc Àc$ÀcGÀcgÀcŠÀc¥ÀcÕÀdÀdFÀd¥ÀdµÀdÃÀdÏÀdëÀdôÀeÀeDÀehÀesÀeÀe™ÀeÀe Àe­ÀeØÀfÀfAÀfwÀf|Àf~Àf‹Àf«Àg	ÀgVÀgkÀgˆÀg³ÀgËÀgöÀgûÀgıÀh(Àh/ÀhvÀhœÀhåÀhçÀi"ÀiVÀi„Ài­ÀiüÀjÀj'Àj1Àj9Àj‡ÀjÎÀkÀkÀkÀk'Àk]Àk¹ÀlÀl!ÀlDÀloÀltÀlvÀlƒÀlœÀl±ÀlàÀmÀm#Àm(Àm*ÀmOÀmpÀmrÀmÀmÓÀmÕÀmâÀmşÀn*ÀnNÀnSÀnUÀnbÀn~Àn©ÀnÍÀoÀoYÀo^Ào`ÀomÀoÀo«Ào°Ào²ÀoëÀoíÀp:ÀpGÀp]ÀprÀp}Àp§ÀpÔÀpşÀq(ÀqUÀqŠÀqÂÀqïÀr5Àr\ÀrÀrîÀrÿÀs5Às‘ÀsªÀtÀt$Àt5ÀtDÀtQÀt\ÀteÀtˆÀt™ÀtÄÀtËÀtĞÀtÒÀtßÀuÀu4Àu^Àu€Àu…Àu‡ÀuÔÀuìÀvÀvJÀvOÀvQÀv^ÀvwÀvÀvÃÀváÀvéÀvÿÀw'ÀwDÀwFÀwjÀw£ÀwÙÀx Àx0Àx_Àx‹ÀxÕÀxìÀxõÀx÷Ày%ÀynÀy»ÀzÀz\Àz¬ÀzÑÀzÓÀ{À{4À{?À{AÀ{†À{ªÀ{ÖÀ|À|'À|0À|LÀ|UÀ|ZÀ|\À|iÀ|‚À|ªÀ|ÕÀ|ğÀ|õÀ|÷À}À}*À}RÀ}¡À}¦À}¨À}µÀ}ÓÀ}óÀ}õÀ~
+À~À~,À~cÀ~À~ÃÀÀ!ÀSÀŠÀ–ÀÖÀïÀøÀ€À€À€~À€ƒÀ€…À€’À€§À€¾À€æÀÀÀ6À;À>À@ÀÀœÀ¡ÀÌÀ‚À‚À‚[À‚¨À‚ÑÀƒÀƒmÀƒ»ÀƒÿÀ„<À„À„˜À„À„îÀ…/À…oÀ…tÀ…À…ÙÀ†À†_À†fÀ†oÀ†ƒÀ†´À†ñÀ†øÀ‡BÀ‡|À‡ŠÀ‡ŒÀ‡ØÀˆ#Àˆ7Àˆ>Àˆ‡Àˆ¬Àˆ³ÀˆşÀ‰HÀ‰YÀ‰[À‰«À‰ÅÀ‰ÌÀŠÀŠTÀŠ[ÀŠÀŠåÀ‹7À‹gÀ‹uÀ‹wÀ‹¦À‹­À‹şÀŒOÀŒ™ÀŒêÀ:ÀAÀ’ÀàÀ-ÀvÀ®ÀµÀÀGÀ˜ÀêÀÀÀÀiÀwÀ~ÀÌÀ‘
+À‘À‘\À‘¨À‘öÀ’,À’uÀ’|À’ÍÀ“À“À“À“À“OÀ“QÀ““À“ÜÀ”À”À”fÀ”ªÀ”ØÀ”İÀ•À•mÀ•»À–	À–7À–<À–ŠÀ–ÛÀ—-À—zÀ—ÈÀ˜À˜eÀ˜²À˜ÌÀ˜ÑÀ™À™SÀ™—À™¥À™ªÀ™ñÀš1Àš?ÀšˆÀš•Àš¯ÀšËÀšâÀšäÀ›#À›(À›*À›wÀ›~À›ÆÀœÀœRÀœ‘ÀœïÀ#À%À_À¢ÀÕÀÜÀÀ\À—À­ÀëÀŸ'ÀŸOÀŸVÀŸŠÀŸÀŸ‘ÀŸÀŸ½ÀŸÖÀŸØÀŸåÀ 
+À À À 5À fÀ ¹À ÉÀ ÎÀ ĞÀ İÀ¡*À¡,À¡OÀ¡pÀ¡À¡¾À¡âÀ¡äÀ¢!À¢(À¢xÀ¢³À¢ÿÀ£MÀ£À£–À£äÀ£ëÀ¤"À¤\À¤šÀ¤œÀ¤©À¤ÖÀ¥À¥À¥	À¥À¥0À¥~À¥ÆÀ¥ÕÀ¥ÜÀ¥øÀ¥ıÀ¥ÿÀ¦À¦,À¦zÀ¦ÂÀ¦ÑÀ¦ØÀ¦úÀ¦ÿÀ§À§À§8À§aÀ§ŒÀ§‘À§“À§ÌÀ§ÎÀ§ÛÀ¨À¨,À¨zÀ¨ˆÀ¨°À¨·À¨¼À¨¾À¨òÀ©#À©{À©‚À©À©ÆÀªÀªjÀªºÀ« À«PÀ«}À«‹À«»À«ÂÀ«ÇÀ«ÉÀ«ÖÀ«òÀ¬À¬?À¬MÀ¬hÀ¬oÀ¬tÀ¬vÀ¬“À¬ÄÀ­À­"À­WÀ­wÀ­~À­¨À­ÆÀ­ğÀ®À®&À®LÀ®†À®£À®ÃÀ¯À¯CÀ¯JÀ¯OÀ¯QÀ¯~À¯›À¯ÓÀ¯êÀ°LÀ°tÀ°˜À°ŸÀ°¤À°¦À°¾À±À±À±?À±UÀ±zÀ±|À±¿À±ÍÀ±îÀ²À²À²-À²4À²uÀ²ÏÀ³À³%À³AÀ³FÀ³HÀ³£À³×À³ÙÀ´9À´]À´_À´ À´ÜÀµ"ÀµdÀµÀµÈÀµîÀ¶À¶9À¶_À¶ŒÀ¶©À¶ĞÀ¶ùÀ·À·bÀ·“À·ŞÀ·êÀ¸(À¸IÀ¸bÀ¸mÀ¸‰À¸’À¸°À¸ûÀ¹À¹?À¹SÀ¹sÀ¹²À¹¿À¹ÈÀ¹ÏÀ¹ÑÀºÀºÀºÀº]ÀºdÀº¶ÀºüÀ»<À»qÀ»xÀ»¼À»éÀ»ëÀ¼8À¼?À¼‰À¼ÓÀ½À½À½dÀ½±À½ŞÀ½ëÀ¾À¾:À¾†À¾”À¾·À¾¾À¾ÃÀ¾ÅÀ¾÷À¿À¿CÀ¿`À¿œÀ¿ÜÀ¿şÀÀÀÀÀÀ*ÀÀIÀÀ{ÀÀÉÀÀêÀÁÀÁ9ÀÁgÀÁvÀÁ¦ÀÁÊÀÂ*ÀÂÀÂ­ÀÂÌÀÂÜÀÃÀÃÀÃ$ÀÃNÀÃyÀÃ¬ÀÃØÀÃêÀÃõÀÄ#ÀÄtÀÄÁÀÄıÀÅ>ÀÅƒÀÅ‘ÀÅÌÀÆÀÆÀÆ?ÀÆkÀÆ¤ÀÆ²ÀÆ½ÀÆÄÀÆÉÀÆËÀÆØÀÇ"ÀÇEÀÇnÀÇ¢ÀÇÍÀÈ3ÀÈfÀÈœÀÈ®ÀÈ¹ÀÈéÀÉÀÉVÀÉaÀÉhÀÉmÀÉoÀÉ|ÀÉáÀÊÀÊ0ÀÊOÀÊsÀÊÅÀÊïÀË!ÀË(ÀËTÀËsÀË‘ÀË´ÀËĞÀËİÀËíÀÌÀÌ(ÀÌ1ÀÌ[ÀÌ€ÀÌ‰ÀÌÀÌÀÌÀÌŞÀÌïÀÍÀÍ'ÀÍ0ÀÍ=ÀÍoÀÍ·ÀÎÀÎ:ÀÎDÀÎOÀÎQÀÎqÀÎ|ÀÎœÀÎºÀÎÛÀÎùÀÏÀÏ/ÀÏ]ÀÏ ÀÏ¬ÀÏ¶ÀÏÊÀÏÛÀÏşÀĞÀĞ
+ÀĞÀĞÀĞ2ÀĞYÀĞ~ÀĞœÀĞ¤ÀĞºÀĞÏÀĞëÀÑ)ÀÑ.ÀÑ0ÀÑ=ÀÑ}ÀÑ³ÀÑÙÀÒ8ÀÒ|ÀÒÀÒæÀÓ@ÀÓ›ÀÓíÀÓõÀÔÀÔÀÔÀÔ&ÀÔ;ÀÔRÀÔqÀÔ•ÀÔ«ÀÔ°ÀÔ²ÀÔ¿ÀÕÀÕ>ÀÕrÀÕ ÀÕÚÀÕïÀÕùÀÖ ÀÖ<ÀÖ ÀÖ¥ÀÖ§ÀÖ´ÀÖíÀ×>À×À×¶ÀØÀØMÀØ‹ÀØ·ÀØĞÀÙ!ÀÙkÀÙËÀÙĞÀÙÒÀÙßÀÚÀÚiÀÚ»ÀÚáÀÛ-ÀÛoÀÛ­ÀÜÀÜTÀÜÀÜ¢ÀÜ¥ÀÜ§ÀÜøÀİÀİÀİdÀİÀİ”ÀİçÀŞ'ÀŞZÀŞ–ÀŞÙÀŞàÀß+ÀßcÀßjÀßŸÀß¯ÀßãÀà(ÀàcÀàhÀàÌÀáÀá$Àá&ÀámÀátÀá›Àá¢ÀáóÀâ/Àâ€Àâ¿ÀâôÀãÀã;ÀãgÀã™ÀãÒÀä$ÀäjÀä•Àä—Àä¤ÀäÆÀäÈÀäÕÀåÀåÀåÀå=Àå?Àå™ÀåæÀæ0Àæ|Àæ©ÀæØÀæûÀç3ÀçGÀç\ÀçqÀçÂÀçïÀè+Àè@ÀèNÀèyÀèÀèÌÀèÓÀèøÀé,ÀéVÀé‚ÀéŠÀéÀé£Àé¥ÀéÄÀéÆÀéÓÀêÀêÀêÀêRÀêŠÀêÓÀë!Àë5Àë<ÀëlÀë©ÀëäÀëéÀëëÀìÀì
+ÀìÀìRÀìTÀìaÀì’Àì•Àì—ÀìÌÀìğÀìòÀìÿÀí"Àí$Àí1ÀíaÀícÀízÀí}ÀíÀíŸÀí¡ÀíÁÀíøÀîMÀî_ÀîuÀî‹ÀîŸÀîõÀîø   €ˆ/// @docImport 'dart:io';
+///
+/// @docImport 'controller.dart';
+/// @docImport 'test_pointer.dart';
+/// @docImport 'widget_tester.dart';¥  »Ï Ö  ú  ‚(  ‚S  ‚|  ‚¦  ‚Ğ  ‚ù ƒ0ƒGƒJ  ƒ~  ƒ½  ƒå „
+„„„G „U„ƒ„„œ„Ÿ  „Ô…" …,  …D  …]  …y  …œ  …½  …ë  †  †3      •N•o•q      •x•x•}   •‹•‹•   •••¢   •¶•¶•»  •H•H€‡•p   –•ÕQ–9/// The accessibility message announced by the framework. –t–-M–t9/// The ID of the view that the announcement was sent to. –Ô–`–Ô;/// The direction in which the text of the [message] flows. —I–èn—II/// Determines the assertiveness level of the accessibility announcement.    “8“8„"•!Ù/// Accessibility announcement data passed to [SemanticsService.sendAnnouncement] captured in a test.
+///
+/// This class is intended to be used by the testing API to store the announcements
+/// in a structured form so that tests can verify announcement details. The fields
+/// of this class correspond to parameters of the [SemanticsService.sendAnnouncement] method.
+///
+/// See also:
+///
+///  * [WidgetTester.takeAnnouncements], which is the test API that uses this class.  —‘ —¡      —©—©—·   —È—È2—è   ˜˜˜   ˜˜˜ ˜/˜C˜E˜a˜i˜v˜k—‘—‘   ˜É˜»˜°˜»  ˜ê˜Ï%˜ê  ™˜ù0™  ™D™.!™D  ™^™T™^  ™‹™j)™‹   ™š™›™š™šE™²   ™å™æ™å™åIš   š4š5š4š4\š]   š–š—š–š–Ršº   šîšïšîšî?›   ›3›4›3›3§›W   œàœáœàœàSœù   9:99Q`   ‘K°   áâáá'ö   B.   VWVVCv   Ÿ ŸŸCÇ     ŸŸŸ
+   ŸŸŸ èéèè[ú    ŸkŸkŸ~ ŸIŸJŸIŸI?Ÿ[  —^—^ˆ-—d   ©ü ª      ªªª'   ª7ª72ªW   ªpªpª~   ª“ª“
+ª™   ª¤ª¤ª´   ªÆªÆªÎ #ªİªãªêªåªíªóª÷« ªøªı«««&««)«7«8«=«T«>«D«H«S«I«O«_«f«n«h«q«ˆ«««“«”©ü©ü‚š   	 ¬»¬œ(¬»  ¬ã¬É(¬ã  ¬û¬ö
+¬û  ­­­  ­,­%­, ­K­<­7­< ­i­Z­U­Z ­ˆ­x­s­x ´à´Ó´Î´Ó   ­”­•­”­”a­ª   ­û­ü­û­û(®   ®)®*®)®)S®?   ®‚®ƒ®‚®‚2®˜   ®º®»®º®º2®Ğ   ®ò®ó®ò®ò4¯   ´š´›´š´š0´°  	   ¯F¯F	¯K ¯,¯-¯,¯,q¯>    ¯Ä¯Ä¯Ó ¯£¯¤¯£¯£€—¯µ    °[°[°b °@°A°@°@\°R   °¢°£°¢°¢€ °´    ±g±g±l ±H±I±H±H€Ç±Z    ²4²4²9 ²²²²€Ä²'    ²ÿ²ÿ³   ³³³ ²ß²à²ß²ß€â²ñ    ³Ç³Ç€Í³Ì   ´ì´í´ì´ì€®´ş  ©¢©¢‹û©¨   ¼ ¼)      ¼1¼1¼?   ¼O¼O2¼o   ¼ˆ¼ˆ¼–   ¼«¼«¼Á   ¼Î¼Î
+¼Ô   ¼ß¼ß¼ï   ½½½	 &½½ ½"½2½8½?½:½B½H½L½U½M½R½`½m½{½o½~½Œ½½’½©½“½™½½¨½½¤½´½»½Ã½½½Æ½İ½â½ã½è½é¼¼ƒ    ¿<¿.¿<  ¿f¿J#¿f  ¿Œ¿r(¿Œ  ¿¤¿Ÿ
+¿¤  ¿½¿®¿½  ¿Õ¿Î¿Õ ¿ô¿å¿à¿å À E—À EŠÀ E…À EŠ   À @ À @À @ À @ +À @   À @1À @2À @1À @19À @X   À @pÀ @qÀ @pÀ @p(À @ˆ   À @À @ŸÀ @À @SÀ @´   À @÷À @øÀ @÷À @÷2À A   À EQÀ ERÀ EQÀ EQ0À Eg     À AIÀ AI	À AN À A/À A0À A/À A/qÀ AA    À AÇÀ AÇÀ AÖ À A¦À A§À A¦À A¦€—À A¸    À B^À B^À Be À BCÀ BDÀ BCÀ BC\À BU   À B¥À B¦À B¥À B¥€ À B·    À CjÀ CjÀ Co À CKÀ CLÀ CKÀ CK-À C]    À D~À D~€ÍÀ Dƒ   À E£À E¤À E£À E£€ÚÀ Eµ  »¨»¨ŠØ»®   À Fì À G      À GÀ GÀ G   À G.À G.2À GN   À GgÀ GgÀ Gu   À GŠÀ GŠÀ G˜   À G«À G«À G¹   À GËÀ GËÀ GÙ   À GëÀ Gë$À H	 À HÀ H!À H#À H3À H8À H9À H>À H?À FìÀ Fì‚ä    À IüÀ IÖ/À Iü  À J$À J
+(À J$  À JFÀ J7À JF  À J_À JWÀ J_  À J€À JoÀ J€  À J«À J"À J«  À J½À J·À J½ À MÀ LúÀ LõÀ Lú   À JÕÀ JÖÀ JÕÀ JÕkÀ Jë   À KFÀ KGÀ KFÀ KF8À Kl   À LÁÀ LÂÀ LÁÀ LÁ0À L×     À K¥À K¥À K´ À K„À K…À K„À K„|À K–    À L(À L(À L.   À L:À L:À LL À LÀ LÀ LÀ L€µÀ L   À MÀ MÀ MÀ M€ÙÀ M%  À F„À F„‡kÀ FŠ   À NW À Nq      À NyÀ NyÀ N‡   À N—À N—2À N·   À NĞÀ NĞÀ NŞ   À NóÀ NóÀ O   À OÀ OÀ O"   À O4À O4À OB   À OTÀ OT$À Or À O‚À OŠÀ OŒÀ OœÀ O¡À O¢À O§À O¨À NWÀ NW‚â    À QcÀ Q?-À Qc  À Q‹À Qq(À Q‹  À Q­À QÀ Q­  À QÆÀ Q¾À QÆ  À QçÀ QÖÀ Qç  À RÀ Q÷"À R  À R$À RÀ R$ À TnÀ TaÀ T\À Ta   À R<À R=À R<À R<kÀ RR   À R­À R®À R­À R­8À RÓ   À T(À T)À T(À T(0À T>   À UYÀ UZÀ UYÀ UY;À Ut     À SÀ SÀ S À RëÀ RìÀ RëÀ Rë|À Rı    À SÀ SÀ S•   À S¡À S¡À S³ À SmÀ SnÀ SmÀ Sm€µÀ S   À TzÀ T{À TzÀ Tz€ÙÀ TŒ  À MóÀ Mó‡¤À Mù   À V À V*    	  À V2À V2À V@   À VPÀ VP2À Vp   À V‰À V‰À V—   À V¬À V¬$À VÊ   À V×À V×À VÜ   À VîÀ VîÀ Vü   À WÀ W
+À W   À WÀ WÀ W/   À WAÀ WAÀ WI &À WXÀ W`À WbÀ WrÀ WxÀ WÀ WzÀ W‚À WˆÀ WŒÀ W•À WÀ W’À W À W­À W»À W¯À W¾À WÌÀ WÍÀ WÒÀ WéÀ WÓÀ WÙÀ WİÀ WèÀ WŞÀ WäÀ WôÀ WûÀ XÀ WıÀ XÀ XÀ X"À X#À X(À X)À VÀ VƒE   	 À YÀ YW1À Y  À Y¢À YÀ Y¢  À YÈÀ Y®(À YÈ  À ZÀ YöÀ Z  À ZGÀ Z0"À ZG  À Z\À ZW
+À Z\  À ZuÀ ZfÀ Zu  À ZÀ Z†À Z À _‹À _~À _yÀ _~   À ZšÀ Z›À ZšÀ Zš+À Z°   À ZËÀ ZÌÀ ZËÀ ZË8À Zñ   À [	À [
+À [	À [	(À [!   À [7À [8À [7À [7SÀ [M   À _EÀ _FÀ _EÀ _E0À _[     À [¬À [¬À [Á À [À [‘À [À [€ÀÀ [¢    À \pÀ \p	À \u À \VÀ \WÀ \VÀ \VqÀ \h    À \îÀ \îÀ \ı À \ÍÀ \ÎÀ \ÍÀ \Í€—À \ß    À ]…À ]…À ]Œ À ]jÀ ]kÀ ]jÀ ]j\À ]|   À ]ÌÀ ]ÍÀ ]ÌÀ ]Ì€ À ]Ş    À ^rÀ ^r€ÍÀ ^w   À _—À _˜À _—À _—€ÚÀ _©  À U›À U›ŠÙÀ U¡   À aå À aø      À aúÀ aú!À b  À aåÀ aå9    À bAÀ b$0À bA  À boÀ bY-À bo   	   À dÀ dÀ d0  À bÀ b†|À dD/// Activates the given [controller].
+///
+/// If the controller has children, the first activateable window in its hierarchy
+/// will be activated.
+///
+/// Tooltips cannot be activated, so if a [TooltipWindowController] is passed in,
+/// this method will throw an error.
+///
+/// Returns the activated [BaseWindowController].   À i'À i'À i=  À iÀ i‚•À i    À m À m À mµ  À kªÀ kª…¿À m…º/// Deactivates the given [controller] if it is currently active.
+///
+/// If the controller is not currently active, this method does nothing.
+///
+/// If the controller is a [DialogWindowController] with a parent, the parent
+/// will be activated upon deactivation of the dialog.
+///
+/// If the controller is a [TooltipWindowController], this method will throw
+/// an error, as tooltips cannot be deactivated because they cannot be activated.   À qÛÀ qÛÀ qğ  À qoÀ qo€ÆÀ qÂJ/// Returns whether the given [controller] is the currently active window.   À r„À r„*À r¦   À rµÀ rµ
+À r»   À rÆÀ rÆÀ rÖ   À rèÀ rèÀ rö   À sÀ sÀ s À r;À r<À rHÀ rIÀ r;À r;ÂÀ rf    À tXÀ tX0À t€   À tÀ t
+À t•   À t À t À t°   À tÂÀ tÂÀ tĞ   À tàÀ tàÀ tö   À uÀ uÀ u À tÀ tÀ tÀ tÀ tÀ t‚À t4    À vgÀ vg1À v   À vŸÀ vŸ#À v·   À vÉÀ vÉÀ v×   À vèÀ vè$À w   À wÀ w$À w1 À vÀ vÀ vÀ v‚8À vB    À x¡À x¡/À xÈ   À x×À x×#À xï   À yÀ yÀ y   À y#À y#$À y=   À yNÀ yN$À yl À x[À x\À x[À x[‚3À x~    À zïÀ zï3À {   À {)À {)$À {G   À {TÀ {T+À {n   À {†À {†À {Œ   À {¤À {¤
+À {ª   À {µÀ {µÀ {Å   À {×À {×À {å   À {õÀ {õÀ {ı À z”À z•À z¡À z¢À z”À z”‚ÄÀ zÈ  À `xÀ `xœãÀ aµ-/// A [WindowingOwner] used for tests.
+///
+/// This windowing owner will behave as a perfect windowing system, with no
+/// delays or failures.
+///
+/// See also:
+/// * [TestWidgetsFlutterBinding], which uses this class to create window controllers
+/// for tests.
+/// * [WindowingOwner], the base class.  À †H À †a     
+À †kÀ †~À †€À †–À †ÆÀ †—À †©À †«À †½À †¾À …~À …~Ú €½/// Constructor for [TestWidgetsFlutterBinding].
+///
+/// This constructor overrides the [debugPrint] global hook to point to
+/// [debugPrintOverride], which can be overridden by subclasses. 	À ‹ˆÀ ‹‰À ‹“À ŒaÀ ‹šÀ ‹äÀ Œ)À ŒfÀ ŒgÀ Œ‰À ‡^…1À Œ‰ƒê/// Deprecated. Will be removed in a future version of Flutter.
+///
+/// This property has been deprecated to prepare for Flutter's upcoming
+/// support for multiple views and multiple windows.
+///
+/// This represents a combination of a [TestPlatformDispatcher] and a singular
+/// [TestFlutterView]. Platform-specific test values can be set through
+/// [WidgetTester.platformDispatcher] instead. When testing individual widgets
+/// or applications using [WidgetTester.pumpWidget], view-specific test values
+/// can be set through [WidgetTester.view]. If multiple views are defined, the
+/// appropriate view can be found using [WidgetTester.viewOf] if a sub-view
+/// is needed.
+///
+/// See also:
+///
+/// * [WidgetTester.platformDispatcher] for changing platform-specific values
+///   for testing.
+/// * [WidgetTester.view] and [WidgetTester.viewOf] for changing view-specific
+///   values for testing.
+/// * [BindingBase.window] for guidance dealing with this property outside of
+///   a testing context.À Œ–À Œ—À ŒÀÀ Œ–<À ŒÀ  À “À {+À “  À ¢gÀ ¢E+À ¢g  À ¾©À ¾£À ¾© À ÄÀ ÃôÀ Ãï!À Ãô À Ò,À ÒBÀ ÒCÀ ÒÀ ÑÿJÀ Ò À ÓÛÀ Ó¶À ÒPÀ Ó¶H/// Whether pointer events from [TestBindingEventSource.device] will be
+/// propagated to the framework, or dropped.
+///
+/// Setting this can be useful to interact with the app in some other way
+/// besides through the [WidgetController], such as with `adb shell input tap`
+/// on Android.
+///
+/// See also [pointerEventSource]. À ÛõÀ Ûâ!À Ûõ  À ŞËÀ Ş¸#À ŞË  À ã¦À ã-À ã¦  À ãØÀ ã¿0À ãØ  À ä	À ãô-À ä	  À ä=À ä()À ä= À ä²À ä³À äÀ ä±À äÀ ä~À äV^À ä~ À çXÀ çaÀ çŠÀ çbÀ çgÀ çiÀ çnÀ çyÀ çoÀ ç|À ç„À ç†À çHÀ ç1ZÀ çH À ç¸À ç¾À è!À çÅÀ çÊÀ çÌÀ çĞÀ èÀ çÑÀ çåÀ çêÀ çìÀ çûÀ èÀ è
+À èÀ èÀ ç¦À ç’€À ç¦ À èPÀ èVÀ è·À è]À èbÀ èdÀ èhÀ è±À èiÀ è{À è€À è‚À è‘À èÀ è À è­À è®À è=À è)€À è= À é6À é À è¿|À é U/// Whether to include the output of debugDumpApp() when reporting
+/// test failures. À ï@À ï:À ï@  À ïVÀ ïPÀ ïV ÀœÀ‚À{#À‚ ÀÇÀ¨À£)À¨  ÀìÀÑ9Àì  À 'À 5À ' À ~À NÀ I:À N  À ’À ˆ(À ’ À"aÀ"GÀ"B$À"G   À ŒÙÀ ŒÚÀ ŒÙÀ ŒÙ€œÀ     À ‘İÀ ‘İ‚À ”Z‚D/// The value to set [debugPrint] to while tests are running.
+///
+/// This can be used to redirect console output from the framework, or to
+/// change the behavior of [debugPrint]. For example,
+/// [AutomatedTestWidgetsFlutterBinding] uses it to make [debugPrint]
+/// synchronous, disabling its normal throttling behavior.
+///
+/// It is also used by some other parts of the test framework (e.g.
+/// [WidgetTester.printToConsole]) to ensure that messages from the
+/// test framework are displayed to the developer rather than logged
+/// by whatever code is overriding [debugPrint].  À •àÀ •áÀ ”À ”À •÷L/// The value to set [debugDisableShadows] to while tests are running.
+///
+/// This can be used to reduce the likelihood of golden file tests being
+/// flaky, because shadow rendering is not always deterministic. The
+/// [AutomatedTestWidgetsFlutterBinding] sets this to true, so that all tests
+/// always run with shadows disabled.  À —ÂÀ —ÃÀ –À –ßÀ —Ù—/// Determines whether the Dart [HttpClient] class should be overridden to
+/// always return a failure response.
+///
+/// By default, this value is true, so that unit tests will not become flaky
+/// due to intermittent network errors. The value may be overridden by a
+/// binding intended for use in integration tests that do end to end
+/// application testing, including working with real network responses.  À œÀ œÀ —úÀ —ú„KÀ œ'ƒÓ/// Determines whether the binding automatically registers [testTextInput] as
+/// a fake keyboard implementation.
+///
+/// Unit tests make use of this to mock out text input communication for
+/// widgets. An integration test would set this to false, to test real IME
+/// or keyboard input.
+///
+/// [TestTextInput.isRegistered] reports whether the text input mock is
+/// registered or not.
+///
+/// Some of the properties and methods on [testTextInput] are only valid if
+/// [registerTestTextInput] returns true when a test starts. If those
+/// members are accessed when using a binding that sets this flag to false,
+/// they will throw.
+///
+/// If this property returns true when a test ends, the [testTextInput] is
+/// unregistered.
+///
+/// This property should not change the value it returns during the lifetime
+/// of the binding. Changing the value of this property risks very confusing
+/// behavior as the [TestTextInput] may be inconsistently registered or
+/// unregistered.  À —À ˜À œKÀ œK‚†À ®‚*/// Determines whether the binding automatically registers [windowingOwner] to
+/// the fake windowing owner implementation.
+///
+/// Unit tests make use of this to mock out windowing system communication for
+/// widgets. An integration test would set this to false, to test real windowing
+/// system input.
+///
+/// This property should not change the value it returns during the lifetime
+/// of the binding. Changing the value of this property risks very confusing
+/// behavior as the [WindowingOwner] may be inconsistently registered or
+/// unregistered.   À  ±À  ±À ¢*/// The current [TestWidgetsFlutterBinding], if one has been created.
+///
+/// Provides access to the features exposed by this binding. The binding must
+/// be initialized before using this getter; this is typically done by calling
+/// [testWidgets] or [TestWidgetsFlutterBinding.ensureInitialized].   À ®VÀ ®VDÀ ®“0/// Whether there is currently a test executing.   À ® À ® QÀ ®â6/// The number of outstanding microtasks in the queue.   À ®÷À ®÷œÀ °€]/// The default test timeout for tests when using this binding.
+///
+/// This controls the default for the `timeout` argument on [testWidgets]. It
+/// is 10 minutes for [AutomatedTestWidgetsFlutterBinding] (tests running
+/// using `flutter test`), and unlimited for tests using
+/// [LiveTestWidgetsFlutterBinding] (tests running using `flutter run`).   À °™À °™À ²X/// The current time.
+///
+/// In the automated test environment (`flutter test`), this is a fake clock
+/// that begins in January 2015 at the start of the test and advances each
+/// time [pump] is called with a non-zero duration.
+///
+/// In the live testing environment (`flutter run`), this object shows the
+/// actual current wall-clock time.  À ² À ²!À ² À ² PÀ ²@    À Ï	À Ï	‚òÀ ÑÑ‚‚/// The source of the current pointer event.
+///
+/// The [pointerEventSource] is set as the `source` parameter of
+/// [handlePointerEventForSource] and can be used in the immediate enclosing
+/// [dispatchEvent].
+///
+/// When [handlePointerEvent] is called directly, [pointerEventSource]
+/// is [TestBindingEventSource.device].
+///
+/// This means that pointer events triggered by the [WidgetController] (e.g.
+/// via [WidgetController.tap]) will result in actual interactions with the
+/// UI, but other pointer events such as those from physical taps will be
+/// dropped. See also [shouldPropagateDevicePointerEvents] if this is
+/// undesired.   À Û3À Û3€«À Û¾r/// A stub for the system's onscreen keyboard. Callers must set the
+/// [focusedEditable] before using this value.   À Ü
+À Ü
+‚ªÀ Ş½/// The [State] of the current [EditableText] client of the onscreen keyboard.
+///
+/// Setting this property to a new value causes the given [EditableTextState]
+/// to focus itself and request the keyboard to establish a
+/// [TextInputConnection].
+///
+/// Callers must pump an additional frame after setting this property to
+/// complete the focus change.
+///
+/// Instead of setting this directly, consider using
+/// [WidgetTester.showKeyboard].   À ŞôÀ ŞôÀ ß  À ŞàÀ Şà€£À Şä (   À ­À ­‚»À ¾€ü/// Called by the test framework at the beginning of a widget test to
+/// prepare the binding for the next test.
+///
+/// If [registerTestTextInput] returns true when this method is called,
+/// the [testTextInput] is configured to simulate the keyboard.   À nÀ n€øÀ s   À ‘lÀ ‘mÀ ‘lÀ ‘lkÀ ‘    À  ˜À  ˜À  ¡  À ×À ×ÔÀ  /// Delay for `duration` of time.
+///
+/// In the automated test environment ([AutomatedTestWidgetsFlutterBinding],
+/// typically used in `flutter test`), this advances the fake [clock] for the
+/// period.
+///
+/// In the live test environment ([LiveTestWidgetsFlutterBinding], typically
+/// used for `flutter run` and for [e2e](https://pub.dev/packages/e2e)), it is
+/// equivalent to [Future.delayed].   À ¨ˆÀ ¨ˆ3À ¨° À ¨ˆÀ ¨‰À ¢wÀ ¢w†“À ¨o…‚/// Creates and initializes the binding. This function is
+/// idempotent; calling it a second time will just return the
+/// previously-created instance.
+///
+/// This function will use [AutomatedTestWidgetsFlutterBinding] if
+/// the test was run using `flutter test`, and
+/// [LiveTestWidgetsFlutterBinding] otherwise (e.g. if it was run
+/// using `flutter run`). This is determined by looking at the
+/// environment variables for a variable called `FLUTTER_TEST`.
+///
+/// If `FLUTTER_TEST` is set with a value of 'true', then this test was
+/// invoked by `flutter test`. If `FLUTTER_TEST` is not set, or if it is set
+/// to 'false', then this test was invoked by `flutter run`.
+///
+/// Browser environments do not currently support the
+/// [LiveTestWidgetsFlutterBinding], so this function will always set up an
+/// [AutomatedTestWidgetsFlutterBinding] when run in a web browser.
+///
+/// The parameter `environment` is used to test the test framework
+/// itself by checking how it reacts to different environment
+/// variable values, and should not be used outside of this context.
+///
+/// If a [TestWidgetsFlutterBinding] subclass was explicitly initialized
+/// before calling [ensureInitialized], then that version of the binding is
+/// returned regardless of the logic described above. This allows tests to
+/// force a specific test binding to be used.
+///
+/// This is called automatically by [testWidgets].  À ©À ©À ©À ©ƒÀ ©"   À ¬•À ¬–À ¬•À ¬•€¾À ¬Å    À ­zÀ ­zÀ ­ À ­YÀ ­ZÀ ­YÀ ­Y€÷À ­k    À ´{À ´{À ´…   À ´À ´6À ´› À ´¦À ´±À ´²À ²vÀ ²v‚RÀ ´uĞ/// Triggers a frame sequence (build/layout/paint/etc),
+/// then flushes microtasks.
+///
+/// If duration is set, then advances the clock by that much first.
+/// Doing this flushes microtasks.
+///
+/// The supplied EnginePhase is the final phase reached during the pump pass;
+/// if not supplied, the whole pass is executed.
+///
+/// See also [LiveTestWidgetsFlutterBindingFramePolicy], which affects how
+/// this method works when the test is run with `flutter run`.À ¸­À ¸­À ¸­   À ¸°À ¸°À ¸Å  À ´ÎÀ ´Î„À ¸¤ƒ/// Runs a `callback` that performs real asynchronous work.
+///
+/// This is intended for callers who need to call asynchronous methods where
+/// the methods spawn isolates or OS threads and thus cannot be executed
+/// synchronously by calling [pump].
+///
+/// The `callback` must return a [Future] that completes to a value of type
+/// `T`.
+///
+/// If `callback` completes successfully, this will return the future
+/// returned by `callback`.
+///
+/// If `callback` completes with an error, the error will be caught by the
+/// Flutter framework and made available via [takeException], and this method
+/// will return a future that completes with `null`.
+///
+/// Re-entrant calls to this method are not allowed; callers of this method
+/// are required to wait for the returned future to complete before calling
+/// this method again. Attempts to do otherwise will result in a
+/// [TestFailure] error being thrown.   À ¹ÀÀ ¹ÀÀ ¹Ç   À ¹ÕÀ ¹ÕÀ ¹Ü  À ¸ÕÀ ¸ÕñÀ ¹¶€Ä/// Artificially calls dispatchLocalesChanged on the Widget binding,
+/// then flushes microtasks.
+///
+/// Passes only one single Locale. Use [setLocales] to pass a full preferred
+/// locales list.   À »LÀ »LÀ »Y  À ºÌÀ ºÌÀ »Aa/// Artificially calls dispatchLocalesChanged on the Widget binding,
+/// then flushes microtasks.   À ¼ À ¼ À ¼/   À ¼:À ¼:À ¼> À »èÀ »éÀ ¼IÀ »èÀ »è¦À ¼    À ½”À ½”	À ¾5€•/// Re-attempts the initialization of the lifecycle state after providing
+/// test values in [TestPlatformDispatcher.initialLifecycleStateTestValue].   À ÂDÀ ÂD
+À ÂJ  À ¾¼À ¾¼„dÀ Â5‚Û/// Artificially changes the logical size of [WidgetTester.view] to the
+/// specified size, then flushes microtasks.
+///
+/// Set to null to use the default surface size.
+///
+/// To avoid affecting other tests by leaking state, a test that
+/// uses this method should always reset the surface size to the default.
+/// For example, using `addTearDown`:
+/// ```dart
+///   await binding.setSurfaceSize(someSize);
+///   addTearDown(() => binding.setSurfaceSize(null));
+/// ```
+///
+/// This method only affects the size of the [WidgetTester.view]. It does not
+/// affect the size of any other views. Instead of this method, consider
+/// setting [TestFlutterView.physicalSize], which works for any view,
+/// including [WidgetTester.view].   À ÃFÀ ÃFÀ ÃQ À Ã&À Ã'À Ã&À Ã&€ÃÀ Ã8    À ÄQÀ ÄQÀ Ä\ À ÄÀ ÄÀ ÄÀ Ä„tÀ Ä6    À È‘À È‘‚ùÀ Ê¼‚/// Acts as if the application went idle.
+///
+/// Runs all remaining microtasks, including those scheduled as a result of
+/// running them, until there are no more microtasks scheduled. Then, runs any
+/// previously scheduled timers with zero time, and completes the returned future.
+///
+/// May result in an infinite loop or run out of memory if microtasks continue
+/// to recursively schedule new microtasks. Will not run any timers scheduled
+/// after this method was invoked, even if they are zero-time timers.   À Í&À Í&À Í-   À Í4À Í4À Í?  À ËÀ Ë¾À Íh/// Convert the given point from the global coordinate space of the provided
+/// [RenderView] to its local one.
+///
+/// This method operates in logical pixels for both coordinate spaces. It does
+/// not apply the device pixel ratio (used to translate to/from physical
+/// pixels).
+///
+/// For definitions for coordinate spaces, see [TestWidgetsFlutterBinding].   À ÎÛÀ ÎÛÀ Îâ   À ÎéÀ ÎéÀ Îô  À ÍTÀ ÍT¯À ÎÍ\/// Convert the given point from the local coordinate space to the global
+/// coordinate space of the [RenderView].
+///
+/// This method operates in logical pixels for both coordinate spaces. It does
+/// not apply the device pixel ratio to translate to physical pixels.
+///
+/// For definitions for coordinate spaces, see [TestWidgetsFlutterBinding].   À ØáÀ ØáÀ Øî   À ØüÀ Øü=À Ù À ÙÀ Ù2À Ù3À ÓçÀ Óç…¦À Ø¿„/// Dispatch an event to the targets found by a hit test on its position,
+/// and remember its source as [pointerEventSource].
+///
+/// This method sets [pointerEventSource] to `source`, forwards the call to
+/// [handlePointerEvent], then resets [pointerEventSource] to the previous
+/// value.
+///
+/// If `source` is [TestBindingEventSource.device], then the `event` is based
+/// in the global coordinate space (for definitions for coordinate spaces,
+/// see [TestWidgetsFlutterBinding]) and the event is likely triggered by the
+/// user physically interacting with the screen during a live test on a real
+/// device (see [LiveTestWidgetsFlutterBinding]).
+///
+/// If `source` is [TestBindingEventSource.test], then the `event` is based
+/// in the local coordinate space and the event is likely triggered by
+/// programmatically simulated pointer events, such as:
+///
+///  * [WidgetController.tap] and alike methods, as well as directly using
+///    [TestGesture]. They are usually used in
+///    [AutomatedTestWidgetsFlutterBinding] but sometimes in live tests too.
+///  * [WidgetController.timedDrag] and alike methods. They are usually used
+///    in macrobenchmarks.   À Ú+À Ú+À ÚB   À ÚJÀ ÚJÀ ÚW À ÚÀ ÚÀ Ù“À Ù“šÀ Úg/// Sets [pointerEventSource] to `source`, runs `task`, then resets `source`
+/// to the previous value.   À ß‰À ß‰AÀ ß    À ßĞÀ ßĞƒ·À âá‚Ş/// Returns the exception most recently caught by the Flutter framework.
+///
+/// Call this if you expect an exception during a test. If an exception is
+/// thrown and this is not called, then the exception is rethrown when
+/// the [testWidgets] call completes.
+///
+/// If two exceptions are thrown in a row without the first one being
+/// acknowledged with a call to this method, then when the second exception is
+/// thrown, they are both dumped to the console and then the second is
+/// rethrown from the exception handler. This will likely result in the
+/// framework entering a highly unstable state and everything collapsing.
+///
+/// It's safe to call this when there's no pending exception; it will return
+/// null in that case.   À ä»À ä»‚pÀ æQX/// {@template flutter.flutter_test.TakeAccessibilityAnnouncements}
+/// Returns a list of all the accessibility announcements made by the Flutter
+/// framework since the last time this function was called.
+///
+/// It's safe to call this when there hasn't been any announcements; it will return
+/// an empty list in that case.
+/// {@endtemplate}   À íƒÀ íƒ À í›   À íªÀ íªÀ í·   À íÏÀ íÏÀ íÖ À íäÀ éBÀ éB„¬À íuƒæ/// Call the testBody inside a [FakeAsync] scope on which [pump] can
+/// advance time.
+///
+/// Returns a future which completes when the test has run.
+///
+/// Called by the [testWidgets] and [benchmarkWidgets] functions to
+/// run a test.
+///
+/// The `invariantTester` argument is called inside this method immediately
+/// after the `testBody` completes and the widget tree is unmounted (for
+/// example, to verify that tickers and semantics handles were disposed).
+///
+/// This should not be confused with framework-level invariant checks (such as
+/// verifying that debug flags were reset and pending timers disposed) and
+/// binding state cleanups, which are performed in [postTest] after the
+/// [Future] returned by this method completes and after any per-test
+/// `addTearDown` callbacks have executed.
+///
+/// The `description` is used by the [LiveTestWidgetsFlutterBinding] to
+/// show a label on the screen during the test. The description comes from
+/// the value passed to [testWidgets].   À íôÀ íô@À îò€é/// This is called during test execution before and after the body has been
+/// executed.
+///
+/// It's used by [AutomatedTestWidgetsFlutterBinding] to drain the microtasks
+/// before the final [pump] that happens during test cleanup.   À ïÀ ïÀ ï—   À ï¨À ï¨À ï¸  À ïfÀ ïf‚À ïs    À ó˜À ó˜À ó¬ À ónÀ óoÀ ò	À ò	‚7À óR/// Called when the framework catches an exception, even if that exception is
+/// being handled by [takeException].
+///
+/// This is called when there is no pending exception; if multiple exceptions
+/// are thrown and [takeException] isn't used, then subsequent exceptions are
+/// logged to the console regardless (and the test will fail).   À ônÀ ônÀ ôv  À ôFÀ ôF‚À ôS    À ösÀ ös À ö‹   À öšÀ öšÀ ö§   À ö½À ö½À öÄ  À öWÀ öW¡wÀ öd    ÀîÀî À   ÀÀÀ  ÀÔÀÔ‡Àá    À"mÀ"mƒÀ%V‚¿/// Verifies invariants that must hold immediately after the widget tree is
+/// unmounted and pumped at the end of the test body, before teardowns run.
+///
+/// This is an exceptional hook called inside `_runTestBody` right after
+/// the widget tree is replaced with `_postTestMessage` and pumped. Almost all
+/// invariant checks belong in `_verifyInvariants` instead of here.
+///
+/// Use this method only for rare, specialized checks that strictly depend on
+/// the immediate synchronous state of the test zone right after the final
+/// pump (such as asserting that no unflushed microtasks remain in `FakeAsync`).
+/// Checks placed here cannot be reset or cleaned up by user `addTearDown`
+/// callbacks.   À%zÀ%z‰ÈÀ(×ƒ*/// Verifies framework-level invariants after the test body and all user
+/// `addTearDown` callbacks have finished executing.
+///
+/// This method is called in [postTest] and is the default place for invariant
+/// verifications. The vast majority of invariants belong here, including
+/// persistent framework state, global debug flags (such as
+/// [debugDefaultTargetPlatformOverride] or [timeDilation]), and resources
+/// (such as pending [Timer]s or active animations). Running these checks in
+/// [postTest] allows tests to cleanly reset state using `addTearDown`.
+///
+/// See also:
+///
+///  * `_verifyPostPumpInvariants`, which is used in rare cases where an
+///    invariant strictly requires the immediate synchronous state following
+///    widget disposal (such as `FakeAsync.microtaskCount` being zero).   À/kÀ/kÀ/p  À/HÀ/HÉÀ/M    À1<À1<%À1R  À1À1ƒÀ1    À4OÀ4O"À4b  À4+À4+ÔÀ40    À69À69À6>  À6À6‚À6
+    À8À8…TÀ;.‚Ò/// Replaces the root layers of all managed [renderViews] with new, unused
+/// layers.
+///
+/// This method is typically used in a test's [addTearDown] to ensure that
+/// resources associated with the root transform layer are properly disposed
+/// of between tests. It is useful for tests that modify the view
+/// configuration (for example, by calling [setSurfaceSize] or changing
+/// [ViewConfiguration]). Such tests might cause the root layer to not be
+/// automatically disposed before the leak check, triggering false negatives.
+///
+/// This method also resets view configuration to its default value.
+///
+/// See also:
+///
+///  * [setSurfaceSize], which often necessitates calling this method during
+///    tear down.  À>ÁÀ>ÂÀ=xÀ=xÀ>Ø6/// Called by the [testWidgets] function after a test is executed.
+///
+/// Subclasses that override this method must call `super.postTest()` and must
+/// not throw exceptions. This method will not throw errors; any invariant
+/// failures detected during verification are reported via
+/// [reportTestException]. À }¾À }¾À Ï¿À „`†s/// Base class for bindings used by widgets library tests.
+///
+/// The [ensureInitialized] method creates (if necessary) and returns an
+/// instance of the appropriate subclass. (If one is already created, it returns
+/// that one, even if it's not the one that it would normally create. This
+/// allows tests to force the use of [LiveTestWidgetsFlutterBinding] even in a
+/// normal unit test environment, e.g. to test that binding.)
+///
+/// When using these bindings, certain features are disabled. For
+/// example, [timeDilation] is reset to 1.0 on initialization.
+///
+/// In non-browser tests, the binding overrides `HttpClient` creation with a
+/// fake client that always returns a status code of 400. This is to prevent
+/// tests from making network calls, which could introduce flakiness. A test
+/// that actually needs to make a network call should provide its own
+/// `HttpClient` to the code making the call, so that it can appropriately mock
+/// or fake responses.
+///
+/// ### Coordinate spaces
+///
+/// [TestWidgetsFlutterBinding] might be run on devices of different screen
+/// sizes, while the testing widget is still told the same size to ensure
+/// consistent results. Consequently, code that deals with positions (such as
+/// pointer events or painting) must distinguish between two coordinate spaces:
+///
+///  * The _local coordinate space_ is the one used by the testing widget
+///    (typically an 800 by 600 window, but can be altered by [setSurfaceSize]).
+///  * The _global coordinate space_ is the one used by the device.
+///
+/// Positions can be transformed between coordinate spaces with [localToGlobal]
+/// and [globalToLocal].  	 ÀRÓÀR¨4ÀRÓ  ÀUsÀUhÀUs  ÀUÁÀU°#ÀUÁ  ÀV4ÀV-ÀV4 ÀW°ÀW±ÀWçÀWíÀWùÀWúÀXÀXÀXÀX
+ÀXÀXÀXÀXÀWÒÀVÌLÀWÒ€Ú/// The value of [defaultTestTimeout] can be set to `None` to enable debugging
+/// flutter tests where we would not want to timeout the test. This is
+/// expected to be used by test tooling which can detect debug mode.ÀhÈÀhàÀháÀh¸Àgÿ€ãÀh¸€’/// The [ZoneDelegate] for [Zone.root].
+///
+/// Used to schedule (real) microtasks and timers in the root zone,
+/// to be run in the correct zone.ÀmKÀm0Àm, Àm0 ÀmhÀmVÀmQÀmV ÀoÉÀoÔÀoÕÀoÀÀo´4ÀoÀ    ÀPÙÀPÙËÀRsY/// The current [AutomatedTestWidgetsFlutterBinding], if one has been created.
+///
+/// The binding must be initialized before using this getter. If you
+/// need the binding to be constructed before calling [testWidgets],
+/// you can ensure a binding has been constructed by calling the
+/// [TestWidgetsFlutterBinding.ensureInitialized] function.  ÀUÚÀUÛÀUÚÀUÚMÀUñ   ÀVAÀVBÀVAÀVARÀVe   ÀV™ÀVšÀV™ÀV™-ÀV¯   ÀXÀX ÀXÀX:ÀX5   ÀX_ÀX`ÀX_ÀX_IÀXt   ÀmtÀmuÀmtÀmt]ÀmŠ    ÀPVÀPWÀPVÀPV}ÀPh    ÀRãÀRã‚ÀTšt/// Returns an instance of the binding that implements
+/// [AutomatedTestWidgetsFlutterBinding]. If no binding has yet been
+/// initialized, the a new instance is created.
+///
+/// Generally, there is no need to call this method. Use
+/// [TestWidgetsFlutterBinding.ensureInitialized] instead, as it
+/// will select the correct test binding implementation
+/// automatically.   ÀXÎÀXÎÀXØ   ÀXâÀXâ6ÀXî ÀX®ÀX¯ÀXùÀYÀYÀX®ÀX®‚›ÀXÈ À[pÀ[pÀ[p   À[sÀ[sÀ[ˆ À[OÀ[PÀ[OÀ[OŠMÀ[g   Àe¢Àe£Àe¢Àe¢€ØÀe´   Àf€ÀfÀf€Àf€yÀf’    ÀhéÀhé‚-Ài87/// Hack to extract the [ZoneDelegate] for [Zone.root].   ÀkGÀkGÀkN ÀkÀkÀkÀkVÀk.   ÀlxÀlyÀlxÀlx€®Àl’   Àm×ÀmØÀm×Àm×zÀmé   ÀnWÀnXÀnWÀnWÀni   ÀobÀocÀobÀobLÀot   Àp<Àp=Àp<Àp<„’ÀpN    ÀtöÀtöÀtÿ ÀtÔÀtÕÀtÔÀtÔ€¯Àtî    ÀvÀvÀv  Àu‰Àu‰€ÄÀuó^/// Simulates the synchronous passage of time, resulting from blocking or
+/// expensive calls.   Àv{Àv{ Àv“   Àv¢Àv¢Àv¯   ÀvÇÀvÇÀvÎ ÀvSÀvTÀvÜÀvSÀvS†Àvm   À|^À|_À|^À|^€•À|p   À|ùÀ|úÀ|ùÀ|ù€«À}   À}ªÀ}«À}ªÀ}ª‚×À}¼   À€‡À€ˆÀ€‡À€‡€²À€™  ÀMÀM³»ÀP‚u/// A variant of [TestWidgetsFlutterBinding] for executing tests typically
+/// the `flutter test` environment, unless it is an integration test.
+///
+/// When doing integration test, [LiveTestWidgetsFlutterBinding] is utilized
+/// instead.
+///
+/// This binding controls time, allowing tests to verify long
+/// animation sequences without having to execute them in real time.
+///
+/// This class assumes it is always run in debug mode (since tests are always
+/// run in debug mode).
+///
+/// See [TestWidgetsFlutterBinding] for a list of mixins that must be
+/// provided by the binding active while the test framework is
+/// running.   ÀÀœñ/À ÀŸÎÀŸÄÀŸ¿ÀŸÄ  À¡?À¡.À¡? À¡hÀ¡VÀ¡QÀ¡V À¡•À¡wÀ¡r(À¡w À¡¶À¡¤À¡ŸÀ¡¤ À¡ÚÀ¡ÅÀ¡ÀÀ¡Å À¤bÀ¤ŠÀ¤‹À¤MÀ¡æ‚±À¤M‚/// The strategy for [pump]ing and requesting new frames.
+///
+/// The policy decides whether [pump] (with a duration) pumps a single frame
+/// (as would happen in a normal test environment using
+/// [AutomatedTestWidgetsFlutterBinding]), or pumps every frame that the
+/// system requests during an asynchronous pause (as would normally happen
+/// when running an application with [WidgetsFlutterBinding]).
+///
+/// {@macro flutter.flutter_test.LiveTestWidgetsFlutterBindingFramePolicy}
+///
+/// See [LiveTestWidgetsFlutterBindingFramePolicy].À§³À§ÃÀ§ÄÀ§¦À§•4À§¦  À°µÀ°¨À°µ 	À°åÀ°îÀ±À°ïÀ°ùÀ°ûÀ±	À±À±À°×À°ÀXÀ°× 
+À³©À³°À³ÑÀ³±À³´À³ĞÀ³µÀ³ºÀ³ÒÀ³ÓÀ³zÀ³J€ŠÀ³z  À»ÑÀº ÆÀ»Ñ…/// An object to which real device events should be routed.
+///
+/// Normally, device events are silently dropped. However, if this property is
+/// set to a non-null value, then the events will be routed to its
+/// [HitTestDispatcher.dispatchEvent] method instead, unless
+/// [shouldPropagateDevicePointerEvents] is true.
+///
+/// Events dispatched by [TestGesture] are not affected by this.   À›,À›,ÁÀœ¼T/// The current [LiveTestWidgetsFlutterBinding], if one has been created.
+///
+/// The binding must be initialized before using this getter. If you
+/// need the binding to be constructed before calling [testWidgets],
+/// you can ensure a binding has been constructed by calling the
+/// [TestWidgetsFlutterBinding.ensureInitialized] function.  ÀŸ“ÀŸ”ÀŸ“ÀŸ“(ÀŸ©   ÀŸÚÀŸÛÀŸÚÀŸÚ.ÀŸñ   À À À À €¾À #   À ÒÀ ÓÀ ÒÀ ÒVÀ ø   À±AÀ±BÀ±À±YÀ±h/// Label describing the test.   ÀšŠÀš‹ÀšŠÀšŠ€œÀšœ    À'À'‚fÀÔo/// Returns an instance of the binding that implements
+/// [LiveTestWidgetsFlutterBinding]. If no binding has yet been
+/// initialized, the a new instance is created.
+///
+/// Generally, there is no need to call this method. Use
+/// [TestWidgetsFlutterBinding.ensureInitialized] instead, as it
+/// will select the correct test binding implementation
+/// automatically.   À¤ÀÀ¤ÀÀ¤É À¤À¤ŸÀ¤À¤gÀ¤¸   À¥À¥À¥À¥€ğÀ¥   À¦À¦À¦À¦€üÀ¦   À§À§À§À§€ŒÀ§    À§óÀ§óÀ§ı À§ĞÀ§ÑÀ§ĞÀ§Ğ€êÀ§â    À¨×À¨×À¨á  À¨ÀÀ¨ÀƒÀ¨Å   À«ËÀ«ÌÀ«ËÀ«Ë€§À«İ    À¬xÀ¬x‚ÕÀ¬}    À¯mÀ¯mÀ¯r  À¯SÀ¯SOÀ¯X    À±İÀ±İÀ±ä À±ÁÀ±ÂÀ±~À±~ÆÀ±Ô?/// Set a description label that is drawn into the test output.   À³÷À³÷À´   À´À´À´   À´À´À´*  À³ÛÀ³Û†?À³à    À¾À¾À¾ À½àÀ½áÀ»íÀ»í‚ÔÀ½ò×/// Dispatch an event to the targets found by a hit test on its position.
+///
+/// If the [pointerEventSource] is [TestBindingEventSource.test], then
+/// the event is forwarded to [GestureBinding.dispatchEvent] as usual;
+/// additionally, down pointers are painted on the screen.
+///
+/// If the [pointerEventSource] is [TestBindingEventSource.device], then
+/// the event, after being transformed to the local coordinate system, is
+/// forwarded to [deviceEventDispatcher].   À¾àÀ¾àÀ¾í  À¾ÇÀ¾Çˆ À¾Ì    ÀÆíÀÆíÀÆú   ÀÇÀÇÀÇ ÀÆÍÀÆÎÀÆÍÀÆÍ‚ÀÆß    ÀÉ‘ÀÉ‘ÀÉ›   ÀÉ¥ÀÉ¥6ÀÉ± ÀÉqÀÉrÀÉ¼ÀÉÇÀÉÈÀÉqÀÉqƒÀÉ‹ ÀÌ³ÀÌ³ÀÌ³   ÀÌ¶ÀÌ¶ÀÌË ÀÌ’ÀÌ“ÀÌ’ÀÌ’ƒvÀÌª    ÀĞ6ÀĞ6 ÀĞN   ÀĞ]ÀĞ]ÀĞj   ÀĞ‚ÀĞ‚ÀĞ‰ ÀĞÀĞÀĞ—ÀĞÀĞÀĞ(    ÀÑ[ÀÑ[ÀÑo ÀÑ2ÀÑ3ÀÑ2ÀÑ2‚ãÀÑD   ÀÔÀÔÀÔÀÔ€“ÀÔ-    ÀÔîÀÔîÀÔù ÀÔ´ÀÔµÀÔ´ÀÔ´ïÀÔÓ    ÀÖËÀÖËÀÖÒ   ÀÖÙÀÖÙÀÖä ÀÖ©ÀÖªÀÖ©ÀÖ©ƒ%ÀÖ½    ÀÙöÀÙöÀÙı   ÀÚÀÚÀÚ ÀÙÔÀÙÕÀÙÔÀÙÔ‚ÌÀÙè  À“QÀ“QÀ IRÀšE†Í/// A variant of [TestWidgetsFlutterBinding] for executing tests
+/// on a device, typically via `flutter run`, or via integration tests.
+/// This is intended to allow interactive test development.
+///
+/// This is not the way to run a remote-control test. To run a test on
+/// a device from a development computer, see the [flutter_driver]
+/// package and the `flutter drive` command.
+///
+/// When running tests using `flutter run`, consider adding the
+/// `--use-test-fonts` argument so that the fonts used match those used under
+/// `flutter test`. (This forces all text to use the "Ahem" font, which is a
+/// font that covers ASCII characters and gives them all the appearance of a
+/// square whose size equals the font size.)
+///
+/// This binding overrides the default [SchedulerBinding] behavior to ensure
+/// that tests work in the same way in this environment as they would under the
+/// [AutomatedTestWidgetsFlutterBinding]. To override this (and see intermediate
+/// frames that the test does not explicitly trigger), set [framePolicy] to
+/// [LiveTestWidgetsFlutterBindingFramePolicy.fullyLive]. (This is likely to
+/// make tests fail, though, especially if e.g. they test how many times a
+/// particular widget was built.) The default behavior is to show pumped frames
+/// and a few additional frames when pointers are triggered (to animate the
+/// pointer crosshairs).
+///
+/// This binding does not support the [EnginePhase] argument to
+/// [pump]. (There would be no point setting it to a value that
+/// doesn't trigger a paint, since then you could not see anything
+/// anyway.)
+///
+/// See [TestWidgetsFlutterBinding] for a list of mixins that must be
+/// provided by the binding active while the test framework is
+/// running. ÀàjÀàr Àà‡      Àà‰Àà‰%Àà   Àà°Àà°ÀàÀ Àß¡Àß¢Àß¬ÀàeÀß³ÀßçÀà,Àà•ÀŞ˜ÀŞ˜‚Š €ö/// Deprecated. Will be removed in a future version of Flutter.
+///
+/// This property has been deprecated to prepare for Flutter's upcoming
+/// support for multiple views and multiple windows.
+///
+/// Use [TestViewConfiguration.fromView] instead.  ÀâöÀãÀã      ÀãÀãÀã4   Àã?Àã?%ÀãD )ÀãKÀãnÀãÀãÀã…Àã†Àã Àã³ÀãµÀãÃÀãÄÀãÉÀãÎÀãÊÀãÙÀãíÀä
+ÀãïÀãıÀãşÀäÀäÀäÀäÀäÀäÀä+Àä8Àä:ÀäDÀäfÀäEÀäKÀäOÀäPÀäbÀäqÀäÀäÀä…Àä†Àá(Àá(ƒkÀã²/// Creates a [TestViewConfiguration] with the given size and view.
+///
+/// The [size] defaults to 800x600.
+///
+/// The settings of the given [FlutterView] are captured when the constructor
+/// is called, and subsequent changes are ignored. A new
+/// [TestViewConfiguration] should be created if the underlying [FlutterView]
+/// changes. See [RendererBinding.handleMetricsChanged] and
+/// [RendererBinding.createViewConfigurationFor]. Àä™ÀäšÀä³Àä™*Àä³ ÀäÊÀäËÀäìÀäÊ4Àäì ÀåÀåÀå'Àå5Àå'  ÀéµÀé§Àéµ  ÀëøÀëíÀëø      Àå[Àå[	Àå`   ÀåfÀåfÀåm   ÀåÀåÀå  ÀåAÀåA„`ÀåP   ÀéÈÀéÉÀéÈÀéÈ8Àéİ    Àê+Àê+"Àê= ÀêÀêÀêÀêáÀê    Àì-Àì-Àì2 ÀìÀìÀìÀìDÀì   ÀìVÀìWÀìVÀìV:Àìj  ÀÜ§ÀÜ§ìÀŞ`©/// A [ViewConfiguration] that pretends the display is of a particular size (in
+/// logical pixels).
+///
+/// The resulting ViewConfiguration maps the given size onto the actual display
+/// using the [BoxFit.contain] algorithm.
+///
+/// If the underlying [FlutterView] changes, a new [TestViewConfiguration] should
+/// be created. See [RendererBinding.handleMetricsChanged] and
+/// [RendererBinding.createViewConfigurationFor].  ÀìÎ Àìà      ÀìáÀìáÀìæ  ÀìÎÀìÎ     ÀíqÀíeÀíq     ÀìôÀìõÀìôÀìô,Àí
+   Àí&Àí'Àí&Àí&9Àí=  Àì—Àì—€äÀì   ÀíÃ ÀíÙ      ÀíÚÀíÚÀíß   ÀíèÀíèÀíí ÀíşÀîÀîÀîÀîÀîÀî?ÀîÀî.ÀîÀî,Àî#ÀîÀî%Àî0Àî7Àî<Àî@ÀîAÀîHÀîIÀîSÀîYÀî[ÀíÃÀíÃ€š    ÀîkÀîaÀîk  ÀîƒÀîwÀîƒ  Àî”ÀîÀî”  Àî¥Àî¡	Àî¥     Àí¡Àí¡UÀí§     ‡1‡1Q‡}H/// The build phase in the widgets library. See [BuildOwner.buildScope]. ‡‰‡‰Y‡ÜO/// The layout phase in the rendering library. See [PipelineOwner.flushLayout]. ‡é‡é€ƒˆ]m/// The compositing bits update phase in the rendering library. See
+/// [PipelineOwner.flushCompositingBits]. ˆsˆsVˆÄM/// The paint phase in the rendering library. See [PipelineOwner.flushPaint]. ˆĞˆĞ€Ş‰¥€Ë/// The compositing phase in the rendering library. See
+/// [RenderView.compositeFrame]. This is the phase in which data is sent to
+/// the GPU. If semantics are not enabled, then this is the last phase. ‰µ‰µwŠb/// The semantics building phase in the rendering library. See
+/// [PipelineOwner.flushSemantics]. Š3Š3€¬ŠÌ€’/// The final phase in the rendering library, wherein semantics information is
+/// sent to the embedder. See [SemanticsOwner.sendSemanticsUpdate].    †L†L„—‡ €É/// Phases that can be reached by [WidgetTester.pumpWidget] and
+/// [TestWidgetsFlutterBinding.pump].
+///
+/// See [WidgetsBinding.drawFrame] for a more detailed description of some of
+/// these phases.   ŒãŒã€‹j€€/// The pointer event came from the test framework itself, e.g. from a
+/// [TestGesture] created by [WidgetTester.startGesture]. uu€ €“/// The pointer event came from the system, presumably as a result of the user
+/// interactive directly with the device while the test was running.    ‹Í‹Í‚LŒÇ€î/// Parts of the system that can generate pointer events that reach the test
+/// binding.
+///
+/// This is used to identify how to handle events in the
+/// [LiveTestWidgetsFlutterBinding]. See
+/// [TestWidgetsFlutterBinding.dispatchEvent].   À†¶À†¶€ÑÀ‡~€»/// Strictly show only frames that are explicitly pumped.
+///
+/// This most closely matches the [AutomatedTestWidgetsFlutterBinding]
+/// (the default binding for `flutter test`) behavior. À‡À‡ÈÀ‰J /// Show pumped frames, and additionally schedule and run frames to fade
+/// out the pointer crosshairs and other debugging information shown by
+/// the binding.
+///
+/// This will schedule frames when pumped or when there has been some
+/// activity with [TestPointer]s.
+///
+/// This can result in additional frames being pumped beyond those that
+/// the test itself requests, which can cause differences in behavior. À‰]À‰]‚À‹ií/// Show every frame that the framework requests, even if the frames are not
+/// explicitly pumped.
+///
+/// The major difference between [fullyLive] and [benchmarkLive] is the latter
+/// ignores frame requests by [WidgetTester.pump].
+///
+/// This can help with orienting the developer when looking at
+/// heavily-animated situations, and will almost certainly result in
+/// additional frames being pumped beyond those that the test itself requests,
+/// which can cause differences in behavior. À‹yÀ‹y„À„[/// Ignore any request to schedule a frame.
+///
+/// This is intended to be used by benchmarks (hence the name) that drive the
+/// pipeline directly. It tells the binding to entirely ignore requests for a
+/// frame to be scheduled, while still allowing frames that are pumped
+/// directly to run (either by using [WidgetTester.pumpBenchmark] or invoking
+/// [PlatformDispatcher.onBeginFrame] and [PlatformDispatcher.onDrawFrame]).
+///
+/// This allows all frame requests from the engine to be serviced, and allows
+/// all frame requests that are artificially triggered to be serviced, but
+/// ignores [SchedulerBinding.scheduleFrame] requests from the framework.
+/// Therefore animation won't run for this mode because the framework
+/// generates an animation by requesting new frames.
+///
+/// The [SchedulerBinding.hasScheduledFrame] property will never be true in
+/// this mode. This can cause unexpected effects. For instance,
+/// [WidgetTester.pumpAndSettle] does not function in this mode, as it relies
+/// on the [SchedulerBinding.hasScheduledFrame] property to determine when the
+/// application has "settled". ÀÀ‚òÀ“‚º/// Ignore any request from pump but respect other requests to schedule a
+/// frame.
+///
+/// This is used for running the test on a device, where scheduling of new
+/// frames respects what the engine and the device needed.
+///
+/// Compared to [fullyLive] this policy ignores the frame requests from
+/// [WidgetTester.pump] so that frame scheduling mimics that of the real
+/// environment, and avoids waiting for an artificially pumped frame. (For
+/// example, when driving the test in methods like
+/// [WidgetTester.handlePointerEventRecord] or [WidgetTester.fling].)
+///
+/// This policy differs from [benchmark] in that it can be used for capturing
+/// animation frames requested by the framework.    À@À@‘ÔÀ†ˆ…&/// Available policies for how a [LiveTestWidgetsFlutterBinding] should paint
+/// frames.
+///
+/// These values are set on the binding's
+/// [LiveTestWidgetsFlutterBinding.framePolicy] property.
+///
+/// {@template flutter.flutter_test.LiveTestWidgetsFlutterBindingFramePolicy}
+/// The default is [LiveTestWidgetsFlutterBindingFramePolicy.fadePointers].
+/// Setting this to anything other than
+/// [LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps] results in pumping
+/// extra frames, which might involve calling builders more, or calling paint
+/// callbacks more, etc, and might interfere with the test. If you know that
+/// your test won't be affected by this, you can set the policy to
+/// [LiveTestWidgetsFlutterBindingFramePolicy.fullyLive] or
+/// [LiveTestWidgetsFlutterBindingFramePolicy.benchmarkLive] in that particular
+/// file.
+///
+/// To set a value while still allowing the test file to work as a normal test,
+/// add the following code to your test file at the top of your
+/// `void main() { }` function, before calls to [testWidgets]:
+///
+/// ```dart
+/// TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.ensureInitialized();
+/// if (binding is LiveTestWidgetsFlutterBinding) {
+///   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+/// }
+/// ```
+/// {@endtemplate}   À“0À“0À“0  À“7À“7	À“7  À“BÀ“B	À“B     À“À“5À“      ‘Û3‘    ((€¯¦M/// The current [TestDefaultBinaryMessengerBinding], if one has been created.  ‘‘‘‘€ˆ‘A    ÇÈÇÇ[Ù   ‘£‘¤‘£‘£‘Ë  [[„Ù€/// Overrides the [ServicesBinding]'s binary messenger logic to use
+/// [TestDefaultBinaryMessenger].
+///
+/// Test bindings that are used by tests that mock message handlers for plugins
+/// should mix in this binding to enable the use of the
+/// [TestDefaultBinaryMessenger] APIs.  ŸøŸùŸâŸ÷ŸãŸÖŸµEŸÖ       8 8 M    t /%/// Tracks a child window controller.    ½ ½ Ò   { {€‚ ±-/// Stops tracking a child window controller.   ¡¡€Ë¡B6/// Removes and destroys all child window controllers.   ¡Ô¡Ô‡Ç¢2E/// Returns the first activateable window in this window's hierarchy. ŸŸŠŸ•    µ¸µ¸µÎ   µÖµÖµë  µ¡µ¡‚÷µ¦    ¸¸¸¸¸Î   ¸Ö¸Ö¸ë  ¸œ¸œƒ¸¡   DHUIP(9( ÀíšÀí›Àí‰ÀíÀí‰   ŠçŠç€â‹”€¡/// Signature of callbacks used to intercept messages on a given channel.
+///
+/// See [TestDefaultBinaryMessenger.setMockDecodedMessageHandler] for more details.     dart:io  4  controller.dart  W  test_pointer.dart  |  widget_tester.dart B =€ˆ€§€©€İ	&+Ns™£¥»ÔÖú‚(‚S‚|‚¦‚Ğ‚ùƒJƒ~ƒ½ƒå„„U„Ÿ„Ò„Ô…,…D…]…y…œ…½…ë††3†J†L††´†¹‡‡‡/‡{‡…‡‡‡Ú‡å‡çˆ.ˆ[ˆoˆqˆÂˆÌˆÎ‰	‰X‰£‰±‰³‰õŠŠ/Š1ŠƒŠÊŠâŠåŠç‹2‹7‹Œ‹Ë‹ÍŒŒ)Œ.ŒhŒ’ŒÂŒá+hqsÅY[ ÃÈRzÅÒì$&wÙ‘‘‘ ‘\‘Ÿ‘¡‘®‘æ’(’w’~’€’¨’Î“&“.“3“6“8“Ÿ“¤“ù”M”¬”±”À”Å••F•t•‡•™•²•Ë•Ñ•Ó––)–+–h–}––¾–ä–æ—3—Y—\—^——¥—Ä—ı˜˜(˜Z˜|˜§˜¬˜®˜Í˜÷™,™R™h™–™˜™¥™á™ã™ğš0š2š?š’š”š¡šêšìšù›/›1›>›ƒ› ›ßœœ_œ œ«œÜœŞœë57DŒ›İßì
+RTa›ªäæóŸ%Ÿ@ŸEŸGŸTŸŠŸŸŸ³ŸıŸÿ ( W r w y ª Ü ú ÿ¡¡;¡Y¡”¡¬¡³¡Ë¡Ğ¡Ò¢¢P¢ ¢¾¢ê¢ñ¢ó£C£K£„£¿£ó¤5¤k¤ˆ¤Ã¤Û¥¥+¥f¥z¥‡¥å¦¦Q¦¬¦ü§§D§a§œ§°§½¨¨<¨z¨—¨Ò¨æ¨ó©@©l©u©|©~©˜©© ©¢©úªª3ªlªª ªÂªÖ««X««™«´«Ö«ï¬¬@¬H¬J¬‚¬“¬˜¬š¬Ç¬ô­­#­5­S­q­­’­Ÿ­÷­ù®®%®'®4®~®€®®¶®¸®Å®î®ğ®ı¯(¯*¯7¯T¯g¯‚¯š¯Ÿ¯¡¯®¯ã°°°7°<°>°K°l°°™°° °­°Â±±?±D±F±S±z±™±²±Ï±í±ô²²²² ²G²f²²·²¾²Ö²Û²İ²ê³*³K³e³‚³Ÿ³¦³¾³Ã³Å³ä´(´o´‘´–´˜´¥´Ì´è´ê´÷µµ#µGµaµ—µœµŸµ¡µõ¶¶%¶Z¶ ¶Ï··C·ˆ·À¸	¸0¸‹¸’¸—¸š¸œ¸õ¹¹%¹Z¹£¹ÒººIº‘ºÉ»»<»—»»£»¦»¨¼¼-¼K¼„¼§¼Ê¼Û¼ı½½+½Y½­½Ö½î¾	¾+¾D¾s¾•¾¾Ã¾Å¾ı¿¿¿¿H¿p¿¿¬¿Ì¿Ş¿ü¿şÀ @À @-À @/À @<À @lÀ @nÀ @{À @šÀ @œÀ @©À @óÀ @õÀ AÀ A+À A-À A:À AWÀ AjÀ A…À AÀ A¢À A¤À A±À AæÀ BÀ B"À B:À B?À BAÀ BNÀ BoÀ B„À BœÀ B¡À B£À B°À BÅÀ C À CBÀ CGÀ CIÀ CVÀ C}À C¦À CİÀ CäÀ CæÀ DÀ DÀ DVÀ D]À DuÀ DzÀ D|À D›À DßÀ E&À EHÀ EMÀ EOÀ E\À EƒÀ EŸÀ E¡À E®À EÂÀ EÚÀ EşÀ FÀ FNÀ FzÀ FÀ F‚À F„À FêÀ GÀ G*À GcÀ G†À G§À GÇÀ GçÀ HÀ H,À HDÀ HfÀ HÀ H®À HĞÀ HêÀ IÀ I9À I[À I{À IŠÀ I•À IŸÀ I§À IÍÀ IÒÀ IÔÀ JÀ J5À JUÀ JmÀ JÀ JµÀ JÑÀ JÓÀ JàÀ KBÀ KDÀ KQÀ K€À K‚À KÀ KÄÀ KåÀ KıÀ LÀ LÀ LÀ L\À LŠÀ L¸À L½À L¿À LÌÀ LóÀ MÀ MÀ MÀ M2À MJÀ MnÀ MˆÀ M¾À MéÀ MîÀ MñÀ MóÀ NUÀ NuÀ N“À NÌÀ NïÀ OÀ O0À OPÀ O{À O•À O­À OÏÀ OèÀ PÀ P9À PSÀ P}À P¢À PÄÀ PäÀ PóÀ PşÀ QÀ QÀ Q6À Q;À Q=À QoÀ QœÀ Q¼À QÔÀ QõÀ RÀ R8À R:À RGÀ R©À R«À R¸À RçÀ RéÀ RöÀ S+À SLÀ SdÀ SiÀ SkÀ SxÀ SÃÀ SñÀ TÀ T$À T&À T3À TZÀ TvÀ TxÀ T…À T™À T±À TÕÀ TïÀ U%À UPÀ UUÀ UWÀ UdÀ U–À U™À U›À UãÀ V
+À V.À VLÀ V…À V¨À VÓÀ VêÀ W
+À WÀ W=À WQÀ WkÀ W™À WíÀ XÀ X.À XIÀ XkÀ X„À X³À XÕÀ XİÀ YÀ YÀ Y=À YNÀ YSÀ YUÀ Y‹À Y¬À YÙÀ YôÀ ZÀ Z.À ZUÀ ZdÀ Z„À Z–À Z˜À Z¥À ZÇÀ ZÉÀ ZÖÀ [À [À [À [3À [5À [BÀ [ŒÀ [À [›À [ÌÀ [øÀ \À \5À \MÀ \RÀ \TÀ \aÀ \~À \‘À \¬À \ÄÀ \ÉÀ \ËÀ \ØÀ ]À ].À ]IÀ ]aÀ ]fÀ ]hÀ ]uÀ ]–À ]«À ]ÃÀ ]ÈÀ ]ÊÀ ]×À ]ìÀ ^GÀ ^iÀ ^nÀ ^pÀ ^À ^ÓÀ _À _<À _AÀ _CÀ _PÀ _wÀ _“À _•À _¢À _¶À _ÎÀ _òÀ `À `BÀ `nÀ `sÀ `vÀ `xÀ ` À `¥À `òÀ aÀ aÀ aÀ avÀ a†À a¯À aãÀ b À b"À bWÀ b‰À b‹À b´À b»À cÀ c+À c2À c‡À c¯À c¶À cëÀ d?À dZÀ dÀ dèÀ eÀ e;À eeÀ e À eıÀ f'À fPÀ fzÀ f§À fûÀ g&À g|À g¦À gÏÀ gùÀ h(À h‚À h¬À hÕÀ hÿÀ iÀ iÀ iÀ iHÀ icÀ ixÀ iÀ iÀ i˜À iÊÀ iíÀ j$À jFÀ jsÀ jÎÀ kÀ k$À kaÀ k†À kÀ kÀ k¡À k¦À k¨À kíÀ kôÀ l@À lGÀ l˜À lÒÀ lÙÀ m)À m~À mÄÀ möÀ nÀ nÀ nÀ n)À nOÀ nxÀ n³À nğÀ oÀ o&À ocÀ orÀ oÆÀ oñÀ oıÀ p6À prÀ pÀ p¨À péÀ q)À qTÀ q_À qfÀ qkÀ qmÀ q»À qÿÀ r2À r7À r9À rFÀ rSÀ r€À r±À rÂÀ räÀ sÀ sÀ sÀ sAÀ s\À sŒÀ s©À s¼À sİÀ sòÀ súÀ sÿÀ tÀ tÀ tÀ tTÀ t‹À tœÀ t¾À tÜÀ tÿÀ uÀ uÀ uDÀ u_À uÀ u¬À uÃÀ uÖÀ u÷À vÀ vÀ vÀ vÀ v(À vcÀ v›À vÅÀ väÀ wÀ w:À wBÀ wlÀ w‡À w·À wÔÀ wõÀ xÀ x3À xJÀ xRÀ xWÀ xYÀ xfÀ xÀ xÓÀ xıÀ yÀ yJÀ yuÀ y}À y¥À yÀÀ yğÀ zÀ z.À zMÀ zlÀ zƒÀ z‹À zÀ z’À zŸÀ z¬À zëÀ {%À {PÀ {‚À { À {±À {ÓÀ {ñÀ |À |À |9À |TÀ |„À |¡À |¸À |ŞÀ }À }À }8À }MÀ }UÀ }ZÀ }]À }_À }xÀ }¤À }¼À }¾À }úÀ }ÿÀ ~IÀ ~›À ~çÀ 7À vÀ {À ¾À şÀ €À €QÀ €ŸÀ €íÀ 4À …À À ¢À ½À ÂÀ ‚À ‚ZÀ ‚©À ‚úÀ ‚ÿÀ ƒJÀ ƒœÀ ƒáÀ ƒæÀ „7À „QÀ „À „™À „´À „ÎÀ „çÀ …À …À …6À …OÀ …|À …°À …·À †À †FÀ †eÀ †ËÀ ‡À ‡*À ‡UÀ ‡ZÀ ‡\À ‡ŸÀ ‡¦À ‡ñÀ ˆ)À ˆ0À ˆ‚À ˆÍÀ ‰À ‰qÀ ‰ÃÀ ŠÀ Š$À Š+À Š<À ŠCÀ Š”À ŠªÀ ŠüÀ ‹À ‹jÀ ‹†À ‹–À ‹àÀ Œ%À Œ_À ŒdÀ ŒqÀ Œ’À Œ”À Œ¡À ŒÕÀ Œ×À ŒäÀ À PÀ rÀ wÀ yÀ ©À «À ôÀ "À )À tÀ ·À ÉÀ îÀ À HÀ dÀ €À ¢À ÄÀ ËÀ ,À eÀ jÀ lÀ ©À ÈÀ ×À ŞÀ ‘cÀ ‘hÀ ‘jÀ ‘wÀ ‘®À ‘ÔÀ ‘ÙÀ ‘ÛÀ ’À ’#À ’pÀ ’©À ’òÀ “0À “7À “~À “ÅÀ ”À ”AÀ ”}À ”À ”ÉÀ ”ĞÀ •À •dÀ •µÀ •ŞÀ •ìÀ –À –À –aÀ –ŠÀ –‘À –áÀ —-À —uÀ —ÀÀ —ÎÀ —öÀ —øÀ ˜IÀ ˜pÀ ˜wÀ ˜ÃÀ ™À ™+À ™2À ™}À ™—À ™À ™íÀ š6À š…À šÀ š¤À šòÀ ›À ›À ›^À ›®À ›ùÀ œÀ œÀ œGÀ œIÀ œ›À œËÀ œÒÀ $À xÀ À ”À äÀ 4À €À •À £À ÓÀ ÕÀ úÀ ŸÀ ŸQÀ Ÿ¢À Ÿ±À Ÿ¸À  À  ZÀ  À  ­À  ¯À  øÀ  ÿÀ ¡PÀ ¡¢À ¡éÀ ¢CÀ ¢sÀ ¢uÀ ¢²À ¢óÀ £À £À £dÀ £–À £ÛÀ ¤À ¤`À ¤gÀ ¤²À ¥À ¥BÀ ¥IÀ ¥‚À ¥ÑÀ ¦À ¦À ¦eÀ ¦¦À ¦îÀ ¦õÀ §AÀ §À §ŞÀ ¨À ¨À ¨LÀ ¨„À ¨¾À ¨ÆÀ ©À ©À ©À ©À ©5À ©ˆÀ ©×À ª'À ªnÀ ªÇÀ ªÉÀ ªåÀ ªüÀ «_À «~À «£À «ªÀ «ñÀ «óÀ ¬0À ¬…À ¬ŒÀ ¬‘À ¬“À ¬ À ¬¾À ¬×À ­'À ­PÀ ­UÀ ­WÀ ­dÀ ­À ­èÀ ®;À ®MÀ ®RÀ ®TÀ ®ˆÀ ®œÀ ®À ®ØÀ ®óÀ ®õÀ ¯8À ¯?À ¯À ¯İÀ °À °eÀ °•À °—À °°À °·À ±À ±UÀ ±ŒÀ ±“À ±áÀ ²À ²À ²À ²+À ²rÀ ²tÀ ²¯À ²ÏÀ ²ÖÀ ³À ³CÀ ³JÀ ³›À ³ÏÀ ³ÖÀ ´$À ´fÀ ´ÊÀ ´ÌÀ µÀ µÀ µbÀ µ®À µÖÀ µİÀ ¶,À ¶8À ¶?À ¶ˆÀ ¶§À ¶®À ¶üÀ ·MÀ ·…À ·ŒÀ ·ÛÀ ¸*À ¸nÀ ¸—À ¸ÑÀ ¸ÓÀ ¹À ¹;À ¹BÀ ¹’À ¹§À ¹ìÀ ºÀ º5À º‰À ººÀ ºÃÀ ºÈÀ ºÊÀ »À »2À »eÀ »—À »®À »ÖÀ »ßÀ »äÀ »æÀ »óÀ ¼VÀ ¼oÀ ¼–À ¼İÀ ½À ½-À ½„À ½‹À ½À ½’À ½ßÀ ¾.À ¾hÀ ¾šÀ ¾ŸÀ ¾¡À ¾¸À ¾ºÀ ¿À ¿5À ¿<À ¿pÀ ¿wÀ ¿»À ÀÀ À1À À@À ÀqÀ À«À À¶À À½À ÁÀ ÁZÀ Á£À ÁÉÀ Â&À ÂSÀ Â…À ÂœÀ Â¿À ÂĞÀ ÂÙÀ ÂõÀ ÃÀ ÃÀ Ã"À Ã$À Ã1À ÃZÀ Ã|À Ã‡À Ã©À ÃºÀ ÃßÀ ÃæÀ ÃëÀ ÃíÀ ÄÀ ÄÀ Ä"À ÄkÀ ÄŒÀ Ä´À ÄòÀ ÅÀ ÅÀ ÆÀ Æ+À ÆŒÀ Æ´À Æ»À ÆñÀ Ç=À Ç}À ÇÀ ÇÈÀ ÈÀ È=À ÈGÀ ÈNÀ ÈˆÀ ÈÀ ÈÀ È¼À ÈÃÀ ÉÀ ÉdÀ ÉºÀ ÉÁÀ ÊÀ ÊdÀ Ê­À ÊÆÀ ÊòÀ ËÀ Ë4À ËSÀ Ë^À Ë~À Ë‡À ËŒÀ ËÀ ËŞÀ ÌÀ ÌÀ Ì]À Ì©À Ì¹À ÌÀÀ ÍÀ ÍPÀ ÍRÀ ÍŸÀ ÍÌÀ ÍÓÀ Î%À ÎnÀ ÎuÀ ÎÄÀ ÏÀ ÏÀ Ï7À Ï>À Ï‚À ÏÒÀ ÏêÀ ÏñÀ Ğ;À ĞfÀ ĞmÀ Ğ½À ÑÀ ÑYÀ Ñ¢À Ñ´À ÑıÀ ÒLÀ ÒNÀ Ò™À ÒÉÀ ÒĞÀ ÓÀ ÓoÀ Ó‚À Ó‰À Ó¯À ÓãÀ ÓåÀ Ô2À ÔjÀ ÔqÀ ÔÀÀ ÕÀ ÕÀ Õ#À ÕtÀ ÕÂÀ ÖÀ ÖcÀ Ö˜À ÖŸÀ ÖîÀ ×8À ×sÀ ×zÀ ×ÈÀ ×úÀ ØJÀ ØšÀ Ø¸À ØİÀ ØøÀ Ù<À ÙDÀ ÙŠÀ ÙÀ Ù‘À ÙáÀ ÙÿÀ ÚÀ Ú`À Ú¨À ÚËÀ ÚÖÀ ÚåÀ ÚöÀ Û#À Û*À Û/À Û1À ÛxÀ ÛªÀ ÛàÀ ÜÀ ÜÀ ÜZÀ ÜaÀ Ü²À ÜñÀ İÀ İÀ İbÀ İ„À İ‹À İÃÀ İçÀ İíÀ Ş8À ŞwÀ Ş¶À ŞŞÀ ßÀ ß7À ßXÀ ßyÀ ß€À ß…À ß‡À ß©À ßÇÀ ßÌÀ ßÎÀ àÀ à!À àoÀ à¹À àâÀ àéÀ á2À á„À áÎÀ âÀ âfÀ âmÀ â½À â×À âôÀ ã	À ãJÀ ãpÀ ã„À ã‰À ã‹À ã½À ãòÀ ä$À ä&À äTÀ ä·À ä¹À å À åQÀ åÀ å—À åîÀ æÀ æ'À æhÀ æ}À æĞÀ çÀ ç(À ç-À ç/À çÀ çÀ çÁÀ èÀ è%À è'À èYÀ èµÀ è»À è½À éÀ éÀ é>À é@À éˆÀ éÀ é¤À éãÀ éêÀ ê1À êDÀ êKÀ êšÀ êæÀ ë3À ë:À ëŒÀ ëÚÀ ì%À ìnÀ ìœÀ ì£À ìîÀ í<À ífÀ íÀ í¦À íËÀ íéÀ íğÀ íòÀ îAÀ îRÀ îYÀ îªÀ îëÀ ïÀ ï1À ï6À ï8À ïNÀ ïbÀ ïdÀ ïÆÀ ï×À ğ8À ğ^À ğŠÀ ğ¹À ñ.À ñxÀ ñ¢À ñ«À ñĞÀ ñïÀ ñøÀ ò À òÀ òÀ òXÀ òÀ òˆÀ òÙÀ ó*À ólÀ ózÀ óºÀ óÜÀ ô=À ôBÀ ôDÀ ôŒÀ ô©À ôÄÀ õÀ õÀ õ3À õaÀ õˆÀ õ«À õëÀ ö1À ö=À öGÀ öNÀ öSÀ öUÀ öoÀ ö–À ö¹À öÒÀ öÙÀ öîÀ öğÀ ÷)À ÷À ÷·À ÷ÄÀ ÷ÎÀ øÀ øQÀ ø„À ø¯À øÒÀ øàÀ øçÀ øéÀ ùÀ ùGÀ ù‡À ùÅÀ úÀ ú0À ú¦À úÊÀ úéÀ ûCÀ ûUÀ ûuÀ û€À ûÆÀ ûÿÀ üÀ ü¤À üÒÀ üŞÀ üîÀ ıÀ ı#À ısÀ ı À ı©À ı±À ıíÀ ş>À şŒÀ şÚÀ ÿ&À ÿOÀ ÿnÀ ÿwÀ ÿ À ÿÉÀ ÿÒÀ ÿçÀ ÿïÀ À kÀ À •À À áÀ	À3ÀÀíÀOÀ›ÀÀ.ÀNÀqÀŒÀéÀÀ'À?ÀKÀ\ÀeÀ±ÀüÀLÀ˜ÀçÀ3ÀÀ·ÀÁÀÀYÀ§À÷ÀDÀÀÜÀ	'À	gÀ	qÀ	ÀÀ
+
+À
+ZÀ
+À
+™À
+äÀ3ÀÀ ÀÁÀÎÀ,À’ÀõÀYÀ¶ÀØÀõÀ"ÀiÀ’ÀÀ§ÀÙÀ%ÀFÀdÀ…ÀÀÖÀÀ8ÀŒÀšÀÆÀïÀÀ#ÀKÀ†ÀØÀóÀÀIÀ[ÀjÀ•ÀÇÀôÀÀNÀ`ÀoÀ}À‰À“À·ÀÆÀñÀéÀóÀ)À0À2ÀqÀÀêÀÀ,À4ÀUÀ²ÀÍÀÛÀ%À>ÀSÀoÀzÀ©ÀËÀĞÀÒÀ7ÀLÀœÀÜÀ%À`ÀšÀóÀÀÀÀ”ÀæÀÀÀ À5ÀLÀÁÀÃÀğÀ=ÀÀËÀÚÀÀEÀZÀÀ¤ÀÈÀîÀ÷ÀÀ5À\ÀcÀeÀzÀŞÀãÀåÀ6ÀyÀ¡ÀÏÀ À GÀ †À ³À µÀ ÿÀ!À!RÀ!£À!ñÀ"@À"iÀ"kÀ"ºÀ#	À#À#\À#®À#õÀ#üÀ$MÀ$›À$ïÀ%=À%OÀ%vÀ%xÀ%ÄÀ%üÀ&À&UÀ&¢À&áÀ'/À'À'ÊÀ'ÑÀ'âÀ'éÀ(5À(…À(ĞÀ(îÀ(ûÀ)#À)vÀ)€À)ˆÀ)•À)ÉÀ*À*À*$À*‡À*”À*¾À+À+=À+GÀ+OÀ+\À+„À+ĞÀ+ÚÀ+âÀ+ïÀ,À,cÀ,™À,£À,«À,¸À,ŞÀ-+À-vÀ-€À-ˆÀ-•À-»À.À.À.À.$À.MÀ.šÀ.¤À.¬À.¹À.áÀ/-À/7À/?À/DÀ/FÀ/„À/•À/ÌÀ/ïÀ0À0tÀ0œÀ0ÌÀ0ÚÀ0æÀ0ïÀ1À1À1À1À1fÀ1wÀ1¬À1ùÀ2JÀ2šÀ2²À2âÀ3À3%À3ˆÀ3°À3àÀ3îÀ3úÀ4À4À4"À4'À4)À4vÀ4‡À4¼À4ßÀ4ÿÀ5bÀ5ŠÀ5ºÀ5ÈÀ5ÔÀ5İÀ5ñÀ5üÀ6À6À6RÀ6cÀ6§À6ÊÀ6êÀ7À7kÀ7{À7£À7ÓÀ7áÀ7íÀ7öÀ8
+À8À8À8À8jÀ8yÀ8€À8ÎÀ9À9cÀ9®À9ûÀ:LÀ:SÀ:›À:¢À:³À:ºÀ;
+À;À;EÀ;fÀ;À;ëÀ<+À<`À<ªÀ<´À=À=À=hÀ=oÀ=tÀ=vÀ=¼À=ÃÀ>À>cÀ>¡À>¿À>ÑÀ>æÀ>ûÀ?%À?IÀ?qÀ?~À?ÒÀ@À@dÀ@À@×À@ãÀAÀA!ÀAPÀAmÀA†ÀAÜÀB
+ÀBÀBÀBpÀB¯ÀBøÀCIÀC–ÀCäÀD ÀDlÀDÀD·ÀDâÀDôÀEkÀE¹ÀEÄÀEÍÀEÔÀFÀF4ÀFfÀF¦ÀFÌÀFåÀFüÀG%ÀG'ÀG‹ÀGµÀGÒÀGÜÀH%ÀHsÀH—ÀHÀHÛÀHİÀI%ÀIoÀIqÀIÃÀJÀJ!ÀJ[ÀJ‰ÀJÃÀJğÀK*ÀKMÀK‡ÀK¹ÀK»ÀKıÀL7ÀLkÀLmÀL›ÀLÀLÀÀM3ÀMpÀMwÀM|ÀMÀMÀMÍÀNÀNÀNgÀNuÀNzÀN¹ÀNÿÀOÀOSÀOlÀOqÀO¸ÀOøÀPÀPTÀPaÀP{ÀP—ÀP®ÀPĞÀPÕÀP×ÀQ)ÀQ0ÀQxÀQÀÀRÀRCÀR¦ÀRßÀRáÀSÀScÀS–ÀSÀSÙÀTÀTXÀTnÀT±ÀTòÀUÀU&ÀU_ÀUdÀUfÀU®ÀUÖÀUØÀUåÀUúÀVÀV$ÀV)ÀV+ÀV=ÀV?ÀVLÀV•ÀV—ÀV¤ÀVÈÀVÊÀWÀWfÀW®ÀW»ÀXÀXÀX*ÀX[ÀX]ÀXjÀXªÀX¬ÀX¹ÀYÀYJÀYaÀY€ÀYŸÀYÍÀYÖÀYğÀZÀZ?ÀZ˜ÀZÇÀZãÀZìÀ[À[=À[FÀ[KÀ[MÀ[ZÀ[•À[¦À[ÏÀ[åÀ[îÀ[ûÀ\-À\uÀ\¿À\øÀ]À]À]À]BÀ]kÀ]ÈÀ]ıÀ^	À^À^€À^ÄÀ^ÔÀ^òÀ_À_À_?À_YÀ_yÀ_¦À_·À`À`À`À`#À`%À`TÀ`{À`ªÀ`·ÀaÀa8ÀaZÀaÀaœÀaÎÀbÀbCÀb¥Àb·ÀbÇÀbÕÀbóÀc Àc$ÀcGÀcgÀcŠÀc¥ÀcÕÀdÀdFÀd¥ÀdµÀdÃÀdÏÀdëÀdôÀeÀeDÀehÀesÀeÀe™ÀeÀe Àe­ÀeØÀfÀfAÀfwÀf|Àf~Àf‹Àf«Àg	ÀgVÀgkÀgˆÀg³ÀgËÀgöÀgûÀgıÀh(Àh/ÀhvÀhœÀhåÀhçÀi"ÀiVÀi„Ài­ÀiüÀjÀj'Àj1Àj9Àj‡ÀjÎÀkÀkÀkÀk'Àk]Àk¹ÀlÀl!ÀlDÀloÀltÀlvÀlƒÀlœÀl±ÀlàÀmÀm#Àm(Àm*ÀmOÀmpÀmrÀmÀmÓÀmÕÀmâÀmşÀn*ÀnNÀnSÀnUÀnbÀn~Àn©ÀnÍÀoÀoYÀo^Ào`ÀomÀoÀo«Ào°Ào²ÀoëÀoíÀp:ÀpGÀp]ÀprÀp}Àp§ÀpÔÀpşÀq(ÀqUÀqŠÀqÂÀqïÀr5Àr\ÀrÀrîÀrÿÀs5Às‘ÀsªÀtÀt$Àt5ÀtDÀtQÀt\ÀteÀtˆÀt™ÀtÄÀtËÀtĞÀtÒÀtßÀuÀu4Àu^Àu€Àu…Àu‡ÀuÔÀuìÀvÀvJÀvOÀvQÀv^ÀvwÀvÀvÃÀváÀvéÀvÿÀw'ÀwDÀwFÀwjÀw£ÀwÙÀx Àx0Àx_Àx‹ÀxÕÀxìÀxõÀx÷Ày%ÀynÀy»ÀzÀz\Àz¬ÀzÑÀzÓÀ{À{4À{?À{AÀ{†À{ªÀ{ÖÀ|À|'À|0À|LÀ|UÀ|ZÀ|\À|iÀ|‚À|ªÀ|ÕÀ|ğÀ|õÀ|÷À}À}*À}RÀ}¡À}¦À}¨À}µÀ}ÓÀ}óÀ}õÀ~
+À~À~,À~cÀ~À~ÃÀÀ!ÀSÀŠÀ–ÀÖÀïÀøÀ€À€À€~À€ƒÀ€…À€’À€§À€¾À€æÀÀÀ6À;À>À@ÀÀœÀ¡ÀÌÀ‚À‚À‚[À‚¨À‚ÑÀƒÀƒmÀƒ»ÀƒÿÀ„<À„À„˜À„À„îÀ…/À…oÀ…tÀ…À…ÙÀ†À†_À†fÀ†oÀ†ƒÀ†´À†ñÀ†øÀ‡BÀ‡|À‡ŠÀ‡ŒÀ‡ØÀˆ#Àˆ7Àˆ>Àˆ‡Àˆ¬Àˆ³ÀˆşÀ‰HÀ‰YÀ‰[À‰«À‰ÅÀ‰ÌÀŠÀŠTÀŠ[ÀŠÀŠåÀ‹7À‹gÀ‹uÀ‹wÀ‹¦À‹­À‹şÀŒOÀŒ™ÀŒêÀ:ÀAÀ’ÀàÀ-ÀvÀ®ÀµÀÀGÀ˜ÀêÀÀÀÀiÀwÀ~ÀÌÀ‘
+À‘À‘\À‘¨À‘öÀ’,À’uÀ’|À’ÍÀ“À“À“À“À“OÀ“QÀ““À“ÜÀ”À”À”fÀ”ªÀ”ØÀ”İÀ•À•mÀ•»À–	À–7À–<À–ŠÀ–ÛÀ—-À—zÀ—ÈÀ˜À˜eÀ˜²À˜ÌÀ˜ÑÀ™À™SÀ™—À™¥À™ªÀ™ñÀš1Àš?ÀšˆÀš•Àš¯ÀšËÀšâÀšäÀ›#À›(À›*À›wÀ›~À›ÆÀœÀœRÀœ‘ÀœïÀ#À%À_À¢ÀÕÀÜÀÀ\À—À­ÀëÀŸ'ÀŸOÀŸVÀŸŠÀŸÀŸ‘ÀŸÀŸ½ÀŸÖÀŸØÀŸåÀ 
+À À À 5À fÀ ¹À ÉÀ ÎÀ ĞÀ İÀ¡*À¡,À¡OÀ¡pÀ¡À¡¾À¡âÀ¡äÀ¢!À¢(À¢xÀ¢³À¢ÿÀ£MÀ£À£–À£äÀ£ëÀ¤"À¤\À¤šÀ¤œÀ¤©À¤ÖÀ¥À¥À¥	À¥À¥0À¥~À¥ÆÀ¥ÕÀ¥ÜÀ¥øÀ¥ıÀ¥ÿÀ¦À¦,À¦zÀ¦ÂÀ¦ÑÀ¦ØÀ¦úÀ¦ÿÀ§À§À§8À§aÀ§ŒÀ§‘À§“À§ÌÀ§ÎÀ§ÛÀ¨À¨,À¨zÀ¨ˆÀ¨°À¨·À¨¼À¨¾À¨òÀ©#À©{À©‚À©À©ÆÀªÀªjÀªºÀ« À«PÀ«}À«‹À«»À«ÂÀ«ÇÀ«ÉÀ«ÖÀ«òÀ¬À¬?À¬MÀ¬hÀ¬oÀ¬tÀ¬vÀ¬“À¬ÄÀ­À­"À­WÀ­wÀ­~À­¨À­ÆÀ­ğÀ®À®&À®LÀ®†À®£À®ÃÀ¯À¯CÀ¯JÀ¯OÀ¯QÀ¯~À¯›À¯ÓÀ¯êÀ°LÀ°tÀ°˜À°ŸÀ°¤À°¦À°¾À±À±À±?À±UÀ±zÀ±|À±¿À±ÍÀ±îÀ²À²À²-À²4À²uÀ²ÏÀ³À³%À³AÀ³FÀ³HÀ³£À³×À³ÙÀ´9À´]À´_À´ À´ÜÀµ"ÀµdÀµÀµÈÀµîÀ¶À¶9À¶_À¶ŒÀ¶©À¶ĞÀ¶ùÀ·À·bÀ·“À·ŞÀ·êÀ¸(À¸IÀ¸bÀ¸mÀ¸‰À¸’À¸°À¸ûÀ¹À¹?À¹SÀ¹sÀ¹²À¹¿À¹ÈÀ¹ÏÀ¹ÑÀºÀºÀºÀº]ÀºdÀº¶ÀºüÀ»<À»qÀ»xÀ»¼À»éÀ»ëÀ¼8À¼?À¼‰À¼ÓÀ½À½À½dÀ½±À½ŞÀ½ëÀ¾À¾:À¾†À¾”À¾·À¾¾À¾ÃÀ¾ÅÀ¾÷À¿À¿CÀ¿`À¿œÀ¿ÜÀ¿şÀÀÀÀÀÀ*ÀÀIÀÀ{ÀÀÉÀÀêÀÁÀÁ9ÀÁgÀÁvÀÁ¦ÀÁÊÀÂ*ÀÂÀÂ­ÀÂÌÀÂÜÀÃÀÃÀÃ$ÀÃNÀÃyÀÃ¬ÀÃØÀÃêÀÃõÀÄ#ÀÄtÀÄÁÀÄıÀÅ>ÀÅƒÀÅ‘ÀÅÌÀÆÀÆÀÆ?ÀÆkÀÆ¤ÀÆ²ÀÆ½ÀÆÄÀÆÉÀÆËÀÆØÀÇ"ÀÇEÀÇnÀÇ¢ÀÇÍÀÈ3ÀÈfÀÈœÀÈ®ÀÈ¹ÀÈéÀÉÀÉVÀÉaÀÉhÀÉmÀÉoÀÉ|ÀÉáÀÊÀÊ0ÀÊOÀÊsÀÊÅÀÊïÀË!ÀË(ÀËTÀËsÀË‘ÀË´ÀËĞÀËİÀËíÀÌÀÌ(ÀÌ1ÀÌ[ÀÌ€ÀÌ‰ÀÌÀÌÀÌÀÌŞÀÌïÀÍÀÍ'ÀÍ0ÀÍ=ÀÍoÀÍ·ÀÎÀÎ:ÀÎDÀÎOÀÎQÀÎqÀÎ|ÀÎœÀÎºÀÎÛÀÎùÀÏÀÏ/ÀÏ]ÀÏ ÀÏ¬ÀÏ¶ÀÏÊÀÏÛÀÏşÀĞÀĞ
+ÀĞÀĞÀĞ2ÀĞYÀĞ~ÀĞœÀĞ¤ÀĞºÀĞÏÀĞëÀÑ)ÀÑ.ÀÑ0ÀÑ=ÀÑ}ÀÑ³ÀÑÙÀÒ8ÀÒ|ÀÒÀÒæÀÓ@ÀÓ›ÀÓíÀÓõÀÔÀÔÀÔÀÔ&ÀÔ;ÀÔRÀÔqÀÔ•ÀÔ«ÀÔ°ÀÔ²ÀÔ¿ÀÕÀÕ>ÀÕrÀÕ ÀÕÚÀÕïÀÕùÀÖ ÀÖ<ÀÖ ÀÖ¥ÀÖ§ÀÖ´ÀÖíÀ×>À×À×¶ÀØÀØMÀØ‹ÀØ·ÀØĞÀÙ!ÀÙkÀÙËÀÙĞÀÙÒÀÙßÀÚÀÚiÀÚ»ÀÚáÀÛ-ÀÛoÀÛ­ÀÜÀÜTÀÜÀÜ¢ÀÜ¥ÀÜ§ÀÜøÀİÀİÀİdÀİÀİ”ÀİçÀŞ'ÀŞZÀŞ–ÀŞÙÀŞàÀß+ÀßcÀßjÀßŸÀß¯ÀßãÀà(ÀàcÀàhÀàÌÀáÀá$Àá&ÀámÀátÀá›Àá¢ÀáóÀâ/Àâ€Àâ¿ÀâôÀãÀã;ÀãgÀã™ÀãÒÀä$ÀäjÀä•Àä—Àä¤ÀäÆÀäÈÀäÕÀåÀåÀåÀå=Àå?Àå™ÀåæÀæ0Àæ|Àæ©ÀæØÀæûÀç3ÀçGÀç\ÀçqÀçÂÀçïÀè+Àè@ÀèNÀèyÀèÀèÌÀèÓÀèøÀé,ÀéVÀé‚ÀéŠÀéÀé£Àé¥ÀéÄÀéÆÀéÓÀêÀêÀêÀêRÀêŠÀêÓÀë!Àë5Àë<ÀëlÀë©ÀëäÀëéÀëëÀìÀì
+ÀìÀìRÀìTÀìaÀì’Àì•Àì—ÀìÌÀìğÀìòÀìÿÀí"Àí$Àí1ÀíaÀícÀízÀí}ÀíÀíŸÀí¡ÀíÁÀíøÀîMÀî_ÀîuÀî‹ÀîŸÀîõÀîø   EnginePhaseTestBindingEventSource_kDefaultTestViewportSize!TestDefaultBinaryMessengerBinding!CapturedAccessibilityAnnouncement_TestFlutterView_ChildWindowHierarchyMixin_TestWindowController_addChildToParent_removeChildFromParent_TestDialogWindowController_TestTooltipWindowController_TestPopupWindowController_TestSatelliteWindowController_TestWindowingOwnerTestWidgetsFlutterBinding"AutomatedTestWidgetsFlutterBinding(LiveTestWidgetsFlutterBindingFramePolicy_HandleDrawFrameLiveTestWidgetsFlutterBindingTestViewConfiguration_TestSamplingClock_kPointerDecay_LiveTestPointerRecord3flutter.flutter_test.TakeAccessibilityAnnouncements€îReturns a list of all the accessibility announcements made by the Flutter
+framework since the last time this function was called.
+
+It's safe to call this when there hasn't been any announcements; it will return
+an empty list in that case.=flutter.flutter_test.LiveTestWidgetsFlutterBindingFramePolicyƒ±The default is [LiveTestWidgetsFlutterBindingFramePolicy.fadePointers].
+Setting this to anything other than
+[LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps] results in pumping
+extra frames, which might involve calling builders more, or calling paint
+callbacks more, etc, and might interfere with the test. If you know that
+your test won't be affected by this, you can set the policy to
+[LiveTestWidgetsFlutterBindingFramePolicy.fullyLive] or
+[LiveTestWidgetsFlutterBindingFramePolicy.benchmarkLive] in that particular
+file.
+
+To set a value while still allowing the test file to work as a normal test,
+add the following code to your test file at the top of your
+`void main() { }` function, before calls to [testWidgets]:
+
+```dart
+TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.ensureInitialized();
+if (binding is LiveTestWidgetsFlutterBinding) {
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.onlyPumps;
+}
+``` t€

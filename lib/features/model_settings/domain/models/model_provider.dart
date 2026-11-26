@@ -1,6 +1,7 @@
 // 保存供应商凭据、不可变的自定义请求参数与已添加模型，并生成连接快照。
 import 'model_connection.dart';
 import 'model_request_parameters_validation.dart';
+import 'model_protocol.dart';
 
 final class ModelProvider {
   static const maxHeaders = ModelRequestParametersValidation.maxHeaders;
@@ -21,6 +22,9 @@ final class ModelProvider {
     required List<String> modelIds,
     Map<String, String> headers = const {},
     Map<String, Object?> extraBody = const {},
+    this.protocol = ModelProtocol.openAiChat,
+    this.reasoningEffort = ReasoningEffort.auto,
+    this.thinkingMode = ThinkingMode.auto,
   }) : modelIds = List.unmodifiable(modelIds),
        headers = ModelRequestParametersValidation.normalizeHeaders(headers),
        extraBody = ModelRequestParametersValidation.normalizeExtraBody(
@@ -34,6 +38,9 @@ final class ModelProvider {
   final List<String> modelIds;
   final Map<String, String> headers;
   final Map<String, Object?> extraBody;
+  final ModelProtocol protocol;
+  final ReasoningEffort reasoningEffort;
+  final ThinkingMode thinkingMode;
 
   ModelConnection connectionFor(String modelId) => ModelConnection(
     baseUrl: baseUrl,
@@ -41,6 +48,9 @@ final class ModelProvider {
     modelId: modelId,
     headers: headers,
     extraBody: extraBody,
+    protocol: protocol,
+    reasoningEffort: reasoningEffort,
+    thinkingMode: thinkingMode,
   );
 
   @override

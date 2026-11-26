@@ -20,9 +20,12 @@ const _connection = ModelConnection(
 void main() {
   test('仓库将自定义鉴权头完整传给模型目录客户端', () async {
     final client = _ProbeClient((_) async => _response({'data': []}));
-    final repository = LocalModelConnectionRepository(clientFactory: () => client);
+    final repository = LocalModelConnectionRepository(
+      clientFactory: () => client,
+    );
     await repository.fetchModels(
-      baseUrl: _connection.baseUrl, apiKey: _connection.apiKey,
+      baseUrl: _connection.baseUrl,
+      apiKey: _connection.apiKey,
       headers: {'authorization': 'custom-secret', 'X-Key': 'header-secret'},
     );
     expect(client.request!.headers['Authorization'], 'custom-secret');
@@ -57,7 +60,7 @@ void main() {
     expect(store.writeAttempts, 1);
     expect(store.readAttempts, 2);
     final record = jsonDecode(store.value!) as Map<String, dynamic>;
-    expect(record['version'], 4);
+    expect(record['version'], 5);
     final providers = record['providers'] as List;
     expect(providers, hasLength(1));
     expect(providers.single['baseUrl'], _connection.baseUrl);
