@@ -1,7 +1,8 @@
-// 展开提示词与开场白中的 {{宏}}：名字、角色字段、时间、随机与骰子。
+// 展开提示词与开场白中的名字、角色字段、时间、随机、骰子和可选同步变量宏。
 import 'dart:math';
 
 import '../models/macro_context.dart';
+import 'macro_variable_resolver.dart';
 
 /// Replaces every macro the app understands and leaves all other text alone.
 ///
@@ -12,13 +13,18 @@ import '../models/macro_context.dart';
 ///
 /// [onValue] rewrites what each macro of [text] itself stands for, nested
 /// ones included in it, before it joins the surrounding text.
+/// [variables] enables synchronous variable macros without extending the
+/// text-only MacroContext. It owns write permission and persistence scheduling.
 String expandMacros(
   String text,
   MacroContext context, {
   String Function(String value)? onValue,
+  MacroVariableResolver? variables,
 }) {
-  if (!_mayContainMacros.hasMatch(text)) return text;
-  return _Expansion(context, _modernize(text), onValue).run();
+  if (!_mayContainMacros.hasMatch(text)) {
+    return text;
+  }
+  return _Expansion(context, _modernize(text), onValue, variables).run();
 }
 
 final _mayContainMacros = RegExp(
@@ -53,6 +59,18 @@ const _takesArguments = {
   'time',
 };
 
+const _variableArgumentCounts = {
+  'getvar': 1,
+  'setvar': 2,
+  'getglobalvar': 1,
+  'setglobalvar': 2,
+  'incvar': 1,
+  'decvar': 1,
+  'incglobalvar': 1,
+  'decglobalvar': 1,
+  'get_message_variable': 1,
+};
+
 /// Rewrites the spellings older cards use into the current ones.
 String _modernize(String text) => text
     .replaceAllMapped(_legacyTime, (match) => '{{time::${match[1]}}}')
@@ -60,7 +78,7 @@ String _modernize(String text) => text
     .replaceAll(_legacyChar, '{{char}}');
 
 final class _Expansion {
-  _Expansion(this.context, this.source, this.onValue);
+  _Expansion(this.context, this.source, this.onValue, this.variables);
 
   /// Nested values and arguments deeper than this stay unexpanded.
   static const maxDepth = 12;
@@ -72,6 +90,7 @@ final class _Expansion {
   final MacroContext context;
   final String source;
   final String Function(String value)? onValue;
+  final MacroVariableResolver? variables;
   final _active = <String>{};
   var _evaluations = 0;
   var _produced = 0;
@@ -90,12 +109,16 @@ final class _Expansion {
 
   String _expand(String text, int depth, String path) {
     final closes = _pairs(text);
-    if (closes.isEmpty) return text;
+    if (closes.isEmpty) {
+      return text;
+    }
     final output = StringBuffer();
     var index = 0;
     while (true) {
       final open = text.indexOf('{{', index);
-      if (open < 0) break;
+      if (open < 0) {
+        break;
+      }
       final close = closes[open];
       if (close == null) {
         // An opening without its own closing is ordinary text.
@@ -125,7 +148,9 @@ final class _Expansion {
     final open = <int>[];
     for (var index = 0; index < text.length - 1; index++) {
       if (text.startsWith('{{', index)) {
-        if (text.startsWith('{', index + 2)) continue;
+        if (text.startsWith('{', index + 2)) {
+          continue;
+        }
         open.add(index++);
       } else if (text.startsWith('}}', index) && open.isNotEmpty) {
         pairs[open.removeLast()] = index++;
@@ -137,7 +162,9 @@ final class _Expansion {
   /// The replacement for one macro body, or null to keep it as written.
   String? _evaluate(String body, int depth, String path) {
     final content = body.trim();
-    if (content.startsWith('//')) return '';
+    if (content.startsWith('//')) {
+      return '';
+    }
     if (depth > maxDepth ||
         ++_evaluations > maxEvaluations ||
         _produced > maxOutputLength) {
@@ -145,7 +172,11 @@ final class _Expansion {
     }
     final match = _name.firstMatch(content);
     final name = match?[0]!.toLowerCase();
-    final rest = match == null ? '' : content.substring(match.end);
+    final variableMacro = variables != null &&
+        _variableArgumentCounts.containsKey(name);
+    final rest = match == null
+        ? ''
+        : (variableMacro ? body.trimLeft() : content).substring(match.end);
     final List<String>? arguments;
     if (rest.isEmpty) {
       arguments = const [];
@@ -158,12 +189,34 @@ final class _Expansion {
     } else {
       arguments = null;
     }
+    if (variableMacro) {
+      if (arguments == null ||
+          arguments.length != _variableArgumentCounts[name]) {
+        return '{{$body}}';
+      }
+      final expanded = [
+        for (var index = 0; index < arguments.length; index++)
+          _expand(arguments[index], depth + 1, '$path:$index'),
+      ];
+      final result = variables!.resolve(name!, expanded);
+      if (result == null) {
+        // Resolver rejection must keep the macro while retaining the one
+        // argument expansion already performed above; falling through to
+        // _expand(body) would execute nested write macros a second time.
+        final rendered = '${match![0]}::${expanded.join('::')}';
+        return '{{$rendered}}';
+      }
+      _produced += result.length;
+      return depth == 0 ? onValue?.call(result) ?? result : result;
+    }
     final known =
         name != null &&
         arguments != null &&
         (arguments.isEmpty || _takesArguments.contains(name));
     final result = known ? _resolve(name, arguments, depth, path) : null;
-    if (result == null) return '{{${_expand(body, depth + 1, path)}}}';
+    if (result == null) {
+      return '{{${_expand(body, depth + 1, path)}}}';
+    }
     _produced += result.length;
     // The trim marker is no value; it is resolved once everything else is.
     return depth == 0 && name != 'trim'
@@ -204,10 +257,14 @@ final class _Expansion {
 
   String? _value(String name, int depth, String path) {
     final canonical = MacroValue.aliases[name];
-    if (canonical == null) return null;
+    if (canonical == null) {
+      return null;
+    }
     final value = context.values[canonical];
     // A value that refers back to itself contributes nothing further.
-    if (value == null || !_active.add(canonical)) return '';
+    if (value == null || !_active.add(canonical)) {
+      return '';
+    }
     try {
       return _expand(_modernize(value), depth + 1, '$path@$canonical').trim();
     } finally {
@@ -225,7 +282,9 @@ final class _Expansion {
         depth++;
         index++;
       } else if (text.startsWith('}}', index)) {
-        if (depth > 0) depth--;
+        if (depth > 0) {
+          depth--;
+        }
         index++;
       } else if (depth == 0 && text.startsWith('::', index)) {
         parts.add(text.substring(start, index));
@@ -251,7 +310,9 @@ final class _Expansion {
               item.replaceAll('\u0000', ','),
           ]
         : arguments;
-    if (items.isEmpty) return '';
+    if (items.isEmpty) {
+      return '';
+    }
     final index = stable
         ? _hash('${context.stableSeed}\n$source\n$path') % items.length
         : _random.nextInt(items.length);
@@ -262,11 +323,15 @@ final class _Expansion {
     final match = _diceFormula.firstMatch(
       _digits.hasMatch(formula) ? '1d$formula' : formula,
     );
-    if (match == null) return '';
+    if (match == null) {
+      return '';
+    }
     final count = match[1]!.isEmpty ? 1 : int.tryParse(match[1]!) ?? 0;
     final sides = int.tryParse(match[2]!) ?? 0;
     final modifier = int.tryParse(match[4] ?? '0') ?? 0;
-    if (count < 1 || count > 100 || sides < 1 || sides > 1000000) return '';
+    if (count < 1 || count > 100 || sides < 1 || sides > 1000000) {
+      return '';
+    }
     var total = match[3] == '-' ? -modifier : modifier;
     for (var roll = 0; roll < count; roll++) {
       total += _random.nextInt(sides) + 1;
@@ -276,7 +341,9 @@ final class _Expansion {
 
   String _time(String offset) {
     final match = _utcOffset.firstMatch(offset);
-    if (match == null) return _clock(context.now());
+    if (match == null) {
+      return _clock(context.now());
+    }
     return _clock(
       context.now().toUtc().add(Duration(hours: int.parse(match[1]!))),
     );
