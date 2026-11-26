@@ -19,8 +19,12 @@ void main() {
   });
   test('escapes output and rejects unsafe property names', () {
     expect(
-      evaluator.evaluate('<%- value %>', {'value': '<b>&'}),
+      evaluator.evaluate('<%= value %>', {'value': '<b>&'}),
       '&lt;b&gt;&amp;',
+    );
+    expect(
+      evaluator.evaluate('<%- value %>', {'value': '<b>&'}),
+      '<b>&',
     );
     const attack = "<%= getvar('__proto__') %>";
     expect(evaluator.evaluate(attack, {}), attack);

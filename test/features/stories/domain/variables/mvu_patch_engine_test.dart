@@ -1,5 +1,7 @@
 // 验证 MVU 安全解析、不可变应用、Swipe 身份和非法路径隔离。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/stories/domain/models/chat_reply.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/variables/mvu_patch_engine.dart';
 
 void main() {
@@ -29,21 +31,25 @@ void main() {
       expect(applyMvuPatch(base, first).variables['score'], 5);
       expect(applyMvuPatch(base, second).variables['score'], 9);
       expect(base['score'], 2);
-      final timeline = MvuVariableTimeline.empty()
-          .put(
-            MvuVariableSnapshot(
-              turnId: first.turnId,
-              swipeIndex: first.swipeIndex,
-              variables: applyMvuPatch(base, first).variables,
-            ),
-          )
-          .put(
-            MvuVariableSnapshot(
-              turnId: second.turnId,
-              swipeIndex: second.swipeIndex,
-              variables: applyMvuPatch(base, second).variables,
-            ),
-          );
+      final turn = ChatTurn.withReplies(
+        id: 't',
+        userText: 'hi',
+        replies: [
+          ChatReply(
+            text: "<UpdateVariable>_.add('score', 3)</UpdateVariable>",
+            status: ChatTurnStatus.complete,
+          ),
+          ChatReply(
+            text: "<UpdateVariable>_.set('score', 9)</UpdateVariable>",
+            status: ChatTurnStatus.complete,
+          ),
+        ],
+        selectedReply: 0,
+      );
+      final timeline = MvuVariableTimeline.replay(
+        baseVariables: base,
+        turns: [turn],
+      );
       expect(timeline.forSelection('t', 0)!.variables['score'], 5);
       expect(timeline.forSelection('t', 1)!.variables['score'], 9);
     },

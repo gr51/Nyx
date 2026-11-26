@@ -23,16 +23,25 @@ void main() {
       final note = injector.build(
         const MemorySettings(
           longTermEnabled: true,
+          capacity: 13,
+          injectionDepth: 3,
+          injectionRole: PromptRole.user,
+        ),
+        entries,
+      )!;
+      expect(note.text, 'old\n新记忆');
+      expect(note.depth, 3);
+      expect(note.role, PromptRole.user);
+      final capped = injector.build(
+        const MemorySettings(
+          longTermEnabled: true,
           capacity: 10,
           injectionDepth: 3,
           injectionRole: PromptRole.user,
         ),
         entries,
       )!;
-      expect(note.text, 'old\n新');
-      expect(note.text.codeUnits.length, lessThan(10));
-      expect(note.depth, 3);
-      expect(note.role, PromptRole.user);
+      expect(capped.text, '新记忆');
     },
   );
   test('disabled memory produces no note', () {

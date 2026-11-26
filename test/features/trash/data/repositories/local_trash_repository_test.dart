@@ -33,7 +33,7 @@ void main() {
     'round trips all five categories and freezes the initial snapshot',
     () async {
       final nested = <String, Object?>{
-        'items': [
+        'items': <Object?>[
           <String, Object?>{'value': 1},
         ],
       };

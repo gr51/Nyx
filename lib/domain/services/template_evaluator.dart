@@ -267,13 +267,11 @@ final class _TemplateParser {
       _conditionBetween(raw, expectPrefix: 'if');
 
   static String _elseIfCondition(String raw) {
-    final withoutOpeningBrace = raw.endsWith('{')
-        ? raw.substring(0, raw.length - 1).trimRight()
-        : raw;
-    if (!withoutOpeningBrace.startsWith('else if')) {
+    final trimmed = raw.startsWith('}') ? raw.substring(1).trimLeft() : raw;
+    if (!trimmed.startsWith('else if')) {
       throw const FormatException('Invalid else-if');
     }
-    return _conditionBetween(withoutOpeningBrace, expectPrefix: 'else if');
+    return _conditionBetween(trimmed, expectPrefix: 'else if');
   }
 
   static String _conditionBetween(String raw, {required String expectPrefix}) {

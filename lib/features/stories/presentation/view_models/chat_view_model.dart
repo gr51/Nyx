@@ -192,8 +192,9 @@ final class ChatViewModel extends ChangeNotifier
     ChatSessionNote value, {
     ChatSessionNote? expected,
   }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid)
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) {
       return false;
+    }
     final session = currentSession!;
     if (expected != null && session.sessionNote != expected) return false;
     _savingSessionSettings = true;
@@ -216,8 +217,9 @@ final class ChatViewModel extends ChangeNotifier
     ChatCharacterOverrides value, {
     required ChatCharacterOverrides expected,
   }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid)
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid) {
       return false;
+    }
     final session = currentSession!;
     if (session.characterOverrides != expected) return false;
     _savingSessionSettings = true;
@@ -240,8 +242,9 @@ final class ChatViewModel extends ChangeNotifier
     ChatSamplingOverrides value, {
     required ChatSamplingOverrides expected,
   }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid)
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) {
       return false;
+    }
     final session = currentSession!;
     if (session.samplingOverrides != expected) return false;
     _savingSessionSettings = true;
@@ -346,8 +349,9 @@ final class ChatViewModel extends ChangeNotifier
       for (final turn in session.turns) {
         if (turn.id == turnId) selected = turn;
       }
-      if (selected == null || selected.status == ChatTurnStatus.generating)
+      if (selected == null || selected.status == ChatTurnStatus.generating) {
         return null;
+      }
     }
     final visibility = switch (part) {
       ChatMessagePart.opening => session.openingVisibility,
@@ -871,7 +875,7 @@ final class ChatViewModel extends ChangeNotifier
     if (!isPromptPreviewCurrent(request)) return null;
     final baseSampling = _resolveSampling(compiled.preset?.sampling);
     final previewSampling =
-        (request.previous != null ? request.previous?.sampling : null) ??
+        request.previous?.sampling ??
         (request.previous == null
             ? session.samplingOverrides.apply(baseSampling)
             : baseSampling);
@@ -1687,7 +1691,8 @@ final class ChatViewModel extends ChangeNotifier
       retryPins: attempt.isContinuation ? null : pins,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
       timing: attempt.isContinuation
-          ? session.worldbookTiming ?? const WorldbookTimingState.empty()
+          ? session.worldbookTiming?.forTurn(null) ??
+                const WorldbookTimingState.empty()
           : session.worldbookTiming?.forTurn(attempt.retryId) ??
                 const WorldbookTimingState.empty(),
       messageCount: messageCount,
@@ -1895,7 +1900,7 @@ final class ChatViewModel extends ChangeNotifier
               _drainWriteFailed = true;
             }
           },
-          onError: (Object _, StackTrace __) {
+          onError: (Object _, StackTrace _) {
             if (_writesFrozen) {
               _drainWriteFailed = true;
             }

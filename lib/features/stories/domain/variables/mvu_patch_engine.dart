@@ -1,7 +1,6 @@
 // 解析安全子集 MVU 指令，并将不可变补丁与当前选中 Swipe 的变量事务绑定。
 import 'dart:convert';
 
-import '../models/chat_reply.dart';
 import '../models/chat_turn.dart';
 import 'variable_values.dart';
 
@@ -287,7 +286,7 @@ final class MvuPatchEngine {
     }
     final op = row['op'];
     final path = row['path'];
-    if (!(op is String) || !(path is String)) {
+    if (op is! String || path is! String) {
       return null;
     }
     final kind = switch (op) {
