@@ -106,17 +106,46 @@ void main() {
         of: find.byType(ChatReasoningPanel),
         matching: find.byType(SingleChildScrollView),
       );
+      expect(scroll, findsOneWidget);
       expect(tester.getSize(scroll).height, lessThanOrEqualTo(176));
-      final scrollable = find.descendant(of: scroll, matching: find.byType(Scrollable));
+      final selectable = find.descendant(
+        of: scroll,
+        matching: find.byType(SelectableText),
+      );
+      expect(selectable, findsOneWidget);
+      // 外层滚动是 SelectableText 的祖先，文本内部滚动则是其后代。
+      final scrollable = find.descendant(
+        of: scroll,
+        matching: find.ancestor(
+          of: selectable,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(scrollable, findsOneWidget);
       final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.pixels, 0);
       expect(position.maxScrollExtent, greaterThan(0));
       await tester.drag(scroll, const Offset(0, -120));
       await tester.pumpAndSettle();
       expect(position.pixels, greaterThan(0));
-      final size = tester.widget<AnimatedSize>(find.byType(AnimatedSize));
-      final rotation = tester.widget<AnimatedRotation>(find.byType(AnimatedRotation));
-      expect(size.duration, reduced ? Duration.zero : isNot(Duration.zero));
-      expect(rotation.duration, reduced ? Duration.zero : isNot(Duration.zero));
+      expect(position.pixels, lessThanOrEqualTo(position.maxScrollExtent));
+      final size = find.descendant(
+        of: find.byType(ChatReasoningPanel),
+        matching: find.byType(AnimatedSize),
+      );
+      final rotation = find.descendant(
+        of: find.byType(ChatReasoningPanel),
+        matching: find.byType(AnimatedRotation),
+      );
+      if (reduced) {
+        expect(size, findsNothing);
+        expect(rotation, findsNothing);
+      } else {
+        expect(size, findsOneWidget);
+        expect(rotation, findsOneWidget);
+        expect(tester.widget<AnimatedSize>(size).duration, const Duration(milliseconds: 260));
+        expect(tester.widget<AnimatedRotation>(rotation).duration, const Duration(milliseconds: 180));
+      }
       await tester.tap(find.text('思考过程'));
       await tester.pumpAndSettle();
       expect(find.byType(SelectableText), findsNothing);
@@ -124,16 +153,67 @@ void main() {
     });
   }
 
-  testWidgets('辅助导航也将开合动画降为零时长', (tester) async {
-    await _mount(
-      tester,
-      const ChatReasoningPanel(text: '辅助导航推理'),
-      accessibleNavigation: true,
-    );
+  for (final accessibleNavigation in [false, true]) {
+    testWidgets('减少动效立即完成开合且不创建动画组件，辅助导航=$accessibleNavigation', (tester) async {
+      await _mount(
+        tester,
+        const ChatReasoningPanel(text: '辅助导航推理'),
+        reducedMotion: !accessibleNavigation,
+        accessibleNavigation: accessibleNavigation,
+      );
+      final panel = find.byType(ChatReasoningPanel);
+      final size = find.descendant(of: panel, matching: find.byType(AnimatedSize));
+      final rotation = find.descendant(of: panel, matching: find.byType(AnimatedRotation));
+      final arrow = find.descendant(of: panel, matching: find.byType(RotatedBox));
+      expect(size, findsNothing);
+      expect(rotation, findsNothing);
+      expect(arrow, findsOneWidget);
+      expect(tester.widget<RotatedBox>(arrow).quarterTurns, 0);
+      expect(find.byType(SelectableText), findsNothing);
+
+      await tester.tap(find.text('思考过程'));
+      await tester.pump();
+      expect(size, findsNothing);
+      expect(rotation, findsNothing);
+      expect(tester.widget<RotatedBox>(arrow).quarterTurns, 1);
+      expect(find.byType(SelectableText), findsOneWidget);
+      expect(tester.widget<SelectableText>(find.byType(SelectableText)).data, '辅助导航推理');
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('思考过程'));
+      await tester.pump();
+      expect(size, findsNothing);
+      expect(rotation, findsNothing);
+      expect(tester.widget<RotatedBox>(arrow).quarterTurns, 0);
+      expect(find.byType(SelectableText), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('常规动效在展开和收起途中反向切换后稳定到最终状态', (tester) async {
+    await _mount(tester, const ChatReasoningPanel(text: '反向开合的合成推理'));
     await tester.tap(find.text('思考过程'));
     await tester.pump();
-    expect(tester.widget<AnimatedSize>(find.byType(AnimatedSize)).duration, Duration.zero);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('思考过程'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('思考过程'));
+    await tester.pumpAndSettle();
     expect(find.byType(SelectableText), findsOneWidget);
+    final rotation = find.descendant(
+      of: find.byType(ChatReasoningPanel),
+      matching: find.byType(AnimatedRotation),
+    );
+    expect(tester.widget<AnimatedRotation>(rotation).turns, 0.25);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.text('思考过程'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SelectableText), findsNothing);
+    expect(tester.widget<AnimatedRotation>(rotation).turns, 0);
     expect(tester.takeException(), isNull);
   });
 

@@ -4,11 +4,30 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_part.dart';
 import 'package:nyx/features/stories/presentation/widgets/message_context_sheet.dart';
+import 'package:nyx/features/stories/presentation/widgets/nyx_galgame_stage.dart';
 
 import '../../../../support/chat_interaction_fixture.dart';
 
-IconButton _pagerButton(WidgetTester tester, String tooltip) =>
-    tester.widget<IconButton>(find.byTooltip(tooltip));
+Finder _iconButton(String tooltip) => find.byWidgetPredicate(
+  (widget) => widget is IconButton && widget.tooltip == tooltip,
+);
+
+Finder _latestIconButton(NyxLayoutMode mode, String tooltip) => find.descendant(
+  of: mode == NyxLayoutMode.galgame
+      ? find.byType(NyxGalgameStage)
+      : find.byKey(const ValueKey('assistant:latest')),
+  matching: _iconButton(tooltip),
+);
+
+void _expectCurrentBody(ChatInteractionFixture fixture, String body) {
+  final message = fixture.latestMessage;
+  expect(message.replyControls, isNotNull);
+  expect(message.body, body);
+  // 受控消息只投影当前正文，索引不暴露未选中的持久化候选。
+  for (var index = 0; index < message.replyCount; index++) {
+    expect(message.textAt(index), body, reason: 'textAt($index) 应读取当前选中正文');
+  }
+}
 
 Future<void> _settle(WidgetTester tester) async {
   await tester.pumpAndSettle();
@@ -24,22 +43,15 @@ void main() {
       expect(fixture.latestMessage.replyControls?.index, 0);
       expect(fixture.latestMessage.replyControls?.total, 3);
       expect(fixture.latestMessage.replyControls?.previous, isNull);
-      expect(fixture.latestMessage.body, '最新版本甲');
-      expect(fixture.latestMessage.textAt(0), '最新版本甲');
-      expect(fixture.latestMessage.textAt(1), '最新版本乙');
-      expect(fixture.latestMessage.textAt(2), '最新版本丙');
+      _expectCurrentBody(fixture, '最新版本甲');
 
-      final pager = mode == NyxLayoutMode.galgame
-          ? find.byTooltip('下一个备选回复')
-          : find.descendant(
-              of: find.byKey(const ValueKey('assistant:latest')),
-              matching: find.byTooltip('下一个备选回复'),
-            );
+      final pager = _latestIconButton(mode, '下一个备选回复');
+      expect(pager, findsOneWidget);
       await tester.tap(pager);
       await _settle(tester);
       expect(fixture.model.turns.last.selectedReply, 1);
       expect(fixture.latestMessage.replyControls?.index, 1);
-      expect(fixture.latestMessage.body, '最新版本乙');
+      _expectCurrentBody(fixture, '最新版本乙');
       expect(find.text('最新版本乙'), findsOneWidget);
 
       fixture.layout.value = mode == NyxLayoutMode.galgame
@@ -47,7 +59,7 @@ void main() {
           : NyxLayoutMode.galgame;
       await _settle(tester);
       expect(fixture.model.turns.last.selectedReply, 1);
-      expect(fixture.latestMessage.body, '最新版本乙');
+      _expectCurrentBody(fixture, '最新版本乙');
       expect(find.text('最新版本乙'), findsOneWidget);
 
       fixture.layout.value = NyxLayoutMode.galgame;
@@ -57,7 +69,8 @@ void main() {
       final backlog = find.byType(BottomSheet);
       expect(find.descendant(of: backlog, matching: find.text('最新版本乙')), findsOneWidget);
       expect(find.descendant(of: backlog, matching: find.text('最新版本甲')), findsNothing);
-      await tester.tap(find.byTooltip('关闭履历'));
+      expect(find.descendant(of: backlog, matching: find.text('最新版本丙')), findsNothing);
+      await tester.tap(find.descendant(of: backlog, matching: _iconButton('关闭履历')));
       await _settle(tester);
       expect(tester.takeException(), isNull);
     });
@@ -75,44 +88,41 @@ void main() {
       final latest = fixture.latestMessage;
       expect(latest.replyControls!.previous, isNull);
       expect(latest.replyControls!.next, isNotNull);
-      final previousButton = mode == NyxLayoutMode.galgame
-          ? _pagerButton(tester, '上一个备选回复')
-          : tester.widget<IconButton>(
-              find.descendant(
-                of: find.byKey(const ValueKey('assistant:latest')),
-                matching: find.byTooltip('上一个备选回复'),
-              ),
-            );
+      final previous = _latestIconButton(mode, '上一个备选回复');
+      expect(previous, findsOneWidget);
+      final previousButton = tester.widget<IconButton>(previous);
       expect(previousButton.onPressed, isNull);
-      final next = mode == NyxLayoutMode.galgame
-          ? find.byTooltip('下一个备选回复')
-          : find.descendant(
-              of: find.byKey(const ValueKey('assistant:latest')),
-              matching: find.byTooltip('下一个备选回复'),
-            );
+      final next = _latestIconButton(mode, '下一个备选回复');
+      expect(next, findsOneWidget);
+      expect(tester.widget<IconButton>(next).onPressed, isNotNull);
       await tester.tap(next);
       await _settle(tester);
       await tester.tap(next);
       await _settle(tester);
       expect(fixture.model.turns.last.selectedReply, 2);
+      _expectCurrentBody(fixture, '最新版本丙');
       expect(fixture.latestMessage.replyControls!.previous, isNotNull);
       expect(fixture.latestMessage.replyControls!.next, isNull);
-      final nextButton = mode == NyxLayoutMode.galgame
-          ? _pagerButton(tester, '下一个备选回复')
-          : tester.widget<IconButton>(
-              find.descendant(
-                of: find.byKey(const ValueKey('assistant:latest')),
-                matching: find.byTooltip('下一个备选回复'),
-              ),
-            );
+      final nextButton = tester.widget<IconButton>(next);
       expect(nextButton.onPressed, isNull);
+
+      await tester.tap(previous);
+      await _settle(tester);
+      expect(fixture.model.turns.last.selectedReply, 1);
+      _expectCurrentBody(fixture, '最新版本乙');
+      await tester.tap(next);
+      await _settle(tester);
+      expect(fixture.model.turns.last.selectedReply, 2);
+      _expectCurrentBody(fixture, '最新版本丙');
+      expect(tester.widget<IconButton>(next).onPressed, isNull);
 
       expect(fixture.model.regenerateLast(), isTrue);
       await tester.pumpAndSettle();
       expect(fixture.model.busy, isTrue);
       expect(fixture.transport.calls, hasLength(1));
       expect(fixture.latestMessage.replyControls, isNull);
-      expect(find.byTooltip('下一个备选回复'), findsNothing);
+      expect(_iconButton('上一个备选回复'), findsNothing);
+      expect(_iconButton('下一个备选回复'), findsNothing);
       fixture.model.stop();
       await _settle(tester);
       expect(fixture.model.busy, isFalse);
@@ -124,7 +134,7 @@ void main() {
       final fixture = ChatInteractionFixture(mode: mode);
       await fixture.mount(tester, narrow: true);
       if (mode == NyxLayoutMode.galgame) {
-        await tester.tap(find.byTooltip('消息操作'));
+        await tester.tap(_latestIconButton(mode, '消息操作'));
       } else {
         await tester.longPress(find.text('最新版本甲'));
       }
@@ -150,8 +160,9 @@ void main() {
       call.finish();
       await _settle(tester);
       expect(fixture.model.turns.last.assistantText, '新生成版本');
+      _expectCurrentBody(fixture, '新生成版本');
       if (mode == NyxLayoutMode.galgame) {
-        await tester.tap(find.byTooltip('消息操作'));
+        await tester.tap(_latestIconButton(mode, '消息操作'));
       } else {
         await tester.longPress(find.text('新生成版本'));
       }
@@ -174,6 +185,7 @@ void main() {
       expect(fixture.model.turns.last.replies, hasLength(3));
       expect(fixture.model.turns.last.selectedReply, 2);
       expect(fixture.model.turns.last.assistantText, '最新版本丙');
+      _expectCurrentBody(fixture, '最新版本丙');
       expect(tester.takeException(), isNull);
     });
 
@@ -197,7 +209,7 @@ void main() {
       expect(fixture.model.turns.last.selectedReply, 1);
 
       if (mode == NyxLayoutMode.galgame) {
-        await tester.tap(find.byTooltip('消息操作'));
+        await tester.tap(_latestIconButton(mode, '消息操作'));
       } else {
         await tester.longPress(find.text('最新版本乙'));
       }
