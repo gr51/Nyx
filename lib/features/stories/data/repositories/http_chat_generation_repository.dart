@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
+import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
@@ -15,9 +16,12 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
 import '../services/chat_completion_json_parser.dart';
 import '../services/chat_completion_sse_parser.dart';
+import '../services/native_chat_protocol_codec.dart';
+import '../services/native_chat_response_parser.dart';
 
 /// One owned HTTP client per generation, with no retries, discovery or fallback.
-final class HttpChatGenerationRepository implements ChatGenerationRepository, ChatGenerationDefaults {
+final class HttpChatGenerationRepository
+    implements ChatGenerationRepository, ChatGenerationDefaults {
   const HttpChatGenerationRepository({
     this._clientFactory,
     this.headerTimeout = const Duration(seconds: 90),
@@ -111,6 +115,7 @@ final class _HttpChatGeneration implements ChatGeneration {
   http.Client? _client;
   StreamSubscription<List<int>>? _body;
   ChatCompletionSseParser? _parser;
+  NativeChatResponseParser? _nativeParser;
   BytesBuilder? _jsonBody;
   int _jsonResponseBytes = 0;
   Iterator<ChatGenerationEvent>? _pending;
@@ -157,7 +162,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       final request =
           http.AbortableRequest(
               'POST',
-              Uri.parse('${connection.baseUrl}/chat/completions'),
+              NativeChatProtocolCodec.endpoint(connection, stream: true),
               abortTrigger: _abort.future,
             )
             ..followRedirects = false
@@ -165,15 +170,7 @@ final class _HttpChatGeneration implements ChatGeneration {
             ..headers['Accept'] = 'text/event-stream'
             ..headers['Content-Type'] = 'application/json; charset=utf-8'
             ..bodyBytes = bytes;
-      if (connection.apiKey.isNotEmpty) {
-        request.headers['Authorization'] = 'Bearer ${connection.apiKey}';
-      }
-      // Empty values are unfilled credentials: omit them and preserve default
-      // Bearer authorization. Nonempty custom values still override it.
-      request.headers.addAll({
-        for (final entry in connection.headers.entries)
-          if (entry.value.isNotEmpty) entry.key: entry.value,
-      });
+      request.headers.addAll(NativeChatProtocolCodec.headers(connection));
       final client = _settings._clientFactory?.call() ?? http.Client();
       // A supplied factory may synchronously cancel this generation.
       if (_stopped) {
@@ -232,23 +229,44 @@ final class _HttpChatGeneration implements ChatGeneration {
           onDone: _finishJsonBody,
         );
       } else {
-        _parser = ChatCompletionSseParser(
-          maxResponseBytes: _settings.maxResponseBytes,
-          maxEventBytes: _settings.maxEventBytes,
-          maxContentBytes: _settings.maxContentBytes,
-          maxReasoningBytes: _settings.maxReasoningBytes,
-        );
-        _listenBody(
-          response.stream,
-          onChunk: (chunk) {
-            _pending = _separate(_parser!.add(chunk)).iterator;
-            _pump();
-          },
-          onDone: () {
-            _pending = _separate(_parser!.close()).iterator;
-            _pump();
-          },
-        );
+        if (connection.protocol == ModelProtocol.openAiChat) {
+          _parser = ChatCompletionSseParser(
+            maxResponseBytes: _settings.maxResponseBytes,
+            maxEventBytes: _settings.maxEventBytes,
+            maxContentBytes: _settings.maxContentBytes,
+            maxReasoningBytes: _settings.maxReasoningBytes,
+          );
+          _listenBody(
+            response.stream,
+            onChunk: (chunk) {
+              _pending = _separate(_parser!.add(chunk)).iterator;
+              _pump();
+            },
+            onDone: () {
+              _pending = _separate(_parser!.close()).iterator;
+              _pump();
+            },
+          );
+        } else {
+          _nativeParser = NativeChatResponseParser(
+            connection.protocol,
+            maxResponseBytes: _settings.maxResponseBytes,
+            maxEventBytes: _settings.maxEventBytes,
+            maxContentBytes: _settings.maxContentBytes,
+            maxReasoningBytes: _settings.maxReasoningBytes,
+          );
+          _listenBody(
+            response.stream,
+            onChunk: (chunk) {
+              _pending = _separate(_nativeParser!.add(chunk)).iterator;
+              _pump();
+            },
+            onDone: () {
+              _pending = _separate(_nativeParser!.close()).iterator;
+              _pump();
+            },
+          );
+        }
       }
     } on ChatFailure catch (failure) {
       _fail(failure);
@@ -262,6 +280,17 @@ final class _HttpChatGeneration implements ChatGeneration {
     ModelConnection connection,
     List<ChatMessage> messages,
   ) {
+    if (connection.protocol != ModelProtocol.openAiChat) {
+      final encoded = NativeChatProtocolCodec.encode(
+        connection: connection,
+        messages: messages,
+        sampling: _sampling,
+        maxTokens: _settings.maxTokens,
+      );
+      if (encoded.length > _settings.maxRequestBytes)
+        throw const ChatFailure(ChatFailureKind.requestTooLarge);
+      return Uint8List.fromList(encoded);
+    }
     final sink = _BoundedBytes(_settings.maxRequestBytes);
     void json(Object? value) {
       final encoder = JsonUtf8Encoder().startChunkedConversion(sink);
@@ -278,6 +307,14 @@ final class _HttpChatGeneration implements ChatGeneration {
       json({'role': message.role.value, 'content': message.content});
     }
     sink.add(utf8.encode('],"stream":true'));
+    if (connection.reasoningEffort != ReasoningEffort.auto) {
+      sink.add(utf8.encode(',"reasoning_effort":'));
+      json(connection.reasoningEffort.name);
+    }
+    if (connection.thinkingMode != ThinkingMode.auto) {
+      sink.add(utf8.encode(',"thinking":'));
+      json({'type': connection.thinkingMode.name});
+    }
     // Only what was chosen is sent; everything else is the provider's default.
     for (final MapEntry(:key, :value) in <String, num?>{
       if (!_sampling.omitMaxTokens)
@@ -322,10 +359,16 @@ final class _HttpChatGeneration implements ChatGeneration {
     _jsonResponseBytes = 0;
     if (body == null || _stopped) return;
     try {
-      final events = ChatCompletionJsonParser(
-        maxContentBytes: _settings.maxContentBytes,
-        maxReasoningBytes: _settings.maxReasoningBytes,
-      ).parse(body.takeBytes());
+      final responseBytes = body.takeBytes();
+      final events = _connection.protocol == ModelProtocol.openAiChat
+          ? ChatCompletionJsonParser(
+              maxContentBytes: _settings.maxContentBytes,
+              maxReasoningBytes: _settings.maxReasoningBytes,
+            ).parse(responseBytes)
+          : NativeChatJsonParser(
+              maxContentBytes: _settings.maxContentBytes,
+              maxReasoningBytes: _settings.maxReasoningBytes,
+            ).parse(responseBytes, _connection.protocol);
       _pending = _separate(events).iterator;
       _pump();
     } on ChatFailure catch (failure) {
@@ -459,6 +502,7 @@ final class _HttpChatGeneration implements ChatGeneration {
     _stopped = true;
     _pending = null;
     _parser = null;
+    _nativeParser = null;
     _jsonBody = null;
     _jsonResponseBytes = 0;
     _headersTimer?.cancel();

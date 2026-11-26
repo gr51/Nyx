@@ -7,6 +7,7 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
+import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
@@ -34,7 +35,7 @@ abstract final class ModelConfigurationExchange {
   static String _encode(ModelConfiguration value, {required bool backup}) {
     final output = jsonEncode({
       'format': backup ? 'nyx-model-backup' : 'nyx-model-configuration',
-      'version': 3,
+      'version': 4,
       'contextTokens': value.contextTokens,
       'providers': [
         for (final provider in value.providers)
@@ -46,6 +47,9 @@ abstract final class ModelConfigurationExchange {
             // Header values are credentials. Only validated names cross this boundary.
             'headers': provider.headers.keys.toList(),
             'extraBody': provider.extraBody,
+            'protocol': provider.protocol.name,
+            'reasoningEffort': provider.reasoningEffort.name,
+            'thinkingMode': provider.thinkingMode.name,
           },
       ],
       'groups': [
@@ -54,9 +58,7 @@ abstract final class ModelConfigurationExchange {
             'id': group.id,
             'name': group.name,
             'strategy': group.strategy.name,
-            'members': [
-              for (final ref in group.members) _referenceJson(ref),
-            ],
+            'members': [for (final ref in group.members) _referenceJson(ref)],
             'picked': group.picked == null
                 ? null
                 : _referenceJson(group.picked!),
@@ -99,10 +101,7 @@ abstract final class ModelConfigurationExchange {
     }
   }
 
-  static ModelConfiguration _parse(
-    List<int> bytes, {
-    required bool backup,
-  }) {
+  static ModelConfiguration _parse(List<int> bytes, {required bool backup}) {
     if (bytes.length > maxBytes) {
       throw const ModelConfigurationExchangeLimit();
     }
@@ -115,7 +114,7 @@ abstract final class ModelConfigurationExchange {
             (backup ? 'nyx-model-backup' : 'nyx-model-configuration') ||
         versionValue is! int ||
         versionValue < 1 ||
-        versionValue > 3) {
+        versionValue > 4) {
       _invalid();
     }
     final version = versionValue;
@@ -141,6 +140,9 @@ abstract final class ModelConfigurationExchange {
         'modelIds',
         if (version >= 2) 'headers',
         if (version >= 2) 'extraBody',
+        if (version >= 4) 'protocol',
+        if (version >= 4) 'reasoningEffort',
+        if (version >= 4) 'thinkingMode',
       });
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) {
@@ -154,12 +156,19 @@ abstract final class ModelConfigurationExchange {
           name: _string(item['name'], 80),
           baseUrl: _endpoint(_string(item['baseUrl'], 2048)),
           apiKey: '',
-          headers: version >= 2
-              ? _headers(item['headers'])
-              : const {},
-          extraBody: version >= 2
-              ? _extraBody(item['extraBody'])
-              : const {},
+          headers: version >= 2 ? _headers(item['headers']) : const {},
+          extraBody: version >= 2 ? _extraBody(item['extraBody']) : const {},
+          protocol: version >= 4
+              ? ModelProtocol.values.byName(_string(item['protocol'], 40))
+              : ModelProtocol.openAiChat,
+          reasoningEffort: version >= 4
+              ? ReasoningEffort.values.byName(
+                  _string(item['reasoningEffort'], 16),
+                )
+              : ReasoningEffort.auto,
+          thinkingMode: version >= 4
+              ? ThinkingMode.values.byName(_string(item['thinkingMode'], 16))
+              : ThinkingMode.auto,
           modelIds: [
             for (final model in _list(item['modelIds'], 512))
               _string(model, 256),

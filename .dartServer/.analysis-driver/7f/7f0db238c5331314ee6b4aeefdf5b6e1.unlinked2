@@ -1,0 +1,1366 @@
+€×disabledenabledindexsigneddecimalpasswordtext	multilinenumberphonedatetimeemailAddressurlvisiblePasswordnamestreetAddressnone	webSearchtwittervalues_names_nametoJsontoString==hashCodeunspecifieddonegosearchsendnextpreviouscontinueActionjoinrouteemergencyCallnewlinewords	sentences
+charactersviewId	inputTypereadOnlyobscureTextautocorrectautofillConfigurationsmartDashesTypesmartQuotesTypeenableSuggestionsenableInteractiveSelectionactionLabelinputActiontextCapitalizationkeyboardAppearanceenableIMEPersonalizedLearningallowedMimeTypeshintLocalesenableInlinePredictioncopyWithenableDeltaModelStartUpdateEndoffsetstartLocationstate	selection	composingemptyisComposingRangeValidreplacedtoJSON_textRangeIsValidtap	doubleTap	longPress
+forcePresskeyboardtoolbardragstylusHandwritingscribbletextEditingValueuserUpdateTextEditingValuehideToolbarbringIntoView
+cutEnabledcopyEnabledpasteEnabledselectAllEnabledlookUpEnabledsearchWebEnabledshareEnabledliveTextInputEnabledcutSelection	pasteText	selectAllcopySelectioncurrentTextEditingValuecurrentAutofillScopeupdateEditingValueperformActioninsertContentperformPrivateCommandupdateFloatingCursorshowAutocorrectionPromptRectonFocusReceivedconnectionCloseddidChangeInputControlshowToolbarinsertTextPlaceholderremoveTextPlaceholderperformSelectorelementIdentifieronScribbleFocusisInScribbleRectboundsposition	directionupdateEditingValueWithDeltas
+fontFamilyfontSize
+fontWeighttextDirection	textAlignletterSpacingwordSpacing
+lineHeightdebugFillProperties_cachedSize_cachedTransform_cachedRect_cachedCaretRect_cachedSelectionRects_nextId_iddebugResetId_clientattachedscribbleInProgressshowrequestAutofillupdateConfigsetEditingStatesetEditableSizeAndTransformsetComposingRectsetCaretRectsetSelectionRectssetStyleupdateStylecloseconnectionClosedReceived
+setChannel	_instance_addInputControl_removeInputControlsetInputControlrestorePlatformInputControl_currentControl_inputControls_androidSupportedInputActions_iOSSupportedInputActionsensureInitializedattach_attach&_debugEnsureInputActionWorksOnPlatform_channel_currentConnection_currentConfiguration_lastConnection_scribbleClients_scribbleInProgressscribbleClients _loudlyHandleTextInputInvocation_handleTextInputInvocation_hidePending_scheduleHide
+_setClient_clearClient_updateConfig_setEditingState_show_hide_setEditableSizeAndTransform_setComposingTextRect_setCaretRect_setSelectionRects_updateStyle_requestAutofill_updateEditingValuefinishAutofillContextregisterScribbleElementunregisterScribbleElementdetachhideinstance_configurationToJsononSystemHide
+_lastShown_customActionCallbacks_lastTargetRect
+_lastItems_hiddenBySystem	isVisible_isDisposedhandleSystemHidehandleCustomContextMenuActionshowWithItemsdisposetitle	_jsonType_json	onPressed
+callbackId$SmartDashesTypeSmartQuotesTypeTextInputTypeTextInputActionTextCapitalizationTextInputConfiguration_toTextAffinityFloatingCursorDragStateRawFloatingCursorPointTextEditingValueSelectionChangedCauseTextSelectionDelegateTextInputClientScribbleClientSelectionRectDeltaTextInputClientTextInputStyleTextInputConnection_toTextInputAction_toTextCursorAction_toTextPoint_reportError	TextInputTextInputControl_PlatformTextInputControlSystemContextMenuControllerIOSSystemContextMenuItemData IOSSystemContextMenuItemDataCopyIOSSystemContextMenuItemDataCut!IOSSystemContextMenuItemDataPaste%IOSSystemContextMenuItemDataSelectAll"IOSSystemContextMenuItemDataLookUp%IOSSystemContextMenuItemDataSearchWeb!IOSSystemContextMenuItemDataShare$IOSSystemContextMenuItemDataLiveText"IOSSystemContextMenuItemDataCustomGPlatformFlutterView
+FontWeightLocaleOffsetRectSize	TextAlignTextDirectionMatrix4	Clipboard
+BrightnessTextPosition	TextRangeAutofillConfigurationAutofillScopeTextSelectionTextEditingDelta	TextFieldsmartDashesTypeCupertinoTextFieldEditableTextsmartQuotesType	immutableintbool_numberWithOptionsListStringMapdynamicoverrideobjectRuntimeTypeObjectindexsigneddecimalpasswordhash
+FocusScopecontinueActionnewlineattachtextdonelightnonedisabledenabledViewviewId	inputTypereadOnlyobscureTextautocorrectenableSuggestionsenableInteractiveSelectionactionLabelinputActiontextCapitalizationkeyboardAppearanceenableIMEPersonalizedLearningallowedMimeTypesautofillConfigurationenableDeltaModelhintLocalesenableInlinePredictionupdateEditingValueWithDeltasupdateEditingValuetoJsontoStringtoListmaptoLanguageTaglocale	identicalruntimeType
+listEqualshashAlljoinTextAffinity
+downstreamupstreambackgroundCursorColorUpdate	collapsedoffsetempty
+baseOffsetextentOffsetaffinityisDirectionalstartend	selection	composingisValidisNormalizedlengthreplaceRangeclamphashCode
+DeprecatedstylusHandwritingEditableTextStateuserUpdateTextEditingValuevoidLiveTextLiveTextInputStatusNotifiertoolbarFuturebringIntoViewAutofillGroupKeyboardInsertedContenthideshowScribeltrRenderEditablepositionbounds	directionupdateStyleDiagnosticabledouble
+fontFamilyfontSize
+fontWeighttextDirection	textAlignletterSpacingwordSpacing
+lineHeightDiagnosticPropertiesBuilderdebugFillPropertiesaddStringPropertydefaultValueDoublePropertyDiagnosticsPropertyEnumProperty+visibleForTesting_currentConnection	_instancescribbleInProgress_show_requestAutofill_updateConfig_setEditingStatePipelineOwnerrootNode_setEditableSizeAndTransformisFinitezero_setComposingTextRect_setCaretRect_setSelectionRects_updateStyle_clearClientunspecifiedgosearchsendnextpreviousrouteemergencyCall	fromPartsFlutterErrorDiagnosticsNodeErrorSummaryStartEndtoDoublenumstate
+StackTraceInformationCollectorreportErrorFlutterErrorDetails	exceptionstacklibrarycontextErrorDescriptioninformationCollectorsetEditingStateTextInputFormatter	textInputSystemChannelssetMethodCallHandlerMethodChannel_channel _loudlyHandleTextInputInvocationinstance_inputControlsremoverestorePlatformInputControl_currentControl_clientdidChangeInputControlsetInputControlSetclose_attachkIsWebisIOScontains	isAndroid_scribbleClients
+MethodCallmethodstyleerrorPropertyDiagnosticsTreeStyle	argumentsonScribbleFocuscastvaluewherekeysfromLTWHisInScribbleRectelementIdentifierhasNaN
+isInfinitelefttopwidthheight_idclientIdonFocusReceivedcurrentTextEditingValuecurrentAutofillScopefromJSONtagAutofillClientgetAutofillClienttextInputConfigurationautofill_updateEditingValueexcludeencodedencodedDeltadeltasfromJsoninsertContentperformActionforEach	selectorsperformSelectorperformPrivateCommandfirstArgupdateFloatingCursorconnectionClosedshowAutocorrectionPromptRectshowToolbarinsertTextPlaceholderremoveTextPlaceholderMissingPluginExceptionscheduleMicrotaskcontroldetachupdateConfigsetEditableSizeAndTransformsetComposingRectsetCaretRectsetSelectionRectsrequestAutofillFormonDisposeActionfinishAutofillContextautofillHints
+shouldSave	multilinetheninvokeMethodonErrorerrortoJSONstoragerectContextMenuControllerSystemContextMenu
+MediaQuery%maybeSupportsShowingSystemContextMenuSystemContextMenuClientsystemContextMenuClientServicesBindingVoidCallbackplatformIOSSystemContextMenuItemclearcall supportsShowingSystemContextMenu	isVisible_lastTargetRectgetDefaultItems
+isNotEmpty
+_lastItemsitemcontainsKey
+callbackId	onPressed_jsonFlagPropertyifTrueifFalseshowNameContextMenuButtonItemtitleIOSSystemContextMenuItemCopyIOSSystemContextMenuItemCutIOSSystemContextMenuItemPaste!IOSSystemContextMenuItemSelectAllWidgetsLocalizationslookUpButtonLabelIOSSystemContextMenuItemLookUpsearchWebButtonLabel!IOSSystemContextMenuItemSearchWebshareButtonLabelIOSSystemContextMenuItemShare IOSSystemContextMenuItemLiveTextIOSSystemContextMenuItemCustomTextInputClientDiagnosticableTextInputControlSystemContextMenuClientIOSSystemContextMenuItemDataV–ªG?fév^Hëƒş„±	
+Brightness
+FontWeightOffsetRectSize	TextAlignTextDirectionTextPosition	TextRange ƒèdart:ui„ç„óMatrix4 „¶'package:vector_math/vector_math_64.dart……8AutofillConfigurationAutofillScope „øautofill.dart…V…hTextSelection …;text_editing.dart…Œ…¡TextEditingDelta …ktext_editing_delta.dart   ¸   
+dart:asyncŞëPlatform Î   dart:ioÿ‚QFlutterView
+FontWeightLocaleOffsetRectSize	TextAlignTextDirection ï   dart:ui  ‚W   package:flutter/foundation.dart‚²‚¾Matrix4 ‚‚   'package:vector_math/vector_math_64.dart  ‚Ä   autofill.dart  ‚İ   binding.dartƒƒ	Clipboard ‚õ   clipboard.dart  ƒ   keyboard_inserted_content.dart  ƒH   message_codec.dart  ƒf   platform_channel.dart  ƒ‡   system_channels.dart  ƒ§   text_editing.dart  ƒÄ   text_editing_delta.dartÀ^İ Àÿs =€ˆ€§€©€Û>Ce„«µ·Íî‚T‚V‚‚Á‚Ã‚Ü‚ôƒƒGƒeƒ†ƒ¦ƒÃƒæƒèƒú„„„.„?„N„]„q„‰„ „´„¶„ö„ø…;…k…¤…¦…ø…ı†††5†b†‰†£†ï‡‡(‡/‡N‡Æ‡Ó‡Õ‡õ‡üˆˆ•ˆ¡ˆ¤ˆ¦ˆøˆı‰‰‰5‰b‰‰‰Õ‰íŠŠŠ4Š¬Š¹Š»ŠÛŠâ‹‹{‹‡‹Š‹Œ‹×‹ÜŒ$Œ)ŒtŒ¿.…‡²¹ö>iƒºÍÏ "ryÆ+-{‚Ï‘‘6‘8‘Y‘`‘­‘ı’’!’¨’ö“““:“A“p“©“«“Ş“å”2”‚”‘”Ï”Ñ••$•m•·•ÿ–I–K–r–y–È———3—:—h—o—¼—Ñ˜˜˜5˜<˜‚˜Ã˜Å˜ß˜æ™,™d™f™¢™©™óš7š9š_šfš‚šô›H›u›|›±œ;œtœvœ¥œ¬œÚœá¦èê-giŒ“êñŸMŸuŸ|ŸÚ   > E  — í ô¡[¡˜¡š¡»¡ù¢¢¢!¢-¢<¢O¢Y¢o¢z¢¢™¢©¢·¢½¢¿¢ù£)£6£H£W£e£v£‹£—£¯£¼£Ì£Ù£ë£û¤¤¤N¤‡¤‰¤Ê¤í¥¥"¥;¥V¥s¥{¥€¥‚¥¥¦¥á¥û¦¦7¦X¦]¦_¦l¦¦¶¦×¦ú§§D§I§K§X§§¡§£§ì§ñ¨=¨¨Õ¨Ú©!©l©¹ª	ªCªHª˜ªé«;«R«W«¤«³«¸¬¬V¬¥¬ğ­B­’­ß®®®.®3®x®Ë®Ï¯3¯Q¯i¯¹¯Û¯â°1°z°°Ç±±±±i±p±Â²²-²4²‚²¨²¸²º³³X³_³­³ñ³ø´G´g´p´r´»µµWµ^µªµø¶*¶1¶~¶œ¶£¶¥¶Õ¶Ü·,·u·|·Í·ï·ú·ü¸I¸i¸p¸¾¹¹¹a¹¹Š¹Œ¹İ¹ıººPºWº¥ºöºı»L»l»u»w»Æ¼¼¼[¼b¼´½½½V½¡½®½°½ú¾I¾˜¾é¿!¿(¿z¿Ì¿ÓÀ @ À @oÀ @vÀ @ÉÀ AÀ AÀ AjÀ A¹À AÌÀ AÎÀ BÀ B)À B0À ByÀ BÈÀ BÏÀ CÀ C>À CGÀ CIÀ C›À C¢À CìÀ D;À DBÀ D’À D³À D½À D¿À DşÀ EÀ EWÀ E¦À E­À EşÀ F/À FAÀ FCÀ F‘À F«À F²À G À GJÀ GQÀ G£À GÅÀ GÌÀ HÀ HiÀ H´À IÀ IRÀ I¦À I²À IµÀ I·À IıÀ JÀ JÀ JdÀ J˜À J³À JÿÀ KÀ KQÀ K„À KÀ KÀ KàÀ KçÀ L6À LmÀ L{À L}À LºÀ LÁÀ MÀ MLÀ M[À M]À M†À MÀ M’À M”À MÓÀ MØÀ N(À NlÀ N¸À OÀ OPÀ OŸÀ OëÀ P7À P^À PcÀ PrÀ PwÀ P’À P¬À P¸À PØÀ QÀ Q"À QgÀ Q‰À Q«À Q½À QçÀ RÀ R"À R@À RgÀ RÀ R²À RßÀ RöÀ S$À SUÀ SÀ SÏÀ SÿÀ T.À TRÀ T|À TÀ T¸À UÀ U5À U˜À UšÀ UÔÀ UÛÀ UìÀ UóÀ V4À VsÀ V‰À V‹À VØÀ VúÀ VüÀ W0À W7À WQÀ WiÀ WkÀ W¯À W¶À WĞÀ WëÀ WíÀ XÀ XÀ X6À XQÀ XSÀ XÀ XˆÀ XØÀ Y%À YsÀ YÆÀ YüÀ YşÀ ZIÀ ZÀ Z•À ZÖÀ [LÀ [wÀ \
+À \+À \¼À \ÃÀ ]À ]cÀ ]ƒÀ ]ŠÀ ]ÜÀ ^,À ^?À ^FÀ ^WÀ ^^À ^zÀ ^ÈÀ ^ŞÀ _À _
+À _UÀ _šÀ _¡À _ÌÀ `BÀ `mÀ a À a!À a²À a¹À bÀ bRÀ b~À b…À b×À c'À c:À cAÀ cRÀ cYÀ cuÀ cÃÀ cÙÀ dÀ dÀ dRÀ dÀ d•À dåÀ e4À e…À eŒÀ eİÀ fÀ fiÀ fµÀ gÀ gUÀ g}À g„À gÀ g¤À gµÀ g¼À h*À h@À haÀ hcÀ h“À hšÀ hêÀ i8À iPÀ iWÀ ipÀ išÀ iœÀ iãÀ jÀ jÀ jKÀ jqÀ jsÀ jÃÀ jĞÀ j×À kÀ kÀ kÀ k$À kwÀ k§À k©À kĞÀ k×À lÀ lÀ l9À laÀ lcÀ l¼À m
+À m3À m:À m†À mÀ m¦À m­À m¾À mÅÀ n?À nUÀ n‚À n„À nÓÀ nûÀ nıÀ oDÀ oƒÀ oŠÀ oÑÀ p'À p.À p‰À pÀ pİÀ päÀ q5À q<À qMÀ qTÀ q¸À qÎÀ qòÀ qôÀ rFÀ rwÀ r~À rÍÀ rßÀ ræÀ s1À s|À sÈÀ sŞÀ tÀ tÀ tTÀ tuÀ tšÀ t¬À tËÀ tàÀ tøÀ uÀ u7À u^À u|À u£À u½À uàÀ vÀ v2À v\À vÀ v´À vÑÀ vñÀ wÀ wÀ w@À wfÀ w•À wÁÀ wöÀ x+À xlÀ x­À xôÀ yVÀ y‹À yÀÀ z
+À zTÀ zzÀ zÊÀ {À {aÀ {¥À {ÚÀ |0À |8À |=À |?À |ˆÀ |ÏÀ |ÖÀ })À }OÀ }VÀ }sÀ }ÄÀ ~À ~?À ~~À ~ÌÀ &À AÀ HÀ fÀ ®À èÀ €%À €pÀ €¸À €¿À €ÙÀ €ùÀ €ûÀ <À _À «À ÊÀ ãÀ ‚À ‚(À ‚KÀ ‚nÀ ‚ªÀ ‚æÀ ƒÀ ƒVÀ ƒyÀ ƒ§À ƒãÀ „À „fÀ „™À „·À „äÀ …@À …yÀ …À …†À …ˆÀ …•À …¹À …ÜÀ …ğÀ …÷À †$À †9À †@À †oÀ †’À †»À †âÀ ‡À ‡<À ‡qÀ ‡¦À ‡ßÀ ˆ*À ˆWÀ ˆ„À ˆ¿À ˆúÀ ‰;À ‰ŒÀ ‰ÍÀ ŠÀ Š1À ŠrÀ ŠwÀ ŠyÀ Š†À ŠœÀ ŠµÀ ŠÄÀ ŠÖÀ ŠçÀ ŠûÀ ‹À ‹'À ‹?À ‹YÀ ‹|À ‹À ‹¤À ‹¿À ‹ÚÀ ‹øÀ ŒÀ ŒGÀ Œ`À ŒtÀ Œ“À Œ›À Œ À Œ¢À Œ¯À ŒÆÀ ŒéÀ À 7À UÀ yÀ À ÉÀ õÀ %À gÀ ¤À ÈÀ úÀ ,À dÀ ¬À ÚÀ À EÀ £À «À ìÀ ñÀ ôÀ öÀ ‘)À ‘GÀ ‘‚À ‘¹À ‘ÉÀ ‘ÏÀ ‘ÒÀ ‘ÔÀ ’À ’À ’jÀ ’¶À “À “WÀ “¦À “òÀ ”:À ”ˆÀ ”ØÀ ”İÀ •)À •wÀ •ÇÀ –À –]À –bÀ –­À –ÂÀ –ÇÀ –ÖÀ –ÛÀ —+À —rÀ —’À —İÀ —îÀ —øÀ —úÀ ˜'À ˜2À ˜4À ˜€À ˜À ˜—À ˜šÀ ˜œÀ ˜ØÀ ˜İÀ ˜ìÀ ˜ñÀ ™BÀ ™RÀ ™rÀ ™¾À ™ÍÀ ™ÔÀ š"À šKÀ šÀ šçÀ šéÀ ›6À ›OÀ ›QÀ ›«À œÀ œZÀ œŠÀ œŒÀ œµÀ œİÀ œàÀ œâÀ 3À ?À YÀ À –À äÀ .À 5À ‡À ÀÀ ÜÀ ñÀ Ÿ2À ŸYÀ Ÿ`À ŸbÀ ŸŸÀ ŸäÀ  À  7À  rÀ  ±À ¡À ¡bÀ ¡jÀ ¡ŒÀ ¡ÂÀ ¡øÀ ¢ À ¢1À ¢bÀ ¢¸À ¢½À ¢¿À ¢åÀ ¢ûÀ ¢ıÀ £2À £9À £…À £ÕÀ £ìÀ £óÀ ¤DÀ ¤–À ¤âÀ ¥.À ¥PÀ ¥RÀ ¥‰À ¥À ¥âÀ ¦1À ¦|À ¦ÆÀ ¦áÀ ¦èÀ §9À §‚À §ÔÀ ¨%À ¨uÀ ¨ÂÀ ¨îÀ ¨õÀ ©7À ©zÀ ©ªÀ ©±À ªÀ ª+À ª2À ª‚À ª¯À ªÍÀ ªÏÀ «-À «jÀ «lÀ «ÈÀ ¬'À ¬EÀ ¬eÀ ¬”À ¬ÃÀ ¬ËÀ ¬ĞÀ ¬ÒÀ ­À ­À ­pÀ ­»À ­ÓÀ ­ÚÀ ®,À ®~À ®˜À ®½À ¯À ¯À ¯bÀ ¯£À ¯ªÀ ¯íÀ °'À °.À °{À °œÀ °£À °öÀ ±GÀ ±’À ±äÀ ²2À ²cÀ ²jÀ ²±À ²ÍÀ ³"À ³HÀ ³\À ³cÀ ³’À ³±À ³ÎÀ ³èÀ ³ğÀ ³òÀ ´HÀ ´oÀ ´vÀ ´xÀ ´¢À ´ŞÀ µ À µ[À µjÀ µ‘À µĞÀ µñÀ ¶@À ¶cÀ ¶¡À ¶¨À ¶ªÀ ¶ØÀ ·À ·HÀ ·PÀ ·zÀ ·¦À ·ÎÀ ·ÖÀ ¸À ¸NÀ ¸lÀ ¸‚À ¸§À ¸ÌÀ ¸ÔÀ ¸ÙÀ ¸ÛÀ ¹À ¹?À ¹pÀ ¹¡À ¹ÀÀ ¹ÕÀ ºÀ º5À ºpÀ ºªÀ ºÓÀ ºüÀ »À »	À »À »À »0À »°À »²À »¿À »ãÀ ¼À ¼À ¼!À ¼JÀ ¼iÀ ¼’À ¼¹À ¼¾À ¼ÀÀ ¼ÍÀ ½(À ½*À ½`À ½fÀ ½¨À ½ğÀ ¾9À ¾†À ¾®À ¾ïÀ ¿ À ¿4À ¿;À ¿HÀ ¿À ¿ÌÀ ¿ÔÀ ¿áÀ ÀÀ À]À ÀeÀ ÀwÀ À|À ÀÀ ÀÀ ÀÑÀ ÀìÀ Á
+À Á\À Á}À Á…À Á‡À ÁÔÀ ÂÀ Â"À Â$À ÂpÀ ÂšÀ Â¨À ÂªÀ Â÷À Ã!À Ã0À Ã2À ÃƒÀ Ã’À Ã™À ÃéÀ Ä#À Ä0À Ä2À Ä|À Ä›À Ä¢À ÄéÀ ÄõÀ Ä÷À ÅGÀ ÅWÀ Å`À ÅbÀ Å£À ÅªÀ ÅûÀ Æ0À ÆFÀ ÆHÀ Æ‰À ÆÀ ÆáÀ ÇÀ Ç&À ÇMÀ ÇˆÀ ÇÀ ÇÑÀ ÇÔÀ ÇÖÀ È$À È/À ÈNÀ ÈrÀ ÈœÀ ÈÀ ÈïÀ ÉÀ ÉÀ ÉlÀ ÉÀ É†À É—À ÉÀ ÉîÀ Ê:À ÊdÀ Ê½À Ê¿À ÊèÀ ÊïÀ Ë@À ËÀ Ë´À ËäÀ ËæÀ Ì2À Ì@À ÌnÀ ÌpÀ ÌÀ Ì¯À Ì±À ÌÑÀ ÌòÀ ÌôÀ ÍÀ Í7À Í9À Í_À Í…À Í‡À ÍªÀ ÍÍÀ ÍÏÀ ÍõÀ ÎÀ ÎÀ Î>À Î`À ÎbÀ ÎÀ Î”À Î¥À ÎöÀ ÏQÀ Ï|À Ï~À Ï«À Ï²À Ğ À ĞLÀ ĞÀ ĞÀ Ğ¥À Ğ¬À ĞëÀ ĞòÀ Ñ@À ÑŒÀ ÑÄÀ ÑÆÀ Ò	À ÒÀ Ò`À ÒƒÀ Ò³À ÒµÀ ÒãÀ ÒêÀ Ó0À ÓuÀ Ó©À Ó¬À Ó®À ÓéÀ ÓîÀ Ô0À ÔwÀ Ô|À Ô‹À ÔÀ Ô«À ÔçÀ Õ3À ÕpÀ Õ‰À ÕÑÀ ÖÀ ÖÀ ÖKÀ ÖRÀ Ö À ÖïÀ ×"À ×)À ×:À ×AÀ ×ŒÀ ×ÁÀ ×íÀ ×ïÀ Ø=À ØDÀ Ø’À Ø¥À ØÙÀ ØÛÀ ÙÀ ÙEÀ ÙGÀ ÙÀ ÙÉÀ ÙËÀ ÚÀ Ú+À Ú2À Ú‚À ÚºÀ ÚÁÀ ÚÒÀ Û‡À ÛØÀ Ü	À Ü˜À ÜéÀ İÀ İaÀ İcÀ İšÀ İ¡À İ²À İ¹À Ş	À ŞÀ ŞZÀ Ş\À Ş²À ß	À ßÀ ß?À ßyÀ ß{À ßÈÀ ßÏÀ à2À àbÀ àiÀ à¬À àĞÀ àÒÀ áÀ áÀ á_À á{À á}À áÎÀ áãÀ áêÀ â:À âlÀ âsÀ â„À â‹À âÖÀ ã!À ã~À ã€À ãÏÀ äÀ ä+À äDÀ äFÀ ä•À ä©À ä°À ä÷À åAÀ å„À å°À å²À åïÀ æÀ æÀ æSÀ æŸÀ æÅÀ æõÀ æøÀ æúÀ ç6À ç;À çJÀ çOÀ ç“À èÀ è4À èUÀ è‚À è£À è¥À èñÀ èøÀ éJÀ érÀ étÀ éÃÀ éèÀ éêÀ êÀ ê1À ê4À ê6À ê†À ê‹À êÙÀ ëÀ ëÀ ë2À ëÀ ëÀ ë©À ëÆÀ ëáÀ ì
+À ìÀ ìÀ ìVÀ ìmÀ ìoÀ ì¾À ìüÀ íÀ íÀ íPÀ írÀ ítÀ íÀ í¥À íÈÀ íÜÀ íãÀ îÀ î%À î,À îRÀ îyÀ îœÀ îÃÀ îÈÀ îÊÀ î×À ïÀ ïÀ ïÀ ïYÀ ï\À ï^À ï¢À ï§À ï¶À ï»À ïÖÀ ğ'À ğ€À ğ‘À ğÊÀ ñÀ ñ<À ñCÀ ñ—À ñæÀ ò-À ò4À òKÀ òœÀ ò£À ò²À òäÀ óÀ óÀ ó&À ó}À ó£À ó¸À óÅÀ óúÀ ô?À ônÀ ô{À ôÀ ô©À ô°À ôÀÀ ôÉÀ ôÔÀ ôçÀ õ7À õ:À õ<À õxÀ õ}À õŒÀ õ‘À õàÀ öÀ öSÀ özÀ ö†À ö¸À öşÀ ÷À ÷.À ÷BÀ ÷XÀ ÷zÀ ÷˜À ÷±À ÷ÈÀ ÷ŞÀ ÷åÀ ÷çÀ ø1À øNÀ øPÀ øœÀ ø·À ø¹À ùÀ ù$À ù&À ùMÀ ùsÀ ùuÀ ù©À ùÇÀ ùÉÀ úÀ ú4À ú6À ú€À ú­À úËÀ úÍÀ ú÷À ûÀ ûÀ û#À ûGÀ ûjÀ û~À û…À û²À ûÇÀ ûÎÀ ûõÀ ü À üGÀ ürÀ ü£À üÌÀ üıÀ ı*À ıSÀ ıXÀ ıZÀ ıgÀ ı}À ı–À ı©À ıºÀ ıÍÀ ıãÀ ıõÀ şÀ şÀ ş2À ş:À ş?À şAÀ ş‚À ş¥À şÄÀ şåÀ ÿÀ ÿ/À ÿYÀ ÿ‹À ÿ²À ÿÕÀ ÿöÀ ÿşÀ À À À XÀ „À ×À&ÀŠÀÜÀ"À{ÀĞÀ#À(À+À-ÀjÀoÀ~ÀƒÀÒÀÀcÀ¢À¿ÀùÀûÀÀ/ÀEÀ`À¢À¤À¿ÀÑÀÓÀÀÀ`ÀªÀÀÀìÀıÀÀ&À1À6À8ÀZÀ\À±ÀùÀûÀAÀHÀ˜ÀÌÀ	À	À	TÀ	eÀ	|À	À	£À	¥À	×À	ŞÀ
+-À
+=À
+DÀ
+UÀ
+\À
+¯À
+ËÀ
+âÀÀÀÀeÀ†ÀÃÀÚÀÀÀÀgÀÀ±ÀÈÀúÀÿÀÀDÀKÀšÀŞÀåÀ#À*ÀvÀ®ÀıÀIÀoÀ”ÀéÀğÀõÀ÷ÀIÀ`ÀgÀ¹ÀäÀëÀ;ÀLÀrÀ’À¡À¨ÀÁÀÀQÀVÀXÀªÀÌÀîÀÀ"À)ÀGÀœÀÏÀÔÀÖÀ%ÀNÀUÀŸÀßÀÀMÀŒÀ“À˜ÀšÀÀÀÇÀÀeÀšÀªÀËÀÀÀÀ@À`À†À±ÀÔÀÜÀîÀÀ&ÀCÀdÀ‹ÀªÀ´À¼ÀÁÀÃÀéÀğÀ>ÀÀÃÀïÀÀ4À9À;ÀpÀwÀÆÀÀÀ-ÀXÀ_ÀwÀ|À~ÀÆÀÍÀÀ7ÀkÀƒÀˆÀ‹ÀÀÂÀŞÀÀVÀ‡ÀÀÀõÀ*ÀgÀ°ÀåÀÀcÀ˜ÀÓÀ À HÀ QÀ WÀ ZÀ \À ™À ´À ûÀ!DÀ!‡À!ÁÀ!üÀ"À"À"À"À"tÀ"À"šÀ"ïÀ"õÀ# À#À#nÀ#tÀ#µÀ$	À$À$_À$bÀ$dÀ$xÀ$À$¢À$·À$æÀ$ìÀ%	À%#À%@À%UÀ%yÀ%¤À%×À%ßÀ%åÀ%èÀ%êÀ&*À&/À&€À&ÏÀ'À'XÀ'¨À'ÔÀ'ÙÀ((À(vÀ(ÅÀ)À)`À)|À)À)ĞÀ*À*mÀ*—À*œÀ*ëÀ+,À+1À+{À+ÉÀ+ÎÀ,À,dÀ,µÀ,îÀ,óÀ-DÀ-’À-ŞÀ.0À.uÀ.zÀ.ÅÀ/À/eÀ/¶À/ŞÀ/ãÀ0,À0}À0£À0¨À0·À0¼À0üÀ1MÀ1À1”À1§À1ÑÀ2À2À2À2nÀ2~À2…À2ÑÀ3 À31À3GÀ3}À3À3µÀ4À4À4!À4&À4(À4]À4_À4›À4ÕÀ5À5
+À5À5À5PÀ5ŠÀ5»À5ÂÀ5ÇÀ5ÉÀ5õÀ5üÀ6OÀ6¡À6¼À6ÃÀ7À7)À70À7AÀ7HÀ7™À7ìÀ8À8RÀ8—À8¼À8ËÀ8ÒÀ8ñÀ9À9À9<À9dÀ9kÀ9˜À9äÀ: À:%À:'À:`À:gÀ:xÀ:À:ÄÀ:ıÀ;,À;fÀ;kÀ;mÀ;¸À;üÀ<%À<+À<-À<†À<¡À<ÃÀ<ŞÀ<ùÀ=À=/À=JÀ=iÀ=‡À=À=À=äÀ>À>!À><À>UÀ>rÀ>À>«À>ĞÀ>ëÀ?À?+À?1À?3À?‚À?¿À?äÀ@À@À@À@SÀ@ZÀ@¬À@óÀADÀAcÀAjÀA¸ÀA÷ÀBÀBzÀB±ÀBäÀBüÀCÀCÀCSÀC‘ÀCËÀD#ÀDsÀD™ÀDÅÀDèÀEÀE!ÀE#ÀExÀE‰ÀEÀEÓÀEéÀEòÀFÀF ÀF\ÀF°ÀF¼ÀFäÀFõÀG5ÀGÀG™ÀG¢ÀG¶ÀGÁÀGÓÀGØÀGÚÀGúÀGüÀH(ÀH^ÀH‡ÀH‰ÀHİÀIÀIÀIjÀI€ÀIãÀIåÀJ+ÀJbÀJdÀJ±ÀJ¼ÀJòÀKÀK)ÀK=ÀKMÀK{ÀKÀLÀLÀLÀL(ÀL/ÀL4ÀL6ÀLƒÀL±ÀLÈÀLôÀM1ÀMfÀM³ÀM¿ÀMĞÀNÀNPÀNjÀN¥ÀN½ÀNãÀOÀOcÀOÁÀOàÀOñÀPNÀP¢ÀP²ÀPáÀQ1ÀQRÀQvÀQËÀQİÀQíÀRÀR=ÀRbÀRsÀR®ÀRÔÀRåÀSÀSQÀS{ÀSÇÀTÀTÀT'ÀT.ÀTUÀTdÀTkÀTmÀT½ÀTıÀU?ÀU{ÀUŞÀVÀV*ÀV3ÀVBÀVIÀVKÀV„ÀV†ÀVÕÀWÀWJÀWÀWÎÀXÀX@ÀX}ÀX³ÀX¿ÀYÀYdÀY’ÀYÀY¦ÀY¨ÀY·ÀY¾ÀYÀÀYäÀZÀZdÀZvÀZ›ÀZ®ÀZüÀ[JÀ[À[¬À[ĞÀ[ÛÀ[ñÀ[şÀ\À\/À\8À\?À\AÀ\XÀ\ŠÀ\İÀ]CÀ]À]À]ĞÀ^AÀ^MÀ^‡À^³À_À_SÀ__À_aÀ_ÆÀ_óÀ`8À`–À`ÕÀ`çÀaDÀaOÀaÀaÒÀbÀbPÀb‹ÀbÇÀbğÀcVÀcbÀc–ÀcÑÀd3Àd?ÀdqÀdªÀdæÀeIÀetÀe¨ÀeİÀfÀfdÀfpÀf¥ÀfãÀfóÀgÀg#Àg(Àg*ÀgHÀgJÀgdÀg}ÀgŒÀg“Àg­Àg¯ÀgûÀhFÀhWÀhsÀhÀh¹ÀhËÀhÔÀhİÀhâÀhäÀi7ÀiuÀi£ÀiªÀi¯Ài±ÀiÊÀjÀjIÀjhÀjoÀjÀj¥ÀjªÀj¬ÀjêÀk(ÀkTÀk[Àk`ÀkbÀk•ÀkÓÀkúÀlÀlÀlÀlÀlXÀloÀlvÀl{Àl}ÀlÀlÍÀläÀlëÀlğÀlòÀmBÀm€ÀmÈÀmÏÀmÔÀmÖÀnÀn?ÀnfÀnmÀnrÀntÀn—ÀnÕÀnøÀnÿÀoÀoÀoGÀo…Ào·Ào¾ÀoÃÀoÅÀoòÀp0ÀpSÀpZÀp_ÀpaÀp~Àp¼ÀpŞÀpåÀpêÀpìÀq?ÀqfÀquÀq|Àq~ÀqÆÀqçÀrÀrÀr ÀrfÀrkÀrmÀr¬Àr³ÀsÀsCÀsÀsÎÀsÓÀsÕÀt"ÀtWÀt^Àt¯ÀuÀu(Àu/ÀuuÀu¾ÀuôÀuûÀv?Àv‹ÀvÜÀw&ÀwnÀwÀw–ÀwäÀx2Àx€ÀxËÀyÀynÀyuÀyÇÀzÀzWÀz¢ÀzòÀ{;À{ŠÀ{¤À{ºÀ{ÁÀ|À|`À|°À|ÿÀ}OÀ}À}©À}°À}ÁÀ}ÈÀ~À~gÀ~À~ŞÀ0ÀnÀuÀzÀ|ÀÍÀãÀêÀ€9À€jÀ€ÌÀÀ À"ÀbÀ§ÀìÀñÀôÀöÀ‚GÀ‚}À‚‚À‚ÒÀƒÀƒcÀƒhÀƒºÀƒøÀ„&À„+À„rÀ„¿À„èÀ„íÀ…À…KÀ…PÀ…¦À…·À…¼À…ËÀ…ĞÀ†&À†wÀ†œÀ†ãÀ†úÀ‡À‡`À‡gÀ‡´ÀˆÀˆXÀˆZÀˆ¨Àˆ¯ÀˆüÀ‰BÀ‰lÀ‰nÀ‰¤À‰«À‰öÀŠÀŠ
+ÀŠAÀŠHÀŠ‰ÀŠ›ÀŠÀŠæÀŠíÀ‹>À‹RÀ‹À‹’À‹ÕÀ‹ÜÀŒ-ÀŒAÀŒtÀŒvÀŒ»ÀŒÂÀÀAÀ‘À“À×ÀŞÀ+À;ÀbÀdÀ¤À«ÀôÀÀ'À)ÀmÀtÀÁÀÑÀÀÀTÀ[À«À»ÀËÀìÀ‘'À‘,À‘?À‘aÀ‘À‘§À‘ÒÀ‘õÀ‘şÀ’ À’@À’GÀ’—À’§À’ÔÀ’ÖÀ“À“À“TÀ“qÀ“sÀ“«À“²À“ÃÀ“ÊÀ“öÀ”1À”4À”6À”oÀ”¨À”ÊÀ”ÌÀ•À•[À•]À•œÀ•À•óÀ–2À–ˆÀ–ÎÀ—À—_À—À—ìÀ˜À˜TÀ˜]À˜~À˜…À˜—À˜œÀ˜À˜«À˜úÀ™À™FÀ™~À™®À™ºÀ™ÊÀ™âÀšÀšnÀšzÀšÀšÀšÀš·ÀšÅÀšûÀ›À›#À›[À›¯À›»À›ÀÀ›ÂÀ›ÏÀœÀœÀœvÀœ†ÀœÀœÖÀ,À8À=À?ÀLÀ~ÀŒÀÖÀæÀşÀ6À‹À—ÀœÀÀ«À¼ÀÊÀùÀŸ	ÀŸ!ÀŸYÀŸ«ÀŸ·ÀŸ¼ÀŸ¾ÀŸËÀŸÜÀŸêÀ À )À AÀ yÀ ÊÀ ÖÀ ÛÀ İÀ êÀ¡9À¡GÀ¡ À¡ËÀ¡øÀ¢#À¢/À¢?À¢WÀ¢À¢éÀ¢õÀ¢úÀ¢üÀ£	À£/À£=À£ŒÀ£¬À£ÎÀ£éÀ¤À¤À¤À¤7À¤oÀ¤ÅÀ¤ÑÀ¤ÖÀ¤ØÀ¤åÀ¥À¥À¥_À¥À¥¡À¥¼À¥ÖÀ¥âÀ¥òÀ¦
+À¦BÀ¦”À¦ À¦¥À¦§À¦´À¦ôÀ§À§ À§JÀ§À§šÀ§»À§ÛÀ§ıÀ¨ À¨>À¨cÀ¨sÀ¨‹À¨–À¨¦À¨¾À¨öÀ©MÀ©YÀ©^À©`À©mÀ©€À©¢À©ÂÀ©èÀªÀª6Àª>ÀªPÀªgÀªˆÀª¥ÀªÆÀªíÀ«À«À«À«#À«%À«2À«^À«lÀ«¯À«¿À«×À¬À¬]À¬iÀ¬nÀ¬pÀ¬}À¬™À¬§À¬áÀ¬ñÀ­	À­AÀ­‰À­•À­šÀ­œÀ­©À­ãÀ­ñÀ®=À®MÀ®eÀ®À®ìÀ®øÀ®ıÀ¯ À¯À¯1À¯6À¯ƒÀ¯ÒÀ° À°À°VÀ°¥À°íÀ°òÀ±CÀ±À±ÎÀ±ôÀ±ùÀ²$À²)À²8À²=À²ŠÀ²ÓÀ³À³UÀ³§À³äÀ³ëÀ´À´JÀ´À´„À´†À´ÁÀ´ÈÀµÀµgÀµ—ÀµÀµğÀ¶À¶*À¶,À¶nÀ¶pÀ¶£À¶¥À¶ûÀ¶ıÀ·5À·<À·gÀ·À·ƒÀ·ÊÀ·ÑÀ·üÀ¸/À¸1À¸|À¸‹À¸¬À¸®À¸ıÀ¹+À¹AÀ¹‚À¹„À¹ÉÀ¹æÀ¹èÀºÀºÀºÀº9ÀºTÀºlÀº’Àº¡Àº¨ÀºÇÀºáÀºèÀ»À»*À»EÀ»JÀ»LÀ»YÀ»”À»ÜÀ»éÀ¼À¼BÀ¼À¼–À¼­À¼²À¼ÕÀ¼×À½À½!À½^À½­À½´À¾À¾HÀ¾OÀ¾œÀ¾ÛÀ¾âÀ¿3À¿ƒÀ¿¬À¿³À¿ÄÀ¿ËÀÀÀÀYÀÀ•ÀÀ¥ÀÀÈÀÁÀÁÀÁ0ÀÁKÀÁXÀÁÀÁòÀÁúÀÁüÀÂ:ÀÂŸÀÂÃÀÂÊÀÂÌÀÂÙÀÃ$ÀÃjÀÃrÀÃtÀÃ©ÀÃ«ÀÃÎÀÃæÀÄÀÄ^ÀÄ…ÀÄ¤ÀÄÂÀÄæÀÅÀÅÀÅÀÅ$ÀÅ&ÀÅwÀÅ‡ÀÅÀÅËÀÆÀÆ!ÀÆqÀÆµÀÆ¼ÀÇÀÇYÀÇ’ÀÇßÀÇûÀÈÀÈOÀÈÀÈ•ÀÈæÀÉ6ÀÉ_ÀÉfÀÉwÀÉ~ÀÉ»ÀÊÀÊHÀÊ£ÀÊ¾ÀÊİÀÊêÀË!ÀË„ÀËŒÀËÀËÌÀËëÀÌÀÌCÀÌyÀÌÀÌ¤ÀÌ¦ÀÌ³ÀÌşÀÍDÀÍLÀÍNÀÍƒÀÍ…ÀÍªÀÍËÀÎÀÎÀÎXÀÎ¢ÀÎõÀÏEÀÏQÀÏ”ÀÏÀÏ¤ÀÏ¦ÀÏŞÀĞ5ÀĞIÀĞKÀĞnÀĞ‡ÀĞŸÀĞ½ÀÑÀÑ>ÀÑ]ÀÑ{ÀÑŸÀÑÅÀÑÏÀÑêÀÑóÀÑøÀÑúÀÒ!ÀÒ(ÀÒwÀÒŒÀÒ“ÀÒÒÀÒÙÀÒêÀÒñÀÓ/ÀÓ€ÀÓÈÀÓçÀÔÀÔOÀÔŠÀÔ©ÀÔ¸ÀÔ¿ÀÔ×ÀÕÀÕ1ÀÕÀÕ¾ÀÖÀÖÀÖÀÖ ÀÖfÀÖ’ÀÖÚÀÖïÀ×À×À×CÀ×dÀ×‡À× À×ªÀ×²ÀØÀØRÀØWÀØYÀØ§ÀØ»ÀØÖÀØãÀØüÀÙÀÙÀÙÀÙWÀÙbÀÙgÀÙvÀÙ{ÀÙËÀÙÙÀÚ-ÀÚ|ÀÚÍÀÚäÀÚğÀÛÀÛFÀÛHÀÛpÀÛwÀÛÈÀÛÙÀÛ÷ÀÛùÀÜHÀÜaÀÜcÀÜ¥ÀÜÑÀÜõÀİPÀİUÀİWÀİdÀİ‹ÀİÀİšÀİ¾ÀİáÀİõÀİüÀŞ)ÀŞ>ÀŞEÀŞÀŞ•ÀŞ˜ÀŞšÀŞèÀŞíÀß)Àß.Àß=ÀßBÀß’Àß ÀßñÀàÀà\ÀàÀàËÀàÍÀàÚÀàıÀá ÀáÀáOÀáTÀáÀá•Àá¤Àá©ÀáùÀâÀâWÀâmÀâÁÀãÀã.Àã0Àã=Àã_ÀãbÀãdÀã³Àã¸ÀãôÀãùÀäÀäÀä]ÀäkÀä½ÀäÓÀå)ÀålÀåšÀåœÀå©ÀåÍÀåĞÀåÒÀæÀæ+Àæ0ÀælÀæqÀæ€Àæ…ÀæÕÀæãÀç5ÀçOÀç©ÀçğÀè"Àè$Àè1ÀèYÀè\Àè^Àè§Àè´Àè¹Àé
+ÀéÀé;Àé@ÀéOÀéTÀé¤Àé²ÀêÀêTÀêcÀê¸ÀêÓÀëÀë[Àë]ÀëjÀëÀëƒÀëÀëµÀë·ÀëÄÀì
+Àì6ÀìkÀìpÀìsÀìuÀìÁÀìÎÀìÓÀìúÀí,Àí1Àí]ÀíbÀíqÀívÀíÆÀíÔÀî&ÀîyÀîˆÀîàÀîûÀïBÀï‰Àï‹Àï˜Àï¯Àï±Àï¾ÀïæÀïèÀïõÀğ;ÀğgÀğœÀğ¡Àğ¤Àğ¦ÀğõÀğúÀñ!ÀñOÀñTÀñ€Àñ…Àñ”Àñ™ÀñéÀñ÷ÀòEÀòÀò§ÀòûÀóÀóYÀóœÀóÀó«ÀóÂÀóÄÀóÑÀóõÀó÷ÀôÀôJÀôvÀô«Àô°Àô³ÀôµÀõ ÀõÀõÀõeÀõ¯ÀõÍÀõÒÀöÀöJÀöOÀö^ÀöcÀö¸ÀöÎÀ÷À÷`À÷¦À÷×À÷ÙÀ÷æÀøÀøÀøÀøzÀøÀø¬Àø±ÀøÜÀøáÀøğÀøõÀùEÀùSÀù¦Àù¼ÀúÀú,ÀúpÀúÍÀúÏÀúÜÀúóÀúõÀû3ÀûTÀûVÀû‹Àû¼Àû¾ÀûËÀûğÀûòÀûÿÀü#ÀüwÀü|Àü~Àü‹ÀüÑÀüıÀı2ÀıqÀıÁÀıÆÀıÈÀıÕÀşÀşÀşÀş>ÀşaÀşuÀş|Àş·ÀşØÀşÿÀÿÀÿ   €ú/// @docImport 'package:flutter/cupertino.dart';
+/// @docImport 'package:flutter/material.dart';
+/// @docImport 'package:flutter/rendering.dart';
+///
+/// @docImport 'live_text.dart';
+/// @docImport 'scribe.dart';
+/// @docImport 'text_formatter.dart';·  Í Şëî ÿ‚Q‚V  ‚ ‚²‚¾‚Ã  ‚Ü  ‚ô ƒƒƒ  ƒG  ƒe  ƒ†  ƒ¦  ƒÃ  ƒèƒş„±„¶„ç„ó„ø……8…;…V…h…k…Œ…¡   6CE      FF
+K 	T[]ckms|~00SD   FSe      mmr   ‡‡Œ   ¢¢§ {–²ÁÇÉ‰‰BT€ª/// Optimize for numerical information.
+///
+/// Requests a numeric keyboard with additional settings.
+/// The [signed], [decimal], and [password] parameters are optional.  ÑL9/// Enum value index, corresponds to one of the [values]. "$"€å/// The number is signed, allowing a positive or negative sign at the start.
+///
+/// This flag is only used for the [number] input type, otherwise `null`.
+/// Use `const TextInputType.numberWithOptions(signed: true)` to set this. ‘,/‘,€ä/// The number is decimal, allowing a decimal point to provide fractional.
+///
+/// This flag is only used for the [number] input type, otherwise `null`.
+/// Use `const TextInputType.numberWithOptions(decimal: true)` to set this. “‘:Ò“¥/// The number is a password.
+///
+/// This flag is only used for the [number] input type, otherwise `null`.
+/// Use `const TextInputType.numberWithOptions(password: true)` to set this.
+///
+/// On Android, this adds
+/// [TYPE_NUMBER_VARIATION_PASSWORD](https://developer.android.com/reference/android/text/InputType#TYPE_NUMBER_VARIATION_PASSWORD)
+/// to the input type. It has no effect on iOS, web, or desktop platforms.“”“¡“¢“£“¥“¤““€““U/// Optimize for textual information.
+///
+/// Requests the default platform keyboard.”º”Ç”È”É”Ë”Ê”®“­”®€Ö/// Optimize for multiline textual information.
+///
+/// Requests the default platform keyboard, but accepts newlines when the
+/// enter key is pressed. This is the input type used for all multiline text
+/// fields.–%–2–3–D–E–”Ós–/// Optimize for unsigned numerical information without a decimal point.
+///
+/// Requests a default keyboard with ready access to the number keys.
+/// Additional options, such as decimal point and/or positive/negative
+/// signs, can be requested using [TextInputType.numberWithOptions].–í–ú–û–ü–ş–ı–å–M€²–ås/// Optimize for telephone numbers.
+///
+/// Requests a keyboard with ready access to the number keys, "*", and "#".—ù˜˜˜˜
+˜	—î——î€º/// Optimize for date and time information.
+///
+/// On iOS, requests the default keyboard.
+///
+/// On Android, requests a keyboard with ready access to the number keys,
+/// ":", and "-".˜®˜»˜¼˜½˜¿˜¾˜Ÿ˜€®˜Ÿh/// Optimize for email addresses.
+///
+/// Requests a keyboard with ready access to the "@" and "." keys.™O™\™]™^™`™_™I˜Ç€š™I]/// Optimize for URLs.
+///
+/// Requests a keyboard with ready access to the "/" and "." keys.š"š/š0š1š3š2š™h€Ìš€ƒ/// Optimize for passwords that are visible to the user.
+///
+/// Requests a keyboard with ready access to both letters and numbers.œ_œlœmœnœpœoœXš;‚6œXè/// Optimized for a person's name.
+///
+/// On iOS, requests the
+/// [UIKeyboardType.namePhonePad](https://developer.apple.com/documentation/uikit/uikeyboardtype/namephonepad)
+/// keyboard, a keyboard optimized for entering a personâ€™s name or phone number.
+/// Does not support auto-capitalization.
+///
+/// On Android, requests a keyboard optimized for
+/// [TYPE_TEXT_VARIATION_PERSON_NAME](https://developer.android.com/reference/android/text/InputType#TYPE_TEXT_VARIATION_PERSON_NAME).ÓàáâäãÃœxmÃ/// Optimized for postal mailing addresses.
+///
+/// On iOS, requests the default keyboard.
+///
+/// On Android, requests a keyboard optimized for
+/// [TYPE_TEXT_VARIATION_POSTAL_ADDRESS](https://developer.android.com/reference/android/text/InputType#TYPE_TEXT_VARIATION_POSTAL_ADDRESS).Q^_`caJìxJ?/// Prevent the OS from showing the on-screen virtual keyboard.      Ÿ÷k«Ÿ÷X/// Optimized for web searches.
+///
+/// Requests a keyboard that includes keys useful for web searches as well as URLs.
+///
+/// On iOS, requests a default keyboard with ready access to the "." key. In contrast to
+/// [url], a space bar is available.
+///
+/// On Android this is remapped to the [url] keyboard type as it always shows a space bar.¡‚¡¡¡‘¡”¡’¡x x¡x*/// Optimized for social media.
+///
+/// Requests a keyboard that includes keys useful for handles and tags.
+///
+/// On iOS, requests a default keyboard with ready access to the "@" and "#" keys.
+///
+/// On Android this is remapped to the [emailAddress] keyboard type as it always shows the "@" key.¡ö¢¹¡ç¡õ¡è¡ı¢¢¢%¢1¢@¢S¢]¢s¢~¢’¢¢­¡Ş¡œ¡Ş/// All possible enum values.£&£ı££%££-£:£L£[£i£z££›£³£À£Ğ£İ£ï£¢û£    ¤P¤P5¤[   §M§N§M§MO§b     ¤‹¤‹€ó¤á=/// Returns a representation of this object as a JSON object.  ¥„¥…¥„¥„€×¥˜    ¦¦¦† ¦a¦b¦a¦a€æ¦| ‹Œ‹Œœw/// The type of information for which to optimize the text input control.
+///
+/// On Android, behavior may vary across device and keyboard provider.
+///
+/// This class stays as close to `Enum` interface as possible, and allows
+/// for additional flags for some input types. For example, numeric input
+/// can specify whether it supports decimal numbers and/or signed numbers.  À Q‘ À Q§      À Q¯À Q¯À Q´   À QÁÀ QÁ#À QÆ   À QëÀ QëÀ Qğ   À RÀ RÀ R   À R&À R&À R+   À RDÀ RD À RU   À RkÀ Rk À R|   À R’À R’À R—   À R¶À R¶&À R»   À RãÀ RãÀ Rè   À RúÀ Rú'À Rÿ   À S(À S(*À S-   À SYÀ SY1À S^   À S‘À S‘;À S–   À SÓÀ SÓ)À SØ   À TÀ T(À T   À T2À T2À T7   À TVÀ TV#À T[   À T€À T€À T… @À QÒÀ QßÀ QàÀ QûÀ RÀ R9À R«À RØÀ SÀ SÀ SÀ SBÀ SLÀ SMÀ SsÀ S…À S†À S®À SÃÀ SÄÀ SøÀ TÀ T)À T*À T!À T(À T"À TJÀ TiÀ TwÀ TxÀ ToÀ TvÀ TpÀ T¥À TµÀ TÓÀ TÃÀ TÖÀ UÀ TãÀ TşÀ T×À TåÀ TôÀ TõÀ U À UÀ UÀ U"À U2À UPÀ U@À USÀ U”À U`À U{À UTÀ UbÀ UqÀ UrÀ U}À UŒÀ UÀ PÚÀ PÚ„¼ €¤/// Creates configuration information for a text input control.
+///
+/// All arguments have default values, except [actionLabel]. Only
+/// [actionLabel] may be null.  À V€À Uœ€êÀ V€€Æ/// The ID of the view that the text input belongs to.
+///
+/// See also:
+///
+/// * [FlutterView], which is the view that the ID points to.
+/// * [View], which is a widget that wraps a [FlutterView]. À VîÀ VjÀ VîI/// The type of information for which to optimize the text input control. À W^À VşhÀ W^K/// Whether the text field can be edited or not.
+///
+/// Defaults to false. À WİÀ Wm{À Wİ[/// Whether to hide the text being edited (e.g., for passwords).
+///
+/// Defaults to false. À XCÀ Wï_À XC?/// Whether to enable autocorrection.
+///
+/// Defaults to true. À YäÀ XU¤À Yä`/// The configuration to use for autofill.
+///
+/// Defaults to null, in which case no autofill information will be provided
+/// to the platform. This will prevent the corresponding input field from
+/// participating in autofills triggered by other fields. Additionally, on
+/// Android and web, setting [autofillConfiguration] to null disables autofill. À ^öÀ Z …À ^ö„š/// {@template flutter.services.TextInputConfiguration.smartDashesType}
+/// Whether to allow the platform to automatically format dashes.
+///
+/// This flag only affects iOS versions 11 and above. It sets
+/// [`UITextSmartDashesType`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype?language=objc)
+/// in the engine. When true, it passes
+/// [`UITextSmartDashesTypeYes`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/uitextsmartdashestypeyes?language=objc),
+/// and when false, it passes
+/// [`UITextSmartDashesTypeNo`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/uitextsmartdashestypeno?language=objc).
+///
+/// As an example of what this does, two consecutive hyphen characters will be
+/// automatically replaced with one en dash, and three consecutive hyphens
+/// will become one em dash.
+///
+/// Defaults to true, unless [obscureText] is true, when it defaults to false.
+/// This is to avoid the problem where password fields receive autoformatted
+/// characters.
+///
+/// See also:
+///
+///  * [smartQuotesType]
+///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>
+/// {@endtemplate} À cñÀ _„ôÀ cñ„‰/// {@template flutter.services.TextInputConfiguration.smartQuotesType}
+/// Whether to allow the platform to automatically format quotes.
+///
+/// This flag only affects iOS. It sets
+/// [`UITextSmartQuotesType`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype?language=objc)
+/// in the engine. When true, it passes
+/// [`UITextSmartQuotesTypeYes`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/uitextsmartquotestypeyes?language=objc),
+/// and when false, it passes
+/// [`UITextSmartQuotesTypeNo`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/uitextsmartquotestypeno?language=objc).
+///
+/// As an example of what this does, a standard vertical double quote
+/// character will be automatically replaced by a left or right double quote
+/// depending on its position in a word.
+///
+/// Defaults to true, unless [obscureText] is true, when it defaults to false.
+/// This is to avoid the problem where password fields receive autoformatted
+/// characters.
+///
+/// See also:
+///
+///  * [smartDashesType]
+///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>
+/// {@endtemplate} À hMÀ d„WÀ hMƒû/// {@template flutter.services.TextInputConfiguration.enableSuggestions}
+/// Whether to show input suggestions as the user types.
+///
+/// This flag only affects Android. On iOS, suggestions are tied directly to
+/// [autocorrect], so that suggestions are only shown when [autocorrect] is
+/// true. On Android autocorrection and suggestion are controlled separately.
+///
+/// On Android, setting this to false can also limit which keyboard languages
+/// the user can type in. Keyboards interpret the underlying
+/// `TYPE_TEXT_FLAG_NO_SUGGESTIONS` flag differently: some, like Gboard,
+/// disable keyboard languages that rely on suggestions to work, such as
+/// Chinese, Korean, and Cantonese, so the user can't switch to them while
+/// typing in the field. Consider leaving this true for fields where users may
+/// need to type in those languages.
+///
+/// Defaults to true.
+///
+/// See also:
+///
+///  * <https://developer.android.com/reference/android/text/InputType.html#TYPE_TEXT_FLAG_NO_SUGGESTIONS>
+/// {@endtemplate} À i}À he2À i}€÷/// Whether a user can change its selection.
+///
+/// This flag only affects iOS VoiceOver. On Android Talkback, the selection
+/// change is sent through semantics actions and is directly disabled from
+/// the widget side.
+///
+/// Defaults to true. À ióÀ i`À ióC/// What text to display in the text input control's action button. À jcÀ jiÀ jcD/// What kind of action to request for the action button on the IME. À k’À ju/À k’€ë/// Specifies how platforms may automatically capitalize text entered by the
+/// user.
+///
+/// Defaults to [TextCapitalization.none].
+///
+/// See also:
+///
+///  * [TextCapitalization], for a description of each capitalization behavior. À lLÀ k«€³À lL€€/// The appearance of the keyboard.
+///
+/// This setting is only honored on iOS devices.
+///
+/// Defaults to [Brightness.light]. À nbÀ le‚À nbÍ/// {@template flutter.services.TextInputConfiguration.enableIMEPersonalizedLearning}
+/// Whether to enable that the IME update personalized data such as typing
+/// history and user dictionary data.
+///
+/// This flag only affects Android. On iOS, there is no equivalent flag.
+///
+/// Defaults to true.
+///
+/// See also:
+///
+///  * <https://developer.android.com/reference/android/view/inputmethod/EditorInfo#IME_FLAG_NO_PERSONALIZED_LEARNING>
+/// {@endtemplate} À nèÀ n†rÀ nèK/// {@macro flutter.widgets.contentInsertionConfiguration.allowedMimeTypes} À qäÀ nÿ‚ğÀ qä‚ /// {@template flutter.services.TextInputConfiguration.hintLocales}
+/// List of the languages that the user is expected to use.
+///
+/// This special "hint" can be used mainly for, but not limited to,
+/// multilingual users who want IMEs to switch language based on editor's context.
+///
+/// Pass an empty list to express the intention that a specific hint should not be set.
+///
+/// Defaults to null, which indicates no preference in keyboard language.
+///
+/// This setting is only honored on Android devices running API 24 and above.
+///
+/// See also:
+///
+///  * <https://developer.android.com/reference/android/view/inputmethod/EditorInfo#hintLocales>
+/// {@endtemplate} À sìÀ qö‚À sìË/// {@template flutter.services.TextInputConfiguration.enableInlinePrediction}
+/// Whether to enable inline predictive text.
+///
+/// This feature is specific to iOS 17 and later. It has no effect on other
+/// platforms.
+///
+/// By default, this property is null, which means inline prediction is
+/// disabled on iOS. Setting this flag overrides the platform behavior:
+/// when true, inline prediction is enabled; when false, it is disabled.
+/// {@endtemplate} À €æÀ |A„µÀ €æ„T/// Whether to enable that the engine sends text input updates to the
+/// framework as [TextEditingDelta]'s or as one [TextEditingValue].
+///
+/// Enabling this flag results in granular text updates being received from the
+/// platform's text input control.
+///
+/// When this is enabled:
+///  * You must implement [DeltaTextInputClient] and not [TextInputClient] to
+///    receive granular updates from the platform's text input.
+///  * Platform text input updates will come through
+///    [DeltaTextInputClient.updateEditingValueWithDeltas].
+///  * If [TextInputClient] is implemented with this property enabled then
+///    you will experience unexpected behavior as [TextInputClient] does not implement
+///    a delta channel.
+///
+/// When this is disabled:
+///  * If [DeltaTextInputClient] is implemented then updates for the
+///    editing state will continue to come through the
+///    [DeltaTextInputClient.updateEditingValue] channel.
+///  * If [TextInputClient] is implemented then updates for the editing
+///    state will come through [TextInputClient.updateEditingValue].
+///
+/// Defaults to false.  À Š{À Š|À Š{À Š{‚#À Š     À tÀ tÀ t£   À t°À t°À t¿   À tÏÀ tÏÀ tÕ   À täÀ täÀ tê   À tüÀ tüÀ u   À uÀ u À u%   À u;À u; À uL   À ubÀ ubÀ uh   À u€À u€ À u†   À u§À u§À u¯   À uÁÀ uÁÀ uÒ   À uäÀ uäÀ uğ   À v	À v	&À v   À v6À v6#À v<   À v`À v`À vn   À v…À v…,À vœ   À v¸À v¸À v¾   À vÕÀ vÕÀ vã   À võÀ võÀ vû  À t	À t	ˆ2À tg/// Creates a copy of this [TextInputConfiguration] with the given fields
+/// replaced with new values.   À €ıÀ €ı„‡À S=/// Returns a representation of this object as a JSON object.   À …¨À …¨À …¯ À …ŠÀ …‹À …ŠÀ …Š„ëÀ …¥   À Œ¤À Œ¥À Œ¤À Œ¤„KÀ Œ¸ À P¬À P­À M”À M”À C^À P¾ƒ/// Controls the visual appearance of the text input control.
+///
+/// Many [TextInputAction]s are common between Android and iOS. However, if an
+/// [inputAction] is provided that is not supported by the current
+/// platform in debug mode, an error will be thrown when the corresponding
+/// text input is attached. For example, providing iOS's "emergencyCall"
+/// action when running on an Android device will result in an error when in
+/// debug mode. In release mode, incompatible [TextInputAction]s are replaced
+/// either with "unspecified" on Android, or "default" on iOS. Appropriate
+/// [inputAction]s can be chosen by checking the current platform and then
+/// selecting the appropriate action.
+///
+/// See also:
+///
+///  * [TextInput.attach]
+///  * [TextInputAction]  À šM À šc      À šeÀ šeÀ šj   À šrÀ šrÀ šw   À š†À š†À š” À š£À š©À šãÀ šÒÀ š°À šªÀ š³À šÊÀ šËÀ šÜÀ šÕÀ šßÀ ™tÀ ™tq €É/// Creates information for setting the position and state of a floating
+/// cursor.
+///
+/// [state] must not be null and [offset] must not be null if the state is
+/// [FloatingCursorDragState.Update].  À ›FÀ šëaÀ ›FI/// The raw position of the floating cursor as determined by the iOS sdk. À œzÀ ›S4À œz€ÿ/// Represents the starting location when initiating a floating cursor via long press.
+/// This is a tuple where the first item is the local offset and the second item is the new caret position.
+/// This is only non-null when a floating cursor is started. À œÕÀ œLÀ œÕ%/// The state of the floating cursor.    À ˜œÀ ˜œ„BÀ ™X€¯/// The current state and position of the floating cursor.
+///
+/// See also:
+///
+///  * [FloatingCursorDragState], which explains the floating cursor feature in
+///    detail.  À È À Ø      À àÀ àÀ å   À õÀ õ:À ú   À Ÿ6À Ÿ6 À Ÿ; À ìÀ ŸÀ ŸÀ ŸÀ ŸÀ Ÿ#À Ÿ.À Ÿ$À Ÿ*À Ÿ,À Ÿ-À ŸGÀ ŸPÀ ŸQÀ [À [‚ Q/// Creates information for editing a run of text.
+///
+/// The selection and composing range must be within the text. This is not
+/// checked during construction, and must be guaranteed by the caller.
+///
+/// The default value of [selection] is `TextSelection.collapsed(offset: -1)`.
+/// This indicates that there is no selection at all. À Ÿ¡À Ÿ©À Ÿ¹À ŸÂ      À ŸÃÀ ŸÃÀ ŸØ  À ŸdÀ ŸdƒWÀ Ÿº9/// Creates an instance of this class from a JSON object.  À ¢ôÀ ¢Á7À ¢ô"/// The current text being edited. À ¥DÀ ¢ÿ‚NÀ ¥D‚/// The range of text that is currently selected.
+///
+/// When [selection] is a [TextSelection] that has the same non-negative
+/// `baseOffset` and `extentOffset`, the [selection] property represents the
+/// caret position.
+///
+/// If the current [selection] has a negative `baseOffset` or `extentOffset`,
+/// then the text currently does not have a selection or a caret location, and
+/// most text editing operations that rely on the current selection (for
+/// instance, insert a character at the caret location) will do nothing. À ªÁÀ ¥T…vÀ ªÁ…/// The range of text that is still being composed.
+///
+/// Composing regions are created by input methods (IMEs) to indicate the text
+/// within a certain range is provisional. For instance, the Android Gboard
+/// app's English keyboard puts the current word under the caret into a
+/// composing region to indicate the word is subject to autocorrect or
+/// prediction changes.
+///
+/// Composing regions can also be used for performing multistage input, which
+/// is typically used by IMEs designed for phonetic keyboard to enter
+/// ideographic symbols. As an example, many CJK keyboards require the user to
+/// enter a Latin alphabet sequence and then convert it to CJK characters. On
+/// iOS, the default software keyboards do not have a dedicated view to show
+/// the unfinished Latin sequence, so it's displayed directly in the text
+/// field, inside of a composing region.
+///
+/// On iOS 17 and later, the composing region can also be used
+/// to display inline text predictions. The user can accept the
+/// predicted text by tapping the Space bar.
+///
+/// The composing region should typically only be changed by the IME, or the
+/// user via interacting with the IME.
+///
+/// If the range represented by this property is [TextRange.empty], then the
+/// text is not currently being composed.À «UÀ «eÀ «fÀ «MÀ ªÑ€–À «MZ/// A value that corresponds to the empty string with no selection and no composing range.   À ¬ÔÀ ¬Ô‚;À ®£ª/// Whether the [composing] range is a valid range within [text].
+///
+/// Returns true if and only if the [composing] range is normalized, its start
+/// is greater than or equal to 0, and its end is less than or equal to
+/// [text]'s length.
+///
+/// If this property is false while the [composing] range's `isValid` is true,
+/// it usually indicates the current [composing] range is invalid because of a
+/// programming error.  À ¼ÂÀ ¼ÃÀ ¼ÂÀ ¼ÂdÀ ¼×     À «åÀ «åÀ «í   À «óÀ «óÀ ¬   À ¬À ¬À ¬  À «nÀ «n`À «ÛX/// Creates a copy of this value but with the given fields replaced with the new values.   À ²éÀ ²éÀ ²ó   À ³À ³À ³  À ¯À ¯‰ÂÀ ²àƒƒ/// Returns a new [TextEditingValue], which is this [TextEditingValue] with
+/// its [text] partially replaced by the `replacementString`.
+///
+/// The `replacementRange` parameter specifies the range of the
+/// [TextEditingValue.text] that needs to be replaced.
+///
+/// The `replacementString` parameter specifies the string to replace the
+/// given range of text with.
+///
+/// This method also adjusts the selection range and the composing range of the
+/// resulting [TextEditingValue], such that they point to the same substrings
+/// as the corresponding ranges in the original [TextEditingValue]. For
+/// example, if the original [TextEditingValue] is "Hello world" with the word
+/// "world" selected, replacing "Hello" with a different string using this
+/// method will not change the selected word.
+///
+/// This method does nothing if the given `replacementRange` is not
+/// [TextRange.isValid].   À ¸İÀ ¸İ‚*À ¹3=/// Returns a representation of this object as a JSON object.  À »À »À »À »€¡À »!    À »ÒÀ »ÒÀ »Ù À »´À »µÀ »´À »´À »Ï    À ¾ÎÀ ¾ÎÀ ¾Ø   À ¾ßÀ ¾ßÀ ¾æ  À ¾°À ¾°ÊÀ ¾¼ À 3À 4À œâÀ œâ£›À EO/// The current text, selection, and composing state for editing a run of text.      À èWÀ èWJÀ è)/// A unique identifier for this element.   À éìÀ éìCÀ ê(//// The current bounds of the [ScribbleClient].    À éaÀ éaÀ éh  À è§À è§€ÉÀ éQ€›/// Called by the engine when the [ScribbleClient] should receive focus.
+///
+/// For example, this method is called during a UIIndirectScribbleInteraction.   À éÛÀ éÛ	À éà  À évÀ évpÀ éÊK/// Tests whether the [ScribbleClient] overlaps the given rectangle bounds. À æúÀ æúƒ8À èC2/// An interface into iOS's stylus handwriting text input.
+///
+/// See also:
+///
+///  * [Scribe], which provides similar functionality for Android.
+///  * [UIIndirectScribbleInteraction](https://developer.apple.com/documentation/uikit/uiindirectscribbleinteraction),
+///    which is iOS's API for Scribble.  À ë˜ À ë¥      À ë­À ë­À ë»   À ëÊÀ ëÊÀ ëØ   À ëåÀ ëå"À ëê À ëöÀ ìÀ ìÀ ë4À ë4€Û W/// Constructor for creating a [SelectionRect] from a text [position] and
+/// [bounds].  À ìbÀ ìUÀ ìb?/// The position of this selection rect within the text String. À í	À ìq€À í	€†/// The rectangle representing the bounds of this selection rect within the
+/// currently focused [RenderEditable]'s coordinate space. À ífÀ íYÀ íf8/// The direction text flows within this selection rect.  À îÌÀ îÍÀ îÌÀ îÌ?À îá     À í”À í”À í› À ívÀ íwÀ ívÀ ívPÀ í‘   À ïÀ ïÀ ïÀ ïFÀ ï% À ëÀ ëÀ ê6À ê6…$À ë!€Ô/// Represents a selection rect for a character and it's position in the text.
+///
+/// This is used to report the current text selection rect and position data
+/// to the engine for Scribble support on iPadOS 14.  À ÷ À ÷      À ÷À ÷À ÷!   À ÷2À ÷2À ÷7   À ÷FÀ ÷FÀ ÷K   À ÷\À ÷\À ÷j   À ÷~À ÷~À ÷Œ   À ÷œÀ ÷œÀ ÷¡   À ÷µÀ ÷µÀ ÷º   À ÷ÌÀ ÷ÌÀ ÷Ñ  À öºÀ öº) B/// Creates text styling information for the current input client.  À øAÀ ÷ébÀ øAF/// The name of the font to use when painting the text (e.g., Roboto). À ø¬À øRbÀ ø¬H/// The size of fonts (in logical pixels) to use when painting the text. À ùÀ ø»fÀ ùF/// The typeface thickness to use when painting the text (e.g., bold). À ùcÀ ù(HÀ ùc#/// The directionality of the text. À ù»À ùwMÀ ù»0/// How the text should be aligned horizontally. À ú$À ùËfÀ ú$G/// The amount of space (in logical pixels) to add between each letter. À ú½À ú8€À ú½p/// The amount of space (in logical pixels) to add at each sequence of
+/// white-space (i.e. between each word). À ûÀ úÏBÀ û&/// The line height in logical pixels.  À ı\À ı]À ı\À ı\€áÀ ıq     À û6À û6À û= À ûÀ ûÀ ûÀ û‚>À û3    À şCÀ şC¾À ş™=/// Returns a representation of this object as a JSON object.   À -À -&À I À À À À ƒÀ  À özÀ ö{À õ<À õ<íÀ ö’5/// Text styling information for the current input client.
+///
+/// See also:
+///
+///  * [TextInputConnection.updateStyle], which uses this class to send style
+///    information to the platform.
+///  * [TextInputControl.updateStyle], which receives this style information
+///    in custom text input controls.  ÀÁÀÔÀÖ      À×À×ÀÜ ÀçÀëÀôÀíÀÁÀÁ6ÀÕ   ÀÀıÀ  ÀÀÀ  À7À1À7  ÀMÀGÀM ÀÀÀÀœÀÀvÀb=Àv À»À±À¦À±  ÀËÀÁÀË  ÀPÀ:ÀP    À^À^€™À¼Q/// Whether this connection is currently interacting with the text input control.   ÀıÀıÀ×€Ä/// Whether there is currently a Scribble interaction in progress.
+///
+/// This is used to make sure selection handles are shown when UIKit changes
+/// the selection during a Scribble interaction.    ÀÜÀÜ
+Àà À¬À­ÀåÀÕÀÕ_ÀÎ€Ê/// Resets the internal ID counter for testing purposes.
+///
+/// This call has no effect when asserts are disabled. Calling it from
+/// application code will likely break text input for the application.   À	À	€‡À	[8/// Requests that the text input control become visible.   À	§À	§kÀ
+¶€ñ/// Requests the system autofill UI to appear.
+///
+/// Currently only works on Android. Other platforms do not respond to this
+/// message.
+///
+/// See also:
+///
+///  * [EditableText], a [TextInputClient] that calls this method when focused.   ÀšÀš$À±  ÀÀ€üÀi/// Requests that the text input control update itself according to the new
+/// [TextInputConfiguration].   À–À–À§  ÀÀ€ãÀ†`/// Requests that the text input control change its internal state to match
+/// the given state.   ÀÑÀÑÀÖ   ÀçÀçÀï  ÀÀ‚ğÀµ‘/// Send the size and transform of the editable text to engine.
+///
+/// The values are sent as platform messages so they can be used on web for
+/// example to correctly position and size the html input field.
+///
+/// 1. [editableBoxSize]: size of the render editable box.
+///
+/// 2. [transform]: a matrix that maps the local paint coordinate system
+///                 to the [PipelineOwner.rootNode].   ÀdÀd	Ài  ÀùÀù‚[ÀS</// Send the smallest rect that covers the text in the client that's currently
+/// being composed.
+///
+/// If any of the 4 coordinates of the given [Rect] is not finite, a [Rect] of
+/// size (-1, -1) will be sent instead.
+///
+/// This information is used for positioning the IME candidates menu on each
+/// platform.   ÀàÀà	Àå  ÀZÀZxÀÓm/// Sends the coordinates of caret rect. This is used on macOS for positioning
+/// the accent selection menu.   À¸À¸"ÀÌ  ÀØÀØ¾À¦€¼/// Send the bounding boxes of the current selected glyphs in the client to
+/// the platform's text input plugin.
+///
+/// These are used by the engine during a UIDirectScribbleInteraction.   À"À"À3   ÀDÀDÀU   ÀdÀdÀy   ÀŠÀŠ$À¡   ÀµÀµÀÈ ÀœÀÀ§ÀÀ®ÀÏÀœÀœƒ#À€ğ/// Send text styling information.
+///
+/// This information is used by the Flutter Web Engine to change the style
+/// of the hidden native input's content. Hence, the content size will match
+/// to the size of the editable widget's content.   ÀÖÀÖÀå  ÀÅÀÅrÀÊ€ğ/// Send text styling information.
+///
+/// This information is used by the Flutter Web Engine to change the style
+/// of the hidden native input's content. Hence, the content size will match
+/// to the size of the editable widget's content.   À=À==À€¾/// Stop interacting with the text input control.
+///
+/// After calling this method, the text input control might disappear if no
+/// other client attaches to it within this animation frame.   À€À€À€Š/// Platform sent a notification informing the connection is closed.
+///
+/// [TextInputConnection] should clean current client connection. À-À-™\À¨l/// An interface for interacting with a text input control.
+///
+/// See also:
+///
+///  * [TextInput.attach], a method used to establish a [TextInputConnection]
+///    between the system's text input and a [TextInputClient].
+///  * [EditableText], a [TextInputClient] that connects to and interacts with
+///    the system's text input using a [TextInputConnection].  À1–À1ŸÀ1¡      À1–À1–€„À1   À4MÀ4VÀ4WÀ4XÀ4YÀ4AÀ4*0À4A À;“À;¬À;­À;À;oFÀ; À;ùÀ<'À;çÀ;øÀ;èÀ< À<À<À;ÖÀ;ºnÀ;Ö  À<ƒÀ=‰À<rÀ<‚À<sÀ<ŠÀ<™À<šÀ<¥À<´À<µÀ<ÇÀ<ÖÀ<×À<âÀ<ñÀ<òÀ<ıÀ=À=À=À=%À=&À=3À=BÀ=CÀ=NÀ=]À=^À=mÀ=|À=}À<RÀ</[À<R &À=áÀ?-À=ĞÀ=àÀ=ÑÀ=èÀ=÷À=øÀ>
+À>À>À>%À>4À>5À>@À>OÀ>PÀ>YÀ>hÀ>iÀ>vÀ>…À>†À>‘À> À>¡À>¯À>¾À>¿À>ÔÀ>ãÀ>äÀ>ïÀ>şÀ>ÿÀ?À?À?À=´À=‘À=´  ÀGïÀGÜÀGï  ÀHÀGş'ÀH  ÀHFÀH*1ÀHF  ÀHuÀH`$ÀHu ÀHØÀHÙÀHÀÀH×ÀHÁÀHÉÀH­ÀH‹OÀH­ ÀHúÀHäÀHß ÀHä Àg@Àg1Àg,Àg1   ÀIlÀImÀIÀI€ÛÀI©b/// Used for testing within the Flutter SDK to get the currently registered [ScribbleClient] list.   ÀIçÀIçyÀJ6B/// Returns true if a scribble interaction is currently happening.    À3`À3`À3n À33À34À2 À2 ‚À3U /// Set the [MethodChannel] used to communicate with the system's text input
+/// control.
+///
+/// This is only meant for testing within the Flutter SDK. Changing this
+/// will break the ability to input text. This has no effect if asserts are
+/// disabled.   À4~À4~À4  À4aÀ4a€¬À4m    À53À53À5D  À5À5€²À5    À81À81À8C  À5ËÀ5Ë„XÀ8!‚/// Sets the current text input control.
+///
+/// The current text input control receives text input state changes and visual
+/// text input control requests, such as showing and hiding the input control,
+/// from the framework.
+///
+/// Setting the current text input control as `null` removes the visual text
+/// input control.
+///
+/// See also:
+///
+///  * [TextInputControl], an interface for implementing text input controls.
+///  * [TextInput.restorePlatformInputControl], a method to restore the default
+///    platform text input control.   À:)À:)@À;€Ã/// Restores the default platform text input control.
+///
+/// See also:
+///
+/// * [TextInput.setInputControl], a method to set a custom input
+///   control, or to remove the visual input control.   À?5À?5€äÀ?Í€…/// Ensure that a [TextInput] instance has been set up so that the platform
+/// can handle messages on the text input method channel.   ÀB9ÀB9ÀBI   ÀBQÀBQ$ÀBh  À@À@‚àÀB2Ù/// Begin interacting with the text input control.
+///
+/// Calling this function helps multiple clients coordinate about which one is
+/// currently interacting with the text input control. The returned
+/// [TextInputConnection] provides an interface for actually interacting with
+/// the text input control.
+///
+/// A client that no longer wishes to interact with the text input control
+/// should call [TextInputConnection.close] on the returned
+/// [TextInputConnection].   ÀCÚÀCÚÀCî   ÀCúÀCú$ÀD  ÀCÍÀCÍRÀCÒ    ÀEXÀEXÀEh  ÀE%ÀE%‚±ÀE1    ÀJ—ÀJ—ÀJ¢  ÀJfÀJfÌÀJv    ÀLcÀLcÀLn  ÀL8ÀL8šîÀLH    ÀgLÀgL”ÀgQ    ÀhöÀhöÀi   ÀiÀi$Ài%  ÀhæÀhæ€ÇÀhë    Ài³Ài³€õÀi¸    ÀjÁÀjÁ$ÀjØ  Àj®Àj®€°Àj³    ÀkzÀkzÀk‹  ÀkdÀkd€ Àki    Àl
+Àl
+oÀl    ÀlÀloÀl„    ÀmÀmÀm   Àm,Àm,Àm4  ÀlôÀlô€ŞÀlù    ÀmóÀmó	Àmø  ÀmØÀmØ€˜Àmİ    Àn‰Àn‰	Àn  ÀnvÀnv€ŒÀn{    Ào Ào "Ào4  ÀoÀo€¹Ào    ÀoÙÀoÙÀoè  ÀoÇÀoÇ€–ÀoÌ    ÀpcÀpc€…Àph    ÀqÀqÀq   Àq Àq Àq2  ÀpîÀpî{Àpó    ÀsdÀsdÀsu  ÀroÀrobÀsQ€É/// Updates the editing value of the attached input client.
+///
+/// This method should be called by the text input control implementation to
+/// send editing value updates to the attached input client.   À~ÂÀ~ÂÀ~Ç À~ÔÀs×Às×‹¡À~«Š7/// Finishes the current autofill context, and potentially saves the user
+/// input for future use if `shouldSave` is true.
+///
+/// Typically, this method should be called when the user has finalized their
+/// input. For example, in a [Form], it's typically done immediately before or
+/// after its content is submitted.
+///
+/// The topmost [AutofillGroup]s also call [finishAutofillContext]
+/// automatically when they are disposed. The default behavior can be
+/// overridden in [AutofillGroup.onDisposeAction].
+///
+/// {@template flutter.services.TextInput.finishAutofillContext}
+/// An autofill context is a collection of input fields that live in the
+/// platform's text input plugin. The platform is encouraged to save the user
+/// input stored in the current autofill context before the context is
+/// destroyed, when [TextInput.finishAutofillContext] is called with
+/// `shouldSave` set to true.
+///
+/// Currently, there can only be at most one autofill context at any given
+/// time. When any input field in an [AutofillGroup] requests for autofill
+/// (which is done automatically when an autofillable [EditableText] gains
+/// focus), the current autofill context will merge the content of that
+/// [AutofillGroup] into itself. When there isn't an existing autofill context,
+/// one will be created to hold the newly added input fields from the group.
+///
+/// Once added to an autofill context, an input field will stay in the context
+/// until the context is destroyed. To prevent leaks, call
+/// [TextInput.finishAutofillContext] to signal the text input plugin that the
+/// user has finalized their input in the current autofill context. The
+/// platform text input plugin either encourages or discourages the platform
+/// from saving the user input based on the value of the `shouldSave`
+/// parameter. The platform usually shows a "Save for autofill?" prompt for
+/// user confirmation.
+/// {@endtemplate}
+///
+/// On many platforms, calling [finishAutofillContext] shows the save user
+/// input dialog and disrupts the user's flow. Ideally the dialog should only
+/// be shown no more than once for every screen. Consider removing premature
+/// [finishAutofillContext] calls to prevent showing the save user input UI
+/// too frequently. However, calling [finishAutofillContext] when there's no
+/// existing autofill context usually does not bring up the save user input
+/// UI.
+///
+/// See also:
+///
+/// * [EditableText.autofillHints] for autofill save troubleshooting tips.
+/// * [AutofillGroup.onDisposeAction], a configurable action that runs when a
+///   topmost [AutofillGroup] is getting disposed.   À€À€À€—   À€ªÀ€ªÀ€¹  À~À~ À€x€Ş/// Registers a [ScribbleClient] with [elementIdentifier] that can be focused
+/// by the engine.
+///
+/// For example, the registered [ScribbleClient] list is used to respond to
+/// UIIndirectScribbleInteraction on an iPad.   ÀŠÀŠÀ‘  À$À$€ËÀp</// Unregisters a [ScribbleClient] with [elementIdentifier]. À%êÀ%êÀ \À1‡‹a/// An low-level interface to the system's text input control.
+///
+/// To start interacting with the system's text input control, call [attach] to
+/// establish a [TextInputConnection] between the system's text input control
+/// and a [TextInputClient]. The majority of commands available for
+/// interacting with the text input control reside in the returned
+/// [TextInputConnection]. The communication between the system text input and
+/// the [TextInputClient] is asynchronous.
+///
+/// The platform text input plugin (which represents the system's text input)
+/// and the [TextInputClient] usually maintain their own text editing states
+/// ([TextEditingValue]) separately. They must be kept in sync as long as the
+/// [TextInputClient] is connected. The following methods can be used to send
+/// [TextEditingValue] to update the other party, when either party's text
+/// editing states change:
+///
+/// * The [TextInput.attach] method allows a [TextInputClient] to establish a
+///   connection to the text input. An optional field in its `configuration`
+///   parameter can be used to specify an initial value for the platform text
+///   input plugin's [TextEditingValue].
+///
+/// * The [TextInputClient] sends its [TextEditingValue] to the platform text
+///   input plugin using [TextInputConnection.setEditingState].
+///
+/// * The platform text input plugin sends its [TextEditingValue] to the
+///   connected [TextInputClient] via a "TextInput.setEditingState" message.
+///
+/// * When autofill happens on a disconnected [TextInputClient], the platform
+///   text input plugin sends the [TextEditingValue] to the connected
+///   [TextInputClient]'s [AutofillScope], and the [AutofillScope] will further
+///   relay the value to the correct [TextInputClient].
+///
+/// When synchronizing the [TextEditingValue]s, the communication may get stuck
+/// in an infinite when both parties are trying to send their own update. To
+/// mitigate the problem, only [TextInputClient]s are allowed to alter the
+/// received [TextEditingValue]s while platform text input plugins are to accept
+/// the received [TextEditingValue]s unmodified. More specifically:
+///
+/// * When a [TextInputClient] receives a new [TextEditingValue] from the
+///   platform text input plugin, it's allowed to modify the value (for example,
+///   apply [TextInputFormatter]s). If it decides to do so, it must send the
+///   updated [TextEditingValue] back to the platform text input plugin to keep
+///   the [TextEditingValue]s in sync.
+///
+/// * When the platform text input plugin receives a new value from the
+///   connected [TextInputClient], it must accept the new value as-is, to avoid
+///   sending back an updated value.
+///
+/// See also:
+///
+///  * [TextField], a widget in which the user may enter text.
+///  * [EditableText], a [TextInputClient] that connects to [TextInput] when it
+///    wants to take user input from the keyboard.  À”ªÀ”ÃÀ”Å      À”ªÀ”ªÀ”Ä  À•;À•TÀ•UÀ•VÀ•WÀ•0À”Î€ŠÀ•07/// The shared instance of [_PlatformTextInputControl].   À•_À•_;À•q     À•ÊÀ•Ê$À•á  À• À• ‚úÀ•µ    À˜¹À˜¹À˜É   À˜ÑÀ˜Ñ$À˜è À˜ À˜¡À˜ À˜ İÀ˜²    ÀšœÀšœÀš¬ ÀšƒÀš„ÀšƒÀšƒ;Àš•    À›ãÀ›ã$À›ú À›ÄÀ›ÅÀ›ÄÀ›ÄwÀ›Ö    ÀcÀcÀt ÀAÀBÀAÀAYÀS   À À¡À À À²   ÀŸÀÀŸÁÀŸÀÀŸÀÀŸÒ    À¡À¡À¡   À¡#À¡#À¡+ À ßÀ àÀ ßÀ ß‚À ñ    À£!À£!	À£& À¢şÀ¢ÿÀ¢şÀ¢şÖÀ£    À¤ùÀ¤ù	À¤ş À¤ÚÀ¤ÛÀ¤ÚÀ¤ÚÉÀ¤ì    À¦ÍÀ¦Í"À¦á À¦©À¦ªÀ¦©À¦©‚³À¦»    À©„À©„À©•   À©¦À©¦À©·   À©ÆÀ©ÆÀ©Û   À©ìÀ©ì$Àª   ÀªÀªÀª* À©bÀ©cÀ©bÀ©b¿À©t    À«EÀ«EÀ«T À«'À«(À«'À«'EÀ«9   À¬rÀ¬sÀ¬rÀ¬r&À¬„    À­ÇÀ­ÇÀ­Ì À­À­ŸÀ­ÙÀ­À­]À­°  À”6À”6šÈÀ”u7/// Provides access to the platform text input control.  À´ À´1      À´3À´3À´8  À³©À³©€Ù c/// Creates an instance of [SystemContextMenuController].
+///
+/// Not shown until [show] is called.  À¶À´ˆŸÀ¶f/// Called when the system has hidden the context menu.
+///
+/// For example, tapping outside of the context menu typically causes the
+/// system to hide it directly. Flutter is made aware that the context menu is
+/// no longer visible through this callback.
+///
+/// This is not called when [show]ing a new system context menu causes another
+/// to be hidden.À¶TÀ¶bÀ¶cÀ¶IÀ¶.=À¶I  À¶–À¶r.À¶– À¶öÀ¶÷À¶àÀ¶õÀ¶áÀ¶éÀ¶ÇÀ¶§QÀ¶Ç  À·oÀ¶ÿÀ·o`/// The target [Rect] that was last given to [show].
+///
+/// Null if [show] has not been called. À¸"À·…€§À¸"o/// The [IOSSystemContextMenuItem]s that were last given to [show].
+///
+/// Null if [show] has not been called.À¸¤À¸’À¸3vÀ¸’S/// True when the instance most recently [show]n has been hidden by the
+/// system.À¹ŞÀ¹ĞÀ¹†]À¹ĞA/// After calling [dispose], this instance can no longer be used.  À¹-À¹.À¸°À¸°€ĞÀ¹Lv/// Indicates whether the system context menu managed by this controller is
+/// currently being displayed to the user.   ÀºÀºÀºÀº7Àº#    À»~À»~À»… À»NÀ»OÀ»NÀ»NbÀ»`    ÀÁÀÁÀÁ! ÀÀ—ÀÀ˜ÀÀ¢ÀÁÀÀ©ÀÀÌÀ¼ÙÀ¼ÙˆIÀÁƒ/// Shows the system context menu anchored on the given [Rect].
+///
+/// Currently only supported on iOS 16.0 and later. Check
+/// [MediaQuery.maybeSupportsShowingSystemContextMenu] before calling this.
+///
+/// The [Rect] represents what the context menu is pointing to. For example,
+/// for some text selection, this would be the selection [Rect].
+///
+/// Currently this system context menu is bound to text input. Using this
+/// without an active [TextInputConnection] will be a noop.
+///
+/// There can only be one system context menu visible at a time. Calling this
+/// while another system context menu is already visible will remove the old
+/// menu before showing the new menu.
+///
+/// See also:
+///
+///  * [hide], which hides the menu shown by this method.
+///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+///    this method is supported on the current platform.   ÀÊeÀÊeÀÊj   ÀÊvÀÊv(ÀÊ™  ÀÅ(ÀÅ(ŒÎÀÊW„Ğ/// Shows the system context menu anchored on the given [Rect] with the given
+/// buttons.
+///
+/// Currently only supported on iOS 16.0 and later. Check
+/// [MediaQuery.maybeSupportsShowingSystemContextMenu] before calling this.
+///
+/// The [Rect] represents what the context menu is pointing to. For example,
+/// for some text selection, this would be the selection [Rect].
+///
+/// `items` specifies the buttons that appear in the menu. The buttons that
+/// appear in the menu will be exactly as given and will not automatically
+/// update based on the state of the input field. See
+/// [SystemContextMenu.getDefaultItems] for the default items for a given
+/// [EditableTextState].
+///
+/// Currently this system context menu is bound to text input. Using this
+/// without an active [TextInputConnection] will be a noop.
+///
+/// There can only be one system context menu visible at a time. Calling this
+/// while another system context menu is already visible will remove the old
+/// menu before showing the new menu.
+///
+/// See also:
+///
+///  * [hide], which hides the menu shown by this method.
+///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+///    this method is supported on the current platform.   ÀÑüÀÑü„ÀÓ×©/// Hides this system context menu.
+///
+/// If this hasn't been shown, or if another instance has hidden this menu,
+/// does nothing.
+///
+/// Currently this is only supported on iOS 16.0 and later.
+///
+/// See also:
+///
+///  * [show], which shows the menu hidden by this method.
+///  * [MediaQuery.supportsShowingSystemContextMenu], which indicates whether
+///    the system context menu is supported on the current platform.   ÀÖ;ÀÖ;&ÀÖW ÀÖÀÖÀÖÀÖ‚@ÀÖ'    ÀØ[ÀØ[€¤ÀØ®J/// Used to release resources when this instance will never be used again. À¯À¯ª À³[„;/// Allows access to the system context menu.
+///
+/// The context menu is the menu that appears, for example, when doing text
+/// selection. Flutter typically draws this menu itself, but this class deals
+/// with the platform-rendered context menu.
+///
+/// Only one instance can be visible at a time. Calling [show] while the system
+/// context menu is already visible will hide it and show it again at the new
+/// [Rect]. An instance that is hidden is informed via [onSystemHide].
+///
+/// Currently this system context menu is bound to text input. The buttons that
+/// are shown and the actions they perform are dependent on the currently
+/// active [TextInputConnection]. Using this without an active
+/// [TextInputConnection] is a noop.
+///
+/// Call [dispose] when no longer needed.
+///
+/// See also:
+///
+///  * [ContextMenuController], which controls Flutter-drawn context menus.
+///  * [SystemContextMenu], which wraps this functionality in a widget.
+///  * [MediaQuery.maybeSupportsShowingSystemContextMenu], which indicates
+///    whether the system context menu is supported.  ÀÛ% ÀÛA      ÀÛÀÛ%       ÀÛJÀÛJ€«ÀÛç€„/// The text to display to the user.
+///
+/// Not exposed for some built-in menu items whose title is always set by the
+/// platform.   ÀÛûÀÛûdÀÜUK/// The type string used when serialized to json, recognized by the engine.   ÀÜeÀÜe€îÀÜìg/// Returns json for use in method channel calls, specifically
+/// `ContextMenu.showSystemContextMenu`.  ÀİYÀİZÀİYÀİY0Àİn     Àİ­Àİ­Àİ´ ÀİÀİÀİÀİÀİª ÀÚäÀÚåÀÙÀÙ…ÀÚıÒ/// Describes a context menu button that will be rendered in the system context
+/// menu.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItem], which performs a similar role but at the widget
+///    level, where the titles can be replaced with default localized values.
+///  * [ContextMenuButtonItem], which performs a similar role for Flutter-drawn
+///    context menus.  Àà¦ ÀàÆ      Àà^Àà^k >/// Creates an instance of [IOSSystemContextMenuItemDataCopy].    ÀàÏÀàĞÀàÏÀàÏ,Ààç    ÀŞšÀŞš‚dÀàb/// An [IOSSystemContextMenuItemData] for the system's built-in copy button.
+///
+/// The title and action are both handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemCopy], which performs a similar role but at the
+///    widget level.  Àã
+ Àã)      ÀâÃÀâÃi =/// Creates an instance of [IOSSystemContextMenuItemDataCut].    Àã2Àã3Àã2Àã2+ÀãJ    ÀáÀá‚^Àây`/// An [IOSSystemContextMenuItemData] for the system's built-in cut button.
+///
+/// The title and action are both handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemCut], which performs a similar role but at the
+///    widget level.  Àåt Àå•      Àå+Àå+m ?/// Creates an instance of [IOSSystemContextMenuItemDataPaste].    ÀåÀåŸÀåÀå-Àå¶    ÀãdÀãd‚jÀäßd/// An [IOSSystemContextMenuItemData] for the system's built-in paste button.
+///
+/// The title and action are both handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemPaste], which performs a similar role but at the
+///    widget level.  Àçø Àè      Àç«Àç«u C/// Creates an instance of [IOSSystemContextMenuItemDataSelectAll].    Àè&Àè'Àè&Àè&1Àè>    ÀåÒÀåÒ‚ˆÀç[q/// An [IOSSystemContextMenuItemData] for the system's built-in select all
+/// button.
+///
+/// The title and action are both handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemSelectAll], which performs a similar role but at
+///    the widget level.  Àë ÀëA      ÀëCÀëCÀëQ  ÀêÕÀêÕ€„ @/// Creates an instance of [IOSSystemContextMenuItemDataLookUp]. Àë_Àë`ÀëyÀë_Àëy   Àë…Àë†Àë…Àë….Àë     ÀëßÀëß&Àëû Àë¹ÀëºÀë¹Àë¹€µÀëË  Àè^Àè^„Àêoö/// An [IOSSystemContextMenuItemData] for the system's built-in look up
+/// button.
+///
+/// Must specify a [title], typically [WidgetsLocalizations.lookUpButtonLabel].
+///
+/// The action is handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemLookUp], which performs a similar role but at the
+///    widget level, where the title can be replaced with a default localized
+///    value.  ÀïJ Àïo      ÀïqÀïqÀï  ÀîıÀîı€Š C/// Creates an instance of [IOSSystemContextMenuItemDataSearchWeb]. ÀïÀïÀï§ÀïÀï§   Àï³Àï´Àï³Àï³1ÀïË     ÀğÀğ&Àğ, ÀïêÀïëÀïêÀïê€µÀïü  ÀìuÀìu„-Àî”‚/// An [IOSSystemContextMenuItemData] for the system's built-in search web
+/// button.
+///
+/// Must specify a [title], typically
+/// [WidgetsLocalizations.searchWebButtonLabel].
+///
+/// The action is handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemSearchWeb], which performs a similar role but at
+///    the widget level, where the title can be replaced with a default localized
+///    value.  Àóa Àó‚      Àó„Àó„Àó’  ÀóÀó€‚ ?/// Creates an instance of [IOSSystemContextMenuItemDataShare]. Àó Àó¡ÀóºÀó Àóº   ÀóÆÀóÇÀóÆÀóÆ-ÀóŞ     ÀôÀô&Àô; ÀóùÀóúÀóùÀóù€µÀô  Àğ¦Àğ¦„Àò³ò/// An [IOSSystemContextMenuItemData] for the system's built-in share button.
+///
+/// Must specify a [title], typically
+/// [WidgetsLocalizations.shareButtonLabel].
+///
+/// The action is handled by the platform.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemShare], which performs a similar role but at
+///    the widget level, where the title can be replaced with a default
+///    localized value.  À÷® À÷Ò      À÷bÀ÷bs B/// Creates an instance of [IOSSystemContextMenuItemDataLiveText].    À÷ÛÀ÷ÜÀ÷ÛÀ÷Û=À÷ó    ÀôµÀôµƒfÀ÷‚B/// An [IOSSystemContextMenuItemData] for the system's built-in Live Text
+/// (OCR) button.
+///
+/// This button is only available on iOS 15.0+ devices with camera support.
+/// It allows the user to scan text from the camera and insert it at the
+/// current cursor position.
+///
+/// The title and action are both handled by the platform, and the platform
+/// will use its default localized title.
+///
+/// See also:
+///
+///  * [IOSSystemContextMenuItemLiveText], which performs a similar role but at the
+///    widget level.
+///  * https://github.com/flutter/flutter/issues/169781  Àúx Àúš      ÀúœÀúœÀúª   Àú±Àú±Àú¿  Àú.Àú.€ @/// Creates an instance of [IOSSystemContextMenuItemDataCustom]. ÀúÑÀúÒÀúëÀúÑÀúë  ÀûHÀú÷ZÀûH:/// The callback to be executed when the item is selected.   ÀûXÀûXbÀû˜1/// The unique identifier for this custom action.  ÀûÀÀûÁÀûÀÀûÀ.ÀûØ   ÀûôÀûõÀûôÀûô€†Àü   ÀıÊÀıËÀıÊÀıÊ?Àıß     Àü¦Àü¦&ÀüÂ Àü€ÀüÀü€Àü€DÀü’    Àş-Àş-Àş4 ÀşÀşÀşÀş€óÀş*  ÀøÀø†æÀùÈ/// An [IOSSystemContextMenuItemData] for custom action buttons defined by the developer.
+///
+/// Must specify a [title] and [onPressed].
+///
+/// Only supported on iOS 16.0 and above.
+///
+/// See also:
+///
+///  * [SystemContextMenuController], which is used to show the system context
+///    menu.
+///  * [IOSSystemContextMenuItemCustom], which performs a similar role but at the
+///    widget level.    ‡	‡	€Ç‡È€²/// Smart dashes is disabled.
+///
+/// This corresponds to the
+/// ["no" value of UITextSmartDashesType](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/no). ‡×‡×€Çˆ—€³/// Smart dashes is enabled.
+///
+/// This corresponds to the
+/// ["yes" value of UITextSmartDashesType](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/yes).    …¦…¦‚ü†ô?/// Indicates how to handle the intelligent replacement of dashes in text input.
+///
+/// See also:
+///
+///  * [TextField.smartDashesType]
+///  * [CupertinoTextField.smartDashesType]
+///  * [EditableText.smartDashesType]
+///  * [SmartQuotesType]
+///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>   ‰ï‰ï€ÇŠ®€²/// Smart quotes is disabled.
+///
+/// This corresponds to the
+/// ["no" value of UITextSmartQuotesType](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/no). Š½Š½€Ç‹}€³/// Smart quotes is enabled.
+///
+/// This corresponds to the
+/// ["yes" value of UITextSmartQuotesType](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/yes).    ˆ¦ˆ¦‚â‰Ú&/// Indicates how to handle the intelligent replacement of quotes in text input.
+///
+/// See also:
+///
+///  * [TextField.smartQuotesType]
+///  * [CupertinoTextField.smartQuotesType]
+///  * [EditableText.smartQuotesType]
+///  * <https://developer.apple.com/documentation/uikit/uitextinputtraits>   ¯k¯k­±/// Logical meaning: There is no relevant input action for the current input
+/// source, e.g., [TextField].
+///
+/// Android: Corresponds to Android's "IME_ACTION_NONE". The keyboard setup
+/// is decided by the OS. The keyboard will likely show a return key.
+///
+/// iOS: iOS does not have a keyboard return type of "none." It is
+/// inappropriate to choose this [TextInputAction] when running on iOS. ±±–²ªr/// Logical meaning: Let the OS decide which action is most appropriate.
+///
+/// Android: Corresponds to Android's "IME_ACTION_UNSPECIFIED". The OS chooses
+/// which keyboard action to display. The decision will likely be a done
+/// button or a return key.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyDefault". The title displayed in
+/// the action button is "return". ²¼²¼±´i”/// Logical meaning: The user is done providing input to a group of inputs
+/// (like a form). Some kind of finalization behavior should now take place.
+///
+/// Android: Corresponds to Android's "IME_ACTION_DONE". The OS displays a
+/// button that represents completion, e.g., a checkmark button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyDone". The title displayed in the
+/// action button is "Done". ´t´t‚,¶‚/// Logical meaning: The user has entered some text that represents a
+/// destination, e.g., a restaurant name. The "go" button is intended to take
+/// the user to a part of the app that corresponds to this destination.
+///
+/// Android: Corresponds to Android's "IME_ACTION_GO". The OS displays a
+/// button that represents taking "the user to the target of the text they
+/// typed", e.g., a right-facing arrow button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyGo". The title displayed in the
+/// action button is "Go". ¶§¶§P·ñ4/// Logical meaning: Execute a search query.
+///
+/// Android: Corresponds to Android's "IME_ACTION_SEARCH". The OS displays a
+/// button that represents a search, e.g., a magnifying glass button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeySearch". The title displayed in the
+/// action button is "Search". ·ş·ş‰¹ƒl/// Logical meaning: Sends something that the user has composed, e.g., an
+/// email or a text message.
+///
+/// Android: Corresponds to Android's "IME_ACTION_SEND". The OS displays a
+/// button that represents sending something, e.g., a paper plane button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeySend". The title displayed in the
+/// action button is "Send". ¹¹ä»nÁ/// Logical meaning: The user is done with the current input source and wants
+/// to move to the next one.
+///
+/// Moves the focus to the next focusable item in the same [FocusScope].
+///
+/// Android: Corresponds to Android's "IME_ACTION_NEXT". The OS displays a
+/// button that represents moving forward, e.g., a right-facing arrow button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyNext". The title displayed in the
+/// action button is "Next". »y»y‚2½£‚/// Logical meaning: The user wishes to return to the previous input source
+/// in the group, e.g., a form with multiple [TextField]s.
+///
+/// Moves the focus to the previous focusable item in the same [FocusScope].
+///
+/// Android: Corresponds to Android's "IME_ACTION_PREVIOUS". The OS displays a
+/// button that represents moving backward, e.g., a left-facing arrow button.
+///
+/// iOS: iOS does not have a keyboard return type of "previous." It is
+/// inappropriate to choose this [TextInputAction] when running on iOS. ½²½²„À A»ƒÕ/// Logical meaning: In iOS apps, it is common for a "Back" button and
+/// "Continue" button to appear at the top of the screen. However, when the
+/// keyboard is open, these buttons are often hidden off-screen. Therefore,
+/// the purpose of the "Continue" return key on iOS is to make the "Continue"
+/// button available when the user is entering text.
+///
+/// Historical context aside, [TextInputAction.continueAction] can be used any
+/// time that the term "Continue" seems most appropriate for the given action.
+///
+/// Android: Android does not have an IME input type of "continue." It is
+/// inappropriate to choose this [TextInputAction] when running on Android.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyContinue". The title displayed in the
+/// action button is "Continue". This action is only available on iOS 9.0+.
+///
+/// The reason that this value has "Action" post-fixed to it is because
+/// "continue" is a reserved word in Dart, as well as many other languages. À AĞÀ AĞtÀ C@W/// Logical meaning: The user wants to join something, e.g., a wireless
+/// network.
+///
+/// Android: Android does not have an IME input type of "join." It is
+/// inappropriate to choose this [TextInputAction] when running on Android.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyJoin". The title displayed in the
+/// action button is "Join". À CKÀ CKoÀ DµT/// Logical meaning: The user wants routing options, e.g., driving directions.
+///
+/// Android: Android does not have an IME input type of "route." It is
+/// inappropriate to choose this [TextInputAction] when running on Android.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyRoute". The title displayed in the
+/// action button is "Route". À DÁÀ DÁ}À F1Z/// Logical meaning: Initiate a call to emergency services.
+///
+/// Android: Android does not have an IME input type of "emergencyCall." It is
+/// inappropriate to choose this [TextInputAction] when running on Android.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyEmergencyCall". The title displayed
+/// in the action button is "Emergency Call". À FEÀ FEƒjÀ I¨ƒ5/// Logical meaning: Insert a newline character in the focused text input,
+/// e.g., [TextField].
+///
+/// Android: Corresponds to Android's "IME_ACTION_NONE". The OS displays a
+/// button that represents a new line, e.g., a carriage return button.
+///
+/// iOS: Corresponds to iOS's "UIReturnKeyDefault". The title displayed in the
+/// action button is "return".
+///
+/// The term [TextInputAction.newline] exists in Flutter but not in Android
+/// or iOS. The reason for introducing this term is so that developers can
+/// achieve the common result of inserting new lines without needing to
+/// understand the various IME actions on Android and return keys on iOS.
+/// Thus, [TextInputAction.newline] is a convenience term that alleviates the
+/// need to understand the underlying platforms to achieve this common behavior.    §£§£¢¯V‡/// An action the user has requested the text input control to perform.
+///
+/// Each action represents a logical meaning, and also configures the soft
+/// keyboard to display a certain kind of action button. The visual appearance
+/// of the action button might differ between versions of the same OS.
+///
+/// Despite the logical meaning of each action, choosing a particular
+/// [TextInputAction] does not necessarily cause any specific behavior to
+/// happen, other than changing the focus when appropriate. It is up to the
+/// developer to ensure that the behavior that occurs when an action button is
+/// pressed is appropriate for the action button chosen.
+///
+/// For example: If the user presses the keyboard action button on iOS when it
+/// reads "Emergency Call", the result should not be a focus change to the next
+/// TextField. This behavior is not logically appropriate for a button that says
+/// "Emergency Call".
+///
+/// See [EditableText] for more information about customizing action button
+/// behavior.
+///
+/// Most [TextInputAction]s are supported equally by both Android and iOS.
+/// However, there is not a complete, direct mapping between Android's IME input
+/// types and iOS's keyboard return types. Therefore, some [TextInputAction]s
+/// are inappropriate for one of the platforms. If a developer chooses an
+/// inappropriate [TextInputAction] when running in debug mode, an error will be
+/// thrown. If the same thing is done in release mode, then instead of sending
+/// the inappropriate value, Android will use "unspecified" on the platform
+/// side and iOS will use "default" on the platform side.
+///
+/// See also:
+///
+///  * [TextInput], which configures the platform's keyboard setup.
+///  * [EditableText], which invokes callbacks when the action button is pressed.   À JµÀ Jµ€ÖÀ K†€Ä/// Defaults to an uppercase keyboard for the first letter of each word.
+///
+/// Corresponds to `InputType.TYPE_TEXT_FLAG_CAP_WORDS` on Android, and
+/// `UITextAutocapitalizationTypeWords` on iOS. À K’À K’€æÀ Lo€Ğ/// Defaults to an uppercase keyboard for the first letter of each sentence.
+///
+/// Corresponds to `InputType.TYPE_TEXT_FLAG_CAP_SENTENCES` on Android, and
+/// `UITextAutocapitalizationTypeSentences` on iOS. À LÀ L€ÙÀ MN€Â/// Defaults to an uppercase keyboard for each character.
+///
+/// Corresponds to `InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS` on Android, and
+/// `UITextAutocapitalizationTypeAllCharacters` on iOS. À M_À M_-À Mˆ%/// Defaults to a lowercase keyboard.    À I·À I·ƒÙÀ J€Û/// Configures how the platform keyboard will select an uppercase or
+/// lowercase keyboard.
+///
+/// Only supports text keyboards, other keyboard types will ignore this
+/// configuration. Capitalization is locale-aware.   À —”À —”aÀ —ğU/// A user has just activated a floating cursor by long pressing on the
+/// spacebar. À —üÀ —ü3À ˜))/// A user is dragging a floating cursor. À ˜6À ˜6^À ˜‘T/// A user has lifted their finger off the screen after using a floating
+/// cursor.    À ‘ÔÀ ‘Ô†ÄÀ —w…„/// The state of a "floating cursor" drag on an iOS soft keyboard.
+///
+/// The "floating cursor" cursor-positioning mode is an iOS feature used to
+/// precisely position the caret in some editable text using certain touch
+/// gestures. As an example, when the user long-presses the spacebar on the iOS
+/// virtual keyboard, iOS enters floating cursor mode where the whole keyboard
+/// becomes a trackpad. In this mode, there are two visible cursors. One, the
+/// floating cursor, hovers over the text, following the user's horizontal
+/// movements exactly and snapping to lines vertically. The other, the
+/// placeholder cursor, is a "shadow" that also snaps to the actual location
+/// where the cursor will go horizontally when the user releases the trackpad.
+///
+/// The floating cursor renders over the text field, while the placeholder
+/// cursor is a faint shadow of the cursor rendered in the text field in the
+/// location between characters where the cursor will drop into when released.
+/// The placeholder cursor is a faint vertical bar, while the floating cursor
+/// has the same appearance as a normal cursor (a blue vertical bar).
+///
+/// This feature works out-of-the-box with Flutter. Support is built into
+/// [EditableText].
+///
+/// See also:
+///
+///  * [EditableText.backgroundCursorColor], which configures the color of the
+///    placeholder cursor while the floating cursor is being dragged.  	 À ÁÀ ÁvÀ Ál/// The user tapped on the text and that caused the selection (or the location
+/// of the cursor) to change. À Á‰À Á‰€–À Â€†/// The user tapped twice in quick succession on the text and that caused
+/// the selection (or the location of the cursor) to change. À Â&À Â&À Âœo/// The user long-pressed the text and that caused the selection (or the
+/// location of the cursor) to change. À Â¬À Â¬€À Ã#p/// The user force-pressed the text and that caused the selection (or the
+/// location of the cursor) to change. À Ã4À Ã4€ùÀ Ä%€á/// The user used the keyboard to change the selection or the location of the
+/// cursor.
+///
+/// Keyboard-triggered selection changes may be caused by the IME as well as
+/// by accessibility tools (e.g. TalkBack on Android). À Ä4À Ä4€¾À Äë€ª/// The user used the selection toolbar to change the selection or the
+/// location of the cursor.
+///
+/// An example is when the user taps on select all in the tool bar. À ÄùÀ ÄùdÀ ÅYY/// The user used the mouse to change the selection by dragging over a piece
+/// of text. À ÅdÀ Åd€ßÀ Æ2€Á/// The user used stylus handwriting to change the selection.
+///
+/// Currently, this is only supported on iPadOS 14+ via the Scribble feature,
+/// or on Android API 34+ via the Scribe feature.À ÇÀ ÇÀ Ç#À ÇŠÀ Ç*À ÇQÀ Ç½À Ç²À ÆJ„À Ç²€Á/// The user used stylus handwriting to change the selection.
+///
+/// Currently, this is only supported on iPadOS 14+ via the Scribble feature,
+/// or on Android API 34+ via the Scribe feature.    À ÀÀ À‡QÀ Àñh/// Indicates what triggered the change in selected text (including changes to
+/// the cursor location).     	   À ÈPÀ ÈPJÀ È‰ /// Gets the current text input.   À ÌrÀ Ìr;À Ìš/// Whether cut is enabled.   À Ì³À Ì³=À ÌÜ/// Whether copy is enabled.   À ÌöÀ Ìö?À Í /// Whether paste is enabled.   À Í;À Í;HÀ Íj"/// Whether select all is enabled.   À Í‰À Í‰BÀ Íµ/// Whether look up is enabled.   À ÍÑÀ ÍÑHÀ Î "/// Whether search web is enabled.   À ÎÀ Î?À ÎI/// Whether share is enabled.   À ÎdÀ ÎdÀ Ï\€ß/// Whether Live Text input is enabled.
+///
+/// See also:
+///  * [LiveText], where the availability of Live Text input can be obtained.
+///  * [LiveTextInputStatusNotifier], where the status of Live Text can be listened to.    À Ê†À Ê†À Ê—   À ÊÀ ÊÀ Ê´  À È À È ‚À Êk¤/// Indicates that the user has requested the delegate to replace its current
+/// text editing state with [value].
+///
+/// The new [value] is treated as user input and thus may subject to input
+/// formatting.
+///
+/// See also:
+///
+/// * [EditableTextState.userUpdateTextEditingValue]: an implementation that
+///   applies additional pre-processing to the specified [value], before
+///   updating the text editing state.   À ËÈÀ ËÈÀ ËÍ À ËÛÀ ÊÁÀ ÊÁ!À Ë»€å/// Hides the text selection toolbar.
+///
+/// By default, hideHandles is true, and the toolbar is hidden along with its
+/// handles. If hideHandles is set to false, then the toolbar will be hidden
+/// but the handles will remain.   À ÌUÀ ÌUÀ Ìb  À ËèÀ Ëè€„À ÌGS/// Brings the provided [TextPosition] into the visible area of the text
+/// input.   À Ğ`À Ğ`À Ğv  À Ï€À Ï€€ıÀ ĞS€Á/// Cut current selection to [Clipboard].
+///
+/// If and only if [cause] is [SelectionChangedCause.toolbar], the toolbar
+/// will be hidden and the current selection will be scrolled into view.   À Ñ¥À Ñ¥À Ñ»  À ĞƒÀ Ğƒ?À Ñ›€ø/// Paste text from [Clipboard].
+///
+/// If there is currently a selection, it will be replaced.
+///
+/// If and only if [cause] is [SelectionChangedCause.toolbar], the toolbar
+/// will be hidden and the current selection will be scrolled into view.   À Ò”À Ò”À Òª  À ÑÈÀ ÑÈ€éÀ ÒŠ€°/// Set the current selection to contain the entire text value.
+///
+/// If and only if [cause] is [SelectionChangedCause.toolbar], the selection
+/// will be scrolled into view.   À ÓŠÀ ÓŠÀ Ó   À Ò·À Ò·€ğÀ Ó|€³/// Copy current selection to [Clipboard].
+///
+/// If [cause] is [SelectionChangedCause.toolbar], the position of
+/// [bringIntoView] to selection will be called and hide toolbar. À ÇÖÀ ÇÖ‹ÔÀ È5V/// A mixin for manipulating the selection, provided for toolbar or shortcut
+/// keys.      À Õ‹À Õ‹vÀ ÕéD/// The current state of the [TextEditingValue] held by this client.   À ÖÀ ÖäÀ ×Ö/// The [AutofillScope] this [TextInputClient] belongs to, if any.
+///
+/// It should return null if this [TextInputClient] does not need autofill
+/// support. For a [TextInputClient] that supports autofill, returning null
+/// causes it to participate in autofill alone.
+///
+/// See also:
+///
+/// * [AutofillGroup], a widget that creates an [AutofillScope] for its
+///   descendent autofillable [TextInputClient]s.    À Ø¿À Ø¿À ØĞ  À ×ñÀ ×ñ€æÀ Ø¬€©/// Requests that this client update its editing state to the given value.
+///
+/// The new [value] is treated as user input and thus may subject to input
+/// formatting.   À Ù+À Ù+À Ù;  À ØİÀ ØİfÀ Ù7/// Requests that this client perform the given action.   À Ù¤À Ù¤À Ù¼  À ÙIÀ ÙI~À Ù–D/// Notify client about new content insertion from Android keyboard.   À İ5À İ5À İ<   À İDÀ İDÀ İY  À ÙÍÀ ÙÍƒ’À İƒ%/// Request from the input method that this client perform the given private
+/// command.
+///
+/// This can be used to provide domain-specific features that are only known
+/// between certain input methods and their clients.
+///
+/// See also:
+///   * [performPrivateCommand](https://developer.android.com/reference/android/view/inputmethod/InputConnection#performPrivateCommand\(java.lang.String,%20android.os.Bundle\)),
+///     which is the Android documentation for performPrivateCommand, used to
+///     send a command from the input method.
+///   * [sendAppPrivateCommand](https://developer.android.com/reference/android/view/inputmethod/InputMethodManager#sendAppPrivateCommand),
+///     which is the Android documentation for sendAppPrivateCommand, used to
+///     send a command to the input method.   À Ş:À Ş:À ŞQ  À İeÀ İe€óÀ Ş%€¨/// Updates the floating cursor position and state.
+///
+/// See also:
+///
+///  * [FloatingCursorDragState], which explains the floating cursor feature
+///    in detail.   À ßcÀ ßc	À ßg   À ßnÀ ßnÀ ßr  À Ş^À Ş^À ßF€Ö/// Requests that this client display a prompt rectangle for the given text range,
+/// to indicate the range of text that will be changed by a pending autocorrection.
+///
+/// This method will only be called on iOS.   À ß}À ß}QÀ à³/// Notifies the client that the platform moved focus back to this input.
+///
+/// This is necessary to support autofill on some browsers (e.g. iOS Safari) that blur the text
+/// field and refocus it before autofilling.
+///
+/// Returns true if the client acquired focus, false otherwise.   À àÔÀ àÔ€¥À áf€ƒ/// Platform notified framework of closed connection.
+///
+/// [TextInputClient] should cleanup its connection and finalize editing.   À ã>À ã>À ãP   À ã\À ã\À ãn  À áÀ áıÀ ã(…/// The framework calls this method to notify that the text input control has
+/// been changed.
+///
+/// The [TextInputClient] may switch to the new text input control by hiding
+/// the old and showing the new input control.
+///
+/// See also:
+///
+///  * [TextInputControl.hide], a method to hide the old input control.
+///  * [TextInputControl.show], a method to show the new input control.   À ã‚À ã‚€ÀÀ ä2€¡/// Requests that the client show the editing toolbar, for example when the
+/// platform changes the selection through a non-flutter method such as
+/// scribble.   À å¡À å¡	À å¦  À äHÀ äHfÀ å‹+/// Requests that the client add a text placeholder to reserve visual space
+/// in the text.
+///
+/// For example, this is called when responding to UIKit requesting
+/// a text placeholder be added at the current selection, such as when
+/// requesting additional writing space with iPadOS14 Scribble.   À å´À å´\À åö9/// Requests that the client remove the text placeholder.   À æÜÀ æÜÀ æã  À æÀ æ€İÀ æÌ€§/// Performs the specified MacOS-specific selector from the
+/// `NSStandardKeyBindingResponding` protocol or user-specified selector
+/// from `DefaultKeyBinding.Dict`. À Ó®À Ó®“HÀ Õv¶/// An interface to receive information from [TextInput].
+///
+/// If [TextInputConfiguration.enableDeltaModel] is set to true,
+/// [DeltaTextInputClient] must be implemented instead of this class.
+///
+/// See also:
+///
+///  * [TextInput.attach]
+///  * [EditableText], a [TextInputClient] implementation.
+///  * [DeltaTextInputClient], a [TextInputClient] extension that receives
+///    granular information from the platform's text input.        À õÀ õ(À õ"  À ğÌÀ ğÌ„iÀ ôîƒÂ/// Requests that this client update its editing state by applying the deltas
+/// received from the engine.
+///
+/// The list of [TextEditingDelta]'s are treated as changes that will be applied
+/// to the client's editing state. A change is any mutation to the raw text
+/// value, or any updates to the selection and/or composing region.
+///
+/// {@tool snippet}
+/// This example shows what an implementation of this method could look like.
+///
+/// ```dart
+/// class MyClient with DeltaTextInputClient {
+///   TextEditingValue? _localValue;
+///
+///   @override
+///   void updateEditingValueWithDeltas(List<TextEditingDelta> textEditingDeltas) {
+///     if (_localValue == null) {
+///       return;
+///     }
+///     TextEditingValue newValue = _localValue!;
+///     for (final TextEditingDelta delta in textEditingDeltas) {
+///       newValue = delta.apply(newValue);
+///     }
+///     _localValue = newValue;
+///   }
+///
+///   // ...
+/// }
+/// ```
+/// {@end-tool} À ï^À ï^…ÚÀ ğ—*/// An interface to receive granular information from [TextInput].
+///
+/// See also:
+///
+///  * [TextInput.attach]
+///  * [TextInputConfiguration], to opt-in to receive [TextEditingDelta]'s from
+///    the platforms [TextInput] you must set [TextInputConfiguration.enableDeltaModel]
+///    to true.        ÀˆÀˆÀˆ&   Àˆ.Àˆ.$ÀˆE  À‡À‡@Àˆ€ç/// Requests the text input control to attach to the given input client.
+///
+/// This method is called when a text input client is attached. The input
+/// control should update its configuration to match the client's configuration.   À‰PÀ‰PÀ‰`  Àˆ\Àˆ\À‰I€Û/// Requests the text input control to detach from the given input client.
+///
+/// This method is called when a text input client is detached. The input
+/// control should release any resources allocated for the client.   À‰pÀ‰p€–À‰ı~/// Requests that the text input control is shown.
+///
+/// This method is called when the input control should become visible.   ÀŠÀŠ€ÀŠu/// Requests that the text input control is hidden.
+///
+/// This method is called when the input control should hide.   À‹fÀ‹f$À‹}  ÀŠŸÀŠŸ€ïÀ‹Y€¨/// Informs the text input control about input configuration changes.
+///
+/// This method is called when the configuration of the attached input client
+/// has changed.   ÀŒXÀŒXÀŒi  À‹”À‹”€ŞÀŒH€¢/// Informs the text input control about editing state changes.
+///
+/// This method is called when the editing state of the attached input client
+/// has changed.   ÀdÀdÀi   ÀzÀzÀ‚  ÀŒxÀŒxÀH€¾/// Informs the text input control about client position changes.
+///
+/// This method is called on when the input control should position itself in
+/// relation to the attached input client.   ÀSÀS	ÀX  À•À•€ËÀB€›/// Informs the text input control about composing area changes.
+///
+/// This method is called when the attached input client's composing area
+/// changes.   ÀÀ	À  ÀfÀf€¿À€“/// Informs the text input control about caret area changes.
+///
+/// This method is called when the attached input client's caret area
+/// changes.   ÀêÀê"Àş  À+À+€åÀØ€›/// Informs the text input control about selection area changes.
+///
+/// This method is called when the attached input client's selection area
+/// changes.   À‘CÀ‘CÀ‘T   À‘eÀ‘eÀ‘v   À‘…À‘…À‘š   À‘«À‘«$À‘Â   À‘ÖÀ‘ÖÀ‘é À½À¾ÀÈÀ‘)ÀÏÀğÀÀæÀ‘3€š/// Informs the text input control about text style changes.
+///
+/// This method is called on the when the attached input client's text style
+/// changes.   À’ºÀ’ºÀ’É  À’À’€ĞÀ’®€š/// Informs the text input control about text style changes.
+///
+/// This method is called on the when the attached input client's text style
+/// changes.   À’ØÀ’Ø€—À“[t/// Requests autofill from the text input control.
+///
+/// This method is called when the autofill UI should appear.   À”À”À” À”&À“uÀ“u€ºÀ“ıs/// Requests that the autofill context is finalized.
+///
+/// See also:
+///
+///  * [TextInput.finishAutofillContext] ÀöÀö’<À‡ „ç/// An interface for implementing text input controls that receive text editing
+/// state changes and visual input control requests.
+///
+/// Editing state changes and input control requests are sent by the framework
+/// when the editing state of the attached text input client changes, or it
+/// requests the input control to be shown or hidden, for example.
+///
+/// The input control can be installed with [TextInput.setInputControl], and the
+/// default platform text input control can be restored with
+/// [TextInput.restorePlatformInputControl].
+///
+/// The [TextInputControl] class must be extended. [TextInputControl]
+/// implementations should call [TextInput.updateEditingValue] to send user
+/// input to the attached input client.
+///
+/// {@tool dartpad}
+/// This example illustrates a basic [TextInputControl] implementation.
+///
+/// ** See code in examples/api/lib/services/text_input/text_input_control.0.dart **
+/// {@end-tool}
+///
+/// See also:
+///
+///  * [TextInput.setInputControl], a method to install a custom text input control.
+///  * [TextInput.restorePlatformInputControl], a method to restore the default
+///    platform text input control.
+///  * [TextInput.updateEditingValue], a method to send user input to
+///    the framework.   À ‘À ‘À ‘  À öÀ ö€ÚÀ ‘    À°À°À·  ÀÀƒËÀ    À ˆÀ ˆÀ   À \À \°À t    À"4À"4À"L   À"SÀ"SÀ"h  À"À"‚PÀ"'    À$zÀ$zÀ$   À$À$À$š   À$¤À$¤À$«   À$¹À$¹*À$Ï  À$dÀ$d‚À$i        €²  package:flutter/cupertino.dart  €ä  package:flutter/material.dart    package:flutter/rendering.dart  L  live_text.dart  n  scribe.dart    text_formatter.dart s =€ˆ€§€©€Û>Ce„«µ·Íî‚T‚V‚‚Á‚Ã‚Ü‚ôƒƒGƒeƒ†ƒ¦ƒÃƒæƒèƒú„„„.„?„N„]„q„‰„ „´„¶„ö„ø…;…k…¤…¦…ø…ı†††5†b†‰†£†ï‡‡(‡/‡N‡Æ‡Ó‡Õ‡õ‡üˆˆ•ˆ¡ˆ¤ˆ¦ˆøˆı‰‰‰5‰b‰‰‰Õ‰íŠŠŠ4Š¬Š¹Š»ŠÛŠâ‹‹{‹‡‹Š‹Œ‹×‹ÜŒ$Œ)ŒtŒ¿.…‡²¹ö>iƒºÍÏ "ryÆ+-{‚Ï‘‘6‘8‘Y‘`‘­‘ı’’!’¨’ö“““:“A“p“©“«“Ş“å”2”‚”‘”Ï”Ñ••$•m•·•ÿ–I–K–r–y–È———3—:—h—o—¼—Ñ˜˜˜5˜<˜‚˜Ã˜Å˜ß˜æ™,™d™f™¢™©™óš7š9š_šfš‚šô›H›u›|›±œ;œtœvœ¥œ¬œÚœá¦èê-giŒ“êñŸMŸuŸ|ŸÚ   > E  — í ô¡[¡˜¡š¡»¡ù¢¢¢!¢-¢<¢O¢Y¢o¢z¢¢™¢©¢·¢½¢¿¢ù£)£6£H£W£e£v£‹£—£¯£¼£Ì£Ù£ë£û¤¤¤N¤‡¤‰¤Ê¤í¥¥"¥;¥V¥s¥{¥€¥‚¥¥¦¥á¥û¦¦7¦X¦]¦_¦l¦¦¶¦×¦ú§§D§I§K§X§§¡§£§ì§ñ¨=¨¨Õ¨Ú©!©l©¹ª	ªCªHª˜ªé«;«R«W«¤«³«¸¬¬V¬¥¬ğ­B­’­ß®®®.®3®x®Ë®Ï¯3¯Q¯i¯¹¯Û¯â°1°z°°Ç±±±±i±p±Â²²-²4²‚²¨²¸²º³³X³_³­³ñ³ø´G´g´p´r´»µµWµ^µªµø¶*¶1¶~¶œ¶£¶¥¶Õ¶Ü·,·u·|·Í·ï·ú·ü¸I¸i¸p¸¾¹¹¹a¹¹Š¹Œ¹İ¹ıººPºWº¥ºöºı»L»l»u»w»Æ¼¼¼[¼b¼´½½½V½¡½®½°½ú¾I¾˜¾é¿!¿(¿z¿Ì¿ÓÀ @ À @oÀ @vÀ @ÉÀ AÀ AÀ AjÀ A¹À AÌÀ AÎÀ BÀ B)À B0À ByÀ BÈÀ BÏÀ CÀ C>À CGÀ CIÀ C›À C¢À CìÀ D;À DBÀ D’À D³À D½À D¿À DşÀ EÀ EWÀ E¦À E­À EşÀ F/À FAÀ FCÀ F‘À F«À F²À G À GJÀ GQÀ G£À GÅÀ GÌÀ HÀ HiÀ H´À IÀ IRÀ I¦À I²À IµÀ I·À IıÀ JÀ JÀ JdÀ J˜À J³À JÿÀ KÀ KQÀ K„À KÀ KÀ KàÀ KçÀ L6À LmÀ L{À L}À LºÀ LÁÀ MÀ MLÀ M[À M]À M†À MÀ M’À M”À MÓÀ MØÀ N(À NlÀ N¸À OÀ OPÀ OŸÀ OëÀ P7À P^À PcÀ PrÀ PwÀ P’À P¬À P¸À PØÀ QÀ Q"À QgÀ Q‰À Q«À Q½À QçÀ RÀ R"À R@À RgÀ RÀ R²À RßÀ RöÀ S$À SUÀ SÀ SÏÀ SÿÀ T.À TRÀ T|À TÀ T¸À UÀ U5À U˜À UšÀ UÔÀ UÛÀ UìÀ UóÀ V4À VsÀ V‰À V‹À VØÀ VúÀ VüÀ W0À W7À WQÀ WiÀ WkÀ W¯À W¶À WĞÀ WëÀ WíÀ XÀ XÀ X6À XQÀ XSÀ XÀ XˆÀ XØÀ Y%À YsÀ YÆÀ YüÀ YşÀ ZIÀ ZÀ Z•À ZÖÀ [LÀ [wÀ \
+À \+À \¼À \ÃÀ ]À ]cÀ ]ƒÀ ]ŠÀ ]ÜÀ ^,À ^?À ^FÀ ^WÀ ^^À ^zÀ ^ÈÀ ^ŞÀ _À _
+À _UÀ _šÀ _¡À _ÌÀ `BÀ `mÀ a À a!À a²À a¹À bÀ bRÀ b~À b…À b×À c'À c:À cAÀ cRÀ cYÀ cuÀ cÃÀ cÙÀ dÀ dÀ dRÀ dÀ d•À dåÀ e4À e…À eŒÀ eİÀ fÀ fiÀ fµÀ gÀ gUÀ g}À g„À gÀ g¤À gµÀ g¼À h*À h@À haÀ hcÀ h“À hšÀ hêÀ i8À iPÀ iWÀ ipÀ išÀ iœÀ iãÀ jÀ jÀ jKÀ jqÀ jsÀ jÃÀ jĞÀ j×À kÀ kÀ kÀ k$À kwÀ k§À k©À kĞÀ k×À lÀ lÀ l9À laÀ lcÀ l¼À m
+À m3À m:À m†À mÀ m¦À m­À m¾À mÅÀ n?À nUÀ n‚À n„À nÓÀ nûÀ nıÀ oDÀ oƒÀ oŠÀ oÑÀ p'À p.À p‰À pÀ pİÀ päÀ q5À q<À qMÀ qTÀ q¸À qÎÀ qòÀ qôÀ rFÀ rwÀ r~À rÍÀ rßÀ ræÀ s1À s|À sÈÀ sŞÀ tÀ tÀ tTÀ tuÀ tšÀ t¬À tËÀ tàÀ tøÀ uÀ u7À u^À u|À u£À u½À uàÀ vÀ v2À v\À vÀ v´À vÑÀ vñÀ wÀ wÀ w@À wfÀ w•À wÁÀ wöÀ x+À xlÀ x­À xôÀ yVÀ y‹À yÀÀ z
+À zTÀ zzÀ zÊÀ {À {aÀ {¥À {ÚÀ |0À |8À |=À |?À |ˆÀ |ÏÀ |ÖÀ })À }OÀ }VÀ }sÀ }ÄÀ ~À ~?À ~~À ~ÌÀ &À AÀ HÀ fÀ ®À èÀ €%À €pÀ €¸À €¿À €ÙÀ €ùÀ €ûÀ <À _À «À ÊÀ ãÀ ‚À ‚(À ‚KÀ ‚nÀ ‚ªÀ ‚æÀ ƒÀ ƒVÀ ƒyÀ ƒ§À ƒãÀ „À „fÀ „™À „·À „äÀ …@À …yÀ …À …†À …ˆÀ …•À …¹À …ÜÀ …ğÀ …÷À †$À †9À †@À †oÀ †’À †»À †âÀ ‡À ‡<À ‡qÀ ‡¦À ‡ßÀ ˆ*À ˆWÀ ˆ„À ˆ¿À ˆúÀ ‰;À ‰ŒÀ ‰ÍÀ ŠÀ Š1À ŠrÀ ŠwÀ ŠyÀ Š†À ŠœÀ ŠµÀ ŠÄÀ ŠÖÀ ŠçÀ ŠûÀ ‹À ‹'À ‹?À ‹YÀ ‹|À ‹À ‹¤À ‹¿À ‹ÚÀ ‹øÀ ŒÀ ŒGÀ Œ`À ŒtÀ Œ“À Œ›À Œ À Œ¢À Œ¯À ŒÆÀ ŒéÀ À 7À UÀ yÀ À ÉÀ õÀ %À gÀ ¤À ÈÀ úÀ ,À dÀ ¬À ÚÀ À EÀ £À «À ìÀ ñÀ ôÀ öÀ ‘)À ‘GÀ ‘‚À ‘¹À ‘ÉÀ ‘ÏÀ ‘ÒÀ ‘ÔÀ ’À ’À ’jÀ ’¶À “À “WÀ “¦À “òÀ ”:À ”ˆÀ ”ØÀ ”İÀ •)À •wÀ •ÇÀ –À –]À –bÀ –­À –ÂÀ –ÇÀ –ÖÀ –ÛÀ —+À —rÀ —’À —İÀ —îÀ —øÀ —úÀ ˜'À ˜2À ˜4À ˜€À ˜À ˜—À ˜šÀ ˜œÀ ˜ØÀ ˜İÀ ˜ìÀ ˜ñÀ ™BÀ ™RÀ ™rÀ ™¾À ™ÍÀ ™ÔÀ š"À šKÀ šÀ šçÀ šéÀ ›6À ›OÀ ›QÀ ›«À œÀ œZÀ œŠÀ œŒÀ œµÀ œİÀ œàÀ œâÀ 3À ?À YÀ À –À äÀ .À 5À ‡À ÀÀ ÜÀ ñÀ Ÿ2À ŸYÀ Ÿ`À ŸbÀ ŸŸÀ ŸäÀ  À  7À  rÀ  ±À ¡À ¡bÀ ¡jÀ ¡ŒÀ ¡ÂÀ ¡øÀ ¢ À ¢1À ¢bÀ ¢¸À ¢½À ¢¿À ¢åÀ ¢ûÀ ¢ıÀ £2À £9À £…À £ÕÀ £ìÀ £óÀ ¤DÀ ¤–À ¤âÀ ¥.À ¥PÀ ¥RÀ ¥‰À ¥À ¥âÀ ¦1À ¦|À ¦ÆÀ ¦áÀ ¦èÀ §9À §‚À §ÔÀ ¨%À ¨uÀ ¨ÂÀ ¨îÀ ¨õÀ ©7À ©zÀ ©ªÀ ©±À ªÀ ª+À ª2À ª‚À ª¯À ªÍÀ ªÏÀ «-À «jÀ «lÀ «ÈÀ ¬'À ¬EÀ ¬eÀ ¬”À ¬ÃÀ ¬ËÀ ¬ĞÀ ¬ÒÀ ­À ­À ­pÀ ­»À ­ÓÀ ­ÚÀ ®,À ®~À ®˜À ®½À ¯À ¯À ¯bÀ ¯£À ¯ªÀ ¯íÀ °'À °.À °{À °œÀ °£À °öÀ ±GÀ ±’À ±äÀ ²2À ²cÀ ²jÀ ²±À ²ÍÀ ³"À ³HÀ ³\À ³cÀ ³’À ³±À ³ÎÀ ³èÀ ³ğÀ ³òÀ ´HÀ ´oÀ ´vÀ ´xÀ ´¢À ´ŞÀ µ À µ[À µjÀ µ‘À µĞÀ µñÀ ¶@À ¶cÀ ¶¡À ¶¨À ¶ªÀ ¶ØÀ ·À ·HÀ ·PÀ ·zÀ ·¦À ·ÎÀ ·ÖÀ ¸À ¸NÀ ¸lÀ ¸‚À ¸§À ¸ÌÀ ¸ÔÀ ¸ÙÀ ¸ÛÀ ¹À ¹?À ¹pÀ ¹¡À ¹ÀÀ ¹ÕÀ ºÀ º5À ºpÀ ºªÀ ºÓÀ ºüÀ »À »	À »À »À »0À »°À »²À »¿À »ãÀ ¼À ¼À ¼!À ¼JÀ ¼iÀ ¼’À ¼¹À ¼¾À ¼ÀÀ ¼ÍÀ ½(À ½*À ½`À ½fÀ ½¨À ½ğÀ ¾9À ¾†À ¾®À ¾ïÀ ¿ À ¿4À ¿;À ¿HÀ ¿À ¿ÌÀ ¿ÔÀ ¿áÀ ÀÀ À]À ÀeÀ ÀwÀ À|À ÀÀ ÀÀ ÀÑÀ ÀìÀ Á
+À Á\À Á}À Á…À Á‡À ÁÔÀ ÂÀ Â"À Â$À ÂpÀ ÂšÀ Â¨À ÂªÀ Â÷À Ã!À Ã0À Ã2À ÃƒÀ Ã’À Ã™À ÃéÀ Ä#À Ä0À Ä2À Ä|À Ä›À Ä¢À ÄéÀ ÄõÀ Ä÷À ÅGÀ ÅWÀ Å`À ÅbÀ Å£À ÅªÀ ÅûÀ Æ0À ÆFÀ ÆHÀ Æ‰À ÆÀ ÆáÀ ÇÀ Ç&À ÇMÀ ÇˆÀ ÇÀ ÇÑÀ ÇÔÀ ÇÖÀ È$À È/À ÈNÀ ÈrÀ ÈœÀ ÈÀ ÈïÀ ÉÀ ÉÀ ÉlÀ ÉÀ É†À É—À ÉÀ ÉîÀ Ê:À ÊdÀ Ê½À Ê¿À ÊèÀ ÊïÀ Ë@À ËÀ Ë´À ËäÀ ËæÀ Ì2À Ì@À ÌnÀ ÌpÀ ÌÀ Ì¯À Ì±À ÌÑÀ ÌòÀ ÌôÀ ÍÀ Í7À Í9À Í_À Í…À Í‡À ÍªÀ ÍÍÀ ÍÏÀ ÍõÀ ÎÀ ÎÀ Î>À Î`À ÎbÀ ÎÀ Î”À Î¥À ÎöÀ ÏQÀ Ï|À Ï~À Ï«À Ï²À Ğ À ĞLÀ ĞÀ ĞÀ Ğ¥À Ğ¬À ĞëÀ ĞòÀ Ñ@À ÑŒÀ ÑÄÀ ÑÆÀ Ò	À ÒÀ Ò`À ÒƒÀ Ò³À ÒµÀ ÒãÀ ÒêÀ Ó0À ÓuÀ Ó©À Ó¬À Ó®À ÓéÀ ÓîÀ Ô0À ÔwÀ Ô|À Ô‹À ÔÀ Ô«À ÔçÀ Õ3À ÕpÀ Õ‰À ÕÑÀ ÖÀ ÖÀ ÖKÀ ÖRÀ Ö À ÖïÀ ×"À ×)À ×:À ×AÀ ×ŒÀ ×ÁÀ ×íÀ ×ïÀ Ø=À ØDÀ Ø’À Ø¥À ØÙÀ ØÛÀ ÙÀ ÙEÀ ÙGÀ ÙÀ ÙÉÀ ÙËÀ ÚÀ Ú+À Ú2À Ú‚À ÚºÀ ÚÁÀ ÚÒÀ Û‡À ÛØÀ Ü	À Ü˜À ÜéÀ İÀ İaÀ İcÀ İšÀ İ¡À İ²À İ¹À Ş	À ŞÀ ŞZÀ Ş\À Ş²À ß	À ßÀ ß?À ßyÀ ß{À ßÈÀ ßÏÀ à2À àbÀ àiÀ à¬À àĞÀ àÒÀ áÀ áÀ á_À á{À á}À áÎÀ áãÀ áêÀ â:À âlÀ âsÀ â„À â‹À âÖÀ ã!À ã~À ã€À ãÏÀ äÀ ä+À äDÀ äFÀ ä•À ä©À ä°À ä÷À åAÀ å„À å°À å²À åïÀ æÀ æÀ æSÀ æŸÀ æÅÀ æõÀ æøÀ æúÀ ç6À ç;À çJÀ çOÀ ç“À èÀ è4À èUÀ è‚À è£À è¥À èñÀ èøÀ éJÀ érÀ étÀ éÃÀ éèÀ éêÀ êÀ ê1À ê4À ê6À ê†À ê‹À êÙÀ ëÀ ëÀ ë2À ëÀ ëÀ ë©À ëÆÀ ëáÀ ì
+À ìÀ ìÀ ìVÀ ìmÀ ìoÀ ì¾À ìüÀ íÀ íÀ íPÀ írÀ ítÀ íÀ í¥À íÈÀ íÜÀ íãÀ îÀ î%À î,À îRÀ îyÀ îœÀ îÃÀ îÈÀ îÊÀ î×À ïÀ ïÀ ïÀ ïYÀ ï\À ï^À ï¢À ï§À ï¶À ï»À ïÖÀ ğ'À ğ€À ğ‘À ğÊÀ ñÀ ñ<À ñCÀ ñ—À ñæÀ ò-À ò4À òKÀ òœÀ ò£À ò²À òäÀ óÀ óÀ ó&À ó}À ó£À ó¸À óÅÀ óúÀ ô?À ônÀ ô{À ôÀ ô©À ô°À ôÀÀ ôÉÀ ôÔÀ ôçÀ õ7À õ:À õ<À õxÀ õ}À õŒÀ õ‘À õàÀ öÀ öSÀ özÀ ö†À ö¸À öşÀ ÷À ÷.À ÷BÀ ÷XÀ ÷zÀ ÷˜À ÷±À ÷ÈÀ ÷ŞÀ ÷åÀ ÷çÀ ø1À øNÀ øPÀ øœÀ ø·À ø¹À ùÀ ù$À ù&À ùMÀ ùsÀ ùuÀ ù©À ùÇÀ ùÉÀ úÀ ú4À ú6À ú€À ú­À úËÀ úÍÀ ú÷À ûÀ ûÀ û#À ûGÀ ûjÀ û~À û…À û²À ûÇÀ ûÎÀ ûõÀ ü À üGÀ ürÀ ü£À üÌÀ üıÀ ı*À ıSÀ ıXÀ ıZÀ ıgÀ ı}À ı–À ı©À ıºÀ ıÍÀ ıãÀ ıõÀ şÀ şÀ ş2À ş:À ş?À şAÀ ş‚À ş¥À şÄÀ şåÀ ÿÀ ÿ/À ÿYÀ ÿ‹À ÿ²À ÿÕÀ ÿöÀ ÿşÀ À À À XÀ „À ×À&ÀŠÀÜÀ"À{ÀĞÀ#À(À+À-ÀjÀoÀ~ÀƒÀÒÀÀcÀ¢À¿ÀùÀûÀÀ/ÀEÀ`À¢À¤À¿ÀÑÀÓÀÀÀ`ÀªÀÀÀìÀıÀÀ&À1À6À8ÀZÀ\À±ÀùÀûÀAÀHÀ˜ÀÌÀ	À	À	TÀ	eÀ	|À	À	£À	¥À	×À	ŞÀ
+-À
+=À
+DÀ
+UÀ
+\À
+¯À
+ËÀ
+âÀÀÀÀeÀ†ÀÃÀÚÀÀÀÀgÀÀ±ÀÈÀúÀÿÀÀDÀKÀšÀŞÀåÀ#À*ÀvÀ®ÀıÀIÀoÀ”ÀéÀğÀõÀ÷ÀIÀ`ÀgÀ¹ÀäÀëÀ;ÀLÀrÀ’À¡À¨ÀÁÀÀQÀVÀXÀªÀÌÀîÀÀ"À)ÀGÀœÀÏÀÔÀÖÀ%ÀNÀUÀŸÀßÀÀMÀŒÀ“À˜ÀšÀÀÀÇÀÀeÀšÀªÀËÀÀÀÀ@À`À†À±ÀÔÀÜÀîÀÀ&ÀCÀdÀ‹ÀªÀ´À¼ÀÁÀÃÀéÀğÀ>ÀÀÃÀïÀÀ4À9À;ÀpÀwÀÆÀÀÀ-ÀXÀ_ÀwÀ|À~ÀÆÀÍÀÀ7ÀkÀƒÀˆÀ‹ÀÀÂÀŞÀÀVÀ‡ÀÀÀõÀ*ÀgÀ°ÀåÀÀcÀ˜ÀÓÀ À HÀ QÀ WÀ ZÀ \À ™À ´À ûÀ!DÀ!‡À!ÁÀ!üÀ"À"À"À"À"tÀ"À"šÀ"ïÀ"õÀ# À#À#nÀ#tÀ#µÀ$	À$À$_À$bÀ$dÀ$xÀ$À$¢À$·À$æÀ$ìÀ%	À%#À%@À%UÀ%yÀ%¤À%×À%ßÀ%åÀ%èÀ%êÀ&*À&/À&€À&ÏÀ'À'XÀ'¨À'ÔÀ'ÙÀ((À(vÀ(ÅÀ)À)`À)|À)À)ĞÀ*À*mÀ*—À*œÀ*ëÀ+,À+1À+{À+ÉÀ+ÎÀ,À,dÀ,µÀ,îÀ,óÀ-DÀ-’À-ŞÀ.0À.uÀ.zÀ.ÅÀ/À/eÀ/¶À/ŞÀ/ãÀ0,À0}À0£À0¨À0·À0¼À0üÀ1MÀ1À1”À1§À1ÑÀ2À2À2À2nÀ2~À2…À2ÑÀ3 À31À3GÀ3}À3À3µÀ4À4À4!À4&À4(À4]À4_À4›À4ÕÀ5À5
+À5À5À5PÀ5ŠÀ5»À5ÂÀ5ÇÀ5ÉÀ5õÀ5üÀ6OÀ6¡À6¼À6ÃÀ7À7)À70À7AÀ7HÀ7™À7ìÀ8À8RÀ8—À8¼À8ËÀ8ÒÀ8ñÀ9À9À9<À9dÀ9kÀ9˜À9äÀ: À:%À:'À:`À:gÀ:xÀ:À:ÄÀ:ıÀ;,À;fÀ;kÀ;mÀ;¸À;üÀ<%À<+À<-À<†À<¡À<ÃÀ<ŞÀ<ùÀ=À=/À=JÀ=iÀ=‡À=À=À=äÀ>À>!À><À>UÀ>rÀ>À>«À>ĞÀ>ëÀ?À?+À?1À?3À?‚À?¿À?äÀ@À@À@À@SÀ@ZÀ@¬À@óÀADÀAcÀAjÀA¸ÀA÷ÀBÀBzÀB±ÀBäÀBüÀCÀCÀCSÀC‘ÀCËÀD#ÀDsÀD™ÀDÅÀDèÀEÀE!ÀE#ÀExÀE‰ÀEÀEÓÀEéÀEòÀFÀF ÀF\ÀF°ÀF¼ÀFäÀFõÀG5ÀGÀG™ÀG¢ÀG¶ÀGÁÀGÓÀGØÀGÚÀGúÀGüÀH(ÀH^ÀH‡ÀH‰ÀHİÀIÀIÀIjÀI€ÀIãÀIåÀJ+ÀJbÀJdÀJ±ÀJ¼ÀJòÀKÀK)ÀK=ÀKMÀK{ÀKÀLÀLÀLÀL(ÀL/ÀL4ÀL6ÀLƒÀL±ÀLÈÀLôÀM1ÀMfÀM³ÀM¿ÀMĞÀNÀNPÀNjÀN¥ÀN½ÀNãÀOÀOcÀOÁÀOàÀOñÀPNÀP¢ÀP²ÀPáÀQ1ÀQRÀQvÀQËÀQİÀQíÀRÀR=ÀRbÀRsÀR®ÀRÔÀRåÀSÀSQÀS{ÀSÇÀTÀTÀT'ÀT.ÀTUÀTdÀTkÀTmÀT½ÀTıÀU?ÀU{ÀUŞÀVÀV*ÀV3ÀVBÀVIÀVKÀV„ÀV†ÀVÕÀWÀWJÀWÀWÎÀXÀX@ÀX}ÀX³ÀX¿ÀYÀYdÀY’ÀYÀY¦ÀY¨ÀY·ÀY¾ÀYÀÀYäÀZÀZdÀZvÀZ›ÀZ®ÀZüÀ[JÀ[À[¬À[ĞÀ[ÛÀ[ñÀ[şÀ\À\/À\8À\?À\AÀ\XÀ\ŠÀ\İÀ]CÀ]À]À]ĞÀ^AÀ^MÀ^‡À^³À_À_SÀ__À_aÀ_ÆÀ_óÀ`8À`–À`ÕÀ`çÀaDÀaOÀaÀaÒÀbÀbPÀb‹ÀbÇÀbğÀcVÀcbÀc–ÀcÑÀd3Àd?ÀdqÀdªÀdæÀeIÀetÀe¨ÀeİÀfÀfdÀfpÀf¥ÀfãÀfóÀgÀg#Àg(Àg*ÀgHÀgJÀgdÀg}ÀgŒÀg“Àg­Àg¯ÀgûÀhFÀhWÀhsÀhÀh¹ÀhËÀhÔÀhİÀhâÀhäÀi7ÀiuÀi£ÀiªÀi¯Ài±ÀiÊÀjÀjIÀjhÀjoÀjÀj¥ÀjªÀj¬ÀjêÀk(ÀkTÀk[Àk`ÀkbÀk•ÀkÓÀkúÀlÀlÀlÀlÀlXÀloÀlvÀl{Àl}ÀlÀlÍÀläÀlëÀlğÀlòÀmBÀm€ÀmÈÀmÏÀmÔÀmÖÀnÀn?ÀnfÀnmÀnrÀntÀn—ÀnÕÀnøÀnÿÀoÀoÀoGÀo…Ào·Ào¾ÀoÃÀoÅÀoòÀp0ÀpSÀpZÀp_ÀpaÀp~Àp¼ÀpŞÀpåÀpêÀpìÀq?ÀqfÀquÀq|Àq~ÀqÆÀqçÀrÀrÀr ÀrfÀrkÀrmÀr¬Àr³ÀsÀsCÀsÀsÎÀsÓÀsÕÀt"ÀtWÀt^Àt¯ÀuÀu(Àu/ÀuuÀu¾ÀuôÀuûÀv?Àv‹ÀvÜÀw&ÀwnÀwÀw–ÀwäÀx2Àx€ÀxËÀyÀynÀyuÀyÇÀzÀzWÀz¢ÀzòÀ{;À{ŠÀ{¤À{ºÀ{ÁÀ|À|`À|°À|ÿÀ}OÀ}À}©À}°À}ÁÀ}ÈÀ~À~gÀ~À~ŞÀ0ÀnÀuÀzÀ|ÀÍÀãÀêÀ€9À€jÀ€ÌÀÀ À"ÀbÀ§ÀìÀñÀôÀöÀ‚GÀ‚}À‚‚À‚ÒÀƒÀƒcÀƒhÀƒºÀƒøÀ„&À„+À„rÀ„¿À„èÀ„íÀ…À…KÀ…PÀ…¦À…·À…¼À…ËÀ…ĞÀ†&À†wÀ†œÀ†ãÀ†úÀ‡À‡`À‡gÀ‡´ÀˆÀˆXÀˆZÀˆ¨Àˆ¯ÀˆüÀ‰BÀ‰lÀ‰nÀ‰¤À‰«À‰öÀŠÀŠ
+ÀŠAÀŠHÀŠ‰ÀŠ›ÀŠÀŠæÀŠíÀ‹>À‹RÀ‹À‹’À‹ÕÀ‹ÜÀŒ-ÀŒAÀŒtÀŒvÀŒ»ÀŒÂÀÀAÀ‘À“À×ÀŞÀ+À;ÀbÀdÀ¤À«ÀôÀÀ'À)ÀmÀtÀÁÀÑÀÀÀTÀ[À«À»ÀËÀìÀ‘'À‘,À‘?À‘aÀ‘À‘§À‘ÒÀ‘õÀ‘şÀ’ À’@À’GÀ’—À’§À’ÔÀ’ÖÀ“À“À“TÀ“qÀ“sÀ“«À“²À“ÃÀ“ÊÀ“öÀ”1À”4À”6À”oÀ”¨À”ÊÀ”ÌÀ•À•[À•]À•œÀ•À•óÀ–2À–ˆÀ–ÎÀ—À—_À—À—ìÀ˜À˜TÀ˜]À˜~À˜…À˜—À˜œÀ˜À˜«À˜úÀ™À™FÀ™~À™®À™ºÀ™ÊÀ™âÀšÀšnÀšzÀšÀšÀšÀš·ÀšÅÀšûÀ›À›#À›[À›¯À›»À›ÀÀ›ÂÀ›ÏÀœÀœÀœvÀœ†ÀœÀœÖÀ,À8À=À?ÀLÀ~ÀŒÀÖÀæÀşÀ6À‹À—ÀœÀÀ«À¼ÀÊÀùÀŸ	ÀŸ!ÀŸYÀŸ«ÀŸ·ÀŸ¼ÀŸ¾ÀŸËÀŸÜÀŸêÀ À )À AÀ yÀ ÊÀ ÖÀ ÛÀ İÀ êÀ¡9À¡GÀ¡ À¡ËÀ¡øÀ¢#À¢/À¢?À¢WÀ¢À¢éÀ¢õÀ¢úÀ¢üÀ£	À£/À£=À£ŒÀ£¬À£ÎÀ£éÀ¤À¤À¤À¤7À¤oÀ¤ÅÀ¤ÑÀ¤ÖÀ¤ØÀ¤åÀ¥À¥À¥_À¥À¥¡À¥¼À¥ÖÀ¥âÀ¥òÀ¦
+À¦BÀ¦”À¦ À¦¥À¦§À¦´À¦ôÀ§À§ À§JÀ§À§šÀ§»À§ÛÀ§ıÀ¨ À¨>À¨cÀ¨sÀ¨‹À¨–À¨¦À¨¾À¨öÀ©MÀ©YÀ©^À©`À©mÀ©€À©¢À©ÂÀ©èÀªÀª6Àª>ÀªPÀªgÀªˆÀª¥ÀªÆÀªíÀ«À«À«À«#À«%À«2À«^À«lÀ«¯À«¿À«×À¬À¬]À¬iÀ¬nÀ¬pÀ¬}À¬™À¬§À¬áÀ¬ñÀ­	À­AÀ­‰À­•À­šÀ­œÀ­©À­ãÀ­ñÀ®=À®MÀ®eÀ®À®ìÀ®øÀ®ıÀ¯ À¯À¯1À¯6À¯ƒÀ¯ÒÀ° À°À°VÀ°¥À°íÀ°òÀ±CÀ±À±ÎÀ±ôÀ±ùÀ²$À²)À²8À²=À²ŠÀ²ÓÀ³À³UÀ³§À³äÀ³ëÀ´À´JÀ´À´„À´†À´ÁÀ´ÈÀµÀµgÀµ—ÀµÀµğÀ¶À¶*À¶,À¶nÀ¶pÀ¶£À¶¥À¶ûÀ¶ıÀ·5À·<À·gÀ·À·ƒÀ·ÊÀ·ÑÀ·üÀ¸/À¸1À¸|À¸‹À¸¬À¸®À¸ıÀ¹+À¹AÀ¹‚À¹„À¹ÉÀ¹æÀ¹èÀºÀºÀºÀº9ÀºTÀºlÀº’Àº¡Àº¨ÀºÇÀºáÀºèÀ»À»*À»EÀ»JÀ»LÀ»YÀ»”À»ÜÀ»éÀ¼À¼BÀ¼À¼–À¼­À¼²À¼ÕÀ¼×À½À½!À½^À½­À½´À¾À¾HÀ¾OÀ¾œÀ¾ÛÀ¾âÀ¿3À¿ƒÀ¿¬À¿³À¿ÄÀ¿ËÀÀÀÀYÀÀ•ÀÀ¥ÀÀÈÀÁÀÁÀÁ0ÀÁKÀÁXÀÁÀÁòÀÁúÀÁüÀÂ:ÀÂŸÀÂÃÀÂÊÀÂÌÀÂÙÀÃ$ÀÃjÀÃrÀÃtÀÃ©ÀÃ«ÀÃÎÀÃæÀÄÀÄ^ÀÄ…ÀÄ¤ÀÄÂÀÄæÀÅÀÅÀÅÀÅ$ÀÅ&ÀÅwÀÅ‡ÀÅÀÅËÀÆÀÆ!ÀÆqÀÆµÀÆ¼ÀÇÀÇYÀÇ’ÀÇßÀÇûÀÈÀÈOÀÈÀÈ•ÀÈæÀÉ6ÀÉ_ÀÉfÀÉwÀÉ~ÀÉ»ÀÊÀÊHÀÊ£ÀÊ¾ÀÊİÀÊêÀË!ÀË„ÀËŒÀËÀËÌÀËëÀÌÀÌCÀÌyÀÌÀÌ¤ÀÌ¦ÀÌ³ÀÌşÀÍDÀÍLÀÍNÀÍƒÀÍ…ÀÍªÀÍËÀÎÀÎÀÎXÀÎ¢ÀÎõÀÏEÀÏQÀÏ”ÀÏÀÏ¤ÀÏ¦ÀÏŞÀĞ5ÀĞIÀĞKÀĞnÀĞ‡ÀĞŸÀĞ½ÀÑÀÑ>ÀÑ]ÀÑ{ÀÑŸÀÑÅÀÑÏÀÑêÀÑóÀÑøÀÑúÀÒ!ÀÒ(ÀÒwÀÒŒÀÒ“ÀÒÒÀÒÙÀÒêÀÒñÀÓ/ÀÓ€ÀÓÈÀÓçÀÔÀÔOÀÔŠÀÔ©ÀÔ¸ÀÔ¿ÀÔ×ÀÕÀÕ1ÀÕÀÕ¾ÀÖÀÖÀÖÀÖ ÀÖfÀÖ’ÀÖÚÀÖïÀ×À×À×CÀ×dÀ×‡À× À×ªÀ×²ÀØÀØRÀØWÀØYÀØ§ÀØ»ÀØÖÀØãÀØüÀÙÀÙÀÙÀÙWÀÙbÀÙgÀÙvÀÙ{ÀÙËÀÙÙÀÚ-ÀÚ|ÀÚÍÀÚäÀÚğÀÛÀÛFÀÛHÀÛpÀÛwÀÛÈÀÛÙÀÛ÷ÀÛùÀÜHÀÜaÀÜcÀÜ¥ÀÜÑÀÜõÀİPÀİUÀİWÀİdÀİ‹ÀİÀİšÀİ¾ÀİáÀİõÀİüÀŞ)ÀŞ>ÀŞEÀŞÀŞ•ÀŞ˜ÀŞšÀŞèÀŞíÀß)Àß.Àß=ÀßBÀß’Àß ÀßñÀàÀà\ÀàÀàËÀàÍÀàÚÀàıÀá ÀáÀáOÀáTÀáÀá•Àá¤Àá©ÀáùÀâÀâWÀâmÀâÁÀãÀã.Àã0Àã=Àã_ÀãbÀãdÀã³Àã¸ÀãôÀãùÀäÀäÀä]ÀäkÀä½ÀäÓÀå)ÀålÀåšÀåœÀå©ÀåÍÀåĞÀåÒÀæÀæ+Àæ0ÀælÀæqÀæ€Àæ…ÀæÕÀæãÀç5ÀçOÀç©ÀçğÀè"Àè$Àè1ÀèYÀè\Àè^Àè§Àè´Àè¹Àé
+ÀéÀé;Àé@ÀéOÀéTÀé¤Àé²ÀêÀêTÀêcÀê¸ÀêÓÀëÀë[Àë]ÀëjÀëÀëƒÀëÀëµÀë·ÀëÄÀì
+Àì6ÀìkÀìpÀìsÀìuÀìÁÀìÎÀìÓÀìúÀí,Àí1Àí]ÀíbÀíqÀívÀíÆÀíÔÀî&ÀîyÀîˆÀîàÀîûÀïBÀï‰Àï‹Àï˜Àï¯Àï±Àï¾ÀïæÀïèÀïõÀğ;ÀğgÀğœÀğ¡Àğ¤Àğ¦ÀğõÀğúÀñ!ÀñOÀñTÀñ€Àñ…Àñ”Àñ™ÀñéÀñ÷ÀòEÀòÀò§ÀòûÀóÀóYÀóœÀóÀó«ÀóÂÀóÄÀóÑÀóõÀó÷ÀôÀôJÀôvÀô«Àô°Àô³ÀôµÀõ ÀõÀõÀõeÀõ¯ÀõÍÀõÒÀöÀöJÀöOÀö^ÀöcÀö¸ÀöÎÀ÷À÷`À÷¦À÷×À÷ÙÀ÷æÀøÀøÀøÀøzÀøÀø¬Àø±ÀøÜÀøáÀøğÀøõÀùEÀùSÀù¦Àù¼ÀúÀú,ÀúpÀúÍÀúÏÀúÜÀúóÀúõÀû3ÀûTÀûVÀû‹Àû¼Àû¾ÀûËÀûğÀûòÀûÿÀü#ÀüwÀü|Àü~Àü‹ÀüÑÀüıÀı2ÀıqÀıÁÀıÆÀıÈÀıÕÀşÀşÀşÀş>ÀşaÀşuÀş|Àş·ÀşØÀşÿÀÿÀÿ   $SmartDashesTypeSmartQuotesTypeTextInputTypeTextInputActionTextCapitalizationTextInputConfiguration_toTextAffinityFloatingCursorDragStateRawFloatingCursorPointTextEditingValueSelectionChangedCauseTextSelectionDelegateTextInputClientScribbleClientSelectionRectDeltaTextInputClientTextInputStyleTextInputConnection_toTextInputAction_toTextCursorAction_toTextPoint_reportError	TextInputTextInputControl_PlatformTextInputControlSystemContextMenuControllerIOSSystemContextMenuItemData IOSSystemContextMenuItemDataCopyIOSSystemContextMenuItemDataCut!IOSSystemContextMenuItemDataPaste%IOSSystemContextMenuItemDataSelectAll"IOSSystemContextMenuItemDataLookUp%IOSSystemContextMenuItemDataSearchWeb!IOSSystemContextMenuItemDataShare$IOSSystemContextMenuItemDataLiveText"IOSSystemContextMenuItemDataCustom7flutter.services.TextInputConfiguration.smartDashesTypeƒğWhether to allow the platform to automatically format dashes.
+
+This flag only affects iOS versions 11 and above. It sets
+[`UITextSmartDashesType`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype?language=objc)
+in the engine. When true, it passes
+[`UITextSmartDashesTypeYes`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/uitextsmartdashestypeyes?language=objc),
+and when false, it passes
+[`UITextSmartDashesTypeNo`](https://developer.apple.com/documentation/uikit/uitextsmartdashestype/uitextsmartdashestypeno?language=objc).
+
+As an example of what this does, two consecutive hyphen characters will be
+automatically replaced with one en dash, and three consecutive hyphens
+will become one em dash.
+
+Defaults to true, unless [obscureText] is true, when it defaults to false.
+This is to avoid the problem where password fields receive autoformatted
+characters.
+
+See also:
+
+ * [smartQuotesType]
+ * <https://developer.apple.com/documentation/uikit/uitextinputtraits>7flutter.services.TextInputConfiguration.smartQuotesTypeƒßWhether to allow the platform to automatically format quotes.
+
+This flag only affects iOS. It sets
+[`UITextSmartQuotesType`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype?language=objc)
+in the engine. When true, it passes
+[`UITextSmartQuotesTypeYes`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/uitextsmartquotestypeyes?language=objc),
+and when false, it passes
+[`UITextSmartQuotesTypeNo`](https://developer.apple.com/documentation/uikit/uitextsmartquotestype/uitextsmartquotestypeno?language=objc).
+
+As an example of what this does, a standard vertical double quote
+character will be automatically replaced by a left or right double quote
+depending on its position in a word.
+
+Defaults to true, unless [obscureText] is true, when it defaults to false.
+This is to avoid the problem where password fields receive autoformatted
+characters.
+
+See also:
+
+ * [smartDashesType]
+ * <https://developer.apple.com/documentation/uikit/uitextinputtraits>9flutter.services.TextInputConfiguration.enableSuggestionsƒWWhether to show input suggestions as the user types.
+
+This flag only affects Android. On iOS, suggestions are tied directly to
+[autocorrect], so that suggestions are only shown when [autocorrect] is
+true. On Android autocorrection and suggestion are controlled separately.
+
+On Android, setting this to false can also limit which keyboard languages
+the user can type in. Keyboards interpret the underlying
+`TYPE_TEXT_FLAG_NO_SUGGESTIONS` flag differently: some, like Gboard,
+disable keyboard languages that rely on suggestions to work, such as
+Chinese, Korean, and Cantonese, so the user can't switch to them while
+typing in the field. Consider leaving this true for fields where users may
+need to type in those languages.
+
+Defaults to true.
+
+See also:
+
+ * <https://developer.android.com/reference/android/text/InputType.html#TYPE_TEXT_FLAG_NO_SUGGESTIONS>Eflutter.services.TextInputConfiguration.enableIMEPersonalizedLearning@Whether to enable that the IME update personalized data such as typing
+history and user dictionary data.
+
+This flag only affects Android. On iOS, there is no equivalent flag.
+
+Defaults to true.
+
+See also:
+
+ * <https://developer.android.com/reference/android/view/inputmethod/EditorInfo#IME_FLAG_NO_PERSONALIZED_LEARNING>3flutter.services.TextInputConfiguration.hintLocales‚List of the languages that the user is expected to use.
+
+This special "hint" can be used mainly for, but not limited to,
+multilingual users who want IMEs to switch language based on editor's context.
+
+Pass an empty list to express the intention that a specific hint should not be set.
+
+Defaults to null, which indicates no preference in keyboard language.
+
+This setting is only honored on Android devices running API 24 and above.
+
+See also:
+
+ * <https://developer.android.com/reference/android/view/inputmethod/EditorInfo#hintLocales>>flutter.services.TextInputConfiguration.enableInlinePredictionKWhether to enable inline predictive text.
+
+This feature is specific to iOS 17 and later. It has no effect on other
+platforms.
+
+By default, this property is null, which means inline prediction is
+disabled on iOS. Setting this flag overrides the platform behavior:
+when true, inline prediction is enabled; when false, it is disabled.0flutter.services.TextInput.finishAutofillContext„ÓAn autofill context is a collection of input fields that live in the
+platform's text input plugin. The platform is encouraged to save the user
+input stored in the current autofill context before the context is
+destroyed, when [TextInput.finishAutofillContext] is called with
+`shouldSave` set to true.
+
+Currently, there can only be at most one autofill context at any given
+time. When any input field in an [AutofillGroup] requests for autofill
+(which is done automatically when an autofillable [EditableText] gains
+focus), the current autofill context will merge the content of that
+[AutofillGroup] into itself. When there isn't an existing autofill context,
+one will be created to hold the newly added input fields from the group.
+
+Once added to an autofill context, an input field will stay in the context
+until the context is destroyed. To prevent leaks, call
+[TextInput.finishAutofillContext] to signal the text input plugin that the
+user has finalized their input in the current autofill context. The
+platform text input plugin either encourages or discourages the platform
+from saving the user input based on the value of the `shouldSave`
+parameter. The platform usually shows a "Save for autofill?" prompt for
+user confirmation. "

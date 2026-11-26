@@ -22,6 +22,9 @@ abstract final class ModelConnectionValidation {
         extraBody: ModelRequestParametersValidation.normalizeExtraBody(
           connection.extraBody,
         ),
+        protocol: connection.protocol,
+        reasoningEffort: connection.reasoningEffort,
+        thinkingMode: connection.thinkingMode,
       );
 
   static String normalizeBaseUrl(String value) {
