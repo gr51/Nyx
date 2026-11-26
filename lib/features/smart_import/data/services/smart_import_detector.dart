@@ -1,0 +1,172 @@
+// 按字节签名和确定的结构优先级识别文件，不以试跑宽松导入器判定种类。
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:nyx/features/chat_resources/data/services/quick_phrase_codec.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
+import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/library/data/services/character_archive_reader.dart';
+import 'package:nyx/features/library/data/services/png_character_metadata.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/models/character_import_limits.dart';
+import 'package:nyx/features/model_settings/data/services/model_configuration_exchange.dart';
+import 'package:nyx/features/plugins/data/services/plugin_archive_validator.dart';
+import 'package:nyx/features/stories/data/services/chat_jsonl_codec.dart';
+
+import '../../domain/models/smart_import_detection.dart';
+import 'smart_import_json_probe.dart';
+
+/// 优先级：PNG/ZIP → 原生 format → 角色 spec → JSONL 首行 →
+/// 旧角色卡 → prompts 预设 → entries 世界书 → findRegex 正则。
+/// format 未知时不降级猜测；ZIP 同时有 card.json 和 manifest.json 时角色优先。
+SmartImportDetection detectSmartImport(Uint8List bytes) {
+  if (bytes.length > maxCardFileBytes) {
+    throw const SmartImportException(SmartImportIssue.tooLarge);
+  }
+  if (isPng(bytes)) {
+    return inspectCharacterPng(bytes) == null
+        ? const SmartImportDetection(SmartImportKind.unknown,
+            unknownReason: SmartImportUnknownReason.pngWithoutCard)
+        : const SmartImportDetection(SmartImportKind.character);
+  }
+  if (_zip(bytes)) {
+    if (_emptyZip(bytes)) {
+      return const SmartImportDetection(SmartImportKind.unknown,
+          unknownReason: SmartImportUnknownReason.unrelatedZip);
+    }
+    try {
+      final archive = CharacterArchiveReader(bytes);
+      if (archive.containsFile('card.json')) {
+        return const SmartImportDetection(SmartImportKind.character);
+      }
+      if (archive.containsFile('manifest.json') && archive.filePaths.any(
+          (path) => path.endsWith('.js') || path.endsWith('.mjs'))) {
+        const limits = PluginPackageLimits();
+        if (archive.uncompressedBytes > limits.totalBytes ||
+            archive.largestFileBytes > limits.fileBytes) {
+          throw const SmartImportException(SmartImportIssue.tooLarge);
+        }
+        return const SmartImportDetection(SmartImportKind.plugin);
+      }
+      return const SmartImportDetection(SmartImportKind.unknown,
+          unknownReason: SmartImportUnknownReason.unrelatedZip);
+    } on CharacterImportException catch (failure) {
+      throw SmartImportException(failure.issue == CharacterImportIssue.fileTooLarge
+          ? SmartImportIssue.tooLarge : SmartImportIssue.unreadable);
+    } on FormatException {
+      throw const SmartImportException(SmartImportIssue.unreadable);
+    }
+  }
+  final clean = withoutSmartImportBom(bytes);
+  final first = clean.indexWhere((byte) => ![9, 10, 13, 32].contains(byte));
+  if (first < 0 || (clean[first] != 0x7b && clean[first] != 0x5b)) {
+    return const SmartImportDetection(SmartImportKind.unknown,
+        unknownReason: SmartImportUnknownReason.unrecognized);
+  }
+  final markers = probeSmartJson(Uint8List.sublistView(clean, 0,
+      clean.length > maxCardDocumentBytes ? maxCardDocumentBytes : clean.length));
+  if (markers.hasFormat) {
+    final kind = switch (markers.format) {
+      QuickPhraseCodec.format => SmartImportKind.quickPhrase,
+      ResourceBundleMapper.format => SmartImportKind.resourceBundle,
+      'nyx-model-configuration' => SmartImportKind.modelConfiguration,
+      _ => SmartImportKind.unknown,
+    };
+    if (kind == SmartImportKind.modelConfiguration &&
+        bytes.length > ModelConfigurationExchange.maxBytes) {
+      throw const SmartImportException(SmartImportIssue.tooLarge);
+    }
+    if (kind == SmartImportKind.quickPhrase && bytes.length > QuickPhraseCodec.maxBytes) {
+      throw const QuickPhraseExchangeException(QuickPhraseExchangeIssue.tooLarge);
+    }
+    if (kind == SmartImportKind.resourceBundle && bytes.length > ResourceBundleMapper.maxBytes) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
+    }
+    return SmartImportDetection(kind);
+  }
+  if (markers.spec != null && markers.spec != 'lorebook_v3') {
+    if (bytes.length > maxCardDocumentBytes) {
+      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+    }
+    return const SmartImportDetection(SmartImportKind.character);
+  }
+  // Only decode the first line to recognize a chat; its body may be opaque or
+  // invalid here, and belongs exclusively to the chat import confirmation flow.
+  final lineEnd = clean.indexOf(10);
+  final headerEnd = lineEnd < 0 ? clean.length : lineEnd;
+  if (markers.chatHeader && headerEnd > ChatJsonlCodec.maxLineBytes) {
+    throw const SmartImportException(SmartImportIssue.tooLarge);
+  }
+  if (headerEnd <= ChatJsonlCodec.maxLineBytes) {
+    try {
+      final header = jsonDecode(utf8.decode(clean.sublist(0, headerEnd)));
+      if (header is Map && header['user_name'] is String &&
+          header['character_name'] is String && header['chat_metadata'] is Map) {
+        if (bytes.length > ChatJsonlCodec.maxBytes) {
+          throw const SmartImportException(SmartImportIssue.tooLarge);
+        }
+        return const SmartImportDetection(SmartImportKind.chatHistory);
+      }
+    } on FormatException {
+      // A pretty-printed JSON document is not a JSONL header.
+    }
+  }
+  if (bytes.length > maxCardDocumentBytes) {
+    throw const SmartImportException(SmartImportIssue.tooLarge);
+  }
+  final Object? root;
+  try {
+    root = jsonDecode(utf8.decode(clean));
+  } on FormatException {
+    throw const SmartImportException(SmartImportIssue.unreadable);
+  }
+  final SmartImportKind kind;
+  if (root is Map) {
+    final data = root['data'];
+    if (root['name'] is String && root['description'] is String &&
+        root['first_mes'] is String) {
+      kind = SmartImportKind.character;
+    } else if (root['prompts'] is List) {
+      kind = SmartImportKind.preset;
+    } else if (_entries(root['entries']) ||
+        (data is Map && _entries(data['entries']))) {
+      kind = SmartImportKind.worldbook;
+    } else if (root['findRegex'] is String) {
+      kind = SmartImportKind.regex;
+    } else {
+      kind = SmartImportKind.unknown;
+    }
+  } else if (root is List && root.isNotEmpty &&
+      root.any((item) => item is Map && item['findRegex'] is String)) {
+    kind = SmartImportKind.regex;
+  } else {
+    kind = SmartImportKind.unknown;
+  }
+  if ((kind == SmartImportKind.preset || kind == SmartImportKind.worldbook ||
+      kind == SmartImportKind.regex) && bytes.length > ResourceImportFiles.maxFileBytes) {
+    throw const ResourceImportException(ResourceImportIssue.tooLarge);
+  }
+  return SmartImportDetection(kind);
+}
+
+Uint8List withoutSmartImportBom(Uint8List bytes) =>
+    bytes.length >= 3 && bytes[0] == 0xef && bytes[1] == 0xbb && bytes[2] == 0xbf
+        ? Uint8List.sublistView(bytes, 3) : bytes;
+
+bool _entries(Object? value) => value is List || value is Map;
+
+bool _zip(Uint8List bytes) => bytes.length >= 4 && bytes[0] == 0x50 &&
+    bytes[1] == 0x4b && ((bytes[2] == 3 && bytes[3] == 4) ||
+    (bytes[2] == 5 && bytes[3] == 6) || (bytes[2] == 7 && bytes[3] == 8));
+
+bool _emptyZip(Uint8List bytes) {
+  if (bytes.length < 22 || bytes[2] != 5 || bytes[3] != 6) {
+    return false;
+  }
+  final data = ByteData.sublistView(bytes);
+  return bytes.length == 22 + data.getUint16(20, Endian.little) &&
+      bytes.sublist(4, 20).every((byte) => byte == 0);
+}

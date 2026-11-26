@@ -35,6 +35,7 @@ Future<LocalFile?> pickLocalFile({
     'json': ['application/json'],
     'jsonl': ['application/json'],
     'charx': ['application/zip', 'application/octet-stream'],
+    'zip': ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
     'jpg': ['image/jpeg'],
     'jpeg': ['image/jpeg'],
   };

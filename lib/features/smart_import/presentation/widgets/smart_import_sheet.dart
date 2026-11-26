@@ -1,110 +1,129 @@
-// 提供尚未接入文件流程的智能导入说明弹层，不选择、解析或保存文件。
+// 组装按内容识别的单文件导入流程，预览确认后返回结果，保存期间阻止关闭。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_header.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_options.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_preview.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_source.dart';
 
-/// Presentational content for an app-owned smart-import modal sheet.
-///
-/// The host supplies the route, drag handle and top safe area; this content
-/// handles the keyboard inset, bottom safe area and scrolling. No picker,
-/// parser or confirmation is wired, so no selection is ever implied.
+import '../../domain/models/smart_import_detection.dart';
+import '../../domain/models/smart_import_preview.dart';
+import '../view_models/smart_import_view_model.dart';
+import 'smart_import_header.dart';
+import 'smart_import_layout.dart';
+import 'smart_import_result_preview.dart';
+
+/// The caller owns and disposes [viewModel] after the modal route has left.
 class SmartImportSheet extends StatelessWidget {
-  const SmartImportSheet({super.key, this.characterOnly = false, this.onClose});
+  const SmartImportSheet({
+    super.key,
+    required this.viewModel,
+    this.onOpenDedicated,
+    this.onClose,
+  });
 
-  /// Restricts wording to character cards and the no-create disclaimer.
-  final bool characterOnly;
-
-  /// Optional local dismissal; defaults to popping the current route.
+  final SmartImportViewModel viewModel;
+  final ValueChanged<SmartImportKind>? onOpenDedicated;
   final VoidCallback? onClose;
 
   void _close(BuildContext context) {
-    if (onClose != null) {
-      onClose!();
-      return;
+    if (!viewModel.busy) {
+      if (onClose case final close?) {
+        close();
+      } else {
+        Navigator.of(context).maybePop();
+      }
     }
-    final navigator = Navigator.of(context);
-    if (navigator.canPop()) navigator.pop();
+  }
+
+  Future<void> _confirm(BuildContext context) async {
+    final confirmed = await viewModel.confirm();
+    if (context.mounted &&
+        confirmed &&
+        ModalRoute.isCurrentOf(context) == true) {
+      Navigator.of(context).pop(viewModel.result);
+    }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final title = characterOnly ? '角色卡导入说明' : '全格式智能嗅探导入';
-    final formats = characterOnly
-        ? 'PNG tEXt/iTXt · JSON SCHEMA · CHARX'
-        : 'PNG tEXt/iTXt · JSON SCHEMA · .TPG · .ZIP';
-    final sourceDescription = characterOnly
-        ? '可导入 PNG 角色卡、JSON 或 CHARX。'
-        : '可导入 PNG、JSON、.tpg 或 .zip。';
-    final supported = characterOnly
-        ? '支持格式：PNG 角色卡、JSON、CHARX'
-        : '支持格式：PNG、JSON、.tpg、.zip';
-    final disclaimer = characterOnly
-        ? '文件选择、解析与保存尚未接入，本次预览不会创建角色。'
-        : '文件选择、解析与保存尚未接入，本次预览不会创建任何内容。';
-
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final horizontal = constraints.maxWidth < 360 ? 20.0 : 28.0;
-            return SingleChildScrollView(
-              primary: false,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 24),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SmartImportHeader(
-                      title: title,
-                      formats: formats,
-                      onClose: () => _close(context),
-                    ),
-                    const SizedBox(height: 20),
-                    SmartImportSource(
-                      description: sourceDescription,
-                      supported: supported,
-                    ),
-                    const SizedBox(height: 24),
-                    Divider(color: colors.outlineVariant, height: 1),
-                    const SizedBox(height: 24),
-                    SmartImportPreview(
-                      emptyHint: characterOnly
-                          ? '选择角色卡后才会显示解析结果。'
-                          : '选择文件后才会显示嗅探与解析结果。',
-                    ),
-                    const SizedBox(height: 24),
-                    Divider(color: colors.outlineVariant, height: 1),
-                    const SizedBox(height: 24),
-                    SmartImportOptions(
-                      note: characterOnly
-                          ? '归类与动作选项将在角色卡解析后可用；仅支持角色卡。'
-                          : '归类与动作选项将在文件解析后可用。',
-                      disclaimer: disclaimer,
-                    ),
-                    const SizedBox(height: 28),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(48, 48),
-                      ),
-                      onPressed: () => _close(context),
-                      child: const Text('知道了', textAlign: TextAlign.center),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: viewModel,
+    builder: (context, _) {
+      final preview = viewModel.preview;
+      final busy = viewModel.busy;
+      return PopScope<SmartImportResult>(
+        canPop: !busy,
+        child: SmartImportLayout(
+          footer: OverflowBar(
+            alignment: MainAxisAlignment.end,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 8,
+            children: [
+              TextButton(
+                onPressed: busy ? null : () => _close(context),
+                child: const Text('取消'),
+              ),
+              if (preview == null || preview.canImport)
+                FilledButton(
+                  key: const Key('smart-import-confirm'),
+                  onPressed: busy || preview?.canImport != true
+                      ? null
+                      : () => _confirm(context),
+                  child: const Text('确认导入'),
+                )
+              else if (onOpenDedicated != null &&
+                  preview.kind != SmartImportKind.chatHistory)
+                FilledButton(
+                  key: const Key('smart-import-dedicated'),
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.of(context).pop();
+                          onOpenDedicated!(preview.kind);
+                        },
+                  child: Text(
+                    preview.kind == SmartImportKind.plugin ? '前往插件' : '前往模型配置',
+                  ),
+                ),
+            ],
+          ),
+          children: [
+            SmartImportHeader(
+              title: '智能导入',
+              formats: '角色卡、预设、世界书、正则、快捷短语与资源包',
+              onClose: busy ? null : () => _close(context),
+            ),
+            const SizedBox(height: 20),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const Key('smart-import-pick'),
+                onPressed: busy ? null : viewModel.pick,
+                icon: const Icon(Icons.file_open_outlined),
+                label: Text(preview == null ? '选择文件' : '重新选择'),
+              ),
+            ),
+            if (busy) ...[
+              const SizedBox(height: 16),
+              LinearProgressIndicator(
+                semanticsLabel: viewModel.phase == SmartImportPhase.saving
+                    ? '导入中'
+                    : '读取文件',
+              ),
+            ],
+            if (viewModel.error case final error?) ...[
+              const SizedBox(height: 16),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
               ),
-            );
-          },
+            ],
+            if (preview != null) ...[
+              const SizedBox(height: 20),
+              SmartImportResultPreview(preview: preview, busy: busy),
+            ],
+          ],
         ),
-      ),
-    );
-  }
+      );
+    },
+  );
 }

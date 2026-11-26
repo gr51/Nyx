@@ -11,11 +11,13 @@ class CharacterImportPreview extends StatelessWidget {
     required this.draft,
     required this.onChoosePortrait,
     this.allowViewingPortrait = true,
+    this.showPortraitAction = true,
   });
 
   final CharacterImportDraft draft;
   final VoidCallback? onChoosePortrait;
   final bool allowViewingPortrait;
+  final bool showPortraitAction;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +59,7 @@ class CharacterImportPreview extends StatelessWidget {
                   Text(card.hasLorebook ? '$format · 含世界书' : format),
                   if (card.tags.isNotEmpty)
                     Text(card.tags.join('、'), style: theme.textTheme.bodySmall),
-                  if (portrait == null)
+                  if (portrait == null && showPortraitAction)
                     TextButton.icon(
                       onPressed: onChoosePortrait,
                       icon: const Icon(Icons.add_photo_alternate_outlined),

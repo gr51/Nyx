@@ -1,5 +1,9 @@
 // 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
+import 'dart:async';
+
 import 'package:flutter/services.dart';
+import 'package:nyx/core/platform/local_documents.dart';
+import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
@@ -12,8 +16,7 @@ import 'package:nyx/features/chat_resources/data/services/local_resource_backup_
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
-import 'package:nyx/features/chat_resources/data/services/character_worldbook_adopter.dart';
-import 'package:nyx/features/chat_resources/data/services/character_regex_adopter.dart';
+import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -45,6 +48,9 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_package_reposito
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
+import 'package:nyx/features/smart_import/data/services/smart_import_files.dart';
+import 'package:nyx/features/smart_import/domain/models/smart_import_detection.dart';
+import 'package:nyx/features/smart_import/presentation/view_models/smart_import_view_model.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_history_repository.dart';
@@ -214,7 +220,30 @@ class _NyxAppState extends State<NyxApp> {
   }
 
   void _showImportPreview() {
-    _showImportSheet<void>(const SmartImportSheet());
+    final files = const SmartImportFiles();
+    final model = SmartImportViewModel(
+      pickFile: pickLocalFile,
+      inspect: files.inspect,
+      prepareResources: files.prepareResources,
+      characters: widget.characterRepository,
+      catalog: _resources,
+      adoptCharacter: CharacterResourceAdopter(_resources).adopt,
+    );
+    unawaited(_showImportSheet<SmartImportResult>(
+      SmartImportSheet(
+        viewModel: model,
+        onOpenDedicated: (kind) {
+          final route = switch (kind) {
+            SmartImportKind.plugin => NyxRoutes.plugins,
+            SmartImportKind.modelConfiguration => NyxRoutes.modelSettings,
+            _ => null,
+          };
+          if (route case final destination?) {
+            _navigatorKey.currentState?.pushNamed<void>(destination);
+          }
+        },
+      ),
+    ).whenComplete(model.dispose));
   }
 
   Future<SavedCharacter?> _showCharacterImport() async {
@@ -229,28 +258,9 @@ class _NyxAppState extends State<NyxApp> {
         pickPortrait: widget.characterImportFiles.pickPortrait,
         repository: widget.characterRepository,
         afterSave: (draft) async {
-          if (draft.card.hasLorebook) {
-            worldbookLost = true;
-            try {
-              worldbookLost = !await CharacterWorldbookAdopter(_resources).adopt(
-                characterId: draft.card.id,
-                characterName: draft.card.name,
-                cardDocument: draft.sourceDocument,
-              );
-            } on Exception {
-              // The character stays saved; each resource reports its own failure.
-            }
-          }
-          regexLost = true;
-          try {
-            regexLost = !await CharacterRegexAdopter(_resources).adopt(
-              characterId: draft.card.id,
-              characterName: draft.card.name,
-              cardDocument: draft.sourceDocument,
-            );
-          } on Exception {
-            // A worldbook failure never skips independent embedded rules.
-          }
+          final adoption = await CharacterResourceAdopter(_resources).adopt(draft);
+          worldbookLost = adoption.worldbookLost;
+          regexLost = adoption.regexLost;
         },
       ),
       enableDrag: false,

@@ -1,0 +1,80 @@
+// 描述智能导入的只读预览、待保存草稿及确认后的资源定位结果。
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+
+import 'smart_import_detection.dart';
+
+final class SmartImportItem {
+  const SmartImportItem({required this.name, required this.count, this.resourceKind});
+  final String name;
+  /// 预设提示词数、世界书条目数；正则和短语每项为一。
+  final int count;
+  final ResourceKind? resourceKind;
+}
+
+final class SmartImportPreview {
+  SmartImportPreview({
+    required this.kind,
+    required this.fileName,
+    List<SmartImportItem> items = const [],
+    this.characterDraft,
+    this.embeddedWorldbookEntries = 0,
+    this.embeddedRegexCount = 0,
+    List<CatalogResource> resources = const [],
+    this.bundle,
+    this.expectedRevision,
+  }) : items = List.unmodifiable(items),
+       resources = List.unmodifiable(resources);
+
+  final SmartImportKind kind;
+  final String fileName;
+  final List<SmartImportItem> items;
+  final CharacterImportDraft? characterDraft;
+  final int embeddedWorldbookEntries;
+  final int embeddedRegexCount;
+  final List<CatalogResource> resources;
+  /// 仅在后台解析与目录预检之间携带原生备份；就绪预览已换成新身份草稿。
+  final ResourceCatalogSnapshot? bundle;
+  final int? expectedRevision;
+
+  bool get canImport => SmartImportDetection(kind).canImport &&
+      (characterDraft != null || resources.isNotEmpty || bundle != null);
+
+  SmartImportPreview withResources(List<CatalogResource> drafts, int revision) =>
+      SmartImportPreview(
+        kind: kind,
+        fileName: fileName,
+        items: items,
+        resources: drafts,
+        expectedRevision: revision,
+      );
+
+  @override
+  String toString() => 'SmartImportPreview(kind: $kind, content: <redacted>)';
+}
+
+typedef SmartImportedResource = ({String id, ResourceKind kind});
+
+final class SmartImportResult {
+  SmartImportResult({
+    required this.kind,
+    required this.addedCount,
+    required this.skippedCount,
+    this.character,
+    this.worldbookLost = false,
+    this.regexLost = false,
+    List<SmartImportedResource> resources = const [],
+  }) : resources = List.unmodifiable(resources);
+
+  final SmartImportKind kind;
+  final int addedCount;
+  final int skippedCount;
+  final SavedCharacter? character;
+  final bool worldbookLost;
+  final bool regexLost;
+  final List<SmartImportedResource> resources;
+
+  @override
+  String toString() => 'SmartImportResult(kind: $kind, content: <redacted>)';
+}

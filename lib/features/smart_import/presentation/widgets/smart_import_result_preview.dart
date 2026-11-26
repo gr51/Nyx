@@ -1,0 +1,91 @@
+// 展示内容识别后的角色或资源摘要，并为专用导入格式给出对应入口。
+import 'package:material_ui/material_ui.dart';
+
+import '../../domain/models/smart_import_detection.dart';
+import '../../domain/models/smart_import_preview.dart';
+import 'character_import_preview.dart';
+
+class SmartImportResultPreview extends StatelessWidget {
+  const SmartImportResultPreview({
+    super.key,
+    required this.preview,
+    required this.busy,
+  });
+
+  final SmartImportPreview preview;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final draft = preview.characterDraft;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(_kindLabel(preview.kind), style: theme.textTheme.labelLarge),
+        const SizedBox(height: 4),
+        Text(
+          preview.fileName,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 16),
+        if (draft != null) ...[
+          CharacterImportPreview(
+            draft: draft,
+            onChoosePortrait: null,
+            showPortraitAction: false,
+            allowViewingPortrait: !busy,
+          ),
+          if (preview.embeddedWorldbookEntries > 0 ||
+              preview.embeddedRegexCount > 0) ...[
+            const SizedBox(height: 12),
+            Text([
+              if (preview.embeddedWorldbookEntries > 0)
+                '世界书 ${preview.embeddedWorldbookEntries} 条',
+              if (preview.embeddedRegexCount > 0)
+                '正则 ${preview.embeddedRegexCount} 条',
+            ].join('、'), style: theme.textTheme.bodySmall),
+          ],
+        ] else if (preview.canImport)
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, item) in preview.items.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    title: Text(item.name),
+                    subtitle: Text('${item.count} 条'),
+                  ),
+                ],
+              ],
+            ),
+          )
+        else
+          Text(switch (preview.kind) {
+            SmartImportKind.chatHistory => '请在聊天页的导入聊天记录入口选择此文件。',
+            SmartImportKind.plugin => '请在插件页安装；这里只识别，不执行插件。',
+            SmartImportKind.modelConfiguration => '请在模型配置页导入此文件。',
+            _ => '请选择支持的导入文件。',
+          }, style: theme.textTheme.bodyMedium),
+      ],
+    );
+  }
+}
+
+String _kindLabel(SmartImportKind kind) => switch (kind) {
+  SmartImportKind.character => '角色卡',
+  SmartImportKind.preset => '预设',
+  SmartImportKind.worldbook => '世界书',
+  SmartImportKind.regex => '正则',
+  SmartImportKind.quickPhrase => '快捷短语',
+  SmartImportKind.resourceBundle => '资源包',
+  SmartImportKind.chatHistory => '聊天记录',
+  SmartImportKind.plugin => '插件包',
+  SmartImportKind.modelConfiguration => '模型配置',
+  SmartImportKind.unknown => '未知格式',
+};

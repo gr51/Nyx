@@ -1,4 +1,4 @@
-// 完整预检 CHARX ZIP 的路径、条目及大小，再按需有界解压而不落盘。
+// 完整预检 ZIP 的路径、条目及大小，提供只读目录嗅探并按需有界解压角色内容。
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -21,6 +21,18 @@ final class CharacterArchiveReader {
   CharacterArchiveReader(this._bytes) { _entries = _index(); }
   final Uint8List _bytes;
   late final Map<String, _Entry> _entries;
+  /// 只检查预检后的中央目录，不解压条目内容。
+  bool containsFile(String path) => _entries[path]?.directory == false;
+
+  List<String> get filePaths => List.unmodifiable([
+    for (final entry in _entries.entries)
+      if (!entry.value.directory) entry.key,
+  ]);
+  int get uncompressedBytes =>
+      _entries.values.fold(0, (total, entry) => total + entry.size);
+  int get largestFileBytes =>
+      _entries.values.fold(0, (largest, entry) => max(largest, entry.size));
+
   late final _data = ByteData.sublistView(_bytes);
   int _u16(int offset) => _data.getUint16(offset, Endian.little);
   int _u32(int offset) => _data.getUint32(offset, Endian.little);
