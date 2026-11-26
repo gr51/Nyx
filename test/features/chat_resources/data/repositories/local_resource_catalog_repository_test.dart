@@ -204,6 +204,7 @@ void main() {
     document['version'] = 3;
     for (final preset in (document['presets'] as List).cast<Map>()) {
       preset.remove('stSource');
+      preset.remove('contextTokens');
     }
     document['worldbooks'] = [
       {

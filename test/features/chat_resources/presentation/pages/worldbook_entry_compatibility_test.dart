@@ -142,18 +142,19 @@ WorldbookEntry _changed(List<ItemEdit<WorldbookEntry>?> results) =>
 
 void main() {
   const positions = [
-    (2, WorldbookExternalPosition.beforeAuthorNote, '作者注释之前', '作者注释位置'),
-    (3, WorldbookExternalPosition.afterAuthorNote, '作者注释之后', '作者注释位置'),
-    (7, WorldbookExternalPosition.outlet, 'Outlet 插槽', 'Outlet 插槽'),
+    (2, WorldbookExternalPosition.beforeAuthorNote, '作者注释之前', null, 5),
+    (3, WorldbookExternalPosition.afterAuthorNote, '作者注释之后', null, 6),
+    (7, WorldbookExternalPosition.outlet, 'Outlet 插槽', 'Outlet 插槽名称为空或无效', 7),
     (
       'future_custom_position',
       WorldbookExternalPosition.unknown,
       '未识别的位置',
       '未识别的位置',
+      8,
     ),
   ];
 
-  for (final (position, external, label, reason) in positions) {
+  for (final (position, external, label, reason, optionIndex) in positions) {
     testWidgets('$label survives editing only content in a real book draft', (
       tester,
     ) async {
@@ -184,25 +185,34 @@ void main() {
         isFalse,
       );
       expect(_inEditor(find.byKey(_probability)), findsNothing);
-      expect(_noticeText(_noticeTitle), findsOneWidget);
-      expect(_noticeText('尚不支持：$reason。'), findsOneWidget);
+      if (reason != null) {
+        expect(_noticeText(_noticeTitle), findsOneWidget);
+        expect(_noticeText('尚不支持：$reason。'), findsOneWidget);
+      } else {
+        expect(_noticeText(_noticeTitle), findsNothing);
+      }
       final field = _inEditor(find.byKey(_position));
       await tester.ensureVisible(field);
       await tester.pumpAndSettle();
-      expect(_positionText('$label（暂不支持）').hitTestable(), findsOneWidget);
+      final dropdownLabel = external == WorldbookExternalPosition.unknown
+          ? '$label（暂不支持）'
+          : label;
+      expect(_positionText(dropdownLabel).hitTestable(), findsOneWidget);
       expect(_positionText('角色设定之前').hitTestable(), findsNothing);
       final dropdown = find.descendant(
         of: field,
         matching: find.byType(DropdownButtonFormField<int>),
       );
-      expect(tester.state<FormFieldState<int>>(dropdown).value, 0);
+      expect(tester.state<FormFieldState<int>>(dropdown).value, optionIndex);
 
       final content = _inEditor(find.byKey(_content));
       await tester.ensureVisible(content);
       await tester.pumpAndSettle();
       await tester.enterText(content, '只修改正文后的合成内容。');
       await tester.pumpAndSettle();
-      expect(_noticeText('尚不支持：$reason。'), findsOneWidget);
+      if (reason != null) {
+        expect(_noticeText('尚不支持：$reason。'), findsOneWidget);
+      }
       await pressBarButton(tester, '完成');
       expect(find.byType(WorldbookEntryEditorPage), findsNothing);
       expect(saved, isEmpty);
@@ -220,7 +230,7 @@ void main() {
           original.compatibility.document);
       expect(edited.entries.single.compatibility.sourceKey, 'synthetic-slot');
       expect(edited.entries.single.enabled, isTrue);
-      expect(edited.entries.single.runtimeSupported, isFalse);
+      expect(edited.entries.single.runtimeSupported, reason == null);
     });
   }
 
@@ -302,7 +312,7 @@ void main() {
       await _revealProbabilityInput(tester);
       expect(tester.widget<TextFormField>(_probabilityInput()).controller!.text, '60');
       if (unsupported) {
-        expect(_noticeText('尚不支持：Outlet 插槽、向量匹配。'), findsOneWidget);
+        expect(_noticeText('尚不支持：Outlet 插槽名称为空或无效、向量匹配。'), findsOneWidget);
       } else {
         expect(_noticeText(_noticeTitle), findsNothing);
       }
@@ -330,7 +340,7 @@ void main() {
       expect(tester.widget<SwitchListTile>(probabilityToggle).value, isFalse);
       expect(_inEditor(find.byKey(_probability)), findsNothing);
       if (unsupported) {
-        expect(_noticeText('尚不支持：Outlet 插槽、向量匹配。'), findsOneWidget);
+        expect(_noticeText('尚不支持：Outlet 插槽名称为空或无效、向量匹配。'), findsOneWidget);
       } else {
         expect(_noticeText(_noticeTitle), findsNothing);
       }
@@ -368,8 +378,8 @@ void main() {
       expect(original.compatibility.position, WorldbookExternalPosition.outlet);
       expect(
         _noticeText(vectorized
-            ? '尚不支持：Outlet 插槽、向量匹配。'
-            : '尚不支持：Outlet 插槽。'),
+            ? '尚不支持：Outlet 插槽名称为空或无效、向量匹配。'
+            : '尚不支持：Outlet 插槽名称为空或无效。'),
         findsOneWidget,
       );
       await _chooseBeforeCharacter(tester);
@@ -378,7 +388,7 @@ void main() {
       if (vectorized) {
         expect(_noticeText(_noticeTitle), findsOneWidget);
         expect(_noticeText('尚不支持：向量匹配。'), findsOneWidget);
-        expect(_noticeText('尚不支持：Outlet 插槽、向量匹配。'), findsNothing);
+        expect(_noticeText('尚不支持：Outlet 插槽名称为空或无效、向量匹配。'), findsNothing);
       } else {
         expect(_noticeText(_noticeTitle), findsNothing);
         expect(
@@ -445,7 +455,7 @@ void main() {
           'automationId': 'synthetic-automation',
         },
       ).entries.single;
-      const reason = '尚不支持：Outlet 插槽、额外匹配来源、向量匹配、'
+      const reason = '尚不支持：Outlet 插槽名称为空或无效、向量匹配、'
           '分组评分、角色筛选、生成类型筛选、自动化调用。';
       final results = await _openEntry(
         tester,

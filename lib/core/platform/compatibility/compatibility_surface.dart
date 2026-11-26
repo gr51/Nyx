@@ -1,5 +1,6 @@
-// 封装独立兼容平台视图的租约、消息重建、视口测高与固定只读镜像探针。
+// 管理单会话兼容面的租约、合并动态投影、只读诊断及安全释放。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,42 +13,35 @@ const compatibilitySurfaceViewType = 'app.nyx/compatibility_surface';
 
 enum CompatibilitySurfaceState { detached, loading, ready, failed, disposed }
 
-class CompatibilityFrameMeasurement {
-  const CompatibilityFrameMeasurement({
-    required this.height,
-    required this.viewportHeight,
-  });
+class CompatibilityDocumentStatus {
+  const CompatibilityDocumentStatus({required this.messageId, this.issues = const []});
+  final String messageId;
+  final List<CompatibilityDocumentIssue> issues;
+}
 
-  /// CSS 像素；宿主内滚动，单个 frame 高度上限为 32768。
+class CompatibilityFrameMeasurement {
+  const CompatibilityFrameMeasurement({required this.height, required this.viewportHeight});
   final double height;
   final double viewportHeight;
 }
 
+/// 保留旧探针返回类型；真实会话面不再构造或公开合成镜像。
 class CompatibilityFakeMirror {
-  const CompatibilityFakeMirror({
-    required this.mode,
-    required this.counter,
-    required this.messageCount,
-  });
-
+  const CompatibilityFakeMirror({required this.mode, required this.counter, required this.messageCount});
   final String mode;
   final int counter;
   final int messageCount;
 }
 
-/// 主会话可用 AndroidView(viewType: compatibilitySurfaceViewType) 接入；
-/// onPlatformViewCreated 调 attach。当前模块不创建页面或引用聊天模型。
-/// 每个 sessionId 至多一个已 attach 的实例，原生同时执行同样的租约检查。
 class CompatibilitySurface {
   CompatibilitySurface({
     required this.sessionId,
     required this.epoch,
-    required this._projection,
+    required CompatibilityProjection projection,
     required this.assets,
     required this.isCurrent,
-  }) {
-    if (!isCompatibilityIdentifier(sessionId) ||
-        epoch < 0 || epoch > 9007199254740991) {
+  }) : _projection = projection {
+    if (!isCompatibilityIdentifier(sessionId) || epoch < 0 || epoch > 9007199254740991) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
   }
@@ -57,130 +51,170 @@ class CompatibilitySurface {
   final CompatibilityAssets assets;
   final bool Function() isCurrent;
   CompatibilityProjection _projection;
+  CompatibilityProjection? _sent;
   static final _leases = <String, CompatibilitySurface>{};
   final _state = ValueNotifier(CompatibilitySurfaceState.detached);
+  final _diagnosticRevision = ValueNotifier(0);
   ValueListenable<CompatibilitySurfaceState> get state => _state;
+  ValueListenable<int> get diagnosticRevision => _diagnosticRevision;
+  List<CompatibilityDocumentStatus> documents = const [];
   CompatibilityIssue? failure;
   MethodChannel? _channel;
-  var _generation = 0;
-  var _disposed = false;
-  var _starting = false;
+  Future<bool>? _syncing;
+  int _generation = 0;
+  int _revision = 1;
+  bool _disposed = false;
+  bool _starting = false;
 
   bool get _current => !_disposed && _channel != null && isCurrent();
   bool get _ready => _current && _state.value == CompatibilitySurfaceState.ready;
   Map<String, Object> get _scope => {
-    'sessionId': sessionId,
-    'epoch': epoch,
-    'generation': _generation,
+    'sessionId': sessionId, 'epoch': epoch, 'generation': _generation,
   };
 
-  /// 返回 false 表示已挂载、租约冲突、过期或原生不可用；failure 给出分类。
   Future<bool> attach(int viewId) async {
-    if (_disposed || _channel != null || _starting || !isCurrent()) {
-      return false;
-    }
-    if (viewId < 0) {
-      throw const CompatibilityException(CompatibilityIssue.invalidInput);
-    }
+    if (_disposed || _channel != null || _starting || !isCurrent()) return false;
+    if (viewId < 0) throw const CompatibilityException(CompatibilityIssue.invalidInput);
     if (_leases.containsKey(sessionId)) {
       failure = CompatibilityIssue.busy;
+      _state.value = CompatibilitySurfaceState.failed;
       return false;
     }
     _leases[sessionId] = this;
-    final channel = MethodChannel('$compatibilitySurfaceViewType/$viewId');
-    _channel = channel;
-    channel.setMethodCallHandler(_receive);
+    _channel = MethodChannel('$compatibilitySurfaceViewType/$viewId');
+    _channel!.setMethodCallHandler(_receive);
     return _start();
   }
 
-  /// 新投影使旧 frame、镜像及测高回调全部失效；保留同一个会话 surface。
-  Future<bool> replaceProjection(CompatibilityProjection projection) async {
-    if (!_current || _starting) {
-      return false;
-    }
+  /// 加载中也记录最新投影；串行合并快速变化，不能让迟到的旧正文覆盖新回复。
+  Future<bool> replaceProjection(CompatibilityProjection projection) {
+    if (_disposed || !isCurrent()) return Future.value(false);
     _projection = projection;
-    return _start();
+    if (!_ready) return Future.value(_state.value != CompatibilitySurfaceState.failed);
+    return _sync();
+  }
+
+  Future<bool> _sync() {
+    final running = _syncing;
+    if (running != null) return running;
+    final completion = Completer<bool>();
+    _syncing = completion.future;
+    unawaited(() async {
+      var accepted = true;
+      try {
+        while (_ready && !(_sent?.sameAs(_projection) ?? false)) {
+          final projection = _projection;
+          final generation = _generation;
+          final result = await _channel!.invokeMethod<Object?>('syncProjection', {
+            ..._scope,
+            'revision': ++_revision,
+            'frames': [for (final frame in projection.frames) frame.toPlatform()],
+          });
+          if (!_ready || _generation != generation || result != true) {
+            accepted = false;
+            break;
+          }
+          _sent = projection;
+        }
+      } on MissingPluginException {
+        accepted = false;
+        if (_current) _fail(CompatibilityIssue.unavailable);
+      } on PlatformException catch (error) {
+        accepted = false;
+        if (_current) _fail(_issue(error.code));
+      } finally {
+        _syncing = null;
+        completion.complete(accepted);
+      }
+    }());
+    return completion.future;
   }
 
   Future<bool> _start() async {
-    if (!_current || _starting) {
-      return false;
-    }
+    if (!_current || _starting) return false;
     _starting = true;
     final generation = ++_generation;
+    final projection = _projection;
+    _revision = 1;
+    _sent = projection;
     failure = null;
+    documents = const [];
     _state.value = CompatibilitySurfaceState.loading;
     try {
-      final channel = _channel;
-      if (!_current || channel == null || _generation != generation) {
-        return false;
-      }
-      final accepted = await channel.invokeMethod<Object?>('start', {
+      final accepted = await _channel!.invokeMethod<Object?>('start', {
         ..._scope,
-        'frames': [
-          for (final frame in _projection.frames)
-            {'id': frame.messageId, 'document': frame.document},
-        ],
+        'frames': [for (final frame in projection.frames) frame.toPlatform()],
         'files': assets.files,
         'aliases': assets.aliases,
       });
-      if (!_current || _generation != generation) {
-        return false;
-      }
-      if (accepted != true || _state.value == CompatibilitySurfaceState.failed) {
-        failure = CompatibilityIssue.failed;
-        _state.value = CompatibilitySurfaceState.failed;
-        return false;
-      }
-      return true;
+      if (!_current || generation != _generation) return false;
+      if (accepted != true) _fail(CompatibilityIssue.failed);
+      return accepted == true && _state.value != CompatibilitySurfaceState.failed;
     } on MissingPluginException {
-      return _startFailure(generation, CompatibilityIssue.unavailable);
+      if (_current && generation == _generation) _fail(CompatibilityIssue.unavailable);
+      return false;
     } on PlatformException catch (error) {
-      return _startFailure(generation, _issue(error.code));
+      if (_current && generation == _generation) _fail(_issue(error.code));
+      return false;
     } finally {
       _starting = false;
+      if (_ready) unawaited(_sync());
     }
   }
 
-  bool _startFailure(int generation, CompatibilityIssue issue) {
-    if (_current && _generation == generation) {
-      failure = issue;
-      _state.value = CompatibilitySurfaceState.failed;
-    }
-    return false;
+  void _fail(CompatibilityIssue issue) {
+    failure = issue;
+    _state.value = CompatibilitySurfaceState.failed;
   }
 
   Future<Object?> _receive(MethodCall call) async {
     final value = call.arguments;
-    if (call.method != 'state' || value is! Map || !_current ||
-        !_scope.entries.every((entry) => value[entry.key] == entry.value)) {
-      return null;
-    }
-    if (value['state'] == 'ready' &&
-        _state.value == CompatibilitySurfaceState.loading) {
-      _state.value = CompatibilitySurfaceState.ready;
-    } else if (value['state'] == 'failed') {
-      failure = CompatibilityIssue.failed;
-      _state.value = CompatibilitySurfaceState.failed;
+    if (value is! Map || !_current ||
+        !_scope.entries.every((entry) => value[entry.key] == entry.value)) return null;
+    if (call.method == 'state') {
+      if (value['state'] == 'ready' && _state.value == CompatibilitySurfaceState.loading) {
+        _state.value = CompatibilitySurfaceState.ready;
+        unawaited(_sync());
+      } else if (value['state'] == 'failed') {
+        _fail(_issue(value['reason'] is String ? value['reason'] as String : 'failed'));
+      }
+    } else if (call.method == 'diagnostics') {
+      final encoded = value['frames'];
+      if (encoded is! String || encoded.length > 32768 || value['revision'] != _revision) return null;
+      try {
+        final decoded = jsonDecode(encoded);
+        if (decoded is! List || decoded.length > 16) return null;
+        final next = <CompatibilityDocumentStatus>[];
+        for (final frame in decoded) {
+          if (frame is! Map || frame['id'] is! String || frame['issues'] is! List) return null;
+          final id = frame['id'] as String;
+          if (!_knownFrame(id)) continue;
+          next.add(CompatibilityDocumentStatus(messageId: id, issues: List.unmodifiable([
+            for (final issue in frame['issues'] as List)
+              if (issue == 'missing_resource') CompatibilityDocumentIssue.missingResource
+              else if (issue == 'unsupported_document') CompatibilityDocumentIssue.unsupportedDocument
+              else if (issue == 'layout_overflow') CompatibilityDocumentIssue.layoutOverflow
+              else if (issue == 'load_failed') CompatibilityDocumentIssue.loadFailed,
+          ])));
+        }
+        documents = List.unmodifiable(next);
+        _diagnosticRevision.value++;
+      } on FormatException {
+        // 诊断不携带正文，损坏的非必要报告直接丢弃。
+      }
     }
     return null;
   }
 
-  bool _knownFrame(String messageId) =>
-      isCompatibilityIdentifier(messageId) &&
-      _projection.frames.any((frame) => frame.messageId == messageId);
+  bool _knownFrame(String id) => isCompatibilityIdentifier(id) &&
+      _projection.frames.any((frame) => frame.messageId == id);
 
-  /// 未 ready、过期、未知或已销毁的 frame 返回 false。
-  Future<bool> destroyFrame(String messageId) async =>
-      _knownFrame(messageId) &&
-      await _command('destroyFrame', {'id': messageId}) == true;
+  Future<bool> destroyFrame(String id) async =>
+      _knownFrame(id) && await _command('destroyFrame', {'id': id}) == true;
 
-  /// 从当前投影原文重建；frame 被 destroy 后也可以重建。
-  Future<bool> rebuildFrame(String messageId) async =>
-      _knownFrame(messageId) &&
-      await _command('rebuildFrame', {'id': messageId}) == true;
+  Future<bool> rebuildFrame(String id) async =>
+      _knownFrame(id) && await _command('rebuildFrame', {'id': id}) == true;
 
-  /// CSS 像素；同步更新所有 frame 的 --TH-viewport-height（1vh）。
   Future<bool> setViewportHeight(double height) async {
     if (!height.isFinite || height < 1 || height > 8192) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
@@ -188,66 +222,33 @@ class CompatibilitySurface {
     return await _command('setViewportHeight', {'height': height}) == true;
   }
 
-  /// 尚未加载、已销毁、过期或平台失败返回 null；尺寸仅用于原型诊断。
-  Future<CompatibilityFrameMeasurement?> measureFrame(String messageId) async {
-    if (!_knownFrame(messageId)) {
-      return null;
-    }
-    final result = await _command('measureFrame', {'id': messageId});
-    if (result is! Map || result.length != 2) {
-      return null;
-    }
+  Future<CompatibilityFrameMeasurement?> measureFrame(String id) async {
+    if (!_knownFrame(id)) return null;
+    final result = await _command('measureFrame', {'id': id});
+    if (result is! Map || result.length != 2) return null;
     final height = result['height'];
     final viewport = result['viewportHeight'];
-    if (height is! num || viewport is! num ||
-        !height.isFinite || !viewport.isFinite ||
-        height < 1 || height > 32768 || viewport < 1 || viewport > 8192) {
-      return null;
-    }
-    return CompatibilityFrameMeasurement(
-      height: height.toDouble(),
-      viewportHeight: viewport.toDouble(),
-    );
+    if (height is! num || viewport is! num || !height.isFinite || !viewport.isFinite ||
+        height < 1 || height > 32768 || viewport < 1 || viewport > 8192) return null;
+    return CompatibilityFrameMeasurement(height: height.toDouble(), viewportHeight: viewport.toDouble());
   }
 
-  /// 在宿主 JS 中同步调用 frame.TavernHelper 的只读 fake API 后返回结果。
-  /// 镜像固定为合成数据，不接入真实会话、变量内核、凭据或模型服务。
-  Future<CompatibilityFakeMirror?> readFakeMirror(String messageId) async {
-    if (!_knownFrame(messageId)) {
-      return null;
-    }
-    final result = await _command('readFakeMirror', {'id': messageId});
-    if (result is! Map || result.length != 3 ||
-        result['mode'] != 'offline' || result['counter'] != 1 ||
-        result['messageCount'] != 1) {
-      return null;
-    }
-    return const CompatibilityFakeMirror(
-      mode: 'offline', counter: 1, messageCount: 1,
-    );
-  }
+  /// 静态原型遗留探针已禁用；不会以假数据冒充真实会话。
+  Future<CompatibilityFakeMirror?> readFakeMirror(String id) async => null;
 
   Future<Object?> _command(String method, Map<String, Object> values) async {
-    if (!_ready) {
-      return null;
-    }
+    if (!_ready) return null;
     final generation = _generation;
+    final revision = _revision;
     try {
-      final result = await _channel!.invokeMethod<Object?>(method, {
-        ..._scope, ...values,
-      });
-      return _ready && generation == _generation ? result : null;
+      final result = await _channel!.invokeMethod<Object?>(method, {..._scope, ...values});
+      return _ready && generation == _generation && revision == _revision ? result : null;
     } on MissingPluginException {
-      if (_current && _generation == generation) {
-        failure = CompatibilityIssue.unavailable;
-      }
-      return null;
+      if (_current && generation == _generation) _fail(CompatibilityIssue.unavailable);
     } on PlatformException catch (error) {
-      if (_current && _generation == generation) {
-        failure = _issue(error.code);
-      }
-      return null;
+      if (_current && generation == _generation) _fail(_issue(error.code));
     }
+    return null;
   }
 
   static CompatibilityIssue _issue(String code) => switch (code) {
@@ -255,6 +256,7 @@ class CompatibilitySurface {
     'unavailable' => CompatibilityIssue.unavailable,
     'input_too_large' => CompatibilityIssue.inputTooLarge,
     'invalid_input' => CompatibilityIssue.invalidInput,
+    'renderer_gone' => CompatibilityIssue.rendererGone,
     _ => CompatibilityIssue.failed,
   };
 
@@ -263,25 +265,22 @@ class CompatibilitySurface {
     final scope = _scope;
     _channel = null;
     _generation++;
-    if (identical(_leases[sessionId], this)) {
-      _leases.remove(sessionId);
-    }
+    _sent = null;
+    documents = const [];
+    if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
     if (channel != null) {
       channel.setMethodCallHandler(null);
       unawaited(channel.invokeMethod<void>('stop', scope).catchError((Object _) {}));
     }
-    if (!_disposed) {
-      _state.value = CompatibilitySurfaceState.detached;
-    }
+    if (!_disposed) _state.value = CompatibilitySurfaceState.detached;
   }
 
   void dispose() {
-    if (_disposed) {
-      return;
-    }
+    if (_disposed) return;
     _disposed = true;
     detach();
     _state.value = CompatibilitySurfaceState.disposed;
     _state.dispose();
+    _diagnosticRevision.dispose();
   }
 }

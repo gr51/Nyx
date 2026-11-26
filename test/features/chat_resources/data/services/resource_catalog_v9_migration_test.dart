@@ -43,11 +43,15 @@ void _expectRegex(RegexRule rule, int originalVersion) {
   expect(rule.literalReplacement, isFalse);
   expect(rule.macroMode, RegexMacroMode.escaped);
   expect([rule.minDepth, rule.maxDepth], [1, 4]);
-  expect(rule.placements, [
-    RegexPlacement.userInput, RegexPlacement.worldInfo, RegexPlacement.aiOutput,
-  ]);
-  expect(compileRegexScripts([rule]), [rule]);
   if (originalVersion >= 8) {
+    expect(rule.placements, [
+      RegexPlacement.slashCommand,
+      RegexPlacement.userInput,
+      RegexPlacement.reasoning,
+      RegexPlacement.worldInfo,
+      RegexPlacement.aiOutput,
+    ]);
+    expect(compileRegexScripts([rule]), [rule]);
     expect(rule.scriptPlacements, [
       RegexScriptPlacement.slashCommand,
       RegexScriptPlacement.userInput,
@@ -61,6 +65,10 @@ void _expectRegex(RegexRule rule, int originalVersion) {
     expect(rule.scriptSource!.fallbackName, '合成正则来源');
     expect(exportStRegexScript(rule), syntheticMigrationRegexDocument());
   } else {
+    expect(rule.placements, [
+      RegexPlacement.userInput, RegexPlacement.worldInfo, RegexPlacement.aiOutput,
+    ]);
+    expect(compileRegexScripts([rule]), [rule]);
     expect(rule.scriptPlacements, [
       RegexScriptPlacement.userInput,
       RegexScriptPlacement.worldInfo,
@@ -69,9 +77,7 @@ void _expectRegex(RegexRule rule, int originalVersion) {
     expect(rule.scriptType, RegexScriptType.global);
     expect(rule.scriptSource, isNull);
   }
-  final archiveOnly = rule.copyWith(scriptPlacements: const [
-    RegexScriptPlacement.slashCommand, RegexScriptPlacement.reasoning,
-  ]);
+  final archiveOnly = rule.copyWith(scriptPlacements: const []);
   expect(archiveOnly.placements, isEmpty);
   expect(archiveOnly.canExecute, isFalse);
   expect(compileRegexScripts([archiveOnly]), isEmpty);
@@ -123,10 +129,11 @@ void main() {
       final combined = _withArchive(loaded);
       final written = ResourceCatalogMapper.encode(combined);
       final document = _document(written);
-      expect(document['version'], 10);
+      expect(document['version'], 11);
       final storedPresets = (document['presets'] as List)
           .cast<Map<String, dynamic>>();
       final oldProjection = {...storedPresets.first};
+      expect(oldProjection.remove('contextTokens'), isNull);
       if (version < 9) {
         expect(oldProjection.remove('stSource'), isNull);
       }
@@ -141,6 +148,8 @@ void main() {
           ..remove('scriptPlacements')
           ..remove('scriptType')
           ..remove('scriptSource');
+      } else {
+        storedRegex['placements'] = rawRegex['placements'];
       }
       expect(storedRegex, rawRegex);
       final storedBook = (document['worldbooks'] as List).single as Map<String, dynamic>;
@@ -193,7 +202,7 @@ void main() {
       final written = ResourceBundleMapper.encode(combined);
       final document = _document(written);
       expect(document['version'], 1);
-      expect(document['catalogVersion'], 10);
+      expect(document['catalogVersion'], 11);
       final restored = ResourceBundleMapper.decode(written);
       expect(restored.presets, [
         for (final preset in combined.presets) preset.withRevision(1),

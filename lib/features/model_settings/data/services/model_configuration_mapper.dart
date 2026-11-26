@@ -1,4 +1,4 @@
-// 写入有总大小限制的第三版加密配置，并只读兼容第一版与第二版记录。
+// 写入有总大小限制的第四版加密配置及默认上下文窗口，并只读兼容旧版记录。
 import 'dart:convert';
 
 import '../../domain/models/model_configuration.dart';
@@ -62,18 +62,24 @@ abstract final class ModelConfigurationMapper {
           ),
         );
       }
+      final version = root['version'];
+      if (version is! int || version < 2 || version > 4) {
+        throw const FormatException();
+      }
       final v2 = ModelReferenceMapper.object(root, {
         'version',
         'revision',
         'providers',
         'groups',
         'currentTarget',
+        if (version >= 4) 'contextTokens',
       });
-      final version = v2['version'];
-      if (version is! int || (version != 2 && version != 3)) {
+      final contextTokens = version >= 4 ? v2['contextTokens'] : null;
+      if (contextTokens != null && contextTokens is! int) {
         throw const FormatException();
       }
       final result = ModelConfiguration(
+        contextTokens: contextTokens as int?,
         revision: ModelReferenceMapper.integer(v2, 'revision'),
         providers: ModelReferenceMapper.list(
           v2,
@@ -95,7 +101,8 @@ abstract final class ModelConfigurationMapper {
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
     final record = jsonEncode({
-      'version': 3,
+      'version': 4,
+      'contextTokens': value.contextTokens,
       'revision': value.revision,
       'providers': [
         for (final p in value.providers)
@@ -136,8 +143,8 @@ abstract final class ModelConfigurationMapper {
       'baseUrl',
       'apiKey',
       'modelIds',
-      if (version == 3) 'headers',
-      if (version == 3) 'extraBody',
+      if (version >= 3) 'headers',
+      if (version >= 3) 'extraBody',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
     if (ids.any((v) => v is! String)) throw const FormatException();
@@ -147,8 +154,8 @@ abstract final class ModelConfigurationMapper {
       baseUrl: ModelReferenceMapper.string(map, 'baseUrl'),
       apiKey: ModelReferenceMapper.string(map, 'apiKey'),
       modelIds: ids.cast<String>(),
-      headers: version == 3 ? _readHeaders(map['headers']) : const {},
-      extraBody: version == 3 ? _readExtraBody(map['extraBody']) : const {},
+      headers: version >= 3 ? _readHeaders(map['headers']) : const {},
+      extraBody: version >= 3 ? _readExtraBody(map['extraBody']) : const {},
     );
   }
 

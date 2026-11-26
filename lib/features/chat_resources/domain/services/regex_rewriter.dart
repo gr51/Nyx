@@ -9,7 +9,7 @@ import 'regex_pattern.dart';
 import 'regex_script_compiler.dart';
 
 /// A text rules may rewrite, and what decides which of them do.
-typedef RegexSubject = ({String text, RegexPlacement placement, int? depth});
+typedef RegexSubject = ({String text, RegexPlacement placement, num? depth});
 
 final _wholeMatch = RegExp(r'\{\{match\}\}', caseSensitive: false);
 final _reference = RegExp(r'\$(\d+)|\$<([^>]+)>');
@@ -20,7 +20,7 @@ bool regexRuleApplies(
   RegexRule rule, {
   required RegexStage stage,
   required RegexPlacement placement,
-  int? depth,
+  num? depth,
   bool isEdit = false,
 }) {
   if (!rule.canExecute || !rule.placements.contains(placement)) {
@@ -122,13 +122,42 @@ final class RegexRewriter {
     return texts;
   }
 
+  /// Implements the public Tavern regex formatter contract for an explicit
+  /// source and destination. It never mutates stored messages or rules.
+  Future<String> formatAsTavernRegexedString(
+    String text,
+    List<RegexRule> rules, {
+    required RegexPlacement source,
+    required RegexDestination destination,
+    num? depth,
+    MacroContext? macros,
+  }) async {
+    final rewritten = await rewriteOne(
+      text,
+      // Unlike actual worldbook insertion, this is an explicit projection:
+      // message-scope rules must not run at a display/prompt destination.
+      rules.where((rule) => rule.scope != RegexScope.message).toList(),
+      stage: destination.stage,
+      placement: source,
+      depth: depth,
+      macros: macros,
+    );
+    // The public formatter expands the resulting text after replacement too.
+    // No variable write resolver is supplied to this read-only projection.
+    final result = macros == null ? rewritten : expandMacros(rewritten, macros);
+    if (result.length > maxResultLength) {
+      throw const RegexFailure(RegexFailureKind.tooLarge);
+    }
+    return result;
+  }
+
   /// One text through [rules]; see [rewrite].
   Future<String> rewriteOne(
     String text,
     List<RegexRule> rules, {
     required RegexStage stage,
     required RegexPlacement placement,
-    int? depth,
+    num? depth,
     MacroContext? macros,
     bool isEdit = false,
   }) async => (await rewrite(

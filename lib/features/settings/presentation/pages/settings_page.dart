@@ -10,6 +10,7 @@ class SettingsPage extends StatelessWidget {
     required this.onThemeModeChanged,
     this.saveFailed = false,
     this.onRetrySave,
+    this.onOpenKernelDiagnosis,
   });
 
   final ThemeMode themeMode;
@@ -18,6 +19,7 @@ class SettingsPage extends StatelessWidget {
   /// 外观未能写入本机时才显示原因与重试入口，正常保存不提示。
   final bool saveFailed;
   final VoidCallback? onRetrySave;
+  final VoidCallback? onOpenKernelDiagnosis;
 
   @override
   Widget build(BuildContext context) {
@@ -118,6 +120,22 @@ class SettingsPage extends StatelessWidget {
                   else
                     const SizedBox(height: 12),
                 ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Card(
+              child: ListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 8,
+                ),
+                leading: Icon(
+                  Icons.memory_outlined,
+                  color: colors.onSurfaceVariant,
+                ),
+                title: const Text('内核诊断'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onOpenKernelDiagnosis,
               ),
             ),
             const SizedBox(height: 24),

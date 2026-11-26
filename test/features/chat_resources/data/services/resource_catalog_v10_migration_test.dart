@@ -50,7 +50,7 @@ void main() {
             _issue(ResourceCatalogIssue.corrupt));
       }
       final v10 = _json(ResourceCatalogMapper.encode(loaded));
-      expect(v10['version'], 10);
+      expect(v10['version'], 11);
       for (final entryField in [false, true]) {
         final wrong = _json(_bytes(v10));
         final book = (wrong['worldbooks'] as List).single as Map;
@@ -77,7 +77,7 @@ void main() {
       );
       final bundle = ResourceBundleMapper.encode(catalog);
       expect(_json(bundle)['version'], 1);
-      expect(_json(bundle)['catalogVersion'], 10);
+      expect(_json(bundle)['catalogVersion'], 11);
       final cold = ResourceBundleMapper.decode(bundle);
       expect(cold.worldbooks.single.source, source.source);
       expect(cold.worldbooks.single.entries, source.entries);
@@ -146,13 +146,13 @@ void main() {
     });
   }
 
-  test('目录拒绝未来 v11，bundle 仅接受 v6–v10 且外壳仍为 v1', () {
+  test('目录拒绝未来 v12，bundle 仅接受 v6–v11 且外壳仍为 v1', () {
     final old = syntheticMixedLegacyCatalog(9);
-    expect(() => ResourceCatalogMapper.decode(_bytes({...old, 'version': 11})),
+    expect(() => ResourceCatalogMapper.decode(_bytes({...old, 'version': 12})),
         _issue(ResourceCatalogIssue.unsupported));
     final current = ResourceCatalogMapper.decode(_bytes(old));
     final bundle = _json(ResourceBundleMapper.encode(current));
-    for (final version in [5, 11]) {
+    for (final version in [5, 12]) {
       expect(() => ResourceBundleMapper.decode(_bytes({...bundle, 'catalogVersion': version})),
           _issue(ResourceCatalogIssue.unsupported));
     }

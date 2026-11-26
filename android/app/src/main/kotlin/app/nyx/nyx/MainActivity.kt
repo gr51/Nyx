@@ -30,6 +30,7 @@ class MainActivity : FlutterActivity() {
         }
         app.nyx.nyx.plugins.LocalPluginViewFactory.registerWith(flutterEngine)
         app.nyx.nyx.compatibility.CompatibilitySurfaceFactory.registerWith(flutterEngine)
+        app.nyx.nyx.kernel.KernelHostFactory.registerWith(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method != WAIT_FOR_EXIT) {

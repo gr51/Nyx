@@ -14,7 +14,8 @@ abstract final class ModelConfigurationExchange {
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
     final output = jsonEncode({
-      'format': 'nyx-model-configuration', 'version': 2,
+      'format': 'nyx-model-configuration', 'version': 3,
+      'contextTokens': value.contextTokens,
       'providers': [for (final provider in value.providers) {
         'id': provider.id, 'name': provider.name, 'baseUrl': _endpoint(provider.baseUrl), 'modelIds': provider.modelIds,
         'headers': provider.headers.keys.toList(), 'extraBody': provider.extraBody,
@@ -45,19 +46,26 @@ abstract final class ModelConfigurationExchange {
     if (bytes.isEmpty || bytes.length > maxBytes) _invalid();
     final source = utf8.decode(bytes);
     _checkJson(source);
-    final root = _map(jsonDecode(source), {'format', 'version', 'providers', 'groups'});
-    final version = root['version'];
-    if (root['format'] != 'nyx-model-configuration' ||
-        version is! int || (version != 1 && version != 2)) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) _invalid();
+    final version = decoded['version'];
+    if (decoded['format'] != 'nyx-model-configuration' ||
+        version is! int || version < 1 || version > 3) {
       _invalid();
     }
+    final root = _map(decoded, {
+      'format', 'version', 'providers', 'groups',
+      if (version >= 3) 'contextTokens',
+    });
+    final contextTokens = version >= 3 ? root['contextTokens'] : null;
+    if (contextTokens != null && contextTokens is! int) _invalid();
     final ids = <String, String>{};
     final providers = <ModelProvider>[];
     for (final entry in _list(root['providers'], 32)) {
       final item = _map(entry, {
         'id', 'name', 'baseUrl', 'modelIds',
-        if (version == 2) 'headers',
-        if (version == 2) 'extraBody',
+        if (version >= 2) 'headers',
+        if (version >= 2) 'extraBody',
       });
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) _invalid();
@@ -65,8 +73,8 @@ abstract final class ModelConfigurationExchange {
       ids[old] = id;
       providers.add(ModelProvider(id: id, name: _string(item['name'], 80),
         baseUrl: _endpoint(_string(item['baseUrl'], 2048)), apiKey: '',
-        headers: version == 2 ? _headers(item['headers']) : const {},
-        extraBody: version == 2 ? _extraBody(item['extraBody']) : const {},
+        headers: version >= 2 ? _headers(item['headers']) : const {},
+        extraBody: version >= 2 ? _extraBody(item['extraBody']) : const {},
         modelIds: [for (final model in _list(item['modelIds'], 512)) _string(model, 256)]));
     }
     ModelReference reference(Object? raw) {
@@ -88,7 +96,11 @@ abstract final class ModelConfigurationExchange {
         strategy: strategy, picked: item['picked'] == null ? null : reference(item['picked']),
         maxAttempts: item['maxAttempts'] as int));
     }
-    final configuration = ModelConfiguration(providers: providers, groups: groups);
+    final configuration = ModelConfiguration(
+      providers: providers,
+      groups: groups,
+      contextTokens: contextTokens as int?,
+    );
     ModelConfigurationValidation.check(configuration);
     return configuration;
   }

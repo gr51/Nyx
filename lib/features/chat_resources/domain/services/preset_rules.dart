@@ -105,7 +105,11 @@ PresetProblem? checkPreset(Preset preset) {
       return PresetProblem.invalid;
     }
   }
-  if (!slots.contains(PresetSlot.history) || !preset.sampling.isValid) {
+  if (!slots.contains(PresetSlot.history) ||
+      !preset.sampling.isValid ||
+      (preset.contextTokens != null &&
+          (preset.contextTokens! < 1 ||
+              preset.contextTokens! > ResourceCatalogLimits.contextTokens))) {
     return PresetProblem.invalid;
   }
   return null;

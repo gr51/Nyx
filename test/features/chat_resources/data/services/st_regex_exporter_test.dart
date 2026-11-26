@@ -41,7 +41,7 @@ void main() {
           final rule = _read(raw);
           expect(rule.scriptPlacements, [placement]);
           expect(rule.scriptType, type);
-          expect(rule.canExecute, placement.executionPlacement != null);
+          expect(rule.canExecute, isTrue);
           expect(exportStRegexScript(rule), raw);
           expect(jsonDecode(utf8.decode(exportStResource(rule))), raw);
         }
@@ -82,7 +82,10 @@ void main() {
       final rule = _read(raw);
       expect(rule.scriptType, RegexScriptType.unknown);
       expect(rule.canExecute, isFalse);
-      expect(rule.placements, isEmpty);
+      expect(rule.placements, [
+        RegexPlacement.slashCommand,
+        RegexPlacement.reasoning,
+      ]);
       expect(exportStRegexScript(rule), raw);
     }
   });
@@ -107,7 +110,7 @@ void main() {
       ...raw,
       'scriptName': '改名',
       'replaceString': 'c',
-      'placement': [5, 99, 3, 'future', 6, null],
+      'placement': [5, 99, 'future', null],
       'minDepth': 3,
       'maxDepth': null,
     });
@@ -129,7 +132,11 @@ void main() {
     final raw = _script({'placement': [0]});
     final rule = _read(raw);
     expect(rule.scope, RegexScope.displayAndPrompt);
-    expect(rule.placements, RegexPlacement.values);
+    expect(rule.placements, [
+      RegexPlacement.userInput,
+      RegexPlacement.aiOutput,
+      RegexPlacement.worldInfo,
+    ]);
     expect(exportStRegexScript(rule), raw);
     for (final scope in RegexScope.values) {
       final exported = exportStRegexScript(rule.copyWith(scope: scope));

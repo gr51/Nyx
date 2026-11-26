@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
+import 'package:nyx/features/chat_resources/presentation/widgets/preset_compatibility_notice.dart';
 
 import '../../domain/models/chat_resource_selection.dart';
 import '../widgets/chat_resource_catalog.dart';
@@ -218,6 +219,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                 (id: value.id, name: value.name),
             ],
           };
+    final presetId = switch (_selected.presetMode) {
+      ChatPresetMode.inherit => catalog?.defaultPresetId,
+      ChatPresetMode.none => null,
+      ChatPresetMode.selected => _selected.presetId,
+    };
+    final selectedPreset = widget.kind == ResourceKind.preset
+        ? catalog?.presets.where((preset) => preset.id == presetId).firstOrNull
+        : null;
     final availableIds = {for (final entry in entries) entry.id};
     final selectedIds = _selected.idsFor(widget.kind);
     if (widget.kind == ResourceKind.regex) {
@@ -266,6 +275,17 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
             child: Text(
               _globalPresetLabel(catalog),
               style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (selectedPreset != null && selectedPreset.stSource != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: PresetCompatibilityNotice(
+              key: ValueKey(selectedPreset.id),
+              preset: selectedPreset,
+              currentCharacter: true,
+              characterId: widget.characterId,
+              showOrder: true,
             ),
           ),
         for (final id in selectedIds.where((id) => !availableIds.contains(id)))

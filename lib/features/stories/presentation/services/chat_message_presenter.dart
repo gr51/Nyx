@@ -71,8 +71,11 @@ List<Widget> presentChatMessages({
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
       reasoning:
-          isLatest && isStreaming && visibility == ChatMessageVisibility.visible
-          ? generatingReasoning
+          isLatest &&
+              isStreaming &&
+              visibility == ChatMessageVisibility.visible &&
+              generatingReasoning != null
+          ? display?.reasoningOf(generatingReasoning) ?? generatingReasoning
           : null,
       replyControls: canShowReplies && replyTurn.replies.length > 1
           ? (

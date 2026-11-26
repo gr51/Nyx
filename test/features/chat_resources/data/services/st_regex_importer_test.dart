@@ -84,10 +84,20 @@ void main() {
     () {
       List<RegexPlacement> placements(Object? value) =>
           _import(_script({'placement': value})).single.placements;
-      expect(placements([1, 2, 5]), RegexPlacement.values);
-      // Slash/reasoning stay in scriptPlacements, sendas in the opaque source.
-      expect(placements([3, 4, 6, 2, 2]), [RegexPlacement.aiOutput]);
-      expect(placements([3]), isEmpty);
+      expect(placements([1, 2, 5]), [
+        RegexPlacement.userInput,
+        RegexPlacement.aiOutput,
+        RegexPlacement.worldInfo,
+      ]);
+      expect(placements([1, 2, 3, 5, 6]), RegexPlacement.values);
+      // Sendas (4) stays in opaque source; slash (3) and reasoning (6) are now executable.
+      expect(placements([3, 4, 6, 2, 2]), [
+        RegexPlacement.slashCommand,
+        RegexPlacement.reasoning,
+        RegexPlacement.aiOutput,
+      ]);
+      expect(placements([3]), [RegexPlacement.slashCommand]);
+      expect(placements([4]), isEmpty);
       expect(placements(null), isEmpty);
     },
   );
@@ -113,7 +123,11 @@ void main() {
         }),
       ).single;
       expect(alone.scope, RegexScope.displayAndPrompt);
-      expect(alone.placements, RegexPlacement.values);
+      expect(alone.placements, [
+        RegexPlacement.userInput,
+        RegexPlacement.aiOutput,
+        RegexPlacement.worldInfo,
+      ]);
 
       final withOthers = _import(
         _script({

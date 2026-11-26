@@ -1,4 +1,4 @@
-// 在应用文档目录中加载和保存导入角色卡及头像，并避免重复导入。
+// 在应用文档目录中保存角色卡、头像和角色原文档变量，统一串行化编辑、导入与删除。
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,19 +6,28 @@ import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../stories/data/services/variable_write_adapter.dart';
+import '../../../stories/domain/models/chat_session_failure.dart';
+import '../../../stories/domain/variables/global_variable_repository.dart';
+import '../../../stories/domain/variables/variable_binding.dart';
+import '../../../stories/domain/variables/variable_document_owner.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
+import '../../domain/repositories/character_variable_repository.dart';
 import '../services/character_card_decoder.dart';
 import '../services/character_card_encoder.dart';
 import '../services/character_card_document_editor.dart';
 import '../services/character_organization_mapper.dart';
 import '../services/character_organization_store.dart';
+import '../services/character_variable_document.dart';
+import '../services/character_variable_document_owner.dart';
 
-final class LocalCharacterRepository implements CharacterRepository {
+final class LocalCharacterRepository
+    implements CharacterRepository, CharacterVariableRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this._saveDocument = saveLocalDocument,
@@ -30,6 +39,94 @@ final class LocalCharacterRepository implements CharacterRepository {
       _createdId.stringMatch(id) == id;
   final Future<Directory> Function() _documentsDirectory;
   final SaveLocalDocument _saveDocument;
+
+  @override
+  Future<VariableDocumentOwner> openVariableOwner(String characterId) async {
+    if (!_validId(characterId)) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.load);
+    }
+    final owner = CharacterVariableDocumentOwner(
+      characterId: characterId,
+      transaction: <T>(CharacterVariableAction<T> action) =>
+          _variableTransaction(characterId, action),
+    );
+    await owner.load();
+    return owner;
+  }
+
+  @override
+  Future<VariableBinding> openVariableBinding({
+    required GlobalVariableRepository global,
+    required String characterId,
+    required String chatId,
+    required VariableWriteLease lease,
+    VariableDocumentOwner? chatOwner,
+  }) async {
+    if (!lease.isActive) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.load);
+    }
+    return VariableWriteAdapter.open(
+      global: global,
+      characterId: characterId,
+      chatId: chatId,
+      lease: lease,
+      characterOwner: await openVariableOwner(characterId),
+      chatOwner: chatOwner,
+    );
+  }
+
+  Future<T> _variableTransaction<T>(
+      String id, CharacterVariableAction<T> action) =>
+      _exclusive(id, (directory) async {
+        Uint8List? source;
+        if (await _type(directory) == FileSystemEntityType.directory &&
+            (await _removalState(directory))?.single != 49) {
+          source = await _storage(directory).read();
+        }
+        return action(source, (expected, next, canCommit) =>
+            _commitVariableDocument(directory, expected, next, canCommit));
+      });
+
+  /// All card writers share _exclusive. Keep byte CAS and lease admission next
+  /// to publication; no sidecar, copying or delete-first replacement is used.
+  Future<bool> _commitVariableDocument(Directory directory,
+      Uint8List expected, Uint8List next, bool Function() canCommit) async {
+    if (next.length > maxCardDocumentBytes) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
+    }
+    await _checkDirectory(directory);
+    final staging = await directory.createTemp('.variables-');
+    try {
+      final pending = _document(staging);
+      await pending.writeAsBytes(next, flush: true);
+      final current = await _storage(directory).read();
+      if (!_sameDocumentBytes(current, expected)) return false;
+      if ((await _removalState(directory))?.single == 49) return false;
+      await _checkDirectory(await _root());
+      await _checkDirectory(directory);
+      await _checkDirectory(staging);
+      if (await FileSystemEntity.type(pending.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const FileSystemException('Invalid staged character document');
+      }
+      // No awaited preparation between the lease check and rename submission.
+      if (!canCommit()) return false;
+      await pending.rename(_document(directory).path);
+      return true;
+    } finally {
+      if (await _type(staging) == FileSystemEntityType.directory) {
+        await staging.delete(recursive: true);
+      }
+    }
+  }
+
+  static bool _sameDocumentBytes(Uint8List? a, Uint8List b) {
+    if (a == null || a.length != b.length) return false;
+    for (var index = 0; index < b.length; index++) {
+      if (a[index] != b[index]) return false;
+    }
+    return true;
+  }
 
   @override
   Future<CharacterExportResult> exportCard(CharacterCard card) async {
@@ -68,53 +165,25 @@ final class LocalCharacterRepository implements CharacterRepository {
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
     }
     try {
-      final documents = await _documentsDirectory();
-      final root = Directory.fromUri(documents.uri.resolve('characters-v1/'));
-      final directory = Directory.fromUri(root.uri.resolve('$id/'));
-      for (final folder in [documents, root, directory]) {
-        final type = await FileSystemEntity.type(
-          folder.path,
-          followLinks: false,
-        );
-        if (type == FileSystemEntityType.notFound) {
+      return await _exclusive(id, (directory) async {
+        if (await _type(directory) == FileSystemEntityType.notFound ||
+            (await _removalState(directory))?.single == 49) {
           throw const CharacterExportException(
             CharacterExportIssue.missingSource,
           );
         }
-        if (type != FileSystemEntityType.directory) {
+        final bytes = await _storage(directory).read();
+        if (bytes == null) {
           throw const CharacterExportException(
-            CharacterExportIssue.unreadableSource,
+            CharacterExportIssue.missingSource,
           );
         }
-      }
-      final document = _document(directory);
-      final type = await FileSystemEntity.type(
-        document.path,
-        followLinks: false,
-      );
-      if (type == FileSystemEntityType.notFound) {
-        throw const CharacterExportException(
-          CharacterExportIssue.missingSource,
-        );
-      }
-      if (type != FileSystemEntityType.file) {
-        throw const CharacterExportException(
-          CharacterExportIssue.unreadableSource,
-        );
-      }
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in document.openRead(
-        0,
-        maxCardDocumentBytes + 1,
-      )) {
-        if (chunk.length > maxCardDocumentBytes - bytes.length) {
-          throw const CharacterExportException(CharacterExportIssue.tooLarge);
-        }
-        bytes.add(chunk);
-      }
-      return bytes.takeBytes();
+        return bytes;
+      });
     } on CharacterExportException {
       rethrow;
+    } on DocumentTooLargeException {
+      throw const CharacterExportException(CharacterExportIssue.tooLarge);
     } on Exception {
       throw const CharacterExportException(
         CharacterExportIssue.unreadableSource,
@@ -259,9 +328,12 @@ final class LocalCharacterRepository implements CharacterRepository {
     await _checkDirectory(directory);
     final state = await _removalState(directory);
     if (state?.single == 49) return;
-    if (await _storage(directory).read() == null) {
+    final source = await _storage(directory).read();
+    if (source == null) {
       throw const FileSystemException('Missing character document');
     }
+    await _storage(directory).replace(expected: source,
+        next: CharacterVariableDocument.fenceForRemoval(source, id));
     await _removalFile(directory).replace(expected: state, next: Uint8List.fromList([49]));
   });
 
@@ -315,7 +387,9 @@ final class LocalCharacterRepository implements CharacterRepository {
     // Publish a complete directory only after both files have been written.
     final staging = await root.createTemp('.import-');
     try {
-      await _document(staging).writeAsBytes(draft.sourceDocument, flush: true);
+      final source = CharacterVariableDocument.prepareImport(
+          draft.sourceDocument, id);
+      await _document(staging).writeAsBytes(source, flush: true);
       final portrait = draft.portraitBytes;
       if (portrait != null) {
         await _portrait(staging).writeAsBytes(portrait, flush: true);

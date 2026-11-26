@@ -88,6 +88,7 @@ abstract final class StPresetExporter {
       if (sampling.presencePenalty != null)
         'presence_penalty': sampling.presencePenalty,
       if (sampling.maxTokens != null) 'openai_max_tokens': sampling.maxTokens,
+      if (preset.contextTokens != null) 'openai_max_context': preset.contextTokens,
     };
     final bytes = utf8.encode(jsonEncode(document));
     if (bytes.length > maxBytes) {

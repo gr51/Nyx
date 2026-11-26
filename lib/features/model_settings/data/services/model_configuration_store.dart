@@ -41,6 +41,7 @@ final class ModelConfigurationStore {
         revision: current.revision,
         providers: value.providers,
         currentTarget: value.currentTarget,
+        contextTokens: value.contextTokens,
         groups: [
           for (final group in value.groups)
             group.withVersion(
@@ -63,6 +64,7 @@ final class ModelConfigurationStore {
       revision: current.revision + 1,
       providers: value.providers,
       currentTarget: value.currentTarget,
+      contextTokens: value.contextTokens,
       groups: [
         for (final g in value.groups)
           g.withVersion(

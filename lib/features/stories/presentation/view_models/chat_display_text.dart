@@ -1,4 +1,4 @@
-// 按会话选用的正则规则算出对话该显示成什么样：匹配在后台进行，算好之前沿用上一次的结果。
+// 按会话正则异步投影正文与独立临时推理，分别执行对应目标并隔离过期结果。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -74,6 +74,9 @@ final class ChatDisplayText extends ChangeNotifier {
   bool _disposed = false;
 
   List<ChatDisplayLine> _lines = const [];
+  String? _reasoning;
+  String? _reasoningKey;
+  int _reasoningRun = 0;
   MacroContext? _macros;
   List<String> _ruleIds = const [];
 
@@ -90,18 +93,31 @@ final class ChatDisplayText extends ChangeNotifier {
   /// Rules that could not be applied, left out until the rules change.
   final _broken = <String>{};
   final _shown = <String, _Shown>{};
+  _Shown? _shownReasoning;
   bool _working = false;
   bool _again = false;
 
   /// Takes in the conversation as it is now, with the rules it has chosen.
   /// [macros] is asked for only where rules are chosen.
+  /// Reasoning is rewritten independently and never becomes a conversation line.
   void show(
     List<ChatDisplayLine> lines, {
     required List<String> ruleIds,
     required MacroContext Function() macros,
+    String? reasoning,
   }) {
     if (_disposed || _resources == null || _matcher == null) return;
+    final reasoningKey = lines.lastOrNull?.key;
+    final previousReasoning = _reasoning;
+    if (reasoningKey != _reasoningKey ||
+        reasoning == null ||
+        (previousReasoning != null && !reasoning.startsWith(previousReasoning))) {
+      _reasoningRun++;
+      _shownReasoning = null;
+    }
+    _reasoningKey = reasoningKey;
     _lines = lines;
+    _reasoning = reasoning;
     _macros = ruleIds.isEmpty ? null : macros();
     if (!listEquals(ruleIds, _ruleIds)) {
       _ruleIds = List.of(ruleIds);
@@ -114,7 +130,24 @@ final class ChatDisplayText extends ChangeNotifier {
   /// The text to show for the message under [key], which is kept as [raw].
   /// Until a changed message has been worked out, what it showed before
   /// stays, so that a reply does not flicker while it is written.
-  String of(String key, String raw) => _shown[key]?.text ?? raw;
+  String of(String key, String raw) {
+    final shown = _shown[key];
+    return shown != null &&
+            shown.generation == _generation &&
+            (shown.raw == raw || (!shown.settled && raw.startsWith(shown.raw)))
+        ? shown.text
+        : raw;
+  }
+
+  /// The separate, transient reasoning projection; it never joins reply text.
+  String reasoningOf(String raw) {
+    final shown = _shownReasoning;
+    return shown != null &&
+            shown.generation == _generation &&
+            (shown.raw == raw || raw.startsWith(shown.raw))
+        ? shown.text
+        : raw;
+  }
 
   Future<void> _reload() async {
     // Nothing chosen needs no catalog; it is read once something is.
@@ -179,10 +212,21 @@ final class ChatDisplayText extends ChangeNotifier {
         if (!_broken.contains(rule.id)) rule,
     ];
     if (rules.isEmpty) {
-      if (_shown.isEmpty) return false;
+      final changed = _shown.isNotEmpty || _shownReasoning != null;
       _shown.clear();
-      return true;
+      _shownReasoning = null;
+      return changed;
     }
+    final reasoning = _reasoning;
+    final reasoningKey = _reasoningKey;
+    final reasoningRun = _reasoningRun;
+    final shownReasoning = _shownReasoning;
+    final reasoningStale =
+        (reasoning == null && shownReasoning != null) ||
+        (reasoning != null &&
+            (shownReasoning == null ||
+                shownReasoning.raw != reasoning ||
+                shownReasoning.generation != generation));
     // Without depth limits a message reads the same wherever it stands.
     final byDepth = rules.any(
       (rule) => rule.minDepth != null || rule.maxDepth != null,
@@ -201,7 +245,7 @@ final class ChatDisplayText extends ChangeNotifier {
         stale.add((line: line, depth: depth));
       }
     }
-    if (stale.isEmpty) return false;
+    if (stale.isEmpty && !reasoningStale) return false;
     RegexSubject subject(int index, String text) => (
       text: text,
       placement: stale[index].line.isUser
@@ -210,8 +254,36 @@ final class ChatDisplayText extends ChangeNotifier {
       depth: stale[index].depth,
     );
     final List<String> texts;
+    var reasoningText = shownReasoning?.text;
     try {
       final rewriter = RegexRewriter(_matcher!);
+      if (reasoningStale) {
+        if (reasoning == null) {
+          reasoningText = null;
+        } else {
+          final reasoningRewriter = RegexRewriter(
+            _matcher,
+            order: RegexExecutionOrder.globalPresetScoped,
+          );
+          // Always start with the complete provider reasoning, not the last
+          // rewritten result or an individual delta: matches may span chunks.
+          final keptReasoning = await reasoningRewriter.rewriteOne(
+            reasoning,
+            rules,
+            stage: RegexStage.message,
+            placement: RegexPlacement.reasoning,
+            macros: macros,
+          );
+          reasoningText = await reasoningRewriter.rewriteOne(
+            keptReasoning,
+            rules,
+            stage: RegexStage.display,
+            placement: RegexPlacement.reasoning,
+            depth: 0,
+            macros: macros,
+          );
+        }
+      }
       // A reply still being written is shown the way it will be kept.
       final unsettled = [
         for (final (index, entry) in stale.indexed)
@@ -234,6 +306,7 @@ final class ChatDisplayText extends ChangeNotifier {
         macros: macros,
       );
     } on RegexFailure catch (failure) {
+      if (_disposed || generation != _generation) return false;
       // The conversation stays readable without the rule that failed.
       if (failure.ruleId case final id?) {
         _broken.add(id);
@@ -243,7 +316,21 @@ final class ChatDisplayText extends ChangeNotifier {
       _again = true;
       return false;
     }
-    if (_disposed) return false;
+    if (_disposed || generation != _generation) return false;
+    var reasoningChanged = false;
+    if (reasoningKey == _reasoningKey && reasoningRun == _reasoningRun) {
+      _shownReasoning = reasoning == null || reasoningText == null
+          ? null
+          : _Shown(
+              raw: reasoning,
+              settled: false,
+              depth: 0,
+              generation: generation,
+              text: reasoningText,
+            );
+      reasoningChanged = reasoningStale;
+    }
+    if (!identical(lines, _lines)) return reasoningChanged;
     for (final (index, entry) in stale.indexed) {
       _shown[entry.line.key] = _Shown(
         raw: entry.line.text,

@@ -86,12 +86,15 @@ List<RegexRule> importStRegexScripts(
         for (final value in listed)
           if (value is int) value,
     ];
-    // A script of the retired kind read every text when it named no other.
+    // Keep the existing migration of the retired display-only target. Adding
+    // new runtime targets must not opt an old placement-0 rule into commands
+    // or reasoning that its stored projection never selected.
     final retired = numbers.contains(_displayPlacement);
     final placements = retired && numbers.length == 1
-        ? [
-            for (final target in RegexPlacement.values)
-              RegexScriptPlacement.fromExecution(target),
+        ? const [
+            RegexScriptPlacement.userInput,
+            RegexScriptPlacement.aiOutput,
+            RegexScriptPlacement.worldInfo,
           ]
         : {
             for (final number in numbers)

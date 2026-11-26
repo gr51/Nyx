@@ -23,8 +23,12 @@ void main() {
       );
 
       final summary = worldbookEntrySummary(entry);
-
-      expect(summary, '常驻 · $label · 次序 100 · 暂不参与生成');
+      final supported = position == WorldbookExternalPosition.beforeAuthorNote ||
+          position == WorldbookExternalPosition.afterAuthorNote;
+      expect(
+        summary,
+        supported ? '常驻 · $label · 次序 100' : '常驻 · $label · 次序 100 · 暂不参与生成',
+      );
       expect(summary, isNot(contains('角色设定之前')));
       expect(summary, isNot(contains('深度')));
     });

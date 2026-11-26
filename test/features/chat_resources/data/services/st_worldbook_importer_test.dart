@@ -412,7 +412,7 @@ void main() {
         expect(entry.compatibility.position,
             number == 2 ? WorldbookExternalPosition.beforeAuthorNote
                 : WorldbookExternalPosition.afterAuthorNote);
-        expect(entry.runtimeSupported, isFalse);
+        expect(entry.runtimeSupported, isTrue);
       }
       for (final number in [7, 99, -1]) {
         final unsent = _one({

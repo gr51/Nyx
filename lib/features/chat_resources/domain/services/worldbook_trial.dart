@@ -99,7 +99,7 @@ abstract final class WorldbookTrial {
       messages: messages,
       settings: settings,
       expand: (text) {
-        final expanded = expandMacros(text, macros);
+        final expanded = expandMacros(text, macros, outlets: const {});
         expandedCharacters += expanded.length;
         if (expandedCharacters > maxExpandedCharacters) {
           throw const WorldbookTrialFailure(

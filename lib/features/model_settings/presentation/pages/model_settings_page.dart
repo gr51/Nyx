@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import '../widgets/model_context_budget_dialog.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
@@ -203,6 +204,20 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
   void _showExchangeError(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _editContextBudget() async {
+    if (_opening || _model.busy || !_model.loaded) return;
+    _opening = true;
+    try {
+      final saved = await showDialog<ModelConfiguration>(
+        context: context,
+        builder: (_) => ModelContextBudgetDialog(model: _model),
+      );
+      if (mounted && saved != null) widget.onChanged?.call(saved);
+    } finally {
+      _opening = false;
+    }
   }
 
   Future<void> _clearCurrent() async {
@@ -452,6 +467,11 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
       child: NyxPageScaffold(
         title: '模型配置',
         actions: [
+          IconButton(
+            tooltip: '默认上下文窗口',
+            onPressed: _model.busy || !_model.loaded ? null : _editContextBudget,
+            icon: const Icon(Icons.tune_rounded),
+          ),
           if (_tabs.index > 0)
             IconButton(
               key: const Key('model-settings-add'),

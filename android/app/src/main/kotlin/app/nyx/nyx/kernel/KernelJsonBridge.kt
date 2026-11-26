@@ -1,95 +1,139 @@
-// 提供独立于插件 ABI 的有界、定向、生命周期可撤销内核 JSON 桥。
+// 在可信根文档内提供一次性启动握手与有界原始 JSON 桥，撤销时清空队列并丢弃迟到回包。
 package app.nyx.nyx.kernel
 
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
-// 仅供未来独立、禁止导航/子帧/外网的本地内核宿主使用，不能挂到任意网页。
-// onClose 必须撤销对应 Dart adapter；JS 尚存活时同时调用 controller.dispose()。
-// renderer gone/导航/stop 时宿主必须调用 close，桥对象只交给可信内核引导层。
 internal class KernelJsonBridge(
-    private val main: Handler = Handler(Looper.getMainLooper()),
+    private val main: Handler,
+    private val frameId: String,
+    private val isDocumentCurrent: () -> Boolean,
     private val receive: (String, (String) -> Unit) -> Unit,
     private val send: (String) -> Unit,
-    private val onClose: () -> Unit,
+    private val configuration: () -> String,
+    private val onReady: () -> Unit,
+    private val onFailure: () -> Unit,
 ) {
-    private val inFlight = AtomicInteger()
-    @Volatile private var active = true
+    private val active = AtomicBoolean(true)
+    private val configured = AtomicBoolean()
+    private val signalled = AtomicBoolean()
+    private val failurePosted = AtomicBoolean()
+    private val tasks = KernelReplyRegistry<Pending>(MAX_QUEUED)
+    // 每桥私有 Handler；关闭可以移除本桥全部回调，不影响宿主或其他 WebView。
+    private val queue = Handler(main.looper)
+
+    private class Pending {
+        lateinit var dispatch: Runnable
+        lateinit var deadline: Runnable
+    }
+
+    private fun available() = active.get() && !failurePosted.get() && isDocumentCurrent()
+
+    private fun failClosed() {
+        if (active.get() && failurePosted.compareAndSet(false, true)) {
+            queue.post { if (active.get()) onFailure() }
+        }
+    }
+
+    @JavascriptInterface
+    fun configuration(): String? {
+        if (!available() || !configured.compareAndSet(false, true)) {
+            failClosed()
+            return null
+        }
+        return try { configuration.invoke() } catch (_: Exception) {
+            failClosed()
+            null
+        }
+    }
+
+    @JavascriptInterface
+    fun ready(frame: String?) {
+        if (!available() || !configured.get() || frame != frameId ||
+            !signalled.compareAndSet(false, true)) {
+            failClosed()
+            return
+        }
+        queue.post { if (available()) onReady() else failClosed() }
+    }
+
+    @JavascriptInterface
+    fun fail(frame: String?) {
+        // 错误帧也不能维持原生 owner；参数仅作定向握手，不当作权限凭据。
+        failClosed()
+    }
 
     @JavascriptInterface
     fun post(raw: String?) {
-        if (!active || raw == null || raw.length > MAX_CHARS || raw.toByteArray(Charsets.UTF_8).size > MAX_BYTES) {
+        if (!available() || !configured.get() || raw == null || !bounded(raw)) {
+            failClosed()
             return
         }
-        if (inFlight.incrementAndGet() > MAX_QUEUED) {
-            inFlight.decrementAndGet()
-            return
+        val task = Pending()
+        task.deadline = Runnable {
+            if (tasks.take(task) != null) failClosed()
         }
-        val completed = AtomicBoolean()
-        val timeout = Runnable {
-            if (completed.compareAndSet(false, true)) {
-                inFlight.decrementAndGet()
+        task.dispatch = Runnable {
+            if (!available()) {
+                tasks.take(task)
+                failClosed()
+                return@Runnable
             }
-            // JS 与 Dart 各自的 10 秒截止时间返回 unavailable；此处只回收原生槽。
-        }
-        val accepted = main.post {
-            if (!active) {
-                if (completed.compareAndSet(false, true)) {
-                    inFlight.decrementAndGet()
-                }
-                return@post
+            if (!queue.postDelayed(task.deadline, TIMEOUT_MS)) {
+                tasks.take(task)
+                failClosed()
+                return@Runnable
             }
-            main.postDelayed(timeout, TIMEOUT_MS)
             try {
-                // 原样传递，禁止 JSONObject 重编码吞掉重复键；Dart 做有界严格校验。
+                // 原样转发，重复键、深度、字段与业务权限由现有 Dart adapter 校验。
+                val replied = AtomicBoolean()
                 receive(raw) { reply ->
-                    if (completed.compareAndSet(false, true)) {
-                        inFlight.decrementAndGet()
-                        main.removeCallbacks(timeout)
-                        if (active && reply.length <= MAX_CHARS &&
-                            reply.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) {
-                            main.post {
-                                if (active) {
-                                    send(reply)
+                    if (active.get() && replied.compareAndSet(false, true)) {
+                        val complete = Runnable {
+                            if (tasks.take(task) != null) {
+                                queue.removeCallbacks(task.deadline)
+                                if (!available() || !bounded(reply)) {
+                                    failClosed()
+                                } else {
+                                    try { send(reply) } catch (_: Exception) { failClosed() }
                                 }
                             }
                         }
+                        if (Looper.myLooper() == main.looper) complete.run()
+                        else if (!queue.post(complete)) failClosed()
                     }
                 }
             } catch (_: Exception) {
-                if (completed.compareAndSet(false, true)) {
-                    inFlight.decrementAndGet()
-                }
-                main.removeCallbacks(timeout)
-                // 不记录正文或异常；JS 请求截止时间负责拒绝。
+                tasks.take(task)
+                queue.removeCallbacks(task.deadline)
+                failClosed()
             }
         }
-        if (!accepted && completed.compareAndSet(false, true)) {
-            inFlight.decrementAndGet()
+        // 从 JavascriptInterface 线程入队前占槽，避免主线程尚未处理时无界堆积。
+        if (!tasks.add(task, task)) {
+            failClosed()
+            return
+        }
+        if (!queue.post(task.dispatch)) {
+            tasks.take(task)
+            failClosed()
+        } else if (!active.get()) {
+            queue.removeCallbacks(task.dispatch)
         }
     }
 
-    @Synchronized
+    // 仅 UI 线程调用；不依赖 JS dispose 成功即可同步撤销原生任务。
     fun close() {
-        if (!active) {
-            return
-        }
-        active = false
-        if (Looper.myLooper() == main.looper) {
-            onClose()
-        } else {
-            main.post { onClose() }
-        }
+        if (!active.getAndSet(false)) return
+        tasks.drain()
+        queue.removeCallbacksAndMessages(null)
     }
 
     companion object {
-        private const val MAX_CHARS = 262144
-        private const val MAX_BYTES = 262144
-        // 16 个业务请求之外保留取消控制消息空间；Dart 执行槽仍严格限制为 16。
-        private const val MAX_QUEUED = 32
+        private const val MAX_QUEUED = 32 // 16 个业务槽之外保留取消消息容量。
         private const val TIMEOUT_MS = 10000L
+        fun bounded(raw: String) = raw.length <= 262144 && raw.toByteArray(Charsets.UTF_8).size <= 262144
     }
 }

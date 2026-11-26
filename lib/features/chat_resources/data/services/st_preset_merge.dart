@@ -210,6 +210,7 @@ final class _Merge {
     set('frequency_penalty', preset.sampling.frequencyPenalty, previous.sampling.frequencyPenalty);
     set('presence_penalty', preset.sampling.presencePenalty, previous.sampling.presencePenalty);
     set('openai_max_tokens', preset.sampling.maxTokens, previous.sampling.maxTokens);
+    set('openai_max_context', preset.contextTokens, previous.contextTokens);
   }
 }
 

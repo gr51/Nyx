@@ -72,12 +72,6 @@ void main() {
     final rewriter = RegexRewriter(matcher);
     final base = _rule('g', RegexScriptType.global).copyWith(pattern: '/(/g');
     final rules = [
-      base.copyWith(scriptPlacements: [RegexScriptPlacement.slashCommand]),
-      base.copyWith(scriptPlacements: [RegexScriptPlacement.reasoning]),
-      base.copyWith(scriptPlacements: [
-        RegexScriptPlacement.slashCommand,
-        RegexScriptPlacement.reasoning,
-      ]),
       base.copyWith(scriptPlacements: []),
       base.copyWith(scriptType: RegexScriptType.unknown),
       base.copyWith(enabled: false),
@@ -117,7 +111,7 @@ void main() {
       [rule],
       stage: RegexStage.message,
     );
-    expect(results, ['b', 'b', 'b']);
+    expect(results, List.filled(RegexPlacement.values.length, 'b'));
     expect(matcher.asked, ['a']);
   });
 

@@ -50,6 +50,11 @@ StPresetProjection projectStPreset(
     name: importLabel(name, '导入的预设'),
     prompts: prompts,
     sampling: _sampling(root),
+    contextTokens: switch (root['openai_max_context']) {
+      final int value when value >= 1 &&
+          value <= ResourceCatalogLimits.contextTokens => value,
+      _ => null,
+    },
     newChatPrompt: _heading(root['new_chat_prompt'], _defaultNewChat),
     newExampleChatPrompt: _heading(
       root['new_example_chat_prompt'],
@@ -168,7 +173,8 @@ final class _StPrompts {
   /// Exact owner first, then shared defaults. Never another owner's list.
   List<dynamic> _order() {
     final orders = root['prompt_order'];
-    if (orders is! List) {
+    if (orders is! List || orders.isEmpty) {
+      unsupported.add(const StPresetUnsupported('prompt_order_missing'));
       return const [];
     }
     for (final owner in [?characterId, ..._sharedOrderIds]) {
@@ -180,6 +186,7 @@ final class _StPrompts {
         }
       }
     }
+    unsupported.add(const StPresetUnsupported('prompt_order_unmatched'));
     return const [];
   }
 
@@ -389,6 +396,13 @@ void _diagnoseSettings(
         (value is! num || value < entry.value.$1 || value > entry.value.$2)) {
       unsupported.add(StPresetUnsupported(entry.key));
     }
+  }
+  final contextTokens = root['openai_max_context'];
+  if (root.containsKey('openai_max_context') &&
+      (contextTokens is! int ||
+          contextTokens < 1 ||
+          contextTokens > ResourceCatalogLimits.contextTokens)) {
+    unsupported.add(const StPresetUnsupported('openai_max_context'));
   }
   final tokens = root['openai_max_tokens'];
   if (root.containsKey('openai_max_tokens') &&

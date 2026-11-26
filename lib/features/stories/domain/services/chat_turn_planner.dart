@@ -139,6 +139,9 @@ final class ChatTurnPlanner {
             ...lore.after,
             ...lore.examplesTop,
             ...lore.examplesBottom,
+            ...lore.beforeAuthorNote,
+            ...lore.afterAuthorNote,
+            ...lore.outlets.values.expand((texts) => texts),
           ])
             (text: text, placement: RegexPlacement.worldInfo, depth: null),
           for (final block in lore.atDepth)
@@ -163,6 +166,12 @@ final class ChatTurnPlanner {
       final after = take(lore.after.length);
       final examplesTop = take(lore.examplesTop.length);
       final examplesBottom = take(lore.examplesBottom.length);
+      final beforeAuthorNote = take(lore.beforeAuthorNote.length);
+      final afterAuthorNote = take(lore.afterAuthorNote.length);
+      final outlets = {
+        for (final outlet in lore.outlets.entries)
+          outlet.key: present(take(outlet.value.length)),
+      };
       final atDepth = take(lore.atDepth.length);
       return ChatTurnPlan(
         messages: [
@@ -178,6 +187,9 @@ final class ChatTurnPlanner {
           after: present(after),
           examplesTop: present(examplesTop),
           examplesBottom: present(examplesBottom),
+          beforeAuthorNote: present(beforeAuthorNote),
+          afterAuthorNote: present(afterAuthorNote),
+          outlets: outlets,
           atDepth: [
             for (final (index, block) in lore.atDepth.indexed)
               if (atDepth[index].trim().isNotEmpty)

@@ -1,19 +1,20 @@
 // 定义正则的安全执行目标、来源目标与类型、执行顺序，以及范围、宏和阶段选项。
 
-/// Whose text a rule reads.
-enum RegexPlacement { userInput, aiOutput, worldInfo }
+/// Whose text a rule reads. Reasoning never shares the assistant body target.
+enum RegexPlacement { userInput, aiOutput, slashCommand, worldInfo, reasoning }
 
-/// An ST script target. Null executionPlacement means preserve/export only.
+/// Known ST targets and their runtime equivalents. Unknown source codes stay
+/// in scriptSource rather than becoming executable targets.
 enum RegexScriptPlacement {
   userInput(1, RegexPlacement.userInput),
   aiOutput(2, RegexPlacement.aiOutput),
-  slashCommand(3, null),
+  slashCommand(3, RegexPlacement.slashCommand),
   worldInfo(5, RegexPlacement.worldInfo),
-  reasoning(6, null);
+  reasoning(6, RegexPlacement.reasoning);
 
   const RegexScriptPlacement(this.code, this.executionPlacement);
   final int code;
-  final RegexPlacement? executionPlacement;
+  final RegexPlacement executionPlacement;
 
   static RegexScriptPlacement fromExecution(RegexPlacement placement) =>
       values.firstWhere((value) => value.executionPlacement == placement);
@@ -63,6 +64,14 @@ enum RegexMacroMode {
 
   /// Replaced by their values, matched literally.
   escaped,
+}
+
+enum RegexDestination {
+  display(RegexStage.display),
+  prompt(RegexStage.prompt);
+
+  const RegexDestination(this.stage);
+  final RegexStage stage;
 }
 
 /// When a rule is asked to run.

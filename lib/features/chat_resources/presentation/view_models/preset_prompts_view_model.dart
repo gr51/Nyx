@@ -31,6 +31,15 @@ class PresetPromptsViewModel extends ChangeNotifier {
     for (final slot in PresetSlot.values)
       if (!_prompts.any((p) => p.slot == slot)) slot,
   ];
+  /// Replaces the detached projection after an explicit owner-order change.
+  /// The context service already applied the existing draft before projecting.
+  void replacePrompts(List<PresetPrompt> prompts) {
+    _prompts
+      ..clear()
+      ..addAll(prompts);
+    notifyListeners();
+  }
+
   void search(String query) {
     final value = query.trim().toLowerCase();
     if (value == _query) return;

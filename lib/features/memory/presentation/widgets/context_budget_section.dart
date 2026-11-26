@@ -1,5 +1,6 @@
-// 展示短期上下文令牌预算，并提供限定范围的调整滑块。
+// 复用上下文窗口输入供工坊保存预算，并保留旧记忆页的本地预览控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/context_token_field.dart';
 
 /// Slider bounds mirror the prototype's 2,048–32,768 token range.
 class ContextBudgetSection extends StatelessWidget {
@@ -7,14 +8,32 @@ class ContextBudgetSection extends StatelessWidget {
     super.key,
     required this.tokens,
     required this.onChanged,
-  });
+  }) : controller = null, maxTokens = 32768, enabled = true;
+
+  const ContextBudgetSection.input({
+    super.key,
+    required TextEditingController this.controller,
+    required this.maxTokens,
+    this.enabled = true,
+  }) : tokens = 0, onChanged = null;
 
   final int tokens;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
+  final TextEditingController? controller;
+  final int maxTokens;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (controller case final input?) {
+      return ContextTokenField(
+        controller: input,
+        maxTokens: maxTokens,
+        emptyHint: '留空不限制',
+        enabled: enabled,
+      );
+    }
     final value = tokens.toString().replaceAllMapped(
       RegExp(r'\B(?=(\d{3})+(?!\d))'),
       (match) => ',',
@@ -46,7 +65,7 @@ class ContextBudgetSection extends StatelessWidget {
               max: 32768,
               divisions: 30,
               label: '$value tok',
-              onChanged: (value) => onChanged(value.round()),
+              onChanged: onChanged == null ? null : (value) => onChanged!(value.round()),
             ),
             Text(
               '仅预览预算数值，不读取对话或改变实际上下文。',

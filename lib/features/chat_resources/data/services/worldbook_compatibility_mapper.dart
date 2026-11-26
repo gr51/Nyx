@@ -1,6 +1,7 @@
-// 严格读写世界书 v10 兼容元数据，并检查嵌入原始文档的有界结构。
+// 严格读写世界书兼容元数据与有界原文，并迁移旧版尚未执行时被规范化的插槽名。
 import '../../domain/models/worldbook_compatibility.dart';
 import 'catalog_json.dart';
+import 'st_worldbook_importer.dart' show projectStWorldbookEntry;
 import 'worldbook_json.dart';
 
 abstract final class WorldbookCompatibilityMapper {
@@ -42,18 +43,38 @@ abstract final class WorldbookCompatibilityMapper {
     'generationTypeFilter': value.generationTypeFilter,
     'triggers': value.triggers,
     'outletName': value.outletName,
+    'outletNameExact': true,
   };
 
   static WorldbookEntryCompatibility decode(Object? value) {
+    final exactOutlet = value is Map<String, dynamic> && value.containsKey('outletNameExact');
     final map = jsonObject(value, {
       'document', 'sourceKey', 'position', 'recursionDelayLevel',
       'useProbability', 'matchSources', 'automationId', 'vectorized',
       'useGroupScoring', 'characterFilter', 'generationTypeFilter',
       'triggers', 'outletName',
+      if (exactOutlet) 'outletNameExact',
     });
+    if (exactOutlet && !jsonBool(map, 'outletNameExact')) {
+      throw const FormatException();
+    }
     final document = jsonOptional<String>(map, 'document');
-    if (document != null) {
-      readWorldbookDocument(document);
+    final raw = document == null ? null : readWorldbookDocument(document);
+    var outletName = jsonString(map, 'outletName');
+    if (!exactOutlet && raw != null) {
+      // Older v10 normalized identifiers while outlet execution was disabled.
+      // Recover only the untouched projection, never an explicitly edited name.
+      final wrapper = raw['extensions'];
+      final fromCard = !raw.containsKey('key');
+      final outletField = fromCard ? 'outlet_name' : 'outletName';
+      final original = raw['outletName'] ??
+          (wrapper is Map<String, dynamic>
+              ? wrapper[outletField] ?? wrapper['outlet_name'] ?? wrapper['outletName']
+              : null);
+      final oldProjection = projectStWorldbookEntry(raw, 'migration').compatibility.outletName;
+      if (outletName == oldProjection) {
+        outletName = original is String ? original : '';
+      }
     }
     final sources = jsonStrings(map, 'matchSources', max: WorldbookMatchSource.values.length);
     if (sources.toSet().length != sources.length ||
@@ -77,7 +98,7 @@ abstract final class WorldbookCompatibilityMapper {
       characterFilter: jsonBool(map, 'characterFilter'),
       generationTypeFilter: jsonBool(map, 'generationTypeFilter'),
       triggers: jsonStrings(map, 'triggers', max: 64),
-      outletName: jsonString(map, 'outletName'),
+      outletName: outletName,
     );
   }
 }

@@ -19,7 +19,8 @@ abstract final class ResourceCatalogMapper {
   // v8 adds regex script targets, source type and an opaque original document.
   // v9 adds bounded ST source archives alongside the editable preset projection.
   // v10 adds worldbook source documents and entry compatibility projections.
-  static const version = 10;
+  // v11 adds the optional total context window to presets.
+  static const version = 11;
 
   static Object? decodeJson(List<int> bytes) {
     if (bytes.length > maxBytes) {
@@ -73,6 +74,7 @@ abstract final class ResourceCatalogMapper {
               (value) => switch (documentVersion) {
                 < 3 => PresetMapper.decodeLegacy(value),
                 < 9 => PresetMapper.decodeV7(value),
+                9 || 10 => PresetMapper.decodeV10(value),
                 _ => PresetMapper.decode(value),
               },
             )

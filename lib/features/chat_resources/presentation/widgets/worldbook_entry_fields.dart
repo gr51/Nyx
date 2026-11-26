@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/worldbook_rules.dart';
 import 'option_field.dart';
@@ -54,7 +55,7 @@ class WorldbookTriggerFields extends StatelessWidget {
                   keyboardType: TextInputType.multiline,
                   decoration: const InputDecoration(
                     labelText: '关键词',
-                    helperText: '每行一个，对话中出现任意一个即触发',
+                    helperText: '每行一个，扫描内容中出现任意一个即触发',
                     alignLabelWithHint: true,
                   ),
                   validator: (value) => _checkKeys(value, required: true),
@@ -103,25 +104,68 @@ class WorldbookPlacementFields extends StatelessWidget {
     builder: (context, chosen, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OptionField<WorldbookPosition?>(
+        OptionField<(WorldbookPosition?, WorldbookExternalPosition?)>(
           key: const Key('worldbook-entry-position'),
           label: '位置',
-          value: chosen.compatibility.position == null ? chosen.position : null,
+          value: (
+            chosen.compatibility.position == null ? chosen.position : null,
+            chosen.compatibility.position,
+          ),
           options: [
-            if (chosen.compatibility.position case final external?)
-              (null, '${worldbookExternalPositionLabel(external)}（暂不支持）'),
-            ...worldbookPositionOptions,
+            for (final (position, label) in worldbookPositionOptions)
+              ((position, null), label),
+            for (final external in [
+              WorldbookExternalPosition.beforeAuthorNote,
+              WorldbookExternalPosition.afterAuthorNote,
+              WorldbookExternalPosition.outlet,
+            ])
+              ((null, external), worldbookExternalPositionLabel(external)),
+            if (chosen.compatibility.position == WorldbookExternalPosition.unknown)
+              ((null, WorldbookExternalPosition.unknown), '未识别的位置（暂不支持）'),
           ],
-          onChanged: (value) {
-            if (value == null) {
-              return;
-            }
-            draft.choose((entry) => entry.copyWith(
-              position: value,
-              compatibility: entry.compatibility.copyWith(position: () => null),
-            ));
-          },
+          onChanged: (value) => draft.choose((entry) => entry.copyWith(
+            position: value.$1 ?? entry.position,
+            compatibility: entry.compatibility.copyWith(position: () => value.$2),
+          )),
         ),
+        if (chosen.compatibility.position == WorldbookExternalPosition.beforeAuthorNote ||
+            chosen.compatibility.position == WorldbookExternalPosition.afterAuthorNote)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '需启用会话作者备注；跟随其深度和身份。',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (chosen.compatibility.position == WorldbookExternalPosition.outlet) ...[
+          const SizedBox(height: 16),
+          TextFormField(
+            key: const Key('worldbook-entry-outlet-name'),
+            controller: draft.outletName,
+            maxLength: ResourceCatalogLimits.keyLength,
+            decoration: const InputDecoration(
+              labelText: '插槽名称',
+              helperText: '在提示词中用 {{outlet::名称}} 引用',
+            ),
+            validator: (value) {
+              final name = value ?? '';
+              final initial = draft.initial.compatibility;
+              if (name == initial.outletName &&
+                  initial.position == WorldbookExternalPosition.outlet &&
+                  (name.trim().isEmpty ||
+                      RegExp(r'[\x00-\x1f\x7f]').hasMatch(name))) {
+                return null;
+              }
+              if (name.trim().isEmpty) return '请填写插槽名称';
+              return name.trim().isEmpty || name != name.trim() ||
+                  RegExp(r'[\x00-\x1f\x7f]').hasMatch(name)
+                  ? '插槽名称无效' : null;
+            },
+            onChanged: (value) => draft.choose((entry) => entry.copyWith(
+              compatibility: entry.compatibility.copyWith(outletName: value),
+            )),
+          ),
+        ],
         RevealedFields(
           visible: chosen.compatibility.position == null &&
               chosen.position == WorldbookPosition.atDepth,
@@ -165,7 +209,8 @@ class WorldbookPlacementFields extends StatelessWidget {
                 controller: draft.order,
                 max: WorldbookEntry.maxOrder,
                 label: '次序',
-                helper: '数值大的更靠后',
+                helper: chosen.compatibility.position == WorldbookExternalPosition.outlet
+                    ? '数值大的更靠前' : '数值大的更靠后',
               ),
             ),
             if (chosen.compatibility.useProbability) ...[
@@ -248,6 +293,20 @@ class WorldbookAdvancedFields extends StatelessWidget {
             (entry) => entry.copyWith(matchWholeWords: () => value),
           ),
         ),
+        const SizedBox(height: 16),
+        Text('同时扫描', style: Theme.of(context).textTheme.labelLarge),
+        for (final source in WorldbookMatchSource.values)
+          _switch(
+            worldbookMatchSourceLabel(source),
+            chosen.compatibility.matchSources.contains(source),
+            (entry, value) => entry.copyWith(
+              compatibility: entry.compatibility.copyWith(matchSources: {
+                ...entry.compatibility.matchSources.where((item) => item != source),
+                if (value) source,
+              }),
+            ),
+            key: ValueKey('worldbook-entry-match-${source.name}'),
+          ),
         const SizedBox(height: 8),
         _switch(
           '不被其他词条触发',

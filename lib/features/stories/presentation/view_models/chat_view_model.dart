@@ -37,6 +37,7 @@ import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import 'chat_prompt_preview_request.dart';
+import 'chat_request_assembly.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -710,11 +711,10 @@ final class ChatViewModel extends ChangeNotifier {
     );
     if (!isPromptPreviewCurrent(request)) return null;
     final result = ChatPromptPreview.fromMessages(
-      session.requestFor(
-        compiled.messages,
-        preset: compiled.preset,
-        lore: compiled.lore,
-        macroContext: request.dryRun.macros,
+      assembleChatTurnRequest(
+        session: session,
+        compiled: compiled,
+        dryRun: request.dryRun,
       ),
       isRetry: request.previous != null,
     );
@@ -1138,10 +1138,9 @@ final class ChatViewModel extends ChangeNotifier {
       }
       // Resources read the conversation alone; the prompts around it are
       // laid out only now, by the preset in effect.
-      attempt.messages = session.requestFor(
-        compiled.messages,
-        preset: compiled.preset,
-        lore: compiled.lore,
+      attempt.messages = assembleChatTurnRequest(
+        session: session,
+        compiled: compiled,
       );
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
@@ -1234,14 +1233,15 @@ final class ChatViewModel extends ChangeNotifier {
     for (final unit in session.id.codeUnits) {
       seed = (seed * 31 + unit) & 0x7fffffff;
     }
+    final selection = session.resources;
     final pins = attempt.isRetry ? previous?.resourcePins ?? const [] : null;
     if (pins != null && pins.isEmpty) return ChatTurnPlan.plain(messages);
     ResourceCatalogSnapshot catalog;
     try {
       if (resources == null) {
-        if (session.resources.presetMode == ChatPresetMode.selected ||
-            session.resources.worldbookIds.isNotEmpty ||
-            session.resources.regexRuleIds.isNotEmpty ||
+        if (selection.presetMode == ChatPresetMode.selected ||
+            selection.worldbookIds.isNotEmpty ||
+            selection.regexRuleIds.isNotEmpty ||
             (pins?.isNotEmpty ?? false)) {
           throw const ChatResourceCompileException(
             ChatResourceCompileFailureKind.missing,
@@ -1250,7 +1250,20 @@ final class ChatViewModel extends ChangeNotifier {
         }
         return ChatTurnPlan.plain(messages);
       }
-      catalog = await resources!.load();
+      // Project only the preset this attempt resolves. A retry without a
+      // preset pin must not fall back to the shared default; the planner still
+      // validates every pin and revision after this detached projection.
+      final presetId = pins != null
+          ? pins.where((pin) => pin.kind == ResourceKind.preset).firstOrNull?.id
+          : selection.presetMode == ChatPresetMode.selected
+              ? selection.presetId
+              : null;
+      catalog = await resources!.loadForCharacter(
+        characterId: session.character.id,
+        presetId: presetId,
+        useDefaultPreset:
+            pins == null && selection.presetMode == ChatPresetMode.inherit,
+      );
     } on ChatResourceCompileException {
       rethrow;
     } catch (_) {
@@ -1261,7 +1274,7 @@ final class ChatViewModel extends ChangeNotifier {
     }
     return _planner.plan(
       catalog: catalog,
-      selection: session.resources,
+      selection: selection,
       messages: messages,
       retryPins: pins,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,

@@ -1,4 +1,4 @@
-// 保存世界书原始文档与外部字段投影，并明确当前不能执行的世界书策略。
+// 保存世界书原始文档、外部位置和扫描来源，并隔离当前不能执行的策略。
 enum WorldbookExternalPosition { beforeAuthorNote, afterAuthorNote, outlet, unknown }
 
 enum WorldbookMatchSource {
@@ -107,15 +107,12 @@ final class WorldbookEntryCompatibility {
 
   /// Unsupported entries do not consume budget or affect groups/timing.
   List<WorldbookUnsupportedStrategy> get unsupportedStrategies => [
-    if (position == WorldbookExternalPosition.beforeAuthorNote ||
-        position == WorldbookExternalPosition.afterAuthorNote)
-      WorldbookUnsupportedStrategy.authorNotePosition,
-    if (position == WorldbookExternalPosition.outlet)
+    if (position == WorldbookExternalPosition.outlet &&
+        (outletName.trim().isEmpty || outletName != outletName.trim() ||
+            RegExp(r'[\x00-\x1f\x7f]').hasMatch(outletName)))
       WorldbookUnsupportedStrategy.outlet,
     if (position == WorldbookExternalPosition.unknown)
       WorldbookUnsupportedStrategy.unknownPosition,
-    if (matchSources.isNotEmpty)
-      WorldbookUnsupportedStrategy.additionalMatchSources,
     if (vectorized) WorldbookUnsupportedStrategy.vectorMatching,
     if (useGroupScoring) WorldbookUnsupportedStrategy.groupScoring,
     if (characterFilter) WorldbookUnsupportedStrategy.characterFilter,
@@ -131,6 +128,7 @@ final class WorldbookEntryCompatibility {
     String? automationId,
     bool? vectorized,
     bool? useGroupScoring,
+    String? outletName,
   }) => WorldbookEntryCompatibility(
     document: document,
     sourceKey: sourceKey,
@@ -145,7 +143,7 @@ final class WorldbookEntryCompatibility {
     characterFilter: characterFilter,
     generationTypeFilter: generationTypeFilter,
     triggers: triggers,
-    outletName: outletName,
+    outletName: outletName ?? this.outletName,
   );
 
   List<Object?> get _values => [

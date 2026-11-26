@@ -4,7 +4,11 @@ import 'kernel_snapshot.dart';
 
 /// 宿主只返回批准的消息/变量投影，不含模型配置、凭据或 URL。
 abstract interface class KernelHostBridge {
-  Future<KernelSnapshot> snapshot();
+  /// 只声明已接到真实数据源的方法；授权集合不能代替实现集合。
+  Set<String> get supportedFeatures;
+  Set<String> get supportedMethods;
+
+  Future<KernelSnapshot> snapshot({required KernelWriteLease lease});
 
   /// 在原子提交点校验 revision、opId 幂等性和 lease.check()，持久化后才返回。
   Future<KernelSnapshot> replaceVariables({
@@ -25,13 +29,27 @@ abstract interface class KernelHostBridge {
   });
 }
 
+/// 会话元数据与资源独立于消息快照；只读资源可用不意味着 chat/vars 可用。
+abstract interface class KernelReadonlyHostBridge {
+  Future<Map<String, Object?>> dispatchRead(
+    String method,
+    Map<String, Object?> params, {
+    required KernelWriteLease lease,
+  });
+}
+
 final class KernelWriteLease {
-  KernelWriteLease();
+  KernelWriteLease({KernelWriteLease? parent, bool Function()? isCurrent})
+      : _parent = parent, _isCurrent = isCurrent;
+
+  final KernelWriteLease? _parent;
+  final bool Function()? _isCurrent;
   bool _active = true;
-  bool get isCurrent => _active;
+  bool get isCurrent => _active && (_parent?.isCurrent ?? true) &&
+      (_isCurrent?.call() ?? true);
 
   void check() {
-    if (!_active) {
+    if (!isCurrent) {
       KernelProtocol.fail(KernelError.unavailable);
     }
   }

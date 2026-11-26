@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../view_models/resource_import_view_model.dart';
+import 'preset_compatibility_notice.dart';
 import 'resource_form.dart';
 
 class ResourceImportPreviewDialog extends StatefulWidget {
@@ -89,6 +90,27 @@ class _ResourceImportPreviewDialogState
                             ExpansionTile(
                               title: const Text('查看正文'),
                               children: [SelectableText(value.text)],
+                            ),
+                          ],
+                        );
+                      }
+                      if (value is Preset && value.stSource != null) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            CheckboxListTile(
+                              title: Text(value.name),
+                              value: _model.selected(value),
+                              onChanged: _model.busy ? null : (selected) =>
+                                  _model.select(value, selected ?? false),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                              child: PresetCompatibilityNotice(
+                                key: ValueKey(value.id),
+                                preset: value,
+                                showOrder: true,
+                              ),
                             ),
                           ],
                         );

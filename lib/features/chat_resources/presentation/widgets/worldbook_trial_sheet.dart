@@ -80,7 +80,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
                     title: Text('试算范围'),
                     children: [
                       Text(
-                        '只使用打开时的草稿，不保存、不联网、不改变当前会话时序。使用默认扫描与预算、固定概率种子；角色名“角色”、用户名“用户”、时间固定为 2000-01-01 UTC。仅试算本书，不含预设与正则改写。目前不支持正则关键词，结果不保证与实际会话相同。',
+                        '只试算本书草稿，不保存、不联网。使用默认扫描与预算、固定概率种子；角色名“角色”、用户名“用户”、时间固定为 2000-01-01 UTC。没有角色、人设字段或作者备注；Outlet 仅展示聚合。未执行预设与正则，结果可能与会话不同。',
                       ),
                     ],
                   ),
@@ -151,7 +151,7 @@ class _TrialResult extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '预算计数 ${result.usedCharacters} / ${WorldbookTrial.settings.budget} · 注入正文 ${result.injectedCharacters} 字符（UTF-16）',
+          '预算计数 ${result.usedCharacters} / ${WorldbookTrial.settings.budget} · 普通位置正文 ${result.injectedCharacters} 字符（UTF-16）',
         ),
         for (final entry in result.entries)
           Text(entry.name.isEmpty ? '未命名词条' : entry.name),
@@ -161,6 +161,10 @@ class _TrialResult extends StatelessWidget {
           ('角色设定之后', result.lore.after.join('\n')),
           ('示例对话之前', result.lore.examplesTop.join('\n')),
           ('示例对话之后', result.lore.examplesBottom.join('\n')),
+          ('作者注释之前 · 需会话备注启用', result.lore.beforeAuthorNote.join('\n')),
+          ('作者注释之后 · 需会话备注启用', result.lore.afterAuthorNote.join('\n')),
+          for (final outlet in result.lore.outlets.entries)
+            ('Outlet · ${outlet.key} · 仅供宏引用', outlet.value.join('\n')),
           for (final block in result.lore.atDepth)
             (
               '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {

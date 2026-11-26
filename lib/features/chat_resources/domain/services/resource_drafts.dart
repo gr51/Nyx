@@ -38,6 +38,7 @@ Preset _duplicatePreset(Preset source, String id, String name) {
     name: name,
     prompts: [for (final prompt in source.prompts) prompt.copyWith(id: ids[prompt.id])],
     sampling: source.sampling,
+    contextTokens: source.contextTokens,
     newChatPrompt: source.newChatPrompt,
     newExampleChatPrompt: source.newExampleChatPrompt,
     squashSystemMessages: source.squashSystemMessages,

@@ -33,6 +33,7 @@ final class Preset extends CatalogResource {
     required super.name,
     required List<PresetPrompt> prompts,
     this.sampling = const SamplingParameters(),
+    this.contextTokens,
     this.newChatPrompt = '',
     this.newExampleChatPrompt = '',
     this.squashSystemMessages = false,
@@ -43,6 +44,9 @@ final class Preset extends CatalogResource {
   /// In request order. Exactly one of them is the history.
   final List<PresetPrompt> prompts;
   final SamplingParameters sampling;
+
+  /// Optional total context window for requests made with this preset.
+  final int? contextTokens;
 
   /// Sent as a system message right before the history; empty sends none.
   final String newChatPrompt;
@@ -66,6 +70,7 @@ final class Preset extends CatalogResource {
     String? name,
     List<PresetPrompt>? prompts,
     SamplingParameters? sampling,
+    int? Function()? contextTokens,
     String? newChatPrompt,
     String? newExampleChatPrompt,
     bool? squashSystemMessages,
@@ -76,6 +81,7 @@ final class Preset extends CatalogResource {
     name: name ?? this.name,
     prompts: prompts ?? this.prompts,
     sampling: sampling ?? this.sampling,
+    contextTokens: contextTokens == null ? this.contextTokens : contextTokens(),
     newChatPrompt: newChatPrompt ?? this.newChatPrompt,
     newExampleChatPrompt: newExampleChatPrompt ?? this.newExampleChatPrompt,
     squashSystemMessages: squashSystemMessages ?? this.squashSystemMessages,
@@ -90,6 +96,7 @@ final class Preset extends CatalogResource {
         other.name != name ||
         other.revision != revision ||
         other.sampling != sampling ||
+        other.contextTokens != contextTokens ||
         other.newChatPrompt != newChatPrompt ||
         other.newExampleChatPrompt != newExampleChatPrompt ||
         other.squashSystemMessages != squashSystemMessages ||
@@ -111,6 +118,7 @@ final class Preset extends CatalogResource {
     name,
     revision,
     sampling,
+    contextTokens,
     newChatPrompt,
     newExampleChatPrompt,
     squashSystemMessages,
@@ -212,7 +220,7 @@ final class RegexRule extends CatalogResource {
   /// Removed from what a group captured before it is put in.
   final List<String> trimStrings;
 
-  /// Full supported source targets, including targets that are export-only.
+  /// Known source targets, with a distinct runtime target for every entry.
   final List<RegexScriptPlacement> scriptPlacements;
   final RegexScriptType scriptType;
 
@@ -221,7 +229,7 @@ final class RegexRule extends CatalogResource {
 
   /// Projection used by the existing editor and every execution path.
   late final List<RegexPlacement> placements = List.unmodifiable([
-    for (final target in scriptPlacements) ?target.executionPlacement,
+    for (final target in scriptPlacements) target.executionPlacement,
   ]);
 
   bool get canExecute =>
@@ -277,7 +285,7 @@ final class RegexRule extends CatalogResource {
         scriptPlacements ??
         (placements == null
             ? this.scriptPlacements
-            : _withExecutionPlacements(placements)),
+            : placements.map(RegexScriptPlacement.fromExecution).toList()),
     scriptType: scriptType ?? this.scriptType,
     scriptSource: scriptSource == null ? this.scriptSource : scriptSource(),
     scope: scope ?? this.scope,
@@ -289,26 +297,6 @@ final class RegexRule extends CatalogResource {
     maxDepth: maxDepth == null ? this.maxDepth : maxDepth(),
     revision: revision ?? this.revision,
   );
-
-  List<RegexScriptPlacement> _withExecutionPlacements(List<RegexPlacement> next) {
-    final incoming = next.map(RegexScriptPlacement.fromExecution).iterator;
-    return [
-      for (final target in scriptPlacements)
-        if (target.executionPlacement == null)
-          target
-        else if (incoming.moveNext())
-          incoming.current,
-      ..._remaining(incoming),
-    ];
-  }
-
-  static Iterable<RegexScriptPlacement> _remaining(
-    Iterator<RegexScriptPlacement> incoming,
-  ) sync* {
-    while (incoming.moveNext()) {
-      yield incoming.current;
-    }
-  }
 
   @override
   bool operator ==(Object other) {

@@ -116,6 +116,9 @@ void _removePrivateFields(Map<String, dynamic> fields) {
   final extensions = fields['extensions'];
   if (extensions is! Map<String, dynamic>) return;
   extensions.remove('fav');
+  // Local CAS identities/activation fences are not portable character data.
+  // Keep tavern_helper.variables (and unknown extensions) on the public path.
+  extensions.remove('nyx_character_variables');
   final dsh = extensions['dsh_tavern'];
   final stage = dsh is Map<String, dynamic> ? dsh['stage'] : null;
   if (stage is Map<String, dynamic>) {

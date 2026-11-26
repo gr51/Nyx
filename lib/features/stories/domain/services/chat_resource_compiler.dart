@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
@@ -63,10 +64,10 @@ final class ChatResourceCompileResult {
 
 /// Pure, synchronous compilation from the conversation.
 ///
-/// Inputs are the conversation alone, without any prompt of the request, and
-/// must end in the current user prompt. Worldbooks scan the conversation as
-/// it is kept, never preset text or what rules make of it for sending; see
-/// [activateWorldbooks] for how entries are chosen.
+/// Messages are the conversation as kept, ending in the current user prompt.
+/// Opted-in match sources come from the session's macro values, including its
+/// character overrides; preset text and prompt-only rewrites are never scan
+/// sources. See [activateWorldbooks] for how entries are chosen.
 ///
 /// Compilation either returns a whole immutable plan or throws a typed
 /// failure without modifying any input.
@@ -123,6 +124,7 @@ final class ChatResourceCompiler {
               ? message.content
               : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
       ],
+      sources: _matchSources(macros),
       expand: macros == null ? null : (text) => expandMacros(text, macros),
       random: random,
       timing: timing,
@@ -156,6 +158,7 @@ final class ChatResourceCompiler {
               ? message.content
               : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
       ],
+      sources: _matchSources(macros),
       expand: macros == null ? null : (text) => expandMacros(text, macros),
       random: random,
       timing: timing,
@@ -165,6 +168,18 @@ final class ChatResourceCompiler {
     );
     return _compiled(resources, activation);
   }
+
+  Map<WorldbookMatchSource, String> _matchSources(MacroContext? macros) => {
+    for (final source in WorldbookMatchSource.values)
+      source: macros?.values[switch (source) {
+        WorldbookMatchSource.personaDescription => MacroValue.persona,
+        WorldbookMatchSource.characterDescription => MacroValue.description,
+        WorldbookMatchSource.characterPersonality => MacroValue.personality,
+        WorldbookMatchSource.characterDepthPrompt => MacroValue.depthPrompt,
+        WorldbookMatchSource.scenario => MacroValue.scenario,
+        WorldbookMatchSource.creatorNotes => MacroValue.creatorNotes,
+      }] ?? '',
+  };
 
   ChatResourceCompileResult _compiled(
     List<CatalogResource> resources,

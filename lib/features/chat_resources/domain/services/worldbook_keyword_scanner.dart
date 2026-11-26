@@ -1,12 +1,20 @@
-// 扫描世界书关键词，统一字面与附加键逻辑，正则仅经可中止的匹配器执行。
+// 按词条选择对话与角色人设来源扫描关键词，正则仅经可中止的匹配器执行。
+import '../models/worldbook_compatibility.dart';
 import '../models/worldbook_entry.dart';
 import '../models/worldbook_scan_settings.dart';
 import 'regex_matcher.dart';
 import 'regex_pattern.dart';
 
 final class WorldbookKeywordScanner {
-  WorldbookKeywordScanner(this._messages, this._settings, this._expand);
+  WorldbookKeywordScanner(
+    this._messages,
+    this._settings,
+    this._expand, {
+    Map<WorldbookMatchSource, String> sources = const {},
+  }) : _sources = sources;
   final List<String> _messages;
+  final Map<WorldbookMatchSource, String> _sources;
+  final _expandedSources = <WorldbookMatchSource, String>{};
   final WorldbookScanSettings _settings;
   final String Function(String) _expand;
   final _recursion = <String>[];
@@ -35,14 +43,24 @@ final class WorldbookKeywordScanner {
       WorldbookEntry.maxScanDepth,
     );
     if (depth <= 0) return null;
-    return _texts[depth] ??= [
+    final history = _texts[depth] ??= [
       ..._messages
           .skip((_messages.length - depth).clamp(0, _messages.length))
           .toList()
           .reversed,
-      if (_includeRecursion) ..._recursion,
     ].join('\n');
+    return [
+      history,
+      for (final source in _sourceOrder)
+        if (entry.compatibility.matchSources.contains(source) &&
+            _sourceText(source).isNotEmpty)
+          _sourceText(source),
+      if (_includeRecursion) ..._recursion,
+    ].join('\n\u0001');
   }
+
+  String _sourceText(WorldbookMatchSource source) =>
+      _expandedSources[source] ??= _expand(_sources[source] ?? '').trim();
 
   /// Compatibility path for synchronous offline callers: valid regex keys do
   /// not match. Matching untrusted expressions is never attempted here.
@@ -116,6 +134,15 @@ final class WorldbookKeywordScanner {
     return false;
   }
 }
+
+const _sourceOrder = [
+  WorldbookMatchSource.personaDescription,
+  WorldbookMatchSource.characterDescription,
+  WorldbookMatchSource.characterPersonality,
+  WorldbookMatchSource.characterDepthPrompt,
+  WorldbookMatchSource.scenario,
+  WorldbookMatchSource.creatorNotes,
+];
 
 final _whitespace = RegExp(r'\s');
 bool _isWordUnit(int unit) =>

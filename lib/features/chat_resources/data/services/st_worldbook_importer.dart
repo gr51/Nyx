@@ -208,8 +208,7 @@ WorldbookEntry projectStWorldbookEntry(
         final List list => list.whereType<String>().take(64).toList(),
         _ => const [],
       },
-      outletName: importLine(field('outletName', 'outlet_name'),
-          max: ResourceCatalogLimits.keyLength),
+      outletName: stWorldbookOutletName(field('outletName', 'outlet_name')),
     ),
   );
 }
@@ -222,6 +221,11 @@ const stMatchFields = <WorldbookMatchSource, (String, String)>{
   WorldbookMatchSource.creatorNotes: ('matchCreatorNotes', 'match_creator_notes'),
   WorldbookMatchSource.personaDescription: ('matchPersonaDescription', 'match_persona_description'),
 };
+
+// Outlet names are identifiers: never truncate or normalize one into another.
+String stWorldbookOutletName(Object? value) => value is String &&
+    value.length <= ResourceCatalogLimits.keyLength &&
+    !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) ? value : '';
 
 bool _hasFilter(Object? filter) => filter is Map &&
     [filter['names'], filter['tags']].any((value) => value is List && value.isNotEmpty);

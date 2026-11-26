@@ -1,4 +1,5 @@
-// 校验独立兼容面的有界输入，仅在虚拟 HTTPS 源上提供内存文档和静态资产。
+// 提供单会话文档、已登记离线资源和一次性 iframe 票据的安全映射。
+// 为单会话兼容面提供可撤销文档票据和精确离线资源映射，任何未登记请求均拒绝。
 package app.nyx.nyx.compatibility
 
 import android.webkit.WebResourceRequest
@@ -7,15 +8,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class CompatibilityRejection(val code: String) : Exception("Compatibility operation rejected")
 
 internal fun rejectUnless(condition: Boolean, code: String = "invalid_input") {
-    if (!condition) {
-        throw CompatibilityRejection(code)
-    }
+    if (!condition) throw CompatibilityRejection(code)
 }
 
 internal class CompatibilityResources(input: Map<*, *>) {
@@ -25,48 +23,28 @@ internal class CompatibilityResources(input: Map<*, *>) {
     val epoch: Long
     val generation: Long
     val scope: Map<String, Any>
-    private val documents: Map<String, String>
-    private val files: Map<String, ByteArray>
-    private val aliases: Map<String, String>
-    private class Ticket(val url: String) {
+    private var documents: List<CompatibilityDocument>
+    private var files: Map<String, ByteArray>
+    private var aliases: Map<String, String>
+    private class Ticket(val url: String, val document: CompatibilityDocument) {
         val unused = AtomicBoolean(true)
     }
-    private val tickets = ConcurrentHashMap<String, Ticket>()
-    private var revision = 0L // 仅 UI 线程修改；请求线程只读取不可变 Ticket。
+    private val tickets = mutableMapOf<String, Ticket>()
+    var revision = 1L
+        private set
+    private var ticketSerial = 0L
+    private var closed = false
     private val firstPage = AtomicBoolean(true)
 
     init {
         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "frames", "files", "aliases"))
-        sessionId = (input["sessionId"] as? String)?.also {
-            rejectUnless(identifier.matches(it))
-        } ?: throw CompatibilityRejection("invalid_input")
-        epoch = integer(input["epoch"], 0)
-        generation = integer(input["generation"], 1)
+        sessionId = (input["sessionId"] as? String)?.also { rejectUnless(identifier.matches(it)) }
+            ?: throw CompatibilityRejection("invalid_input")
+        epoch = compatibilityInteger(input["epoch"], 0)
+        generation = compatibilityInteger(input["generation"], 1)
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
-
-        val frames = input["frames"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
-        rejectUnless(frames.size <= 16, "input_too_large")
-        var documentBytes = 0L
-        documents = frames.associate { entry ->
-            val frame = entry as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
-            rejectUnless(frame.keys == setOf("id", "document"))
-            val id = frame["id"] as? String ?: throw CompatibilityRejection("invalid_input")
-            val document = frame["document"] as? String ?: throw CompatibilityRejection("invalid_input")
-            rejectUnless(identifier.matches(id))
-            rejectUnless(document.length <= 262144, "input_too_large")
-            val size = document.toByteArray(Charsets.UTF_8).size
-            documentBytes += size
-            rejectUnless(size <= 262144 && documentBytes <= 1048576, "input_too_large")
-            // Dart 检测不是安全边界；原生仍只接受完整根文档，真正隔离由响应 CSP 负责。
-            rejectUnless(completeStart.containsMatchIn(document.trim()) &&
-                completeEnd.containsMatchIn(document.trim()) && bodyOrHead.containsMatchIn(document))
-            id to document
-        }
-        rejectUnless(documents.size == frames.size)
-        for (id in documents.keys) {
-            tickets[id] = Ticket("$origin/frame/$id/0")
-        }
-
+        documents = compatibilityDocuments(input["frames"])
+        documents.forEach { tickets[it.id] = Ticket(nextUrl(it.id), it) }
         val rawFiles = input["files"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
         rejectUnless(rawFiles.size <= 64, "input_too_large")
         var assetBytes = 0L
@@ -90,61 +68,95 @@ internal class CompatibilityResources(input: Map<*, *>) {
     fun matches(input: Map<*, *>): Boolean = input["sessionId"] == sessionId &&
         validInteger(input["epoch"], epoch) && validInteger(input["generation"], generation)
 
-    fun hasDocument(id: String) = id in documents
+    @Synchronized fun hasDocument(id: String) = documents.any { it.id == id }
+    @Synchronized fun frameToken(id: String): Any? = tickets[id]
+    @Synchronized fun frameUrl(id: String): String? = tickets[id]?.url
+    @Synchronized fun revokeFrame(id: String) { tickets.remove(id) }
 
-    fun frameToken(id: String): Any? = tickets[id]
+    private fun nextUrl(id: String) = "$origin/frame/$id/${++ticketSerial}"
 
-    fun revokeFrame(id: String) {
-        tickets.remove(id)
+    @Synchronized fun rebuildFrame(id: String): JSONObject {
+        val document = documents.firstOrNull { it.id == id } ?: throw CompatibilityRejection("invalid_input")
+        val ticket = Ticket(nextUrl(id), document)
+        tickets[id] = ticket
+        return document.descriptor(ticket.url)
     }
 
-    fun rebuildFrame(id: String): String {
-        rejectUnless(id in documents)
-        val url = "$origin/frame/$id/${++revision}"
-        tickets[id] = Ticket(url)
-        return url
-    }
-
-    fun allowFrameNavigation(url: String): Boolean =
-        tickets.values.any { it.url == url && it.unused.get() }
-
-    fun serve(request: WebResourceRequest): WebResourceResponse {
-        val url = request.url.toString()
-        if (request.method != "GET") {
-            return denied()
-        }
-        if (request.isForMainFrame) {
-            return if (url == page && firstPage.compareAndSet(true, false)) {
-                response("text/html", surfaceHtml.toByteArray(), hostPolicy)
-            } else {
-                denied()
+    /// 整批校验后发布；未变化的票据保留，正文、选中回复或变量变化只重建对应 iframe。
+    @Synchronized fun replace(raw: Any?, nextRevision: Long): JSONObject {
+        rejectUnless(!closed && nextRevision > revision)
+        val next = compatibilityDocuments(raw)
+        val retained = next.map { it.id }.toSet()
+        tickets.keys.retainAll(retained)
+        for (document in next) {
+            if (tickets[document.id]?.document != document) {
+                tickets[document.id] = Ticket(nextUrl(document.id), document)
             }
         }
-        if (url == "$origin/host.js") {
-            val config = JSONObject().put("frames", JSONArray().apply {
-                for (id in documents.keys) {
-                    put(JSONObject().put("id", id).put("url", "$origin/frame/$id/0"))
-                }
-            })
-            return response("text/javascript", compatibilityBootstrap(config).toByteArray(), hostPolicy)
-        }
-        if (url == "$origin/host.css") {
-            return response("text/css", surfaceCss.toByteArray(), hostPolicy)
-        }
-        val ticket = tickets.entries.firstOrNull { it.value.url == url }
-        if (ticket != null && ticket.value.unused.compareAndSet(true, false)) {
-            val document = documents.getValue(ticket.key)
-            return response("text/html", document.toByteArray(Charsets.UTF_8), documentPolicy)
-        }
+        documents = next
+        revision = nextRevision
+        return configuration()
+    }
+
+    @Synchronized fun configuration(): JSONObject = JSONObject()
+        .put("revision", revision)
+        .put("frames", JSONArray().apply {
+            for (document in documents) {
+                tickets[document.id]?.let { put(document.descriptor(it.url)) }
+            }
+        })
+        .put("assets", JSONArray().apply {
+            for (name in files.keys) {
+                put("$origin/assets/$name")
+                put("$ASSET_ORIGIN/assets/$name")
+            }
+            aliases.keys.forEach { put(it) }
+        })
+        .put("stylesheet", if ("nyx/document-v1.css" in files)
+            "$ASSET_ORIGIN/assets/nyx/document-v1.css" else JSONObject.NULL)
+
+    @Synchronized fun allowFrameNavigation(url: String): Boolean =
+        !closed && tickets.values.any { it.url == url && it.unused.get() }
+
+    /// 精确匹配，不规范化查询串、百分号或点段；没有通配域、文件地址或网络回退。
+    private fun resolve(url: String): String? {
+        if (url.length > 512) return null
         val name = when {
             url.startsWith("$origin/assets/") -> url.removePrefix("$origin/assets/")
             url.startsWith("$ASSET_ORIGIN/assets/") -> url.removePrefix("$ASSET_ORIGIN/assets/")
             else -> aliases[url]
         }
-        val assetName = name ?: return denied()
-        val data = files[assetName] ?: return denied()
-        val type = mime[assetName.substringAfterLast('.')] ?: return denied()
-        return response(type, data, documentPolicy)
+        return name?.takeIf { it in files }
+    }
+
+    @Synchronized fun serve(request: WebResourceRequest): WebResourceResponse {
+        if (closed || request.method != "GET") return denied()
+        val url = request.url.toString()
+        if (request.isForMainFrame) {
+            return if (url == page && firstPage.compareAndSet(true, false)) {
+                response("text/html", surfaceHtml.toByteArray(Charsets.UTF_8), hostPolicy)
+            } else denied()
+        }
+        if (url == "$origin/host.js") {
+            return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
+        }
+        if (url == "$origin/host.css") {
+            return response("text/css", surfaceCss.toByteArray(Charsets.UTF_8), hostPolicy)
+        }
+        val ticket = tickets.values.firstOrNull { it.url == url }
+        if (ticket != null && ticket.unused.compareAndSet(true, false)) {
+            return response("text/html", ticket.document.html.toByteArray(Charsets.UTF_8), documentPolicy)
+        }
+        val name = resolve(url) ?: return denied()
+        return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
+    }
+
+    @Synchronized fun close() {
+        closed = true
+        tickets.clear()
+        documents = emptyList()
+        files = emptyMap()
+        aliases = emptyMap()
     }
 
     private val commonPolicy = "default-src 'none'; connect-src 'none'; worker-src 'none'; " +
@@ -152,7 +164,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
         "manifest-src 'none'; webrtc 'block'; "
     private val hostPolicy get() = commonPolicy + "script-src 'self'; style-src 'self'; " +
         "frame-src 'self'; frame-ancestors 'none'"
-    // 仅宿主脚本可运行。卡片文档脚本、事件属性、嵌套 frame 及导航均无执行授权。
+    // 双重隔离：没有 allow-scripts；即使文档写自己的 CSP，也只能进一步收紧响应策略。
     private val documentPolicy get(): String {
         val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ")
         return commonPolicy + "script-src 'none'; style-src 'unsafe-inline' $sources; " +
@@ -164,12 +176,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
         type, if (type.startsWith("text/")) "utf-8" else null, code,
         if (code == 200) "OK" else "Forbidden",
         mapOf(
-            "Content-Security-Policy" to policy,
-            "Cache-Control" to "no-store",
-            "Referrer-Policy" to "no-referrer",
-            "X-Content-Type-Options" to "nosniff",
-            "X-DNS-Prefetch-Control" to "off",
-            "Access-Control-Allow-Origin" to origin,
+            "Content-Security-Policy" to policy, "Cache-Control" to "no-store",
+            "Referrer-Policy" to "no-referrer", "X-Content-Type-Options" to "nosniff",
+            "X-DNS-Prefetch-Control" to "off", "Access-Control-Allow-Origin" to origin,
             "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), usb=(), payment=(), display-capture=()",
         ), data.inputStream(),
     )
@@ -181,35 +190,23 @@ internal class CompatibilityResources(input: Map<*, *>) {
         val identifier = Regex("[A-Za-z0-9_-]{1,128}")
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
         private val aliasPattern = Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*")
-        private val completeStart = Regex("^(?:<!doctype\\s+html\\s*>\\s*)?<html(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
-        private val completeEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)
-        private val bodyOrHead = Regex("<(?:head|body)(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
         private val mime = mapOf("css" to "text/css", "png" to "image/png", "jpg" to "image/jpeg",
             "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp",
             "woff" to "font/woff", "woff2" to "font/woff2")
         private val surfaceHtml = "<!doctype html><html><head><meta name='viewport' " +
             "content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/host.css'>" +
             "</head><body><main id='frames'></main><script src='/host.js'></script></body></html>"
-        private val surfaceCss = "html,body{margin:0;background:transparent}main{width:100%}" +
-            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden}"
+        private val surfaceCss = "html,body{margin:0;background:transparent;width:100%;overflow-x:hidden;overflow-anchor:none}" +
+            "main,section{width:100%;min-width:0}iframe{display:block;width:100%;border:0;height:1px;overflow:hidden}"
 
         private fun validAlias(url: String): Boolean {
-            if (url.length > 512 || !aliasPattern.matches(url) || url.startsWith("$ASSET_ORIGIN/")) {
-                return false
-            }
+            if (url.length > 512 || !aliasPattern.matches(url) || url.startsWith("$ASSET_ORIGIN/")) return false
             return try {
                 val uri = URI(url)
                 !uri.host.isNullOrEmpty() && uri.rawUserInfo == null && uri.port == -1 &&
                     uri.rawQuery == null && uri.rawFragment == null &&
                     uri.path.split('/').none { it == "." || it == ".." }
-            } catch (_: Exception) {
-                false
-            }
-        }
-
-        private fun integer(value: Any?, minimum: Long): Long {
-            rejectUnless(value is Int || value is Long)
-            return (value as Number).toLong().also { rejectUnless(it in minimum..9007199254740991L) }
+            } catch (_: Exception) { false }
         }
 
         private fun validInteger(value: Any?, expected: Long): Boolean =

@@ -21,6 +21,7 @@ final class WorldbookEntryDraft {
       delay = TextEditingController(text: '${initial.delay ?? ''}'),
       group = TextEditingController(text: initial.group),
       groupWeight = TextEditingController(text: '${initial.groupWeight}'),
+      outletName = TextEditingController(text: initial.compatibility.outletName),
       choices = ValueNotifier(initial);
 
   /// The entry as it was opened.
@@ -43,6 +44,7 @@ final class WorldbookEntryDraft {
   final TextEditingController delay;
   final TextEditingController group;
   final TextEditingController groupWeight;
+  final TextEditingController outletName;
 
   /// Everything that is chosen rather than typed, held as an entry of which
   /// only those fields are read.
@@ -62,6 +64,7 @@ final class WorldbookEntryDraft {
     delay,
     group,
     groupWeight,
+    outletName,
   ];
 
   /// Notifies whenever [value] may have changed.
@@ -72,32 +75,39 @@ final class WorldbookEntryDraft {
 
   /// What the page says. A field that is hidden goes unchecked, so one that
   /// does not hold a usable value counts as left the way it was opened.
-  WorldbookEntry get value => choices.value.copyWith(
-    name: name.text.trim(),
-    keys: _keys(keys, initial.keys),
-    secondaryKeys: _keys(secondaryKeys, initial.secondaryKeys),
-    content: content.text,
-    depth: _number(depth, 0, WorldbookEntry.maxDepth) ?? initial.depth,
-    order: _number(order, 0, WorldbookEntry.maxOrder) ?? initial.order,
-    probability: _number(probability, 0, 100) ?? initial.probability,
-    scanDepth: () => scanDepth.text.isEmpty
-        ? null
-        : _number(scanDepth, 0, WorldbookEntry.maxScanDepth) ??
-              initial.scanDepth,
-    sticky: () => sticky.text.isEmpty
-        ? null
-        : _number(sticky, 0, WorldbookEntry.maxTiming) ?? initial.sticky,
-    cooldown: () => cooldown.text.isEmpty
-        ? null
-        : _number(cooldown, 0, WorldbookEntry.maxTiming) ?? initial.cooldown,
-    delay: () => delay.text.isEmpty
-        ? null
-        : _number(delay, 0, WorldbookEntry.maxTiming) ?? initial.delay,
-    group: group.text.trim(),
-    groupWeight:
-        _number(groupWeight, 1, WorldbookEntry.maxGroupWeight) ??
-        initial.groupWeight,
-  );
+  WorldbookEntry get value {
+    final chosen = choices.value;
+    final compatibility = chosen.compatibility.outletName == outletName.text
+        ? chosen.compatibility
+        : chosen.compatibility.copyWith(outletName: outletName.text);
+    return chosen.copyWith(
+      name: name.text.trim(),
+      keys: _keys(keys, initial.keys),
+      secondaryKeys: _keys(secondaryKeys, initial.secondaryKeys),
+      content: content.text,
+      compatibility: compatibility,
+      depth: _number(depth, 0, WorldbookEntry.maxDepth) ?? initial.depth,
+      order: _number(order, 0, WorldbookEntry.maxOrder) ?? initial.order,
+      probability: _number(probability, 0, 100) ?? initial.probability,
+      scanDepth: () => scanDepth.text.isEmpty
+          ? null
+          : _number(scanDepth, 0, WorldbookEntry.maxScanDepth) ??
+                initial.scanDepth,
+      sticky: () => sticky.text.isEmpty
+          ? null
+          : _number(sticky, 0, WorldbookEntry.maxTiming) ?? initial.sticky,
+      cooldown: () => cooldown.text.isEmpty
+          ? null
+          : _number(cooldown, 0, WorldbookEntry.maxTiming) ?? initial.cooldown,
+      delay: () => delay.text.isEmpty
+          ? null
+          : _number(delay, 0, WorldbookEntry.maxTiming) ?? initial.delay,
+      group: group.text.trim(),
+      groupWeight:
+          _number(groupWeight, 1, WorldbookEntry.maxGroupWeight) ??
+          initial.groupWeight,
+    );
+  }
 
   void dispose() {
     for (final controller in _controllers) {

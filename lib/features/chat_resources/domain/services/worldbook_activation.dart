@@ -5,6 +5,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../models/activated_lore.dart';
 import '../models/resource_catalog_snapshot.dart';
+import '../models/worldbook_compatibility.dart';
 import '../models/worldbook_entry.dart';
 import '../models/worldbook_timing.dart';
 import '../models/worldbook_scan_settings.dart';
@@ -26,6 +27,7 @@ final class WorldbookActivationResult {
 ActivatedLore activateWorldbooks({
   required List<Worldbook> books,
   required List<String> messages,
+  Map<WorldbookMatchSource, String> sources = const {},
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
@@ -33,6 +35,7 @@ ActivatedLore activateWorldbooks({
 }) => evaluateWorldbooks(
   books: books,
   messages: messages,
+  sources: sources,
   settings: settings,
   expand: expand,
   random: random,
@@ -44,6 +47,7 @@ ActivatedLore activateWorldbooks({
 WorldbookActivationResult evaluateWorldbooks({
   required List<Worldbook> books,
   required List<String> messages,
+  Map<WorldbookMatchSource, String> sources = const {},
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
@@ -55,6 +59,7 @@ WorldbookActivationResult evaluateWorldbooks({
   for (final probe in _evaluation(
     books: books,
     messages: messages,
+    sources: sources,
     settings: settings,
     expand: expand,
     random: random,
@@ -71,6 +76,7 @@ WorldbookActivationResult evaluateWorldbooks({
 Future<WorldbookActivationResult> evaluateWorldbooksAsync({
   required List<Worldbook> books,
   required List<String> messages,
+  Map<WorldbookMatchSource, String> sources = const {},
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
@@ -83,6 +89,7 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
   for (final probe in _evaluation(
     books: books,
     messages: messages,
+    sources: sources,
     settings: settings,
     expand: expand,
     random: random,
@@ -110,6 +117,7 @@ final class _MatchProbe {
 Iterable<_MatchProbe> _evaluation({
   required List<Worldbook> books,
   required List<String> messages,
+  Map<WorldbookMatchSource, String> sources = const {},
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   String Function(String text)? expand,
   Random? random,
@@ -121,7 +129,9 @@ Iterable<_MatchProbe> _evaluation({
   final entries = _candidates(books);
   final dice = random ?? Random();
   String expanded(String text) => expand == null ? text : expand(text);
-  final scan = WorldbookKeywordScanner(messages, settings, expanded);
+  final scan = WorldbookKeywordScanner(
+    messages, settings, expanded, sources: sources,
+  );
   final count = messageCount ?? messages.length;
   if (count < 0) {
     throw ArgumentError.value(count, 'messageCount');
@@ -378,11 +388,26 @@ ActivatedLore _byPosition(
   }
   final lists = <WorldbookPosition, List<String>>{};
   final depths = <(int, PromptRole), List<String>>{};
+  final beforeAuthorNote = <String>[];
+  final afterAuthorNote = <String>[];
+  final outlets = <String, List<String>>{};
   for (final candidate in ascending) {
     final entry = candidate.entry;
     final text = activated[candidate]!;
     if (text.trim().isEmpty) {
       continue;
+    }
+    switch (entry.compatibility.position) {
+      case WorldbookExternalPosition.beforeAuthorNote:
+        beforeAuthorNote.add(text);
+        continue;
+      case WorldbookExternalPosition.afterAuthorNote:
+        afterAuthorNote.add(text);
+        continue;
+      case WorldbookExternalPosition.outlet || WorldbookExternalPosition.unknown:
+        continue;
+      case null:
+        break;
     }
     if (entry.position == WorldbookPosition.atDepth) {
       (depths[(entry.depth, entry.role)] ??= []).add(text);
@@ -390,7 +415,21 @@ ActivatedLore _byPosition(
       (lists[entry.position] ??= []).add(text);
     }
   }
+  // ST places each already-sorted activation at the front of its outlet.
+  // The final outlet order is therefore the same ascending prompt order used
+  // by before/after/example positions, unlike activation priority order.
+  for (final candidate in ascending) {
+    final compatibility = candidate.entry.compatibility;
+    final text = activated[candidate];
+    if (compatibility.position == WorldbookExternalPosition.outlet &&
+        compatibility.outletName.isNotEmpty && text != null && text.trim().isNotEmpty) {
+      (outlets[compatibility.outletName] ??= []).add(text);
+    }
+  }
   return ActivatedLore(
+    beforeAuthorNote: beforeAuthorNote,
+    afterAuthorNote: afterAuthorNote,
+    outlets: outlets,
     before: lists[WorldbookPosition.beforeCharacter] ?? const [],
     after: lists[WorldbookPosition.afterCharacter] ?? const [],
     examplesTop: lists[WorldbookPosition.examplesTop] ?? const [],

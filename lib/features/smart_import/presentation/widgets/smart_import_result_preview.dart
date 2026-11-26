@@ -1,5 +1,7 @@
 // 展示内容识别后的角色或资源摘要，并为专用导入格式给出对应入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/presentation/widgets/preset_compatibility_notice.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
@@ -19,6 +21,8 @@ class SmartImportResultPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final draft = preview.characterDraft;
+    final presets = (preview.bundle?.presets ?? preview.resources.whereType<Preset>())
+        .where((preset) => preset.stSource != null).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -72,6 +76,22 @@ class SmartImportResultPreview extends StatelessWidget {
             SmartImportKind.modelConfiguration => '请在模型配置页导入此文件。',
             _ => '请选择支持的导入文件。',
           }, style: theme.textTheme.bodyMedium),
+        for (final preset in presets)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (presets.length > 1)
+                  Text(preset.name, style: theme.textTheme.labelMedium),
+                PresetCompatibilityNotice(
+                  key: ValueKey(preset.id),
+                  preset: preset,
+                  showOrder: true,
+                ),
+              ],
+            ),
+          ),
       ],
     );
   }

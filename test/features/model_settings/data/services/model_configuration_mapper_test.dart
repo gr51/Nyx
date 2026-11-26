@@ -12,7 +12,7 @@ void main() {
     final configuration = ModelConfiguration(revision: 7, providers: [_provider()]);
     final encoded = ModelConfigurationMapper.encode(configuration);
     final document = jsonDecode(encoded) as Map<String, dynamic>;
-    expect(document['version'], 3);
+    expect(document['version'], 4);
     final raw = (document['providers'] as List).single as Map;
     expect(raw.keys.toSet(), {'id', 'name', 'baseUrl', 'apiKey', 'modelIds', 'headers', 'extraBody'});
     expect(raw['headers'], {'X-Key': 'private-header', 'Authorization': ''});
@@ -39,7 +39,7 @@ void main() {
       expect(provider.extraBody, isEmpty);
       expect(provider.apiKey, 'old-key');
       final rewritten = jsonDecode(ModelConfigurationMapper.encode(decoded)) as Map;
-      expect(rewritten['version'], 3);
+      expect(rewritten['version'], 4);
       expect((rewritten['providers'] as List).single['headers'], isEmpty);
       expect((rewritten['providers'] as List).single['extraBody'], isEmpty);
     }
@@ -58,7 +58,7 @@ void main() {
     _rawProvider(unknown)['unknown'] = null;
     _expectLoadFailure(unknown);
     _expectLoadFailure(_document(3)..['unknown'] = null);
-    _expectLoadFailure(_document(4));
+    _expectLoadFailure(_document(5));
     _expectLoadFailure(_document(3)..['version'] = 3.0);
   });
 

@@ -1,4 +1,4 @@
-// 在三种聊天排版间共享草稿与消息，同时传递会话加载期间的输入保护。
+// 组装三种聊天排版与有界消息兼容面，保留独立输入区、原生滚动和正文操作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -38,6 +38,7 @@ class ChatConversation extends StatefulWidget {
     this.onStop,
     this.status,
     this.pluginPanel,
+    this.wrapTranscript,
     this.inputEnabled = true,
   });
 
@@ -59,6 +60,10 @@ class ChatConversation extends StatefulWidget {
   final VoidCallback? onStop;
   final Widget? status;
   final Widget? pluginPanel;
+
+  /// Wraps only the bounded transcript in the bubble and novel layouts.
+  final Widget Function(Widget transcript, {required bool active})?
+      wrapTranscript;
   final bool inputEnabled;
 
   @override
@@ -240,6 +245,44 @@ class _ChatConversationState extends State<ChatConversation> {
     );
   }
 
+  Widget _buildTranscript(List<Widget> messages) {
+    if (widget.searchOpen) {
+      return ChatSearchTranscript(
+        header: widget.header,
+        emptyState: widget.emptyState,
+        status: widget.status,
+        onClose: widget.onCloseSearch ?? () {},
+        onQueryChanged: widget.onSearchQueryChanged,
+        messages: messages,
+      );
+    }
+    if (widget.bookmarkTarget case final target?) {
+      return ChatBookmarkTranscript(
+        header: widget.header,
+        messages: messages,
+        target: target,
+        request: widget.bookmarkRequest,
+        onClose: widget.onCloseBookmark ?? () {},
+        status: widget.status,
+      );
+    }
+    final wrap = widget.wrapTranscript;
+    final transcript = ChatTranscript(
+      header: wrap == null ? widget.header : const SizedBox.shrink(),
+      emptyState: widget.emptyState,
+      status: widget.status,
+      latestRequest: _latestRequest,
+      messages: messages,
+    );
+    if (wrap == null) return transcript;
+    return Column(
+      children: [
+        widget.header,
+        Expanded(child: wrap(transcript, active: !_expanded)),
+      ],
+    );
+  }
+
   Widget _buildConversation(Widget editor) {
     final turn =
         !widget.searchOpen &&
@@ -296,33 +339,7 @@ class _ChatConversationState extends State<ChatConversation> {
         const AppearanceBackdrop(),
         Column(
           children: [
-            Expanded(
-              child: widget.searchOpen
-                  ? ChatSearchTranscript(
-                      header: widget.header,
-                      emptyState: widget.emptyState,
-                      status: widget.status,
-                      onClose: widget.onCloseSearch ?? () {},
-                      onQueryChanged: widget.onSearchQueryChanged,
-                      messages: messages,
-                    )
-                  : widget.bookmarkTarget != null
-                  ? ChatBookmarkTranscript(
-                      header: widget.header,
-                      messages: messages,
-                      target: widget.bookmarkTarget!,
-                      request: widget.bookmarkRequest,
-                      onClose: widget.onCloseBookmark ?? () {},
-                      status: widget.status,
-                    )
-                  : ChatTranscript(
-                      header: widget.header,
-                      emptyState: widget.emptyState,
-                      status: widget.status,
-                      latestRequest: _latestRequest,
-                      messages: messages,
-                    ),
-            ),
+            Expanded(child: _buildTranscript(messages)),
             ?widget.pluginPanel,
             ChatComposer(
               controller: _draft,

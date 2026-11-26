@@ -7,6 +7,7 @@ abstract final class ResourceCatalogLimits {
   static const name = 96;
   static const prompts = 256;
   static const promptContent = 32768;
+  static const contextTokens = 2000000;
 
   /// All prompt text of one preset together.
   static const presetContent = 262144;

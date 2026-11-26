@@ -19,7 +19,7 @@ void main() {
     final text = ModelConfigurationExchange.encode(source);
     expect(text, isNot(contains('private')));
     final document = jsonDecode(text) as Map;
-    expect(document['version'], 2);
+    expect(document['version'], 3);
     final raw = (document['providers'] as List).single as Map;
     expect(raw.keys.toSet(), {'id', 'name', 'baseUrl', 'modelIds', 'headers', 'extraBody'});
     expect(raw['headers'], ['X-Key', 'authorization']);

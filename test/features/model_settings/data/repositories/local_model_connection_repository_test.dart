@@ -57,7 +57,7 @@ void main() {
     expect(store.writeAttempts, 1);
     expect(store.readAttempts, 2);
     final record = jsonDecode(store.value!) as Map<String, dynamic>;
-    expect(record['version'], 3);
+    expect(record['version'], 4);
     final providers = record['providers'] as List;
     expect(providers, hasLength(1));
     expect(providers.single['baseUrl'], _connection.baseUrl);

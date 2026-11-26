@@ -34,10 +34,19 @@ String worldbookExternalPositionLabel(WorldbookExternalPosition position) =>
       WorldbookExternalPosition.unknown => '未识别的位置',
     };
 
+String worldbookMatchSourceLabel(WorldbookMatchSource source) => switch (source) {
+  WorldbookMatchSource.characterDescription => '角色描述',
+  WorldbookMatchSource.characterPersonality => '角色性格',
+  WorldbookMatchSource.characterDepthPrompt => '角色深度提示',
+  WorldbookMatchSource.scenario => '场景',
+  WorldbookMatchSource.creatorNotes => '创作者备注',
+  WorldbookMatchSource.personaDescription => '用户人设',
+};
+
 String worldbookUnsupportedLabel(WorldbookUnsupportedStrategy strategy) =>
     switch (strategy) {
       WorldbookUnsupportedStrategy.authorNotePosition => '作者注释位置',
-      WorldbookUnsupportedStrategy.outlet => 'Outlet 插槽',
+      WorldbookUnsupportedStrategy.outlet => 'Outlet 插槽名称为空或无效',
       WorldbookUnsupportedStrategy.unknownPosition => '未识别的位置',
       WorldbookUnsupportedStrategy.additionalMatchSources => '额外匹配来源',
       WorldbookUnsupportedStrategy.vectorMatching => '向量匹配',
@@ -64,7 +73,8 @@ String worldbookEntrySummary(WorldbookEntry entry) {
       entry.keys.join('、'),
     external == null && entry.position == WorldbookPosition.atDepth
         ? '$position，深度 ${entry.depth}'
-        : position,
+        : external == WorldbookExternalPosition.outlet && entry.compatibility.outletName.isNotEmpty
+            ? '$position · ${entry.compatibility.outletName}' : position,
     '次序 ${entry.order}',
     if (entry.compatibility.useProbability && entry.probability < 100)
       '概率 ${entry.probability}%',

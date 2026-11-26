@@ -116,6 +116,18 @@ final class ModelSettingsViewModel extends ChangeNotifier {
     }
   }
 
+  Future<ModelConfiguration?> setContextTokens(
+    int? value, {
+    required ModelConfiguration expected,
+  }) async {
+    if (!identical(_configuration, expected)) {
+      _error = '配置已变化，请重新打开预算设置。';
+      notifyListeners();
+      return null;
+    }
+    return commit(expected.withContextTokens(value));
+  }
+
   Future<ModelConfiguration?> select(ModelTarget? target) =>
       commit(configuration.select(target));
 

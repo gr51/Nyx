@@ -62,11 +62,13 @@ void main() {
       expect(migrated.scriptType, RegexScriptType.global);
       expect(migrated.scriptSource, isNull);
       expect(migrated.scriptPlacements, [
+        RegexScriptPlacement.slashCommand,
         RegexScriptPlacement.userInput,
+        RegexScriptPlacement.reasoning,
       ]);
       final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
           as Map<String, dynamic>;
-      expect(written['version'], 10);
+      expect(written['version'], 11);
       final writtenRule = (written['regexRules'] as List).single;
       expect(writtenRule.containsKey('scriptSource'), isTrue);
     }
@@ -100,10 +102,10 @@ void main() {
     expect(loaded.regexRules.single, _snapshot().regexRules.single);
     final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
         as Map<String, dynamic>;
-    expect(written['version'], 10);
+    expect(written['version'], 11);
     final rule = (written['regexRules'] as List).single as Map<String, dynamic>;
     expect(rule['scriptPlacements'], ['slashCommand', 'userInput', 'reasoning']);
-    expect(rule['placements'], ['userInput']);
+    expect(rule['placements'], ['slashCommand', 'userInput', 'reasoning']);
     expect(rule['scriptSource']['document'], _source.document);
     expect(rule['scriptSource']['fallbackName'], '来源名称');
   });
@@ -140,7 +142,7 @@ void main() {
     expect(rule.scriptPlacements, _snapshot().regexRules.single.scriptPlacements);
     final bundle = jsonDecode(utf8.decode(ResourceBundleMapper.encode(_snapshot())))
         as Map<String, dynamic>;
-    expect(bundle['catalogVersion'], 10);
+    expect(bundle['catalogVersion'], 11);
     final copy = freshBundleDrafts(decoded, ResourceCatalogSnapshot())
         .whereType<RegexRule>().single;
     expect(copy.enabled, isFalse);

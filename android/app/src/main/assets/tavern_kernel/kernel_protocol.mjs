@@ -1,7 +1,10 @@
 // 定义纯 JS 内核的有界 JSON、快照结构和跨语言校验值，不接触 DOM 或网络。
 export const ABI = 1;
 export const LIMITS = Object.freeze({bytes: 262144, pending: 16, operations: 4096, timeout: 10000});
-export const FEATURES = Object.freeze(['state.v1', 'chat.read.v1', 'vars.v1', 'events.v1']);
+export const FEATURES = Object.freeze([
+  'state.v1', 'chat.read.v1', 'vars.v1', 'events.v1',
+  'resources.read.v1', 'macros.read.v1', 'slash.read.v1', 'helper.version.v1',
+]);
 export const TAVERN_EVENTS = Object.freeze({
   MESSAGE_SENT: 'message_sent', GENERATION_STARTED: 'generation_started',
   STREAM_TOKEN_RECEIVED: 'stream_token_received', MESSAGE_RECEIVED: 'message_received',

@@ -89,6 +89,8 @@ final class WorldbookEntry {
 
   /// A higher value is considered first and ends up later in its position.
   final int order;
+  /// Native position; an external AN/outlet position in compatibility takes
+  /// precedence and must never fall back to this bucket at runtime.
   final WorldbookPosition position;
 
   /// Read for [WorldbookPosition.atDepth] only: messages to count up from

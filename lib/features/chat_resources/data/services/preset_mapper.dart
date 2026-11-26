@@ -1,4 +1,4 @@
-// 严格映射 v9 预设原文及投影，并只读兼容旧版条目与单系统指令格式。
+// 严格映射 v11 预设原文、上下文预算与投影，并只读兼容旧版条目。
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -46,6 +46,7 @@ abstract final class PresetMapper {
         'presencePenalty': preset.sampling.presencePenalty,
         'maxTokens': preset.sampling.maxTokens,
       },
+      'contextTokens': preset.contextTokens,
       'newChatPrompt': preset.newChatPrompt,
       'newExampleChatPrompt': preset.newExampleChatPrompt,
       'squashSystemMessages': preset.squashSystemMessages,
@@ -57,14 +58,25 @@ abstract final class PresetMapper {
     };
   }
 
-  static Preset decode(Object? value) => _decode(value, hasSource: true);
+  static Preset decode(Object? value) =>
+      _decode(value, hasSource: true, hasContextTokens: true);
 
   /// Catalog versions 3 through 8 have exactly the old projection keys.
-  static Preset decodeV7(Object? value) => _decode(value, hasSource: false);
+  static Preset decodeV7(Object? value) =>
+      _decode(value, hasSource: false, hasContextTokens: false);
 
-  static Preset _decode(Object? value, {required bool hasSource}) {
+  /// Catalog versions 9 and 10 have source archives but no context budget.
+  static Preset decodeV10(Object? value) =>
+      _decode(value, hasSource: true, hasContextTokens: false);
+
+  static Preset _decode(
+    Object? value, {
+    required bool hasSource,
+    required bool hasContextTokens,
+  }) {
     final map = jsonObject(value, {
       ..._keys,
+      if (hasContextTokens) 'contextTokens',
       if (hasSource) 'stSource',
     });
     final sampling = jsonObject(map['sampling'], const {
@@ -78,6 +90,9 @@ abstract final class PresetMapper {
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
       revision: jsonInt(map, 'revision'),
+      contextTokens: hasContextTokens
+          ? jsonOptional<int>(map, 'contextTokens')
+          : null,
       prompts: jsonList(
         map,
         'prompts',

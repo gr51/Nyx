@@ -18,6 +18,7 @@ ModelConfiguration appendModelConfiguration(ModelConfiguration current, ModelCon
   ModelReference remap(ModelReference ref) => ModelReference(providerId: ids[ref.providerId]!, modelId: ref.modelId);
   final result = ModelConfiguration(
     revision: current.revision, currentTarget: current.currentTarget,
+    contextTokens: current.contextTokens,
     providers: [...current.providers, for (final p in imported.providers)
       ModelProvider(id: ids[p.id]!, name: p.name, baseUrl: p.baseUrl, apiKey: '',
         headers: {for (final name in p.headers.keys) name: ''},

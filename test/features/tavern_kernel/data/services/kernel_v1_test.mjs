@@ -30,7 +30,7 @@ const deferred = () => {
 const drain = async () => { for (let i = 0; i < 30; i++) { await Promise.resolve(); } };
 const fails = code => error => error instanceof KernelFailure && error.code === code && !String(error).includes('secret');
 
-function fixture(offered = FEATURES) {
+function fixture(offered = ['state.v1', 'chat.read.v1', 'vars.v1', 'events.v1']) {
   const timers = new FakeTimers();
   const host = {
     state: {revision: 0, messages: [{id: 'm1', role: 'assistant', name: 'Nyx',
@@ -54,6 +54,9 @@ function fixture(offered = FEATURES) {
     switch (request.method) {
       case 'kernel.negotiate':
         reply(request, {abi: ABI, frameId: 'frame1', features: request.params.features.filter(name => offered.includes(name))});
+        break;
+      case 'session.state':
+        reply(request, {sessionId: 's1', revision: host.state.revision, updatedAt: '2026-11-26T00:00:00.000Z'});
         break;
       case 'state.snapshot': case 'state.reset': case 'state.flush': reply(request, wire()); break;
       case 'vars.set': {

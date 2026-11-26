@@ -10,6 +10,7 @@ import '../../domain/repositories/resource_catalog_repository.dart';
 import '../services/resource_catalog_file_store.dart';
 import '../services/resource_catalog_mapper.dart';
 import '../services/resource_catalog_append.dart';
+import '../services/st_preset_context.dart';
 
 final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   LocalResourceCatalogRepository({
@@ -52,12 +53,50 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   }
 
   @override
-  Future<ResourceCatalogSnapshot> load() => _run((directory) async {
-    final bytes = await _fileStore.read(directory);
-    return bytes == null
-        ? ResourceCatalogSnapshot()
-        : ResourceCatalogMapper.decode(bytes);
-  }, ResourceCatalogIssue.load);
+  Future<ResourceCatalogSnapshot> load() => _load();
+
+  @override
+  Future<ResourceCatalogSnapshot> loadForCharacter({
+    required String? characterId,
+    String? presetId,
+    bool useDefaultPreset = true,
+  }) => _load(
+    projectStPreset: true,
+    characterId: characterId,
+    presetId: presetId,
+    useDefaultPreset: useDefaultPreset,
+  );
+
+  Future<ResourceCatalogSnapshot> _load({
+    bool projectStPreset = false,
+    String? characterId,
+    String? presetId,
+    bool useDefaultPreset = true,
+  }) => _run((directory) async {
+        final bytes = await _fileStore.read(directory);
+        final snapshot = bytes == null
+            ? ResourceCatalogSnapshot()
+            : ResourceCatalogMapper.decode(bytes);
+        if (!projectStPreset) return snapshot;
+        final targetPresetId = useDefaultPreset
+            ? snapshot.defaultPresetId
+            : presetId;
+        if (targetPresetId == null) return snapshot;
+        return ResourceCatalogSnapshot(
+          revision: snapshot.revision,
+          defaultPresetId: snapshot.defaultPresetId,
+          presets: [
+            for (final preset in snapshot.presets)
+              if (targetPresetId == preset.id)
+                selectStPresetCharacter(preset, characterId: characterId)
+              else
+                preset,
+          ],
+          worldbooks: snapshot.worldbooks,
+          regexRules: snapshot.regexRules,
+          quickPhrases: snapshot.quickPhrases,
+        );
+      }, ResourceCatalogIssue.load);
 
   Future<ResourceCatalogSnapshot> _edit(
     ResourceCatalogSnapshot Function(ResourceCatalogSnapshot) transform,

@@ -29,7 +29,11 @@ void main() {
           {'id': 'old', 'name': '合成旧版', 'revision': 1, 'systemPrompt': '旧版正文'},
         ];
       } else if (version < 9) {
-        ((document['presets'] as List).single as Map).remove('stSource');
+        ((document['presets'] as List).single as Map)
+          ..remove('stSource')
+          ..remove('contextTokens');
+      } else {
+        ((document['presets'] as List).single as Map).remove('contextTokens');
       }
       if (version == 1) {
         document['plugins'] = document.remove('quickPhrases');
@@ -38,7 +42,7 @@ void main() {
       expect(restored.presets.single.stSource, isNull, reason: 'v$version');
       expect(checkPreset(restored.presets.single), isNull);
       final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(restored))) as Map;
-      expect(written['version'], 10);
+      expect(written['version'], 11);
       final preset = (written['presets'] as List).single as Map;
       expect(preset.containsKey('stSource'), isTrue);
       expect(preset['stSource'], isNull);
@@ -47,7 +51,9 @@ void main() {
 
   test('old and new versions each require their exact preset keys', () {
     final preset = importSyntheticStPreset();
-    final old = _stored(preset)..remove('stSource');
+    final old = _stored(preset)
+      ..remove('stSource')
+      ..remove('contextTokens');
     expect(PresetMapper.decodeV7(old).stSource, isNull);
     expect(() => PresetMapper.decode(old), throwsFormatException);
     expect(() => PresetMapper.decodeV7(_stored(preset)), throwsFormatException);

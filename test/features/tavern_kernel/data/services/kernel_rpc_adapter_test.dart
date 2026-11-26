@@ -8,7 +8,7 @@ import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_rpc_adapter.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_snapshot.dart';
 
-final class _FakeHost implements KernelHostBridge {
+final class _FakeHost implements KernelHostBridge, KernelReadonlyHostBridge {
   KernelSnapshot current = KernelSnapshot(
     revision: 0,
     messages: const [],
@@ -22,8 +22,39 @@ final class _FakeHost implements KernelHostBridge {
   Completer<void>? writeStarted;
 
   @override
-  Future<KernelSnapshot> snapshot() async {
+  Set<String> get supportedFeatures => const {
+    'state.v1', 'chat.read.v1', 'vars.v1', 'events.v1',
+  };
+
+  @override
+  Set<String> get supportedMethods => const {
+    'session.state', 'state.snapshot', 'state.reset', 'state.flush',
+    'chat.get', 'vars.get', 'vars.set', 'events.subscribe',
+    'events.unsubscribe', 'events.emit', 'events.emitAndWait',
+  };
+
+  @override
+  Future<Map<String, Object?>> dispatchRead(
+    String method,
+    Map<String, Object?> params, {
+    required KernelWriteLease lease,
+  }) async {
+    lease.check();
+    if (method == 'session.state') {
+      return {
+        'sessionId': 'session-1',
+        'revision': current.revision,
+        'updatedAt': '2026-11-26T00:00:00.000Z',
+      };
+    }
+    KernelProtocol.fail(KernelError.unavailable);
+  }
+
+  @override
+  Future<KernelSnapshot> snapshot({required KernelWriteLease lease}) async {
+    lease.check();
     await gate?.future;
+    lease.check();
     return current;
   }
 
@@ -82,6 +113,10 @@ void main() {
   }) async => jsonDecode(await adapter.receive(request(method, params,
     revision: revision, opId: opId, id: id))) as Map<String, Object?>;
 
+  const coreFeatures = <String>{
+    'state.v1', 'chat.read.v1', 'vars.v1', 'events.v1',
+  };
+
   setUp(() {
     host.current = KernelSnapshot(revision: 0, messages: const [], variables: const {
       'chat': <String, Object?>{'count': 1},
@@ -91,21 +126,21 @@ void main() {
     host.writeGate = null;
     host.writeStarted = null;
     sequence = 0;
-    adapter = KernelRpcAdapter(host: host, frameId: 'frame1', features: KernelProtocol.features);
+    adapter = KernelRpcAdapter(host: host, frameId: 'frame1', features: coreFeatures);
   });
   tearDown(() => adapter.dispose());
 
   Future<void> negotiate() async {
     final result = await send('kernel.negotiate', {
       'abi': KernelProtocol.abi,
-      'features': KernelProtocol.features.toList(),
+      'features': coreFeatures.toList(),
     });
     expect(result['ok'], isTrue);
   }
 
   test('negotiates the intersecting ABI feature set', () async {
     await negotiate();
-    expect(adapter.features, KernelProtocol.features);
+    expect(adapter.features, coreFeatures);
   });
 
   test('rejects wrong ABI, duplicate keys, stale writes and untrusted op ids', () async {
@@ -186,13 +221,14 @@ void main() {
     await negotiate();
     expect((await send('chat.get', const {}))['error'], 'denied');
     expect((await send('net.fetch', {'url': 'https://secret'}))['error'], 'unavailable');
-    expect((await send('state.snapshot', {'extra': true}))['error'], 'invalid');
-    final foreign = jsonDecode(request('state.snapshot', const {})) as Map<String, Object?>;
+    expect((await send('session.state', {'extra': true}))['error'], 'invalid');
+    final foreign = jsonDecode(request('session.state', const {})) as Map<String, Object?>;
     foreign['frameId'] = 'foreign';
     expect((jsonDecode(await adapter.receive(jsonEncode(foreign))) as Map)['error'], 'denied');
     adapter.dispose();
-    adapter = KernelRpcAdapter(host: host, frameId: 'frame1', features: KernelProtocol.features);
+    adapter = KernelRpcAdapter(host: host, frameId: 'frame1', features: coreFeatures);
     await negotiate();
+    expect((await send('state.snapshot', {'extra': true}))['error'], 'invalid');
     expect((await send('events.emit', {'event': 'message_sent', 'args': <Object?>[]}))['error'], 'denied');
     expect((await send('events.subscribe', {'event': 'unknown', 'subscriptionId': 's'}))['error'], 'invalid');
   });

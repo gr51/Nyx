@@ -29,6 +29,18 @@ abstract class ResourceCatalogRepository {
   void notifyChanged() => _changes.add(null);
 
   Future<ResourceCatalogSnapshot> load();
+
+  /// Loads a detached catalog view with only the selected ST preset projected
+  /// for this character; null characterId explicitly selects shared order.
+  /// The target is the catalog default when useDefaultPreset is true, otherwise
+  /// exactly presetId. A null or missing target leaves every preset unchanged.
+  /// Implementations without ST-aware data loading retain load().
+  Future<ResourceCatalogSnapshot> loadForCharacter({
+    required String? characterId,
+    String? presetId,
+    bool useDefaultPreset = true,
+  }) => load();
+
   Future<ResourceCatalogSnapshot> read() => load();
 
   /// A fresh draft has a new opaque ID and revision zero. Always use the

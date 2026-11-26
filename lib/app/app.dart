@@ -67,6 +67,7 @@ import 'package:nyx/features/stories/domain/repositories/readable_transcript_exp
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
+import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 
 import 'routes.dart';
 import 'theme/app_theme.dart';
@@ -160,6 +161,7 @@ class _NyxAppState extends State<NyxApp> {
   late final RegexMatcher _regex =
       widget.regexMatcher ?? (_ownRegex = IsolateRegexMatcher());
   final _navigatorKey = GlobalKey<NavigatorState>();
+  final _kernelDiagnostics = KernelDiagnosticsViewModel();
   bool _importSheetOpen = false;
   late final _onboarding = OnboardingViewModel(
     repository: widget.onboardingRepository,
@@ -190,6 +192,7 @@ class _NyxAppState extends State<NyxApp> {
     _onboarding.dispose();
     _appearance.dispose();
     _backgroundImages.dispose();
+    _kernelDiagnostics.dispose();
     _ownRegex?.close();
     super.dispose();
   }
@@ -379,6 +382,7 @@ class _NyxAppState extends State<NyxApp> {
         personas: widget.personaRepository,
         plugins: _plugins,
         pluginStates: _pluginStates,
+        kernelDiagnostics: _kernelDiagnostics,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -397,6 +401,7 @@ class _NyxAppState extends State<NyxApp> {
         themeAnimationDuration: Duration.zero,
         routes: NyxRoutes.builders(
           appearance: _appearance,
+          kernelDiagnostics: _kernelDiagnostics,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,
@@ -444,6 +449,7 @@ class _NyxHome extends StatelessWidget {
     required this.personas,
     required this.plugins,
     required this.pluginStates,
+    required this.kernelDiagnostics,
     this.entranceReady,
   });
 
@@ -467,6 +473,7 @@ class _NyxHome extends StatelessWidget {
   final PersonaRepository personas;
   final PluginPackageRepository plugins;
   final PluginSessionStateRepository pluginStates;
+  final KernelDiagnosticsViewModel kernelDiagnostics;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -533,6 +540,7 @@ class _NyxHome extends StatelessWidget {
     personaRepository: personas,
     pluginPackageRepository: plugins,
     pluginStateRepository: pluginStates,
+    kernelDiagnostics: kernelDiagnostics,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),

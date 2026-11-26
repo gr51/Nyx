@@ -1,4 +1,4 @@
-// 组装聊天与本机会话侧栏，连接选角、生命周期保存和应用导航。
+// 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -16,11 +16,17 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
+import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_session_mount.dart';
+import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_failure_notice.dart';
 
 import '../widgets/chat_plugin_panels.dart';
 
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_session.dart';
+import '../../domain/variables/variable_address.dart';
+import '../../domain/variables/variable_snapshot.dart';
 import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -45,6 +51,7 @@ import '../view_models/chat_model_selection_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_action_sheet.dart';
+import '../widgets/chat_compatibility_surface.dart';
 import '../widgets/chat_conversation.dart';
 import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_greeting_picker.dart';
@@ -57,6 +64,13 @@ import '../widgets/current_session_drawer.dart';
 import '../widgets/chat_prompt_preview_sheet.dart';
 
 import 'package:nyx/core/widgets/nyx_motion.dart';
+
+/// 当前会话变量 owner 提供的快照和消息显示 key 对应的真实 swipe 地址。
+/// 尚未绑定当前会话时返回 null；变量变更由宿主触发页面重建。
+typedef ReadChatCompatibilityVariables = ({
+  VariableSnapshot snapshot,
+  Map<String, VariableAddress> messageVariables,
+})? Function(ChatSession session);
 
 /// Chat presentation and overlays; the app owns all destination navigation.
 class ChatPage extends StatefulWidget {
@@ -98,9 +112,11 @@ class ChatPage extends StatefulWidget {
     this.transcriptExporter,
     this.resourceRepository,
     this.regexMatcher,
+    this.readCompatibilityVariables,
     this.personaRepository,
     this.pluginPackageRepository,
     this.pluginStateRepository,
+    this.kernelDiagnostics,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
        assert(
@@ -151,11 +167,13 @@ class ChatPage extends StatefulWidget {
   final ReadableTranscriptExporter? transcriptExporter;
   final ResourceCatalogRepository? resourceRepository;
   final RegexMatcher? regexMatcher;
+  final ReadChatCompatibilityVariables? readCompatibilityVariables;
 
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
+  final KernelDiagnosticsViewModel? kernelDiagnostics;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -530,6 +548,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
       ruleIds: session?.resources.regexRuleIds ?? const [],
       macros: () => session!.macros,
+      reasoning: _model?.generatingReasoning,
     );
   }
 
@@ -693,11 +712,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    if (_model == null) return _buildChat(context);
-    return ChatAppearanceScope(
-      overrides: _model?.currentSession?.appearanceOverrides,
+    final model = _model;
+    if (model == null) return _buildChat(context);
+    final conversation = ChatAppearanceScope(
+      overrides: model.currentSession?.appearanceOverrides,
       defaults: _appearanceDefaults,
       child: Builder(builder: _buildChat),
+    );
+    final resources = widget.resourceRepository;
+    final characters = widget.characterRepository;
+    final personas = widget.personaRepository;
+    if (resources == null || characters == null || personas == null) {
+      return conversation;
+    }
+    return KernelSessionMount(
+      chat: model,
+      active: ModalRoute.isCurrentOf(context) ?? true,
+      catalog: resources,
+      characters: characters,
+      personas: personas,
+      diagnostics: widget.kernelDiagnostics,
+      child: conversation,
     );
   }
 
@@ -708,11 +743,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final portraitPath = character?.portraitPath;
     final status = model == null
         ? null
-        : ChatSessionStatus(
-            model: model,
-            onConfigure: _openModelPicker,
-            onNewResourceSend: model.sendWithCurrentResources,
-            onChooseCharacter: _openCharacters,
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChatSessionStatus(
+                model: model,
+                onConfigure: _openModelPicker,
+                onNewResourceSend: model.sendWithCurrentResources,
+                onChooseCharacter: _openCharacters,
+              ),
+              if (widget.kernelDiagnostics case final diagnostics?)
+                KernelFailureNotice(model: diagnostics),
+            ],
           );
     final header = ChatHeader(
       title: widget.title,
@@ -869,6 +911,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onCloseBookmark: _bookmarks?.closeNavigation,
           onSearchQueryChanged: widget.onSearchQueryChanged,
           onCloseSearch: () => setState(() => _searchOpen = false),
+          wrapTranscript: (transcript, {required active}) {
+            final current = model?.currentSession;
+            if (model == null || current == null) return transcript;
+            final variables = widget.readCompatibilityVariables?.call(current);
+            final showSurface = active &&
+                !_searchOpen &&
+                _bookmarks?.target == null &&
+                context.nyx.layoutMode != NyxLayoutMode.galgame &&
+                (ModalRoute.isCurrentOf(context) ?? true);
+            return ChatCompatibilitySurface(
+              chat: model,
+              display: _display,
+              fallback: transcript,
+              active: showSurface,
+              variables: variables?.snapshot,
+              messageVariables: variables?.messageVariables ?? const {},
+            );
+          },
           messages: presentChatMessages(
             character: character,
             opening:

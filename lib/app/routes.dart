@@ -30,6 +30,8 @@ import 'package:nyx/features/plugins/presentation/pages/st_extension_diagnosis_p
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
+import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_page.dart';
+import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 
@@ -38,6 +40,7 @@ import 'theme/nyx_appearance_controller.dart';
 /// The app owns all secondary destinations; features expose only callbacks.
 abstract final class NyxRoutes {
   static const settings = '/settings';
+  static const kernelDiagnosis = '/settings/kernel-diagnosis';
   static const characters = '/characters';
   static const studio = '/studio';
   static const modelSettings = '/model-settings';
@@ -76,6 +79,7 @@ abstract final class NyxRoutes {
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
+    KernelDiagnosticsViewModel? kernelDiagnostics,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -90,8 +94,11 @@ abstract final class NyxRoutes {
           onThemeModeChanged: appearance.setMode,
           saveFailed: appearance.failure.value != null,
           onRetrySave: appearance.retrySave,
+          onOpenKernelDiagnosis: () =>
+              Navigator.of(context).pushNamed(kernelDiagnosis),
         ),
       ),
+      kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,

@@ -71,14 +71,17 @@ void main() {
     final start = calls.single.arguments as Map;
     expect(start['sessionId'], 'mirror-session');
     expect(start['frames'], [
-      {'id': 'message-1', 'document': document},
+      {
+        'id': 'message-1',
+        'document': document,
+        'selection': 0,
+        'variables': '{}',
+      },
     ]);
     expect(await host.destroyFrame('unknown'), isFalse);
     final mirror = await host.readFakeMirror('message-1');
-    expect(mirror?.mode, 'offline');
-    expect(mirror?.counter, 1);
-    expect(mirror?.messageCount, 1);
-    expect(calls.last.method, 'readFakeMirror');
+    expect(mirror, isNull);
+    expect(calls.last.method, 'start');
     host.dispose();
   });
 

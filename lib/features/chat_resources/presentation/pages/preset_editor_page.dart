@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/context_token_field.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/preset_prompt.dart';
@@ -11,6 +12,7 @@ import '../../domain/services/preset_rules.dart';
 import '../widgets/editable_item_tile.dart';
 import '../view_models/preset_prompts_view_model.dart';
 import '../widgets/item_edit.dart';
+import '../widgets/preset_compatibility_notice.dart';
 import '../widgets/preset_labels.dart';
 import '../widgets/resource_form.dart';
 import '../widgets/preset_sampling_fields.dart';
@@ -34,12 +36,14 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
   late final Preset _initial =
       widget.preset ?? newPresetDraft(id: newOpaqueId());
+  late Preset _source = _initial;
   late final _name = TextEditingController(text: _initial.name);
   late final _newChat = TextEditingController(text: _initial.newChatPrompt);
   late final _newExample = TextEditingController(
     text: _initial.newExampleChatPrompt,
   );
   late final _sampling = PresetSamplingDraft(_initial.sampling);
+  late final _contextTokens = TextEditingController(text: '${_initial.contextTokens ?? ''}');
   late final _prompts = PresetPromptsViewModel(_initial.prompts);
   final _search = TextEditingController();
   late bool _squash = _initial.squashSystemMessages;
@@ -50,15 +54,17 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     _newChat.dispose();
     _newExample.dispose();
     _sampling.dispose();
+    _contextTokens.dispose();
     _search.dispose();
     _prompts.dispose();
     super.dispose();
   }
 
-  Preset get _draft => _initial.copyWith(
+  Preset get _draft => _source.copyWith(
     name: _name.text.trim(),
     prompts: _prompts.prompts,
     sampling: _sampling.value,
+    contextTokens: () => int.tryParse(_contextTokens.text.trim()),
     newChatPrompt: _newChat.text,
     newExampleChatPrompt: _newExample.text,
     squashSystemMessages: _squash,
@@ -154,6 +160,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         _newChat,
         _newExample,
         ..._sampling.controllers,
+        _contextTokens,
         _prompts,
       ]),
       hasChanges: () => _draft != _initial,
@@ -176,6 +183,16 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                   decoration: const InputDecoration(labelText: '名称'),
                   validator: checkResourceName,
                 ),
+                if (_source.stSource != null)
+                  PresetCompatibilityNotice(
+                    preset: _source,
+                    readDraft: () => _draft,
+                    showOrder: true,
+                    onOrderChanged: saving ? null : (value) {
+                      _source = value;
+                      _prompts.replacePrompts(value.prompts);
+                    },
+                  ),
               ],
             ),
             SliverToBoxAdapter(
@@ -259,6 +276,12 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 ),
                 const SizedBox(height: 12),
                 PresetSamplingFields(draft: _sampling),
+                const SizedBox(height: 12),
+                ContextTokenField(
+                  controller: _contextTokens,
+                  maxTokens: ResourceCatalogLimits.contextTokens,
+                  emptyHint: '留空沿用模型默认',
+                ),
               ],
             ),
             const SliverToBoxAdapter(child: FormSectionHeader('格式')),

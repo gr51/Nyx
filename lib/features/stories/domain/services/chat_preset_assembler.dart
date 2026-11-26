@@ -23,8 +23,8 @@ import 'chat_prompt_parts.dart';
 /// content that has no enabled prompt to carry it — a persona, worldbook
 /// text, a card's instructions — stays out of the request.
 ///
-/// [lore] is sent where each entry asked: in the two worldbook prompts,
-/// around the card's examples as further example blocks, or at a depth.
+/// [lore] keeps its worldbook slots, example blocks and depth notes. AN entries
+/// wrap the session note; outlet entries only appear through a named macro.
 List<ChatMessage> assemblePresetRequest({
   required Preset preset,
   required CharacterCard character,
@@ -39,16 +39,18 @@ List<ChatMessage> assemblePresetRequest({
     macros ?? characterMacros(character),
     history,
   );
-  String expand(String text) => expandMacros(text, context).trim();
+  final outlets = lore.outletValues;
+  String expand(String text) => expandMacros(text, context, outlets: outlets).trim();
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
     null => expand(prompt.content),
-    PresetSlot.main => _instruction(prompt, character.systemPrompt, context),
+    PresetSlot.main => _instruction(prompt, character.systemPrompt, context, outlets),
     PresetSlot.postHistory => _instruction(
       prompt,
       character.postHistoryInstructions,
       context,
+      outlets,
     ),
     PresetSlot.loreBefore => lore.before.join('\n').trim(),
     PresetSlot.loreAfter => lore.after.join('\n').trim(),
@@ -128,10 +130,12 @@ String _instruction(
   PresetPrompt prompt,
   String cardText,
   MacroContext context,
+  Map<String, String> outlets,
 ) => cardInstruction(
   prompt.cardOverride ? cardText : '',
   prompt.content,
   context,
+  outlets: outlets,
 );
 
 /// Joins neighbouring system messages with a line break.

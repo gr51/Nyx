@@ -1,4 +1,4 @@
-// 提供编排请求用的零件：对话历史、示例拆分、角色卡替换与按深度插入。
+// 组装对话历史、示例、角色指令和会话备注，将世界书作者注释条目固定在备注两侧。
 import 'dart:math' as math;
 
 import 'package:nyx/domain/models/macro_context.dart';
@@ -83,17 +83,25 @@ List<String> exampleBlocks(String examples) => [
 /// A card's own instruction in place of [original], which the card may quote
 /// through `{{original}}`. A card that says nothing leaves [original] as it
 /// is. Expanded and trimmed.
-String cardInstruction(String cardText, String original, MacroContext context) {
+String cardInstruction(
+  String cardText,
+  String original,
+  MacroContext context, {
+  Map<String, String>? outlets,
+}) {
   final replaced = expandMacros(
     cardText,
     context.withValues({MacroValue.original: original}),
+    outlets: outlets,
   ).trim();
-  return replaced.isEmpty ? expandMacros(original, context).trim() : replaced;
+  return replaced.isEmpty
+      ? expandMacros(original, context, outlets: outlets).trim() : replaced;
 }
 
-/// The notes a preset does not list: the card's own depth note, a persona
-/// placed at a depth, then worldbook text for a depth. [lore] is final text;
-/// the rest goes through [expand].
+/// The card's depth note, session author's note, depth persona and depth lore.
+/// AN lore wraps the session note as one message, with its depth and role;
+/// disabling the note suppresses the entire block. An enabled empty note can
+/// still anchor lore. [lore] is final text; only the other fields are expanded.
 List<DepthNote> contextNotes({
   required CharacterCard character,
   required Persona? persona,
@@ -110,12 +118,16 @@ List<DepthNote> contextNotes({
         role: cardNote.role,
         text: expand(cardNote.prompt),
       ),
-    if (sessionNote.enabled && sessionNote.valid && sessionNote.text.trim().isNotEmpty)
+    if (sessionNote.enabled && sessionNote.valid)
       (
         depth: sessionNote.depth,
         order: defaultNoteOrder + 1,
         role: sessionNote.role,
-        text: expand(sessionNote.text),
+        text: [
+          ...lore.beforeAuthorNote,
+          expand(sessionNote.text),
+          ...lore.afterAuthorNote,
+        ].where((text) => text.trim().isNotEmpty).join('\n'),
       ),
     if (persona != null && persona.placement == PersonaPlacement.atDepth)
       (

@@ -1,3 +1,4 @@
+// 注册单会话 Android 文档面并管理 WebView 生命周期和固定通道。
 // 注册每会话唯一兼容面，隔离 WebView 生命周期并仅通过固定命令读取宿主结果。
 package app.nyx.nyx.compatibility
 
@@ -31,6 +32,7 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -75,6 +77,16 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var disposed = false
     private val pending = mutableMapOf<MethodChannel.Result, Runnable>()
     private val activationDeadline = Runnable { fail() }
+    private var sampling = false
+    private var lastStatus: String? = null
+    private val statusMonitor = object : Runnable {
+        override fun run() {
+            val current = resources ?: return
+            if (!ready || disposed) return
+            sampleStatus(current)
+            main.postDelayed(this, 400)
+        }
+    }
 
     init {
         channel.setMethodCallHandler { call, result -> handle(call, result) }
@@ -109,14 +121,27 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     }
                     result.success(null)
                 }
-                "destroyFrame", "rebuildFrame", "measureFrame", "setViewportHeight", "readFakeMirror" -> {
+                "syncProjection" -> {
+                    val current = resources
+                    if (current == null || !ready || !current.matches(input)) {
+                        result.success(null)
+                        return
+                    }
+                    rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "revision", "frames"))
+                    rejectUnless(pending.size < 16, "busy")
+                    val revision = compatibilityInteger(input["revision"], 2)
+                    val config = current.replace(input["frames"], revision)
+                    lastStatus = null
+                    evaluate(current, "syncProjection", config, result)
+                }
+                "destroyFrame", "rebuildFrame", "measureFrame", "setViewportHeight" -> {
                     val current = resources
                     if (current == null || !ready || !current.matches(input)) {
                         result.success(null)
                         return
                     }
                     rejectUnless(pending.size < 16, "busy")
-                    val args = JSONObject()
+                    var args = JSONObject()
                     if (call.method == "setViewportHeight") {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "height"))
                         val height = input["height"] as? Number ?: throw CompatibilityRejection("invalid_input")
@@ -132,7 +157,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                         }
                         args.put("id", id)
                         if (call.method == "rebuildFrame") {
-                            args.put("url", current.rebuildFrame(id))
+                            args = current.rebuildFrame(id)
                         } else if (call.method == "destroyFrame") {
                             current.revokeFrame(id)
                         }
@@ -151,6 +176,8 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
     private fun start(current: CompatibilityResources) {
+        sampling = false
+        lastStatus = null
         val view = WebView(container.context)
         web = view
         view.settings.apply {
@@ -173,6 +200,11 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         view.setBackgroundColor(0)
+        view.isHorizontalScrollBarEnabled = false
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = true
+        view.settings.setSupportZoom(false)
         view.isLongClickable = false
         view.setOnLongClickListener { true }
         view.setDownloadListener { _, _, _, _, _ -> }
@@ -221,6 +253,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                         main.removeCallbacks(activationDeadline)
                         ready = true
                         state(current, "ready")
+                        main.post(statusMonitor)
                     } else {
                         fail()
                     }
@@ -233,7 +266,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             }
             override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
                 if (v === web) {
-                    fail()
+                    fail("renderer_gone")
                 }
                 return true
             }
@@ -283,11 +316,6 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                                 "height" to decoded.getDouble("height"),
                                 "viewportHeight" to decoded.getDouble("viewportHeight"),
                             )
-                            "readFakeMirror" -> mapOf(
-                                "mode" to decoded.getString("mode"),
-                                "counter" to decoded.getInt("counter"),
-                                "messageCount" to decoded.getInt("messageCount"),
-                            )
                             else -> throw CompatibilityRejection("failed")
                         }
                         else -> throw CompatibilityRejection("failed")
@@ -306,23 +334,72 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     }
 
     private fun state(current: CompatibilityResources, value: String) {
-        channel.invokeMethod("state", current.scope + ("state" to value))
+        val failed = value != "ready"
+        channel.invokeMethod("state", current.scope + mapOf("state" to if (failed) "failed" else "ready", "reason" to value))
     }
 
-    private fun fail() {
+    private fun sampleStatus(current: CompatibilityResources) {
+        if (sampling || resources !== current || !ready) return
+        val view = web ?: return
+        sampling = true
+        val script = "window.__nyxCompatibility.dispatch('readStatus',{})"
+        try {
+            view.evaluateJavascript(script) { raw ->
+                sampling = false
+                if (resources !== current || web !== view || !ready || raw == null || raw.length > 32768) return@evaluateJavascript
+                try {
+                    val decoded = JSONTokener(raw).nextValue()
+                    if (decoded == JSONObject.NULL) return@evaluateJavascript
+                    rejectUnless(decoded is JSONObject)
+                    val status = decoded as JSONObject
+                    rejectUnless(status.optLong("revision", -1) == current.revision)
+                    val frames = status.optJSONArray("frames") ?: throw CompatibilityRejection("failed")
+                    rejectUnless(frames.length() <= 16)
+                    val reports = JSONArray()
+                    for (index in 0 until frames.length()) {
+                        val frame = frames.optJSONObject(index) ?: continue
+                        val id = frame.optString("id")
+                        if (!current.hasDocument(id) || current.frameUrl(id) != frame.optString("url")) continue
+                        val issues = frame.optJSONArray("issues") ?: JSONArray()
+                        val safeIssues = JSONArray()
+                        for (issueIndex in 0 until issues.length()) {
+                            val issue = issues.optString(issueIndex)
+                            if (issue in setOf("missing_resource", "unsupported_document", "layout_overflow", "load_failed")) safeIssues.put(issue)
+                        }
+                        reports.put(JSONObject().put("id", id).put("issues", safeIssues))
+                    }
+                    val encoded = reports.toString()
+                    if (encoded != lastStatus) {
+                        lastStatus = encoded
+                        channel.invokeMethod("diagnostics", current.scope + mapOf(
+                            "revision" to current.revision,
+                            "frames" to reports.toString(),
+                        ))
+                    }
+                } catch (_: Exception) {
+                    // Diagnostic data is nonessential; reject malformed reports without UI-thread failure.
+                }
+            }
+        } catch (_: Exception) { sampling = false }
+    }
+
+    private fun fail(reason: String = "failed") {
         val current = resources ?: return
+        main.removeCallbacks(statusMonitor)
         stop()
-        state(current, "failed")
+        state(current, reason)
     }
 
     private fun stop(releaseLease: Boolean = true) {
         main.removeCallbacks(activationDeadline)
+        main.removeCallbacks(statusMonitor)
         for ((result, deadline) in pending.toMap()) {
             main.removeCallbacks(deadline)
             result.success(null)
         }
         pending.clear()
         val previous = resources
+        previous?.close()
         val view = web
         ready = false
         web = null

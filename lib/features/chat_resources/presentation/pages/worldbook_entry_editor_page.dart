@@ -56,6 +56,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
       entry.cooldown != null ||
       entry.delay != null ||
       entry.ignoreBudget ||
+      entry.compatibility.matchSources.isNotEmpty ||
       entry.group.isNotEmpty;
 
   @override

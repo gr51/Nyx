@@ -1,4 +1,4 @@
-// 展开提示词与开场白中的名字、角色字段、时间、随机、骰子和可选同步变量宏。
+// 展开名字、角色字段、时间、随机、变量宏，并按当前请求提供的命名世界书插槽取值。
 import 'dart:math';
 
 import '../models/macro_context.dart';
@@ -15,16 +15,28 @@ import 'macro_variable_resolver.dart';
 /// ones included in it, before it joins the surrounding text.
 /// [variables] enables synchronous variable macros without extending the
 /// text-only MacroContext. It owns write permission and persistence scheduling.
+/// [outlets] supplies this attempt's final worldbook text. Null leaves outlet
+/// macros untouched; an empty map resolves them to empty during activation.
 String expandMacros(
   String text,
   MacroContext context, {
   String Function(String value)? onValue,
   MacroVariableResolver? variables,
+  Map<String, String>? outlets,
 }) {
   if (!_mayContainMacros.hasMatch(text)) {
     return text;
   }
-  return _Expansion(context, _modernize(text), onValue, variables).run();
+  if (outlets != null) {
+    text = text.replaceAllMapped(
+      RegExp(r'\{\{\s*outlet::(.*?)\s*\}\}', caseSensitive: false),
+      (match) {
+        final outlet = match[1]!.trim();
+        return outlets[outlet] ?? '';
+      },
+    );
+  }
+  return _Expansion(context, _modernize(text), onValue, variables, outlets).run();
 }
 
 final _mayContainMacros = RegExp(
@@ -57,6 +69,7 @@ const _takesArguments = {
   'pick',
   'roll',
   'time',
+  'outlet',
 };
 
 const _variableArgumentCounts = {
@@ -78,7 +91,7 @@ String _modernize(String text) => text
     .replaceAll(_legacyChar, '{{char}}');
 
 final class _Expansion {
-  _Expansion(this.context, this.source, this.onValue, this.variables);
+  _Expansion(this.context, this.source, this.onValue, this.variables, this.outlets);
 
   /// Nested values and arguments deeper than this stay unexpanded.
   static const maxDepth = 12;
@@ -91,6 +104,7 @@ final class _Expansion {
   final String source;
   final String Function(String value)? onValue;
   final MacroVariableResolver? variables;
+  final Map<String, String>? outlets;
   final _active = <String>{};
   var _evaluations = 0;
   var _produced = 0;
@@ -247,6 +261,8 @@ final class _Expansion {
       'pick' => _choose(arguments, depth, path, stable: true),
       'roll' => _roll(argument()),
       'time' => _time(argument()),
+      'outlet' => outlets == null || arguments.length != 1
+          ? null : outlets![argument()] ?? '',
       'isotime' => _clock(context.now()),
       'date' => _date(context.now()),
       'isodate' => _isoDate(context.now()),

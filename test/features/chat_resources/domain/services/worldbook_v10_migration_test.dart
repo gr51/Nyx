@@ -56,7 +56,7 @@ void main() {
       ResourceCatalogSnapshot(revision: 1, worldbooks: [original]),
     )).worldbooks.single;
     for (final book in [original, restored]) {
-      expect(book.entries.where((entry) => entry.runtimeSupported).length, 1);
+      expect(book.entries.where((entry) => entry.runtimeSupported).length, 3);
       expect(book.entries.map((entry) => entry.compatibility.position), [
         null, WorldbookExternalPosition.beforeAuthorNote,
         WorldbookExternalPosition.afterAuthorNote, WorldbookExternalPosition.outlet,
@@ -74,17 +74,29 @@ void main() {
       final result = evaluateWorldbooks(
         books: [book], messages: const [], messageCount: 1,
         timing: oldEffects,
-        settings: WorldbookScanSettings(budget: '合成可执行'.length + 1),
+        settings: WorldbookScanSettings(
+          budget: '仅归档作者注释前'.length + '仅归档作者注释后'.length + '合成可执行'.length + 16,
+        ),
         onActivated: (entry, text) => callbacks.add(entry.id),
       );
       expect(result.lore.before, ['合成可执行']);
+      expect(result.lore.beforeAuthorNote, ['仅归档作者注释前']);
+      expect(result.lore.afterAuthorNote, ['仅归档作者注释后']);
       expect(result.lore.after, isEmpty);
       expect(result.lore.atDepth, isEmpty);
       expect(result.lore.examplesTop, isEmpty);
       expect(result.lore.examplesBottom, isEmpty);
-      expect(callbacks, [book.entries.first.id]);
-      expect(result.timing.effects.single.entryId, book.entries.first.id);
-      expect(result.timing.effects.single.stickyUntil, 3);
+      expect(callbacks, containsAll([
+        book.entries[0].id,
+        book.entries[1].id,
+        book.entries[2].id,
+      ]));
+      expect(callbacks, hasLength(3));
+      expect(result.timing.effects.map((e) => e.entryId), contains(book.entries.first.id));
+      expect(
+        result.timing.effects.singleWhere((e) => e.entryId == book.entries.first.id).stickyUntil,
+        3,
+      );
       final archiveOnly = book.copyWith(entries: unsupported.toList());
       final skipped = evaluateWorldbooks(
         books: [archiveOnly], messages: ['塔'], timing: oldEffects, messageCount: 1,

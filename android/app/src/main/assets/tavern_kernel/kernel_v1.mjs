@@ -2,9 +2,14 @@
 import {ABI, FEATURES, LIMITS, TAVERN_EVENTS, KernelFailure, checksum, copyJson,
   decode, encode, eventName, fail, keys, revision, snapshotFromWire, targetKey, token} from './kernel_protocol.mjs';
 import {createEventBus} from './kernel_events.mjs';
+import {createKernelResourceApi} from './kernel_resource_api.mjs';
+import {IFRAME_GENERATION_EVENTS, installKernelGenerationApi} from './kernel_generation_api.mjs';
 
-/** 宿主专用工厂：只把 TavernHelper/TH/tavern_events 交给未来公开层，不能暴露 controller。 */
-export function createKernel({transport, frameId, features = FEATURES, timers = globalThis}) {
+const generationEventNames = new Set([...Object.values(IFRAME_GENERATION_EVENTS),
+  'js_generation_bridge_error']);
+
+/** 宿主专用工厂：只把公开 TH 兼容对象交给来源层，不能暴露内部 controller。 */
+export function createKernel({transport, frameId, features = FEATURES, timers = globalThis, generationHost = null}) {
   if (!transport || typeof transport.post !== 'function' || !token(frameId) || frameId.length > 96 ||
       !Array.isArray(features) || features.length > 32 || new Set(features).size !== features.length ||
       features.some(feature => !FEATURES.includes(feature)) || !features.includes('state.v1') ||
@@ -13,10 +18,30 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
   const requested = [...features];
   const pending = new Map(), subscriptions = new Map();
   let phase = 'new', agreed = [], sequence = 0, operation = 0, epoch = 0;
-  let state = null, mirror = null, writes = [], writeTail = Promise.resolve(), recovery = null, resetting = null;
+  let state = null, mirror = null, sessionState = null;
+  let resourceSnapshot = null;
+  let writes = [], writeTail = Promise.resolve(), recovery = null, resetting = null;
   let lastWriteError = null, lastEventSequence = -1, eventTail = Promise.resolve(), eventQueued = 0;
   let emitWaiting = false, localDispatches = 0;
+  let generationApi = null;
   const checkLive = () => { if (phase === 'closed') { fail('unavailable'); } };
+  const requireGeneration = () => {
+    checkLive();
+    if (phase !== 'ready' || !generationApi) { fail('unavailable'); }
+    return generationApi;
+  };
+  const localEventName = name => generationEventNames.has(name) ? `th:${name}` : name;
+  const isGenerationEvent = name => typeof name === 'string' &&
+    name.startsWith('th:') && generationEventNames.has(name.slice(3));
+  const forwardGenerationEvent = event => {
+    checkLive();
+    const args = event.name === 'js_generation_started' || event.name === 'js_generation_stopped'
+      ? [event.generation_id]
+      : event.name === 'js_generation_bridge_error'
+        ? [{code: event.code}]
+        : [event.text, event.generation_id];
+    return bus.dispatch(localEventName(event.name), args, false);
+  };
   function feature(name, needState = false) {
     checkLive();
     if (phase !== 'ready') { fail('unavailable'); }
@@ -56,9 +81,9 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     });
   }
   function install(wire) {
+    if (!agreed.includes('chat.read.v1')) { fail('unavailable'); }
     const next = snapshotFromWire(wire);
-    if ((!agreed.includes('chat.read.v1') && next.messages.length !== 0) ||
-        (!agreed.includes('vars.v1') && Object.keys(next.variables).length !== 0)) { fail('denied'); }
+    if (!agreed.includes('vars.v1') && Object.keys(next.variables).length !== 0) { fail('denied'); }
     if (state && (next.revision < state.revision ||
         (next.revision === state.revision && checksum(next) !== checksum(state)))) { fail('stale'); }
     state = next;
@@ -136,6 +161,7 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
   const bus = createEventBus({timers,
     subscribe(name, id) {
       feature('events.v1');
+      if (isGenerationEvent(name)) { return; }
       subscriptions.set(name, id);
       request('events.subscribe', {event: name, subscriptionId: id}).catch(() => {
         // 失败即移除本地监听，防止出现看似成功但永不投递的订阅。
@@ -153,7 +179,7 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
   async function emit(name, args, wait, options = {}) {
     feature('events.v1');
     if (!eventName(name)) { fail('invalid'); }
-    if (!name.startsWith('th:')) { fail('denied'); }
+    if (!name.startsWith('th:') || isGenerationEvent(name)) { fail('denied'); }
     const safe = copyJson(args);
     if (!wait && emitWaiting) { fail('limit'); }
     if (localDispatches >= LIMITS.pending) { fail('limit'); }
@@ -171,7 +197,8 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     }
   }
   async function flush({signal} = {}) {
-    feature('state.v1');
+    feature('vars.v1');
+    if (!state) { fail('unavailable'); }
     if (resetting) { fail('unavailable'); }
     const currentEpoch = epoch;
     await writeTail;
@@ -183,8 +210,27 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     install(wire);
     return state.revision;
   }
+  // 资源快照只属于当前 mount；会话或资源选择变化由宿主撤销并重建。
+  const resources = createKernelResourceApi({
+    request,
+    requireFeature: name => feature(name),
+    readSnapshot() {
+      feature('resources.read.v1');
+      if (!resourceSnapshot || resourceSnapshot.sessionId !== sessionState?.sessionId) { fail('unavailable'); }
+      return resourceSnapshot;
+    },
+    // 现有内部消息是 string id/swipes，不能冒充 TH 的数字楼层投影。
+    readVariables: options => getVariables(options),
+  });
   // 同步读取返回隔离副本；同步变量替换返回 opId，持久化确认由 flush 提供。
   const TavernHelper = Object.freeze({
+    ...resources,
+    iframe_events: IFRAME_GENERATION_EVENTS,
+    async generate(config) { return requireGeneration().generate(config); },
+    async generateRaw(config) { return requireGeneration().generateRaw(config); },
+    injectPrompts(prompts, options) { return requireGeneration().injectPrompts(prompts, options); },
+    uninjectPrompts(ids) { return requireGeneration().uninjectPrompts(ids); },
+    stopGenerationById(id) { return requireGeneration().stopGenerationById(id); },
     getChatMessages() { feature('chat.read.v1', true); return copyJson(mirror.messages); },
     getVariables, replaceVariables,
     updateVariables(patch, options) {
@@ -192,16 +238,20 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
       if (!next || typeof next !== 'object' || Array.isArray(next)) { fail('invalid'); }
       return replaceVariables({...getVariables(options), ...next}, options);
     },
-    eventOn(name, fn) { feature('events.v1'); return bus.on(name, fn); },
-    eventOnce(name, fn) { feature('events.v1'); return bus.on(name, fn, {once: true}); },
-    eventMakeFirst(name, fn) { feature('events.v1'); return bus.on(name, fn, {position: 'first'}); },
-    eventMakeLast(name, fn) { feature('events.v1'); return bus.on(name, fn); },
-    eventRemoveListener(name, fn) { feature('events.v1'); return bus.remove(name, fn); },
-    eventClearListener(name) { feature('events.v1'); return bus.clear(name); },
+    eventOn(name, fn) { feature('events.v1'); return bus.on(localEventName(name), fn); },
+    eventOnce(name, fn) { feature('events.v1'); return bus.on(localEventName(name), fn, {once: true}); },
+    eventMakeFirst(name, fn) { feature('events.v1'); return bus.on(localEventName(name), fn, {position: 'first'}); },
+    eventMakeLast(name, fn) { feature('events.v1'); return bus.on(localEventName(name), fn); },
+    eventRemoveListener(name, fn) { feature('events.v1'); return bus.remove(localEventName(name), fn); },
+    eventClearListener(name) { feature('events.v1'); return bus.clear(localEventName(name)); },
     emit(name, ...args) { return emit(name, args, true); },
     emitAndWait(name, ...args) { return emit(name, args, false); },
     flush,
-    getRevision() { feature('state.v1', true); return state.revision; },
+    getRevision() {
+      feature('state.v1');
+      if (!sessionState || (agreed.includes('chat.read.v1') && !mirror)) { fail('unavailable'); }
+      return state?.revision ?? sessionState.revision;
+    },
     getFeatures() { feature('state.v1'); return [...agreed]; },
   });
 
@@ -216,8 +266,37 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
           result.features.some(name => !requested.includes(name)) ||
           (result.features.includes('vars.v1') && !result.features.includes('chat.read.v1'))) { fail('invalid'); }
       agreed = [...result.features];
-      install(await request('state.snapshot', {}, {signal}));
+      const metadata = await request('session.state', {}, {signal});
+      keys(metadata, ['sessionId', 'revision', 'updatedAt']);
+      if (typeof metadata.sessionId !== 'string' || !metadata.sessionId.length ||
+          !revision(metadata.revision) || typeof metadata.updatedAt !== 'string' ||
+          !Number.isFinite(Date.parse(metadata.updatedAt))) { fail('invalid'); }
       checkLive();
+      sessionState = copyJson(metadata);
+      if (agreed.includes('chat.read.v1')) {
+        install(await request('state.snapshot', {}, {signal}));
+      }
+      if (agreed.includes('resources.read.v1')) {
+        const response = await request('resource.snapshot', {}, {signal});
+        keys(response, ['snapshot']);
+        const snapshot = copyJson(response.snapshot);
+        if (!snapshot || snapshot.sessionId !== sessionState.sessionId ||
+            !revision(snapshot.sessionRevision) || snapshot.sessionRevision < sessionState.revision) { fail('stale'); }
+        resourceSnapshot = snapshot;
+      }
+      checkLive();
+      if (generationHost != null) {
+        // 持久化栅栏只在 Dart 执行；JS 先等待已经入队的变量写穿。
+        generationApi = installKernelGenerationApi({
+          host: generationHost, emit: forwardGenerationEvent, timers,
+          beforeGenerate: async () => {
+            const currentEpoch = epoch;
+            await writeTail;
+            checkLive();
+            if (currentEpoch !== epoch || recovery || resetting || lastWriteError) { fail('stale'); }
+          },
+        });
+      }
       phase = 'ready';
       return TavernHelper;
     } catch (error) {
@@ -227,7 +306,7 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
   }
   // 写失败后的显式恢复栅栏；成功才重新开放同步变量读写。
   function reset({signal} = {}) {
-    feature('state.v1');
+    feature('chat.read.v1');
     // 同时到达的 reset 共用栅栏，首个调用的 AbortSignal 管理该次恢复。
     if (resetting) { return resetting; }
     resetting = (async () => {
@@ -263,12 +342,15 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     }
     if (phase !== 'ready') { return false; }
     if (message.kind === 'state.reset') {
+      if (!agreed.includes('chat.read.v1')) { return false; }
       keys(message, ['abi', 'kind', 'frameId']);
       lastWriteError = new KernelFailure('stale');
       recover();
       return true;
     }
     if (message.kind === 'state.snapshot' || message.kind === 'state.patch') {
+      if (!agreed.includes('chat.read.v1')) { return false; }
+      resourceSnapshot = null;
       const patch = message.kind === 'state.patch';
       keys(message, ['abi', 'kind', 'frameId', 'revision', 'messages', 'variables', 'checksum',
         ...(patch ? ['baseRevision', 'opId'] : [])]);
@@ -307,12 +389,17 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     writes = [];
     state = null;
     mirror = null;
+    sessionState = null;
+    resourceSnapshot = null;
+    generationApi?.dispose();
+    generationApi = null;
     agreed = [];
     subscriptions.clear();
     bus.dispose();
     for (const id of [...pending.keys()]) { finish(id, 'unavailable'); }
   }
   return Object.freeze({TavernHelper, TH: TavernHelper, tavern_events: TAVERN_EVENTS,
+    iframe_events: IFRAME_GENERATION_EVENTS,
     start, receive, reset, dispose,
     // 内部取消入口不挂到 TH；上层未来的异步操作在这里传递 AbortSignal。
     request,

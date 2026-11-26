@@ -36,6 +36,11 @@ abstract final class ModelConfigurationValidation {
       ModelConfigurationFailureKind.referenced,
     );
     if (value.revision < 0 || value.revision > maxRevision) invalid();
+    if (value.contextTokens != null &&
+        (value.contextTokens! < 1 ||
+            value.contextTokens! > ModelConfiguration.maxContextTokens)) {
+      invalid();
+    }
     if (value.providers.length > maxProviders ||
         value.groups.length > maxGroups) {
       throw const ModelConfigurationFailure(

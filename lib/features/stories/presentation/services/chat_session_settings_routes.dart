@@ -345,8 +345,10 @@ abstract final class ChatSessionSettingsRoutes {
   }) async {
     final token = model.captureSettings();
     if (token == null) return;
-    final initialSelection = model.currentSession!.resources;
-    final initialAppearance = model.currentSession!.appearanceOverrides;
+    final session = model.currentSession!;
+    final initialSelection = session.resources;
+    final initialAppearance = session.appearanceOverrides;
+    final sessionCharacterId = session.character.id;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => ListenableBuilder(
@@ -379,9 +381,9 @@ abstract final class ChatSessionSettingsRoutes {
                       title: title,
                       repository: model.resources,
                       initialSelection: initialSelection,
-                      characterId: model.currentSession!.character.id,
+                      characterId: sessionCharacterId,
                       characterWorldbookId: characterWorldbookId(
-                        model.currentSession!.character.id,
+                        sessionCharacterId,
                       ),
                       enabledQuickPhraseIds:
                           model.currentSession!.resources.quickPhraseIds,

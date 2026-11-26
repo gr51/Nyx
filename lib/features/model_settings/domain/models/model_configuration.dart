@@ -11,6 +11,7 @@ final class ModelConfiguration {
     List<ModelProvider> providers = const [],
     List<ModelRoutingGroup> groups = const [],
     this.currentTarget,
+    this.contextTokens,
   }) : providers = List.unmodifiable(providers),
        groups = List.unmodifiable(groups);
 
@@ -18,6 +19,18 @@ final class ModelConfiguration {
   final List<ModelProvider> providers;
   final List<ModelRoutingGroup> groups;
   final ModelTarget? currentTarget;
+
+  /// Total context window used when neither a session nor a preset overrides it.
+  final int? contextTokens;
+  static const maxContextTokens = 2000000;
+
+  ModelConfiguration withContextTokens(int? value) => ModelConfiguration(
+    revision: revision,
+    providers: providers,
+    groups: groups,
+    currentTarget: currentTarget,
+    contextTokens: value,
+  );
 
   ModelProvider? provider(String id) {
     for (final value in providers) {
@@ -52,6 +65,7 @@ final class ModelConfiguration {
     providers: providers,
     groups: groups,
     currentTarget: currentTarget,
+    contextTokens: contextTokens,
   );
 
   ModelConfiguration select(ModelTarget? target) => ModelConfiguration(
@@ -59,6 +73,7 @@ final class ModelConfiguration {
     providers: providers,
     groups: groups,
     currentTarget: target,
+    contextTokens: contextTokens,
   );
 
   ModelConfiguration putProvider(ModelProvider value) => ModelConfiguration(
@@ -70,6 +85,7 @@ final class ModelConfiguration {
     ],
     groups: groups,
     currentTarget: currentTarget,
+    contextTokens: contextTokens,
   );
 
   ModelConfiguration putGroup(ModelRoutingGroup value) {
@@ -88,6 +104,7 @@ final class ModelConfiguration {
         if (previous == null) next,
       ],
       currentTarget: currentTarget,
+      contextTokens: contextTokens,
     );
   }
 
@@ -96,6 +113,7 @@ final class ModelConfiguration {
     providers: providers.where((p) => p.id != id).toList(),
     groups: groups,
     currentTarget: currentTarget,
+    contextTokens: contextTokens,
   );
 
   ModelConfiguration removeGroup(String id) => ModelConfiguration(
@@ -103,6 +121,7 @@ final class ModelConfiguration {
     providers: providers,
     groups: groups.where((g) => g.id != id).toList(),
     currentTarget: currentTarget,
+    contextTokens: contextTokens,
   );
 
   @override

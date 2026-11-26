@@ -108,17 +108,28 @@ abstract final class RegexRuleMapper {
         ),
     ];
     final projection = [
-      for (final placement in placements) ?placement.executionPlacement?.name,
+      for (final placement in placements) placement.executionPlacement.name,
     ];
     final stored = jsonStrings(
       map,
       'placements',
       max: RegexPlacement.values.length,
     );
-    if (stored.length != projection.length ||
-        Iterable<int>.generate(stored.length).any(
-          (index) => stored[index] != projection[index],
-        )) {
+    // Earlier catalogs kept 3/6 in scriptPlacements but omitted them from
+    // placements. Accept only that exact legacy projection, not arbitrary
+    // mismatches; scriptPlacements remains the source of runtime targets.
+    final legacyProjection = [
+      for (final placement in placements)
+        if (placement != RegexScriptPlacement.slashCommand &&
+            placement != RegexScriptPlacement.reasoning)
+          placement.executionPlacement.name,
+    ];
+    bool matches(List<String> expected) =>
+        stored.length == expected.length &&
+        Iterable<int>.generate(stored.length).every(
+          (index) => stored[index] == expected[index],
+        );
+    if (!matches(projection) && !matches(legacyProjection)) {
       throw const FormatException();
     }
     final rawSource = map['scriptSource'];

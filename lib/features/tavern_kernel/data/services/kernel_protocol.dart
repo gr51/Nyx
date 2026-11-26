@@ -19,7 +19,46 @@ abstract final class KernelProtocol {
   static const timeout = Duration(seconds: 10);
   static const features = <String>{
     'state.v1', 'chat.read.v1', 'vars.v1', 'events.v1',
+    'resources.read.v1', 'macros.read.v1', 'slash.read.v1', 'helper.version.v1',
   };
+  // 精确方法表；只读授权绝不覆盖同前缀的写入、注册或生成方法。
+  static const methodFeatures = <String, String>{
+    'session.state': 'state.v1',
+    'state.snapshot': 'chat.read.v1', 'state.reset': 'chat.read.v1',
+    'state.flush': 'vars.v1', 'chat.get': 'chat.read.v1',
+    'vars.get': 'vars.v1', 'vars.set': 'vars.v1',
+    'events.subscribe': 'events.v1', 'events.unsubscribe': 'events.v1',
+    'events.emit': 'events.v1', 'events.emitAndWait': 'events.v1',
+    'resource.snapshot': 'resources.read.v1',
+    'worldbook.names': 'resources.read.v1',
+    'worldbook.entries': 'resources.read.v1',
+    'worldbook.chatName': 'resources.read.v1',
+    'character.get': 'resources.read.v1', 'persona.get': 'resources.read.v1',
+    'preset.get': 'resources.read.v1', 'session.resources': 'resources.read.v1',
+    'macro.substitute': 'macros.read.v1', 'slash.trigger': 'slash.read.v1',
+    'helper.version': 'helper.version.v1',
+  };
+  static const readMethods = <String>{
+    'session.state', 'resource.snapshot', 'worldbook.names',
+    'worldbook.entries', 'worldbook.chatName', 'character.get',
+    'persona.get', 'preset.get', 'session.resources', 'macro.substitute',
+    'slash.trigger', 'helper.version',
+  };
+
+  static bool validFeatures(Set<String> value) => value.contains('state.v1') &&
+      features.containsAll(value) &&
+      (!value.contains('vars.v1') || value.contains('chat.read.v1')) &&
+      (!value.contains('macros.read.v1') || value.contains('resources.read.v1')) &&
+      (!value.contains('slash.read.v1') || value.contains('macros.read.v1'));
+
+  static Set<String> supportedSubset(Set<String> value) {
+    final result = value.intersection(features);
+    if (!result.contains('state.v1')) result.remove('chat.read.v1');
+    if (!result.contains('chat.read.v1')) result.remove('vars.v1');
+    if (!result.contains('resources.read.v1')) result.remove('macros.read.v1');
+    if (!result.contains('macros.read.v1')) result.remove('slash.read.v1');
+    return result;
+  }
   static final token = RegExp(r'^[A-Za-z0-9_.:-]{1,128}$');
   static const events = <String>{
     'message_sent', 'generation_started', 'stream_token_received',

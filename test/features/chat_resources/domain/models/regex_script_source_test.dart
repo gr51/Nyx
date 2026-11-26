@@ -27,24 +27,24 @@ RegexRule _rule() => RegexRule(
 );
 
 void main() {
-  test('legacy placement edits preserve export-only slots', () {
+  test('legacy placement edits replace executable slots', () {
     final original = _rule();
-    expect(original.placements, [RegexPlacement.aiOutput, RegexPlacement.userInput]);
-    expect(original.copyWith(placements: []).scriptPlacements, [
-      RegexScriptPlacement.slashCommand,
-      RegexScriptPlacement.reasoning,
+    expect(original.placements, [
+      RegexPlacement.slashCommand,
+      RegexPlacement.aiOutput,
+      RegexPlacement.reasoning,
+      RegexPlacement.userInput,
     ]);
+    expect(original.copyWith(placements: []).scriptPlacements, isEmpty);
     expect(original.copyWith(placements: [RegexPlacement.worldInfo]).scriptPlacements, [
-      RegexScriptPlacement.slashCommand,
       RegexScriptPlacement.worldInfo,
-      RegexScriptPlacement.reasoning,
     ]);
     expect(original.copyWith(placements: RegexPlacement.values).scriptPlacements, [
-      RegexScriptPlacement.slashCommand,
       RegexScriptPlacement.userInput,
-      RegexScriptPlacement.reasoning,
       RegexScriptPlacement.aiOutput,
+      RegexScriptPlacement.slashCommand,
       RegexScriptPlacement.worldInfo,
+      RegexScriptPlacement.reasoning,
     ]);
     expect(original.copyWith(scriptPlacements: []).scriptPlacements, isEmpty);
     expect(original.scriptPlacements.length, 4);

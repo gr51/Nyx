@@ -5,7 +5,9 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 const regexPlacementOptions = [
   (RegexPlacement.userInput, '用户输入'),
   (RegexPlacement.aiOutput, '角色回复'),
+  (RegexPlacement.slashCommand, '斜杠命令文本'),
   (RegexPlacement.worldInfo, '世界书'),
+  (RegexPlacement.reasoning, '推理文本'),
 ];
 
 const regexScopeOptions = [

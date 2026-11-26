@@ -20,7 +20,7 @@ final stPresetIdentifiers = {
 
 const stPresetDocumentFields = {
   'prompts', 'prompt_order', 'temperature', 'top_p', 'frequency_penalty',
-  'presence_penalty', 'openai_max_tokens', 'new_chat_prompt',
+  'presence_penalty', 'openai_max_tokens', 'openai_max_context', 'new_chat_prompt',
   'new_example_chat_prompt', 'squash_system_messages',
 };
 

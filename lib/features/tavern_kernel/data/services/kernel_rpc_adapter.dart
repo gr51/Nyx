@@ -13,18 +13,34 @@ final class KernelRpcAdapter {
     required this.host,
     required this.frameId,
     Set<String> features = const {'state.v1'},
-  }) : _offered = Set.unmodifiable(features) {
+  }) {
     if (!KernelProtocol.token.hasMatch(frameId) || frameId.length > 96 ||
-        !features.contains('state.v1') || !KernelProtocol.features.containsAll(features) ||
-        (features.contains('vars.v1') && !features.contains('chat.read.v1'))) {
+        !KernelProtocol.validFeatures(features)) {
       KernelProtocol.fail(KernelError.invalid);
     }
+    _available = Set.unmodifiable(_implementedFeatures(host));
+    _methods = Set.unmodifiable(host.supportedMethods);
+    _offered = Set.unmodifiable(KernelProtocol.supportedSubset(
+      features.intersection(_available),
+    ));
+  }
+
+  static Set<String> _implementedFeatures(KernelHostBridge host) {
+    final supported = host.supportedFeatures.intersection(KernelProtocol.features);
+    supported.removeWhere((feature) => KernelProtocol.methodFeatures.entries
+        .where((entry) => entry.value == feature)
+        .any((entry) => !host.supportedMethods.contains(entry.key) ||
+            (KernelProtocol.readMethods.contains(entry.key) &&
+                host is! KernelReadonlyHostBridge)));
+    return KernelProtocol.supportedSubset(supported);
   }
 
   final KernelHostBridge host;
   /// 每个 renderer 独占的标识；宿主须绑定到独立 WebView，不能复用。
   final String frameId;
-  final Set<String> _offered;
+  late final Set<String> _available;
+  late final Set<String> _methods;
+  late final Set<String> _offered;
   final _pending = <String, _Task>{};
   final _operations = <String, ({String digest, int revision, String checksum})>{};
   final _subscriptions = <String, String>{};
@@ -38,6 +54,7 @@ final class KernelRpcAdapter {
   bool get isClosed => _closed;
   int get revision => _revision;
   Set<String> get features => Set.unmodifiable(_features ?? const <String>{});
+  Set<String> get offeredFeatures => _offered;
 
   /// 错误仅返回固定分类，不反射正文、异常、URL 或凭据。
   Future<String> receive(String raw) {
@@ -125,11 +142,8 @@ final class KernelRpcAdapter {
     if (agreed == null) {
       KernelProtocol.fail(KernelError.unavailable);
     }
-    final feature = method.startsWith('state.') ? 'state.v1'
-        : method.startsWith('chat.') ? 'chat.read.v1'
-        : method.startsWith('vars.') ? 'vars.v1'
-        : method.startsWith('events.') ? 'events.v1' : null;
-    if (feature == null) {
+    final feature = KernelProtocol.methodFeatures[method];
+    if (feature == null || !_methods.contains(method) || !_available.contains(feature)) {
       KernelProtocol.fail(KernelError.unavailable);
     }
     if (!agreed.contains(feature)) {
@@ -140,6 +154,34 @@ final class KernelRpcAdapter {
     }
     if (request.opId != null) {
       KernelProtocol.fail(KernelError.invalid);
+    }
+    if (KernelProtocol.readMethods.contains(method)) {
+      if (method == 'session.state') {
+        KernelProtocol.keys(request.params, const {});
+      }
+      // 保留全部入参交给服务校验，不能丢弃多余字段而把非法请求洗成合法请求。
+      final reader = host;
+      if (reader is! KernelReadonlyHostBridge) {
+        KernelProtocol.fail(KernelError.unavailable);
+      }
+      final result = await (reader as KernelReadonlyHostBridge).dispatchRead(
+        method,
+        request.params,
+        lease: lease,
+      );
+      lease.check();
+      final safe = KernelProtocol.object(result);
+      if (method == 'session.state') {
+        KernelProtocol.keys(safe, {'sessionId', 'revision', 'updatedAt'});
+        if (safe['sessionId'] is! String || safe['updatedAt'] is! String ||
+            !KernelProtocol.revision(safe['revision'])) {
+          KernelProtocol.fail(KernelError.invalid);
+        }
+        final nextRevision = safe['revision'] as int;
+        if (nextRevision < _revision) KernelProtocol.fail(KernelError.stale);
+        _revision = nextRevision;
+      }
+      return safe;
     }
     if (method == 'state.snapshot' || method == 'state.reset' || method == 'state.flush') {
       KernelProtocol.keys(request.params, const {});
@@ -212,12 +254,14 @@ final class KernelRpcAdapter {
         requested.toSet().length != requested.length) {
       KernelProtocol.fail(KernelError.invalid);
     }
-    final agreed = requested.cast<String>().toSet().intersection(_offered);
-    if (!agreed.contains('state.v1') ||
-        (agreed.contains('vars.v1') && !agreed.contains('chat.read.v1'))) {
+    final agreed = KernelProtocol.supportedSubset(
+      requested.cast<String>().toSet().intersection(_offered),
+    );
+    if (!agreed.contains('state.v1')) {
       KernelProtocol.fail(KernelError.unavailable);
     }
-    _features = agreed;
+    // 协商不读取资源或伪造 state；资源镜像通过 resource.snapshot 单独获取。
+    _features = Set.unmodifiable(agreed);
     return {'abi': KernelProtocol.abi, 'frameId': frameId, 'features': agreed.toList()..sort()};
   }
 
@@ -228,7 +272,7 @@ final class KernelRpcAdapter {
   );
 
   Future<KernelSnapshot> _snapshot(KernelWriteLease lease) async {
-    final snapshot = await host.snapshot();
+    final snapshot = await host.snapshot(lease: lease);
     lease.check();
     if (snapshot.revision < _revision) {
       KernelProtocol.fail(KernelError.stale);
@@ -302,7 +346,7 @@ final class KernelRpcAdapter {
 
   /// 完整权威快照；同一 renderer 的所有推送和响应必须经同一有序通道发送。
   String? snapshotMessage(KernelSnapshot snapshot) {
-    if (_closed || _features == null) {
+    if (_closed || !features.contains('chat.read.v1')) {
       return null;
     }
     if (snapshot.revision < _revision) {
@@ -316,7 +360,7 @@ final class KernelRpcAdapter {
 
   /// v1 patch 是 messages/variables 的有界整列替换；baseRevision 不匹配须 reset。
   String? patchMessage({required int baseRevision, required KernelSnapshot snapshot, String? opId}) {
-    if (_closed || _features == null) {
+    if (_closed || !features.contains('chat.read.v1')) {
       return null;
     }
     if (baseRevision != _revision || snapshot.revision <= baseRevision ||
@@ -331,7 +375,7 @@ final class KernelRpcAdapter {
   }
 
   String? resetMessage() {
-    if (_closed || _features == null) {
+    if (_closed || !features.contains('chat.read.v1')) {
       return null;
     }
     return KernelProtocol.encode({'abi': KernelProtocol.abi, 'kind': 'state.reset', 'frameId': frameId});

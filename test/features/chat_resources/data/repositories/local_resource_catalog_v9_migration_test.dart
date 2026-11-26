@@ -56,7 +56,7 @@ void main() {
         migrationQuickPhraseValues(initial.quickPhrases),
       );
       final written = jsonDecode(utf8.decode(await file.readAsBytes())) as Map;
-      expect(written['version'], 10);
+      expect(written['version'], 11);
       expect([
         legacyWorldbookProjection(
           (written['worldbooks'] as List).single as Map<String, dynamic>,
@@ -84,7 +84,7 @@ void main() {
       final bundleBytes = ResourceBundleMapper.encode(cold);
       final bundle = jsonDecode(utf8.decode(bundleBytes)) as Map;
       expect(bundle['version'], 1);
-      expect(bundle['catalogVersion'], 10);
+      expect(bundle['catalogVersion'], 11);
       final incoming = ResourceBundleMapper.decode(bundleBytes);
       final copies = freshBundleDrafts(incoming, ResourceCatalogSnapshot());
       final target = await Directory.fromUri(
@@ -126,7 +126,7 @@ void main() {
       final restoredDocument = jsonDecode(
         utf8.decode(await catalogFile(target).readAsBytes()),
       ) as Map;
-      expect(restoredDocument['version'], 10);
+      expect(restoredDocument['version'], 11);
     });
 
     test('v$version 首次编辑旧词条及三类原文冷读、备份恢复保真', () async {
@@ -140,7 +140,7 @@ void main() {
         oldBook.entries.single.copyWith(content: '编辑后的旧钟楼'),
       ]);
       await open(directory).update(edited);
-      expect((jsonDecode(utf8.decode(await file.readAsBytes())) as Map)['version'], 10);
+      expect((jsonDecode(utf8.decode(await file.readAsBytes())) as Map)['version'], 11);
       final firstCold = await open(directory).load();
       expect(firstCold.worldbooks.single.entries.single.content, '编辑后的旧钟楼');
       expect(firstCold.worldbooks.single.entries.single.sticky, 2);
@@ -181,7 +181,7 @@ void main() {
           ...syntheticMigrationRegexDocument(), 'disabled': true,
         });
       }
-      expect((jsonDecode(utf8.decode(await catalogFile(target).readAsBytes())) as Map)['version'], 10);
+      expect((jsonDecode(utf8.decode(await catalogFile(target).readAsBytes())) as Map)['version'], 11);
     });
   }
 }
