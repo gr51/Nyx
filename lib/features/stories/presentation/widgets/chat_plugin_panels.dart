@@ -54,8 +54,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   int _generation = 0;
   int _selected = 0;
   int _acceptedSerial = 0;
-  String? _busySession;
-  String? _completedTurnId;
+  int _completedSerial = 0;
+  String? _eventSessionId;
   bool _foreground = true;
   bool _routeCurrent = true;
   bool _dark = false;
@@ -71,6 +71,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     widget.model.addListener(_onModel);
     widget.draft.addListener(_onDraft);
     _acceptedSerial = widget.model.acceptedTurnSerial;
+    _completedSerial = widget.model.completedReplySerial;
+    _eventSessionId = widget.model.sessionId;
   }
 
   @override
@@ -285,6 +287,12 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   void _onModel() {
     _sync();
     final model = widget.model;
+    if (_eventSessionId != model.sessionId) {
+      _eventSessionId = model.sessionId;
+      _acceptedSerial = model.acceptedTurnSerial;
+      _completedSerial = model.completedReplySerial;
+      return;
+    }
     final serial = model.acceptedTurnSerial;
     if (serial != _acceptedSerial) {
       _acceptedSerial = serial;
@@ -299,22 +307,20 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         }
       }
     }
-    final completedSession = _busySession;
-    final turns = model.turns;
-    final last = turns.isEmpty ? null : turns.last;
-    if (completedSession != null &&
-        !model.busy &&
-        completedSession == model.sessionId &&
-        last != null &&
-        last.status == ChatTurnStatus.complete &&
-        last.id != _completedTurnId) {
-      _completedTurnId = last.id;
-      _publish('reply.completed', {
-        'turnId': last.id,
-        'text': _clip(last.assistantText),
-      });
+    final completed = model.completedReplySerial;
+    if (completed != _completedSerial) {
+      _completedSerial = completed;
+      for (final turn in model.turns) {
+        if (turn.id == model.completedReplyTurnId &&
+            turn.status == ChatTurnStatus.complete) {
+          _publish('reply.completed', {
+            'turnId': turn.id,
+            'text': _clip(turn.assistantText),
+          });
+          break;
+        }
+      }
     }
-    _busySession = model.busy ? model.sessionId : null;
   }
 
   @override

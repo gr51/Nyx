@@ -111,6 +111,8 @@ final class ChatViewModel extends ChangeNotifier {
   bool _savingSessionSettings = false;
   final Map<String, int> _turnEventSerialBySession = {};
   final Map<String, String?> _turnEventIdBySession = {};
+  final Map<String, int> _completedReplySerialBySession = {};
+  final Map<String, String?> _completedReplyTurnIdBySession = {};
 
   /// 每次用户回合落盘成功后递增，供只读观察者区分“已保存”和“刚显示”。
   int get acceptedTurnSerial {
@@ -121,6 +123,18 @@ final class ChatViewModel extends ChangeNotifier {
   String? get acceptedTurnId {
     final id = sessionId;
     return id == null ? null : _turnEventIdBySession[id];
+  }
+
+  /// 当前会话成功完成的回复序号；每个有效 complete attempt 恰好递增一次。
+  int get completedReplySerial {
+    final id = sessionId;
+    return id == null ? 0 : (_completedReplySerialBySession[id] ?? 0);
+  }
+
+  /// 当前会话最近成功完成的回复所属 turn；尚无事件时为 null。
+  String? get completedReplyTurnId {
+    final id = sessionId;
+    return id == null ? null : _completedReplyTurnIdBySession[id];
   }
 
   ChatSessionSettingsToken? captureSettings() {
@@ -1313,11 +1327,23 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   void _complete(ChatGenerationAttempt attempt) {
+    if (!_current(attempt)) {
+      return;
+    }
+    final completedTurn = attempt.turn;
+    if (completedTurn == null || completedTurn.status != ChatTurnStatus.complete) {
+      return;
+    }
     final session = attempt.session;
+    _completedReplyTurnIdBySession[session.id] = completedTurn.id;
+    _completedReplySerialBySession.update(
+      session.id,
+      (serial) => serial + 1,
+      ifAbsent: () => 1,
+    );
     // The app restored this draft for a reply that is now regenerated. Text
     // typed since then has already dropped the marker and stays untouched.
-    if (_current(attempt) &&
-        attempt.isRegeneration &&
+    if (attempt.isRegeneration &&
         session.restoredTurnId == attempt.turnId) {
       session.draft = '';
       session.draftRevision++;
