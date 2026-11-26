@@ -50,6 +50,7 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_package_reposito
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
 import 'package:nyx/features/smart_import/data/services/smart_import_files.dart';
 import 'package:nyx/features/smart_import/domain/models/smart_import_detection.dart';
 import 'package:nyx/features/smart_import/presentation/view_models/smart_import_view_model.dart';
@@ -223,7 +224,10 @@ class _NyxAppState extends State<NyxApp> {
     }
   }
 
-  void _showImportPreview() {
+  Future<void> _showImportPreview() async {
+    if (_importSheetOpen) {
+      return;
+    }
     final files = const SmartImportFiles();
     final model = SmartImportViewModel(
       pickFile: pickLocalFile,
@@ -233,21 +237,62 @@ class _NyxAppState extends State<NyxApp> {
       catalog: _resources,
       adoptCharacter: CharacterResourceAdopter(_resources).adopt,
     );
-    unawaited(_showImportSheet<SmartImportResult>(
-      SmartImportSheet(
-        viewModel: model,
-        onOpenDedicated: (kind) {
-          final route = switch (kind) {
-            SmartImportKind.plugin => NyxRoutes.plugins,
-            SmartImportKind.modelConfiguration => NyxRoutes.modelSettings,
-            _ => null,
-          };
-          if (route case final destination?) {
-            _navigatorKey.currentState?.pushNamed<void>(destination);
-          }
-        },
-      ),
-    ).whenComplete(model.dispose));
+    final SmartImportResult? result;
+    try {
+      result = await _showImportSheet<SmartImportResult>(
+        SmartImportSheet(
+          viewModel: model,
+          onOpenDedicated: (kind) {
+            final route = switch (kind) {
+              SmartImportKind.plugin => NyxRoutes.plugins,
+              SmartImportKind.modelConfiguration => NyxRoutes.modelSettings,
+              _ => null,
+            };
+            if (route case final destination?) {
+              _navigatorKey.currentState?.pushNamed<void>(destination);
+            }
+          },
+        ),
+      );
+    } finally {
+      model.dispose();
+    }
+    if (mounted && result != null) {
+      _showImportFeedback(result);
+    }
+  }
+
+  void _showImportFeedback(SmartImportResult result) {
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(smartImportFeedback(
+      result: result,
+      onRetry: _showImportPreview,
+      onView: () => _viewImported(result),
+    ));
+  }
+
+  void _viewImported(SmartImportResult result) {
+    if (!mounted) {
+      return;
+    }
+    final route = switch (result.kind) {
+      SmartImportKind.character => NyxRoutes.characters,
+      SmartImportKind.preset => NyxRoutes.presets,
+      SmartImportKind.worldbook => NyxRoutes.lorebooks,
+      SmartImportKind.regex => NyxRoutes.regex,
+      SmartImportKind.quickPhrase => NyxRoutes.quickPhrases,
+      _ => NyxRoutes.studio,
+    };
+    // The library returns a card on selection; viewing imports never consumes
+    // that result as a request to switch the current conversation.
+    if (result.kind == SmartImportKind.character) {
+      _navigatorKey.currentState?.pushNamed<CharacterCard>(route);
+    } else {
+      _navigatorKey.currentState?.pushNamed<void>(route);
+    }
   }
 
   Future<SavedCharacter?> _showCharacterImport() async {
