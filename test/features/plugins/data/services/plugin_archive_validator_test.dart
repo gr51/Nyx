@@ -110,6 +110,19 @@ void main() {
     }
   });
   group('bounded ZIP', () {
+    test('空目录和中央目录大小不符保持 size 失败分类', () {
+      final empty = testZip([]);
+      final invalidDirectory = pluginZip();
+      final data = ByteData.sublistView(invalidDirectory);
+      final sizeOffset = invalidDirectory.length - 22 + 12;
+      data.setUint32(sizeOffset, data.getUint32(sizeOffset, Endian.little) + 1,
+          Endian.little);
+      for (final bytes in [empty, invalidDirectory]) {
+        expect(() => validator.validate(bytes), throwsA(
+          isA<PluginPackageException>().having((error) => error.code, 'code', 'size'),
+        ));
+      }
+    });
     test('接受 ESM、声明的 CSS 与素材，不执行有副作用的源码', () {
       final bytes = pluginZip(
         manifest: pluginManifest(

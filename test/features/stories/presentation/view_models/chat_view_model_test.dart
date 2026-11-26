@@ -1,7 +1,8 @@
-// 验证发送、停止和重试的角色隔离与草稿保护，以及临时推理的通知和保存隔离。
+// 验证聊天隔离、草稿保护及备份冻结排空、迟到回调和退役禁写。
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
@@ -9,6 +10,8 @@ import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
@@ -38,6 +41,26 @@ const connection = ModelConnection(
 );
 Future<void> tick() => Future<void>.delayed(Duration.zero);
 
+final class _ObservedGeneration implements ChatGenerationRepository {
+  _ObservedGeneration(this.delegate);
+
+  final MemoryChatGenerationRepository delegate;
+  final started = Completer<MemoryChatGeneration>();
+
+  @override
+  ChatGeneration generate({
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) {
+    final result = delegate.generate(
+      connection: connection, messages: messages, sampling: sampling,
+    );
+    started.complete(result as MemoryChatGeneration);
+    return result;
+  }
+}
+
 void main() {
   late MemoryModelConnectionRepository connections;
   late MemoryChatGenerationRepository transport;
@@ -66,6 +89,239 @@ void main() {
     expect(model.opening, 'Hello A');
     expect(connections.loadAttempts, 0);
     expect(transport.calls, isEmpty);
+  });
+
+  test('backup freeze stops pending acceptance and drain waits for stable save', () async {
+    await model.selectCharacter(a);
+    await model.flush();
+    final acceptance = Completer<void>();
+    final accepting = Completer<void>();
+    sessions.beforeSave = (snapshot) async {
+      if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
+        accepting.complete();
+        await acceptance.future;
+      }
+    };
+    expect(model.send('pending'), isTrue);
+    await accepting.future;
+    model.pauseForBackup();
+    model.stop();
+    expect(model.send('blocked'), isFalse);
+    final previousId = model.sessionId;
+    await model.newSession();
+    expect(model.sessionId, previousId);
+    var drained = false;
+    final draining = model.drainForBackup().then((_) { drained = true; });
+    expect(drained, isFalse);
+    acceptance.complete();
+    await draining;
+    expect(transport.calls, isEmpty);
+    expect(sessions.records[previousId]!.turns.single.status, ChatTurnStatus.stopped);
+    expect(await model.flush(), isFalse);
+    await model.resumeAfterBackup();
+    expect(await model.flush(), isTrue);
+  });
+
+  test('save after acceptance is drained and retired disposal cannot write again', () async {
+    await model.selectCharacter(a);
+    await model.flush();
+    final acceptance = Completer<void>();
+    final accepting = Completer<void>();
+    sessions.beforeSave = (snapshot) async {
+      if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
+        accepting.complete();
+        await acceptance.future;
+      }
+    };
+    expect(model.send('pending'), isTrue);
+    await accepting.future;
+    model.stop(); // Installs save-after-acceptance before the freeze.
+    model.pauseForBackup();
+    final draining = model.drainForBackup();
+    acceptance.complete();
+    await draining;
+    final attemptsAfterDrain = sessions.saveAttempts;
+    model.retireAfterRestore();
+    await model.resumeAfterBackup();
+    expect(model.send('retired'), isFalse);
+    expect(await model.flush(), isFalse);
+    model.dispose();
+    expect(sessions.saveAttempts, attemptsAfterDrain);
+    expect(transport.calls, isEmpty);
+  });
+
+  test('failed acceptance is surfaced by drain instead of implicitly retried', () async {
+    await model.selectCharacter(a);
+    await model.flush();
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    sessions.beforeSave = (snapshot) async {
+      if (snapshot.turns.isNotEmpty && !started.isCompleted) {
+        started.complete();
+        await gate.future;
+      }
+    };
+    sessions.failSave = true;
+    expect(model.send('pending'), isTrue);
+    await started.future;
+    model.pauseForBackup();
+    final draining = model.drainForBackup();
+    final failed = expectLater(draining, throwsStateError);
+    gate.complete();
+    await failed;
+    expect(transport.calls, isEmpty);
+    expect(model.turns, isEmpty);
+    await model.resumeAfterBackup();
+    sessions.failSave = false;
+    expect(await model.retrySave(), isTrue);
+    model.pauseForBackup();
+    await model.drainForBackup();
+    await model.resumeAfterBackup();
+  });
+
+  test('a disposed registered owner still drains its accepted pending save', () async {
+    await model.selectCharacter(a);
+    await model.flush();
+    final gate = Completer<void>();
+    final started = Completer<void>();
+    sessions.beforeSave = (snapshot) async {
+      if (!started.isCompleted) {
+        started.complete();
+        await gate.future;
+      }
+    };
+    final renaming = model.renameSession(model.sessionId!, 'Accepted title');
+    await started.future;
+    model.dispose();
+    model.pauseForBackup();
+    var drained = false;
+    final draining = model.drainForBackup().then((_) { drained = true; });
+    expect(drained, isFalse);
+    gate.complete();
+    await renaming;
+    await draining;
+    expect(sessions.records[model.sessionId]!.customTitle, 'Accepted title');
+    model.retireAfterRestore();
+    expect(await model.flush(), isFalse);
+  });
+
+  test('freeze cancels active streaming and persists a stable stopped reply', () async {
+    final observed = _ObservedGeneration(transport);
+    final other = ChatViewModel(
+      connections: connections, generation: observed, sessions: sessions,
+      initialCharacter: a,
+    );
+    addTearDown(other.dispose);
+    await other.ready;
+    expect(other.send('streaming'), isTrue);
+    final call = await observed.started.future;
+    final received = Completer<void>();
+    void listener() {
+      if (other.turns.single.assistantText == 'partial' && !received.isCompleted) {
+        received.complete();
+      }
+    }
+    other.addListener(listener);
+    call.text('partial');
+    await received.future;
+    other.pauseForBackup();
+    expect(call.cancellations, greaterThan(0));
+    call.text('late');
+    call.finish();
+    await other.drainForBackup();
+    other.removeListener(listener);
+    final stable = sessions.records[other.sessionId]!.turns.single;
+    expect(stable.assistantText, 'partial');
+    expect(stable.status, ChatTurnStatus.stopped);
+    expect(other.send('blocked'), isFalse);
+    expect(other.regenerateLast(), isFalse);
+    other.retireAfterRestore();
+    final saves = sessions.saveAttempts;
+    other.dispose();
+    expect(await other.flush(), isFalse);
+    expect(sessions.saveAttempts, saves);
+  });
+
+  test('freeze waits for delayed model load without a late acceptance write', () async {
+    await model.selectCharacter(a);
+    await model.flush();
+    final loaded = Completer<ModelConnection?>();
+    connections.loadBarrier = loaded.future;
+    expect(model.send('loading'), isTrue);
+    expect(connections.loadAttempts, 1);
+    model.pauseForBackup();
+    var drained = false;
+    final draining = model.drainForBackup().then((_) { drained = true; });
+    expect(drained, isFalse);
+    loaded.complete(connection);
+    await draining;
+    expect(model.turns, isEmpty);
+    expect(transport.calls, isEmpty);
+    expect(sessions.writes.every((snapshot) => snapshot.turns.isEmpty), isTrue);
+    await model.resumeAfterBackup();
+  });
+
+  test('freeze waits for an accepted catalog reload after initial load failure', () async {
+    final storage = MemoryChatSessionRepository()..failLoad = true;
+    final other = ChatViewModel(
+      connections: connections, generation: transport, sessions: storage,
+    );
+    addTearDown(other.dispose);
+    await other.ready;
+    expect(other.loadFailed, isTrue);
+    storage.failLoad = false;
+    final loaded = Completer<ChatSessionsLoadResult>();
+    storage.loadBarrier = loaded.future;
+    final reloading = other.loadSessions();
+    other.pauseForBackup();
+    var drained = false;
+    final draining = other.drainForBackup().then((_) { drained = true; });
+    expect(drained, isFalse);
+    loaded.complete(ChatSessionsLoadResult(sessions: []));
+    await Future.wait([reloading, draining]);
+    expect(other.loadFailed, isFalse);
+    expect(storage.saveAttempts, 0);
+    await other.resumeAfterBackup();
+  });
+
+  test('cold loaded replacement selects its initial character only after release', () async {
+    final loaded = Completer<ChatSessionsLoadResult>();
+    final storage = MemoryChatSessionRepository()..loadBarrier = loaded.future;
+    final other = ChatViewModel(
+      connections: connections, generation: transport, sessions: storage,
+      initialCharacter: a,
+    );
+    addTearDown(other.dispose);
+    other.pauseForBackup();
+    final draining = other.drainForBackup();
+    loaded.complete(ChatSessionsLoadResult(sessions: []));
+    await draining;
+    expect(other.character, isNull);
+    expect(storage.saveAttempts, 0);
+    await other.resumeAfterBackup();
+    expect(other.character, a);
+    expect(storage.records.length, 1);
+    expect(storage.loadAttempts, 1);
+    final saved = storage.saveAttempts;
+    await other.resumeAfterBackup();
+    expect(storage.saveAttempts, saved);
+  });
+
+  test('retirement discards deferred initial selection without a late write', () async {
+    final loaded = Completer<ChatSessionsLoadResult>();
+    final storage = MemoryChatSessionRepository()..loadBarrier = loaded.future;
+    final other = ChatViewModel(
+      connections: connections, generation: transport, sessions: storage,
+      initialCharacter: a,
+    );
+    other.pauseForBackup();
+    final draining = other.drainForBackup();
+    loaded.complete(ChatSessionsLoadResult(sessions: []));
+    await draining;
+    other.retireAfterRestore();
+    await other.resumeAfterBackup();
+    other.dispose();
+    expect(storage.saveAttempts, 0);
   });
 
   test('reasoning notifies without dirtying, saving, or entering next request', () async {

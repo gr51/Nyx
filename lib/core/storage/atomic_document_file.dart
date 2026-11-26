@@ -35,6 +35,14 @@ final class AtomicDocumentFile {
 
   static final _queues = <String, Future<void>>{};
 
+  /// Waits for document writes already queued in this isolate. Callers must
+  /// stop scheduling new writes before using this during a restore barrier.
+  static Future<void> drainWrites() async {
+    while (_queues.isNotEmpty) {
+      await Future.wait(_queues.values.toList());
+    }
+  }
+
   /// Runs [action] after every earlier action on this document has finished.
   ///
   /// Use it around a read–modify–[replace] sequence. Only this isolate is

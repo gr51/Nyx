@@ -80,6 +80,7 @@ abstract final class NyxRoutes {
     required ModelConnectionRepository modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
     KernelDiagnosticsViewModel? kernelDiagnostics,
+    VoidCallback? onOpenBackup,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -96,6 +97,7 @@ abstract final class NyxRoutes {
           onRetrySave: appearance.retrySave,
           onOpenKernelDiagnosis: () =>
               Navigator.of(context).pushNamed(kernelDiagnosis),
+          onOpenBackup: onOpenBackup,
         ),
       ),
       kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),

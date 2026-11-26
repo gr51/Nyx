@@ -11,6 +11,7 @@ class SettingsPage extends StatelessWidget {
     this.saveFailed = false,
     this.onRetrySave,
     this.onOpenKernelDiagnosis,
+    this.onOpenBackup,
   });
 
   final ThemeMode themeMode;
@@ -20,6 +21,7 @@ class SettingsPage extends StatelessWidget {
   final bool saveFailed;
   final VoidCallback? onRetrySave;
   final VoidCallback? onOpenKernelDiagnosis;
+  final VoidCallback? onOpenBackup;
 
   @override
   Widget build(BuildContext context) {
@@ -122,6 +124,17 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (onOpenBackup != null) ...[
+              const SizedBox(height: 20),
+              ListTile(
+                key: const Key('settings-backup'),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                leading: const Icon(Icons.settings_backup_restore_outlined),
+                title: const Text('备份与恢复'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: onOpenBackup,
+              ),
+            ],
             const SizedBox(height: 24),
             Card(
               child: ListTile(

@@ -59,7 +59,7 @@ final class StChatMessageData {
     final info = mergedSwipeInfo(row, window, message, archive);
     final source = window.mappedSourceIndex(message.swipeId);
     final hasSelected = info != null && source < info.length;
-    final selected = hasSelected ? info![source] as Map<String, Object?>? : null;
+    final selected = hasSelected ? info[source] as Map<String, Object?>? : null;
     final changed = !StChatWireValue.same(envelope, row.extra ?? const <String, Object?>{});
     final state = archive['extraState'];
     return StChatMessageData._(

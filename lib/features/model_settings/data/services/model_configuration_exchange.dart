@@ -1,6 +1,9 @@
-// 严格交换模型目录和请求体参数，仅保留头名称并兼容旧版无凭据文档。
+// 严格交换无凭据模型配置，并为全量备份保留身份、目标和请求字段。
 import 'dart:convert';
+
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
+
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
@@ -8,98 +11,216 @@ import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/services/model_configuration_validation.dart';
+import 'model_reference_mapper.dart';
+
+final class ModelConfigurationExchangeLimit extends FormatException {
+  const ModelConfigurationExchangeLimit()
+    : super('Model configuration exchange exceeds limits');
+}
 
 abstract final class ModelConfigurationExchange {
   static const maxBytes = 1024 * 1024;
+
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
+    return _encode(value, backup: false);
+  }
+
+  static String encodeBackup(ModelConfiguration value) {
+    ModelConfigurationValidation.check(value);
+    return _encode(value, backup: true);
+  }
+
+  static String _encode(ModelConfiguration value, {required bool backup}) {
     final output = jsonEncode({
-      'format': 'nyx-model-configuration', 'version': 3,
+      'format': backup ? 'nyx-model-backup' : 'nyx-model-configuration',
+      'version': 3,
       'contextTokens': value.contextTokens,
-      'providers': [for (final provider in value.providers) {
-        'id': provider.id, 'name': provider.name, 'baseUrl': _endpoint(provider.baseUrl), 'modelIds': provider.modelIds,
-        'headers': provider.headers.keys.toList(), 'extraBody': provider.extraBody,
-      }],
-      'groups': [for (final group in value.groups) {
-        'id': group.id, 'name': group.name, 'strategy': group.strategy.name,
-        'members': [for (final ref in group.members) _referenceJson(ref)],
-        'picked': group.picked == null ? null : _referenceJson(group.picked!), 'maxAttempts': group.maxAttempts,
-      }],
+      'providers': [
+        for (final provider in value.providers)
+          {
+            'id': provider.id,
+            'name': provider.name,
+            'baseUrl': _endpoint(provider.baseUrl),
+            'modelIds': provider.modelIds,
+            // Header values are credentials. Only validated names cross this boundary.
+            'headers': provider.headers.keys.toList(),
+            'extraBody': provider.extraBody,
+          },
+      ],
+      'groups': [
+        for (final group in value.groups)
+          {
+            'id': group.id,
+            'name': group.name,
+            'strategy': group.strategy.name,
+            'members': [
+              for (final ref in group.members) _referenceJson(ref),
+            ],
+            'picked': group.picked == null
+                ? null
+                : _referenceJson(group.picked!),
+            'maxAttempts': group.maxAttempts,
+          },
+      ],
+      if (backup)
+        'currentTarget': ModelReferenceMapper.target(value.currentTarget),
     });
-    if (utf8.encode(output).length > maxBytes) _invalid();
+    if (utf8.encode(output).length > maxBytes) {
+      throw const ModelConfigurationExchangeLimit();
+    }
     return output;
   }
-  static Map<String, String> _referenceJson(ModelReference ref) => {'providerId': ref.providerId, 'modelId': ref.modelId};
 
-  static ModelConfiguration parse(List<int> bytes) {
+  static Map<String, String> _referenceJson(ModelReference ref) => {
+    'providerId': ref.providerId,
+    'modelId': ref.modelId,
+  };
+
+  static ModelConfiguration parse(List<int> bytes) =>
+      _parseSafely(bytes, backup: false);
+
+  static ModelConfiguration parseBackup(List<int> bytes) =>
+      _parseSafely(bytes, backup: true);
+
+  static ModelConfiguration _parseSafely(
+    List<int> bytes, {
+    required bool backup,
+  }) {
     try {
-      return _parse(bytes);
+      return _parse(bytes, backup: backup);
+    } on ModelConfigurationExchangeLimit {
+      rethrow;
     } on ModelRequestParametersFailure {
       rethrow;
     } catch (_) {
-      // Decoder exceptions can include the source document and its parameters.
+      // Parser exceptions can carry their source; expose only a fixed message.
       _invalid();
     }
   }
 
-  static ModelConfiguration _parse(List<int> bytes) {
-    if (bytes.isEmpty || bytes.length > maxBytes) _invalid();
-    final source = utf8.decode(bytes);
-    _checkJson(source);
-    final decoded = jsonDecode(source);
-    if (decoded is! Map<String, dynamic>) _invalid();
-    final version = decoded['version'];
-    if (decoded['format'] != 'nyx-model-configuration' ||
-        version is! int || version < 1 || version > 3) {
+  static ModelConfiguration _parse(
+    List<int> bytes, {
+    required bool backup,
+  }) {
+    if (bytes.length > maxBytes) {
+      throw const ModelConfigurationExchangeLimit();
+    }
+    final decoded = decodeStrictJson(bytes, maxBytes: maxBytes);
+    if (decoded is! Map<String, dynamic>) {
       _invalid();
     }
+    final versionValue = decoded['version'];
+    if (decoded['format'] !=
+            (backup ? 'nyx-model-backup' : 'nyx-model-configuration') ||
+        versionValue is! int ||
+        versionValue < 1 ||
+        versionValue > 3) {
+      _invalid();
+    }
+    final version = versionValue;
     final root = _map(decoded, {
-      'format', 'version', 'providers', 'groups',
+      'format',
+      'version',
+      'providers',
+      'groups',
       if (version >= 3) 'contextTokens',
+      if (backup) 'currentTarget',
     });
     final contextTokens = version >= 3 ? root['contextTokens'] : null;
-    if (contextTokens != null && contextTokens is! int) _invalid();
+    if (contextTokens != null && contextTokens is! int) {
+      _invalid();
+    }
     final ids = <String, String>{};
     final providers = <ModelProvider>[];
     for (final entry in _list(root['providers'], 32)) {
       final item = _map(entry, {
-        'id', 'name', 'baseUrl', 'modelIds',
+        'id',
+        'name',
+        'baseUrl',
+        'modelIds',
         if (version >= 2) 'headers',
         if (version >= 2) 'extraBody',
       });
       final old = _string(item['id'], 96);
-      if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) _invalid();
-      final id = 'import-${newOpaqueId()}';
+      if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) {
+        _invalid();
+      }
+      final id = backup ? old : 'import-${newOpaqueId()}';
       ids[old] = id;
-      providers.add(ModelProvider(id: id, name: _string(item['name'], 80),
-        baseUrl: _endpoint(_string(item['baseUrl'], 2048)), apiKey: '',
-        headers: version >= 2 ? _headers(item['headers']) : const {},
-        extraBody: version >= 2 ? _extraBody(item['extraBody']) : const {},
-        modelIds: [for (final model in _list(item['modelIds'], 512)) _string(model, 256)]));
+      providers.add(
+        ModelProvider(
+          id: id,
+          name: _string(item['name'], 80),
+          baseUrl: _endpoint(_string(item['baseUrl'], 2048)),
+          apiKey: '',
+          headers: version >= 2
+              ? _headers(item['headers'])
+              : const {},
+          extraBody: version >= 2
+              ? _extraBody(item['extraBody'])
+              : const {},
+          modelIds: [
+            for (final model in _list(item['modelIds'], 512))
+              _string(model, 256),
+          ],
+        ),
+      );
     }
+
     ModelReference reference(Object? raw) {
       final item = _map(raw, {'providerId', 'modelId'});
       final provider = ids[_string(item['providerId'], 96)];
-      if (provider == null) _invalid();
-      return ModelReference(providerId: provider, modelId: _string(item['modelId'], 256));
+      if (provider == null) {
+        _invalid();
+      }
+      return ModelReference(
+        providerId: provider,
+        modelId: _string(item['modelId'], 256),
+      );
     }
+
     final groups = <ModelRoutingGroup>[];
     final groupIds = <String>{};
     for (final entry in _list(root['groups'], 64)) {
-      final item = _map(entry, {'id', 'name', 'strategy', 'members', 'picked', 'maxAttempts'});
+      final item = _map(entry, {
+        'id',
+        'name',
+        'strategy',
+        'members',
+        'picked',
+        'maxAttempts',
+      });
       final old = _string(item['id'], 96);
-      if (!ModelConfigurationValidation.validId(old) || !groupIds.add(old)) _invalid();
-      final strategy = ModelRoutingStrategy.values.where((value) => value.name == item['strategy']).firstOrNull;
-      if (strategy == null || item['maxAttempts'] is! int) _invalid();
-      groups.add(ModelRoutingGroup(id: 'import-${newOpaqueId()}', name: _string(item['name'], 80),
-        members: [for (final value in _list(item['members'], 8)) reference(value)],
-        strategy: strategy, picked: item['picked'] == null ? null : reference(item['picked']),
-        maxAttempts: item['maxAttempts'] as int));
+      if (!ModelConfigurationValidation.validId(old) || !groupIds.add(old)) {
+        _invalid();
+      }
+      final strategy = ModelRoutingStrategy.values
+          .where((value) => value.name == item['strategy'])
+          .firstOrNull;
+      if (strategy == null || item['maxAttempts'] is! int) {
+        _invalid();
+      }
+      groups.add(
+        ModelRoutingGroup(
+          id: backup ? old : 'import-${newOpaqueId()}',
+          name: _string(item['name'], 80),
+          members: [
+            for (final value in _list(item['members'], 8)) reference(value),
+          ],
+          strategy: strategy,
+          picked: item['picked'] == null ? null : reference(item['picked']),
+          maxAttempts: item['maxAttempts'] as int,
+        ),
+      );
     }
     final configuration = ModelConfiguration(
       providers: providers,
       groups: groups,
       contextTokens: contextTokens as int?,
+      currentTarget: backup
+          ? ModelReferenceMapper.readTarget(root['currentTarget'])
+          : null,
     );
     ModelConfigurationValidation.check(configuration);
     return configuration;
@@ -107,13 +228,18 @@ abstract final class ModelConfigurationExchange {
 
   static String _endpoint(String value) {
     final uri = Uri.tryParse(value);
-    if (uri == null || !uri.hasAuthority || uri.authority.contains('@') ||
-        uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.authority.contains('@') ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
         ModelConnectionValidation.normalizeBaseUrl(value) != value) {
       _invalid();
     }
     return value;
   }
+
   static Map<String, String> _headers(Object? value) {
     if (value is! List) {
       _invalid();
@@ -130,8 +256,6 @@ abstract final class ModelConfigurationExchange {
           ModelRequestParametersFailureKind.invalidHeaderName,
         );
       }
-      // Validate before hashing, and reject exact duplicates before a map
-      // collapses them. The shared validator handles case-folded duplicates.
       ModelRequestParametersValidation.normalizeHeaders({name: ''});
       if (result.containsKey(name)) {
         throw const ModelRequestParametersFailure(
@@ -149,51 +273,38 @@ abstract final class ModelConfigurationExchange {
         ModelRequestParametersFailureKind.extraBodyNotObject,
       );
     }
-    return value;
+    return ModelRequestParametersValidation.normalizeExtraBody(value);
   }
+
   static Map<String, dynamic> _map(Object? value, Set<String> keys) {
-    if (value is! Map<String, dynamic> || value.length != keys.length || !keys.every(value.containsKey)) _invalid();
-    return value;
-  }
-  static List<dynamic> _list(Object? value, int max) {
-    if (value is! List || value.length > max) _invalid();
-    return value;
-  }
-  static String _string(Object? value, int max) {
-    if (value is! String || value.isEmpty || value.length > max) _invalid();
+    if (value is! Map<String, dynamic> ||
+        value.length != keys.length ||
+        !keys.every(value.containsKey)) {
+      _invalid();
+    }
     return value;
   }
 
-  // Detect duplicate object keys and nesting before the JSON decoder collapses them.
-  static void _checkJson(String source) {
-    final stack = <Set<String>?>[];
-    var i = 0;
-    while (i < source.length) {
-      final char = source[i++];
-      if (char == '{' || char == '[') {
-        stack.add(char == '{' ? <String>{} : null);
-        if (stack.length > 16) _invalid();
-      } else if (char == '}' || char == ']') {
-        if (stack.isEmpty || (stack.last == null) != (char == ']')) _invalid();
-        stack.removeLast();
-      } else if (char == '"') {
-        final start = i - 1;
-        var escaped = false, closed = false;
-        while (i < source.length) {
-          final current = source[i++];
-          if (escaped) { escaped = false; }
-          else if (current == r'\') { escaped = true; }
-          else if (current == '"') { closed = true; break; }
-        }
-        if (!closed) _invalid();
-        var next = i;
-        while (next < source.length && ' \t\r\n'.contains(source[next])) { next++; }
-        if (next < source.length && source[next] == ':') {
-          if (stack.isEmpty || stack.last == null || !stack.last!.add(jsonDecode(source.substring(start, i)) as String)) _invalid();
-        }
-      }
+  static List<dynamic> _list(Object? value, int max) {
+    if (value is! List) {
+      _invalid();
     }
-    if (stack.isNotEmpty) _invalid();
+    if (value.length > max) {
+      throw const ModelConfigurationExchangeLimit();
+    }
+    return value;
   }
-  static Never _invalid() => throw const FormatException('Invalid model configuration exchange');
+
+  static String _string(Object? value, int max) {
+    if (value is! String || value.isEmpty) {
+      _invalid();
+    }
+    if (value.length > max) {
+      throw const ModelConfigurationExchangeLimit();
+    }
+    return value;
+  }
+
+  static Never _invalid() =>
+      throw const FormatException('Invalid model configuration exchange');
 }

@@ -1,8 +1,9 @@
-// 协调会话、替代回复与可取消生成，先落盘再生成并隔离临时推理和草稿。
+// 协调会话、替代回复与可取消生成，支持备份冻结排空和恢复后旧实例退役。
 import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -53,7 +54,8 @@ import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
 import 'chat_session_settings_token.dart';
 
-final class ChatViewModel extends ChangeNotifier {
+final class ChatViewModel extends ChangeNotifier
+    implements BackupWriterLifecycleOwner {
   ChatViewModel({
     required this._connections,
     required ChatGenerationRepository generation,
@@ -82,7 +84,7 @@ final class ChatViewModel extends ChangeNotifier {
       _notify();
     });
     _pendingInitialCharacter = initialCharacter;
-    ready = _load();
+    ready = loadSessions();
   }
 
   final ModelConnectionRepository _connections;
@@ -99,7 +101,15 @@ final class ChatViewModel extends ChangeNotifier {
   ChatGenerationAttempt? _attempt;
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
+  final Set<Future<void>> _inFlightWrites = {};
+  final Set<Future<void>> _generationTasks = {};
+  final Set<Future<void>> _catalogLoads = {};
   bool _disposed = false;
+  bool _disposeStarted = false;
+  bool _writesFrozen = false;
+  bool _loadNeedsApply = false;
+  bool _drainWriteFailed = false;
+  bool _retiredAfterRestore = false;
   String _unselectedDraft = '';
   int _previewEpoch = 0;
   StreamSubscription<void>? _resourcePreviewChanges;
@@ -140,7 +150,8 @@ final class ChatViewModel extends ChangeNotifier {
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
-    if (_disposed || !_catalog.ready || session == null ||
+    if (_disposed || _writesFrozen || _retiredAfterRestore ||
+        !_catalog.ready || session == null ||
         _persistence.isDeleting(session.id)) {
       return null;
     }
@@ -152,6 +163,8 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool isSettingsCurrent(ChatSessionSettingsToken token) =>
       !_disposed &&
+      !_writesFrozen &&
+      !_retiredAfterRestore &&
       _catalog.ready &&
       token.epoch == _settingsEpoch &&
       token.sessionId == sessionId && !_persistence.isDeleting(token.sessionId);
@@ -178,7 +191,7 @@ final class ChatViewModel extends ChangeNotifier {
         session.sessionNote = value;
         _changed(session);
       }
-      final saved = _persistence.save(session);
+      final saved = _trackWrite(_persistence.save(session));
       _notify();
       return await saved && isSettingsCurrent(token);
     } finally {
@@ -198,7 +211,7 @@ final class ChatViewModel extends ChangeNotifier {
         session.characterOverrides = value;
         _changed(session);
       }
-      final saved = _persistence.save(session);
+      final saved = _trackWrite(_persistence.save(session));
       _notify();
       return await saved && isSettingsCurrent(token);
     } finally {
@@ -218,7 +231,7 @@ final class ChatViewModel extends ChangeNotifier {
         session.samplingOverrides = value;
         _changed(session);
       }
-      final saved = _persistence.save(session);
+      final saved = _trackWrite(_persistence.save(session));
       _notify();
       return await saved && isSettingsCurrent(token);
     } finally { _savingSessionSettings = false; _notify(); }
@@ -246,7 +259,8 @@ final class ChatViewModel extends ChangeNotifier {
     return true;
   }
 
-  bool canManageSession(String id) => !_disposed && _catalog.ready &&
+  bool canManageSession(String id) => !_disposed && !_writesFrozen &&
+      !_retiredAfterRestore && _catalog.ready &&
       _catalog.find(id) != null && !_persistence.isDeleting(id) &&
       !_editingMessage && !_savingSessionSettings && _attempt?.session.id != id &&
       !_acceptanceSaves.containsKey(id) && !_pluginGrantSaves.containsKey(id);
@@ -266,7 +280,7 @@ final class ChatViewModel extends ChangeNotifier {
       session.customTitle = title;
       session.changed(DateTime.now().toUtc());
     }
-    return _persistence.save(session);
+    return _trackWrite(_persistence.save(session));
   }
 
   Future<bool> deleteSession(String id) async {
@@ -274,7 +288,7 @@ final class ChatViewModel extends ChangeNotifier {
     _selectionEpoch++;
     final session = _catalog.find(id)!;
     if (identical(currentSession, session)) _settingsEpoch++;
-    final operation = _persistence.delete(session);
+    final operation = _trackWrite(_persistence.delete(session));
     _notify();
     final deleted = await operation;
     if (deleted) {
@@ -443,7 +457,7 @@ final class ChatViewModel extends ChangeNotifier {
         }
       }
       session.changed(DateTime.now().toUtc());
-      final saved = await _persistence.save(session);
+      final saved = await _trackWrite(_persistence.save(session));
       return saved
           ? ChatMessageEditResult.saved
           : ChatMessageEditResult.saveFailed;
@@ -506,7 +520,7 @@ final class ChatViewModel extends ChangeNotifier {
     _changed(session);
     var saved = false;
     try {
-      saved = await _persistence.save(session);
+      saved = await _trackWrite(_persistence.save(session));
       if (!saved) {
         session.pluginGrants = previous;
         session.changed(DateTime.now().toUtc());
@@ -536,8 +550,14 @@ final class ChatViewModel extends ChangeNotifier {
 
   /// Picks up personas edited elsewhere, such as in the workshop.
   Future<void> refreshPersonas() async {
+    final epoch = _selectionEpoch;
     await _personas.refresh();
-    if (_disposed || !_catalog.ready) return;
+    if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
+      return;
+    }
+    if (epoch != _selectionEpoch) {
+      return;
+    }
     _personas.apply(sessions);
     _notify();
   }
@@ -553,6 +573,7 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   bool get canChangeAppearance => captureSettings() != null &&
+      !_writesFrozen && !_retiredAfterRestore &&
       !_acceptanceSaves.containsKey(sessionId);
 
   Future<bool> setAppearance(
@@ -605,6 +626,8 @@ final class ChatViewModel extends ChangeNotifier {
 
   bool get canSend =>
       !_disposed &&
+      !_writesFrozen &&
+      !_retiredAfterRestore &&
       _catalog.ready &&
       !busy &&
       character != null &&
@@ -629,18 +652,36 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   Future<void> _load() async {
+    if (_disposed || _writesFrozen || _retiredAfterRestore) {
+      return;
+    }
     final selectionAtLoad = ++_selectionEpoch;
     _settingsEpoch++;
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);
-    if (_disposed || !_catalog.ready) return;
+    if (_disposed || _retiredAfterRestore || !_catalog.ready) {
+      return;
+    }
+    if (_writesFrozen) {
+      _loadNeedsApply = true;
+      return;
+    }
+    await _applyLoadedSessions(selectionAtLoad);
+  }
+
+  Future<void> _applyLoadedSessions(int selectionAtLoad) async {
+    if (selectionAtLoad != _selectionEpoch) {
+      return;
+    }
     _personas.apply(sessions);
     for (final session in sessions) {
-      if (session.dirty) unawaited(_persistence.save(session));
+      if (!_writesFrozen && session.dirty) {
+        unawaited(_trackWrite(_persistence.save(session)));
+      }
     }
     final initialCharacter = _pendingInitialCharacter;
-    if (initialCharacter != null) {
+    if (!_writesFrozen && !_retiredAfterRestore && initialCharacter != null) {
       _pendingInitialCharacter = null;
       // A selection made after loading became ready wins over the constructor hint.
       if (character == null && selectionAtLoad == _selectionEpoch) {
@@ -649,7 +690,19 @@ final class ChatViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> loadSessions() => _load();
+  Future<void> loadSessions() {
+    if (_disposed || _writesFrozen || _retiredAfterRestore) {
+      return Future<void>.value();
+    }
+    final task = _load();
+    _catalogLoads.add(task);
+    unawaited(task.then<void>((_) {
+      _catalogLoads.remove(task);
+    }, onError: (Object _, StackTrace __) {
+      _catalogLoads.remove(task);
+    }));
+    return task;
+  }
 
   bool get canPreviewPrompt =>
       canChangeModel && !personasUnavailable && draft.trim().isNotEmpty;
@@ -726,7 +779,8 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   void setDraft(String value) {
-    if (_disposed || !_catalog.ready || value == draft ||
+    if (_disposed || _writesFrozen || _retiredAfterRestore ||
+        !_catalog.ready || value == draft ||
         (sessionId != null && _persistence.isDeleting(sessionId!))) {
       return;
     }
@@ -744,7 +798,9 @@ final class ChatViewModel extends ChangeNotifier {
 
   Future<void> selectCharacter(CharacterCard character) async {
     final request = ++_selectionEpoch;
-    if (_disposed || !_catalog.ready) return;
+    if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
+      return;
+    }
     characterSelectionError = null;
     if (character.id == this.character?.id) { _notify(); return; }
     final existing = _catalog.latestFor(character);
@@ -776,6 +832,12 @@ final class ChatViewModel extends ChangeNotifier {
           expectedRevision: expectedRevision, useLatestCharacter: true);
 
   Future<bool> _acceptNewSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
+      {required int expectedRevision, required bool useLatestCharacter}) =>
+      _trackWrite(_acceptNewSessionStable(token, snapshot,
+          expectedRevision: expectedRevision, useLatestCharacter: useLatestCharacter),
+          reportFailure: false);
+
+  Future<bool> _acceptNewSessionStable(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
       {required int expectedRevision, required bool useLatestCharacter}) async {
     if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
         currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) {
@@ -789,7 +851,9 @@ final class ChatViewModel extends ChangeNotifier {
     characterSelectionError = null;
     _notify();
     try {
-      if (!await _persistence.save(previous) || !current()) return false;
+      if (!await _trackWrite(_persistence.save(previous)) || !current()) {
+        return false;
+      }
       ChatSessionSnapshot? admitted;
       void create(CharacterCard latest) {
         if (!current() || latest.id != snapshot.character.id) return;
@@ -813,8 +877,12 @@ final class ChatViewModel extends ChangeNotifier {
       }
       final next = admitted;
       if (next == null || !current()) return false;
-      await _catalog.repository.save(next);
-      if (_disposed) return true;
+      await _trackWrite(_catalog.repository.save(next));
+      if (_disposed || _retiredAfterRestore) {
+        return false;
+      }
+      // This write was accepted before freezing. Reconcile the catalog even
+      // while frozen so a short snapshot cannot leave disk-only sessions.
       final select = current();
       final imported = _catalog.accept(next, select: select);
       if (select) _settingsEpoch++;
@@ -825,10 +893,13 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   void openSession(String id) {
+    if (_disposed || _writesFrozen || _retiredAfterRestore) {
+      return;
+    }
     _selectionEpoch++;
     characterSelectionError = null;
     final next = _catalog.find(id);
-    if (_disposed ||
+    if (_disposed || _writesFrozen || _retiredAfterRestore ||
         !_catalog.ready ||
         next == null ||
         _persistence.isDeleting(id) ||
@@ -844,9 +915,15 @@ final class ChatViewModel extends ChangeNotifier {
   }
 
   Future<void> newSession([CharacterCard? character]) async {
+    if (_disposed || _writesFrozen || _retiredAfterRestore) {
+      return;
+    }
     final request = ++_selectionEpoch;
     final selected = character ?? this.character;
-    if (_disposed || !_catalog.ready || selected == null) return;
+    if (_disposed || _writesFrozen || _retiredAfterRestore ||
+        !_catalog.ready || selected == null) {
+      return;
+    }
     characterSelectionError = null;
     await _admitNewSession(selected, request, consumeUnselectedDraft: true);
   }
@@ -856,7 +933,8 @@ final class ChatViewModel extends ChangeNotifier {
     int request, {
     required bool consumeUnselectedDraft,
   }) async {
-    bool current() => !_disposed && _catalog.ready && request == _selectionEpoch;
+    bool current() => !_disposed && !_writesFrozen && !_retiredAfterRestore &&
+        _catalog.ready && request == _selectionEpoch;
     void create(CharacterCard latest) {
       if (!current() || latest.id != selected.id) return;
       _startNewSession(latest, consumeUnselectedDraft: consumeUnselectedDraft);
@@ -882,7 +960,9 @@ final class ChatViewModel extends ChangeNotifier {
     CharacterCard selected, {
     required bool consumeUnselectedDraft,
   }) {
-    if (_disposed || !_catalog.ready) return;
+    if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
+      return;
+    }
     _settingsEpoch++;
     final previous = currentSession;
     _stop(notify: false);
@@ -890,7 +970,7 @@ final class ChatViewModel extends ChangeNotifier {
     final next = _catalog.create(selected);
     _personas.apply([next]);
     if (consumeUnselectedDraft) _transferDraft(next, true);
-    unawaited(_persistence.save(next));
+    unawaited(_trackWrite(_persistence.save(next)));
     _notify();
   }
 
@@ -1020,6 +1100,9 @@ final class ChatViewModel extends ChangeNotifier {
     String? retryId, {
     ChatGenerationMode mode = ChatGenerationMode.send,
   }) {
+    if (_disposed || _writesFrozen || _retiredAfterRestore) {
+      return false;
+    }
     _selectionEpoch++;
     _generationEpoch++;
     final attempt = ChatGenerationAttempt(
@@ -1034,12 +1117,19 @@ final class ChatViewModel extends ChangeNotifier {
       _changed(session);
     }
     _notify();
-    unawaited(_loadAndGenerate(attempt));
+    final task = _loadAndGenerate(attempt);
+    _generationTasks.add(task);
+    unawaited(task.then<void>(
+      (_) { _generationTasks.remove(task); },
+      onError: (Object _, StackTrace __) { _generationTasks.remove(task); },
+    ));
     return true;
   }
 
   bool _current(ChatGenerationAttempt attempt) =>
       !_disposed &&
+      !_writesFrozen &&
+      !_retiredAfterRestore &&
       identical(_attempt, attempt) &&
       identical(currentSession, attempt.session);
 
@@ -1153,11 +1243,13 @@ final class ChatViewModel extends ChangeNotifier {
       // Install the gate before save() notifies reentrant stop/switch listeners.
       final acceptance = Completer<bool>();
       _acceptanceSaves[session.id] = acceptance.future;
-      final saved = _persistence.save(session);
+      final saved = _trackWrite(_persistence.save(session));
       _notify();
       // Paid requests start only after the accepted user turn is durable.
       final accepted = await saved;
-      if (!accepted) _saveBlocked(attempt);
+      if (!accepted && !_retiredAfterRestore) {
+        _saveBlocked(attempt);
+      }
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
@@ -1374,9 +1466,9 @@ final class ChatViewModel extends ChangeNotifier {
     _notify();
   }
 
-  void stop() => _stop(notify: true);
+  void stop() => _stop(notify: true, persist: !_writesFrozen);
 
-  void _stop({required bool notify}) {
+  void _stop({required bool notify, bool persist = true}) {
     final attempt = _attempt;
     if (attempt == null) return;
     _attempt = null;
@@ -1390,12 +1482,18 @@ final class ChatViewModel extends ChangeNotifier {
     attempt.operation?.cancel();
     final pendingSave = _acceptanceSaves[attempt.session.id];
     if (pendingSave == null) {
-      _changed(attempt.session, immediate: true);
+      if (persist) {
+        _changed(attempt.session, immediate: true);
+      } else {
+        attempt.session.changed(DateTime.now().toUtc());
+      }
     } else {
       attempt.session.changed(DateTime.now().toUtc());
-      unawaited(
-        _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
-      );
+      if (persist) {
+        unawaited(_trackWrite(
+          _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
+        ));
+      }
     }
     if (notify) _notify();
   }
@@ -1407,53 +1505,200 @@ final class ChatViewModel extends ChangeNotifier {
   ) async {
     if (await saved) {
       // A stopped turn only survives if its original acceptance was durable.
-      if (pendingTurnId != null &&
+      if (!_writesFrozen && !_retiredAfterRestore && pendingTurnId != null &&
           session.turns.any((turn) => turn.id == pendingTurnId)) {
-        await _persistence.save(session);
+        await _trackWrite(_persistence.save(session));
       }
     }
   }
 
   Future<bool> _saveStable(ChatSession session) async {
+    final epoch = _selectionEpoch;
     final acceptance = _acceptanceSaves[session.id];
-    if (acceptance != null && !await acceptance) return false;
+    if (acceptance != null && !await acceptance) {
+      return false;
+    }
+    if (_disposed || _writesFrozen || _retiredAfterRestore || epoch != _selectionEpoch) {
+      return false;
+    }
     final grantSave = _pluginGrantSaves[session.id];
-    if (grantSave != null && !await grantSave) return false;
-    return _persistence.save(session);
+    if (grantSave != null && !await grantSave) {
+      return false;
+    }
+    // A freeze/resume cycle must also invalidate this continuation.
+    if (_disposed || _writesFrozen || _retiredAfterRestore || epoch != _selectionEpoch) {
+      return false;
+    }
+    return _trackWrite(_persistence.save(session));
   }
 
   void _changed(ChatSession session, {bool immediate = false}) {
     session.changed(DateTime.now().toUtc());
+    if (_writesFrozen || _retiredAfterRestore) {
+      return;
+    }
     if (_acceptanceSaves.containsKey(session.id) ||
         _pluginGrantSaves.containsKey(session.id)) {
       // Do not enqueue a tentative/stopped snapshot behind the acceptance save.
       return;
     }
     if (immediate) {
-      unawaited(_persistence.save(session));
+      unawaited(_trackWrite(_persistence.save(session)));
     } else {
       _persistence.checkpoint(session);
     }
   }
 
+  Future<T> _trackWrite<T>(Future<T> operation, {bool reportFailure = true}) {
+    final completion = operation.then<void>(
+      (result) {
+        if (reportFailure && _writesFrozen && result == false) {
+          _drainWriteFailed = true;
+        }
+      },
+      onError: (Object _, StackTrace __) {
+        if (_writesFrozen) {
+          _drainWriteFailed = true;
+        }
+      },
+    );
+    _inFlightWrites.add(completion);
+    unawaited(completion.then<void>((_) {
+      _inFlightWrites.remove(completion);
+    }));
+    return operation;
+  }
+
   Future<bool> retrySave([String? id]) async {
     final session = id == null ? currentSession : _catalog.find(id);
-    if (_disposed || !_catalog.ready || session == null) return false;
+    if (_disposed || _writesFrozen || _retiredAfterRestore ||
+        !_catalog.ready || session == null) {
+      return false;
+    }
     final saved = _saveStable(session);
     _notify();
     return saved;
   }
 
-  Future<void> flush() async {
-    await Future.wait([for (final session in sessions) _saveStable(session)]);
+  /// Returns false while frozen/retired or when a pending write failed.
+  /// Only drainForBackup may create the final checkpoint while frozen.
+  Future<bool> flush() => _flush();
+
+  Future<bool> _flush({bool forBackup = false}) async {
+    if (_retiredAfterRestore || (_writesFrozen && !forBackup)) {
+      return false;
+    }
+    var pendingFailed = false;
+    try {
+      await ready;
+    } catch (_) {
+      pendingFailed = true;
+    }
+    try {
+      while (_catalogLoads.isNotEmpty) {
+        await Future.wait(List<Future<void>>.of(_catalogLoads));
+      }
+    } catch (_) {
+      pendingFailed = true;
+    }
+    try {
+      while (_inFlightWrites.isNotEmpty ||
+          _acceptanceSaves.isNotEmpty ||
+          _pluginGrantSaves.isNotEmpty) {
+        await Future.wait([
+          ..._inFlightWrites,
+          for (final save in _acceptanceSaves.values) save.then<void>((_) {}),
+          for (final save in _pluginGrantSaves.values) save.then<void>((_) {}),
+        ]);
+      }
+      // Timer checkpoints are owned by persistence rather than _trackWrite.
+      // Even a different session's failure must not skip these pending writes.
+      await _persistence.drainAccepted();
+      if (pendingFailed || _retiredAfterRestore || (_writesFrozen && !forBackup) ||
+          (_writesFrozen && (_drainWriteFailed ||
+              sessions.any((session) => session.saveFailed)))) {
+        return false;
+      }
+      final flushed = await _persistence.flush(sessions, allowPaused: forBackup);
+      return flushed;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  void pauseForBackup() {
+    if (_retiredAfterRestore || _writesFrozen) {
+      return;
+    }
+    _writesFrozen = true;
+    _drainWriteFailed = false;
+    _settingsEpoch++;
+    _selectionEpoch++;
+    _generationEpoch++;
+    _persistence.pauseForBackup();
+    _stop(notify: false, persist: false);
+  }
+
+  @override
+  Future<void> drainForBackup() async {
+    if (!_writesFrozen || _retiredAfterRestore) {
+      return;
+    }
+    var generationFailed = false;
+    try {
+      while (_generationTasks.isNotEmpty) {
+        await Future.wait(List<Future<void>>.of(_generationTasks));
+      }
+    } catch (_) {
+      generationFailed = true;
+    }
+    final saved = await _flush(forBackup: true);
+    if (generationFailed || !saved || !_catalog.ready) {
+      throw StateError('Chat session writes did not drain');
+    }
+  }
+
+  @override
+  Future<void> resumeAfterBackup() async {
+    if (_disposed || _retiredAfterRestore) {
+      return;
+    }
+    _persistence.resumeAfterBackup();
+    _writesFrozen = false;
+    if (_loadNeedsApply && _catalog.ready) {
+      // A replacement may be registered before its cold load finishes. Finish
+      // that accepted load only after release, without rereading or writing
+      // through the retired instance. The root still isolates interaction here.
+      _loadNeedsApply = false;
+      await _applyLoadedSessions(_selectionEpoch);
+      if (!await _flush()) {
+        throw StateError('Chat session initialization did not resume');
+      }
+    }
+  }
+
+  @override
+  void retireAfterRestore() {
+    _writesFrozen = true;
+    _retiredAfterRestore = true;
+    _settingsEpoch++;
+    _selectionEpoch++;
+    _generationEpoch++;
+    _persistence.retireAfterRestore();
+    _stop(notify: false, persist: false);
   }
 
   @override
   void dispose() {
+    if (_disposeStarted) {
+      return;
+    }
+    _disposeStarted = true;
     _disposed = true;
     _previewEpoch++;
     unawaited(_resourcePreviewChanges?.cancel());
-    _stop(notify: false);
+    _stop(notify: false, persist: !_writesFrozen && !_retiredAfterRestore);
     _catalog.dispose();
     _persistence.dispose(
       sessions.where(
@@ -1461,6 +1706,7 @@ final class ChatViewModel extends ChangeNotifier {
             !_acceptanceSaves.containsKey(session.id) &&
             !_pluginGrantSaves.containsKey(session.id),
       ),
+      flushOnDispose: !_writesFrozen && !_retiredAfterRestore,
     );
     super.dispose();
   }
