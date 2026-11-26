@@ -1,4 +1,4 @@
-// 构造合成迁移样本，并提供保留顺序和全部字段的快捷短语值投影。
+// 按历史固定键构造混合迁移样本，并提供保留顺序和全部字段的快捷短语值投影。
 import 'dart:convert';
 
 import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
@@ -37,9 +37,9 @@ Map<String, Object?> syntheticMigrationRegexDocument() => {
   'future': {'nested': [null, true, '合成未知值']},
 };
 
-/// v8 really has regex source keys and no preset stSource, unlike v9.
+/// Fixed historical keys, independent of the current persistence encoder.
 Map<String, Object?> syntheticMixedLegacyCatalog(int version) {
-  if (version != 7 && version != 8) {
+  if (version < 6 || version > 9) {
     throw ArgumentError.value(version, 'version');
   }
   return {
@@ -85,6 +85,11 @@ Map<String, Object?> syntheticMixedLegacyCatalog(int version) {
         'newChatPrompt': '合成旧开场',
         'newExampleChatPrompt': '合成旧示例',
         'squashSystemMessages': true,
+        if (version >= 9) 'stSource': {
+          'document': syntheticLegacyV9PresetSource(),
+          'promptIds': ['prompt-old', 'history-old'],
+          'characterId': 'role-a',
+        },
       },
     ],
     'worldbooks': [
@@ -113,9 +118,11 @@ Map<String, Object?> syntheticMixedLegacyCatalog(int version) {
             'excludeRecursion': false,
             'preventRecursion': false,
             'delayUntilRecursion': false,
-            'sticky': 2,
-            'cooldown': 3,
-            'delay': 1,
+            if (version >= 7) ...{
+              'sticky': 2,
+              'cooldown': 3,
+              'delay': 1,
+            },
             'ignoreBudget': false,
             'group': '',
             'groupOverride': false,
@@ -133,7 +140,7 @@ Map<String, Object?> syntheticMixedLegacyCatalog(int version) {
         'replacement': r'<$1>',
         'trim': [' '],
         'placements': ['userInput', 'worldInfo', 'aiOutput'],
-        if (version == 8) ...{
+        if (version >= 8) ...{
           'scriptPlacements': [
             'slashCommand', 'userInput', 'reasoning', 'worldInfo', 'aiOutput',
           ],
@@ -163,6 +170,59 @@ Map<String, Object?> syntheticMixedLegacyCatalog(int version) {
     ],
   };
 }
+
+/// A v9 archive with two projected prompts, multiple owners and opaque slots.
+String syntheticLegacyV9PresetSource() => '\uFEFF \n${jsonEncode({
+  'temperature': 0.7,
+  'top_p': 0.9,
+  'presence_penalty': 0.2,
+  'openai_max_tokens': 512,
+  'new_chat_prompt': '合成旧开场',
+  'new_example_chat_prompt': '合成旧示例',
+  'squash_system_messages': true,
+  'future': {'null': null, 'opaque': [7, '保留']},
+  'prompts': [
+    {
+      'identifier': 'legacy/text', 'name': '旧正文', 'role': 'system',
+      'content': '合成旧正文', 'injection_position': 1,
+      'injection_depth': 2, 'injection_order': 42, 'forbid_overrides': true,
+      'unknown': null,
+    },
+    {'identifier': 'chatHistory', 'name': '旧历史', 'marker': true},
+    {'identifier': 'future-marker', 'marker': true, 'content': '仅归档'},
+    null,
+    17,
+  ],
+  'prompt_order': [
+    {
+      'character_id': 'role-a', 'future_owner': null,
+      'order': [
+        {'identifier': 'legacy/text', 'enabled': true, 'unknown': [1]},
+        {'identifier': 'chatHistory', 'enabled': true},
+      ],
+    },
+    {
+      'character_id': 'role-b',
+      'order': [
+        {'identifier': 'chatHistory', 'enabled': true},
+        {'identifier': 'legacy/text', 'enabled': false},
+      ],
+    },
+  ],
+})}\n';
+
+/// Compare only historical keys after checking v10's required defaults.
+Map<String, dynamic> legacyWorldbookProjection(Map<String, dynamic> stored) => {
+  for (final field in stored.entries)
+    if (field.key != 'source' && field.key != 'entries') field.key: field.value,
+  'entries': [
+    for (final entry in (stored['entries'] as List).cast<Map<String, dynamic>>())
+      {
+        for (final field in entry.entries)
+          if (field.key != 'compatibility') field.key: field.value,
+      },
+  ],
+};
 
 const syntheticMigrationLexeme = '0.123456789012345678901234567890';
 

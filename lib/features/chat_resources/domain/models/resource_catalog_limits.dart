@@ -15,6 +15,9 @@ abstract final class ResourceCatalogLimits {
 
   /// All entry text of one worldbook together.
   static const worldbookContent = 524288;
+  static const worldbookSource = 2 * 1024 * 1024;
+  static const worldbookSources = 4 * 1024 * 1024;
+  static const worldbookSourceNodes = 100000;
   static const pattern = 4096;
   static const replacement = 32768;
   static const trimStrings = 32;

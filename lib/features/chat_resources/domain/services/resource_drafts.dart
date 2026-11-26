@@ -11,6 +11,7 @@ CatalogResource duplicateResourceDraft(CatalogResource source) {
     Preset() => _duplicatePreset(source, id, name),
     Worldbook() => Worldbook(
       id: id, name: name,
+      source: source.source,
       entries: [for (final entry in source.entries) entry.copyWith(id: newOpaqueId())],
     ),
     RegexRule() => RegexRule(

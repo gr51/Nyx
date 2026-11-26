@@ -18,7 +18,8 @@ abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
   // v8 adds regex script targets, source type and an opaque original document.
   // v9 adds bounded ST source archives alongside the editable preset projection.
-  static const version = 9;
+  // v10 adds worldbook source documents and entry compatibility projections.
+  static const version = 10;
 
   static Object? decodeJson(List<int> bytes) {
     if (bytes.length > maxBytes) {
@@ -79,9 +80,12 @@ abstract final class ResourceCatalogMapper {
         // Until version 4 an entry was keys, text and two switches.
         worldbooks: jsonList(map, 'worldbooks')
             .map(
-              documentVersion < 4
-                  ? WorldbookMapper.decodeLegacy
-                  : WorldbookMapper.decode,
+              (value) => switch (documentVersion) {
+                < 4 => WorldbookMapper.decodeLegacy(value),
+                < 7 => WorldbookMapper.decodeV6(value),
+                < 10 => WorldbookMapper.decodeV9(value),
+                _ => WorldbookMapper.decode(value),
+              },
             )
             .toList(),
         // Until version 5 a rule was a fixed-width pattern and its text.

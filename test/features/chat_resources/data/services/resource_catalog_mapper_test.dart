@@ -46,7 +46,7 @@ Map<String, dynamic> _document() => jsonDecode(
 List<int> _bytes(Map<String, dynamic> document) => utf8.encode(jsonEncode(document));
 
 void main() {
-  test('v5 v6 and v7 read their exact old regex keys and write as v9', () {
+  test('v5 v6 and v7 read their exact old regex keys and write as v10', () {
     for (final version in [5, 6, 7]) {
       final old = _document()..['version'] = version;
       final rule = (old['regexRules'] as List).single as Map<String, dynamic>;
@@ -66,7 +66,7 @@ void main() {
       ]);
       final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
           as Map<String, dynamic>;
-      expect(written['version'], 9);
+      expect(written['version'], 10);
       final writtenRule = (written['regexRules'] as List).single;
       expect(writtenRule.containsKey('scriptSource'), isTrue);
     }
@@ -94,13 +94,13 @@ void main() {
     }
   });
 
-  test('regex v8 retains ordered unsafe targets and source when writing v9', () {
+  test('regex v8 retains ordered unsafe targets and source when writing v10', () {
     final encoded = _bytes(_document()..['version'] = 8);
     final loaded = ResourceCatalogMapper.decode(encoded);
     expect(loaded.regexRules.single, _snapshot().regexRules.single);
     final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
         as Map<String, dynamic>;
-    expect(written['version'], 9);
+    expect(written['version'], 10);
     final rule = (written['regexRules'] as List).single as Map<String, dynamic>;
     expect(rule['scriptPlacements'], ['slashCommand', 'userInput', 'reasoning']);
     expect(rule['placements'], ['userInput']);
@@ -140,7 +140,7 @@ void main() {
     expect(rule.scriptPlacements, _snapshot().regexRules.single.scriptPlacements);
     final bundle = jsonDecode(utf8.decode(ResourceBundleMapper.encode(_snapshot())))
         as Map<String, dynamic>;
-    expect(bundle['catalogVersion'], 9);
+    expect(bundle['catalogVersion'], 10);
     final copy = freshBundleDrafts(decoded, ResourceCatalogSnapshot())
         .whereType<RegexRule>().single;
     expect(copy.enabled, isFalse);

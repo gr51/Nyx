@@ -6,6 +6,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_mapper.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_rules.dart';
 
@@ -173,5 +174,57 @@ void main() {
       }),
       throwsFormatException,
     );
+  });
+
+  test('v10 stores compatibility documents and v1 through v9 keep strict shapes', () {
+    final original = Worldbook(
+      id: 'source-book', name: '源书', revision: 1,
+      source: const WorldbookSource(
+        document: '{"name":"源书","entries":{"0":{"key":["k"],"content":"c"}}}',
+        projectedName: '源书',
+      ),
+      entries: [WorldbookEntry(
+        id: 'source-entry', keys: const ['k'], content: 'c',
+        compatibility: WorldbookEntryCompatibility(
+          document: '{"key":["k"],"content":"c","future":true}',
+          sourceKey: '0',
+        ),
+      )],
+    );
+    expect(WorldbookMapper.decode(_stored(original)), original);
+    for (var version = 1; version <= 9; version++) {
+      final legacy = _stored(_book);
+      legacy.remove('source');
+      if (version < 4) {
+        legacy['entries'] = [
+          for (final entry in legacy['entries'] as List)
+            {
+              'id': (entry as Map<String, dynamic>)['id'],
+              'keys': entry['keys'],
+              'content': entry['content'],
+              'constant': entry['constant'],
+              'enabled': entry['enabled'],
+            },
+        ];
+      } else {
+        for (final entry in legacy['entries'] as List) {
+          (entry as Map<String, dynamic>).remove('compatibility');
+          if (version < 7) {
+            entry.remove('sticky');
+            entry.remove('cooldown');
+            entry.remove('delay');
+          }
+        }
+      }
+      expect(WorldbookMapper.decodeVersion(legacy, version), isA<Worldbook>());
+    }
+    final invalidV10 = _stored(original);
+    _firstEntry(invalidV10)['compatibility'] = {
+      ...(_firstEntry(invalidV10)['compatibility'] as Map<String, dynamic>),
+      'unknown': true,
+    };
+    expect(() => WorldbookMapper.decode(invalidV10), throwsFormatException);
+    expect(() => WorldbookMapper.decodeV9(_stored(original)), throwsFormatException);
+    expect(() => WorldbookMapper.decodeVersion(_stored(original), 11), throwsFormatException);
   });
 }

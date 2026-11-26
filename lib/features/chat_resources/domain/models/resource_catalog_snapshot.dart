@@ -6,6 +6,7 @@ import 'regex_rule_options.dart';
 import 'regex_script_source.dart';
 import 'st_preset_source.dart';
 import 'worldbook_entry.dart';
+import 'worldbook_compatibility.dart';
 
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
 
@@ -125,11 +126,13 @@ final class Worldbook extends CatalogResource {
     required super.id,
     required super.name,
     required List<WorldbookEntry> entries,
+    this.source,
     super.revision,
   }) : entries = List.unmodifiable(entries);
 
   /// In the order they are listed; what is sent follows each entry's order.
   final List<WorldbookEntry> entries;
+  final WorldbookSource? source;
 
   @override
   ResourceKind get kind => ResourceKind.worldbook;
@@ -146,11 +149,13 @@ final class Worldbook extends CatalogResource {
     name: name ?? this.name,
     entries: entries ?? this.entries,
     revision: revision ?? this.revision,
+    source: source,
   );
 
   @override
   bool operator ==(Object other) {
     if (other is! Worldbook ||
+        other.source != source ||
         other.id != id ||
         other.name != name ||
         other.revision != revision ||
@@ -164,7 +169,7 @@ final class Worldbook extends CatalogResource {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, revision, Object.hashAll(entries));
+  int get hashCode => Object.hash(id, name, revision, source, Object.hashAll(entries));
 }
 
 /// Finds text by a regular expression and puts other text in its place:

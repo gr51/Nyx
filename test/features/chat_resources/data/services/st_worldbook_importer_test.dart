@@ -4,10 +4,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_rules.dart';
 
 Worldbook _import(Object? json, {String name = '文件名'}) {
@@ -75,7 +77,9 @@ void main() {
       expect(book.id, 'new-1');
       expect(book.name, '文件名');
       expect(book.revision, 0);
-      expect(book.entries, [
+      expect(book.entries.map((entry) => entry.copyWith(
+        compatibility: const WorldbookEntryCompatibility.none(),
+      )).toList(), [
         WorldbookEntry(
           id: 'new-2',
           name: '钟楼',
@@ -132,6 +136,100 @@ void main() {
       );
     });
 
+    test('保留 2、3、7 位置和未知位置字段并无损导出', () {
+      for (final number in [2, 3, 7, 42]) {
+        final raw = {
+          'key': ['k'],
+          'content': 'c',
+          'position': number,
+          'unknownExtension': {'safe': true},
+        };
+        final imported = _import(_world([raw]));
+        final exported = exportStWorldbookDocument(imported);
+        final entries = (exported['entries'] as Map<String, dynamic>);
+        expect(entries['0'], {'uid': 0, ...raw}, reason: 'position $number');
+      }
+    });
+
+    test('保留递归数值档位、概率开关、match 字段与自动化标识', () {
+      final original = {
+        'key': ['入口'],
+        'content': '门开了',
+        'delayUntilRecursion': 2.5,
+        'probability': 35,
+        'useProbability': false,
+        'matchCharacterDescription': true,
+        'matchScenario': true,
+        'automationId': 'safe-id',
+        'vectorized': true,
+        'useGroupScoring': true,
+        'custom': ['preserved'],
+      };
+      final book = _import(_world([original]));
+      final entry = book.entries.single;
+      expect(entry.compatibility.recursionDelayLevel, 2.5);
+      expect(entry.compatibility.useProbability, isFalse);
+      expect(entry.compatibility.matchSources, {
+        WorldbookMatchSource.characterDescription,
+        WorldbookMatchSource.scenario,
+      });
+      expect(entry.compatibility.automationId, 'safe-id');
+      expect(entry.runtimeSupported, isFalse);
+      expect(exportStWorldbookDocument(book)['entries'], _world([original])['entries']);
+    });
+
+    test('编辑投影字段时保留同一原始词条的未知字段', () {
+      final imported = _import(_world([{
+        'key': ['k'],
+        'content': 'old',
+        'custom': {'deep': [1, 2]},
+      }]));
+      final book = imported.copyWith(entries: [
+        imported.entries.single.copyWith(content: 'new'),
+      ]);
+      final exported = exportStWorldbookDocument(book);
+      final entry = ((exported['entries'] as Map)['0'] as Map);
+      expect(entry['content'], 'new');
+      expect(entry['custom'], {'deep': [1, 2]});
+    });
+
+    test('编辑卡片词条后保留扩展字段并写回位置扩展', () {
+      final imported = _import({
+        'data': {
+          'character_book': {
+            'name': '卡片',
+            'extensions': {'bookFuture': 9},
+            'entries': [
+              {
+                'keys': ['k'],
+                'content': 'old',
+                'position': 'after_char',
+                'extensions': {'position': 1, 'future': {'keep': true}},
+              },
+            ],
+          },
+        },
+      });
+      final changed = imported.copyWith(entries: [
+        imported.entries.single.copyWith(
+          content: 'new',
+          position: WorldbookPosition.atDepth,
+          depth: 7,
+        ),
+      ]);
+      final root = exportStWorldbookDocument(changed);
+      final card = ((root['data'] as Map)['character_book'] as Map);
+      final entry = (card['entries'] as List).single as Map;
+      expect(card['extensions'], {'bookFuture': 9});
+      expect(entry['content'], 'new');
+      expect(entry['position'], 'after_char');
+      expect(entry['extensions'], {
+        'position': 4,
+        'future': {'keep': true},
+        'depth': 7,
+      });
+    });
+
     test('作者注释位置改为插入对话，等待宏引用或位置不认识的词条导入后停用', () {
       for (final number in [2, 3]) {
         final entry = _one({
@@ -140,9 +238,13 @@ void main() {
           'position': number,
           'depth': 9,
         });
-        expect(entry.position, WorldbookPosition.atDepth);
-        expect(entry.depth, 4);
+        expect(entry.position, WorldbookPosition.beforeCharacter);
+        expect(entry.depth, 9);
         expect(entry.enabled, isTrue);
+        expect(entry.compatibility.position,
+            number == 2 ? WorldbookExternalPosition.beforeAuthorNote
+                : WorldbookExternalPosition.afterAuthorNote);
+        expect(entry.runtimeSupported, isFalse);
       }
       for (final number in [7, 99, -1]) {
         final unsent = _one({
@@ -150,20 +252,21 @@ void main() {
           'content': 'c',
           'position': number,
         });
-        expect(unsent.enabled, isFalse, reason: '$number');
+        expect(unsent.enabled, isTrue, reason: '$number');
         expect(unsent.position, WorldbookPosition.beforeCharacter);
+        expect(unsent.runtimeSupported, isFalse, reason: '$number');
       }
-      // A number too large to be one is read as infinite.
-      final endless = importStWorldbook(
-        utf8.encode(
-          '{"entries":{"0":{"key":["k"],"content":"c","position":1e9999,'
-          '"order":1e9999,"depth":-1e9999}}}',
+      // A numeric token that overflows to infinity is rejected before source retention.
+      expect(
+        () => importStWorldbook(
+          utf8.encode(
+            '{"entries":{"0":{"key":["k"],"content":"c","position":1e9999,'
+            '"order":1e9999,"depth":-1e9999}}}',
+          ),
+          name: 'x',
         ),
-        name: 'x',
-      ).entries.single;
-      expect(endless.enabled, isFalse);
-      expect(endless.order, WorldbookEntry.defaultOrder);
-      expect(endless.depth, WorldbookEntry.defaultDepth);
+        _fails(ResourceImportIssue.unrecognized),
+      );
     });
 
     test('未启用的附加条件与概率不生效', () {
@@ -176,7 +279,8 @@ void main() {
         'useProbability': false,
       });
       expect(entry.secondaryKeys, isEmpty);
-      expect(entry.probability, 100);
+      expect(entry.probability, 30);
+      expect(entry.compatibility.useProbability, isFalse);
       // An entry that does not say it is selective is not.
       expect(
         _one({
@@ -388,7 +492,9 @@ void main() {
       ]) {
         final imported = _import(json);
         expect(imported.name, '北城');
-        expect(imported.entries, [expected]);
+        expect(imported.entries.single.copyWith(
+          compatibility: const WorldbookEntryCompatibility.none(),
+        ), expected);
       }
     });
 
@@ -466,6 +572,24 @@ void main() {
     ]) {
       expect(() => _import(json), _fails(ResourceImportIssue.unrecognized));
     }
+  });
+
+  test('拒绝重复 JSON 键与超过节点边界的文档', () {
+    expect(
+      () => importStWorldbook(
+        utf8.encode('{"entries":{"0":{"key":["a"],"key":["b"]}}}'),
+        name: '重复键',
+      ),
+      _fails(ResourceImportIssue.unreadable),
+    );
+    expect(
+      () => importStWorldbook(
+        utf8.encode('{"entries":{"0":{"key":["k"],"content":"c"},'
+            '"extension":${jsonEncode(List.filled(110000, null))}}}'),
+        name: '超大结构',
+      ),
+      _fails(ResourceImportIssue.tooLarge),
+    );
   });
 
   test('词条过多或正文过长的文件算过大', () {

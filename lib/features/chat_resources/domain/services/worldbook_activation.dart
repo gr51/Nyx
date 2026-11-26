@@ -123,7 +123,9 @@ Iterable<_MatchProbe> _evaluation({
   String expanded(String text) => expand == null ? text : expand(text);
   final scan = WorldbookKeywordScanner(messages, settings, expanded);
   final count = messageCount ?? messages.length;
-  if (count < 0) throw ArgumentError.value(count, 'messageCount');
+  if (count < 0) {
+    throw ArgumentError.value(count, 'messageCount');
+  }
   final effects = <(String, String), WorldbookTimedEffect>{};
   final previous = {for (final effect in timing.effects) effect.key: effect};
   for (final candidate in entries) {
@@ -171,6 +173,10 @@ Iterable<_MatchProbe> _evaluation({
   var recursing = false;
   var depth = settings.scanDepth.clamp(0, WorldbookEntry.maxScanDepth);
   var recursionPasses = 0;
+  final delayLevels = entries.map((candidate) => candidate.entry.recursionDelayLevel)
+      .where((level) => level > 0).toSet().toList()..sort();
+  var delayIndex = 0;
+  var recursionDelayLevel = delayLevels.firstOrNull ?? 0;
   final maximumDepth = min(
     messages.length,
     settings.minimumDepthMax > 0
@@ -189,14 +195,17 @@ Iterable<_MatchProbe> _evaluation({
       final sticking = sticky(candidate);
       if (!sticking &&
           (recursing
-              ? candidate.entry.excludeRecursion
+              ? candidate.entry.excludeRecursion ||
+                  candidate.entry.recursionDelayLevel > recursionDelayLevel
               : candidate.entry.delayUntilRecursion)) {
         continue;
       }
       if (!sticking && !candidate.entry.constant) {
         final probe = _MatchProbe(scan, candidate.entry);
         yield probe;
-        if (!probe.matched) continue;
+        if (!probe.matched) {
+          continue;
+        }
       }
       matching.add(candidate);
     }
@@ -208,8 +217,11 @@ Iterable<_MatchProbe> _evaluation({
     final added = <String>[];
     for (final candidate in now) {
       final entry = candidate.entry;
-      if (overflowed && !entry.ignoreBudget) continue;
+      if (overflowed && !entry.ignoreBudget) {
+        continue;
+      }
       if (!sticky(candidate) &&
+          entry.compatibility.useProbability &&
           entry.probability < 100 &&
           dice.nextDouble() * 100 >= entry.probability) {
         failed.add(candidate);
@@ -223,9 +235,13 @@ Iterable<_MatchProbe> _evaluation({
       used += text.length + 1;
       activated[candidate] = text;
       onActivated?.call(entry, text);
-      if (!entry.preventRecursion) added.add(text);
+      if (!entry.preventRecursion) {
+        added.add(text);
+      }
     }
-    if (overflowed) break;
+    if (overflowed) {
+      break;
+    }
     if (settings.recursive) {
       scan.addRecursion(added);
       if (recursionPasses < _maxPasses - 1 &&
@@ -238,6 +254,15 @@ Iterable<_MatchProbe> _evaluation({
     if (settings.minimumActivations <= 0 ||
         activated.length >= settings.minimumActivations ||
         depth >= maximumDepth) {
+      // Numeric delay values release priority tiers, not pass counts.
+      if (settings.recursive && scan.hasRecursion &&
+          delayIndex + 1 < delayLevels.length &&
+          recursionPasses < _maxPasses - 1) {
+        recursionDelayLevel = delayLevels[++delayIndex];
+        recursing = true;
+        recursionPasses++;
+        continue;
+      }
       break;
     }
     depth++;
@@ -273,6 +298,7 @@ List<_Candidate> _candidates(List<Worldbook> books) {
     for (final book in books)
       for (final entry in book.entries)
         if (entry.enabled &&
+            entry.runtimeSupported &&
             entry.content.trim().isNotEmpty &&
             seen.add((book.id, entry.id)))
           (book: book, entry: entry),
@@ -296,7 +322,9 @@ void _keepOnePerGroup(
       (groups[name] ??= []).add(entry);
     }
   }
-  if (groups.isEmpty) return;
+  if (groups.isEmpty) {
+    return;
+  }
   final taken = {for (final entry in activated) ...entry.entry.groups};
   final removed = <_Candidate>{};
   for (final MapEntry(key: name, value: members) in groups.entries) {
@@ -310,7 +338,9 @@ void _keepOnePerGroup(
       removed.addAll(live.where((entry) => !sticky(entry)));
       continue;
     }
-    if (live.length < 2) continue;
+    if (live.length < 2) {
+      continue;
+    }
     final winner =
         live.where((entry) => entry.entry.groupOverride).firstOrNull ??
         _drawByWeight(live, dice);
@@ -325,7 +355,9 @@ _Candidate _drawByWeight(List<_Candidate> entries, Random dice) {
   var reached = 0;
   for (final entry in entries) {
     reached += entry.entry.groupWeight;
-    if (roll < reached) return entry;
+    if (roll < reached) {
+      return entry;
+    }
   }
   return entries.last;
 }
@@ -349,7 +381,9 @@ ActivatedLore _byPosition(
   for (final candidate in ascending) {
     final entry = candidate.entry;
     final text = activated[candidate]!;
-    if (text.trim().isEmpty) continue;
+    if (text.trim().isEmpty) {
+      continue;
+    }
     if (entry.position == WorldbookPosition.atDepth) {
       (depths[(entry.depth, entry.role)] ??= []).add(text);
     } else {

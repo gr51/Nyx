@@ -6,6 +6,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
 /// Hands out the given rolls in turn, each a fraction of one.
@@ -287,6 +288,26 @@ void main() {
       expect(_sent([waiting, _constant('常驻')]), ['等待', '常驻']);
     });
 
+    test('不支持的外部策略明确跳过，数值延迟层级等待递归文本', () {
+      final unsupported = _constant('不投递').copyWith(
+        compatibility: const WorldbookEntryCompatibility.unsupported(
+          position: WorldbookExternalPosition.outlet,
+        ),
+      );
+      expect(unsupported.runtimeSupported, isFalse);
+      expect(_sent([unsupported, _constant('常驻')]), ['常驻']);
+
+      final start = _keyed('start', ['起点'], content: '中继');
+      final firstTier = _keyed('tier-1', ['中继'], content: '一级')
+          .copyWith(delayUntilRecursion: true);
+      final secondTier = _keyed('tier-2', ['一级'], content: '二级')
+          .copyWith(delayUntilRecursion: true);
+      expect(_sent([start, firstTier, secondTier], messages: ['起点']), [
+        '中继', '一级', '二级',
+      ]);
+      expect(_sent([secondTier], messages: ['一级']), isEmpty);
+    });
+
     test('互相触发的词条各发送一次', () {
       expect(
         _sent(
@@ -358,6 +379,14 @@ void main() {
   });
 
   group('概率与预算', () {
+    test('带有自动化标识的词条不执行，也不进入运行时结果', () {
+      final automated = _constant('自动化').copyWith(
+        compatibility: WorldbookEntryCompatibility(automationId: 'workflow-id'),
+      );
+      expect(automated.runtimeSupported, isFalse);
+      expect(_sent([automated]), isEmpty);
+    });
+
     test('概率不足的词条本次不发送，也不会在递归中重掷', () {
       final half = _keyed('半', ['钟楼'], content: '钟楼').copyWith(probability: 50);
       expect(_sent([half], messages: ['钟楼'], random: _Dice([0.49])), ['钟楼']);

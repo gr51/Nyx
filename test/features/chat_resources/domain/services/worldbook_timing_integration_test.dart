@@ -52,7 +52,7 @@ void main() {
     expect(restored!.after.effects.single.cooldownUntil, 22050);
   });
 
-  test('新版目录保留 v6 literalReplacement，不复用时序分支的 v6', () {
+  test('目录 v10 保留 v6 literalReplacement，不复用时序分支的 v6', () {
     final original = ResourceCatalogSnapshot(
       revision: 1, worldbooks: [book()],
       regexRules: [RegexRule(
@@ -72,6 +72,8 @@ void main() {
     (entries.single as Map).remove('sticky');
     (entries.single as Map).remove('cooldown');
     (entries.single as Map).remove('delay');
+    (entries.single as Map).remove('compatibility');
+    ((document['worldbooks'] as List).single as Map).remove('source');
     document['version'] = 6;
     final restored = ResourceCatalogMapper.decode(utf8.encode(jsonEncode(document)));
     expect(restored.worldbooks.single.entries.single.sticky, isNull);

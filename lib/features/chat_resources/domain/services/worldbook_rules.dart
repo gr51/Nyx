@@ -1,4 +1,6 @@
 // 提供新词条草稿与检查世界书结构的规则，供编辑、导入和存储共用。
+import 'dart:convert';
+
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
 import '../models/worldbook_entry.dart';
@@ -15,7 +17,33 @@ WorldbookProblem? checkWorldbook(Worldbook book) {
   }
   final ids = <String>{};
   var length = 0;
+  var sourceLength = book.source == null
+      ? 0 : utf8.encode(book.source!.document).length;
+  if (sourceLength > ResourceCatalogLimits.worldbookSource) {
+    return WorldbookProblem.tooLarge;
+  }
   for (final entry in book.entries) {
+    final compatibility = entry.compatibility;
+    final documentLength = compatibility.document == null
+        ? 0 : utf8.encode(compatibility.document!).length;
+    sourceLength += documentLength;
+    if (documentLength > ResourceCatalogLimits.worldbookSource ||
+        sourceLength > ResourceCatalogLimits.worldbookSources ||
+        compatibility.triggers.length > 64 ||
+        compatibility.automationId.length > ResourceCatalogLimits.keyLength ||
+        compatibility.outletName.length > ResourceCatalogLimits.keyLength) {
+      return WorldbookProblem.tooLarge;
+    }
+    final level = compatibility.recursionDelayLevel;
+    if ((level != null &&
+            (!level.isFinite || level < 1 || level > WorldbookEntry.maxTiming)) ||
+        (compatibility.sourceKey?.length ?? 0) > ResourceCatalogLimits.keyLength ||
+        compatibility.automationId.contains(_controls) ||
+        compatibility.outletName.contains(_controls) ||
+        compatibility.triggers.any((trigger) =>
+            trigger.length > ResourceCatalogLimits.keyLength || trigger.contains(_controls))) {
+      return WorldbookProblem.invalid;
+    }
     if (entry.content.length > ResourceCatalogLimits.entryContent ||
         entry.keys.length > ResourceCatalogLimits.keys ||
         entry.secondaryKeys.length > ResourceCatalogLimits.keys) {
@@ -34,6 +62,7 @@ WorldbookProblem? checkWorldbook(Worldbook book) {
         entry.group.contains(_controls) ||
         !_within(entry.order, 0, WorldbookEntry.maxOrder) ||
         !_within(entry.depth, 0, WorldbookEntry.maxDepth) ||
+        !_within(entry.recursionDelayLevel.toInt(), 0, WorldbookEntry.maxTiming) ||
         !_within(entry.probability, 0, 100) ||
         !_within(entry.groupWeight, 1, WorldbookEntry.maxGroupWeight) ||
         [entry.sticky, entry.cooldown, entry.delay].any(

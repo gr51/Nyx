@@ -1,6 +1,8 @@
 // 定义世界书词条：触发条件、匹配方式、在请求中的位置，以及递归与分组行为。
 import 'package:nyx/domain/models/prompt_role.dart';
 
+import 'worldbook_compatibility.dart';
+
 /// How the secondary keys narrow an entry whose primary key matched.
 enum WorldbookKeyLogic {
   /// At least one secondary key is present.
@@ -55,6 +57,7 @@ final class WorldbookEntry {
     this.group = '',
     this.groupOverride = false,
     this.groupWeight = defaultGroupWeight,
+    this.compatibility = const WorldbookEntryCompatibility.none(),
   }) : keys = List.unmodifiable(keys),
        secondaryKeys = List.unmodifiable(secondaryKeys);
 
@@ -131,6 +134,12 @@ final class WorldbookEntry {
   /// Wins its group over entries chosen by weight.
   final bool groupOverride;
   final int groupWeight;
+  final WorldbookEntryCompatibility compatibility;
+
+  num get recursionDelayLevel => delayUntilRecursion
+      ? (compatibility.recursionDelayLevel ?? 1) : 0;
+
+  bool get runtimeSupported => compatibility.unsupportedStrategies.isEmpty;
 
   /// The names in [group], trimmed, without empties.
   Iterable<String> get groups => group
@@ -165,6 +174,7 @@ final class WorldbookEntry {
     bool? groupOverride,
     int? groupWeight,
     String? id,
+    WorldbookEntryCompatibility? compatibility,
   }) => WorldbookEntry(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -194,6 +204,9 @@ final class WorldbookEntry {
     group: group ?? this.group,
     groupOverride: groupOverride ?? this.groupOverride,
     groupWeight: groupWeight ?? this.groupWeight,
+    compatibility: compatibility ?? (position != null && position != this.position
+        ? this.compatibility.copyWith(position: () => null)
+        : this.compatibility),
   );
 
   /// Everything but the two key lists.
@@ -222,6 +235,7 @@ final class WorldbookEntry {
     group,
     groupOverride,
     groupWeight,
+    compatibility,
   ];
 
   @override
@@ -240,9 +254,13 @@ final class WorldbookEntry {
 }
 
 bool _same(List<Object?> a, List<Object?> b) {
-  if (a.length != b.length) return false;
+  if (a.length != b.length) {
+    return false;
+  }
   for (var index = 0; index < a.length; index++) {
-    if (a[index] != b[index]) return false;
+    if (a[index] != b[index]) {
+      return false;
+    }
   }
   return true;
 }

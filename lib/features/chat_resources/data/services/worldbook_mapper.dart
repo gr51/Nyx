@@ -1,20 +1,24 @@
-// 在目录 JSON 与世界书之间转换，并读取只有关键词、正文与常驻开关的旧版词条。
+// 严格读写 v10 世界书双存格式，并只读兼容 v1–v9 的旧投影与时序字段。
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/models/worldbook_entry.dart';
 import 'catalog_json.dart';
+import 'worldbook_compatibility_mapper.dart';
 
 abstract final class WorldbookMapper {
   static Map<String, Object?> encode(Worldbook book) => {
     'id': book.id,
     'name': book.name,
     'revision': book.revision,
+    'source': WorldbookCompatibilityMapper.encodeSource(book.source),
     'entries': [
       for (final entry in book.entries)
         {
           'id': entry.id,
+          'compatibility': WorldbookCompatibilityMapper.encode(entry.compatibility),
           'name': entry.name,
           'keys': entry.keys,
           'secondaryKeys': entry.secondaryKeys,
@@ -44,20 +48,44 @@ abstract final class WorldbookMapper {
     ],
   };
 
-  static Worldbook decode(Object? value) => _book(value, _entry);
+  static Worldbook decode(Object? value) =>
+      _book(value, (entry) => _entry(entry, 10), version: 10);
+
+  /// Catalog v4–v6 has the full entry projection without timing fields.
+  static Worldbook decodeV6(Object? value) =>
+      _book(value, (entry) => _entry(entry, 6));
+
+  /// Catalog v7–v9 has timing fields, but no source or compatibility keys.
+  static Worldbook decodeV9(Object? value) =>
+      _book(value, (entry) => _entry(entry, 9));
+
+  static Worldbook decodeVersion(Object? value, int version) => switch (version) {
+    >= 1 && < 4 => decodeLegacy(value),
+    >= 4 && < 7 => decodeV6(value),
+    >= 7 && < 10 => decodeV9(value),
+    10 => decode(value),
+    _ => throw const FormatException(),
+  };
 
   /// Reads a worldbook stored before entries had more than keys and text.
   static Worldbook decodeLegacy(Object? value) => _book(value, _legacyEntry);
 
   static Worldbook _book(
     Object? value,
-    WorldbookEntry Function(Object? value) entry,
-  ) {
-    final map = jsonObject(value, const {'id', 'name', 'revision', 'entries'});
+    WorldbookEntry Function(Object? value) entry, {
+    int version = 1,
+  }) {
+    final map = jsonObject(value, {
+      'id', 'name', 'revision', 'entries',
+      if (version >= 10) 'source',
+    });
     return Worldbook(
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
       revision: jsonInt(map, 'revision'),
+      source: version >= 10
+          ? WorldbookCompatibilityMapper.decodeSource(map['source'])
+          : null,
       entries: jsonList(
         map,
         'entries',
@@ -66,9 +94,10 @@ abstract final class WorldbookMapper {
     );
   }
 
-  static WorldbookEntry _entry(Object? value) {
+  static WorldbookEntry _entry(Object? value, int version) {
     final map = jsonObject(value, {
       'id',
+      if (version >= 10) 'compatibility',
       'name',
       'keys',
       'secondaryKeys',
@@ -87,9 +116,7 @@ abstract final class WorldbookMapper {
       'excludeRecursion',
       'preventRecursion',
       'delayUntilRecursion',
-      if (value is Map && value.containsKey('sticky')) 'sticky',
-      if (value is Map && value.containsKey('cooldown')) 'cooldown',
-      if (value is Map && value.containsKey('delay')) 'delay',
+      if (version >= 7) ...{'sticky', 'cooldown', 'delay'},
       'ignoreBudget',
       'group',
       'groupOverride',
@@ -97,6 +124,9 @@ abstract final class WorldbookMapper {
     });
     return WorldbookEntry(
       id: jsonString(map, 'id'),
+      compatibility: version >= 10
+          ? WorldbookCompatibilityMapper.decode(map['compatibility'])
+          : const WorldbookEntryCompatibility.none(),
       name: jsonString(map, 'name'),
       keys: jsonStrings(map, 'keys', max: ResourceCatalogLimits.keys),
       secondaryKeys: jsonStrings(

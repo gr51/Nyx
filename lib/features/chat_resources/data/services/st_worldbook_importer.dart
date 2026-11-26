@@ -1,4 +1,6 @@
-// 把 SillyTavern 世界书文件或角色卡规范的 lorebook JSON 转成本应用的世界书草稿。
+// 导入有界世界书原始文档与运行期投影，保留未知字段及尚不能执行的策略。
+import 'dart:convert';
+
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -6,21 +8,18 @@ import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/models/worldbook_entry.dart';
+import '../../domain/models/worldbook_compatibility.dart';
+import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/worldbook_rules.dart';
-import 'import_json.dart';
+import 'import_json.dart' show importBounded, importLabel, importLine;
+import 'worldbook_json.dart';
 
 /// Reads a worldbook exported by SillyTavern (`entries` keyed by number), or
 /// a lorebook as character cards carry it (`entries` as a list), bare or
 /// wrapped as `lorebook_v3` or inside a card's JSON.
 ///
-/// Each entry keeps its keys, text, trigger, position, order, probability,
-/// matching, recursion and group settings. What this app does not act on —
-/// timed effects, vector matching, filters by character or generation type —
-/// is left out. An entry placed at the author's note is sent in the
-/// conversation at the note's usual depth instead; one that waits for an
-/// outlet macro, or names a place unknown here, comes in switched off. An
-/// entry told to wait for a later round of recursion waits for the first. A
-/// card's lorebook entry is on only when it says so, as SillyTavern reads it.
+/// Original documents survive independently of the normalized projection.
+/// Unsupported strategies remain enabled in storage but are not injected.
 /// The result is an unsaved draft named after the file's own name, else
 /// [name], and known as [id], else by a new one.
 Worldbook importStWorldbook(
@@ -29,11 +28,24 @@ Worldbook importStWorldbook(
   String? id,
   String Function() newId = newOpaqueId,
 }) {
-  final root = importJsonObject(bytes);
-  final book = _bookIn(root);
+  final Map<String, dynamic> root;
+  try {
+    root = readWorldbookJson(bytes);
+  } on ResourceCatalogException catch (error) {
+    throw ResourceImportException(switch (error.issue) {
+      ResourceCatalogIssue.tooLarge => ResourceImportIssue.tooLarge,
+      ResourceCatalogIssue.invalid => ResourceImportIssue.unrecognized,
+      _ => ResourceImportIssue.unreadable,
+    });
+  } on FormatException {
+    throw const ResourceImportException(ResourceImportIssue.unrecognized);
+  }
+  final book = stWorldbookIn(root);
   final rawEntries = switch (book?['entries']) {
-    final Map<String, dynamic> map => map.values,
-    final List<dynamic> list => list,
+    final Map<String, dynamic> map => map.entries.toList(),
+    final List<dynamic> list => [
+      for (final (index, value) in list.indexed) MapEntry('$index', value),
+    ],
     _ => throw const ResourceImportException(ResourceImportIssue.unrecognized),
   };
   if (rawEntries.length > ResourceCatalogLimits.entries) {
@@ -41,18 +53,25 @@ Worldbook importStWorldbook(
   }
   final ids = <String>{};
   String freshId() {
-    while (true) {
+    for (var attempt = 0; attempt < 32; attempt++) {
       final id = newId();
-      if (ids.add(id)) return id;
+      if (ResourceCatalogLimits.validId(id) && ids.add(id)) {
+        return id;
+      }
     }
+    throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
 
+  final projectedName = importLabel(book!['name'], name.isEmpty ? '导入的世界书' : name);
   final worldbook = Worldbook(
     id: id ?? newId(),
-    name: importLabel(book!['name'], name.isEmpty ? '导入的世界书' : name),
+    name: projectedName,
+    source: WorldbookSource(document: jsonEncode(root), projectedName: projectedName),
     entries: [
       for (final raw in rawEntries)
-        if (raw is Map<String, dynamic>) _entry(raw, freshId()),
+        if (raw.value is Map<String, dynamic>)
+          projectStWorldbookEntry(raw.value as Map<String, dynamic>, freshId(),
+              sourceKey: raw.key),
     ],
   );
   switch (checkWorldbook(worldbook)) {
@@ -66,15 +85,6 @@ Worldbook importStWorldbook(
 }
 
 /// The object that holds the entries, wherever the file keeps it.
-Map<String, dynamic>? _bookIn(Map<String, dynamic> root) {
-  if (root['entries'] != null) return root;
-  final data = root['data'];
-  if (data is! Map<String, dynamic>) return null;
-  if (data['entries'] != null) return data;
-  final embedded = data['character_book'];
-  return embedded is Map<String, dynamic> ? embedded : null;
-}
-
 // Where SillyTavern numbers the positions of an entry.
 const _stBefore = 0;
 const _stAfter = 1;
@@ -84,10 +94,11 @@ const _stAtDepth = 4;
 const _stExamplesTop = 5;
 const _stExamplesBottom = 6;
 
-/// The depth an author's note sits at unless moved.
-const _noteDepth = 4;
-
-WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
+WorldbookEntry projectStWorldbookEntry(
+  Map<String, dynamic> raw,
+  String id, {
+  String? sourceKey,
+}) {
   final extensions = switch (raw['extensions']) {
     final Map<String, dynamic> map => map,
     _ => const <String, dynamic>{},
@@ -103,7 +114,6 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     throw const ResourceImportException(ResourceImportIssue.tooLarge);
   }
   final position = _position(raw, extensions, fromCard: fromCard);
-  final useProbability = field('useProbability', 'useProbability');
   final delay = field('delayUntilRecursion', 'delay_until_recursion');
   final disabled = raw['disable'];
   final scanDepth = field('scanDepth', 'scan_depth');
@@ -126,8 +136,7 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
     content: text,
     constant: raw['constant'] == true,
     enabled:
-        position != null &&
-        (disabled is bool ? !disabled : !fromCard || raw['enabled'] == true),
+        disabled is bool ? !disabled : !fromCard || raw['enabled'] == true,
     order: importBounded(
       raw['order'] ?? raw['insertion_order'],
       WorldbookEntry.defaultOrder,
@@ -146,9 +155,7 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
       2 => PromptRole.assistant,
       _ => PromptRole.system,
     },
-    probability: useProbability == false
-        ? 100
-        : importBounded(field('probability', 'probability'), 100, 100),
+    probability: importBounded(field('probability', 'probability'), 100, 100),
     caseSensitive: caseSensitive is bool ? caseSensitive : null,
     matchWholeWords: wholeWords is bool ? wholeWords : null,
     scanDepth: scanDepth is num && scanDepth.isFinite
@@ -173,7 +180,65 @@ WorldbookEntry _entry(Map<String, dynamic> raw, String id) {
       WorldbookEntry.maxGroupWeight,
       min: 1,
     ),
+    compatibility: WorldbookEntryCompatibility(
+      document: jsonEncode(raw),
+      sourceKey: sourceKey,
+      position: _externalPosition(raw, extensions),
+      recursionDelayLevel: delay is num && delay.isFinite && delay > 0
+          ? delay.clamp(1, WorldbookEntry.maxTiming) : null,
+      useProbability: field('useProbability', 'useProbability') != false,
+      matchSources: {
+        for (final source in WorldbookMatchSource.values)
+          if (field(stMatchFields[source]!.$1, stMatchFields[source]!.$2) == true)
+            source,
+      },
+      automationId: importLine(field('automationId', 'automation_id'),
+          max: ResourceCatalogLimits.keyLength),
+      vectorized: field('vectorized', 'vectorized') == true,
+      useGroupScoring: field('useGroupScoring', 'use_group_scoring') == true,
+      characterFilter: _hasFilter(
+        raw['characterFilter'] ?? raw['character_filter'] ??
+            extensions['character_filter'] ?? extensions['characterFilter'],
+      ),
+      generationTypeFilter: switch (field('triggers', 'triggers')) {
+        final List list => list.isNotEmpty,
+        _ => false,
+      },
+      triggers: switch (field('triggers', 'triggers')) {
+        final List list => list.whereType<String>().take(64).toList(),
+        _ => const [],
+      },
+      outletName: importLine(field('outletName', 'outlet_name'),
+          max: ResourceCatalogLimits.keyLength),
+    ),
   );
+}
+
+const stMatchFields = <WorldbookMatchSource, (String, String)>{
+  WorldbookMatchSource.characterDescription: ('matchCharacterDescription', 'match_character_description'),
+  WorldbookMatchSource.characterPersonality: ('matchCharacterPersonality', 'match_character_personality'),
+  WorldbookMatchSource.characterDepthPrompt: ('matchCharacterDepthPrompt', 'match_character_depth_prompt'),
+  WorldbookMatchSource.scenario: ('matchScenario', 'match_scenario'),
+  WorldbookMatchSource.creatorNotes: ('matchCreatorNotes', 'match_creator_notes'),
+  WorldbookMatchSource.personaDescription: ('matchPersonaDescription', 'match_persona_description'),
+};
+
+bool _hasFilter(Object? filter) => filter is Map &&
+    [filter['names'], filter['tags']].any((value) => value is List && value.isNotEmpty);
+
+WorldbookExternalPosition? _externalPosition(
+  Map<String, dynamic> raw,
+  Map<String, dynamic> extensions,
+) {
+  final named = raw['position'];
+  final value = named is num ? named : extensions['position'];
+  return switch (value) {
+    2 => WorldbookExternalPosition.beforeAuthorNote,
+    3 => WorldbookExternalPosition.afterAuthorNote,
+    7 => WorldbookExternalPosition.outlet,
+    null || 'before_char' || 'after_char' || 0 || 1 || 4 || 5 || 6 => null,
+    _ => WorldbookExternalPosition.unknown,
+  };
 }
 
 int? _timing(Object? value) => value is num && value.isFinite && value >= 1
@@ -201,11 +266,13 @@ int? _timing(Object? value) => value is num && value.isFinite && value >= 1
       null,
     );
   }
-  if (!number.isFinite) return null;
+  if (!number.isFinite || number != number.round()) {
+    return null;
+  }
   return switch (number.round()) {
     _stBefore => (WorldbookPosition.beforeCharacter, null),
     _stAfter => (WorldbookPosition.afterCharacter, null),
-    _stNoteTop || _stNoteBottom => (WorldbookPosition.atDepth, _noteDepth),
+    _stNoteTop || _stNoteBottom => (WorldbookPosition.beforeCharacter, null),
     _stAtDepth => (WorldbookPosition.atDepth, null),
     _stExamplesTop => (WorldbookPosition.examplesTop, null),
     _stExamplesBottom => (WorldbookPosition.examplesBottom, null),

@@ -20,15 +20,15 @@ Map<String, dynamic> _catalog(Preset preset) => jsonDecode(utf8.decode(
 )) as Map<String, dynamic>;
 
 void main() {
-  test('catalog versions 1 through 8 are read-only and always write v9', () {
-    for (var version = 1; version <= 8; version++) {
+  test('catalog versions 1 through 9 are read-only and always write v10', () {
+    for (var version = 1; version <= 9; version++) {
       final document = _catalog(newPresetDraft(id: 'old', name: '合成旧版'));
       document['version'] = version;
       if (version < 3) {
         document['presets'] = [
           {'id': 'old', 'name': '合成旧版', 'revision': 1, 'systemPrompt': '旧版正文'},
         ];
-      } else {
+      } else if (version < 9) {
         ((document['presets'] as List).single as Map).remove('stSource');
       }
       if (version == 1) {
@@ -38,7 +38,7 @@ void main() {
       expect(restored.presets.single.stSource, isNull, reason: 'v$version');
       expect(checkPreset(restored.presets.single), isNull);
       final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(restored))) as Map;
-      expect(written['version'], 9);
+      expect(written['version'], 10);
       final preset = (written['presets'] as List).single as Map;
       expect(preset.containsKey('stSource'), isTrue);
       expect(preset['stSource'], isNull);

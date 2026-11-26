@@ -1,4 +1,4 @@
-// 回归 v7 与正则 v8 混合目录及备份升级 v9 时的完整来源、角色和身份保真。
+// 回归 v6–v9 混合目录及备份升级 v10 时的完整来源、角色和身份保真。
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -47,7 +47,7 @@ void _expectRegex(RegexRule rule, int originalVersion) {
     RegexPlacement.userInput, RegexPlacement.worldInfo, RegexPlacement.aiOutput,
   ]);
   expect(compileRegexScripts([rule]), [rule]);
-  if (originalVersion == 8) {
+  if (originalVersion >= 8) {
     expect(rule.scriptPlacements, [
       RegexScriptPlacement.slashCommand,
       RegexScriptPlacement.userInput,
@@ -104,17 +104,18 @@ void _expectArchive(Preset preset) {
 }
 
 void main() {
-  for (final version in [7, 8]) {
-    test('mixed catalog v$version migrates exact schemas and writes only v9', () {
+  for (final version in [6, 7, 8, 9]) {
+    test('mixed catalog v$version migrates exact schemas and writes only v10', () {
       final old = syntheticMixedLegacyCatalog(version);
       final rawPreset = (old['presets'] as List).single as Map;
       final rawRegex = (old['regexRules'] as List).single as Map;
-      expect(rawPreset.containsKey('stSource'), isFalse);
-      expect(rawRegex.containsKey('scriptSource'), version == 8);
+      expect(rawPreset.containsKey('stSource'), version >= 9);
+      expect(rawRegex.containsKey('scriptSource'), version >= 8);
       final loaded = ResourceCatalogMapper.decode(_bytes(old));
       expect(loaded.revision, 3);
       expect(loaded.defaultPresetId, 'preset-old');
-      expect(loaded.presets.single.stSource, isNull);
+      expect(loaded.presets.single.stSource?.document,
+          version >= 9 ? syntheticLegacyV9PresetSource() : null);
       expect(loaded.presets.single.prompts.first.content, '合成旧正文');
       expect(loaded.presets.single.prompts.first.depth, 2);
       _expectRegex(loaded.regexRules.single, version);
@@ -122,25 +123,38 @@ void main() {
       final combined = _withArchive(loaded);
       final written = ResourceCatalogMapper.encode(combined);
       final document = _document(written);
-      expect(document['version'], 9);
+      expect(document['version'], 10);
       final storedPresets = (document['presets'] as List)
           .cast<Map<String, dynamic>>();
-      expect(storedPresets.first['stSource'], isNull);
-      final oldProjection = {...storedPresets.first}..remove('stSource');
+      final oldProjection = {...storedPresets.first};
+      if (version < 9) {
+        expect(oldProjection.remove('stSource'), isNull);
+      }
       expect(oldProjection, rawPreset);
       expect(storedPresets.last['stSource']['document'],
           syntheticMigrationPresetSource());
       final storedRegex = Map<String, dynamic>.from(
         (document['regexRules'] as List).single as Map,
       );
-      if (version == 7) {
+      if (version < 8) {
         storedRegex
           ..remove('scriptPlacements')
           ..remove('scriptType')
           ..remove('scriptSource');
       }
       expect(storedRegex, rawRegex);
-      expect(document['worldbooks'], old['worldbooks']);
+      final storedBook = (document['worldbooks'] as List).single as Map<String, dynamic>;
+      expect(storedBook.containsKey('source'), isTrue);
+      expect(storedBook['source'], isNull);
+      final storedEntry = (storedBook['entries'] as List).single as Map;
+      expect((storedEntry['compatibility'] as Map)['document'], isNull);
+      final oldBook = legacyWorldbookProjection(storedBook);
+      if (version < 7) {
+        final entry = (oldBook['entries'] as List).single as Map;
+        expect([entry.remove('sticky'), entry.remove('cooldown'), entry.remove('delay')],
+            [null, null, null]);
+      }
+      expect([oldBook], old['worldbooks']);
       expect(document['quickPhrases'], old['quickPhrases']);
       final restored = ResourceCatalogMapper.decode(written);
       expect(restored.revision, combined.revision);
@@ -157,7 +171,7 @@ void main() {
       expect(ResourceCatalogMapper.encode(restored), written);
     });
 
-    test('mixed bundle v$version upgrades to v9 and preserves fresh bindings', () {
+    test('mixed bundle v$version upgrades to v10 and preserves fresh bindings', () {
       final old = syntheticMixedLegacyCatalog(version);
       final oldBundle = {
         'format': ResourceBundleMapper.format,
@@ -171,14 +185,15 @@ void main() {
       };
       final loaded = ResourceBundleMapper.decode(_bytes(oldBundle));
       expect(loaded.defaultPresetId, isNull);
-      expect(loaded.presets.single.stSource, isNull);
+      expect(loaded.presets.single.stSource?.document,
+          version >= 9 ? syntheticLegacyV9PresetSource() : null);
       _expectRegex(loaded.regexRules.single, version);
 
       final combined = _withArchive(loaded);
       final written = ResourceBundleMapper.encode(combined);
       final document = _document(written);
       expect(document['version'], 1);
-      expect(document['catalogVersion'], 9);
+      expect(document['catalogVersion'], 10);
       final restored = ResourceBundleMapper.decode(written);
       expect(restored.presets, [
         for (final preset in combined.presets) preset.withRevision(1),
