@@ -1,4 +1,4 @@
-// 展示已启用的本地短语动作，未接入的生成动作保持禁用。
+// 展示快捷短语、文本格式插入及续写/代写等生成动作，未满足条件时清晰禁用。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 
@@ -10,11 +10,19 @@ class ChatActionSheet extends StatefulWidget {
     this.repository,
     this.enabledQuickPhraseIds = const [],
     this.onInsertQuickPhrase,
+    this.onInsertAction,
+    this.onInsertDialogue,
+    this.onContinue,
+    this.onImpersonate,
   });
 
   final ResourceCatalogRepository? repository;
   final List<String> enabledQuickPhraseIds;
   final Future<bool> Function(String)? onInsertQuickPhrase;
+  final VoidCallback? onInsertAction;
+  final VoidCallback? onInsertDialogue;
+  final VoidCallback? onContinue;
+  final VoidCallback? onImpersonate;
 
   @override
   State<ChatActionSheet> createState() => _ChatActionSheetState();
@@ -32,9 +40,15 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
     if (inserted) {
       Navigator.of(context).pop();
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('短语不可用，请重新读取或检查会话选择')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('短语不可用，请重新读取或检查会话选择')),
+      );
     }
+  }
+
+  void _runAndClose(VoidCallback action) {
+    Navigator.of(context).pop();
+    action();
   }
 
   @override
@@ -83,25 +97,46 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                 );
               },
             ),
-            _DisabledAction(
+            _SheetActionTile(
+              key: const Key('chat-action-insert-action'),
               icon: Icons.format_italic_rounded,
               label: '插入动作',
+              subtitle: '在草稿中插入 *动作* 标记',
               colors: colors,
+              onTap: widget.onInsertAction == null
+                  ? null
+                  : () => _runAndClose(widget.onInsertAction!),
             ),
-            _DisabledAction(
+            _SheetActionTile(
+              key: const Key('chat-action-insert-dialogue'),
               icon: Icons.format_quote_rounded,
               label: '插入对话',
+              subtitle: '在草稿中插入「对话」引号',
               colors: colors,
+              onTap: widget.onInsertDialogue == null
+                  ? null
+                  : () => _runAndClose(widget.onInsertDialogue!),
             ),
-            _DisabledAction(
+            const Divider(height: 16),
+            _SheetActionTile(
+              key: const Key('chat-action-continue'),
               icon: Icons.auto_awesome_outlined,
               label: '继续生成',
+              subtitle: '接续最后一条角色回复末尾继续写作',
               colors: colors,
+              onTap: widget.onContinue == null
+                  ? null
+                  : () => _runAndClose(widget.onContinue!),
             ),
-            _DisabledAction(
+            _SheetActionTile(
+              key: const Key('chat-action-impersonate'),
               icon: Icons.edit_note_rounded,
               label: '帮我回复',
+              subtitle: '以当前人设视角起草回复并填入输入框',
               colors: colors,
+              onTap: widget.onImpersonate == null
+                  ? null
+                  : () => _runAndClose(widget.onImpersonate!),
             ),
           ],
         ),
@@ -110,21 +145,34 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
   }
 }
 
-class _DisabledAction extends StatelessWidget {
-  const _DisabledAction({
+class _SheetActionTile extends StatelessWidget {
+  const _SheetActionTile({
+    super.key,
     required this.icon,
     required this.label,
+    required this.subtitle,
     required this.colors,
+    required this.onTap,
   });
 
   final IconData icon;
   final String label;
+  final String subtitle;
   final ColorScheme colors;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    enabled: false,
-    leading: Icon(icon, color: colors.onSurfaceVariant),
-    title: Text(label),
-  );
+  Widget build(BuildContext context) {
+    final enabled = onTap != null;
+    return ListTile(
+      enabled: enabled,
+      leading: Icon(
+        icon,
+        color: enabled ? colors.primary : colors.onSurfaceVariant,
+      ),
+      title: Text(label),
+      subtitle: enabled ? Text(subtitle) : null,
+      onTap: onTap,
+    );
+  }
 }

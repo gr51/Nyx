@@ -34,6 +34,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.alternatives = const [],
     this.replyControls,
     this.onRegenerate,
+    this.onContinue,
     this.onDeleteReply,
     this.onCopy,
     this.onEdit,
@@ -43,6 +44,9 @@ class ChatDialogueMessage extends StatelessWidget {
     this.bookmark,
     this.onBookmark,
     this.onFork,
+    this.onSelectToHere,
+    this.batchSelected = false,
+    this.onToggleBatchSelect,
     this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
@@ -58,6 +62,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final List<String> alternatives;
   final ChatReplyControls? replyControls;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
   final VoidCallback? onCopy;
   final VoidCallback? onEdit;
@@ -67,6 +72,9 @@ class ChatDialogueMessage extends StatelessWidget {
   final ChatBookmark? bookmark;
   final VoidCallback? onBookmark;
   final VoidCallback? onFork;
+  final VoidCallback? onSelectToHere;
+  final bool batchSelected;
+  final VoidCallback? onToggleBatchSelect;
   final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
@@ -123,6 +131,7 @@ class ChatDialogueMessage extends StatelessWidget {
   Future<void> showContextSheet(BuildContext context) =>
       showModalBottomSheet<void>(
         context: context,
+        isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
         builder: (context) => MessageContextSheet(
@@ -138,9 +147,11 @@ class ChatDialogueMessage extends StatelessWidget {
           onFold: _dismissThen(context, onFold),
           onDelete: _dismissThen(context, onDelete),
           onRegenerate: _dismissThen(context, onRegenerate),
+          onContinue: _dismissThen(context, onContinue),
           onDeleteReply: _dismissThen(context, onDeleteReply),
           onBookmark: _dismissThen(context, onBookmark),
           onFork: _dismissThen(context, onFork),
+          onSelectToHere: _dismissThen(context, onSelectToHere),
           bookmarked: bookmarked,
           isFolded: isFolded,
           isHidden: isHidden,
@@ -165,48 +176,84 @@ class ChatDialogueMessage extends StatelessWidget {
         null;
     final userBubble = isUser && !novel;
     final content = GestureDetector(
-      onLongPress: () => showContextSheet(context),
+      onTap: onToggleBatchSelect,
+      onLongPress: onToggleBatchSelect ?? () => showContextSheet(context),
       child: Semantics(
-        hint: '长按打开消息操作',
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [
-            if (!searching &&
-                !isUser &&
-                !isHidden &&
-                !isFolded &&
-                isStreaming &&
-                reasoning != null &&
-                reasoning!.isNotEmpty)
-              ChatReasoningPanel(text: reasoning!),
-            if (isHidden || isFolded)
-              TextButton.icon(
-                onPressed: onReveal,
-                icon: Icon(
-                  isHidden
-                      ? Icons.visibility_outlined
-                      : Icons.unfold_more_rounded,
-                ),
-                label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
-              )
-            else if (body.isNotEmpty)
-              ChatMarkdownBody(
-                body,
-                isStreaming: isStreaming,
-                useSemanticTones: !userBubble,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: userBubble ? nyx.bubbleUserText : nyx.text,
-                  fontSize: nyx.readingSize,
-                  height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
-                  letterSpacing: novel ? 0.15 : null,
-                  fontFamily: nyx.readingFontFamily,
-                ),
-              ),
-            if (statusLabel != null)
-              Text(statusLabel!, style: theme.textTheme.bodySmall),
-          ],
+        hint: onToggleBatchSelect != null ? '轻点切换批量选中状态' : '长按打开消息操作',
+        child: DecoratedBox(
+          decoration: batchSelected
+              ? BoxDecoration(
+                  color: nyx.accent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: nyx.accent.withValues(alpha: 0.55),
+                    width: 1,
+                  ),
+                )
+              : const BoxDecoration(),
+          child: Padding(
+            padding: batchSelected
+                ? const EdgeInsets.symmetric(horizontal: 6, vertical: 4)
+                : EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 4,
+              children: [
+                if (batchSelected)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 14,
+                        color: nyx.accent,
+                      ),
+                      Text(
+                        '已选中',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: nyx.accent,
+                        ),
+                      ),
+                    ],
+                  ),
+                if (!searching &&
+                    !isUser &&
+                    !isHidden &&
+                    !isFolded &&
+                    isStreaming &&
+                    reasoning != null &&
+                    reasoning!.isNotEmpty)
+                  ChatReasoningPanel(text: reasoning!),
+                if (isHidden || isFolded)
+                  TextButton.icon(
+                    onPressed: onReveal,
+                    icon: Icon(
+                      isHidden
+                          ? Icons.visibility_outlined
+                          : Icons.unfold_more_rounded,
+                    ),
+                    label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
+                  )
+                else if (body.isNotEmpty)
+                  ChatMarkdownBody(
+                    body,
+                    isStreaming: isStreaming,
+                    useSemanticTones: !userBubble,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: userBubble ? nyx.bubbleUserText : nyx.text,
+                      fontSize: nyx.readingSize,
+                      height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                      letterSpacing: novel ? 0.15 : null,
+                      fontFamily: nyx.readingFontFamily,
+                    ),
+                  ),
+                if (statusLabel != null)
+                  Text(statusLabel!, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -26,6 +26,9 @@ List<Widget> presentChatMessages({
   ChatMessageActions? actions,
   ChatBookmarksViewModel? bookmarks,
   void Function(ChatMessageTarget, ChatBookmark)? onBookmark,
+  Set<String> batchSelectedKeys = const {},
+  void Function(ChatMessagePart part, String? turnId)? onSelectToHere,
+  void Function(ChatMessagePart part, String? turnId)? onToggleBatchSelect,
 }) {
   String shown(String Function(String sessionId) key, String text) =>
       display == null || sessionId == null
@@ -63,6 +66,7 @@ List<Widget> presentChatMessages({
     final bookmark = sessionId == null
         ? null
         : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
+    final batchKey = '${part.name}:${turnId ?? ''}';
     return ChatDialogueMessage(
       key: key,
       body: body,
@@ -70,6 +74,15 @@ List<Widget> presentChatMessages({
       speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
+      batchSelected: batchSelectedKeys.contains(batchKey),
+      onToggleBatchSelect:
+          onToggleBatchSelect != null && target != null && !isStreaming
+          ? () => onToggleBatchSelect(part, turnId)
+          : null,
+      onSelectToHere:
+          onSelectToHere != null && target != null && !isStreaming
+          ? () => onSelectToHere(part, turnId)
+          : null,
       reasoning:
           isLatest &&
               isStreaming &&
@@ -99,6 +112,15 @@ List<Widget> presentChatMessages({
               visibility == ChatMessageVisibility.visible &&
               actions.model.canRegenerate
           ? () => actions.regenerate(target)
+          : null,
+      onContinue:
+          target != null &&
+              actions != null &&
+              replyTurn != null &&
+              isLatest &&
+              visibility == ChatMessageVisibility.visible &&
+              actions.model.canContinueLast
+          ? () => actions.continueLast(target)
           : null,
       onDeleteReply:
           target != null &&

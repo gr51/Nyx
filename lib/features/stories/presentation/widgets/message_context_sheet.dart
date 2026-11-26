@@ -12,9 +12,11 @@ class MessageContextSheet extends StatelessWidget {
     this.onFold,
     this.onDelete,
     this.onRegenerate,
+    this.onContinue,
     this.onDeleteReply,
     this.onBookmark,
     this.onFork,
+    this.onSelectToHere,
     this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
@@ -27,9 +29,11 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onFold;
   final VoidCallback? onDelete;
   final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
   final VoidCallback? onBookmark;
   final VoidCallback? onFork;
+  final VoidCallback? onSelectToHere;
   final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
@@ -86,9 +90,21 @@ class MessageContextSheet extends StatelessWidget {
             if (onBookmark != null)
               _ContextAction(icon: bookmarked ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
                 label: bookmarked ? '移除书签' : '添加书签', onPressed: onBookmark),
+            if (onContinue != null)
+              _ContextAction(
+                icon: Icons.auto_awesome_outlined,
+                label: '继续生成',
+                onPressed: onContinue,
+              ),
             if (onRegenerate != null)
               _ContextAction(icon: Icons.refresh_rounded,
                 label: '重新生成', onPressed: onRegenerate),
+            if (onSelectToHere != null)
+              _ContextAction(
+                icon: Icons.checklist_rounded,
+                label: '批量选中到此楼层',
+                onPressed: onSelectToHere,
+              ),
             if (onDeleteReply != null)
               _ContextAction(icon: Icons.remove_circle_outline_rounded,
                 label: '删除当前版本', onPressed: onDeleteReply,

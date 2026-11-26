@@ -38,6 +38,7 @@ class ChatConversation extends StatefulWidget {
     this.onStop,
     this.status,
     this.pluginPanel,
+    this.bottomOverlay,
     this.wrapTranscript,
     this.inputEnabled = true,
   });
@@ -60,6 +61,7 @@ class ChatConversation extends StatefulWidget {
   final VoidCallback? onStop;
   final Widget? status;
   final Widget? pluginPanel;
+  final Widget? bottomOverlay;
 
   /// Wraps only the bounded transcript in the bubble and novel layouts.
   final Widget Function(Widget transcript, {required bool active})?
@@ -369,16 +371,17 @@ class _ChatConversationState extends State<ChatConversation> {
           children: [
             Expanded(child: _buildTranscript(messages)),
             ?widget.pluginPanel,
-            ChatComposer(
-              controller: _draft,
-              editor: editor,
-              onExpand: _openEditor,
-              onOpenActions: widget.onOpenActions,
-              onSend: widget.onSend,
-              onSubmit: widget.onSubmit == null ? null : _submit,
-              onStop: widget.onStop,
-              inputEnabled: widget.inputEnabled,
-            ),
+            widget.bottomOverlay ??
+                ChatComposer(
+                  controller: _draft,
+                  editor: editor,
+                  onExpand: _openEditor,
+                  onOpenActions: widget.onOpenActions,
+                  onSend: widget.onSend,
+                  onSubmit: widget.onSubmit == null ? null : _submit,
+                  onStop: widget.onStop,
+                  inputEnabled: widget.inputEnabled,
+                ),
           ],
         ),
       ],

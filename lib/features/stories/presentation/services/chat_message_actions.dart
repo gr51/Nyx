@@ -52,6 +52,16 @@ final class ChatMessageActions {
     }
   }
 
+  void continueLast(ChatMessageTarget target) {
+    if (!context.mounted) return;
+    if (!model.isMessageCurrent(target) ||
+        model.turns.isEmpty ||
+        model.turns.last.id != target.turn?.id ||
+        !model.continueLast()) {
+      _messageChanged();
+    }
+  }
+
   Future<void> deleteReply(ChatMessageTarget target) async {
     if (!context.mounted || !model.canDeleteReply(target)) return;
     final confirmed = await showDialog<bool>(

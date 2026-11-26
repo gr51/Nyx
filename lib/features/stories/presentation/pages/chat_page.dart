@@ -51,6 +51,7 @@ import '../view_models/chat_model_selection_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../view_models/chat_view_model.dart';
 import '../widgets/chat_action_sheet.dart';
+import '../widgets/chat_batch_action_bar.dart';
 import '../widgets/chat_compatibility_surface.dart';
 import '../widgets/chat_conversation.dart';
 import '../widgets/chat_empty_state.dart';
@@ -198,6 +199,144 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _syncingDraft = false;
   bool _searchOpen = false;
   bool _promptPreviewOpen = false;
+  bool _batchSelecting = false;
+  bool _batchBusy = false;
+  String? _batchSessionId;
+  final Set<String> _batchSelectedKeys = <String>{};
+
+  static String _batchKey(ChatMessagePart part, String? turnId) =>
+      '${part.name}:${turnId ?? ''}';
+
+  void _clearBatchSelection() {
+    if (!_batchSelecting && _batchSelectedKeys.isEmpty) return;
+    setState(() {
+      _batchSelecting = false;
+      _batchSessionId = null;
+      _batchSelectedKeys.clear();
+    });
+  }
+
+  List<(ChatMessagePart, String?)> _orderedBatchItems(ChatSession session) {
+    final items = <(ChatMessagePart, String?)>[];
+    if (session.openingText.trim().isNotEmpty &&
+        session.openingVisibility != ChatMessageVisibility.deleted) {
+      items.add((ChatMessagePart.opening, null));
+    }
+    for (final turn in session.turns) {
+      if (turn.userVisibility != ChatMessageVisibility.deleted) {
+        items.add((ChatMessagePart.user, turn.id));
+      }
+      if (turn.assistantVisibility != ChatMessageVisibility.deleted) {
+        items.add((ChatMessagePart.assistant, turn.id));
+      }
+    }
+    return items;
+  }
+
+  void _selectBatchToHere(ChatMessagePart part, String? turnId) {
+    final model = _model;
+    final session = model?.currentSession;
+    if (model == null || session == null || !model.canChangeModel) return;
+    final items = _orderedBatchItems(session);
+    final anchorKey = _batchKey(part, turnId);
+    final index = items.indexWhere(
+      (item) => _batchKey(item.$1, item.$2) == anchorKey,
+    );
+    if (index < 0) return;
+    setState(() {
+      _batchSelecting = true;
+      _batchSessionId = session.id;
+      _batchSelectedKeys
+        ..clear()
+        ..addAll(items.skip(index).map((item) => _batchKey(item.$1, item.$2)));
+    });
+  }
+
+  void _toggleBatchKey(ChatMessagePart part, String? turnId) {
+    if (!_batchSelecting) return;
+    final key = _batchKey(part, turnId);
+    setState(() {
+      if (!_batchSelectedKeys.remove(key)) {
+        _batchSelectedKeys.add(key);
+      }
+      if (_batchSelectedKeys.isEmpty) {
+        _batchSelecting = false;
+        _batchSessionId = null;
+      }
+    });
+  }
+
+  Future<void> _applyBatchVisibility(ChatMessageVisibility visibility) async {
+    final model = _model;
+    final session = model?.currentSession;
+    if (model == null ||
+        session == null ||
+        _batchBusy ||
+        _batchSelectedKeys.isEmpty) {
+      return;
+    }
+    if (visibility == ChatMessageVisibility.deleted) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('删除选中的 ${_batchSelectedKeys.length} 条消息？'),
+          content: const Text('删除后无法恢复，也不再发送给模型。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    final targets = <ChatMessageTarget>[];
+    for (final item in _orderedBatchItems(session)) {
+      if (!_batchSelectedKeys.contains(_batchKey(item.$1, item.$2))) continue;
+      final target = model.captureMessage(item.$1, item.$2);
+      if (target != null) targets.add(target);
+    }
+    if (targets.isEmpty) {
+      _clearBatchSelection();
+      return;
+    }
+    setState(() => _batchBusy = true);
+    try {
+      final ok = await model.applyBatchVisibility(targets, visibility);
+      if (!mounted) return;
+      if (!ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('消息已变化，批量操作未执行，请重试。')),
+        );
+      }
+      _clearBatchSelection();
+    } finally {
+      if (mounted) setState(() => _batchBusy = false);
+    }
+  }
+
+  void _insertDraftWrapper(String open, String close) {
+    final value = _draft.value;
+    final selection = value.selection;
+    final text = value.text;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    final selected = text.substring(start, end);
+    final updated =
+        '${text.substring(0, start)}$open$selected$close${text.substring(end)}';
+    final cursor = selected.isEmpty
+        ? start + open.length
+        : start + open.length + selected.length + close.length;
+    _draft.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+  }
   Future<void> _openPromptPreview() async {
     final model = _model;
     if (model == null || _promptPreviewOpen) return;
@@ -527,6 +666,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   void _onModelChanged() {
     if (!mounted) return;
+    if (_batchSelecting &&
+        (_model!.sessionId != _batchSessionId || _model!.busy)) {
+      _batchSelecting = false;
+      _batchSessionId = null;
+      _batchSelectedKeys.clear();
+    }
     _bookmarks?.show(_model!.isCurrentSessionDeleting ? null : _model!.currentSession);
     final text = _model!.draft;
     if (_draft.text != text) {
@@ -707,6 +852,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           controller: _draft,
                           phraseId: id,
                         ),
+                    onInsertAction: _ready && !model.isCurrentSessionDeleting
+                        ? () => _insertDraftWrapper('*', '*')
+                        : null,
+                    onInsertDialogue: _ready && !model.isCurrentSessionDeleting
+                        ? () => _insertDraftWrapper('「', '」')
+                        : null,
+                    onContinue: model.canContinueLast
+                        ? model.continueLast
+                        : null,
+                    onImpersonate: model.canImpersonate
+                        ? model.impersonate
+                        : null,
                   )
                 : const Padding(
                     padding: EdgeInsets.all(24),
@@ -957,6 +1114,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             actions: model == null ? null : ChatMessageActions(context, model),
             bookmarks: _bookmarks,
             onBookmark: _bookmarks == null ? null : _toggleBookmark,
+            batchSelectedKeys: _batchSelecting ? _batchSelectedKeys : const {},
+            onSelectToHere: model?.canChangeModel == true
+                ? _selectBatchToHere
+                : null,
+            onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
           ),
           emptyState: !_ready && status != null
               ? status
@@ -980,6 +1142,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           onSubmit: model?.canSend == true ? model!.send : null,
           onStop: model?.busy == true ? model!.stop : null,
           status: _ready ? status : null,
+          bottomOverlay: _batchSelecting
+              ? ChatBatchActionBar(
+                  selectedCount: _batchSelectedKeys.length,
+                  busy: _batchBusy,
+                  onHide: () =>
+                      _applyBatchVisibility(ChatMessageVisibility.hidden),
+                  onFold: () =>
+                      _applyBatchVisibility(ChatMessageVisibility.folded),
+                  onRestore: () =>
+                      _applyBatchVisibility(ChatMessageVisibility.visible),
+                  onDelete: () =>
+                      _applyBatchVisibility(ChatMessageVisibility.deleted),
+                  onCancel: _clearBatchSelection,
+                )
+              : null,
           pluginPanel: model != null &&
                   _ready &&
                   widget.pluginPackageRepository != null &&
