@@ -12,6 +12,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import '../../domain/models/chat_bookmark.dart';
 import 'chat_markdown_body.dart';
 import 'chat_reasoning_panel.dart';
+import 'chat_search_text.dart';
 import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
 
@@ -159,6 +160,9 @@ class ChatDialogueMessage extends StatelessWidget {
     final theme = Theme.of(context);
     final nyx = context.nyx;
     final novel = nyx.layoutMode == NyxLayoutMode.novel;
+    final searching =
+        context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
+        null;
     final userBubble = isUser && !novel;
     final content = GestureDetector(
       onLongPress: () => showContextSheet(context),
@@ -169,7 +173,8 @@ class ChatDialogueMessage extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: 4,
           children: [
-            if (!isUser &&
+            if (!searching &&
+                !isUser &&
                 !isHidden &&
                 !isFolded &&
                 isStreaming &&

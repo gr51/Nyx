@@ -20,6 +20,38 @@ class _ChatReasoningPanelState extends State<ChatReasoningPanel> {
     if (widget.text.isEmpty) return const SizedBox.shrink();
     final nyx = context.nyx;
     final theme = Theme.of(context);
+    final reduced = NyxMotion.reduced(context);
+    final icon = Icon(Icons.chevron_right_rounded, size: 18, color: nyx.muted);
+    final content = !_expanded
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsetsDirectional.only(start: 16, bottom: 10),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: BorderDirectional(
+                  start: BorderSide(color: nyx.border, width: 2),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 12, end: 4),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 176),
+                  child: SingleChildScrollView(
+                    primary: false,
+                    child: SelectableText(
+                      widget.text,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: nyx.muted,
+                        fontSize: nyx.readingSize,
+                        fontFamily: nyx.readingFontFamily,
+                        height: nyx.lineHeight ?? 1.55,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -38,16 +70,15 @@ class _ChatReasoningPanelState extends State<ChatReasoningPanel> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      AnimatedRotation(
-                        turns: _expanded ? 0.25 : 0,
-                        duration: NyxMotion.duration(context),
-                        curve: NyxMotion.curve,
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          size: 18,
-                          color: nyx.muted,
+                      if (reduced)
+                        RotatedBox(quarterTurns: _expanded ? 1 : 0, child: icon)
+                      else
+                        AnimatedRotation(
+                          turns: _expanded ? 0.25 : 0,
+                          duration: NyxMotion.short,
+                          curve: NyxMotion.curve,
+                          child: icon,
                         ),
-                      ),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
@@ -64,47 +95,17 @@ class _ChatReasoningPanelState extends State<ChatReasoningPanel> {
             ),
           ),
         ),
-        AnimatedSize(
-          duration: NyxMotion.duration(context, NyxMotion.medium),
-          curve: NyxMotion.curve,
-          alignment: Alignment.topLeft,
-          child: !_expanded
-              ? const SizedBox.shrink()
-              : Padding(
-                  padding: const EdgeInsetsDirectional.only(
-                    start: 16,
-                    bottom: 10,
-                  ),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(color: nyx.border, width: 2),
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.only(
-                        start: 12,
-                        end: 4,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 176),
-                        child: SingleChildScrollView(
-                          primary: false,
-                          child: SelectableText(
-                            widget.text,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: nyx.muted,
-                              fontSize: nyx.readingSize,
-                              fontFamily: nyx.readingFontFamily,
-                              height: nyx.lineHeight ?? 1.55,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
+        // Reduced motion uses the final layout directly. A zero-duration
+        // AnimatedSize can re-dirty its own layout when selectable text resizes.
+        if (reduced)
+          content
+        else
+          AnimatedSize(
+            duration: NyxMotion.medium,
+            curve: NyxMotion.curve,
+            alignment: AlignmentDirectional.topStart,
+            child: content,
+          ),
       ],
     );
   }
