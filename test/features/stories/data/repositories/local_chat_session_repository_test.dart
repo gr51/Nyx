@@ -8,6 +8,9 @@ import 'package:nyx/features/stories/data/repositories/local_chat_session_reposi
 import 'package:nyx/features/stories/data/services/chat_session_file_store.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
@@ -41,7 +44,9 @@ void main() {
   });
 
   tearDown(() async {
-    if (await documents.exists()) await documents.delete(recursive: true);
+    if (await documents.exists()) {
+      await documents.delete(recursive: true);
+    }
   });
 
   test(
@@ -143,6 +148,63 @@ void main() {
       );
     },
   );
+
+  test('repository roundtrips complete canonical messages and writes v17', () async {
+    final basic = storageSnapshot();
+    final source = basic.messageStream;
+    final user = source.messages.firstWhere((message) => message.role == ChatMessageRole.user);
+    final assistant = source.messages.firstWhere((message) => message.role == ChatMessageRole.assistant && message.id != source.openingMessageId);
+    final stream = ChatMessageStream(
+      messages: [
+        ...source.messages.where((message) => message.id != assistant.id),
+        ChatMessageRecord(id: assistant.id, role: assistant.role, name: assistant.name,
+          hidden: assistant.hidden, mes: 'selected', createdAt: assistant.createdAt,
+          swipes: const ['older', 'selected'], swipeId: 1,
+          variables: const [{'choice': 'old'}, {'choice': 'selected'}],
+          swipeInfo: const [{}, {'source': 'reply'}], extra: const {'extension': [1, true]}),
+        ChatMessageRecord(id: 'msg-system', role: ChatMessageRole.system,
+          name: 'narrator', hidden: true, mes: 'aside', createdAt: basic.createdAt),
+      ],
+      openingMessageId: source.openingMessageId,
+      openingVisibility: source.openingVisibility,
+      turnLinks: source.turnLinks,
+      chatMetadata: const {'variables': {'chat': 1}},
+      characterVariables: const {'character': 2},
+    );
+    await repository.save(basic.copyWith(messageStream: stream));
+    final document = jsonDecode(await mainFile().readAsString()) as Map<String, dynamic>;
+    expect(document['version'], 17);
+    expect(document.containsKey('turns'), isFalse);
+    expect(document.containsKey('opening'), isFalse);
+    final loaded = (await repository.loadAll()).sessions.single.messageStream;
+    final restoredAssistant = loaded.messages.firstWhere((message) => message.id == assistant.id);
+    expect(restoredAssistant.swipes, ['older', 'selected']);
+    expect(restoredAssistant.variables.last, {'choice': 'selected'});
+    expect(restoredAssistant.swipeInfo.last, {'source': 'reply'});
+    expect(restoredAssistant.extra, {'extension': [1, true]});
+    expect(loaded.messages.firstWhere((message) => message.id == user.id).mes, user.mes);
+    expect(loaded.messages.last.role, ChatMessageRole.system);
+    expect(loaded.messages.last.hidden, isTrue);
+    expect(loaded.chatVariables, {'chat': 1});
+    expect(loaded.characterVariables, {'character': 2});
+  });
+
+  test('saving identical v15 contents at the same revision publishes v17', () async {
+    await root.create(recursive: true);
+    final legacy = legacySessionDocument(storageSnapshot());
+    await mainFile().writeAsString(jsonEncode(legacy));
+    final loaded = (await repository.loadAll()).sessions.single;
+    expect(jsonDecode(await mainFile().readAsString())['version'], 15);
+    await repository.save(loaded);
+    final upgraded = await mainFile().readAsBytes();
+    expect(jsonDecode(utf8.decode(upgraded))['version'], 17);
+    await repository.save(loaded);
+    expect(await mainFile().readAsBytes(), orderedEquals(upgraded));
+    final changed = loaded.copyWith(messageStream: loaded.messageStream.copyWith(
+      characterVariables: const {'different': true}));
+    await expectLater(repository.save(changed), _failure(ChatSessionFailureKind.invalidRecord));
+    expect(await mainFile().readAsBytes(), orderedEquals(upgraded));
+  });
 
   test(
     'sessions of the same character stay isolated and sort by update then ID',

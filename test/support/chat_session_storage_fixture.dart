@@ -3,6 +3,88 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
+
+/// Synthetic v15 document assembled from the explicit compatibility projection.
+/// Never used by production writes; legacy tests must not just relabel v17.
+Map<String, dynamic> legacySessionDocument(ChatSessionSnapshot snapshot) {
+  final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
+  restoreLegacyTurnFields(document);
+  document['version'] = 15;
+  return document;
+}
+
+void restoreLegacyTurnFields(Map<String, dynamic> document) {
+  if (!document.containsKey('messages')) {
+    return;
+  }
+  final messages = {for (final raw in document['messages'] as List)
+    (raw as Map)['id']: raw};
+  document['opening'] = (messages[document['openingMessageId']] as Map?)?['mes'] ?? '';
+  final turns = <Map<String, Object?>>[];
+  for (final raw in document['turnLinks'] as List) {
+    final link = raw as Map<String, Object?>;
+    final turn = <String, Object?>{
+      ...link,
+      'userText': (messages[link['userMessageId']] as Map)['mes'],
+      'assistantText': (messages[link['assistantMessageId']] as Map)['mes'],
+    };
+    turn.remove('userMessageId');
+    turn.remove('assistantMessageId');
+    turn.remove('replyStates');
+    turns.add(turn);
+  }
+  document['turns'] = turns;
+  for (final key in ['messages', 'turnLinks', 'openingMessageId', 'chatMetadata', 'characterVariables']) {
+    document.remove(key);
+  }
+}
+
+/// Synthetic v16 document assembled from a v17 encoded document for v16 schema tests.
+Map<String, dynamic> v16SessionDocument(ChatSessionSnapshot snapshot) {
+  final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
+  final messages = {
+    for (final raw in document['messages'] as List) (raw as Map)['id']: raw as Map,
+  };
+  document['opening'] = (messages[document['openingMessageId']])?['mes'] ?? '';
+  final turns = <Map<String, Object?>>[];
+  for (final raw in document['turnLinks'] as List) {
+    final link = raw as Map<String, Object?>;
+    final user = messages[link['userMessageId']]!;
+    final assistant = messages[link['assistantMessageId']]!;
+    final swipes = (assistant['swipes'] as List).cast<String>();
+    final replyStates = link['replyStates'] as List?;
+    turns.add(<String, Object?>{
+      'id': link['id'],
+      'userText': user['mes'],
+      'userVisibility': link['userVisibility'],
+      'assistantVisibility': link['assistantVisibility'],
+      'selectedReply': assistant['swipeId'],
+      'replies': [
+        for (var i = 0; i < swipes.length; i++)
+          replyStates != null
+              ? <String, Object?>{
+                  ...(replyStates[i] as Map<String, Object?>),
+                  'assistantText': swipes[i],
+                }
+              : <String, Object?>{
+                  'assistantText': swipes[i],
+                  'status': link['status'],
+                  'failure': link['failure'],
+                  'routing': link['routing'],
+                  'resources': link['resources'],
+                  'sampling': link['sampling'],
+                },
+      ],
+    });
+  }
+  document['turns'] = turns;
+  for (final key in ['messages', 'turnLinks', 'openingMessageId', 'chatMetadata', 'characterVariables']) {
+    document.remove(key);
+  }
+  document['version'] = 16;
+  return document;
+}
 
 CharacterCard storageCharacter({
   String id = 'synthetic-character',
@@ -38,14 +120,18 @@ void stripFieldsAfterV8(Map<String, dynamic> document) {
 }
 
 void stripSamplingFields(Map<String, dynamic> document) {
+  restoreLegacyTurnFields(document);
   flattenReplyFields(document);
   document.remove('samplingOverrides');
-  for (final turn in document['turns'] as List) { (turn as Map).remove('sampling'); }
+  for (final turn in document['turns'] as List) {
+    (turn as Map).remove('sampling');
+  }
 }
 
 /// Restores the single flat reply layout used through v15.
 void flattenReplyFields(Map<String, dynamic> document) {
-  for (final entry in document['turns'] as List) {
+  restoreLegacyTurnFields(document);
+  for (final entry in (document['turns'] as List? ?? const [])) {
     final turn = entry as Map;
     final replies = turn.remove('replies') as List?;
     final selected = turn.remove('selectedReply') as int?;

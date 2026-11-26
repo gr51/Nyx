@@ -1,4 +1,4 @@
-// 保存单个对话的设置、内存状态和草稿版本，向存储提供独立快照。
+// 保存单个对话的设置和草稿，以兼容回合编辑合并独立消息流快照。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
@@ -17,6 +17,7 @@ import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
 import 'chat_message_visibility.dart';
+import 'chat_message_stream.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
@@ -63,6 +64,7 @@ final class ChatSession {
       draft = snapshot.draft,
       restoredTurnId = snapshot.restoredTurnId,
       failure = snapshot.failure {
+    _messageStream = snapshot.messageStream;
     turns.addAll(snapshot.turns);
     routingCursors = snapshot.routingCursors;
   }
@@ -89,6 +91,29 @@ final class ChatSession {
   ChatWorldbookSettings worldbookSettings;
   List<ChatPluginGrant> pluginGrants = const [];
   final List<ChatTurn> turns = [];
+  ChatMessageStream? _messageStream;
+
+  /// The persistent stream, reconciled with edits made through the legacy UI.
+  ChatMessageStream get messageStream {
+    final previous = _messageStream;
+    return _messageStream = previous == null ? ChatMessageStream.fromTurns(
+      opening: opening, openingVisibility: openingVisibility, turns: turns,
+      characterName: character.name, createdAt: createdAt,
+    ) : previous.reconcile(opening: opening, openingVisibility: openingVisibility,
+      turns: turns, characterName: character.name, createdAt: createdAt);
+  }
+
+  /// Replaces canonical messages and refreshes the compatibility projection.
+  /// The caller owns revision/save scheduling, as with edits to [turns].
+  void replaceMessageStream(ChatMessageStream stream) {
+    _messageStream = stream;
+    opening = stream.opening?.mes ?? '';
+    openingVisibility = stream.openingVisibility;
+    turns
+      ..clear()
+      ..addAll(stream.projectTurns());
+    _openingText = null;
+  }
   List<ChatRoutingCursor> routingCursors = const [];
   String draft = '';
   int draftRevision = 0;
@@ -118,7 +143,9 @@ final class ChatSession {
         turns.isNotEmpty || index < 0 || index >= choices.length) {
       return false;
     }
-    if (opening == choices[index]) return true;
+    if (opening == choices[index]) {
+      return true;
+    }
     opening = choices[index];
     _openingText = null;
     return true;
@@ -137,7 +164,9 @@ final class ChatSession {
   /// this conversation, so every rebuild and request reads the same text; only
   /// a change of [persona] or [opening] rewrites it.
   String get openingText {
-    if (openingVisibility == ChatMessageVisibility.deleted) return '';
+    if (openingVisibility == ChatMessageVisibility.deleted) {
+      return '';
+    }
     final shown = _openingText;
     if (shown != null &&
         _openingPersona == persona &&
@@ -185,9 +214,13 @@ final class ChatSession {
   ChatSamplingOverrides samplingOverrides = const ChatSamplingOverrides.empty();
 
   String get title {
-    if (customTitle != null) return customTitle!;
+    if (customTitle != null) {
+      return customTitle!;
+    }
     for (final turn in turns) {
-      if (turn.userVisibility.includedInHistory) return turn.userText;
+      if (turn.userVisibility.includedInHistory) {
+        return turn.userText;
+      }
     }
     return '新对话';
   }
@@ -198,9 +231,13 @@ final class ChatSession {
           turn.assistantText.isNotEmpty) {
         return turn.assistantText;
       }
-      if (turn.userVisibility.includedInHistory) return turn.userText;
+      if (turn.userVisibility.includedInHistory) {
+        return turn.userText;
+      }
     }
-    if (draft.isNotEmpty) return draft;
+    if (draft.isNotEmpty) {
+      return draft;
+    }
     return openingVisibility.includedInHistory ? openingText : '';
   }
 
@@ -209,7 +246,9 @@ final class ChatSession {
   void changed(DateTime now) {
     revision++;
     // A wall-clock correction must not produce an invalid stored timestamp.
-    if (now.isAfter(updatedAt)) updatedAt = now;
+    if (now.isAfter(updatedAt)) {
+      updatedAt = now;
+    }
   }
 
   ChatSessionSnapshot snapshot() => ChatSessionSnapshot(
@@ -232,6 +271,7 @@ final class ChatSession {
     worldbookSettings: worldbookSettings,
     pluginGrants: pluginGrants,
     turns: turns,
+    messageStream: messageStream,
     routingCursors: routingCursors,
     draft: draft,
     restoredTurnId: restoredTurnId,
@@ -251,7 +291,9 @@ final class ChatSession {
   int worldbookMessageCountFor(ChatTurn pending) {
     var count = 1;
     for (final turn in turns) {
-      if (turn.id == pending.id) break;
+      if (turn.id == pending.id) {
+        break;
+      }
       count += 2;
     }
     return count + 1;

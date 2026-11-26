@@ -2,6 +2,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
@@ -44,5 +46,38 @@ void main() {
     expect(fork.turns.last.resourcePins, source.turns.last.resourcePins);
     expect(fork.draft, isEmpty);
     expect(fork.pluginGrants, isEmpty);
+  });
+
+  test('fork gives the copied message stream fresh identities and keeps all candidates', () {
+    final source = ChatSession.fromSnapshot(storageSnapshot());
+    final stream = source.messageStream;
+    final assistant = stream.messages.last;
+    source.replaceMessageStream(stream.copyWith(messages: [
+      ...stream.messages.take(stream.messages.length - 1),
+      ChatMessageRecord(id: assistant.id, role: ChatMessageRole.assistant,
+        name: assistant.name, hidden: assistant.hidden, mes: 'chosen',
+        createdAt: assistant.createdAt, swipes: const ['first', 'chosen'], swipeId: 1,
+        variables: const [{'candidate': 0}, {'candidate': 1}],
+        swipeInfo: const [{}, {'origin': 'selected'}], extra: const {'extension': true}),
+      ChatMessageRecord(id: 'msg-independent', role: ChatMessageRole.system,
+        name: 'narrator', hidden: true, mes: 'aside', createdAt: assistant.createdAt),
+    ], chatMetadata: const {'variables': {'chat': 'kept'}},
+      characterVariables: const {'character': 'kept'}));
+    var serial = 0;
+    String next(String prefix) => '$prefix-${++serial}';
+    final fork = forkChatSession(source.snapshot(), turnId: source.turns.last.id,
+      nextId: next, now: DateTime.utc(2026))!;
+    final copied = fork.messageStream;
+    final copiedAssistant = copied.messages.firstWhere((message) => message.role == ChatMessageRole.assistant && message.id != copied.openingMessageId);
+    expect(copiedAssistant.id, isNot(assistant.id));
+    expect(copiedAssistant.swipes, ['first', 'chosen']);
+    expect(copiedAssistant.swipeId, 1);
+    expect(copiedAssistant.variables.last, {'candidate': 1});
+    expect(copiedAssistant.swipeInfo.last, {'origin': 'selected'});
+    expect(copiedAssistant.extra, {'extension': true});
+    expect(copied.messages.last.id, isNot('msg-independent'));
+    expect(copied.messages.last.hidden, isTrue);
+    expect(copied.chatVariables, {'chat': 'kept'});
+    expect(copied.characterVariables, {'character': 'kept'});
   });
 }

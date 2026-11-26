@@ -58,5 +58,34 @@ final class ChatReply {
   );
 
   @override
+  bool operator ==(Object other) =>
+      other is ChatReply &&
+      other.text == text &&
+      other.status == status &&
+      other.failure == failure &&
+      other.routing == routing &&
+      other.sampling == sampling &&
+      _pinsEqual(other.resourcePins, resourcePins);
+
+  @override
+  int get hashCode => Object.hash(
+        text,
+        status,
+        failure,
+        routing,
+        sampling,
+        resourcePins == null ? null : Object.hashAll(resourcePins!),
+      );
+
+  static bool _pinsEqual(List<ChatResourcePin>? a, List<ChatResourcePin>? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
   String toString() => 'ChatReply(${status.name}, <redacted>)';
 }

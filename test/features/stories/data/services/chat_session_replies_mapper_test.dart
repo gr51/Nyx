@@ -21,7 +21,7 @@ ChatSessionSnapshot _decode(Map<String, Object?> document, {bool recover = true}
     recoverInterrupted: recover);
 
 void main() {
-  Map<String, Object?> document() => ChatSessionMapper.encode(storageSnapshot(turns: [
+  Map<String, dynamic> document() => v16SessionDocument(storageSnapshot(turns: [
     ChatTurn.withReplies(id: 'turn-1', userText: 'question', selectedReply: 1, replies: [
       ChatReply(text: 'first', status: ChatTurnStatus.complete),
       ChatReply(text: 'partial', status: ChatTurnStatus.failed, failure: ChatFailureKind.timeout),
@@ -42,14 +42,14 @@ void main() {
     expect(restored.turns.single.failure, ChatFailureKind.timeout);
   });
 
-  test('v15 flat reply remains readable and writes v16 exclusively', () {
+  test('v15 flat reply remains readable and writes v17 exclusively', () {
     final old = ChatSessionMapper.encode(storageSnapshot());
     flattenReplyFields(old);
     old['version'] = 15;
     final result = _decode(old);
     expect(result.turns.single.replies, hasLength(1));
     expect(result.turns.single.assistantText, '合成回复');
-    expect(ChatSessionMapper.encode(result)['version'], 16);
+    expect(ChatSessionMapper.encode(result)['version'], ChatSessionMapper.currentVersion);
     old['selectedReply'] = 0;
     expect(() => _decode(old), throwsA(isA<ChatSessionFailure>()));
   });

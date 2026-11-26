@@ -45,7 +45,7 @@ ChatSession _session() =>
         ),
       );
 Map<String, dynamic> _document() => jsonDecode(
-  utf8.decode(ChatSessionMapper.encodeBytes(_session().snapshot())),
+  jsonEncode(legacySessionDocument(_session().snapshot())),
 ) as Map<String, dynamic>;
 void main() {
   test('v5 保存选择与修订，恢复复制不丢引用或钉选且没有资源正文', () {
@@ -71,7 +71,7 @@ void main() {
     final written = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     // The card keeps its own system prompt; resource bodies stay out.
     expect(
-      jsonEncode([written['resources'], written['turns']]),
+      jsonEncode([written['resources'], written['turnLinks']]),
       isNot(contains('systemPrompt')),
     );
     expect(
@@ -136,7 +136,7 @@ void main() {
   final invalid = <String, void Function(Map<String, dynamic>)>{
     'v5混入旧短语字段': (d) => d['resources']['plugins'] = ['phrase-a'],
     'v4混入新短语字段': (d) => d['version'] = 4,
-    '短语钉选': (d) => d['turns'][0]['replies'][0]['resources'][0]['kind'] = 'quickPhrase',
+    '短语钉选': (d) => d['turns'][0]['resources'][0]['kind'] = 'quickPhrase',
     '正文注入': (d) => d['resources']['systemPrompt'] = 'not-allowed',
     '重复选择': (d) => d['resources']['worldbooks'] = ['book-a', 'book-a'],
     '越界标识': (d) => d['resources']['presetId'] = '../outside',
@@ -145,9 +145,9 @@ void main() {
     '角色世界书标识错型': (d) => d['resources']['characterWorldbook'] = 7,
     '非法模式': (d) => d['resources']['presetMode'] = 'fallback',
     '关闭却带预设': (d) => d['resources']['presetMode'] = 'none',
-    '插件钉选': (d) => d['turns'][0]['replies'][0]['resources'][0]['kind'] = 'plugin',
-    '零修订': (d) => d['turns'][0]['replies'][0]['resources'][0]['revision'] = 0,
-    '多余钉选字段': (d) => d['turns'][0]['replies'][0]['resources'][0]['content'] = 'not-allowed',
+    '插件钉选': (d) => d['turns'][0]['resources'][0]['kind'] = 'plugin',
+    '零修订': (d) => d['turns'][0]['resources'][0]['revision'] = 0,
+    '多余钉选字段': (d) => d['turns'][0]['resources'][0]['content'] = 'not-allowed',
   };
   test('角色世界书引用可为空，也不要求目录里有这本书', () {
     for (final own in [null, 'lore-mapper-card']) {
@@ -174,7 +174,7 @@ void main() {
     ];
     ChatSessionSnapshot decode(List<Map<String, Object?>> pins) {
       final document = _document();
-      (document['turns'] as List).single['replies'][0]['resources'] = pins;
+      (document['turns'] as List).single['resources'] = pins;
       return ChatSessionMapper.decode(
         utf8.encode(jsonEncode(document)),
         fileId: 'session-resources',

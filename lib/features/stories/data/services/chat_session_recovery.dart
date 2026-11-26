@@ -47,6 +47,13 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
   }
   return snapshot.copyWith(
     turns: turns,
+    messageStream: snapshot.messageStream.reconcile(
+      opening: snapshot.opening,
+      openingVisibility: snapshot.openingVisibility,
+      turns: turns,
+      characterName: snapshot.character.name,
+      createdAt: snapshot.createdAt,
+    ),
     draft: restoreDraft ? draft : null,
     restoredTurnId: restoreDraft ? restoredTurnId : null,
     failure: interruptedTail ? ChatFailureKind.interrupted : null,
