@@ -1,4 +1,5 @@
 // 用合成会话和内存仓库连接真实聊天状态、消息投影与三种排版，供交互测试复用。
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -88,11 +89,13 @@ final class ChatInteractionFixture {
     tester.view.physicalSize = narrow
         ? const Size(320, 640)
         : const Size(400, 900);
+    // addTearDown 在绑定停止刷新 fake-async 微任务后运行，此处直接 await 会永久挂起。
+    // dispose 已发起尽力持久化，因此清理保持同步，等待断言由测试主体完成。
     addTearDown(() async {
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
       model.dispose();
-      await model.flush();
-      await transport.dispose();
+      unawaited(transport.dispose());
       layout.dispose();
       searchOpen.dispose();
       draft.dispose();

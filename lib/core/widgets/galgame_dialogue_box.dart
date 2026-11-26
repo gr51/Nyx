@@ -69,24 +69,29 @@ class GalgameDialogueBox extends StatelessWidget {
               Wrap(alignment: WrapAlignment.end, spacing: 4, children: actions),
           ],
         ),
-        ClipRRect(
-          borderRadius: corners,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-            enabled: sigma > 0,
-            child: Container(
-              constraints: BoxConstraints(minHeight: minHeight),
-              decoration: BoxDecoration(
-                color: nyx.surface.withValues(alpha: 0.84),
-                border: Border.all(color: nyx.border),
-                borderRadius: corners,
-              ),
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                spacing: 8,
-                children: [dialogue, ?footer],
+        RepaintBoundary(
+          child: ClipRRect(
+            borderRadius: corners,
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+              enabled: sigma > 0,
+              child: Container(
+                constraints: BoxConstraints(minHeight: minHeight),
+                decoration: BoxDecoration(
+                  color: nyx.surface.withValues(alpha: sigma > 0 ? 0.84 : 0.94),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.78),
+                    width: 0.85,
+                  ),
+                  borderRadius: corners,
+                ),
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [dialogue, ?footer],
+                ),
               ),
             ),
           ),

@@ -1,4 +1,5 @@
-// 提供视觉小说备选回复的分页控件和菜单入口。
+// 提供视觉小说与聊天回复的备选分页控件、水平轻扫切换与轻触觉反馈。
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 class GalgameReplyPager extends StatelessWidget {
@@ -15,13 +16,19 @@ class GalgameReplyPager extends StatelessWidget {
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
 
+  void _step(VoidCallback? callback) {
+    if (callback == null) return;
+    HapticFeedback.selectionClick();
+    callback();
+  }
+
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
       IconButton(
         tooltip: '上一个备选回复',
-        onPressed: onPrevious,
+        onPressed: onPrevious == null ? null : () => _step(onPrevious),
         icon: const Icon(Icons.chevron_left_rounded),
       ),
       Semantics(
@@ -35,7 +42,7 @@ class GalgameReplyPager extends StatelessWidget {
       ),
       IconButton(
         tooltip: '下一个备选回复',
-        onPressed: onNext,
+        onPressed: onNext == null ? null : () => _step(onNext),
         icon: const Icon(Icons.chevron_right_rounded),
       ),
     ],
@@ -74,8 +81,13 @@ class _GalgameReplySwipeState extends State<GalgameReplySwipe> {
           _distance += details.primaryDelta ?? 0,
       onHorizontalDragEnd: (_) {
         final forward = direction == TextDirection.ltr ? -_distance : _distance;
-        if (forward >= 36) widget.onNext?.call();
-        if (forward <= -36) widget.onPrevious?.call();
+        if (forward >= 36 && widget.onNext != null) {
+          HapticFeedback.selectionClick();
+          widget.onNext!();
+        } else if (forward <= -36 && widget.onPrevious != null) {
+          HapticFeedback.selectionClick();
+          widget.onPrevious!();
+        }
       },
       child: widget.child,
     );

@@ -77,9 +77,22 @@ class _ChatConversationState extends State<ChatConversation> {
   final _draftFocus = FocusNode();
   LocalHistoryEntry? _editorHistory;
   bool _expanded = false;
+  bool _immersiveReading = false;
   int _latestRequest = 0;
 
   TextEditingController get _draft => widget.draftController ?? _ownedDraft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draftFocus.addListener(_onDraftFocus);
+  }
+
+  void _onDraftFocus() {
+    if (_draftFocus.hasFocus && _immersiveReading && mounted) {
+      setState(() => _immersiveReading = false);
+    }
+  }
 
   @override
   void didUpdateWidget(ChatConversation oldWidget) {
@@ -101,6 +114,7 @@ class _ChatConversationState extends State<ChatConversation> {
     if (history != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => history.remove());
     }
+    _draftFocus.removeListener(_onDraftFocus);
     _draftFocus.dispose();
     _ownedDraft.dispose();
     super.dispose();
@@ -267,17 +281,31 @@ class _ChatConversationState extends State<ChatConversation> {
       );
     }
     final wrap = widget.wrapTranscript;
+    final header = _immersiveReading
+        ? AnimatedOpacity(
+            opacity: 0.22,
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            child: widget.header,
+          )
+        : widget.header;
     final transcript = ChatTranscript(
-      header: wrap == null ? widget.header : const SizedBox.shrink(),
+      header: wrap == null ? header : const SizedBox.shrink(),
       emptyState: widget.emptyState,
       status: widget.status,
       latestRequest: _latestRequest,
       messages: messages,
+      onImmersiveChanged: (value) {
+        if (!mounted || _draftFocus.hasFocus || widget.onStop != null) return;
+        if (_immersiveReading != value) {
+          setState(() => _immersiveReading = value);
+        }
+      },
     );
     if (wrap == null) return transcript;
     return Column(
       children: [
-        widget.header,
+        header,
         Expanded(child: wrap(transcript, active: !_expanded)),
       ],
     );

@@ -340,12 +340,13 @@ Future<_Fixture> _createFixture(WidgetTester tester) async {
       notifications.removeAt(0);
     }
   });
+  // addTearDown 在 fake-async 微任务停止刷新后运行，普通 await 会永久挂起；
+  // dispose 已发起尽力持久化，清理保持同步。
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     model.dispose();
-    await model.flush();
-    await transport.dispose();
+    unawaited(transport.dispose());
     draft.dispose();
     bridge.dispose();
   });

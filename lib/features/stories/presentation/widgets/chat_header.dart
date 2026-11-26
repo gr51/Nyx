@@ -1,7 +1,10 @@
-// 展示对话标题、角色头像与左右侧栏入口，保持页头的统一布局。
+// 展示对话标题、角色头像与左右侧栏入口，纯色背景跳过离屏模糊以保持高帧率。
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
+import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 
 class ChatHeader extends StatelessWidget {
   const ChatHeader({
@@ -25,81 +28,102 @@ class ChatHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: ColoredBox(
-          color: colors.surface.withValues(alpha: 0.84),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SafeArea(
-                bottom: false,
-                minimum: const EdgeInsets.fromLTRB(14, 4, 14, 8),
-                child: Row(
-                  children: [
-                    _HeaderButton(
-                      tooltip: '打开对话抽屉',
-                      icon: Icons.menu_rounded,
-                      onPressed: onOpenHistory,
-                    ),
-                    if (portrait case final image?) ...[
-                      const SizedBox(width: 8),
-                      image,
-                    ],
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 2,
-                          children: [
-                            Semantics(
-                              header: true,
-                              child: Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontSize: 14.5,
-                                  height: 1.3,
-                                  color: colors.onSurface,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    _HeaderButton(
-                      tooltip: '打开当前会话侧栏',
-                      icon: Icons.tune_rounded,
-                      onPressed: onOpenSessionContext,
-                    ),
-                  ],
+    final nyx = theme.extension<NyxTheme>();
+    final hasImage = BackgroundImageScope.maybeOf(context)?.selection.asset != null;
+    final needsBlur =
+        hasImage ||
+        (nyx != null &&
+            (nyx.background != AppearanceBackground.plain ||
+                nyx.layoutMode == NyxLayoutMode.galgame));
+    final body = DecoratedBox(
+      decoration: BoxDecoration(
+        color: needsBlur
+            ? colors.surface.withValues(alpha: 0.82)
+            : colors.surface.withValues(alpha: 0.96),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SafeArea(
+            bottom: false,
+            minimum: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            child: Row(
+              children: [
+                _HeaderButton(
+                  tooltip: '打开对话抽屉',
+                  icon: Icons.menu_rounded,
+                  onPressed: onOpenHistory,
                 ),
-              ),
-              if (progress case final value?)
-                LinearProgressIndicator(
-                  semanticsLabel: '会话进度',
-                  value: value.clamp(0.0, 1.0),
-                  minHeight: 1.5,
-                  backgroundColor: colors.outlineVariant,
-                  color: colors.primary,
-                )
-              else
-                Divider(height: 1, thickness: 1, color: colors.outlineVariant),
-            ],
+                if (portrait case final image?) ...[
+                  const SizedBox(width: 8),
+                  image,
+                ],
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 2,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontSize: 14.5,
+                              height: 1.3,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                _HeaderButton(
+                  tooltip: '打开当前会话侧栏',
+                  icon: Icons.tune_rounded,
+                  onPressed: onOpenSessionContext,
+                ),
+              ],
+            ),
           ),
+          if (progress case final value?)
+            LinearProgressIndicator(
+              semanticsLabel: '会话进度',
+              value: value.clamp(0.0, 1.0),
+              minHeight: 1.5,
+              backgroundColor: colors.outlineVariant,
+              color: colors.primary,
+            )
+          else
+            Divider(
+              height: 1,
+              thickness: 0.6,
+              color: colors.outlineVariant.withValues(alpha: 0.6),
+            ),
+        ],
+      ),
+    );
+    if (!needsBlur) {
+      return RepaintBoundary(child: body);
+    }
+    return RepaintBoundary(
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: body,
         ),
       ),
     );

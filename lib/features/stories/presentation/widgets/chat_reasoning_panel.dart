@@ -80,6 +80,15 @@ class _ChatReasoningPanelState extends State<ChatReasoningPanel> {
                           child: icon,
                         ),
                       const SizedBox(width: 6),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: nyx.accent.withValues(alpha: 0.72),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       Flexible(
                         child: Text(
                           '思考过程',

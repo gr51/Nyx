@@ -10,6 +10,8 @@ class ChatTranscript extends StatefulWidget {
     required this.emptyState,
     this.status,
     this.latestRequest = 0,
+    this.onImmersiveChanged,
+    this.onTapBackground,
   });
 
   final Widget header;
@@ -20,6 +22,12 @@ class ChatTranscript extends StatefulWidget {
   /// Changes only for an accepted submission, not streaming or draft updates.
   final int latestRequest;
 
+  /// 上滑深读历史时通知外壳收敛顶栏，下滑或回到底部时立即恢复。
+  final ValueChanged<bool>? onImmersiveChanged;
+
+  /// 轻点空白阅读区用于切换沉浸显隐。
+  final VoidCallback? onTapBackground;
+
   @override
   State<ChatTranscript> createState() => _ChatTranscriptState();
 }
@@ -29,6 +37,9 @@ class _ChatTranscriptState extends State<ChatTranscript> {
   bool _follow = true;
   bool _scheduled = false;
   bool _userDragging = false;
+  bool _immersive = false;
+  double _lastScrollPixels = 0;
+  double _upwardTravel = 0;
 
   @override
   void initState() {
@@ -43,15 +54,39 @@ class _ChatTranscriptState extends State<ChatTranscript> {
     if (widget.latestRequest != oldWidget.latestRequest) {
       _userDragging = false;
       _follow = true;
+      _setImmersive(false);
     }
     _scheduleFollow();
+  }
+
+  void _setImmersive(bool value) {
+    if (_immersive == value) return;
+    _immersive = value;
+    widget.onImmersiveChanged?.call(value);
   }
 
   void _onScroll() {
     // Listen to position changes, including ballistic motion after drag release.
     // Content growth alone must not turn off an existing follow intent.
-    final follow = _scroll.position.extentAfter < 48;
+    final position = _scroll.position;
+    final follow = position.extentAfter < 48;
     if (_follow != follow) setState(() => _follow = follow);
+    if (follow) {
+      _upwardTravel = 0;
+      _setImmersive(false);
+    } else if (_userDragging) {
+      final delta = position.pixels - _lastScrollPixels;
+      if (delta < -1.5) {
+        _upwardTravel += -delta;
+        if (_upwardTravel > 96) {
+          _setImmersive(true);
+        }
+      } else if (delta > 12) {
+        _upwardTravel = 0;
+        _setImmersive(false);
+      }
+    }
+    _lastScrollPixels = position.pixels;
   }
 
   bool _onScrollActivity(ScrollNotification notification) {
@@ -68,6 +103,8 @@ class _ChatTranscriptState extends State<ChatTranscript> {
 
   void _returnToLatest() {
     _userDragging = false;
+    _upwardTravel = 0;
+    _setImmersive(false);
     setState(() => _follow = true);
     _scheduleFollow();
   }
@@ -114,6 +151,7 @@ class _ChatTranscriptState extends State<ChatTranscript> {
             child: CustomScrollView(
               controller: _scroll,
               primary: false,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
               slivers: [
                 PinnedHeaderSliver(child: widget.header),
                 if (widget.messages.isEmpty)
@@ -123,7 +161,12 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                   )
                 else
                   SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                    padding: EdgeInsets.fromLTRB(
+                      context.nyx.layoutMode == NyxLayoutMode.novel ? 20 : 16,
+                      16,
+                      context.nyx.layoutMode == NyxLayoutMode.novel ? 20 : 16,
+                      24,
+                    ),
                     sliver: SliverList.separated(
                       itemCount: widget.messages.length,
                       itemBuilder: (context, index) => widget.messages[index],

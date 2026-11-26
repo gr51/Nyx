@@ -195,10 +195,12 @@ class ChatDialogueMessage extends StatelessWidget {
               ChatMarkdownBody(
                 body,
                 isStreaming: isStreaming,
+                useSemanticTones: !userBubble,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: userBubble ? nyx.bubbleUserText : nyx.text,
                   fontSize: nyx.readingSize,
                   height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                  letterSpacing: novel ? 0.15 : null,
                   fontFamily: nyx.readingFontFamily,
                 ),
               ),
@@ -218,14 +220,63 @@ class ChatDialogueMessage extends StatelessWidget {
             onPrevious: controls.previous,
             onNext: controls.next,
           );
+    final interactiveContent = controls == null
+        ? content
+        : GalgameReplySwipe(
+            onPrevious: controls.previous,
+            onNext: controls.next,
+            child: content,
+          );
 
     if (novel) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 4,
-          children: [_speaker(theme, nyx), content, ?pager],
+      return RepaintBoundary(
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: isUser ? 2 : 0,
+            vertical: isUser ? 8 : 10,
+          ),
+          child: isUser
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: nyx.surfaceAlt.withValues(alpha: 0.52),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: nyx.border.withValues(alpha: 0.65),
+                      width: 0.7,
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 5,
+                      children: [_speaker(theme, nyx), interactiveContent, ?pager],
+                    ),
+                  ),
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        Container(
+                          width: 2.5,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: nyx.accent.withValues(alpha: 0.65),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                        _speaker(theme, nyx),
+                      ],
+                    ),
+                    interactiveContent,
+                    ?pager,
+                  ],
+                ),
         ),
       );
     }
@@ -246,71 +297,73 @@ class ChatDialogueMessage extends StatelessWidget {
             canOpen: false,
             showZoomIcon: false,
           );
-    return LayoutBuilder(
-      builder: (context, constraints) => Align(
-        alignment: atEnd
-            ? AlignmentDirectional.centerEnd
-            : AlignmentDirectional.centerStart,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: math.min(
-              nyx.bubbleMaxWidth + (nyx.showAvatar ? 40 : 0),
-              constraints.maxWidth * 0.88,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: nyx.showAvatar ? 8 : 0,
-            children: [
-              if (nyx.showAvatar && !atEnd) avatar,
-              Flexible(
-                child: Column(
-                  crossAxisAlignment: atEnd
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 4,
-                  children: [
-                    if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
-                      _speaker(theme, nyx),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(nyx.bubbleRadius),
-                      child: BackdropFilter(
-                        enabled: nyx.bubbleBlur > 0,
-                        filter: ImageFilter.blur(
-                          sigmaX: nyx.bubbleBlur,
-                          sigmaY: nyx.bubbleBlur,
-                        ),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: (userBubble ? nyx.bubbleUser : nyx.bubbleAi)
-                                .withValues(
-                                  alpha: nyx.bubbleBlur > 0 ? 0.94 : 1,
-                                ),
-                            border: userBubble
-                                ? null
-                                : Border.all(color: nyx.border),
-                            borderRadius: BorderRadius.circular(
-                              nyx.bubbleRadius,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 15,
-                              vertical: 12,
-                            ),
-                            child: content,
-                          ),
-                        ),
-                      ),
-                    ),
-                    ?pager,
-                  ],
-                ),
+    final bubbleBox = DecoratedBox(
+      decoration: BoxDecoration(
+        color: (userBubble ? nyx.bubbleUser : nyx.bubbleAi).withValues(
+          alpha: nyx.bubbleBlur > 0 ? 0.90 : 1,
+        ),
+        border: userBubble
+            ? null
+            : Border.all(color: nyx.border.withValues(alpha: 0.85), width: 0.8),
+        borderRadius: BorderRadius.circular(nyx.bubbleRadius),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 15,
+          vertical: 12,
+        ),
+        child: interactiveContent,
+      ),
+    );
+    final bubbleSurface = nyx.bubbleBlur > 0
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(nyx.bubbleRadius),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: nyx.bubbleBlur,
+                sigmaY: nyx.bubbleBlur,
               ),
-              if (nyx.showAvatar && atEnd) avatar,
-            ],
+              child: bubbleBox,
+            ),
+          )
+        : bubbleBox;
+    return RepaintBoundary(
+      child: LayoutBuilder(
+        builder: (context, constraints) => Align(
+          alignment: atEnd
+              ? AlignmentDirectional.centerEnd
+              : AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: math.min(
+                nyx.bubbleMaxWidth + (nyx.showAvatar ? 40 : 0),
+                constraints.maxWidth * 0.88,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: nyx.showAvatar ? 8 : 0,
+              children: [
+                if (nyx.showAvatar && !atEnd) avatar,
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: atEnd
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
+                        _speaker(theme, nyx),
+                      bubbleSurface,
+                      ?pager,
+                    ],
+                  ),
+                ),
+                if (nyx.showAvatar && atEnd) avatar,
+              ],
+            ),
           ),
         ),
       ),

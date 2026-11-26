@@ -294,6 +294,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                                 color: nyx.text,
                                                 fontSize: nyx.readingSize,
                                                 height: nyx.lineHeight ?? 1.65,
+                                                letterSpacing: 0.12,
                                                 fontFamily:
                                                     nyx.readingFontFamily,
                                               ),

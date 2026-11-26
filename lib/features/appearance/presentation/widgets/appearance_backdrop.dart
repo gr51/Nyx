@@ -36,19 +36,21 @@ class AppearanceBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
-    return ExcludeSemantics(
-      child: IgnorePointer(
-        child: ClipRect(
-          child: BackgroundImageBuilder(
-            selection: BackgroundImageSelectionScope.maybeOf(context),
-            builder: (context, image, unavailable) => CanvasBackdrop(
-              baseColor: nyx.bg,
-              background: nyx.background,
-              dim: nyx.backgroundDim,
-              blur: nyx.backgroundBlur,
-              softenForReading: nyx.layoutMode == NyxLayoutMode.novel,
-              fallback: fallback,
-              image: image,
+    return RepaintBoundary(
+      child: ExcludeSemantics(
+        child: IgnorePointer(
+          child: ClipRect(
+            child: BackgroundImageBuilder(
+              selection: BackgroundImageSelectionScope.maybeOf(context),
+              builder: (context, image, unavailable) => CanvasBackdrop(
+                baseColor: nyx.bg,
+                background: nyx.background,
+                dim: nyx.backgroundDim,
+                blur: nyx.backgroundBlur,
+                softenForReading: nyx.layoutMode == NyxLayoutMode.novel,
+                fallback: fallback,
+                image: image,
+              ),
             ),
           ),
         ),
@@ -75,42 +77,85 @@ class CanvasBackdrop extends StatelessWidget {
   final bool softenForReading;
   final ImageProvider? image;
   final Widget? fallback;
+
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      ImageFiltered(
-        enabled: blur > 0,
-        imageFilter: ImageFilter.blur(
-          sigmaX: blur,
-          sigmaY: blur,
-          tileMode: TileMode.clamp,
-        ),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            background == AppearanceBackground.plain && fallback != null
-                ? fallback!
-                : DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: baseColor,
-                      gradient: background.gradient,
-                    ),
-                  ),
-            if (image case final provider?)
-              Image(
-                image: provider,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stack) =>
-                    const SizedBox.shrink(),
+  Widget build(BuildContext context) {
+    final hasArtwork =
+        image != null ||
+        background != AppearanceBackground.plain ||
+        fallback != null;
+    final screenSize = MediaQuery.sizeOf(context);
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final targetWidth = (screenSize.width * dpr).round().clamp(360, 1440);
+    final sizedImage = image == null
+        ? null
+        : ResizeImage.resizeIfNeeded(targetWidth, null, image!);
+    final surface = Stack(
+      fit: StackFit.expand,
+      children: [
+        background == AppearanceBackground.plain && fallback != null
+            ? fallback!
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: baseColor,
+                  gradient: background.gradient,
+                ),
               ),
-          ],
+        if (sizedImage case final provider?)
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 320),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: Image(
+              key: ObjectKey(image),
+              image: provider,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+            ),
+          ),
+      ],
+    );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (blur > 0 && hasArtwork)
+          ImageFiltered(
+            imageFilter: ImageFilter.blur(
+              sigmaX: blur,
+              sigmaY: blur,
+              tileMode: TileMode.clamp,
+            ),
+            child: surface,
+          )
+        else
+          surface,
+        if (softenForReading &&
+            (background != AppearanceBackground.plain || image != null))
+          ColoredBox(color: baseColor.withValues(alpha: 0.84)),
+        if (dim > 0) ColoredBox(color: Colors.black.withValues(alpha: dim / 100)),
+        // 轻微氛围暗角：纯色与有图背景下均赋予银幕/书页景深，成本仅为单层径向渐变。
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment.center,
+              radius: 1.18,
+              colors: [
+                Colors.transparent,
+                (baseColor.computeLuminance() < 0.5
+                        ? Colors.black
+                        : const Color(0xFF2C241B))
+                    .withValues(alpha: hasArtwork ? 0.14 : 0.04),
+              ],
+              stops: const [0.68, 1.0],
+            ),
+          ),
         ),
-      ),
-      if (softenForReading &&
-          (background != AppearanceBackground.plain || image != null))
-        ColoredBox(color: baseColor.withValues(alpha: 0.84)),
-      if (dim > 0) ColoredBox(color: Colors.black.withValues(alpha: dim / 100)),
-    ],
-  );
+      ],
+    );
+  }
 }
