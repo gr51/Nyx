@@ -1,4 +1,4 @@
-// 承载 Flutter 主界面，并通过平台通道通知 Android 系统启动画面退出完成。
+// 承载 Flutter 主界面，注册独立平台能力并通知 Android 启动画面退出完成。
 package app.nyx.nyx
 
 import android.os.Build
@@ -29,6 +29,7 @@ class MainActivity : FlutterActivity() {
             flutterEngine.plugins.add(app.nyx.nyx.documents.LocalDocumentSavePlugin())
         }
         app.nyx.nyx.plugins.LocalPluginViewFactory.registerWith(flutterEngine)
+        app.nyx.nyx.compatibility.CompatibilitySurfaceFactory.registerWith(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method != WAIT_FOR_EXIT) {
