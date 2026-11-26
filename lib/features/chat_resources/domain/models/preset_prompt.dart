@@ -69,6 +69,7 @@ final class PresetPrompt {
   bool get hasContent => slot?.hasContent ?? true;
 
   PresetPrompt copyWith({
+    String? id,
     String? name,
     PromptRole? role,
     String? content,
@@ -77,7 +78,7 @@ final class PresetPrompt {
     int? order,
     bool? cardOverride,
   }) => PresetPrompt(
-    id: id,
+    id: id ?? this.id,
     slot: slot,
     name: name ?? this.name,
     role: role ?? this.role,

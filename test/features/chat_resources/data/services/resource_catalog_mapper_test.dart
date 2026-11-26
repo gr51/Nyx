@@ -46,7 +46,7 @@ Map<String, dynamic> _document() => jsonDecode(
 List<int> _bytes(Map<String, dynamic> document) => utf8.encode(jsonEncode(document));
 
 void main() {
-  test('v5 v6 and v7 read their exact old regex keys and write as v8', () {
+  test('v5 v6 and v7 read their exact old regex keys and write as v9', () {
     for (final version in [5, 6, 7]) {
       final old = _document()..['version'] = version;
       final rule = (old['regexRules'] as List).single as Map<String, dynamic>;
@@ -66,7 +66,7 @@ void main() {
       ]);
       final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
           as Map<String, dynamic>;
-      expect(written['version'], 8);
+      expect(written['version'], 9);
       final writtenRule = (written['regexRules'] as List).single;
       expect(writtenRule.containsKey('scriptSource'), isTrue);
     }
@@ -94,12 +94,13 @@ void main() {
     }
   });
 
-  test('v8 retains ordered unsafe targets and opaque source exactly', () {
-    final encoded = ResourceCatalogMapper.encode(_snapshot());
+  test('regex v8 retains ordered unsafe targets and source when writing v9', () {
+    final encoded = _bytes(_document()..['version'] = 8);
     final loaded = ResourceCatalogMapper.decode(encoded);
     expect(loaded.regexRules.single, _snapshot().regexRules.single);
     final written = jsonDecode(utf8.decode(ResourceCatalogMapper.encode(loaded)))
         as Map<String, dynamic>;
+    expect(written['version'], 9);
     final rule = (written['regexRules'] as List).single as Map<String, dynamic>;
     expect(rule['scriptPlacements'], ['slashCommand', 'userInput', 'reasoning']);
     expect(rule['placements'], ['userInput']);
@@ -108,7 +109,7 @@ void main() {
   });
 
   test('versions reject keys outside their exact schemas', () {
-    final v8 = _document();
+    final latest = _document();
     final incomplete = _document();
     ((incomplete['regexRules'] as List).single as Map).remove('scriptSource');
     expect(
@@ -125,7 +126,7 @@ void main() {
       throwsA(isA<ResourceCatalogException>()),
     );
 
-    final legacyWithNewKey = v8..['version'] = 7;
+    final legacyWithNewKey = latest..['version'] = 7;
     expect(
       () => ResourceCatalogMapper.decode(_bytes(legacyWithNewKey)),
       throwsA(isA<ResourceCatalogException>()),
@@ -139,7 +140,7 @@ void main() {
     expect(rule.scriptPlacements, _snapshot().regexRules.single.scriptPlacements);
     final bundle = jsonDecode(utf8.decode(ResourceBundleMapper.encode(_snapshot())))
         as Map<String, dynamic>;
-    expect(bundle['catalogVersion'], 8);
+    expect(bundle['catalogVersion'], 9);
     final copy = freshBundleDrafts(decoded, ResourceCatalogSnapshot())
         .whereType<RegexRule>().single;
     expect(copy.enabled, isFalse);
@@ -180,5 +181,38 @@ void main() {
         (error) => error.issue, 'issue', ResourceCatalogIssue.tooLarge,
       )),
     );
+  });
+
+  test('catalog parser retains its exact depth limit and failure classes', () {
+    Object? nested = 0;
+    for (var depth = 0; depth < 7; depth++) {
+      nested = [nested];
+    }
+    final boundary = {'unknown': nested};
+    expect(
+      ResourceCatalogMapper.decodeJson(utf8.encode(jsonEncode(boundary))),
+      boundary,
+    );
+    expect(
+      () => ResourceCatalogMapper.decodeJson(
+        utf8.encode(jsonEncode({'unknown': [nested]})),
+      ),
+      throwsA(isA<ResourceCatalogException>().having(
+        (error) => error.issue, 'issue', ResourceCatalogIssue.tooLarge,
+      )),
+    );
+    for (final source in [
+      '{"a":1,"a":2}',
+      '{"a":[}',
+      '{"a":1e999}',
+      '{"a":-1e999}',
+    ]) {
+      expect(
+        () => ResourceCatalogMapper.decodeJson(utf8.encode(source)),
+        throwsA(isA<ResourceCatalogException>().having(
+          (error) => error.issue, 'issue', ResourceCatalogIssue.corrupt,
+        )),
+      );
+    }
   });
 }

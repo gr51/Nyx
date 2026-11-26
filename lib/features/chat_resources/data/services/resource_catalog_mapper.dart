@@ -17,10 +17,13 @@ import 'worldbook_mapper.dart';
 abstract final class ResourceCatalogMapper {
   static const maxBytes = 8 * 1024 * 1024;
   // v8 adds regex script targets, source type and an opaque original document.
-  static const version = 8;
+  // v9 adds bounded ST source archives alongside the editable preset projection.
+  static const version = 9;
 
   static Object? decodeJson(List<int> bytes) {
-    if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
+    if (bytes.length > maxBytes) {
+      _fail(ResourceCatalogIssue.tooLarge);
+    }
     try {
       final source = utf8.decode(bytes);
       return decodeBoundedResourceJson(source, maxDepth: 8);
@@ -32,7 +35,9 @@ abstract final class ResourceCatalogMapper {
   }
 
   static ResourceCatalogSnapshot decode(List<int> bytes) {
-    if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
+    if (bytes.length > maxBytes) {
+      _fail(ResourceCatalogIssue.tooLarge);
+    }
     try {
       final root = decodeJson(bytes);
       if (root is! Map<String, dynamic> || root['version'] is! int) {
@@ -64,9 +69,11 @@ abstract final class ResourceCatalogMapper {
         // Until version 3 a preset was one instruction without prompts.
         presets: jsonList(map, 'presets')
             .map(
-              documentVersion < 3
-                  ? PresetMapper.decodeLegacy
-                  : PresetMapper.decode,
+              (value) => switch (documentVersion) {
+                < 3 => PresetMapper.decodeLegacy(value),
+                < 9 => PresetMapper.decodeV7(value),
+                _ => PresetMapper.decode(value),
+              },
             )
             .toList(),
         // Until version 4 an entry was keys, text and two switches.
@@ -122,7 +129,9 @@ abstract final class ResourceCatalogMapper {
         ],
       }),
     );
-    if (bytes.length > maxBytes) _fail(ResourceCatalogIssue.tooLarge);
+    if (bytes.length > maxBytes) {
+      _fail(ResourceCatalogIssue.tooLarge);
+    }
     return Uint8List.fromList(bytes);
   }
 
@@ -156,6 +165,7 @@ abstract final class ResourceCatalogMapper {
     _label(resource.name, ResourceCatalogLimits.name);
     switch (resource) {
       case Preset():
+        PresetMapper.validateSource(resource.stSource);
         switch (checkPreset(resource)) {
           case PresetProblem.invalid:
             _fail(ResourceCatalogIssue.invalid);
@@ -227,7 +237,9 @@ abstract final class ResourceCatalogMapper {
   }
 
   static void _text(String value, int max) {
-    if (value.length > max) _fail(ResourceCatalogIssue.tooLarge);
+    if (value.length > max) {
+      _fail(ResourceCatalogIssue.tooLarge);
+    }
     if (value.contains('\u0000') || value.trim().isEmpty) {
       _fail(ResourceCatalogIssue.invalid);
     }

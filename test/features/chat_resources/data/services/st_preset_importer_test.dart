@@ -106,12 +106,13 @@ Map<String, dynamic> _file() => {
   ],
 };
 
-Preset _import(Object? json, {String name = '我的预设'}) {
+Preset _import(Object? json, {String name = '我的预设', String? characterId}) {
   var next = 0;
   return importStPreset(
     utf8.encode(jsonEncode(json)),
     name: name,
     newId: () => 'new-${++next}',
+    characterId: characterId,
   );
 }
 
@@ -123,8 +124,8 @@ void main() {
   test('prompts follow the shared order list with its switches', () {
     final preset = _import(_file());
 
-    // Prompts take their fresh ids first, the preset itself the next one.
-    expect(preset.id, 'new-2');
+    // Only projected prompts take fresh ids before the preset itself.
+    expect(preset.id, 'new-1');
     expect(preset.name, '我的预设');
     expect(preset.revision, 0);
     expect(checkPreset(preset), isNull);
@@ -140,8 +141,7 @@ void main() {
       (PresetSlot.examples, 'Chat Examples', true),
       (null, '文风', true),
       (PresetSlot.history, 'Chat History', true),
-      // Reserved for another kind of generation.
-      (null, '续写提示', false),
+      // Other generation modes remain only in the archive.
       (PresetSlot.postHistory, 'Post-History Instructions', true),
       // Defined but never ordered: kept, switched off.
       (null, '备用', false),
@@ -166,11 +166,11 @@ void main() {
     expect(style.content, '多写动作，少写心理。');
     expect((style.depth, style.order), (2, 40));
 
-    final resume = prompts['续写提示']!;
-    // An identifier that cannot be an id here gets a fresh one.
-    expect(resume.id, 'new-1');
-    expect(resume.role, PromptRole.assistant);
-    expect((resume.depth, resume.order), (null, PresetPrompt.defaultOrder));
+    expect(prompts.containsKey('续写提示'), isFalse);
+    expect(
+      diagnoseStPreset(_import(_file())).map((issue) => issue.field),
+      contains('injection_trigger'),
+    );
     // A slot filled from the conversation keeps no text of its own.
     expect(prompts['Char Description']!.content, isEmpty);
   });
@@ -240,7 +240,7 @@ void main() {
         'order': [_item('main'), _item('jailbreak')],
       },
     ];
-    final added = _import(file).prompts;
+    final added = _import(file, characterId: '7').prompts;
     // Placed before the closing instruction, where a conversation belongs.
     expect(added.take(3).map((p) => p.slot), const [
       PresetSlot.main,
@@ -270,7 +270,7 @@ void main() {
     ]);
   });
 
-  test('names and numbers are brought within what a preset allows', () {
+  test('names are bounded and unsafe numeric or duplicate definitions stay archived', () {
     final preset = _import({
       'prompts': [
         {
@@ -289,16 +289,12 @@ void main() {
       ],
       'new_chat_prompt': ''.padRight(600, '标'),
     });
-    final [a, b, c, history] = preset.prompts;
+    final [b, history] = preset.prompts;
 
-    expect(a.name, '第一行 第二行');
-    expect(a.content, 'xy');
-    expect((a.depth, a.order), (PresetPrompt.maxDepth, 0));
     expect(b.name.length, ResourceCatalogLimits.name);
-    expect((c.name, c.content), ('c', 'unnamed'));
     expect(
-      (c.depth, c.order),
-      (PresetPrompt.defaultDepth, PresetPrompt.defaultOrder),
+      diagnoseStPreset(preset).map((issue) => issue.field),
+      containsAll(['injection_depth', 'injection_order', 'duplicate_identifier', 'prompt_definition']),
     );
     expect(history.slot, PresetSlot.history);
     expect(preset.newChatPrompt.length, ResourceCatalogLimits.presetHeading);

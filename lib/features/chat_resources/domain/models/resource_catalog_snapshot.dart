@@ -4,6 +4,7 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'preset_prompt.dart';
 import 'regex_rule_options.dart';
 import 'regex_script_source.dart';
+import 'st_preset_source.dart';
 import 'worldbook_entry.dart';
 
 enum ResourceKind { preset, worldbook, regex, quickPhrase }
@@ -34,6 +35,7 @@ final class Preset extends CatalogResource {
     this.newChatPrompt = '',
     this.newExampleChatPrompt = '',
     this.squashSystemMessages = false,
+    this.stSource,
     super.revision,
   }) : prompts = List.unmodifiable(prompts);
 
@@ -50,6 +52,9 @@ final class Preset extends CatalogResource {
   /// Joins neighbouring system prompts into one message.
   final bool squashSystemMessages;
 
+  /// Original ST source and stable bindings; null for native/legacy presets.
+  final StPresetSource? stSource;
+
   @override
   ResourceKind get kind => ResourceKind.preset;
 
@@ -63,6 +68,7 @@ final class Preset extends CatalogResource {
     String? newChatPrompt,
     String? newExampleChatPrompt,
     bool? squashSystemMessages,
+    StPresetSource? stSource,
     int? revision,
   }) => Preset(
     id: id,
@@ -72,6 +78,7 @@ final class Preset extends CatalogResource {
     newChatPrompt: newChatPrompt ?? this.newChatPrompt,
     newExampleChatPrompt: newExampleChatPrompt ?? this.newExampleChatPrompt,
     squashSystemMessages: squashSystemMessages ?? this.squashSystemMessages,
+    stSource: stSource ?? this.stSource,
     revision: revision ?? this.revision,
   );
 
@@ -85,11 +92,14 @@ final class Preset extends CatalogResource {
         other.newChatPrompt != newChatPrompt ||
         other.newExampleChatPrompt != newExampleChatPrompt ||
         other.squashSystemMessages != squashSystemMessages ||
+        other.stSource != stSource ||
         other.prompts.length != prompts.length) {
       return false;
     }
     for (var index = 0; index < prompts.length; index++) {
-      if (other.prompts[index] != prompts[index]) return false;
+      if (other.prompts[index] != prompts[index]) {
+        return false;
+      }
     }
     return true;
   }
@@ -103,6 +113,7 @@ final class Preset extends CatalogResource {
     newChatPrompt,
     newExampleChatPrompt,
     squashSystemMessages,
+    stSource,
     Object.hashAll(prompts),
   );
 }

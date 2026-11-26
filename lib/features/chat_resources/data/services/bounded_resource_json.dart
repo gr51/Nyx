@@ -5,6 +5,11 @@ final class ResourceJsonLimit implements Exception {
   const ResourceJsonLimit();
 }
 
+/// Keeps semantic numeric failures distinguishable without exposing input.
+final class ResourceJsonNonFinite extends FormatException {
+  const ResourceJsonNonFinite() : super();
+}
+
 Object? decodeBoundedResourceJson(
   String source, {
   required int maxDepth,
@@ -13,6 +18,8 @@ Object? decodeBoundedResourceJson(
   try {
     _JsonShapeCheck(source, maxDepth, maxItems).check();
     return jsonDecode(source);
+  } on ResourceJsonNonFinite {
+    rethrow;
   } on FormatException {
     // jsonDecode's exceptions may carry the complete input text.
     throw const FormatException();
@@ -121,7 +128,7 @@ final class _JsonShapeCheck {
       }
       final scalar = jsonDecode(source.substring(start, offset));
       if (scalar is num && !scalar.isFinite) {
-        throw const FormatException();
+        throw const ResourceJsonNonFinite();
       }
     }
   }

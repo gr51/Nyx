@@ -2,6 +2,7 @@
 import '../models/preset_prompt.dart';
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
+import '../models/st_preset_source.dart';
 
 const defaultNewChatPrompt = '[开始新的对话]';
 const defaultNewExampleChatPrompt = '[示例对话]';
@@ -45,6 +46,21 @@ enum PresetProblem { invalid, tooLarge }
 /// Finds what keeps [preset] from being stored or sent, or null when it is
 /// sound. The name and identity of the preset itself are checked elsewhere.
 PresetProblem? checkPreset(Preset preset) {
+  final source = preset.stSource;
+  if (source != null) {
+    if (source.document.length > StPresetSource.maxBytes ||
+        source.promptIds.length > ResourceCatalogLimits.prompts) {
+      return PresetProblem.tooLarge;
+    }
+    if (source.document.isEmpty ||
+        source.promptIds.toSet().length != source.promptIds.length ||
+        source.promptIds.any((id) => !ResourceCatalogLimits.validId(id)) ||
+        (source.characterId != null &&
+            (source.characterId!.isEmpty ||
+                source.characterId!.length > StPresetSource.maxCharacterId))) {
+      return PresetProblem.invalid;
+    }
+  }
   final prompts = preset.prompts;
   if (prompts.length > ResourceCatalogLimits.prompts) {
     return PresetProblem.tooLarge;
@@ -85,7 +101,9 @@ PresetProblem? checkPreset(Preset preset) {
     if (heading.length > ResourceCatalogLimits.presetHeading) {
       return PresetProblem.tooLarge;
     }
-    if (heading.contains('\u0000')) return PresetProblem.invalid;
+    if (heading.contains('\u0000')) {
+      return PresetProblem.invalid;
+    }
   }
   if (!slots.contains(PresetSlot.history) || !preset.sampling.isValid) {
     return PresetProblem.invalid;

@@ -19,6 +19,7 @@ List<CatalogResource> freshBundleDrafts(
         reserved.add(resource.id);
         if (resource is Preset) {
           reserved.addAll(resource.prompts.map((prompt) => prompt.id));
+          reserved.addAll(resource.stSource?.promptIds ?? const <String>[]);
         }
         if (resource is Worldbook) {
           reserved.addAll(resource.entries.map((entry) => entry.id));
@@ -29,7 +30,9 @@ List<CatalogResource> freshBundleDrafts(
   String fresh() {
     for (var attempt = 0; attempt < 32; attempt++) {
       final id = newOpaqueId();
-      if (reserved.add(id)) return id;
+      if (reserved.add(id)) {
+        return id;
+      }
     }
     throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
   }
@@ -42,16 +45,29 @@ List<CatalogResource> freshBundleDrafts(
     for (final resource
         in (document[key] as List).cast<Map<String, dynamic>>()) {
       resource['id'] = fresh();
-      if (key == 'regexRules') resource['enabled'] = false;
+      if (key == 'regexRules') {
+        resource['enabled'] = false;
+      }
       final childKey = switch (key) {
         'presets' => 'prompts',
         'worldbooks' => 'entries',
         _ => null,
       };
       if (childKey != null) {
+        final ids = <String, String>{};
         for (final child
             in (resource[childKey] as List).cast<Map<String, dynamic>>()) {
-          child['id'] = fresh();
+          final oldId = child['id'] as String;
+          final newId = fresh();
+          ids[oldId] = newId;
+          child['id'] = newId;
+        }
+        final source = resource['stSource'];
+        if (key == 'presets' && source is Map<String, dynamic>) {
+          source['promptIds'] = [
+            for (final oldId in (source['promptIds'] as List).cast<String>())
+              ids.putIfAbsent(oldId, fresh),
+          ];
         }
       }
     }

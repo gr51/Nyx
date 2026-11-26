@@ -6,12 +6,37 @@ import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/st_preset_source.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
 import 'package:nyx/features/chat_resources/domain/services/resource_drafts.dart';
 import 'package:nyx/features/chat_resources/presentation/widgets/regex_rule_draft.dart';
 
 void main() {
+  test('preset duplication remaps live and deleted archive bindings together', () {
+    final source = Preset(
+      id: 'preset', name: '合成',
+      prompts: const [
+        PresetPrompt(id: 'history', name: '历史', slot: PresetSlot.history),
+        PresetPrompt(id: 'added', name: '新增', content: '合成'),
+      ],
+      stSource: StPresetSource(
+        document: '合成不透明归档',
+        promptIds: const ['deleted', 'history'],
+        characterId: 'owner',
+      ),
+    );
+    final copy = duplicateResourceDraft(source) as Preset;
+    expect(copy.stSource!.document, source.stSource!.document);
+    expect(copy.stSource!.characterId, 'owner');
+    expect(copy.stSource!.promptIds[1], copy.prompts.first.id);
+    expect(copy.stSource!.promptIds.first, isNot('deleted'));
+    expect(copy.stSource!.promptIds.first, isNot(copy.prompts.last.id));
+    expect(copy.stSource!.promptIds.toSet().intersection(source.stSource!.promptIds.toSet()), isEmpty);
+    expect(source.stSource!.promptIds, ['deleted', 'history']);
+    expect(checkPreset(copy), isNull);
+  });
+
   test('preset copies keep ordered prompt semantics with fresh IDs', () {
     final source = Preset(
       id: 'preset',

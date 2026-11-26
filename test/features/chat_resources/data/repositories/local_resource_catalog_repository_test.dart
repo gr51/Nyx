@@ -202,6 +202,9 @@ void main() {
       ),
     ) as Map<String, dynamic>;
     document['version'] = 3;
+    for (final preset in (document['presets'] as List).cast<Map>()) {
+      preset.remove('stSource');
+    }
     document['worldbooks'] = [
       {
         'id': 'old',
