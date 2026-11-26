@@ -103,16 +103,28 @@ class WorldbookPlacementFields extends StatelessWidget {
     builder: (context, chosen, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        OptionField<WorldbookPosition>(
+        OptionField<WorldbookPosition?>(
           key: const Key('worldbook-entry-position'),
           label: '位置',
-          value: chosen.position,
-          options: worldbookPositionOptions,
-          onChanged: (value) =>
-              draft.choose((entry) => entry.copyWith(position: value)),
+          value: chosen.compatibility.position == null ? chosen.position : null,
+          options: [
+            if (chosen.compatibility.position case final external?)
+              (null, '${worldbookExternalPositionLabel(external)}（暂不支持）'),
+            ...worldbookPositionOptions,
+          ],
+          onChanged: (value) {
+            if (value == null) {
+              return;
+            }
+            draft.choose((entry) => entry.copyWith(
+              position: value,
+              compatibility: entry.compatibility.copyWith(position: () => null),
+            ));
+          },
         ),
         RevealedFields(
-          visible: chosen.position == WorldbookPosition.atDepth,
+          visible: chosen.compatibility.position == null &&
+              chosen.position == WorldbookPosition.atDepth,
           child: Padding(
             padding: const EdgeInsets.only(top: 16),
             child: Column(
@@ -133,7 +145,17 @@ class WorldbookPlacementFields extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
+        SwitchListTile(
+          key: const Key('worldbook-entry-use-probability'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('按概率触发'),
+          value: chosen.compatibility.useProbability,
+          onChanged: (value) => draft.choose((entry) => entry.copyWith(
+            compatibility: entry.compatibility.copyWith(useProbability: value),
+          )),
+        ),
+        const SizedBox(height: 8),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -146,16 +168,18 @@ class WorldbookPlacementFields extends StatelessWidget {
                 helper: '数值大的更靠后',
               ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: PromptNumberField(
-                key: const Key('worldbook-entry-probability'),
-                controller: draft.probability,
-                max: 100,
-                label: '触发概率（%）',
-                helper: null,
+            if (chosen.compatibility.useProbability) ...[
+              const SizedBox(width: 12),
+              Expanded(
+                child: PromptNumberField(
+                  key: const Key('worldbook-entry-probability'),
+                  controller: draft.probability,
+                  max: 100,
+                  label: '触发概率（%）',
+                  helper: null,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ],

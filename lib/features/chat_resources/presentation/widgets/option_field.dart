@@ -23,7 +23,7 @@ class OptionField<T> extends StatelessWidget {
     // Chosen by position, so that a null value is a choice like any other.
     final selected = options.indexWhere((option) => option.$1 == value);
     return DropdownButtonFormField<int>(
-      key: ValueKey(selected),
+      key: ValueKey((selected, value)),
       initialValue: selected < 0 ? null : selected,
       isExpanded: true,
       decoration: InputDecoration(labelText: label),

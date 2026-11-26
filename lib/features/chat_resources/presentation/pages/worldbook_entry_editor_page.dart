@@ -9,6 +9,7 @@ import 'package:nyx/core/widgets/prompt_fields.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/worldbook_entry.dart';
 import '../widgets/item_edit.dart';
+import '../widgets/worldbook_compatibility_notice.dart';
 import '../widgets/worldbook_entry_draft.dart';
 import '../widgets/worldbook_entry_fields.dart';
 import '../widgets/worldbook_labels.dart';
@@ -100,6 +101,11 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
       autovalidateMode: AutovalidateMode.onUserInteraction,
       child: FormScrollView(
         children: [
+          ValueListenableBuilder(
+            valueListenable: _draft.choices,
+            builder: (context, entry, _) =>
+                WorldbookCompatibilityNotice(entry: entry),
+          ),
           TextFormField(
             key: const Key('worldbook-entry-name'),
             controller: _draft.name,

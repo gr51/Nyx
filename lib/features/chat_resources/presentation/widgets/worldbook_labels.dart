@@ -1,5 +1,6 @@
 // 世界书与词条在界面上的称呼和一行说明，列表与编辑页共用。
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/models/worldbook_entry.dart';
 
 const worldbookPositionOptions = [
@@ -25,11 +26,35 @@ String worldbookEntryTitle(WorldbookEntry entry) {
   return line.isEmpty ? '未命名词条' : line;
 }
 
+String worldbookExternalPositionLabel(WorldbookExternalPosition position) =>
+    switch (position) {
+      WorldbookExternalPosition.beforeAuthorNote => '作者注释之前',
+      WorldbookExternalPosition.afterAuthorNote => '作者注释之后',
+      WorldbookExternalPosition.outlet => 'Outlet 插槽',
+      WorldbookExternalPosition.unknown => '未识别的位置',
+    };
+
+String worldbookUnsupportedLabel(WorldbookUnsupportedStrategy strategy) =>
+    switch (strategy) {
+      WorldbookUnsupportedStrategy.authorNotePosition => '作者注释位置',
+      WorldbookUnsupportedStrategy.outlet => 'Outlet 插槽',
+      WorldbookUnsupportedStrategy.unknownPosition => '未识别的位置',
+      WorldbookUnsupportedStrategy.additionalMatchSources => '额外匹配来源',
+      WorldbookUnsupportedStrategy.vectorMatching => '向量匹配',
+      WorldbookUnsupportedStrategy.groupScoring => '分组评分',
+      WorldbookUnsupportedStrategy.characterFilter => '角色筛选',
+      WorldbookUnsupportedStrategy.generationTypeFilter => '生成类型筛选',
+      WorldbookUnsupportedStrategy.automation => '自动化调用',
+    };
+
 /// What triggers an entry and where it is sent, in a few words.
 String worldbookEntrySummary(WorldbookEntry entry) {
-  final position = worldbookPositionOptions
-      .firstWhere((option) => option.$1 == entry.position)
-      .$2;
+  final external = entry.compatibility.position;
+  final position = external == null
+      ? worldbookPositionOptions
+          .firstWhere((option) => option.$1 == entry.position)
+          .$2
+      : worldbookExternalPositionLabel(external);
   return [
     if (entry.constant)
       '常驻'
@@ -37,17 +62,23 @@ String worldbookEntrySummary(WorldbookEntry entry) {
       '无关键词'
     else if (entry.name.isNotEmpty)
       entry.keys.join('、'),
-    entry.position == WorldbookPosition.atDepth
+    external == null && entry.position == WorldbookPosition.atDepth
         ? '$position，深度 ${entry.depth}'
         : position,
     '次序 ${entry.order}',
-    if (entry.probability < 100) '概率 ${entry.probability}%',
+    if (entry.compatibility.useProbability && entry.probability < 100)
+      '概率 ${entry.probability}%',
+    if (!entry.runtimeSupported) '暂不参与生成',
   ].join(' · ');
 }
 
 String worldbookSummary(Worldbook book) {
   final enabled = book.entries.where((entry) => entry.enabled).length;
-  return '启用 $enabled / ${book.entries.length} 个词条';
+  final unsupported = book.entries
+      .where((entry) => entry.enabled && !entry.runtimeSupported)
+      .length;
+  return '启用 $enabled / ${book.entries.length} 个词条'
+      '${unsupported == 0 ? '' : '，其中 $unsupported 个暂不参与生成'}';
 }
 
 /// Whether [entry] says [query] in its name, keys or text, whatever the case.
