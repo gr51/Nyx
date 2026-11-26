@@ -28,6 +28,7 @@ final class MemoryModelConnectionRepository
   Future<List<String>>? fetchBarrier;
   String? lastRequestedBaseUrl;
   String? lastRequestedApiKey;
+  Map<String, String>? lastRequestedHeaders;
   int loadAttempts = 0;
   int saveAttempts = 0;
   int fetchAttempts = 0;
@@ -70,10 +71,12 @@ final class MemoryModelConnectionRepository
   Future<List<String>> fetchModels({
     required String baseUrl,
     required String apiKey,
+    Map<String, String> headers = const {},
   }) async {
     fetchAttempts++;
     lastRequestedBaseUrl = baseUrl;
     lastRequestedApiKey = apiKey;
+    lastRequestedHeaders = Map.unmodifiable(headers);
     final barrier = fetchBarrier;
     final ids = barrier == null ? modelIds : await barrier;
     final failure = fetchFailure;

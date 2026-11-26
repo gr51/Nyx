@@ -1,5 +1,6 @@
 // 组装供应商编辑页面，独立草稿与显式目录选择只在保存后返回配置列表。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_provider.dart';
@@ -11,6 +12,8 @@ import '../widgets/model_connection_failure_notice.dart';
 import '../widgets/model_connection_form.dart';
 import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
+import '../widgets/model_extra_body_field.dart';
+import '../widgets/model_request_headers.dart';
 
 class ModelProviderPage extends StatefulWidget {
   const ModelProviderPage({
@@ -38,8 +41,13 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   final _editor = GlobalKey<ModelEditorScaffoldState>();
   final _nameFocus = FocusNode(),
       _addressFocus = FocusNode(),
-      _keyFocus = FocusNode();
+      _keyFocus = FocusNode(),
+      _bodyFocus = FocusNode();
   bool _pickerOpen = false;
+  // Most providers need neither, so the section opens only around content.
+  late bool _advancedOpen =
+      _model.headers.isNotEmpty || _model.extraBody.text.isNotEmpty;
+  int _bodyRejections = 0;
 
   Future<void> _add() async {
     if (_pickerOpen || _model.saving) return;
@@ -63,12 +71,22 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   Future<ModelConfiguration?> _save() async {
     final saved = await _model.save();
     if (mounted && saved == null) {
+      final body = _model.extraBodyError != null;
+      if (body) {
+        // The parameters may be folded away or still hiding their error.
+        setState(() {
+          _advancedOpen = true;
+          _bodyRejections++;
+        });
+      }
       if (_model.nameError != null) {
         _nameFocus.requestFocus();
       } else if (_model.addressError != null) {
         _addressFocus.requestFocus();
       } else if (_model.keyError != null) {
         _keyFocus.requestFocus();
+      } else if (body) {
+        _bodyFocus.requestFocus();
       }
     }
     return saved;
@@ -118,6 +136,7 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     _nameFocus.dispose();
     _addressFocus.dispose();
     _keyFocus.dispose();
+    _bodyFocus.dispose();
     super.dispose();
   }
 
@@ -150,7 +169,26 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
             addressFocus: _addressFocus,
             keyFocus: _keyFocus,
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 8),
+          FoldedFields(
+            title: '高级',
+            toggleKey: const Key('provider-advanced'),
+            open: _advancedOpen,
+            onToggle: () => setState(() => _advancedOpen = !_advancedOpen),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ModelRequestHeaders(viewModel: _model),
+                const SizedBox(height: 16),
+                ModelExtraBodyField(
+                  viewModel: _model,
+                  focusNode: _bodyFocus,
+                  rejectedSaves: _bodyRejections,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [

@@ -1,10 +1,11 @@
-// 严格交换无凭据模型目录，拒绝未知字段与含认证信息的地址并重建引用身份。
+// 严格交换模型目录和请求体参数，仅保留头名称并兼容旧版无凭据文档。
 import 'dart:convert';
 import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_reference.dart';
+import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/services/model_configuration_validation.dart';
 
@@ -13,9 +14,10 @@ abstract final class ModelConfigurationExchange {
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
     final output = jsonEncode({
-      'format': 'nyx-model-configuration', 'version': 1,
+      'format': 'nyx-model-configuration', 'version': 2,
       'providers': [for (final provider in value.providers) {
         'id': provider.id, 'name': provider.name, 'baseUrl': _endpoint(provider.baseUrl), 'modelIds': provider.modelIds,
+        'headers': provider.headers.keys.toList(), 'extraBody': provider.extraBody,
       }],
       'groups': [for (final group in value.groups) {
         'id': group.id, 'name': group.name, 'strategy': group.strategy.name,
@@ -29,21 +31,42 @@ abstract final class ModelConfigurationExchange {
   static Map<String, String> _referenceJson(ModelReference ref) => {'providerId': ref.providerId, 'modelId': ref.modelId};
 
   static ModelConfiguration parse(List<int> bytes) {
+    try {
+      return _parse(bytes);
+    } on ModelRequestParametersFailure {
+      rethrow;
+    } catch (_) {
+      // Decoder exceptions can include the source document and its parameters.
+      _invalid();
+    }
+  }
+
+  static ModelConfiguration _parse(List<int> bytes) {
     if (bytes.isEmpty || bytes.length > maxBytes) _invalid();
     final source = utf8.decode(bytes);
     _checkJson(source);
     final root = _map(jsonDecode(source), {'format', 'version', 'providers', 'groups'});
-    if (root['format'] != 'nyx-model-configuration' || root['version'] is! int || root['version'] != 1) _invalid();
+    final version = root['version'];
+    if (root['format'] != 'nyx-model-configuration' ||
+        version is! int || (version != 1 && version != 2)) {
+      _invalid();
+    }
     final ids = <String, String>{};
     final providers = <ModelProvider>[];
     for (final entry in _list(root['providers'], 32)) {
-      final item = _map(entry, {'id', 'name', 'baseUrl', 'modelIds'});
+      final item = _map(entry, {
+        'id', 'name', 'baseUrl', 'modelIds',
+        if (version == 2) 'headers',
+        if (version == 2) 'extraBody',
+      });
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) _invalid();
       final id = 'import-${newOpaqueId()}';
       ids[old] = id;
       providers.add(ModelProvider(id: id, name: _string(item['name'], 80),
         baseUrl: _endpoint(_string(item['baseUrl'], 2048)), apiKey: '',
+        headers: version == 2 ? _headers(item['headers']) : const {},
+        extraBody: version == 2 ? _extraBody(item['extraBody']) : const {},
         modelIds: [for (final model in _list(item['modelIds'], 512)) _string(model, 256)]));
     }
     ModelReference reference(Object? raw) {
@@ -76,6 +99,43 @@ abstract final class ModelConfigurationExchange {
         uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
         ModelConnectionValidation.normalizeBaseUrl(value) != value) {
       _invalid();
+    }
+    return value;
+  }
+  static Map<String, String> _headers(Object? value) {
+    if (value is! List) {
+      _invalid();
+    }
+    if (value.length > ModelProvider.maxHeaders) {
+      throw const ModelRequestParametersFailure(
+        ModelRequestParametersFailureKind.tooManyHeaders,
+      );
+    }
+    final result = <String, String>{};
+    for (final name in value) {
+      if (name is! String) {
+        throw const ModelRequestParametersFailure(
+          ModelRequestParametersFailureKind.invalidHeaderName,
+        );
+      }
+      // Validate before hashing, and reject exact duplicates before a map
+      // collapses them. The shared validator handles case-folded duplicates.
+      ModelRequestParametersValidation.normalizeHeaders({name: ''});
+      if (result.containsKey(name)) {
+        throw const ModelRequestParametersFailure(
+          ModelRequestParametersFailureKind.duplicateHeaderName,
+        );
+      }
+      result[name] = '';
+    }
+    return ModelRequestParametersValidation.normalizeHeaders(result);
+  }
+
+  static Map<String, Object?> _extraBody(Object? value) {
+    if (value is! Map<String, dynamic>) {
+      throw const ModelRequestParametersFailure(
+        ModelRequestParametersFailureKind.extraBodyNotObject,
+      );
     }
     return value;
   }

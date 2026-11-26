@@ -1,4 +1,4 @@
-// 验证真实请求格式、推理分离、隐私边界、暂停、超时、取消和传输清理的稳定行为。
+// 验证真实请求格式、推理分离、空值头省略、隐私边界、暂停、超时、取消和传输清理的稳定行为。
 import 'dart:async';
 import 'dart:convert';
 
@@ -293,6 +293,161 @@ void main() {
     expect(result.values, [('reasoning', 'private')]);
     expect(result.errors, isEmpty);
     await body.close();
+  });
+
+  test('custom headers replace Bearer case insensitively and preserve transport headers', () async {
+    for (final name in ['Authorization', 'authorization', 'AUTHORIZATION']) {
+      final client = _ProbeClient((_) async => _response(_answer));
+      final result = await _collect(HttpChatGenerationRepository(clientFactory: () => client).generate(
+        connection: ModelConnection(
+          baseUrl: _connection.baseUrl, apiKey: _connection.apiKey, modelId: _connection.modelId,
+          headers: {name: 'custom-secret', 'X-Gateway-Key': 'private-header'},
+        ),
+        messages: _messages,
+      ));
+      expect(result.errors, isEmpty);
+      final request = client.request! as http.Request;
+      expect(request.headers['Authorization'], 'custom-secret');
+      expect(request.headers.keys.where((key) => key.toLowerCase() == 'authorization'), hasLength(1));
+      expect(request.headers['X-Gateway-Key'], 'private-header');
+      expect(request.headers['Accept'], 'text/event-stream');
+      expect(request.headers['Content-Type'], 'application/json; charset=utf-8');
+      expect(request.body, isNot(contains('custom-secret')));
+      expect(request.body, isNot(contains('private-header')));
+    }
+  });
+
+  test('empty custom headers are omitted and do not replace Bearer', () async {
+    for (final key in ['', _connection.apiKey]) {
+      final client = _ProbeClient((_) async => _response(_answer));
+      final result = await _collect(HttpChatGenerationRepository(clientFactory: () => client).generate(
+        connection: ModelConnection(
+          baseUrl: _connection.baseUrl, apiKey: key, modelId: _connection.modelId,
+          headers: const {
+            'authorization': '',
+            'X-Empty': '',
+            'X-Key': 'custom-secret',
+          },
+        ), messages: _messages,
+      ));
+      expect(result.errors, isEmpty);
+      expect(
+        client.request!.headers['Authorization'],
+        key.isEmpty ? isNull : 'Bearer $key',
+      );
+      expect(
+        client.request!.headers.containsKey('X-Empty'),
+        isFalse,
+      );
+      expect(client.request!.headers['X-Key'], 'custom-secret');
+    }
+  });
+
+  test('extra body overrides every sampling field once and carries JSON values', () async {
+    final client = _ProbeClient((_) async => _response(_answer));
+    const extra = <String, Object?>{
+      'temperature': 0.2, 'top_p': null, 'max_tokens': 33,
+      'frequency_penalty': 0.8, 'presence_penalty': -0.8,
+      'top_k': 5, 'reasoning_effort': 'high', 'enable_thinking': true,
+      'options': {'model': 'nested-allowed', 'values': [1, false, null]},
+      'escaped"key': 'private-body 你好\n',
+    };
+    final result = await _collect(HttpChatGenerationRepository(clientFactory: () => client).generate(
+      connection: ModelConnection(
+        baseUrl: _connection.baseUrl, apiKey: '', modelId: _connection.modelId,
+        extraBody: extra,
+      ), messages: _messages,
+      sampling: const SamplingParameters(
+        temperature: 1, topP: 0.9, maxTokens: 800,
+        frequencyPenalty: 0.1, presencePenalty: 0.2,
+      ),
+    ));
+    expect(result.errors, isEmpty);
+    final wire = (client.request! as http.Request).body;
+    final body = jsonDecode(wire) as Map<String, dynamic>;
+    expect(body['model'], _connection.modelId);
+    expect(body['messages'], hasLength(_messages.length));
+    expect(body['stream'], isTrue);
+    for (final entry in extra.entries) {
+      expect(body[entry.key], entry.value);
+      expect('${jsonEncode(entry.key)}:'.allMatches(wire), hasLength(1));
+    }
+    expect(body, hasLength(3 + extra.length));
+  });
+
+  test('explicit extra max_tokens survives sampling omission', () async {
+    final client = _ProbeClient((_) async => _response(_answer));
+    final result = await _collect(HttpChatGenerationRepository(clientFactory: () => client).generate(
+      connection: ModelConnection(
+        baseUrl: _connection.baseUrl, apiKey: '', modelId: _connection.modelId,
+        extraBody: const {'max_tokens': 17},
+      ), messages: _messages, sampling: const SamplingParameters(omitMaxTokens: true),
+    ));
+    expect(result.errors, isEmpty);
+    expect(jsonDecode((client.request! as http.Request).body)['max_tokens'], 17);
+  });
+
+  test('unsafe headers and bodies fail as invalid connection before network', () async {
+    var creations = 0;
+    final repository = HttpChatGenerationRepository(clientFactory: () {
+      creations++;
+      throw StateError('must not connect');
+    });
+    for (final parameters in <(Map<String, String>, Map<String, Object?>)>[
+      ({'Content-Type': 'private-header'}, {}),
+      ({'X-Key': 'private-header\r\n'}, {}),
+      ({'X-Key': 'one', 'x-key': 'two'}, {}),
+      ({}, {'model': 'private-body'}),
+      ({}, {'messages': []}),
+      ({}, {'stream': false}),
+      ({}, {'value': double.nan}),
+      ({}, {'value': List.filled(8192, 'x').join()}),
+    ]) {
+      final result = await _collect(repository.generate(connection: ModelConnection(
+        baseUrl: _connection.baseUrl, apiKey: '', modelId: _connection.modelId,
+        headers: parameters.$1, extraBody: parameters.$2,
+      ), messages: _messages));
+      _expectFailure(result, ChatFailureKind.invalidConnection);
+    }
+    expect(creations, 0);
+  });
+
+  test('extra body counts against complete request byte limit with exact boundary', () async {
+    final connection = ModelConnection(
+      baseUrl: _connection.baseUrl, apiKey: '', modelId: _connection.modelId,
+      extraBody: {'options': List.filled(500, '你\u0000').join()},
+    );
+    final first = _ProbeClient((_) async => _response(_answer));
+    expect((await _collect(HttpChatGenerationRepository(clientFactory: () => first).generate(
+      connection: connection, messages: _messages,
+    ))).errors, isEmpty);
+    final length = (first.request! as http.Request).bodyBytes.length;
+    final exact = _ProbeClient((_) async => _response(_answer));
+    expect((await _collect(HttpChatGenerationRepository(
+      clientFactory: () => exact, maxRequestBytes: length,
+    ).generate(connection: connection, messages: _messages))).errors, isEmpty);
+    var creations = 0;
+    final tooSmall = HttpChatGenerationRepository(
+      maxRequestBytes: length - 1,
+      clientFactory: () {
+        creations++;
+        throw StateError('must not connect');
+      },
+    );
+    _expectFailure(await _collect(tooSmall.generate(connection: connection, messages: _messages)), ChatFailureKind.requestTooLarge);
+    expect(creations, 0);
+  });
+
+  test('custom header and body contents never escape transport failures', () async {
+    final client = _ProbeClient((_) => throw StateError('private-header private-body'));
+    final result = await _collect(HttpChatGenerationRepository(clientFactory: () => client).generate(
+      connection: ModelConnection(
+        baseUrl: _connection.baseUrl, apiKey: '', modelId: _connection.modelId,
+        headers: const {'X-Key': 'private-header'}, extraBody: const {'options': 'private-body'},
+      ), messages: _messages,
+    ));
+    _expectFailure(result, ChatFailureKind.request);
+    expect(client.closes, 1);
   });
 
   test('explicit omission bypasses transport max token fallback', () async {

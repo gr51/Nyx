@@ -1,6 +1,7 @@
-// 统一校验并规范化模型接口地址、密钥与模型标识，限制不安全配置。
+// 统一规范化模型连接字段与自定义请求参数，限制不安全配置并冻结参数。
 import 'model_connection.dart';
 import 'model_connection_failure.dart';
+import 'model_request_parameters_validation.dart';
 
 /// Validation shared by the form, encrypted persistence and model discovery.
 abstract final class ModelConnectionValidation {
@@ -15,6 +16,12 @@ abstract final class ModelConnectionValidation {
         baseUrl: normalizeBaseUrl(connection.baseUrl),
         apiKey: normalizeApiKey(connection.apiKey),
         modelId: normalizeModelId(connection.modelId),
+        headers: ModelRequestParametersValidation.normalizeHeaders(
+          connection.headers,
+        ),
+        extraBody: ModelRequestParametersValidation.normalizeExtraBody(
+          connection.extraBody,
+        ),
       );
 
   static String normalizeBaseUrl(String value) {

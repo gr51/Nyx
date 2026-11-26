@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 
 import '../../domain/models/model_connection_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
+import '../../domain/models/model_request_parameters_validation.dart';
 
 final class ModelCatalogClient {
   const ModelCatalogClient({
@@ -21,16 +22,28 @@ final class ModelCatalogClient {
   Future<List<String>> fetch({
     required String baseUrl,
     required String apiKey,
+    Map<String, String> headers = const {},
   }) async {
     final endpoint = ModelConnectionValidation.modelsUri(baseUrl);
     final key = ModelConnectionValidation.normalizeApiKey(apiKey);
+    final normalizedHeaders = ModelRequestParametersValidation.normalizeHeaders(
+      headers,
+    );
     final abort = Completer<void>();
     final request =
         http.AbortableRequest('GET', endpoint, abortTrigger: abort.future)
           ..followRedirects = false
           ..maxRedirects = 0
           ..headers['Accept'] = 'application/json';
-    if (key.isNotEmpty) request.headers['Authorization'] = 'Bearer $key';
+    if (key.isNotEmpty) {
+      request.headers['Authorization'] = 'Bearer $key';
+    }
+    // Empty values are unfilled credentials: omit them and preserve default
+    // Bearer authorization. Nonempty custom values still override it.
+    request.headers.addAll({
+      for (final entry in normalizedHeaders.entries)
+        if (entry.value.isNotEmpty) entry.key: entry.value,
+    });
     http.Client? client;
     try {
       client = clientFactory?.call() ?? http.Client();
@@ -49,7 +62,11 @@ final class ModelCatalogClient {
       throw const ModelConnectionFailure(ModelConnectionFailureKind.request);
     } finally {
       if (!abort.isCompleted) abort.complete();
-      client?.close();
+      try {
+        client?.close();
+      } catch (_) {
+        // Cleanup must not expose diagnostics containing request credentials.
+      }
     }
   }
 

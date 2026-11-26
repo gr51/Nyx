@@ -2,6 +2,7 @@
 import '../models/model_configuration.dart';
 import '../models/model_configuration_failure.dart';
 import '../models/model_connection_validation.dart';
+import '../models/model_request_parameters_validation.dart';
 import '../models/model_reference.dart';
 import '../models/model_routing_group.dart';
 import '../models/model_target.dart';
@@ -48,6 +49,12 @@ abstract final class ModelConfigurationValidation {
       }
       if (ModelConnectionValidation.normalizeBaseUrl(p.baseUrl) != p.baseUrl ||
           ModelConnectionValidation.normalizeApiKey(p.apiKey) != p.apiKey) {
+        invalid();
+      }
+      try {
+        ModelRequestParametersValidation.normalizeHeaders(p.headers);
+        ModelRequestParametersValidation.normalizeExtraBody(p.extraBody);
+      } catch (_) {
         invalid();
       }
       if (p.modelIds.length > maxModels) {

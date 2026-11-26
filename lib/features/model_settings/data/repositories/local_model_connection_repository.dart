@@ -34,8 +34,9 @@ final class LocalModelConnectionRepository
   Future<List<String>> fetchModels({
     required String baseUrl,
     required String apiKey,
+    Map<String, String> headers = const {},
   }) => ModelCatalogClient(
     clientFactory: _clientFactory,
     requestTimeout: _requestTimeout,
-  ).fetch(baseUrl: baseUrl, apiKey: apiKey);
+  ).fetch(baseUrl: baseUrl, apiKey: apiKey, headers: headers);
 }

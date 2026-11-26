@@ -1,9 +1,14 @@
 // 将配置校验与并发写入失败映射为不回显凭据的恢复提示。
 import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_connection_failure.dart';
+import '../../domain/models/model_request_parameters_validation.dart';
 import 'model_connection_feedback.dart';
+import 'model_request_parameters_feedback.dart';
 
 String configurationMessage(Object error, {bool loading = false}) {
+  if (error is ModelRequestParametersFailure) {
+    return error.kind.message;
+  }
   if (error is ModelConnectionFailure) return error.message;
   if (error is ModelConfigurationFailure) {
     return switch (error.kind) {

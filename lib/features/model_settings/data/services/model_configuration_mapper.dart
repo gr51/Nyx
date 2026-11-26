@@ -1,4 +1,4 @@
-// 映射有总大小限制的加密配置载荷，并只读迁移旧单连接记录。
+// 写入有总大小限制的第三版加密配置，并只读兼容第一版与第二版记录。
 import 'dart:convert';
 
 import '../../domain/models/model_configuration.dart';
@@ -26,6 +26,8 @@ abstract final class ModelConfigurationMapper {
           baseUrl: normalized.baseUrl,
           apiKey: normalized.apiKey,
           modelIds: [normalized.modelId],
+          headers: normalized.headers,
+          extraBody: normalized.extraBody,
         ),
       ],
       currentTarget: DirectModelTarget(
@@ -67,7 +69,8 @@ abstract final class ModelConfigurationMapper {
         'groups',
         'currentTarget',
       });
-      if (v2['version'] is! int || v2['version'] != 2) {
+      final version = v2['version'];
+      if (version is! int || (version != 2 && version != 3)) {
         throw const FormatException();
       }
       final result = ModelConfiguration(
@@ -75,7 +78,7 @@ abstract final class ModelConfigurationMapper {
         providers: ModelReferenceMapper.list(
           v2,
           'providers',
-        ).map(_readProvider).toList(),
+        ).map((entry) => _readProvider(entry, version)).toList(),
         groups: ModelReferenceMapper.list(
           v2,
           'groups',
@@ -92,7 +95,7 @@ abstract final class ModelConfigurationMapper {
   static String encode(ModelConfiguration value) {
     ModelConfigurationValidation.check(value);
     final record = jsonEncode({
-      'version': 2,
+      'version': 3,
       'revision': value.revision,
       'providers': [
         for (final p in value.providers)
@@ -102,6 +105,8 @@ abstract final class ModelConfigurationMapper {
             'baseUrl': p.baseUrl,
             'apiKey': p.apiKey,
             'modelIds': p.modelIds,
+            'headers': p.headers,
+            'extraBody': p.extraBody,
           },
       ],
       'groups': [
@@ -124,13 +129,15 @@ abstract final class ModelConfigurationMapper {
     return record;
   }
 
-  static ModelProvider _readProvider(Object? value) {
+  static ModelProvider _readProvider(Object? value, int version) {
     final map = ModelReferenceMapper.object(value, {
       'id',
       'name',
       'baseUrl',
       'apiKey',
       'modelIds',
+      if (version == 3) 'headers',
+      if (version == 3) 'extraBody',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
     if (ids.any((v) => v is! String)) throw const FormatException();
@@ -140,7 +147,24 @@ abstract final class ModelConfigurationMapper {
       baseUrl: ModelReferenceMapper.string(map, 'baseUrl'),
       apiKey: ModelReferenceMapper.string(map, 'apiKey'),
       modelIds: ids.cast<String>(),
+      headers: version == 3 ? _readHeaders(map['headers']) : const {},
+      extraBody: version == 3 ? _readExtraBody(map['extraBody']) : const {},
     );
+  }
+
+  static Map<String, String> _readHeaders(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value.values.any((item) => item is! String)) {
+      throw const FormatException();
+    }
+    return value.cast<String, String>();
+  }
+
+  static Map<String, Object?> _readExtraBody(Object? value) {
+    if (value is! Map<String, dynamic>) {
+      throw const FormatException();
+    }
+    return value;
   }
 
   static ModelRoutingGroup _readGroup(Object? value) {

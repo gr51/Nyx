@@ -1,4 +1,6 @@
-// 管理供应商独立草稿、显式模型目录和端点修订，失败与迟到响应不覆盖编辑。
+// 管理供应商连接及自定义请求参数草稿，隔离目录响应并阻止无效参数保存。
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -10,6 +12,7 @@ import '../../domain/models/model_connection_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_reference.dart';
+import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
@@ -17,6 +20,7 @@ import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 import 'model_connection_feedback.dart';
 import 'model_copy_name.dart';
+import 'model_request_parameters_feedback.dart';
 
 final class ModelProviderViewModel extends ChangeNotifier {
   ModelProviderViewModel({
@@ -31,17 +35,28 @@ final class ModelProviderViewModel extends ChangeNotifier {
            : provider.id {
     _assign(duplicate ? null : provider);
     if (duplicate && provider != null) {
+      _assigning = true;
       name.text = modelCopyName(
         provider.name,
         configuration.providers.map((item) => item.name),
       );
       baseUrl.text = provider.baseUrl;
       _modelIds = [...provider.modelIds];
+      // Header values follow the same credential policy as the API key.
+      _headers = Map.unmodifiable({
+        for (final name in provider.headers.keys) name: '',
+      });
+      _extraBody = provider.extraBody;
+      final bodyText = _formatExtraBody(_extraBody);
+      extraBody.text = bodyText;
+      _originalExtraBodyText = bodyText;
       _last = _input;
+      _assigning = false;
     }
     name.addListener(_edit);
     baseUrl.addListener(_edit);
     apiKey.addListener(_edit);
+    extraBody.addListener(_extraBodyEdit);
   }
 
   final ModelConnectionRepository repository;
@@ -49,6 +64,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
   final name = TextEditingController();
   final baseUrl = TextEditingController();
   final apiKey = TextEditingController();
+
+  /// Blank text means an empty object; invalid text stays available for editing.
+  final extraBody = TextEditingController();
   ModelConfiguration _base;
   ModelTarget? _target;
   List<String> _modelIds = [];
@@ -56,6 +74,12 @@ final class ModelProviderViewModel extends ChangeNotifier {
   (String, String, String) _original = ('', '', '');
   (String, String, String) _last = ('', '', '');
   List<String> _originalModels = [];
+  Map<String, String> _headers = const {};
+  Map<String, String> _originalHeaders = const {};
+  Map<String, Object?> _extraBody = const {};
+  String _originalExtraBodyText = '';
+  ModelRequestParametersFailureKind? _headerErrorKind;
+  ModelRequestParametersFailureKind? _extraBodyErrorKind;
   int _endpointRevision = 0;
   int? _fetchingRevision;
   bool _disposed = false, _assigning = false, _saving = false, _showKey = false;
@@ -69,6 +93,14 @@ final class ModelProviderViewModel extends ChangeNotifier {
 
   ModelConfiguration get configuration => _base;
   List<String> get modelIds => List.unmodifiable(_modelIds);
+
+  /// Values are credentials. Never log or include them in diagnostics.
+  Map<String, String> get headers => _headers;
+  ModelRequestParametersFailureKind? get headerErrorKind => _headerErrorKind;
+  ModelRequestParametersFailureKind? get extraBodyErrorKind =>
+      _extraBodyErrorKind;
+  String? get headerError => _headerErrorKind?.message;
+  String? get extraBodyError => _extraBodyErrorKind?.message;
   List<String> get catalog => _catalog ?? const [];
   bool get hasCatalog => _catalog != null;
   bool get saving => _saving;
@@ -79,6 +111,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
   bool get dirty =>
       _input != _original ||
       !listEquals(_modelIds, _originalModels) ||
+      !_sameHeaders(_headers, _originalHeaders) ||
+      extraBody.text != _originalExtraBodyText ||
+      _headerErrorKind != null ||
+      _extraBodyErrorKind != null ||
       _target != _base.currentTarget;
 
   void _assign(ModelProvider? provider) {
@@ -87,6 +123,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
     baseUrl.text = provider?.baseUrl ?? '';
     apiKey.text = provider?.apiKey ?? '';
     _modelIds = [...?provider?.modelIds];
+    _headers = provider?.headers ?? const {};
+    _originalHeaders = _headers;
+    _extraBody = provider?.extraBody ?? const {};
+    final bodyText = _formatExtraBody(_extraBody);
+    extraBody.text = bodyText;
+    _originalExtraBodyText = bodyText;
+    _headerErrorKind = _extraBodyErrorKind = null;
     _target = _base.currentTarget;
     _original = _last = _input;
     _originalModels = [..._modelIds];
@@ -108,10 +151,141 @@ final class ModelProviderViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  static String _formatExtraBody(Map<String, Object?> value) => value.isEmpty
+      ? ''
+      : const JsonEncoder.withIndent('  ').convert(value);
+
+  void _extraBodyEdit() {
+    if (_disposed || _assigning) {
+      return;
+    }
+    final source = extraBody.text;
+    saveError = null;
+    if (source.trim().isEmpty) {
+      _extraBody = const {};
+      _extraBodyErrorKind = null;
+    } else {
+      try {
+        _extraBody = ModelRequestParametersValidation.parseExtraBody(source);
+        _extraBodyErrorKind = null;
+      } on ModelRequestParametersFailure catch (error) {
+        _extraBodyErrorKind = error.kind;
+      }
+    }
+    notifyListeners();
+  }
+
   void toggleKeyVisibility() {
     if (_disposed || saving) return;
     _showKey = !_showKey;
     notifyListeners();
+  }
+
+  static bool _sameHeaders(
+    Map<String, String> a,
+    Map<String, String> b,
+  ) => mapEquals(a, b) && listEquals(a.keys.toList(), b.keys.toList());
+
+  bool _headerFailure(ModelRequestParametersFailureKind kind) {
+    _headerErrorKind = kind;
+    saveError = null;
+    notifyListeners();
+    return false;
+  }
+
+  bool _replaceHeaders(Map<String, String> next) {
+    try {
+      final normalized = ModelRequestParametersValidation.normalizeHeaders(next);
+      if (!_sameHeaders(_headers, normalized)) {
+        _headers = normalized;
+        _endpointRevision++;
+        _catalog = null;
+      }
+      _headerErrorKind = null;
+      catalogError = null;
+      saveError = null;
+      notifyListeners();
+      return true;
+    } on ModelRequestParametersFailure catch (error) {
+      return _headerFailure(error.kind);
+    }
+  }
+
+  /// Rejects invalid input without replacing the last valid header list.
+  bool addHeader({required String name, required String value}) {
+    if (_disposed || saving) {
+      return false;
+    }
+    try {
+      ModelRequestParametersValidation.normalizeHeaders({name: value});
+    } on ModelRequestParametersFailure catch (error) {
+      return _headerFailure(error.kind);
+    }
+    if (_headers.containsKey(name)) {
+      return _headerFailure(
+        ModelRequestParametersFailureKind.duplicateHeaderName,
+      );
+    }
+    return _replaceHeaders({..._headers, name: value});
+  }
+
+  /// Replaces an existing entry in place; originalName is case insensitive.
+  bool updateHeader({
+    required String originalName,
+    required String name,
+    required String value,
+  }) {
+    if (_disposed || saving) {
+      return false;
+    }
+    if (originalName.length > ModelProvider.maxHeaderNameLength) {
+      return false;
+    }
+    final original = _headers.keys
+        .where((key) => key.toLowerCase() == originalName.toLowerCase())
+        .firstOrNull;
+    if (original == null) {
+      return false;
+    }
+    try {
+      ModelRequestParametersValidation.normalizeHeaders({name: value});
+    } on ModelRequestParametersFailure catch (error) {
+      return _headerFailure(error.kind);
+    }
+    if (_headers.keys.any(
+      (key) => key != original && key.toLowerCase() == name.toLowerCase(),
+    )) {
+      return _headerFailure(
+        ModelRequestParametersFailureKind.duplicateHeaderName,
+      );
+    }
+    return _replaceHeaders({
+      for (final entry in _headers.entries)
+        if (entry.key == original) name: value else entry.key: entry.value,
+    });
+  }
+
+  bool removeHeader(String name) {
+    if (_disposed || saving || name.length > ModelProvider.maxHeaderNameLength) {
+      return false;
+    }
+    final next = {..._headers};
+    next.removeWhere((key, _) => key.toLowerCase() == name.toLowerCase());
+    if (next.length == _headers.length) {
+      return false;
+    }
+    return _replaceHeaders(next);
+  }
+
+  /// Cancels a rejected header edit; the last valid header list stays intact.
+  bool clearHeaderError() {
+    if (_disposed || saving) {
+      return false;
+    }
+    _headerErrorKind = null;
+    catalogError = null;
+    notifyListeners();
+    return true;
   }
 
   List<ModelRoutingGroup> references(String modelId) => [
@@ -185,6 +359,11 @@ final class ModelProviderViewModel extends ChangeNotifier {
 
   Future<void> fetchModels({bool refresh = false}) async {
     if (_disposed || saving || fetching || (!refresh && hasCatalog)) return;
+    if (_headerErrorKind != null) {
+      catalogError = headerError;
+      notifyListeners();
+      return;
+    }
     final endpoint = _endpoint();
     if (endpoint == null) {
       catalogError = '检查接口地址和 API Key 后重试。';
@@ -199,6 +378,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       final items = await repository.fetchModels(
         baseUrl: endpoint.$1,
         apiKey: endpoint.$2,
+        headers: _headers,
       );
       if (!_disposed && revision == _endpointRevision) {
         _catalog = List.unmodifiable(items);
@@ -231,20 +411,29 @@ final class ModelProviderViewModel extends ChangeNotifier {
     } catch (_) {
       nameError = '填写名称，最多 80 字符。';
     }
-    if (endpoint == null || normalizedName == null) {
+    if (endpoint == null ||
+        normalizedName == null ||
+        _headerErrorKind != null ||
+        _extraBodyErrorKind != null) {
       notifyListeners();
       return null;
     }
+    final body = extraBody.text.trim().isEmpty
+        ? const <String, Object?>{}
+        : _extraBody;
     final provider = ModelProvider(
       id: id,
       name: normalizedName,
       baseUrl: endpoint.$1,
       apiKey: endpoint.$2,
       modelIds: _modelIds,
+      headers: _headers,
+      extraBody: body,
     );
     final draft = _base.putProvider(provider).select(_target);
     final input = _input;
     final models = [..._modelIds];
+    final bodyText = extraBody.text;
     _saving = true;
     notifyListeners();
     try {
@@ -257,7 +446,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _base = saved;
       _original = (provider.name, provider.baseUrl, provider.apiKey);
       _originalModels = [...provider.modelIds];
-      if (_input == input && listEquals(models, _modelIds)) _assign(provider);
+      _originalHeaders = provider.headers;
+      _originalExtraBodyText = _formatExtraBody(provider.extraBody);
+      if (_input == input &&
+          listEquals(models, _modelIds) &&
+          extraBody.text == bodyText) {
+        _assign(provider);
+      }
       conflict = false;
       return saved;
     } catch (error) {
@@ -306,6 +501,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     name.dispose();
     baseUrl.dispose();
     apiKey.dispose();
+    extraBody.dispose();
     super.dispose();
   }
 }

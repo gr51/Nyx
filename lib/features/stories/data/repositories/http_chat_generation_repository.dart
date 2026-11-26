@@ -168,6 +168,12 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (connection.apiKey.isNotEmpty) {
         request.headers['Authorization'] = 'Bearer ${connection.apiKey}';
       }
+      // Empty values are unfilled credentials: omit them and preserve default
+      // Bearer authorization. Nonempty custom values still override it.
+      request.headers.addAll({
+        for (final entry in connection.headers.entries)
+          if (entry.value.isNotEmpty) entry.key: entry.value,
+      });
       final client = _settings._clientFactory?.call() ?? http.Client();
       // A supplied factory may synchronously cancel this generation.
       if (_stopped) {
@@ -281,9 +287,19 @@ final class _HttpChatGeneration implements ChatGeneration {
       'frequency_penalty': _sampling.frequencyPenalty,
       'presence_penalty': _sampling.presencePenalty,
     }.entries) {
-      if (value == null || !value.isFinite) continue;
+      if (value == null ||
+          !value.isFinite ||
+          connection.extraBody.containsKey(key)) {
+        continue;
+      }
       sink.add(utf8.encode(',"$key":'));
       json(value);
+    }
+    for (final entry in connection.extraBody.entries) {
+      sink.add(const [44]);
+      json(entry.key);
+      sink.add(const [58]);
+      json(entry.value);
     }
     sink.add(const [125]);
     return sink.bytes.takeBytes();

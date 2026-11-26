@@ -15,5 +15,6 @@ abstract interface class ModelConnectionRepository {
   Future<List<String>> fetchModels({
     required String baseUrl,
     required String apiKey,
+    Map<String, String> headers = const {},
   });
 }
