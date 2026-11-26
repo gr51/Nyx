@@ -22,25 +22,29 @@ final class ChatGenerationRunner {
     required void Function() onReasoningDelta,
     required void Function() onComplete,
     required void Function(ChatFailureKind, ChatTurnStatus) onFailure,
+    void Function(String text)? onCandidateDelta,
 
     /// What a finished reply is kept as; null keeps it as it arrived.
     Future<String> Function(String text)? rewriteReply,
   }) async {
     try {
-      final generation = (generations ?? ChatGenerationService(repository)).start(
-        targetTurnId: attempt.turnId!,
-        plan: attempt.plan!,
-        messages: attempt.messages,
-        request: attempt.generationRequest,
-        sampling: attempt.sampling,
-        isCurrent: isCurrent,
-        onAttempts: (attempts) {
-          attempt.replace(
-            (turn) => turn.withRouting(turn.routing!.withAttempts(attempts)),
+      final generation = (generations ?? ChatGenerationService(repository))
+          .start(
+            targetTurnId: attempt.turnId!,
+            plan: attempt.plan!,
+            messages: attempt.messages,
+            request: attempt.generationRequest,
+            sampling: attempt.sampling,
+            isCurrent: isCurrent,
+            onAttempts: (attempts) {
+              if (attempt.isImpersonation) return;
+              attempt.replace(
+                (turn) =>
+                    turn.withRouting(turn.routing!.withAttempts(attempts)),
+              );
+              onDelta();
+            },
           );
-          onDelta();
-        },
-      );
       attempt.generationId = generation.id;
       final operation = ChatGenerationAdapter(generation);
       attempt.operation = operation;
@@ -54,6 +58,11 @@ final class ChatGenerationRunner {
               onReasoningDelta();
             }
           case ChatTextDelta(:final text):
+            if (attempt.isImpersonation) {
+              attempt.candidate += text;
+              onCandidateDelta?.call(attempt.candidate);
+              continue;
+            }
             attempt.replace(
               (turn) => turn.withReply(
                 text: turn.assistantText + text,
@@ -62,29 +71,51 @@ final class ChatGenerationRunner {
             );
             onDelta();
           case ChatCompleted(:final reason):
-            if (attempt.turn!.assistantText.trim().isEmpty) {
+            final generated = attempt.isImpersonation
+                ? attempt.candidate
+                : attempt.turn!.assistantText;
+            if (generated.trim().isEmpty) {
               onFailure(ChatFailureKind.emptyResponse, ChatTurnStatus.failed);
               return;
             }
             if (rewriteReply != null) {
-              final kept = await rewriteReply(attempt.turn!.assistantText);
+              final source = attempt.isContinuation
+                  ? attempt.turn!.assistantText.substring(
+                      attempt.continuationPrefix.length,
+                    )
+                  : generated;
+              final kept = await rewriteReply(source);
               if (!isCurrent()) {
                 return;
               }
-              attempt.replace(
-                (turn) => turn.withReply(
-                  text: kept,
-                  status: ChatTurnStatus.generating,
-                ),
-              );
+              if (attempt.isContinuation) {
+                attempt.replace(
+                  (turn) => turn.withReply(
+                    text: attempt.continuationPrefix + kept,
+                    status: ChatTurnStatus.generating,
+                  ),
+                );
+              } else if (!attempt.isImpersonation) {
+                attempt.replace(
+                  (turn) => turn.withReply(
+                    text: kept,
+                    status: ChatTurnStatus.generating,
+                  ),
+                );
+              } else {
+                attempt.candidate = kept;
+                onCandidateDelta?.call(kept);
+              }
             }
             if (reason == ChatFinishReason.stop) {
-              attempt.replace(
-                (turn) => turn.withReply(
-                  text: turn.assistantText,
-                  status: ChatTurnStatus.complete,
-                ),
-              );
+              if (!attempt.isImpersonation) {
+                attempt.replace(
+                  (turn) => turn.withReply(
+                    text: turn.assistantText,
+                    status: ChatTurnStatus.complete,
+                  ),
+                );
+              }
               onComplete();
             } else {
               onFailure(

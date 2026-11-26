@@ -9,6 +9,8 @@ import 'package:nyx/features/model_settings/domain/models/model_connection.dart'
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_part.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
@@ -54,7 +56,9 @@ final class _ObservedGeneration implements ChatGenerationRepository {
     SamplingParameters sampling = const SamplingParameters(),
   }) {
     final result = delegate.generate(
-      connection: connection, messages: messages, sampling: sampling,
+      connection: connection,
+      messages: messages,
+      sampling: sampling,
     );
     started.complete(result as MemoryChatGeneration);
     return result;
@@ -91,321 +95,490 @@ void main() {
     expect(transport.calls, isEmpty);
   });
 
-  test('backup freeze stops pending acceptance and drain waits for stable save', () async {
-    await model.selectCharacter(a);
-    await model.flush();
-    final acceptance = Completer<void>();
-    final accepting = Completer<void>();
-    sessions.beforeSave = (snapshot) async {
-      if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
-        accepting.complete();
-        await acceptance.future;
-      }
-    };
-    expect(model.send('pending'), isTrue);
-    await accepting.future;
-    model.pauseForBackup();
-    model.stop();
-    expect(model.send('blocked'), isFalse);
-    final previousId = model.sessionId;
-    await model.newSession();
-    expect(model.sessionId, previousId);
-    var drained = false;
-    final draining = model.drainForBackup().then((_) { drained = true; });
-    expect(drained, isFalse);
-    acceptance.complete();
-    await draining;
-    expect(transport.calls, isEmpty);
-    expect(sessions.records[previousId]!.turns.single.status, ChatTurnStatus.stopped);
-    expect(await model.flush(), isFalse);
-    await model.resumeAfterBackup();
-    expect(await model.flush(), isTrue);
-  });
-
-  test('save after acceptance is drained and retired disposal cannot write again', () async {
-    await model.selectCharacter(a);
-    await model.flush();
-    final acceptance = Completer<void>();
-    final accepting = Completer<void>();
-    sessions.beforeSave = (snapshot) async {
-      if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
-        accepting.complete();
-        await acceptance.future;
-      }
-    };
-    expect(model.send('pending'), isTrue);
-    await accepting.future;
-    model.stop(); // Installs save-after-acceptance before the freeze.
-    model.pauseForBackup();
-    final draining = model.drainForBackup();
-    acceptance.complete();
-    await draining;
-    final attemptsAfterDrain = sessions.saveAttempts;
-    model.retireAfterRestore();
-    await model.resumeAfterBackup();
-    expect(model.send('retired'), isFalse);
-    expect(await model.flush(), isFalse);
-    model.dispose();
-    expect(sessions.saveAttempts, attemptsAfterDrain);
-    expect(transport.calls, isEmpty);
-  });
-
-  test('failed acceptance is surfaced by drain instead of implicitly retried', () async {
-    await model.selectCharacter(a);
-    await model.flush();
-    final gate = Completer<void>();
-    final started = Completer<void>();
-    sessions.beforeSave = (snapshot) async {
-      if (snapshot.turns.isNotEmpty && !started.isCompleted) {
-        started.complete();
-        await gate.future;
-      }
-    };
-    sessions.failSave = true;
-    expect(model.send('pending'), isTrue);
-    await started.future;
-    model.pauseForBackup();
-    final draining = model.drainForBackup();
-    final failed = expectLater(draining, throwsStateError);
-    gate.complete();
-    await failed;
-    expect(transport.calls, isEmpty);
-    expect(model.turns, isEmpty);
-    await model.resumeAfterBackup();
-    sessions.failSave = false;
-    expect(await model.retrySave(), isTrue);
-    model.pauseForBackup();
-    await model.drainForBackup();
-    await model.resumeAfterBackup();
-  });
-
-  test('a disposed registered owner still drains its accepted pending save', () async {
-    await model.selectCharacter(a);
-    await model.flush();
-    final gate = Completer<void>();
-    final started = Completer<void>();
-    sessions.beforeSave = (snapshot) async {
-      if (!started.isCompleted) {
-        started.complete();
-        await gate.future;
-      }
-    };
-    final renaming = model.renameSession(model.sessionId!, 'Accepted title');
-    await started.future;
-    model.dispose();
-    model.pauseForBackup();
-    var drained = false;
-    final draining = model.drainForBackup().then((_) { drained = true; });
-    expect(drained, isFalse);
-    gate.complete();
-    await renaming;
-    await draining;
-    expect(sessions.records[model.sessionId]!.customTitle, 'Accepted title');
-    model.retireAfterRestore();
-    expect(await model.flush(), isFalse);
-  });
-
-  test('freeze cancels active streaming and persists a stable stopped reply', () async {
-    final observed = _ObservedGeneration(transport);
-    final other = ChatViewModel(
-      connections: connections, generation: observed, sessions: sessions,
-      initialCharacter: a,
-    );
-    addTearDown(other.dispose);
-    await other.ready;
-    expect(other.send('streaming'), isTrue);
-    final call = await observed.started.future;
-    final received = Completer<void>();
-    void listener() {
-      if (other.turns.single.assistantText == 'partial' && !received.isCompleted) {
-        received.complete();
-      }
-    }
-    other.addListener(listener);
-    call.text('partial');
-    await received.future;
-    other.pauseForBackup();
-    expect(call.cancellations, greaterThan(0));
-    call.text('late');
-    call.finish();
-    await other.drainForBackup();
-    other.removeListener(listener);
-    final stable = sessions.records[other.sessionId]!.turns.single;
-    expect(stable.assistantText, 'partial');
-    expect(stable.status, ChatTurnStatus.stopped);
-    expect(other.send('blocked'), isFalse);
-    expect(other.regenerateLast(), isFalse);
-    other.retireAfterRestore();
-    final saves = sessions.saveAttempts;
-    other.dispose();
-    expect(await other.flush(), isFalse);
-    expect(sessions.saveAttempts, saves);
-  });
-
-  test('freeze waits for delayed model load without a late acceptance write', () async {
-    await model.selectCharacter(a);
-    await model.flush();
-    final loaded = Completer<ModelConnection?>();
-    connections.loadBarrier = loaded.future;
-    expect(model.send('loading'), isTrue);
-    expect(connections.loadAttempts, 1);
-    model.pauseForBackup();
-    var drained = false;
-    final draining = model.drainForBackup().then((_) { drained = true; });
-    expect(drained, isFalse);
-    loaded.complete(connection);
-    await draining;
-    expect(model.turns, isEmpty);
-    expect(transport.calls, isEmpty);
-    expect(sessions.writes.every((snapshot) => snapshot.turns.isEmpty), isTrue);
-    await model.resumeAfterBackup();
-  });
-
-  test('freeze waits for an accepted catalog reload after initial load failure', () async {
-    final storage = MemoryChatSessionRepository()..failLoad = true;
-    final other = ChatViewModel(
-      connections: connections, generation: transport, sessions: storage,
-    );
-    addTearDown(other.dispose);
-    await other.ready;
-    expect(other.loadFailed, isTrue);
-    storage.failLoad = false;
-    final loaded = Completer<ChatSessionsLoadResult>();
-    storage.loadBarrier = loaded.future;
-    final reloading = other.loadSessions();
-    other.pauseForBackup();
-    var drained = false;
-    final draining = other.drainForBackup().then((_) { drained = true; });
-    expect(drained, isFalse);
-    loaded.complete(ChatSessionsLoadResult(sessions: []));
-    await Future.wait([reloading, draining]);
-    expect(other.loadFailed, isFalse);
-    expect(storage.saveAttempts, 0);
-    await other.resumeAfterBackup();
-  });
-
-  test('cold loaded replacement selects its initial character only after release', () async {
-    final loaded = Completer<ChatSessionsLoadResult>();
-    final storage = MemoryChatSessionRepository()..loadBarrier = loaded.future;
-    final other = ChatViewModel(
-      connections: connections, generation: transport, sessions: storage,
-      initialCharacter: a,
-    );
-    addTearDown(other.dispose);
-    other.pauseForBackup();
-    final draining = other.drainForBackup();
-    loaded.complete(ChatSessionsLoadResult(sessions: []));
-    await draining;
-    expect(other.character, isNull);
-    expect(storage.saveAttempts, 0);
-    await other.resumeAfterBackup();
-    expect(other.character, a);
-    expect(storage.records.length, 1);
-    expect(storage.loadAttempts, 1);
-    final saved = storage.saveAttempts;
-    await other.resumeAfterBackup();
-    expect(storage.saveAttempts, saved);
-  });
-
-  test('retirement discards deferred initial selection without a late write', () async {
-    final loaded = Completer<ChatSessionsLoadResult>();
-    final storage = MemoryChatSessionRepository()..loadBarrier = loaded.future;
-    final other = ChatViewModel(
-      connections: connections, generation: transport, sessions: storage,
-      initialCharacter: a,
-    );
-    other.pauseForBackup();
-    final draining = other.drainForBackup();
-    loaded.complete(ChatSessionsLoadResult(sessions: []));
-    await draining;
-    other.retireAfterRestore();
-    await other.resumeAfterBackup();
-    other.dispose();
-    expect(storage.saveAttempts, 0);
-  });
-
-  test('reasoning notifies without dirtying, saving, or entering next request', () async {
-    await model.selectCharacter(a);
-    expect(model.generatingReasoning, isNull);
-    model.send('first');
-    await tick();
-    await model.flush();
-    final revision = model.currentSession!.revision;
-    final saves = sessions.saveAttempts;
-    final turn = model.turns.single;
-    final seen = <String?>[];
-    void listener() => seen.add(model.generatingReasoning);
-    model.addListener(listener);
-    final first = transport.calls.single;
-    first.reasoning('private ');
-    first.reasoning('thought');
-    first.reasoning('');
-    await tick();
-    expect(seen, ['private ', 'private thought']);
-    expect(model.generatingReasoning, 'private thought');
-    expect(model.busy, isTrue);
-    expect(identical(model.turns.single, turn), isTrue);
-    expect(model.turns.single.assistantText, isEmpty);
-    expect(model.currentSession!.revision, revision);
-    expect(model.currentSession!.dirty, isFalse);
-    await model.flush();
-    expect(sessions.saveAttempts, saves);
-    first.text('answer');
-    first.finish();
-    await tick();
-    expect(model.generatingReasoning, isNull);
-    expect(seen.last, isNull);
-    model.removeListener(listener);
-    await model.flush();
-    expect(sessions.records[model.sessionId]!.turns.single.assistantText, 'answer');
-    model.send('second');
-    await tick();
-    expect(model.generatingReasoning, isNull);
-    expect(transport.calls.last.messages.map((message) => message.content).skip(2), [
-      'Hello A', 'first', 'answer', 'second',
-    ]);
-  });
-
-  test('completion, failure, truncation and stop clear live reasoning', () async {
-    for (final ending in ['stop', 'complete', 'failure', 'length', 'filter', 'empty', 'eof']) {
-      await model.newSession(a);
-      model.send('question');
+  test(
+    'continue appends to the selected reply using its prefix in history',
+    () async {
+      await model.selectCharacter(a);
+      expect(model.send('question'), isTrue);
       await tick();
-      final call = transport.calls.last;
-      call.reasoning('private');
-      if (ending == 'complete' || ending == 'length' || ending == 'filter') {
-        call.text('answer');
-      }
+      transport.calls.single.text('A partial reply');
+      transport.calls.single.finish();
       await tick();
-      expect(model.generatingReasoning, 'private');
+      await tick();
+
+      expect(model.canContinueLast, isTrue);
+      expect(model.continueLast(), isTrue);
+      await tick();
+      final continuation = transport.calls.last;
+      expect(
+        continuation.messages,
+        contains(
+          isA<ChatMessage>().having(
+            (message) => message.content,
+            'content',
+            'A partial reply',
+          ),
+        ),
+      );
+      continuation.text(' completed.');
+      continuation.finish();
+      await tick();
+      await tick();
+      expect(model.turns.single.assistantText, 'A partial reply completed.');
+      expect(model.turns.single.status, ChatTurnStatus.complete);
+    },
+  );
+
+  test(
+    'impersonation streams only to draft and stop keeps no persisted turn',
+    () async {
+      await model.selectCharacter(a);
+      model.setDraft('keep typed text');
+      expect(model.canImpersonate, isTrue);
+      expect(model.impersonate(), isTrue);
+      await tick();
+      expect(model.impersonating, isTrue);
+      final turnCount = model.turns.length;
+      transport.calls.single.text('I will answer');
+      await tick();
+      expect(model.draft, 'I will answer');
+      expect(model.turns.length, turnCount);
+      model.stop();
+      expect(model.impersonating, isFalse);
+      expect(model.turns.length, turnCount);
+      expect(await model.flush(), isTrue);
+    },
+  );
+
+  test(
+    'batch visibility saves once and preserves captured turn identity',
+    () async {
+      await model.selectCharacter(a);
+      expect(model.send('question'), isTrue);
+      await tick();
+      transport.calls.single.text('answer');
+      transport.calls.single.finish();
+      await tick();
+      await tick();
+      await model.flush();
+
+      final turn = model.turns.single;
+      final user = model.captureMessage(ChatMessagePart.user, turn.id)!;
+      final assistant = model.captureMessage(
+        ChatMessagePart.assistant,
+        turn.id,
+      )!;
+      final revision = model.currentSession!.revision;
+      final saves = sessions.saveAttempts;
+
+      expect(
+        await model.applyBatchVisibility([
+          user,
+          assistant,
+        ], ChatMessageVisibility.folded),
+        isTrue,
+      );
+      expect(model.currentSession!.revision, revision + 1);
+      expect(sessions.saveAttempts, saves + 1);
+      expect(model.turns.single.id, turn.id);
+      expect(model.turns.single.userVisibility, ChatMessageVisibility.folded);
+      expect(
+        model.turns.single.assistantVisibility,
+        ChatMessageVisibility.folded,
+      );
+      expect(
+        await model.applyBatchVisibility([user], ChatMessageVisibility.visible),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'backup freeze stops pending acceptance and drain waits for stable save',
+    () async {
+      await model.selectCharacter(a);
+      await model.flush();
+      final acceptance = Completer<void>();
+      final accepting = Completer<void>();
+      sessions.beforeSave = (snapshot) async {
+        if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
+          accepting.complete();
+          await acceptance.future;
+        }
+      };
+      expect(model.send('pending'), isTrue);
+      await accepting.future;
+      model.pauseForBackup();
+      model.stop();
+      expect(model.send('blocked'), isFalse);
+      final previousId = model.sessionId;
+      await model.newSession();
+      expect(model.sessionId, previousId);
+      var drained = false;
+      final draining = model.drainForBackup().then((_) {
+        drained = true;
+      });
+      expect(drained, isFalse);
+      acceptance.complete();
+      await draining;
+      expect(transport.calls, isEmpty);
+      expect(
+        sessions.records[previousId]!.turns.single.status,
+        ChatTurnStatus.stopped,
+      );
+      expect(await model.flush(), isFalse);
+      await model.resumeAfterBackup();
+      expect(await model.flush(), isTrue);
+    },
+  );
+
+  test(
+    'save after acceptance is drained and retired disposal cannot write again',
+    () async {
+      await model.selectCharacter(a);
+      await model.flush();
+      final acceptance = Completer<void>();
+      final accepting = Completer<void>();
+      sessions.beforeSave = (snapshot) async {
+        if (snapshot.turns.isNotEmpty && !accepting.isCompleted) {
+          accepting.complete();
+          await acceptance.future;
+        }
+      };
+      expect(model.send('pending'), isTrue);
+      await accepting.future;
+      model.stop(); // Installs save-after-acceptance before the freeze.
+      model.pauseForBackup();
+      final draining = model.drainForBackup();
+      acceptance.complete();
+      await draining;
+      final attemptsAfterDrain = sessions.saveAttempts;
+      model.retireAfterRestore();
+      await model.resumeAfterBackup();
+      expect(model.send('retired'), isFalse);
+      expect(await model.flush(), isFalse);
+      model.dispose();
+      expect(sessions.saveAttempts, attemptsAfterDrain);
+      expect(transport.calls, isEmpty);
+    },
+  );
+
+  test(
+    'failed acceptance is surfaced by drain instead of implicitly retried',
+    () async {
+      await model.selectCharacter(a);
+      await model.flush();
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      sessions.beforeSave = (snapshot) async {
+        if (snapshot.turns.isNotEmpty && !started.isCompleted) {
+          started.complete();
+          await gate.future;
+        }
+      };
+      sessions.failSave = true;
+      expect(model.send('pending'), isTrue);
+      await started.future;
+      model.pauseForBackup();
+      final draining = model.drainForBackup();
+      final failed = expectLater(draining, throwsStateError);
+      gate.complete();
+      await failed;
+      expect(transport.calls, isEmpty);
+      expect(model.turns, isEmpty);
+      await model.resumeAfterBackup();
+      sessions.failSave = false;
+      expect(await model.retrySave(), isTrue);
+      model.pauseForBackup();
+      await model.drainForBackup();
+      await model.resumeAfterBackup();
+    },
+  );
+
+  test(
+    'a disposed registered owner still drains its accepted pending save',
+    () async {
+      await model.selectCharacter(a);
+      await model.flush();
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      sessions.beforeSave = (snapshot) async {
+        if (!started.isCompleted) {
+          started.complete();
+          await gate.future;
+        }
+      };
+      final renaming = model.renameSession(model.sessionId!, 'Accepted title');
+      await started.future;
+      model.dispose();
+      model.pauseForBackup();
+      var drained = false;
+      final draining = model.drainForBackup().then((_) {
+        drained = true;
+      });
+      expect(drained, isFalse);
+      gate.complete();
+      await renaming;
+      await draining;
+      expect(sessions.records[model.sessionId]!.customTitle, 'Accepted title');
+      model.retireAfterRestore();
+      expect(await model.flush(), isFalse);
+    },
+  );
+
+  test(
+    'freeze cancels active streaming and persists a stable stopped reply',
+    () async {
+      final observed = _ObservedGeneration(transport);
+      final other = ChatViewModel(
+        connections: connections,
+        generation: observed,
+        sessions: sessions,
+        initialCharacter: a,
+      );
+      addTearDown(other.dispose);
+      await other.ready;
+      expect(other.send('streaming'), isTrue);
+      final call = await observed.started.future;
+      final received = Completer<void>();
+      void listener() {
+        if (other.turns.single.assistantText == 'partial' &&
+            !received.isCompleted) {
+          received.complete();
+        }
+      }
+
+      other.addListener(listener);
+      call.text('partial');
+      await received.future;
+      other.pauseForBackup();
+      expect(call.cancellations, greaterThan(0));
+      call.text('late');
+      call.finish();
+      await other.drainForBackup();
+      other.removeListener(listener);
+      final stable = sessions.records[other.sessionId]!.turns.single;
+      expect(stable.assistantText, 'partial');
+      expect(stable.status, ChatTurnStatus.stopped);
+      expect(other.send('blocked'), isFalse);
+      expect(other.regenerateLast(), isFalse);
+      other.retireAfterRestore();
+      final saves = sessions.saveAttempts;
+      other.dispose();
+      expect(await other.flush(), isFalse);
+      expect(sessions.saveAttempts, saves);
+    },
+  );
+
+  test(
+    'freeze waits for delayed model load without a late acceptance write',
+    () async {
+      await model.selectCharacter(a);
+      await model.flush();
+      final loaded = Completer<ModelConnection?>();
+      connections.loadBarrier = loaded.future;
+      expect(model.send('loading'), isTrue);
+      expect(connections.loadAttempts, 1);
+      model.pauseForBackup();
+      var drained = false;
+      final draining = model.drainForBackup().then((_) {
+        drained = true;
+      });
+      expect(drained, isFalse);
+      loaded.complete(connection);
+      await draining;
+      expect(model.turns, isEmpty);
+      expect(transport.calls, isEmpty);
+      expect(
+        sessions.writes.every((snapshot) => snapshot.turns.isEmpty),
+        isTrue,
+      );
+      await model.resumeAfterBackup();
+    },
+  );
+
+  test(
+    'freeze waits for an accepted catalog reload after initial load failure',
+    () async {
+      final storage = MemoryChatSessionRepository()..failLoad = true;
+      final other = ChatViewModel(
+        connections: connections,
+        generation: transport,
+        sessions: storage,
+      );
+      addTearDown(other.dispose);
+      await other.ready;
+      expect(other.loadFailed, isTrue);
+      storage.failLoad = false;
+      final loaded = Completer<ChatSessionsLoadResult>();
+      storage.loadBarrier = loaded.future;
+      final reloading = other.loadSessions();
+      other.pauseForBackup();
+      var drained = false;
+      final draining = other.drainForBackup().then((_) {
+        drained = true;
+      });
+      expect(drained, isFalse);
+      loaded.complete(ChatSessionsLoadResult(sessions: []));
+      await Future.wait([reloading, draining]);
+      expect(other.loadFailed, isFalse);
+      expect(storage.saveAttempts, 0);
+      await other.resumeAfterBackup();
+    },
+  );
+
+  test(
+    'cold loaded replacement selects its initial character only after release',
+    () async {
+      final loaded = Completer<ChatSessionsLoadResult>();
+      final storage = MemoryChatSessionRepository()
+        ..loadBarrier = loaded.future;
+      final other = ChatViewModel(
+        connections: connections,
+        generation: transport,
+        sessions: storage,
+        initialCharacter: a,
+      );
+      addTearDown(other.dispose);
+      other.pauseForBackup();
+      final draining = other.drainForBackup();
+      loaded.complete(ChatSessionsLoadResult(sessions: []));
+      await draining;
+      expect(other.character, isNull);
+      expect(storage.saveAttempts, 0);
+      await other.resumeAfterBackup();
+      expect(other.character, a);
+      expect(storage.records.length, 1);
+      expect(storage.loadAttempts, 1);
+      final saved = storage.saveAttempts;
+      await other.resumeAfterBackup();
+      expect(storage.saveAttempts, saved);
+    },
+  );
+
+  test(
+    'retirement discards deferred initial selection without a late write',
+    () async {
+      final loaded = Completer<ChatSessionsLoadResult>();
+      final storage = MemoryChatSessionRepository()
+        ..loadBarrier = loaded.future;
+      final other = ChatViewModel(
+        connections: connections,
+        generation: transport,
+        sessions: storage,
+        initialCharacter: a,
+      );
+      other.pauseForBackup();
+      final draining = other.drainForBackup();
+      loaded.complete(ChatSessionsLoadResult(sessions: []));
+      await draining;
+      other.retireAfterRestore();
+      await other.resumeAfterBackup();
+      other.dispose();
+      expect(storage.saveAttempts, 0);
+    },
+  );
+
+  test(
+    'reasoning notifies without dirtying, saving, or entering next request',
+    () async {
+      await model.selectCharacter(a);
+      expect(model.generatingReasoning, isNull);
+      model.send('first');
+      await tick();
+      await model.flush();
+      final revision = model.currentSession!.revision;
+      final saves = sessions.saveAttempts;
+      final turn = model.turns.single;
       final seen = <String?>[];
       void listener() => seen.add(model.generatingReasoning);
       model.addListener(listener);
-      switch (ending) {
-        case 'stop':
-          model.stop();
-        case 'complete':
-        case 'empty':
-          call.finish();
-        case 'failure':
-          call.fail(const ChatFailure(ChatFailureKind.timeout));
-        case 'length':
-          call.finish(ChatFinishReason.length);
-        case 'filter':
-          call.finish(ChatFinishReason.contentFilter);
-        case 'eof':
-          await call.controller.close();
-      }
+      final first = transport.calls.single;
+      first.reasoning('private ');
+      first.reasoning('thought');
+      first.reasoning('');
+      await tick();
+      expect(seen, ['private ', 'private thought']);
+      expect(model.generatingReasoning, 'private thought');
+      expect(model.busy, isTrue);
+      expect(identical(model.turns.single, turn), isTrue);
+      expect(model.turns.single.assistantText, isEmpty);
+      expect(model.currentSession!.revision, revision);
+      expect(model.currentSession!.dirty, isFalse);
+      await model.flush();
+      expect(sessions.saveAttempts, saves);
+      first.text('answer');
+      first.finish();
       await tick();
       expect(model.generatingReasoning, isNull);
-      expect(model.busy, isFalse);
       expect(seen.last, isNull);
       model.removeListener(listener);
-      if (ending == 'empty') {
-        expect(model.failure, ChatFailureKind.emptyResponse);
+      await model.flush();
+      expect(
+        sessions.records[model.sessionId]!.turns.single.assistantText,
+        'answer',
+      );
+      model.send('second');
+      await tick();
+      expect(model.generatingReasoning, isNull);
+      expect(
+        transport.calls.last.messages.map((message) => message.content).skip(2),
+        ['Hello A', 'first', 'answer', 'second'],
+      );
+    },
+  );
+
+  test(
+    'completion, failure, truncation and stop clear live reasoning',
+    () async {
+      for (final ending in [
+        'stop',
+        'complete',
+        'failure',
+        'length',
+        'filter',
+        'empty',
+        'eof',
+      ]) {
+        await model.newSession(a);
+        model.send('question');
+        await tick();
+        final call = transport.calls.last;
+        call.reasoning('private');
+        if (ending == 'complete' || ending == 'length' || ending == 'filter') {
+          call.text('answer');
+        }
+        await tick();
+        expect(model.generatingReasoning, 'private');
+        final seen = <String?>[];
+        void listener() => seen.add(model.generatingReasoning);
+        model.addListener(listener);
+        switch (ending) {
+          case 'stop':
+            model.stop();
+          case 'complete':
+          case 'empty':
+            call.finish();
+          case 'failure':
+            call.fail(const ChatFailure(ChatFailureKind.timeout));
+          case 'length':
+            call.finish(ChatFinishReason.length);
+          case 'filter':
+            call.finish(ChatFinishReason.contentFilter);
+          case 'eof':
+            await call.controller.close();
+        }
+        await tick();
+        expect(model.generatingReasoning, isNull);
+        expect(model.busy, isFalse);
+        expect(seen.last, isNull);
+        model.removeListener(listener);
+        if (ending == 'empty') {
+          expect(model.failure, ChatFailureKind.emptyResponse);
+        }
       }
-    }
-  });
+    },
+  );
 
   test('switch, retry and new generation isolate late reasoning', () async {
     await model.selectCharacter(a);
@@ -484,34 +657,37 @@ void main() {
     expect(connections.loadAttempts, 2);
   });
 
-  test('request carries card examples, depth note and closing instructions', () async {
-    model.selectCharacter(
-      const CharacterCard(
-        id: 'prompted',
-        name: 'P',
-        description: '',
-        tags: [],
-        openingMessage: 'Hello {{char}}',
-        systemPrompt: 'Speak as {{char}}.',
-        messageExample: '<START>\n{{char}}: sample',
-        postHistoryInstructions: 'One paragraph.',
-        depthPrompt: CharacterDepthPrompt(prompt: 'Rain.', depth: 1),
-      ),
-    );
-    model.send('first');
-    await tick();
-    expect(transport.calls.single.messages.map((m) => (m.role, m.content)), [
-      (ChatMessageRole.system, 'Speak as P.'),
-      (ChatMessageRole.system, '[示例对话]\nP: sample'),
-      (ChatMessageRole.system, '[开始新的对话]'),
-      (ChatMessageRole.assistant, 'Hello P'),
-      (ChatMessageRole.system, 'Rain.'),
-      (ChatMessageRole.user, 'first'),
-      (ChatMessageRole.system, 'One paragraph.'),
-    ]);
-    // Injected notes are request-only; the stored turn keeps the raw prompt.
-    expect(model.turns.single.userText, 'first');
-  });
+  test(
+    'request carries card examples, depth note and closing instructions',
+    () async {
+      model.selectCharacter(
+        const CharacterCard(
+          id: 'prompted',
+          name: 'P',
+          description: '',
+          tags: [],
+          openingMessage: 'Hello {{char}}',
+          systemPrompt: 'Speak as {{char}}.',
+          messageExample: '<START>\n{{char}}: sample',
+          postHistoryInstructions: 'One paragraph.',
+          depthPrompt: CharacterDepthPrompt(prompt: 'Rain.', depth: 1),
+        ),
+      );
+      model.send('first');
+      await tick();
+      expect(transport.calls.single.messages.map((m) => (m.role, m.content)), [
+        (ChatMessageRole.system, 'Speak as P.'),
+        (ChatMessageRole.system, '[示例对话]\nP: sample'),
+        (ChatMessageRole.system, '[开始新的对话]'),
+        (ChatMessageRole.assistant, 'Hello P'),
+        (ChatMessageRole.system, 'Rain.'),
+        (ChatMessageRole.user, 'first'),
+        (ChatMessageRole.system, 'One paragraph.'),
+      ]);
+      // Injected notes are request-only; the stored turn keeps the raw prompt.
+      expect(model.turns.single.userText, 'first');
+    },
+  );
 
   test(
     'missing or unreadable connection leaves draft and makes no turn/request',

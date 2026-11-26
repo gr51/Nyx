@@ -11,7 +11,7 @@ import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 
-enum ChatGenerationMode { send, retry, regenerate }
+enum ChatGenerationMode { send, retry, regenerate, continueReply, impersonate }
 
 final class ChatGenerationAttempt {
   ChatGenerationAttempt({
@@ -20,10 +20,14 @@ final class ChatGenerationAttempt {
     required this.retryId,
     this.mode = ChatGenerationMode.send,
   }) : draftRevision = session.draftRevision,
-       mayClearDraft = mode != ChatGenerationMode.regenerate &&
+       mayClearDraft =
+           mode != ChatGenerationMode.regenerate &&
+           mode != ChatGenerationMode.continueReply &&
+           mode != ChatGenerationMode.impersonate &&
            (retryId == null
                ? session.draft.trim() == text
-               : session.restoredTurnId == retryId && session.draft.trim() == text);
+               : session.restoredTurnId == retryId &&
+                     session.draft.trim() == text);
 
   final ChatSession session;
 
@@ -33,6 +37,10 @@ final class ChatGenerationAttempt {
   final ChatGenerationMode mode;
   bool get isRegeneration => mode == ChatGenerationMode.regenerate;
   bool get isRetry => mode == ChatGenerationMode.retry;
+  bool get isContinuation => mode == ChatGenerationMode.continueReply;
+  bool get isImpersonation => mode == ChatGenerationMode.impersonate;
+  String continuationPrefix = '';
+  String candidate = '';
   final int draftRevision;
   final bool mayClearDraft;
   String? turnId;
@@ -113,7 +121,7 @@ final class ChatGenerationAttempt {
   }
 
   void restoreDraft() {
-    if (isRegeneration) {
+    if (isRegeneration || isContinuation || isImpersonation) {
       return;
     }
     if (restoreRevision == session.draftRevision) {
