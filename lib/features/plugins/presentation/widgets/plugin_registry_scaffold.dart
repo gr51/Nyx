@@ -6,6 +6,7 @@ class PluginRegistryScaffold extends StatelessWidget {
   const PluginRegistryScaffold({
     super.key,
     required this.onImport,
+    this.onDiagnoseExtension,
     required this.searchField,
     required this.body,
     this.busy = false,
@@ -14,6 +15,7 @@ class PluginRegistryScaffold extends StatelessWidget {
     required this.onRetry,
   });
   final VoidCallback onImport;
+  final VoidCallback? onDiagnoseExtension;
   final Widget searchField;
   final Widget body;
   final bool busy;
@@ -25,6 +27,12 @@ class PluginRegistryScaffold extends StatelessWidget {
   Widget build(BuildContext context) => NyxPageScaffold(
     title: '插件 (.tpg)',
     actions: [
+      if (onDiagnoseExtension != null)
+        IconButton(
+          tooltip: '检查 ST 扩展',
+          onPressed: busy ? null : onDiagnoseExtension,
+          icon: const Icon(Icons.fact_check_outlined),
+        ),
       TextButton(
         onPressed: busy ? null : onImport,
         child: const Text('安装 .tpg'),

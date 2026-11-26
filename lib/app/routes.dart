@@ -25,6 +25,8 @@ import 'package:nyx/features/model_settings/domain/models/model_configuration.da
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/st_extension_diagnosis_repository.dart';
+import 'package:nyx/features/plugins/presentation/pages/st_extension_diagnosis_page.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
@@ -48,6 +50,7 @@ abstract final class NyxRoutes {
   static const presets = '/presets';
   static const regex = '/regex';
   static const plugins = '/plugins';
+  static const extensionDiagnosis = '/plugins/extension-check';
   static const quickPhrases = '/quick-phrases';
   static const personas = '/personas';
   static const localAssets = '/local-assets';
@@ -69,6 +72,7 @@ abstract final class NyxRoutes {
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
+    StExtensionDiagnosisRepository? stExtensionDiagnosisRepository,
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
@@ -169,7 +173,15 @@ abstract final class NyxRoutes {
         onImport: importOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
-      plugins: (context) => PluginsPage(repository: pluginPackageRepository),
+      plugins: (context) => PluginsPage(
+        repository: pluginPackageRepository,
+        onDiagnoseExtension: stExtensionDiagnosisRepository == null ? null
+            : () => Navigator.of(context).pushNamed(extensionDiagnosis),
+      ),
+      if (stExtensionDiagnosisRepository != null)
+        extensionDiagnosis: (context) => StExtensionDiagnosisPage(
+          repository: stExtensionDiagnosisRepository,
+        ),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
         pickQuickPhraseImport: pickQuickPhraseImport,

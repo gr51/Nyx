@@ -43,6 +43,8 @@ import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view
 import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
+import 'package:nyx/features/plugins/data/repositories/local_st_extension_diagnosis_repository.dart';
+import 'package:nyx/features/plugins/domain/repositories/st_extension_diagnosis_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -95,6 +97,7 @@ class NyxApp extends StatefulWidget {
     this.regexMatcher,
     this.pluginPackageRepository,
     this.pluginStateRepository,
+    this.stExtensionDiagnosisRepository = const LocalStExtensionDiagnosisRepository(),
     this.appearanceRepository,
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.personaRepository = const LocalPersonaRepository(),
@@ -124,6 +127,7 @@ class NyxApp extends StatefulWidget {
   final RegexMatcher? regexMatcher;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
+  final StExtensionDiagnosisRepository stExtensionDiagnosisRepository;
   final PersonaRepository personaRepository;
 
   /// 为空时外观只在本次运行内生效。
@@ -361,6 +365,7 @@ class _NyxAppState extends State<NyxApp> {
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: _regex,
           pluginPackageRepository: _plugins,
+          stExtensionDiagnosisRepository: widget.stExtensionDiagnosisRepository,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
           onModelConfigurationChanged: _onModelConfigurationChanged,

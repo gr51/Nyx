@@ -11,9 +11,15 @@ import '../widgets/plugin_registry_scaffold.dart';
 import '../widgets/plugins_search_field.dart';
 
 class PluginsPage extends StatefulWidget {
-  const PluginsPage({super.key, required this.repository, this.picker});
+  const PluginsPage({
+    super.key,
+    required this.repository,
+    this.picker,
+    this.onDiagnoseExtension,
+  });
   final PluginPackageRepository repository;
   final PickPluginPackage? picker;
+  final VoidCallback? onDiagnoseExtension;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
 }
@@ -89,6 +95,7 @@ class _PluginsPageState extends State<PluginsPage> {
     listenable: _viewModel,
     builder: (context, _) => PluginRegistryScaffold(
       onImport: _import,
+      onDiagnoseExtension: widget.onDiagnoseExtension,
       busy: _viewModel.busy,
       error: _viewModel.error,
       onDismissError: _viewModel.clearError,
