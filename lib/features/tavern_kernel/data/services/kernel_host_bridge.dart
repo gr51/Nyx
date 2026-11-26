@@ -38,6 +38,19 @@ abstract interface class KernelReadonlyHostBridge {
   });
 }
 
+/// 消息 API 宿主窄接口，仅在宿主支持 chat.messages.* 且协商对应权限时启用。
+abstract interface class KernelMessageHostBridge {
+  Future<Map<String, Object?>> dispatchMessage(
+    String method,
+    Map<String, Object?> params, {
+    required String frameId,
+    required Set<String> capabilities,
+    required int expectedRevision,
+    String? opId,
+    required KernelWriteLease lease,
+  });
+}
+
 final class KernelWriteLease {
   KernelWriteLease({KernelWriteLease? parent, bool Function()? isCurrent})
       : _parent = parent, _isCurrent = isCurrent;

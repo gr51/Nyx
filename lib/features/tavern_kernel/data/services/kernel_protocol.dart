@@ -18,7 +18,7 @@ abstract final class KernelProtocol {
   static const maxOperations = 4096;
   static const timeout = Duration(seconds: 10);
   static const features = <String>{
-    'state.v1', 'chat.read.v1', 'vars.v1', 'events.v1',
+    'state.v1', 'chat.read.v1', 'chat.messages.read.v1', 'chat.write.v1', 'vars.v1', 'events.v1',
     'resources.read.v1', 'macros.read.v1', 'slash.read.v1', 'helper.version.v1',
   };
   // 精确方法表；只读授权绝不覆盖同前缀的写入、注册或生成方法。
@@ -26,6 +26,10 @@ abstract final class KernelProtocol {
     'session.state': 'state.v1',
     'state.snapshot': 'chat.read.v1', 'state.reset': 'chat.read.v1',
     'state.flush': 'vars.v1', 'chat.get': 'chat.read.v1',
+    'chat.messages.get': 'chat.messages.read.v1',
+    'chat.messages.last': 'chat.messages.read.v1',
+    'chat.messages.set': 'chat.write.v1', 'chat.messages.create': 'chat.write.v1',
+    'chat.messages.delete': 'chat.write.v1', 'chat.messages.rotate': 'chat.write.v1',
     'vars.get': 'vars.v1', 'vars.set': 'vars.v1',
     'events.subscribe': 'events.v1', 'events.unsubscribe': 'events.v1',
     'events.emit': 'events.v1', 'events.emitAndWait': 'events.v1',
@@ -38,6 +42,11 @@ abstract final class KernelProtocol {
     'macro.substitute': 'macros.read.v1', 'slash.trigger': 'slash.read.v1',
     'helper.version': 'helper.version.v1',
   };
+  static const messageMethods = <String>{
+    'chat.messages.get', 'chat.messages.last',
+    'chat.messages.set', 'chat.messages.create',
+    'chat.messages.delete', 'chat.messages.rotate',
+  };
   static const readMethods = <String>{
     'session.state', 'resource.snapshot', 'worldbook.names',
     'worldbook.entries', 'worldbook.chatName', 'character.get',
@@ -47,6 +56,8 @@ abstract final class KernelProtocol {
 
   static bool validFeatures(Set<String> value) => value.contains('state.v1') &&
       features.containsAll(value) &&
+      (!value.contains('chat.messages.read.v1') || value.contains('chat.read.v1')) &&
+      (!value.contains('chat.write.v1') || value.contains('chat.messages.read.v1')) &&
       (!value.contains('vars.v1') || value.contains('chat.read.v1')) &&
       (!value.contains('macros.read.v1') || value.contains('resources.read.v1')) &&
       (!value.contains('slash.read.v1') || value.contains('macros.read.v1'));
@@ -54,7 +65,14 @@ abstract final class KernelProtocol {
   static Set<String> supportedSubset(Set<String> value) {
     final result = value.intersection(features);
     if (!result.contains('state.v1')) result.remove('chat.read.v1');
-    if (!result.contains('chat.read.v1')) result.remove('vars.v1');
+    if (!result.contains('chat.read.v1')) {
+      result.remove('chat.messages.read.v1');
+      result.remove('chat.write.v1');
+      result.remove('vars.v1');
+    }
+    if (!result.contains('chat.messages.read.v1')) {
+      result.remove('chat.write.v1');
+    }
     if (!result.contains('resources.read.v1')) result.remove('macros.read.v1');
     if (!result.contains('macros.read.v1')) result.remove('slash.read.v1');
     return result;

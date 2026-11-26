@@ -31,7 +31,9 @@ final class KernelRpcAdapter {
         .where((entry) => entry.value == feature)
         .any((entry) => !host.supportedMethods.contains(entry.key) ||
             (KernelProtocol.readMethods.contains(entry.key) &&
-                host is! KernelReadonlyHostBridge)));
+                host is! KernelReadonlyHostBridge) ||
+            (KernelProtocol.messageMethods.contains(entry.key) &&
+                host is! KernelMessageHostBridge)));
     return KernelProtocol.supportedSubset(supported);
   }
 
@@ -151,6 +153,33 @@ final class KernelRpcAdapter {
     }
     if (method == 'vars.set') {
       return _write(request, lease);
+    }
+    if (KernelProtocol.messageMethods.contains(method)) {
+      final messenger = host;
+      if (messenger is! KernelMessageHostBridge) {
+        KernelProtocol.fail(KernelError.unavailable);
+      }
+      final rev = request.revision;
+      final opId = request.opId;
+      if (rev is! int || (opId != null && opId is! String)) {
+        KernelProtocol.fail(KernelError.invalid);
+      }
+      final result = await (messenger as KernelMessageHostBridge).dispatchMessage(
+        method,
+        request.params,
+        frameId: frameId,
+        capabilities: agreed,
+        expectedRevision: rev,
+        opId: opId as String?,
+        lease: lease,
+      );
+      lease.check();
+      final safe = KernelProtocol.object(result);
+      final nextRev = safe['revision'];
+      if (nextRev is int && nextRev > _revision) {
+        _revision = nextRev;
+      }
+      return safe;
     }
     if (request.opId != null) {
       KernelProtocol.fail(KernelError.invalid);

@@ -57,8 +57,27 @@ final class ChatSessionPersistence {
     }
     final slot = _slots.putIfAbsent(session.id, () => _SaveSlot(session));
     // Freeze before enqueueing: later deltas must not mutate this write.
-    final snapshot = session.snapshot();
+    final ChatSessionSnapshot snapshot;
+    try {
+      snapshot = session.snapshot();
+    } catch (_) {
+      session.saveFailed = true;
+      if (!_disposed) {
+        onChanged();
+      }
+      return Future.value(false);
+    }
     final waiter = _SaveWaiter(snapshot.revision);
+    if (snapshot.revision <= slot.writingRevision && !slot.running) {
+      return Future.value(true);
+    }
+    if (snapshot.revision <= slot.writingRevision && slot.running) {
+      slot.waiters.add(waiter);
+      return waiter.result.future;
+    }
+    if (snapshot.revision <= slot.session.savedRevision) {
+      return Future.value(true);
+    }
     slot.waiters.add(waiter);
     if (snapshot.revision > slot.writingRevision &&
         snapshot.revision >= (slot.pending?.revision ?? 0)) {
@@ -141,6 +160,13 @@ final class ChatSessionPersistence {
     }
     slot.running = false;
     slot.session.saving = false;
+    if (slot.waiters.isNotEmpty) {
+      final remaining = List<_SaveWaiter>.of(slot.waiters);
+      slot.waiters.clear();
+      for (final waiter in remaining) {
+        waiter.result.complete(!slot.session.saveFailed);
+      }
+    }
     if (!_disposed) {
       onChanged();
     }

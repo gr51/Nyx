@@ -63,6 +63,7 @@ import '../widgets/chat_session_actions.dart';
 import '../widgets/current_session_drawer.dart';
 import '../widgets/chat_prompt_preview_sheet.dart';
 
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// 当前会话变量 owner 提供的快照和消息显示 key 对应的真实 swipe 地址。
@@ -117,6 +118,7 @@ class ChatPage extends StatefulWidget {
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.kernelDiagnostics,
+    this.registerBackupWriter,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
        assert(
@@ -174,6 +176,8 @@ class ChatPage extends StatefulWidget {
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
   final KernelDiagnosticsViewModel? kernelDiagnostics;
+  final VoidCallback Function(BackupWriterLifecycleOwner owner)?
+      registerBackupWriter;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -184,6 +188,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _historyKey = GlobalKey();
   final _draft = TextEditingController();
   ChatViewModel? _model;
+  VoidCallback? _unregisterBackupWriter;
   ChatHistoryViewModel? _history;
   ChatBookmarksViewModel? _bookmarks;
   ChatTransferViewModel? _transfer;
@@ -236,6 +241,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         personas: widget.personaRepository,
         initialCharacter: widget.initialCharacter,
       )..addListener(_onModelChanged);
+      _unregisterBackupWriter = widget.registerBackupWriter?.call(_model!);
       _display = ChatDisplayText(
         resources: widget.resourceRepository,
         matcher: widget.regexMatcher,
@@ -564,6 +570,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _unregisterBackupWriter?.call();
+    _unregisterBackupWriter = null;
     _model?.removeListener(_onModelChanged);
     // The model captures a final stable snapshot before disposing its listeners.
     _model?.dispose();

@@ -36,6 +36,7 @@ import '../../domain/models/chat_session_note.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
+import '../../domain/models/chat_request_budget.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import 'chat_prompt_preview_request.dart';
 import 'chat_request_assembly.dart';
@@ -695,12 +696,9 @@ final class ChatViewModel extends ChangeNotifier
       return Future<void>.value();
     }
     final task = _load();
-    _catalogLoads.add(task);
-    unawaited(task.then<void>((_) {
-      _catalogLoads.remove(task);
-    }, onError: (Object _, StackTrace __) {
-      _catalogLoads.remove(task);
-    }));
+    late final Future<void> tracked;
+    tracked = task.whenComplete(() => _catalogLoads.remove(tracked));
+    _catalogLoads.add(tracked);
     return task;
   }
 
@@ -763,13 +761,25 @@ final class ChatViewModel extends ChangeNotifier
       dryRun: request.dryRun,
     );
     if (!isPromptPreviewCurrent(request)) return null;
+    final baseSampling = _resolveSampling(compiled.preset?.sampling);
+    final previewSampling = (request.previous != null
+            ? request.previous?.sampling
+            : null) ??
+        (request.previous == null
+            ? session.samplingOverrides.apply(baseSampling)
+            : baseSampling);
+    final assembled = assembleBudgetedChatTurnRequest(
+      session: session,
+      compiled: compiled,
+      dryRun: request.dryRun,
+      sampling: previewSampling,
+      defaultReplyTokens: _defaultMaxTokens,
+      throwOnExceeded: false,
+    );
     final result = ChatPromptPreview.fromMessages(
-      assembleChatTurnRequest(
-        session: session,
-        compiled: compiled,
-        dryRun: request.dryRun,
-      ),
+      assembled.messages,
       isRetry: request.previous != null,
+      assembled: assembled,
     );
     return isPromptPreviewCurrent(request) ? result : null;
   }
@@ -1118,11 +1128,9 @@ final class ChatViewModel extends ChangeNotifier
     }
     _notify();
     final task = _loadAndGenerate(attempt);
-    _generationTasks.add(task);
-    unawaited(task.then<void>(
-      (_) { _generationTasks.remove(task); },
-      onError: (Object _, StackTrace __) { _generationTasks.remove(task); },
-    ));
+    late final Future<void> tracked;
+    tracked = task.whenComplete(() => _generationTasks.remove(tracked));
+    _generationTasks.add(tracked);
     return true;
   }
 
@@ -1227,11 +1235,25 @@ final class ChatViewModel extends ChangeNotifier
         attempt.replace((_) => pending);
       }
       // Resources read the conversation alone; the prompts around it are
-      // laid out only now, by the preset in effect.
-      attempt.messages = assembleChatTurnRequest(
-        session: session,
-        compiled: compiled,
-      );
+      // laid out only now, by the preset in effect, with token/byte budget pruning.
+      try {
+        attempt.messages = assembleChatTurnRequest(
+          session: session,
+          compiled: compiled,
+          modelContextTokens: configuration.contextTokens,
+          sampling: sampling,
+          defaultReplyTokens: _defaultMaxTokens,
+        );
+      } on ChatRequestBudgetExceeded {
+        if (attempt.previousTurn == null) {
+          session.turns.removeWhere((t) => t.id == id);
+        } else {
+          attempt.replace((_) => attempt.previousTurn!);
+        }
+        attempt.rollbackAllocation();
+        _fail(attempt, ChatFailureKind.requestTooLarge, ChatTurnStatus.failed);
+        return;
+      }
       if (attempt.mayClearDraft &&
           session.draftRevision == attempt.draftRevision) {
         session.draft = '';
@@ -1550,7 +1572,8 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   Future<T> _trackWrite<T>(Future<T> operation, {bool reportFailure = true}) {
-    final completion = operation.then<void>(
+    late final Future<void> completion;
+    completion = operation.then<void>(
       (result) {
         if (reportFailure && _writesFrozen && result == false) {
           _drainWriteFailed = true;
@@ -1561,11 +1584,8 @@ final class ChatViewModel extends ChangeNotifier
           _drainWriteFailed = true;
         }
       },
-    );
+    ).whenComplete(() => _inFlightWrites.remove(completion));
     _inFlightWrites.add(completion);
-    unawaited(completion.then<void>((_) {
-      _inFlightWrites.remove(completion);
-    }));
     return operation;
   }
 
@@ -1596,7 +1616,9 @@ final class ChatViewModel extends ChangeNotifier
     }
     try {
       while (_catalogLoads.isNotEmpty) {
-        await Future.wait(List<Future<void>>.of(_catalogLoads));
+        final pending = List<Future<void>>.of(_catalogLoads);
+        await Future.wait(pending);
+        _catalogLoads.removeAll(pending);
       }
     } catch (_) {
       pendingFailed = true;
@@ -1605,11 +1627,13 @@ final class ChatViewModel extends ChangeNotifier
       while (_inFlightWrites.isNotEmpty ||
           _acceptanceSaves.isNotEmpty ||
           _pluginGrantSaves.isNotEmpty) {
+        final pendingWrites = List<Future<void>>.of(_inFlightWrites);
         await Future.wait([
-          ..._inFlightWrites,
+          ...pendingWrites,
           for (final save in _acceptanceSaves.values) save.then<void>((_) {}),
           for (final save in _pluginGrantSaves.values) save.then<void>((_) {}),
         ]);
+        _inFlightWrites.removeAll(pendingWrites);
       }
       // Timer checkpoints are owned by persistence rather than _trackWrite.
       // Even a different session's failure must not skip these pending writes.
@@ -1648,7 +1672,9 @@ final class ChatViewModel extends ChangeNotifier
     var generationFailed = false;
     try {
       while (_generationTasks.isNotEmpty) {
-        await Future.wait(List<Future<void>>.of(_generationTasks));
+        final pending = List<Future<void>>.of(_generationTasks);
+        await Future.wait(pending);
+        _generationTasks.removeAll(pending);
       }
     } catch (_) {
       generationFailed = true;

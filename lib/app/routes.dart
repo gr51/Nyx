@@ -32,6 +32,8 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
+import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
+import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/settings/presentation/pages/settings_page.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 
@@ -40,6 +42,7 @@ import 'theme/nyx_appearance_controller.dart';
 /// The app owns all secondary destinations; features expose only callbacks.
 abstract final class NyxRoutes {
   static const settings = '/settings';
+  static const backup = '/settings/backup';
   static const kernelDiagnosis = '/settings/kernel-diagnosis';
   static const characters = '/characters';
   static const studio = '/studio';
@@ -81,6 +84,8 @@ abstract final class NyxRoutes {
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
     KernelDiagnosticsViewModel? kernelDiagnostics,
     VoidCallback? onOpenBackup,
+    BackupViewModel? backupViewModel,
+    VoidCallback? onCloseBackup,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -97,9 +102,17 @@ abstract final class NyxRoutes {
           onRetrySave: appearance.retrySave,
           onOpenKernelDiagnosis: () =>
               Navigator.of(context).pushNamed(kernelDiagnosis),
-          onOpenBackup: onOpenBackup,
+          onOpenBackup: onOpenBackup ??
+              (backupViewModel == null
+                  ? null
+                  : () => Navigator.of(context).pushNamed(backup)),
         ),
       ),
+      if (backupViewModel != null)
+        backup: (context) => BackupPage(
+          model: backupViewModel,
+          onClose: onCloseBackup,
+        ),
       kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,

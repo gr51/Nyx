@@ -1,13 +1,25 @@
-// 只保留有界角色标记请求文本，展示截断不参与真实请求裁剪。
+// 只保留有界角色标记请求文本与预算估算统计，展示截断不参与真实请求裁剪。
 import 'chat_message.dart';
+import 'chat_request_budget.dart';
 
 final class ChatPromptPreview {
-  ChatPromptPreview._(this.messages, this.omitted, this.isRetry);
+  ChatPromptPreview._(
+    this.messages,
+    this.omitted,
+    this.isRetry, {
+    this.estimatedTokens,
+    this.contextTokens,
+    this.keptHistoryMessages,
+    this.droppedHistoryMessages = 0,
+    this.droppedExampleBlocks = 0,
+    this.budgetExceeded = false,
+  });
   static const maxMessages = 200;
   static const maxTextCodeUnits = 65536;
   factory ChatPromptPreview.fromMessages(
     List<ChatMessage> request, {
     required bool isRetry,
+    ChatAssembledRequest? assembled,
   }) {
     final shown = <ChatMessage>[];
     var remaining = maxTextCodeUnits;
@@ -37,11 +49,27 @@ final class ChatPromptPreview {
       remaining -= end;
       if (omitted) break;
     }
-    return ChatPromptPreview._(List.unmodifiable(shown), omitted, isRetry);
+    return ChatPromptPreview._(
+      List.unmodifiable(shown),
+      omitted,
+      isRetry,
+      estimatedTokens: assembled?.estimatedTokens,
+      contextTokens: assembled?.contextTokens,
+      keptHistoryMessages: assembled?.keptHistoryMessages,
+      droppedHistoryMessages: assembled?.droppedHistoryMessages ?? 0,
+      droppedExampleBlocks: assembled?.droppedExampleBlocks ?? 0,
+      budgetExceeded: assembled?.budgetExceeded ?? false,
+    );
   }
   final List<ChatMessage> messages;
   final bool omitted;
   final bool isRetry;
+  final int? estimatedTokens;
+  final int? contextTokens;
+  final int? keptHistoryMessages;
+  final int droppedHistoryMessages;
+  final int droppedExampleBlocks;
+  final bool budgetExceeded;
   String get requestText => [
     for (final message in messages)
       '[${message.role.value}]\n${message.content}',

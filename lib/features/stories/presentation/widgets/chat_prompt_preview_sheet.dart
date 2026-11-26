@@ -128,6 +128,32 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                 const Text('无法装配预览，请检查会话资源后重新打开。')
               else if (_preview case final preview?) ...[
                 if (preview.isRetry) const Text('沿用原回合固定的资源修订。'),
+                if (preview.estimatedTokens case final tokens?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      preview.contextTokens != null
+                          ? '估算词元：$tokens / ${preview.contextTokens}'
+                              '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
+                              '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
+                          : '估算词元：$tokens',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: preview.budgetExceeded
+                            ? Theme.of(context).colorScheme.error
+                            : Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                if (preview.budgetExceeded)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '核心提示词与当前消息已超出上下文预算，请适当调大上下文窗口或精简设定。',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
                 if (preview.omitted) const Text('内容较长，仅显示部分；复制也仅包含已显示文本。'),
                 for (final (index, message) in preview.messages.indexed) ...[
                   const Divider(height: 24),

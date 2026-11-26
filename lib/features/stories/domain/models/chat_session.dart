@@ -10,6 +10,7 @@ import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
+import '../services/chat_budget_assembler.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
 import 'chat_appearance_overrides.dart';
@@ -19,6 +20,7 @@ import 'chat_message.dart';
 import 'chat_message_visibility.dart';
 import 'chat_message_stream.dart';
 import 'chat_plugin_grant.dart';
+import 'chat_request_budget.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
 import 'chat_sampling_overrides.dart';
@@ -315,5 +317,26 @@ final class ChatSession {
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
     lore: lore,
+  );
+
+  /// Assembles [history] under [budget], returning pruning and token metrics.
+  ChatAssembledRequest budgetedRequestFor(
+    List<ChatMessage> history, {
+    required ChatRequestBudget budget,
+    Preset? preset,
+    ActivatedLore lore = const ActivatedLore.none(),
+    MacroContext? macroContext,
+    bool throwOnExceeded = true,
+  }) => assembleBudgetedPresetRequest(
+    preset: preset ?? standardPreset,
+    character: character,
+    history: history,
+    budget: budget,
+    macros: macroContext ?? macros,
+    persona: persona,
+    sessionNote: sessionNote,
+    characterOverrides: characterOverrides,
+    lore: lore,
+    throwOnExceeded: throwOnExceeded,
   );
 }

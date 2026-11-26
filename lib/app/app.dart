@@ -67,6 +67,11 @@ import 'package:nyx/features/stories/domain/repositories/readable_transcript_exp
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
+import 'package:nyx/features/backup/domain/backup_repository.dart';
+import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
+import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 
 import 'routes.dart';
@@ -103,6 +108,7 @@ class NyxApp extends StatefulWidget {
     this.appearanceRepository,
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.personaRepository = const LocalPersonaRepository(),
+    this.backupRepository,
   });
 
   final Future<void>? entranceReady;
@@ -135,16 +141,20 @@ class NyxApp extends StatefulWidget {
   /// 为空时外观只在本次运行内生效。
   final AppearanceRepository? appearanceRepository;
   final BackgroundImageRepository backgroundImageRepository;
+  final BackupRepository? backupRepository;
 
   @override
   State<NyxApp> createState() => _NyxAppState();
 }
 
 class _NyxAppState extends State<NyxApp> {
-  late final _appearance = NyxAppearanceController(
+  int _shellEpoch = 0;
+  late NyxAppearanceController _appearance = NyxAppearanceController(
     repository: widget.appearanceRepository,
   );
-  late final _backgroundImages = BackgroundImageViewModel(widget.backgroundImageRepository);
+  late BackgroundImageViewModel _backgroundImages = BackgroundImageViewModel(
+    widget.backgroundImageRepository,
+  );
   late final _resources =
       widget.resourceRepository ?? LocalResourceCatalogRepository();
   late final ResourceExportRepository _resourceExports =
@@ -163,7 +173,22 @@ class _NyxAppState extends State<NyxApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _kernelDiagnostics = KernelDiagnosticsViewModel();
   bool _importSheetOpen = false;
-  late final _onboarding = OnboardingViewModel(
+  late OnboardingViewModel _onboarding = _createOnboarding();
+  late final BackupRepository _backupRepository =
+      widget.backupRepository ?? LocalBackupRepository();
+  late final BackupLifecycleCoordinator _backupLifecycle =
+      BackupLifecycleCoordinator(reloadApplication: _reloadAfterBackupRestore);
+  late final BackupViewModel _backupViewModel = BackupViewModel(
+    repository: _backupRepository,
+    quiesce: _backupLifecycle.quiesce,
+    onResume: _backupLifecycle.recoverPause,
+    onRestored: _backupLifecycle.reloadAfterRestore,
+  );
+  VoidCallback? _unregisterAppearanceWriter;
+  VoidCallback? _unregisterBackgroundWriter;
+  late final Future<void> _entranceReady;
+
+  OnboardingViewModel _createOnboarding() => OnboardingViewModel(
     repository: widget.onboardingRepository,
     characters: widget.characterRepository,
     loadConfiguredModel: () async {
@@ -173,11 +198,12 @@ class _NyxAppState extends State<NyxApp> {
       return configuration.label(configuration.currentTarget);
     },
   );
-  late final Future<void> _entranceReady;
 
   @override
   void initState() {
     super.initState();
+    _unregisterAppearanceWriter = _backupLifecycle.register(_appearance);
+    _unregisterBackgroundWriter = _backupLifecycle.register(_backgroundImages);
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
     _entranceReady = Future.wait<void>([
       _onboarding.load(),
@@ -187,8 +213,71 @@ class _NyxAppState extends State<NyxApp> {
     ]).then<void>((_) {});
   }
 
+  Future<void> _reloadAfterBackupRestore() async {
+    final nextAppearance = NyxAppearanceController(
+      repository: widget.appearanceRepository,
+    );
+    final nextBackgrounds = BackgroundImageViewModel(
+      widget.backgroundImageRepository,
+    );
+    final nextOnboarding = _createOnboarding();
+    final unregisterNextAppearance = _backupLifecycle.register(nextAppearance);
+    final unregisterNextBackground = _backupLifecycle.register(nextBackgrounds);
+    try {
+      await Future.wait<void>([
+        nextOnboarding.load(),
+        nextAppearance.ready,
+        nextBackgrounds.ready,
+      ]);
+    } catch (_) {
+      unregisterNextAppearance();
+      unregisterNextBackground();
+      nextOnboarding.dispose();
+      nextAppearance.dispose();
+      nextBackgrounds.dispose();
+      rethrow;
+    }
+    if (!mounted) {
+      unregisterNextAppearance();
+      unregisterNextBackground();
+      nextOnboarding.dispose();
+      nextAppearance.dispose();
+      nextBackgrounds.dispose();
+      return;
+    }
+    final oldAppearance = _appearance;
+    final oldBackgrounds = _backgroundImages;
+    final oldOnboarding = _onboarding;
+    _unregisterAppearanceWriter?.call();
+    _unregisterBackgroundWriter?.call();
+    _unregisterAppearanceWriter = unregisterNextAppearance;
+    _unregisterBackgroundWriter = unregisterNextBackground;
+    setState(() {
+      _appearance = nextAppearance;
+      _backgroundImages = nextBackgrounds;
+      _onboarding = nextOnboarding;
+      _shellEpoch++;
+    });
+    oldOnboarding.dispose();
+    oldAppearance.dispose();
+    oldBackgrounds.dispose();
+  }
+
+  void _closeBackupPage() {
+    final navigator = _navigatorKey.currentState;
+    if (navigator == null) return;
+    if (_backupViewModel.restoreCommitted) {
+      navigator.popUntil((route) => route.isFirst);
+    } else {
+      navigator.maybePop();
+    }
+  }
+
   @override
   void dispose() {
+    _unregisterAppearanceWriter?.call();
+    _unregisterBackgroundWriter?.call();
+    _backupViewModel.dispose();
     _onboarding.dispose();
     _appearance.dispose();
     _backgroundImages.dispose();
@@ -362,6 +451,7 @@ class _NyxAppState extends State<NyxApp> {
     return ValueListenableBuilder<NyxAppearance>(
       valueListenable: _appearance,
       child: _NyxHome(
+        key: ValueKey(_shellEpoch),
         appearance: _appearance,
         entranceReady: _entranceReady,
         onboarding: _onboarding,
@@ -383,6 +473,7 @@ class _NyxAppState extends State<NyxApp> {
         plugins: _plugins,
         pluginStates: _pluginStates,
         kernelDiagnostics: _kernelDiagnostics,
+        registerBackupWriter: _backupLifecycle.register,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -402,6 +493,8 @@ class _NyxAppState extends State<NyxApp> {
         routes: NyxRoutes.builders(
           appearance: _appearance,
           kernelDiagnostics: _kernelDiagnostics,
+          backupViewModel: _backupViewModel,
+          onCloseBackup: _closeBackupPage,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,
@@ -430,6 +523,7 @@ class _NyxAppState extends State<NyxApp> {
 
 class _NyxHome extends StatelessWidget {
   const _NyxHome({
+    super.key,
     required this.appearance,
     required this.onboarding,
     required this.onImport,
@@ -450,6 +544,7 @@ class _NyxHome extends StatelessWidget {
     required this.plugins,
     required this.pluginStates,
     required this.kernelDiagnostics,
+    required this.registerBackupWriter,
     this.entranceReady,
   });
 
@@ -474,6 +569,8 @@ class _NyxHome extends StatelessWidget {
   final PluginPackageRepository plugins;
   final PluginSessionStateRepository pluginStates;
   final KernelDiagnosticsViewModel kernelDiagnostics;
+  final VoidCallback Function(BackupWriterLifecycleOwner owner)
+      registerBackupWriter;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -541,6 +638,7 @@ class _NyxHome extends StatelessWidget {
     pluginPackageRepository: plugins,
     pluginStateRepository: pluginStates,
     kernelDiagnostics: kernelDiagnostics,
+    registerBackupWriter: registerBackupWriter,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),

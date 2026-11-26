@@ -27,7 +27,8 @@ final class MemoryChatGenerationRepository implements ChatGenerationRepository {
 
   Future<void> dispose() async {
     for (final call in calls) {
-      await call.controller.close();
+      if (call.controller.isClosed) continue;
+      unawaited(call.controller.close());
     }
   }
 }
