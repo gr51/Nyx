@@ -1,714 +1,0 @@
-€ÄmagnifierConfiguration	focusNodechildcontextMenuBuilderselectionControlsonSelectionChangedgetSelectableButtonItemscreateState_actions_gestureRecognizers_selectionOverlay_startHandleLayerLink_endHandleLayerLink_toolbarLayerLink_selectionDelegate_selectable_hasSelectionOverlayGeometry_lastOrientation_lastSelectedContent_webContextMenuEnabledselectionOverlay_processTextService_processTextActions_localFocusNode
-_focusNode_selectionStatusNotifier_selectionStatusScopeKey	initState_initProcessTextActionsdidChangeDependenciesdidUpdateWidget_makeOverridable_handleFocusChanged_updateSelectionStatus_isShiftPressed_lastSecondaryTapDownPosition_lastPointerDeviceKind_isPrecisePointerDevice_finalizeSelectableRegionStatus _getEffectiveConsecutiveTapCount_initMouseGestureRecognizer_onTapTrackStart_onTapTrackReset_initTouchGestureRecognizer_doubleTapOffset_startNewMouseSelectionGesture_handleMouseDragStart_handleMouseDragUpdate_handleMouseDragEnd_handleMouseTapUp_updateSelectedContentIfNeeded_handleTouchLongPressStart_handleTouchLongPressMoveUpdate_handleTouchLongPressEnd_positionIsOnActiveSelection_handleRightClickDown_selectionEndPosition_userDraggingSelectionEnd _scheduledSelectionEndEdgeUpdate_triggerSelectionEndEdgeUpdate_onAnyDragEnd_stopSelectionEndEdgeUpdate_selectionStartPosition_userDraggingSelectionStart"_scheduledSelectionStartEdgeUpdate _triggerSelectionStartEdgeUpdate_stopSelectionStartEdgeUpdate!_selectionStartHandleDragPosition_selectionEndHandleDragPosition$_handleSelectionStartHandleDragStart%_handleSelectionStartHandleDragUpdate"_handleSelectionEndHandleDragStart#_handleSelectionEndHandleDragUpdate_buildInfoForMagnifier_createSelectionOverlay_updateSelectionOverlay_showHandles_showToolbar_selectEndTo_selectStartTo_collapseSelectionAt_selectWordAt_selectParagraphAt_finalizeSelectionclearSelection_copy_sharecontextMenuAnchors_adjustingSelectionEnd!_determineIsAdjustingSelectionEnd_granularlyExtendSelection_directionalHorizontalBaseline_directionallyExtendSelectioncontextMenuButtonItems _textProcessingActionButtonItemsstartGlyphHeightendGlyphHeightselectionEndpoints
-cutEnabledpasteEnabledhideToolbar_hideToolbarIfVisible	selectAllcopySelectiontextEditingValuebringIntoViewcutSelectionuserUpdateTextEditingValue	pasteTextaddremovedisposebuildinvokeActioninvokestategranularity_hasReceivedStartEvent_hasReceivedEndEvent"_lastStartEdgeUpdateGlobalPosition _lastEndEdgeUpdateGlobalPositiondidReceiveSelectionEventFor!didReceiveSelectionBoundaryEventsupdateLastSelectionEdgeLocation/_updateLastSelectionEdgeLocationsFromGeometriesclearInternalSelectionState(clearInternalSelectionStateForSelectablehandleSelectAllhandleSelectWordhandleSelectParagraphhandleClearSelectionhandleSelectionEdgeUpdatedispatchSelectionEventToChildensureChildUpdateddidChangeSelectablesselectables$_kSelectionHandleDrawableAreaPaddingcurrentSelectionEndIndexcurrentSelectionStartIndex_startHandleLayer_startHandleLayerOwner_endHandleLayer_endHandleLayerOwner_isHandlingSelectionEvent_scheduledSelectableUpdate_selectionInProgress
-_additions_extendSelectionInProgresslayoutDidChange_scheduleSelectableUpdate_updateSelectables_flushAdditions_removeSelectablevalue_selectionGeometry_updateSelectionGeometry_getBoundingBoxcompareOrder_compareScreenOrder_compareVertically_compareHorizontally_handleSelectableGeometryChangegetSelectionGeometry-_adjustSelectionIndexBasedOnSelectionGeometrypushHandleLayers_updateHandleLayersAndOwnersgetSelectedContentcontentLength_calculateLocalRangegetSelection_flushInactiveSelections_clearSelectables_handleSelectBoundaryhandleGranularlyExtendSelection"handleDirectionallyExtendSelectiondispatchSelectionEvent_initSelection_adjustSelectionchanging	finalized _selectableRegionSelectionStatusselectionStatusNotifiermaybeOfupdateShouldNotifyselectionNotifier_initialSelectionGeometry_selectionNotifier_setNotifiernotifyListenersrangestatus	selection
-registered"_registerSelectionListenerDelegate$_unregisterSelectionListenerDelegateaddListener_kLongPressSelectionDevices&_kSelectableVerticalComparingThresholdSelectableRegionSelectableRegionState_NonOverrideAction_SelectAllAction_CopySelectionAction _GranularlyExtendSelectionAction%_GranularlyExtendCaretSelectionAction(_DirectionallyExtendCaretSelectionAction StaticSelectionContainerDelegate)MultiSelectableSelectionContainerDelegate_SelectionInfo"SelectableRegionContextMenuBuilderSelectableRegionSelectionStatus(_SelectableRegionSelectionStatusNotifier$SelectableRegionSelectionStatusScopeSelectionListener_SelectionListenerState_SelectionListenerDelegateSelectionDetailsSelectionListenerNotifierÉSetPointerDeviceKindtouchstylusinvertedStylusdoubleTextRichTextSelectionRegistrarselectionColorSelectionAreamaterial
-SelectableSelectionContainerSelectionEventSelectionRegistrarScopedelegatemaybeOfBuildContextSelectionRegistrantdisabledchanging	finalizedValueListenableaddListenerStatedidChangeDependenciesdisposeremoveListenerWidgetTesterdragFrom	GlobalKeySelectableTextSelectionHandlerStatefulWidgetkeyTextMagnifierConfiguration	FocusNodeWidgetemptyTextSelectionControlsTextSelectionControlsValueChangedSelectedContentContextMenuButtonItemcontextMenuButtonItemsEditableTextgetEditableButtonItemsAdaptiveTextSelectionToolbarbuttonItemsgetAdaptiveButtonsListSelectionGeometryVoidCallbackstatusuncollapsedSelectionStatusbool
-hasContentkIsWebdefaultTargetPlatformandroidTargetPlatformmacOSfuchsialinuxwindowsiOS	onPressedkindcopyContextMenuButtonKindshare	selectAlloverrideTextSelectionDelegateMapTypeActionIntentSelectAllTextIntentCopySelectionTextIntent6ExtendSelectionToNextWordBoundaryOrCaretLocationIntentgranularitywordTextGranularity'ExpandSelectionToDocumentBoundaryIntentdocument ExpandSelectionToLineBreakIntentline ExtendSelectionByCharacterIntent	character'ExtendSelectionToNextWordBoundaryIntent ExtendSelectionToLineBreakIntent-ExtendSelectionVerticallyToAdjacentLineIntent'ExtendSelectionToDocumentBoundaryIntentDismissIntentCallbackActiononInvokeGestureRecognizerFactorySelectionOverlay	LayerLinkstartSelectionPointvalueendSelectionPointOrientationenabledBrowserContextMenuvisibleForTestingProcessTextServiceDefaultProcessTextServiceProcessTextAction	focusNodewidget
-debugLabel_	protectedvoid	initStateTapGestureRecognizer$GestureRecognizerFactoryWithHandlers
-debugOwneronSecondaryTapDowninstanceFutureclearaddAllqueryTextActionsorientationOf
-MediaQuerycontextdidUpdateWidgethasFocusoverridabledefaultActiondetach#PlatformSelectableRegionContextMenulifecycleStateSchedulerBindingresumedAppLifecycleStateattachTextSelection	collapsed
-baseOffsetextentOffsetnoneoffsetTextEditingValuetext	selectionPointerDownEventBaseTapAndDragGestureRecognizerOffsetmousetrackpadunknownintminTapAndPanGestureRecognizersupportedDevicesonTapTrackStartonTapTrackReset	onTapDownonTapUponDragStartonDragUpdate	onDragEndonCanceldragStartBehaviordownDragStartBehavior
-isNotEmptyintersectionlogicalKeysPressedHardwareKeyboardLogicalKeyboardKey	shiftLeft
-shiftRight%TapAndHorizontalDragGestureRecognizertoSetwherevaluesdeviceeagerVictoryOnDragLongPressGestureRecognizeronLongPressStartonLongPressMoveUpdateonLongPressEndTapDragDownDetailsconsecutiveTapCountrequestFocusisShiftPressedValidglobalPositionTapDragStartDetailsTapDragUpdateDetails
-continuoustextGranularity	paragraphTapDragEndDetailsTapDragUpDetailstoolbarIsVisibleisPointerPreciseonSelectionChangedgetSelectedContent	plainTextcallLongPressStartDetailsselectionClickHapticFeedbackLongPressMoveUpdateDetailsLongPressEndDetailsRectselectionRectsMatrix4getTransformTotransformRectMatrixUtilsselectionRectcontainsTapDownDetails0lastSecondaryTapDownPositionWasOnActiveSelectionlocationSelectionEdgeUpdateEventSelectionResultpendingdispatchSelectionEventforEndaddPostFrameCallbackDurationDragEndDetailsisDraggingStartHandleisDraggingEndHandlehideMagnifierforStartDragStartDetailslocalPositiontransformPointshowMagnifierDragUpdateDetailsdelta
-lineHeightupdateMagnifierMagnifierInfoSelectionPointVector3getTranslationxyfromLTWHdxdyglobalGesturePosition	caretRectfieldBoundssizecurrentLineBoundariesdebugRequiredForstartHandleType
-handleTypeTextSelectionHandleTypelineHeightAtStartonStartHandleDragStartonStartHandleDragUpdateonStartHandleDragEndendHandleTypelineHeightAtEndonEndHandleDragStartonEndHandleDragUpdateonEndHandleDragEndselectionEndpointsselectionControlsselectionDelegateclipboardStatusstartHandleLayerLinkendHandleLayerLinktoolbarLayerLinkmagnifierConfigurationleftrightshowHandlesOverlaytoolbarLocationTextSelectionHandleControlsshowToolbarhideToolbarcontextMenuBuilderSelectWordSelectionEventSelectParagraphSelectionEventClearSelectionEventsetData	ClipboardClipboardDatainvokeMethodplatformSystemChannelsTextSelectionToolbarAnchorsprimaryAnchorfindRenderObject	RenderBoxfromSelection	renderBoxstartGlyphHeightendGlyphHeighthasSelectionGranularlyExtendSelectionEventforwardisEnd!DirectionallyExtendSelectionEvent	directionnextLineSelectionExtendDirectionpreviousLinegetSelectableButtonItemsEditableTextStateselectionGeometryonCopyonSelectAlltoolbarSelectionChangedCauseonShareaddlabelactionStringprocessTextActionidTextSelectionPointltrTextDirection
-DeprecatedhideHandlesObjectinvokeActionsSelectAllSelectionEventTextPositionpushHandleLayersdebugCheckHasOverlayselectionStatusNotifierchild	registrar	TapRegiongroupIdonTapOutsideunfocusCompositedTransformTargetlinkRawGestureDetectorgesturesbehaviortranslucentHitTestBehaviorexcludeFromSemanticsactionswithExternalFocusNodeFocusincludeSemanticsContextActioncallingActionkeyboard_copyDirectionalTextEditingIntent_granularlyExtendSelectionDirectionalCaretMovementIntentcollapseSelection_directionallyExtendSelectionSelectionContainerDelegatecurrentSelectionStartIndexcurrentSelectionEndIndexmaxindex+
-selectableselectablesglobalSelectionEdgeLocationforEachremovehandleSelectAllhandleSelectWordhandleSelectParagraphhandleClearSelectiontypeendEdgeUpdateSelectionEventTypehandleSelectionEdgeUpdatestartEdgeUpdate
-selectWordselectParagraphgranularlyExtendSelectiondirectionallyExtendSelectiondispatchSelectionEventToChildremoveWheredidChangeSelectablesChangeNotifier kFlutterMemoryAllocationsEnabledmaybeDispatchObjectCreationschedulerPhasepostFrameCallbacksSchedulerPhasescheduleMicrotasktoListsortlengthindexOfremoveAt-mustCallSupernotifyListenersfirstboundingBoxesexpandToInclude
-ComparatortopbottomabsprecisionErrorToleranceisEmptygetTransformFromisFinitehasSizewidthcontainerSizeheightmap	intersectinflatedataStringBufferwritetoStringcontentLengthfoldsumSelectedContentRangegetSelection	endOffsetstartOffsetrange	skipIndexiArgumentErrorinfinityrectclampDoublenextpreviousendbackwardcopyWithEditableTextContextMenuBuilderInheritedWidget"dependOnInheritedWidgetOfExactTypeselectionNotifier_setNotifier"_registerSelectionListenerDelegate$_unregisterSelectionListenerDelegate	ExceptionStatefulWidgetStateTextSelectionDelegateSelectionRegistrarContextAction_NonOverrideAction)MultiSelectableSelectionContainerDelegateSelectionContainerDelegateChangeNotifierValueListenableInheritedWidget StaticSelectionContainerDelegateSelectionDetailsë-ÏxN¹z¤$ïúƒ¸£    i   
-dart:async     	dart:math  –   package:flutter/foundation.dart  Á   package:flutter/gestures.dart  ê   package:flutter/rendering.dart  ‚   package:flutter/scheduler.dart  ‚>   package:flutter/services.dart  ‚g   'package:vector_math/vector_math_64.dart  ‚œ   actions.dart  ‚´   
-basic.dart  ‚Ê   context_menu_button_item.dart  ‚ó   
-debug.dart  ƒ	   focus_manager.dart  ƒ'   focus_scope.dart  ƒC   framework.dart  ƒ]   gesture_detector.dart  ƒ~   magnifier.dart  ƒ˜   media_query.dart  ƒ´   overlay.dart  ƒÌ   ,platform_selectable_region_context_menu.dart  „   selection_container.dart  „(   tap_region.dart  „C   text_editing_intents.dart  „h   text_selection.dart  „‡   #text_selection_toolbar_anchors.dartÀ åE ÀUR• =€ˆ€§€©€Ú?\fh~“•Àé‚‚=‚f‚™‚›‚³‚É‚òƒƒ&ƒBƒ\ƒ}ƒ—ƒ³ƒË„„'„B„g„†„µ„·„Ğ„è„ê…;…W…t…™……Ÿ…î†=††»†½†ø†ı‡K‡–‡Şˆ0ˆ{ˆÈ‰‰g‰—‰œ‰ìŠŠŠeŠ²‹ ‹O‹T‹‹†‹ØŒŒŒfŒªŒĞŒÕb²T£ĞÕ'v½-2~³‘‘T‘¤‘Ë‘Ğ‘ÿ’’’’+’=’\’—’±’ö““8“y“º“Ê“Ø“ä“î“õ“ş””””?”e”‡”ª”Î”ó••@•q••Ê•÷–%–[–’–—–œ–¿–Ä——X—q—v—Á˜˜G˜L˜œ˜è™4™T™Y™n™»™Ù™Şš9šJšOšfškš»›	›H›M›b›¯›ö›ûœZœkœpœÂ/4I˜fºŸ
-ŸYŸ^ŸwŸ|ŸÕ . ‡ ä¡0¡5¡t¡©¡®¢¢V¢r¢w¢È£6£ˆ£×¤&¤M¤R¤`¤e¤·¥	¥7¥<¥I¥®¥·¥¼¥Ë¥Ğ¦¦?¦Š¦Ş¦ú§K§š§´¨¨Q¨ ¨É¨ú©)©0©©¢©¾©Î©ìªªIªgªª§ª®ª°« ««Y«¥«Ø«ß¬¬K¬M¬}¬œ¬¬Ö¬İ­­&­(­h­©­«­õ®®®W®—®É®Ë®ü¯9¯;¯ˆ¯²¯¹°
-°'°.°?°F°°Ò±$±_±±±ç²²p²º²û³.³Q³y³³¦³ô´1´g´Š´´Èµ&µIµnµ‘µ½¶¶g¶—¶Ü···P·R·˜·ï·ñ¸C¸Š¸¸Ã¹#¹T¹«¹Äº#ºUº¬º´º¹º»ºÈ»»»»5»r»’»·¼¼F¼’¼á½B½Q½}½‡½½Ï¾!¾0¾`¾j¾r¾«¾ö¿¿1¿;¿C¿|¿Ì¿ÛÀ @À @À @À @^À @µÀ @ÄÀ @ğÀ @úÀ AÀ A;À A‹À AšÀ AÆÀ AĞÀ AØÀ BÀ B„À BŒÀ BÌÀ C#À C2À CbÀ ClÀ CtÀ CÈÀ CÎÀ CĞÀ DÀ D>À DfÀ DÀ DÔÀ EÀ EkÀ E¼À EØÀ EÚÀ FÀ FEÀ F€À F‚À F¤À FÎÀ FĞÀ GÀ GNÀ G’À G¥À GËÀ GÜÀ HÀ H;À HoÀ HqÀ H¸À H¿À HıÀ IÀ ISÀ IUÀ I­À IüÀ IşÀ JHÀ J–À J˜À JÕÀ JôÀ KÀ KoÀ KqÀ KÌÀ LÀ LNÀ LPÀ L¢À LßÀ M?À MAÀ MOÀ M\À MrÀ MŠÀ M¼À MàÀ NÀ NÀ NKÀ NÀ NÉÀ NöÀ O8À OFÀ ORÀ OrÀ OwÀ OyÀ OËÀ OñÀ P#À PEÀ P”À P™À P›À P©À P¶À PØÀ PüÀ Q"À QFÀ QfÀ QvÀ QšÀ Q¼À QŞÀ RÀ RÀ RÀ RÀ RhÀ R°À RÕÀ RüÀ SÀ SÀ S>À SeÀ SªÀ S±À S¶À S¸À SÆÀ SÓÀ T	À T0À TdÀ TªÀ TéÀ UÀ U/À U|À U¿À UÈÀ UüÀ V?À V_À VhÀ VoÀ VtÀ VvÀ VÁÀ WÀ WÀ WÀ W;À W\À WqÀ W¿À XÀ XXÀ XzÀ XÃÀ XÌÀ Y À YpÀ Y½À ZÀ Z[À Z®À ZÿÀ [$À [?À [“À [¿À [ÈÀ [òÀ \9À \@À \EÀ \GÀ \jÀ \¬À \ìÀ ]À ]kÀ ]´À ]¼À ^À ^1À ^SÀ ^aÀ ^†À ^§À ^®À ^³À ^µÀ ^ÅÀ ^ÇÀ _À _UÀ _vÀ _xÀ _¿À _×À `À `À `SÀ `kÀ `™À `›À `éÀ aÀ a0À aFÀ anÀ a”À aÂÀ açÀ bÀ b%À b,À b1À b3À b_À b¶À cÀ cÀ cÀ ckÀ cpÀ crÀ cÃÀ dÀ dhÀ d®À d´À eÀ eÀ eTÀ etÀ ešÀ e¾À eâÀ fFÀ f•À fâÀ gÀ g;À gFÀ g”À gêÀ h5À hÀ hÔÀ iÀ iLÀ idÀ i–À i½À iñÀ jÀ jaÀ j·À k	À kUÀ k¨À kòÀ l À l8À ljÀ l‘À lÅÀ låÀ mÀ m+À myÀ mÏÀ n#À nIÀ n{À n‚À n‡À n‰À n±À nèÀ o3À o`À oÀ oÌÀ oÚÀ pÀ p#À pWÀ p‹À pÇÀ pôÀ q)À q`À q‘À q¼À qùÀ rÀ rÀ rÀ rÀ r7À r‰À rãÀ röÀ rûÀ rıÀ sÀ s8À s=À s?À sgÀ sÀÀ tÀ tyÀ t»À uÀ uIÀ uhÀ uÃÀ uüÀ vÀ v#À vaÀ vwÀ v»À w	À wLÀ wÀ wÒÀ xÀ xVÀ xÀ xàÀ yÀ yaÀ y£À yÈÀ zÀ zVÀ zƒÀ z¸À zïÀ { À {KÀ {ˆÀ {–À {¢À {ÙÀ |$À |QÀ |pÀ |¬À |ºÀ |íÀ }À }BÀ }‹À }ÇÀ }ÕÀ }áÀ }æÀ }èÀ ~À ~JÀ ~vÀ ~ÄÀ ~ÓÀ ~÷À !À IÀ qÀ •À æÀ ûÀ €À €5À €[À €ƒÀ €ŸÀ €îÀ ?À À ·À åÀ ‚?À ‚gÀ ‚¤À ‚şÀ ƒÀ ƒ#À ƒBÀ ƒ…À ƒİÀ ƒèÀ ƒ÷À „!À „EÀ „£À „ıÀ …7À …MÀ …\À …˜À …ğÀ †DÀ †cÀ †rÀ †šÀ †ÂÀ †èÀ ‡À ‡6À ‡rÀ ‡ÊÀ ‡ÕÀ ‡äÀ ˆÀ ˆ6À ˆ^À ˆ‚À ˆÕÀ ‰À ‰YÀ ‰œÀ ‰öÀ ŠÀ Š+À ŠQÀ ŠyÀ ŠºÀ ‹À ‹À ‹$À ‹KÀ ‹PÀ ‹RÀ ‹À ‹İÀ ‹ìÀ Œ<À ŒˆÀ Œ›À Œ¦À ŒßÀ 3À :À aÀ fÀ hÀ §À õÀ À TÀ  À ³À ¾À À [À jÀ ”À ¼À äÀ 8À oÀ ÍÀ êÀ ‘À ‘>À ‘vÀ ‘ˆÀ ‘âÀ ‘ñÀ ’À ’0À ’YÀ ’•À ’ÂÀ “À “BÀ “{À “£À “²À “ÍÀ “üÀ ”À ”SÀ ”cÀ ”»À •À •.À •=À •cÀ •‰À •±À •ÌÀ •ûÀ –À –RÀ –bÀ –ºÀ –ÅÀ –ÔÀ –şÀ —&À —NÀ —rÀ —ÃÀ —íÀ ˜@À ˜]À ˜À ˜±À ˜îÀ ™ À ™ZÀ ™iÀ ™À ™µÀ ™İÀ ™øÀ š'À šHÀ šƒÀ š“À šëÀ šöÀ šıÀ ›$À ›)À ›+À ›dÀ ›‘À ›æÀ œ6À œ‰À œÛÀ œüÀ DÀ jÀ À ²À åÀ  À À &À FÀ yÀ ”À ŸÀ ÁÀ ãÀ ŸÀ ŸYÀ ŸiÀ ŸpÀ Ÿ‹À Ÿ²À ŸÚÀ ŸßÀ ŸáÀ  À  OÀ   À  ëÀ ¡-À ¡€À ¡ŸÀ ¡¼À ¡ÌÀ ¡åÀ ¡îÀ ¡ıÀ ¢À ¢RÀ ¢aÀ ¢‹À ¢³À ¢ÛÀ ¢ÿÀ £À £^À £¶À £ÜÀ ¤À ¤*À ¤oÀ ¤zÀ ¤‰À ¤×À ¥À ¥)À ¥QÀ ¥wÀ ¥ÍÀ ¦!À ¦@À ¦_À ¦nÀ ¦’À ¦¸À ¦ÕÀ §6À §NÀ §_À §±À ¨À ¨$À ¨3À ¨YÀ ¨À ¨§À ¨ïÀ ©À ©&À ©1À ©8À ©`À ©‡À ©ŒÀ ©À ©¹À ©çÀ ©öÀ ©ıÀ ªFÀ ªˆÀ ª¯À ªíÀ ªôÀ ªùÀ ªûÀ «?À «eÀ «…À «¹À ¬	À ¬UÀ ¬¨À ¬øÀ ­4À ­KÀ ­RÀ ­yÀ ­~À ­€À ­ÎÀ ®(À ®xÀ ®ŸÀ ®¤À ®¦À ®æÀ ¯À ¯(À ¯PÀ ¯ŒÀ ¯£À ¯ªÀ ¯¿À ¯ÄÀ ¯ÆÀ °À °`À °¤À °øÀ ±*À ±@À ±IÀ ±PÀ ±cÀ ±hÀ ±jÀ ±¢À ±÷À ²HÀ ²…À ²¥À ²ËÀ ²ïÀ ³À ³7À ³‰À ³ÊÀ ´/À ´bÀ ´nÀ ´¯À µÀ µ0À µsÀ µÀ µĞÀ µıÀ ¶À ¶À ¶bÀ ¶‚À ¶ÂÀ ¶äÀ ·JÀ ·dÀ ·wÀ ·‚À ·ÂÀ ·äÀ ¸À ¸À ¸2À ¸=À ¸À ¸ĞÀ ¹5À ¹hÀ ¹tÀ ¹¶À ¹ÿÀ º
-À ºÀ ºaÀ º‰À ºÙÀ ºşÀ »;À »PÀ »ŒÀ »³À »¸À »ºÀ »áÀ »ãÀ ¼À ¼MÀ ¼À ¼À ¼ÈÀ ¼ÏÀ ½!À ½sÀ ½¦À ½óÀ ¾@À ¾ŒÀ ¾ÜÀ ¿%À ¿pÀ ¿À ¿†À ¿´À ¿àÀ ÀÀ À@À ÀNÀ À\À À€À À°À ÀıÀ Á/À ÁBÀ ÁMÀ Á€À ÁËÀ ÂÀ ÂÀ ÂÀ ÂÀ Â!À ÂQÀ ÂsÀ Â™À ÂøÀ ÃÀ Ã@À ÃWÀ Ã^À ÃyÀ Ã À ÃÈÀ ÃÍÀ ÃÏÀ Ã÷À Ä&À ÄIÀ ÄNÀ ÄPÀ ÄtÀ ÄÀÀ ÄôÀ ÄöÀ Å?À ÅFÀ Å˜À ÅêÀ ÆÀ ÆlÀ Æ¹À ÇÀ ÇUÀ ÇÀ ÇíÀ ÇüÀ ÈÀ È1À È_À È–À ÈÁÀ ÈÏÀ ÈİÀ ÉÀ É3À É€À É´À ÉÇÀ ÉÒÀ ÊÀ ÊTÀ ÊÀ ÊÀ Ê¥À ÊªÀ Ê¬À ÊÖÀ ËÀ Ë*À Ë/À Ë1À ËXÀ ËZÀ ËŒÀ Ë¼À Ë¾À ÌÀ ÌJÀ ÌLÀ Ì«À ÌóÀ ÍXÀ ÍZÀ ÍÀ ÍçÀ ÍïÀ ÎÀ ÎÀ ÎÀ ÎhÀ ÎÄÀ ÏÀ ÏYÀ ÏxÀ Ï¥À Ï÷À Ğ À Ğ"À ĞKÀ Ğ±À Ğ¹À ĞàÀ Ñ0À Ñ5À Ñ7À Ñ~À Ñ¿À ÒÀ ÒdÀ ÒÇÀ ÒÉÀ ÒğÀ ÓTÀ Ó\À ÓƒÀ ÓˆÀ ÓŠÀ ÓÓÀ Ô+À ÔvÀ ÔÀÀ ÔİÀ ÕÀ ÕXÀ ÕÀ ÕÀ ÕªÀ ÖÀ ÖÀ Ö=À ÖÀ Ö’À Ö”À Ö½À ÖàÀ ×À ×À ×dÀ ×·À ×èÀ Ø)À ØOÀ ØwÀ Ø»À ØÅÀ ØçÀ ØïÀ ØñÀ ÙÀ ÙAÀ Ù^À ÙŸÀ ÙêÀ ÙòÀ Ù÷À ÙùÀ ÚÀ ÚHÀ ÚnÀ Ú}À Ú„À ÚÕÀ Û"À ÛMÀ ÛfÀ Û‡À Û×À ÜÀ Ü\À Ü£À ÜÏÀ İÀ İYÀ İšÀ İİÀ ŞÀ Ş6À ŞjÀ ŞŠÀ Ş¨À ŞÜÀ ßÀ ß8À ßvÀ ß~À ßƒÀ ß…À ß©À ßÏÀ ßŞÀ ßåÀ àÀ àaÀ à®À àÆÀ áÀ áUÀ áŸÀ áßÀ âÀ âÀ âÀ â<À âCÀ âÀ âÀ â¶À âÜÀ ãÀ ãÀ ã À ã"À ãLÀ ãaÀ ãhÀ ãjÀ ãŠÀ ã±À ãÃÀ ãÈÀ ãÊÀ ãóÀ ãúÀ äFÀ ä—À äåÀ ä÷À äşÀ åPÀ å{À åÂÀ å×À åŞÀ åàÀ æ2À æƒÀ æÔÀ ç À çbÀ ç…À çšÀ ç¡À ç£À çÉÀ çëÀ çòÀ çôÀ è(À èuÀ èÄÀ éÀ éXÀ éÀ é•À éœÀ éÀ éÅÀ éÇÀ éìÀ êÀ ê9À êtÀ ê~À ê†À ê˜À êÀ êŸÀ êãÀ êêÀ ë9À ëŒÀ ëÕÀ ëÜÀ ì!À ì`À ìgÀ ì²À íÀ íKÀ írÀ íyÀ í­À í´À íâÀ íéÀ î>À î‡À î¾À îÅÀ îÖÀ ïÀ ïdÀ ï¤À ïëÀ ğ>À ğÀ ğÈÀ ğßÀ ğüÀ ñÀ ñAÀ ñIÀ ñaÀ ñÀ ñíÀ ñ÷À òÀ òÀ ò9À ò`À ò©À ò°À òµÀ ò·À òıÀ óÀ óSÀ ó¦À óïÀ óöÀ ô=À ô|À ôƒÀ ôÎÀ õÀ õgÀ õÀ õ•À õÉÀ õĞÀ õşÀ öÀ öZÀ ö£À öÚÀ öáÀ öòÀ ÷6À ÷|À ÷¼À øÀ øVÀ ø§À øàÀ øùÀ ùÀ ù4À ù[À ùcÀ ù{À ù§À ú	À úÀ ú"À ú)À úWÀ ú€À úËÀ úÒÀ ú×À úÙÀ ûÀ ûÀ ûMÀ ûTÀ ûeÀ û­À ûñÀ ü7À üwÀ ü¾À ıÀ ıJÀ ıƒÀ ı±À ıÌÀ ıñÀ şÀ şÀ şÀ şQÀ şXÀ ş†À şÀ şÛÀ ÿ'À ÿtÀ ÿ{À ÿÎÀ ÿöÀ ÿıÀ À VÀ šÀ àÀ ÀqÀÄÀıÀ/À]ÀxÀÔÀÙÀÛÀÀ ÀNÀUÀ¢ÀîÀ@ÀGÀšÀÂÀÉÀÚÀ"ÀfÀ¬ÀëÀ2ÀkÀ¢ÀĞÀëÀLÀQÀSÀÀ†ÀÔÀÀÀnÀ¿À		À	À	:À	^À	„À	‰À	‹À	ÍÀ	èÀ
-À
-/À
-SÀ
-šÀ
-ÁÀ
-ÆÀ
-ÈÀ
-èÀ.ÀGÀVÀ]À À¥À§ÀÈÀÀ'À6À=ÀÀ“À•ÀÍÀÔÀåÀìÀ<ÀlÀ¤ÀÖÀ9ÀÀçÀÀ+À2ÀsÀªÀÇÀòÀÀHÀPÀUÀWÀxÀ²ÀİÀÀÀ'ÀxÀÅÀÿÀÀZÀuÀƒÀÆÀÍÀÀTÀYÀ[À«À×À
-ÀÀ ÀJÀqÀŒÀÈÀëÀõÀıÀ$ÀtÀœÀ¡À£ÀÎÀĞÀÀ9ÀHÀOÀ¦ÀéÀ ÀZÀ¢ÀíÀ&ÀYÀaÀ‹ÀµÀŞÀúÀ+ÀaÀÀ—ÀŸÀÆÀÀ>ÀCÀEÀnÀpÀ½ÀçÀîÀÿÀÀ[À©ÀüÀDÀ”À«ÀıÀ3ÀhÀµÀÀBÀyÀ­ÀÁÀÓÀÕÀÀ7À_À‡À¦ÀşÀ .À RÀ sÀ ™À ¿À çÀ!À!À!À!1À![À!ƒÀ!§À!ÏÀ"À",À"RÀ"zÀ"”À"°À"»À"ÅÀ"ÚÀ"íÀ"ïÀ#)À#SÀ#{À#£À#ÂÀ$À$JÀ$nÀ$À$µÀ$ÛÀ%À%À%*À%4À%fÀ%kÀ%mÀ%³À%çÀ&-À&FÀ&aÀ&hÀ&jÀ&­À&ÅÀ&åÀ'À'&À'_À'‹À'æÀ(À(À(!À(-À(7À(>À(WÀ(\À(^À(œÀ(½À)À)À)
-À)FÀ)eÀ)©À)®À)°À* À*5À*†À*ÓÀ*şÀ+QÀ+¢À+ÚÀ, À,BÀ,†À,À,À,ÄÀ-À-JÀ-TÀ-[À-oÀ-tÀ-vÀ-ŸÀ-âÀ.À.FÀ.HÀ.XÀ.‚À.¼À.ÁÀ.ÎÀ.ïÀ.ñÀ/À/+À/eÀ/jÀ/wÀ/šÀ/œÀ/©À/ÚÀ0À0À0BÀ0IÀ0NÀ0PÀ0‰À0ÂÀ0İÀ0ñÀ0øÀ1%À1*À1,À19À1mÀ1„À1ÏÀ2À2À20À27À2^À2®À2ÖÀ2ÛÀ2İÀ2íÀ3À3QÀ3VÀ3cÀ3˜À3¦À3½À4À45À4:À4<À4LÀ4vÀ4°À4µÀ4ÂÀ5À5À5À5HÀ5‚À5‡À5”À5ÃÀ5şÀ6À6À6À6?À6yÀ6~À6‹À6¿À6ÓÀ6ØÀ6ÚÀ6êÀ7À7NÀ7SÀ7`À7ºÀ7îÀ7óÀ7õÀ8À8/À8iÀ8nÀ8{À8ºÀ8ÎÀ8ÓÀ8ÕÀ8úÀ8üÀ9	À9.À9PÀ9oÀ9¦À9öÀ9ûÀ9ıÀ:
-À:2À:ZÀ:”À:ÄÀ:İÀ:âÀ:äÀ:òÀ:ÿÀ;À;MÀ;}À;À;×À;ŞÀ<À<*À<yÀ<´À<İÀ= À=À=[À=–À=·À=ÍÀ=ÒÀ=ÔÀ=âÀ=ïÀ>À>CÀ>€À>¦À>àÀ?FÀ?NÀ?qÀ?µÀ?¼À?ÓÀ?õÀ@%À@mÀ@·À@ÑÀ@İÀA ÀAMÀAdÀA…ÀAÀAšÀAÃÀAåÀB	ÀB3ÀBeÀBŒÀB§ÀBÇÀBøÀC ÀCFÀCdÀCtÀC‚ÀCÀC˜ÀC ÀC¥ÀC¨ÀCªÀCùÀCşÀDMÀDŸÀD´ÀEÀE@ÀEBÀEOÀE†ÀEºÀEæÀEíÀFÀFÀF ÀF"ÀFlÀFÀFÀFµÀF·ÀFÄÀGÀGFÀGKÀGNÀGPÀG¢ÀGÇÀGÉÀGïÀGñÀGşÀHNÀHbÀHgÀHjÀHlÀH¼ÀHáÀI/ÀI1ÀIWÀI}ÀIÀIŒÀIÆÀJ
-ÀJÀJÀJÀJkÀJÀJãÀJåÀKÀK1ÀK3ÀK@ÀKzÀKŸÀKÖÀKåÀKìÀL0ÀL5ÀL8ÀL:ÀL”ÀL¹ÀLòÀLôÀMÀMÀM)ÀMcÀMˆÀM¿ÀMÎÀMÕÀNÀNÀNÀNÀNhÀN¤ÀN©ÀNøÀOFÀOÀO•ÀOæÀP5ÀP‡ÀPİÀQÀQ	ÀQbÀQ¾ÀRÀR€ÀR…ÀR”ÀR™ÀRêÀS6ÀS’ÀSÓÀTÀTÀTVÀT–ÀT˜ÀTÜÀUÀUÀUOÀU|ÀU~ÀUÙÀUàÀV5ÀVˆÀVÀV¥ÀVÿÀWÀW#ÀWÀW˜ÀWŸÀWşÀXXÀXfÀX¼ÀXÓÀXåÀYÀY'ÀYXÀYjÀY›ÀYÊÀYÑÀYÖÀYØÀZ"ÀZaÀZ¨ÀZ¯ÀZúÀ[NÀ[À[¼À[ÃÀ\"À\|À\ŠÀ\¸À]À]À]À]oÀ]¿À]øÀ^<À^CÀ^{À^€À^‚À^ÔÀ_
-À_À_BÀ_tÀ_À_—À_ªÀ_ñÀ_ÿÀ`HÀ`OÀ`TÀ`VÀ`§À`ØÀaÀaAÀaˆÀaÑÀaöÀb2ÀbzÀb¢ÀbäÀcÀc&Àc2ÀcJÀcTÀc[Àc†ÀcËÀdÀd3ÀdkÀd¯Àd×ÀeÀe>ÀeWÀecÀezÀe„Àe‹ÀeÀe’Àe¾ÀeÅÀf
-ÀfQÀf‘ÀfŸÀfÇÀgÀg;ÀgiÀgnÀgpÀgµÀg¼ÀhÀh6Àh=Àh‚ÀhĞÀhŞÀi(ÀiXÀi†Ài‹ÀiÀišÀiÂÀiıÀjÀj!Àj#Àj0ÀjtÀj¶ÀjàÀjôÀjùÀjûÀkÀkNÀk‘Àk»ÀkÏÀkÔÀkÖÀkãÀl3Àl{Àl¥Àl¹Àl¾ÀlÀÀlÍÀmÀmYÀm}Àm‘Àm–Àm˜Àm¥ÀmôÀnÀnTÀn“Àn›ÀnÏÀnÔÀnÖÀnãÀn÷ÀoÀo1Ào6Ào8ÀoEÀo¥ÀoÀÀoğÀp=ÀpfÀp”ÀpàÀq	Àq/ÀqnÀq˜ÀqÃÀqóÀrÀr=ÀrzÀr¸ÀráÀrèÀs,Às1Às3ÀsŒÀs“Às¶ÀtÀt3ÀtaÀt´ÀtğÀu9Àu[ÀuhÀuœÀuùÀv:ÀvvÀv€Àv­ÀvãÀvìÀw(Àw/ÀwÀwÓÀxÀxÀxJÀx€Àx‰ÀxÅÀxÌÀxÑÀxÓÀxàÀyÀy6ÀyXÀyµÀy¿ÀyÆÀyıÀzÀz€ÀzŠÀz‘ÀzÑÀzøÀ{?À{GÀ{pÀ{·À{¿À{âÀ{çÀ{êÀ{ìÀ|6À|EÀ|JÀ|œÀ|ëÀ},À}‰À}¤À}ïÀ~ À~MÀ~†À~À~’À~”À~ÕÀÀ	ÀWÀdÀkÀºÀ€À€'À€.À€uÀ€¯À€¶À€üÀ?ÀAÀ‡À•À»À½À‚À‚À‚;À‚=À‚^À‚…À‚¤À‚ÉÀ‚ËÀ‚öÀƒ"ÀƒHÀƒxÀƒzÀƒ¦Àƒ¨ÀƒµÀƒÚÀ„
-À„+À„MÀ„RÀ„TÀ„aÀ„‰À„³À„üÀ…)À…3À…À…À…—À…»À…İÀ…âÀ…äÀ†,À†HÀ†iÀ†nÀ†pÀ†–À†¾À†èÀ‡À‡IÀ‡\À‡gÀ‡”À‡³À‡¼À‡¾ÀˆÀˆlÀˆ¹À‰À‰AÀ‰oÀ‰À‰¸À‰ÕÀŠÀŠÀŠ(ÀŠ/ÀŠ4ÀŠ6ÀŠUÀŠzÀŠœÀŠ¶ÀŠ½ÀŠÚÀŠßÀŠáÀŠıÀ‹WÀ‹–À‹¹À‹ÔÀ‹ğÀŒ+ÀŒbÀŒ‚ÀŒèÀ ÀZÀ¾À×ÀÀHÀSÀÀÀÀËÀ	À&À9ÀBÀDÀ–ÀµÀÀ[À³ÀãÀìÀ‘3À‘^À‘xÀ‘À‘ŒÀ‘ÀÀ‘úÀ’9À’AÀ’•À’åÀ“4À“„À“ĞÀ”À”:À”\À”aÀ”cÀ”–À”ñÀ•)À•KÀ•yÀ•ŸÀ•¦À•ÖÀ•şÀ–À–FÀ–KÀ–MÀ–“À–¡À–³À–ÔÀ–õÀ–úÀ–üÀ—	À—?À—‚À—šÀ—½À—ÃÀ—ÅÀ˜À˜8À˜xÀ˜£À˜ÉÀ˜ãÀ˜êÀ™À™À™À™NÀ™À™ÑÀšÀš!Àš5Àš:Àš<Àš‰ÀšªÀš±ÀšÒÀšàÀ›#À›%À›eÀ›ÄÀœ#Àœ]ÀœuÀœ‹Àœ’ÀœÂÀœÇÀœÉÀÀ'À.ÀyÀ¼ÀïÀ1ÀuÀÄÀŸÀŸWÀŸhÀŸoÀŸºÀŸàÀŸçÀ À À À iÀ ²À ¹À ùÀ¡.À¡DÀ¡ªÀ¡¼À¡ÃÀ¡ÙÀ¢?À¢PÀ¢WÀ¢•À¢½À¢ÄÀ¢ìÀ¢ñÀ¢óÀ£À£qÀ£ÀÀ¤À¤1À¤@À¤GÀ¤hÀ¤mÀ¤oÀ¤µÀ¤ÃÀ¤ñÀ¥WÀ¥~À¥áÀ¥èÀ¥êÀ¦À¦eÀ¦ŠÀ¦­À¦·À§À§+À§PÀ§ZÀ§aÀ§cÀ§œÀ§òÀ¨MÀ¨…À¨ÁÀ¨÷À©-À©iÀ©pÀ©rÀ©“À©ÉÀª ÀªXÀªqÀª¬Àª¶ÀªïÀ«À«2À«SÀ«™À«ßÀ«ëÀ«ôÀ«ûÀ«ıÀ¬4À¬†À¬ºÀ­À­SÀ­‹À­’À­±À­ãÀ®6À®lÀ®ƒÀ®ºÀ®ÄÀ®ıÀ¯À¯<À¯[À¯À¯ßÀ¯ëÀ¯ôÀ¯ûÀ¯ıÀ°GÀ°‹À°±À°ÙÀ±#À±4À±”À±ôÀ²LÀ²sÀ²ÀÀ³À³^À³lÀ³•À³ÛÀ³éÀ³ÿÀ´?À´FÀ´HÀ´gÀ´À´³À´ÚÀµ<ÀµpÀµ‰Àµ‘Àµ–Àµ˜ÀµäÀ¶2À¶À¶ÏÀ·À·=À·CÀ·”À·îÀ¸$À¸OÀ¸¡À¸ÊÀ¸ÑÀ¸ëÀ¸ğÀ¸òÀ¸ÿÀ¹HÀ¹•À¹¤À¹«À¹ÑÀ¹óÀºÀºÀºÀºqÀºxÀºÊÀ»À»^À»yÀ»¢À»ÜÀ¼À¼YÀ¼ƒÀ¼ŸÀ¼±À¼ÃÀ¼çÀ½À½IÀ½\À½€À½°À½ÓÀ¾ À¾BÀ¾pÀ¾“À¾ŞÀ¿(À¿lÀ¿sÀ¿ÂÀ¿àÀÀÀÀLÀÀtÀÀ}ÀÀ¨ÀÀåÀÁÀÁÀÁ#ÀÁ*ÀÁ,ÀÁzÀÁ·ÀÁ¾ÀÂÀÂCÀÂJÀÂLÀÂ“ÀÂ•ÀÂØÀÃÀÃCÀÃÀÃ­ÀÃ´ÀÃ¶ÀÄÀÄDÀÄ‹ÀÄÀÄ’ÀÄÌÀÄÙÀÅÀÅ/ÀÅgÀÅ»ÀÅÃÀÅâÀÅöÀÅıÀÆ!ÀÆLÀÆvÀÆ}ÀÆ¸ÀÆ½ÀÆ¿ÀÇÀÇÀÇlÀÇÀÇšÀÇ¶ÀÈÀÈÀÈlÀÈÂÀÉÀÉaÀÉÀÉĞÀÊÀÊ3ÀÊ:ÀÊTÀÊlÀÊ‰ÀÊŞÀË!ÀË”ÀÌÀÌFÀÌŠÀÌ¤ÀÍÀÍ
-ÀÍIÀÍ„ÀÍªÀÍÅÀÍíÀÎ3ÀÎwÀÎ…ÀÎÀÎÁÀÎãÀÎöÀÎÿÀÏ0ÀÏWÀÏ|ÀÏ†ÀÏµÀÏÜÀĞÀĞÀĞ%ÀĞWÀĞµÀĞÑÀĞáÀÑ2ÀÑ;ÀÑBÀÑOÀÑbÀÒÀÒÀÒ0ÀÒpÀÒ®ÀÒ¶ÀÒ»ÀÒ½ÀÓÀÓMÀÓTÀÓŸÀÓÆÀÓÓÀÓıÀÔ'ÀÔ_ÀÔµÀÔ½ÀÔëÀÔğÀÔòÀÕ4ÀÕpÀÕvÀÕÊÀÕıÀÖÀÖHÀÖmÀÖ¼ÀÖËÀÖÒÀ×!À×_À×…À×®À×ŞÀ×íÀ×ôÀØJÀØÀØáÀÙÀÙ)ÀÙ2ÀÙ‰ÀÙÀÙ•ÀÙ—ÀÙÉÀÙ×ÀÚÀÚSÀÚŒÀÚ“ÀÚ¸ÀÚğÀÛÀÛÀÛÀÛ^ÀÛ‰ÀÛ·ÀÛëÀÜÀÜÀÜ$ÀÜwÀÜ~ÀÜƒÀÜ…ÀÜÆÀÜÓÀİ'Àİ€ÀİˆÀİÅÀŞÀŞlÀŞ´ÀŞ¼ÀŞçÀß8ÀßjÀß…ÀßÈÀß÷ÀàAÀà„ÀàÑÀáÀá<ÀáNÀáYÀátÀáÀá÷ÀâÀâ<Àâ•ÀâĞÀãÀã6ÀãWÀãbÀãkÀã”ÀãâÀä;ÀäšÀäÂÀäÍÀå	ÀåÀå)ÀåwÀå£Àå®ÀåëÀæ<Àæ„Àæ´ÀæşÀç	Àç.Àç>ÀçzÀçÈÀçïÀçúÀèÀè
-Àè4Àè†ÀèáÀéÀéWÀéŸÀéáÀê0ÀêvÀê«ÀêúÀëÀë
-Àë+Àë0Àë2ÀëjÀëœÀëªÀëğÀìÀìÀì!Àì^Àì•Àì£ÀìóÀíÀí"Àí$ÀímÀí{ÀíÀÀíøÀî1Àî8Àî\Àî‚Àî¤Àî©Àî«ÀîëÀîùÀïTÀï©ÀïÖÀïòÀğ6ÀğFÀğŸÀğ¨Àğ¯ÀñÀñiÀñƒÀñ¶ÀòÀò)Àò{Àò°Àò¹ÀòÇÀòöÀó=ÀóXÀóªÀóÛÀóäÀóëÀôÀô2Àô@ÀôqÀôxÀôŒÀô‘Àô“ÀôÓÀôáÀõBÀõ—ÀõÄÀöÀöPÀö–ÀöëÀöõÀöüÀ÷XÀ÷¶À÷ÖÀø	Àø_Àø’Àø´ÀøÓÀùÀù1Àù~ÀùÀùÂÀùÏÀùÚÀú	Àú[ÀúŠÀúÁÀúàÀûÀû>ÀûŠÀûšÀûÎÀûÛÀûæÀüÀüCÀüsÀüzÀü’ÀüÁÀüÏÀı ÀıÀıÀı Àı"ÀıFÀıTÀı£ÀıŞÀşÀş;ÀşnÀşuÀş¢ÀşÑÀÿÀÿÀÿ
-ÀÿÀÿYÀÿŸÀÿŞÀ À AÀ HÀ À ¦À ÈÀ ãÀÀAÀnÀ¾ÀäÀÀWÀÀ®ÀóÀÀKÀ’ÀÂÀïÀ@ÀzÀ¦ÀÀ?ÀkÀÍÀÔÀüÀÀ1À6À8ÀEÀYÀ‘ÀÔÀÛÀÀ-ÀCÀHÀJÀ™À ÀïÀ1À8À‰ÀÀ¬ÀßÀáÀ	!À	(À	xÀ	±À	¿À
-À
-UÀ
-ZÀ
-\À
-™À
- À
-òÀ@À“ÀİÀÀÀmÀ¿ÀÍÀ(À5À—ÀŸÀ·ÀÛÀùÀÀaÀ©ÀÀ7À9ÀqÀ¥ÀıÀÀ?ÀbÀ‰À´ÀÈÀåÀÀÀ5ÀRÀuÀ’À»ÀàÀÀ%ÀLÀgÀ—À«À¸ÀÛÀÀ-ÀAÀ_À~À‹À²ÀÏÀüÀ!À*ÀJÀZÀcÀÀ–À˜À³À×ÀûÀÀÀ@ÀNÀ|ÀƒÀ¤ÀñÀBÀ‘À½ÀÂÀÄÀÀZÀaÀ©ÀûÀ<À™ÀªÀ¾ÀÀ5À>À¡ÀµÀÀÀãÀ1À‚ÀÂÀÀ,ÀzÀªÀ²ÀÀ.À]À•ÀĞÀ À:ÀsÀÕÀÀDÀ~À ÀÚÀÀNÀqÀyÀÀÀÀ À 6À ‰À °À!À!FÀ!NÀ!˜À!½À!ÅÀ!êÀ" À"aÀ"ŸÀ"ôÀ#RÀ#|À#ŸÀ#ÆÀ#êÀ$À$@À$cÀ$À$¯À$ëÀ%À%3À%PÀ%lÀ%yÀ%¡À%ÄÀ%àÀ&À&7À&kÀ&À&À&¹À&ÆÀ&ÏÀ&ÖÀ&èÀ'À'"À'PÀ'WÀ'xÀ'’À'—À'šÀ'œÀ'çÀ'öÀ(DÀ(FÀ(“À(±À(¶À(ÅÀ(ÊÀ)À)-À)lÀ)…À)µÀ)¹À)»À)øÀ)ıÀ*?À*tÀ*yÀ*ºÀ*ûÀ+À+@À+ŒÀ+“À+×À,!À,gÀ,«À,õÀ-À-À-QÀ-XÀ-¡À-éÀ.3À.~À.ËÀ/À/À/À/À/oÀ/œÀ/¡À0À0FÀ0“À0ÖÀ1À1	À1OÀ1À1ƒÀ1ßÀ1ıÀ2À2DÀ2QÀ2£À2¥À2÷À3À3À3WÀ3eÀ3ŸÀ3¬À3íÀ41À4sÀ4ÀÀ4ÈÀ4ûÀ5À5À5À5À5jÀ5À5£À6À6UÀ6¦À6¼À7À7:À7JÀ7vÀ7‘À7˜À7šÀ7çÀ8À8	À8fÀ8ÁÀ9À9À9aÀ9hÀ9ÃÀ9ÔÀ9ÛÀ:À:oÀ:ËÀ:ßÀ;4À;XÀ;]À;_À;lÀ;¹À<À<À<À<À<cÀ<»À<×À<ÜÀ=/À=ˆÀ=À=ŞÀ>2À>À>ĞÀ?À?À?!À?yÀ?­À?²À@À@À@À@3À@yÀ@¥À@ªÀA ÀAÀAÀA%ÀA*ÀA{ÀA­ÀAİÀB<ÀB>ÀBxÀB®ÀB°ÀBìÀBóÀC%ÀC<ÀC>ÀCKÀC“ÀC–ÀC˜ÀCÚÀD4ÀDfÀDlÀDnÀD{ÀD²ÀDÙÀEÀE_ÀEfÀEkÀEmÀEzÀEÀE±ÀEÇÀEÌÀEÎÀEÛÀFÀFVÀF[ÀF^ÀF`ÀF±ÀFÔÀGÀGZÀG_ÀGaÀG’ÀG”ÀGÅÀHÀHCÀHjÀH¬ÀH±ÀH³ÀHÀÀHÜÀHúÀI7ÀI|ÀI¦ÀIµÀI¼ÀIçÀIìÀIîÀIûÀJÀJOÀJvÀJŒÀJ‘ÀJ“ÀJ ÀJÖÀJØÀJåÀKÀKÀKÀKzÀKÀKÍÀLÀLoÀLÀL“ÀLåÀMHÀMqÀMÁÀMÈÀMüÀN ÀN"ÀNˆÀN§ÀNªÀN¬ÀNüÀO
-ÀOÀOPÀOÀOÃÀOÅÀP ÀP'ÀP…ÀPâÀQÀQ$ÀQ|ÀQ~ÀQÜÀRÀRÀRoÀR|ÀRÀSÀS$ÀSQÀSVÀSXÀS‰ÀS©ÀS®ÀS°ÀSËÀSØÀSìÀTÀT/ÀT4ÀT6ÀT’ÀT°ÀT·ÀTîÀTûÀU(ÀUJÀUOÀUR   €­/// @docImport 'package:flutter/material.dart';
-/// @docImport 'package:flutter_test/flutter_test.dart';
-///
-/// @docImport 'editable_text.dart';
-/// @docImport 'text.dart';h  ~  •  À  é  ‚  ‚=  ‚f  ‚›  ‚³  ‚É  ‚ò  ƒ  ƒ&  ƒB  ƒ\  ƒ}  ƒ—  ƒ³  ƒË  „  „'  „B  „g  „†      ©ª ©º      ©Â©Â	©È   ©Ò©Ò©×   ©ğ©ğ©õ   ªªAª
-   ªMªMªR   ªkªkªy   ª‘ª‘ªŸ ª#ª=ª>¨ü¨ü° €›/// Create a new [SelectableRegion] widget.
-///
-/// The [selectionControls] are used for building the selection handles and
-/// toolbar for mobile devices.  ¬2ª²–¬2I/// The configuration for the magnifier used with selections in this region.
-///
-/// By default, [SelectableRegion]'s [TextMagnifierConfiguration] is disabled.
-/// For a version of [SelectableRegion] that adapts automatically to the
-/// current platform, consider [SelectionArea].
-///
-/// {@macro flutter.widgets.magnifier.intro} ¬¬OJ¬,/// {@macro flutter.widgets.Focus.focusNode} ­¬ €ƒ­g/// The child widget this selection area applies to.
-///
-/// {@macro flutter.widgets.ProxyWidget.child} ­”­*|­”</// {@macro flutter.widgets.EditableText.contextMenuBuilder} ®µ­­®µ€Ü/// The delegate to build the selection handles and toolbar for mobile
-/// devices.
-///
-/// The [emptyTextSelectionControls] global variable provides a default
-/// [TextSelectionControls] implementation with no controls. ¯$®Íi¯$-/// Called when the selected content changes.     ²ÿ²ÿ,³   ³2³2³H   ³U³U!³k   ³}³}³”  ¯=¯=‹z²ßƒK/// Returns the [ContextMenuButtonItem]s representing the buttons in this
-/// platform's default selection menu.
-///
-/// For example, [SelectableRegion] uses this to generate the default buttons
-/// for its context menu.
-///
-/// See also:
-///
-/// * [SelectableRegionState.contextMenuButtonItems], which gives the
-///   [ContextMenuButtonItem]s for a specific SelectableRegion.
-/// * [EditableText.getEditableButtonItems], which performs a similar role but
-///   for content that is both selectable and editable.
-/// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
-///   take a list of [ContextMenuButtonItem]s with
-///   [AdaptiveTextSelectionToolbar.buttonItems].
-/// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the button
-///   Widgets for the current platform given [ContextMenuButtonItem]s.  º½º¾º½º½Lºà  †½†½´O¨Ï¡Q/// A widget that introduces an area for user selections.
-///
-/// Flutter widgets are not selectable by default. Wrapping a widget subtree
-/// with a [SelectableRegion] widget enables selection for widgets in the
-/// subtree that participate in selection. For example, [Text] widgets
-/// automatically look for selectable regions to enable selection, while widgets
-/// such as [RichText] must be configured with a [SelectionRegistrar] and
-/// [RichText.selectionColor]. The wrapped subtree can be selected by users
-/// using mouse or touch gestures, e.g. users can select widgets by holding the
-/// mouse left-click and dragging across widgets, or they can use long press
-/// gestures to select words on touch devices.
-///
-/// A [SelectableRegion] widget requires configuration; in particular specific
-/// [selectionControls] must be provided.
-///
-/// The [SelectionArea] widget from the [material] library configures a
-/// [SelectableRegion] in a platform-specific manner (e.g. using a Material
-/// toolbar on Android, a Cupertino toolbar on iOS), and it may therefore be
-/// simpler to use that widget rather than using [SelectableRegion] directly.
-///
-/// ## An overview of the selection system.
-///
-/// Every [Selectable] under the [SelectableRegion] can be selected. They form a
-/// selection tree structure to handle the selection.
-///
-/// The [SelectableRegion] is a wrapper over [SelectionContainer]. It listens to
-/// user gestures and sends corresponding [SelectionEvent]s to the
-/// [SelectionContainer] it creates.
-///
-/// A [SelectionContainer] is a single [Selectable] that handles
-/// [SelectionEvent]s on behalf of child [Selectable]s in the subtree. It
-/// creates a [SelectionRegistrarScope] with its [SelectionContainer.delegate]
-/// to collect child [Selectable]s and sends the [SelectionEvent]s it receives
-/// from the parent [SelectionRegistrar] to the appropriate child [Selectable]s.
-/// It creates an abstraction for the parent [SelectionRegistrar] as if it is
-/// interacting with a single [Selectable].
-///
-/// The [SelectionContainer] created by [SelectableRegion] is the root node of a
-/// selection tree. Each non-leaf node in the tree is a [SelectionContainer],
-/// and the leaf node is a leaf widget whose render object implements
-/// [Selectable]. They are connected through [SelectionRegistrarScope]s created
-/// by [SelectionContainer]s.
-///
-/// Both [SelectionContainer]s and the leaf [Selectable]s need to register
-/// themselves to the [SelectionRegistrar] from the
-/// [SelectionContainer.maybeOf] if they want to participate in the selection.
-/// The [BuildContext] used with [SelectionContainer.maybeOf] must be below the
-/// [SelectionContainer], [SelectableRegion], or [SelectionArea] that provides
-/// the registrar in the widget tree.
-///
-/// An example selection tree will look like:
-///
-/// {@tool snippet}
-///
-/// ```dart
-/// MaterialApp(
-///   home: SelectableRegion(
-///     selectionControls: materialTextSelectionControls,
-///     child: Scaffold(
-///       appBar: AppBar(title: const Text('Flutter Code Sample')),
-///       body: ListView(
-///         children: const <Widget>[
-///           Text('Item 0', style: TextStyle(fontSize: 50.0)),
-///           Text('Item 1', style: TextStyle(fontSize: 50.0)),
-///         ],
-///       ),
-///     ),
-///   ),
-/// )
-/// ```
-/// {@end-tool}
-///
-///
-///               SelectionContainer
-///               (SelectableRegion)
-///                  /         \
-///                 /           \
-///                /             \
-///           Selectable          \
-///      ("Flutter Code Sample")   \
-///                                 \
-///                          SelectionContainer
-///                              (ListView)
-///                              /       \
-///                             /         \
-///                            /           \
-///                     Selectable        Selectable
-///                     ("Item 0")         ("Item 1")
-///
-///
-/// ## Making a widget selectable
-///
-/// Some leaf widgets, such as [Text], have all of the selection logic wired up
-/// automatically and can be selected as long as they are under a
-/// [SelectableRegion].
-///
-/// To make a custom selectable widget, its render object needs to mix in
-/// [Selectable] and implement the required APIs to handle [SelectionEvent]s
-/// as well as paint appropriate selection highlights.
-///
-/// The render object also needs to register itself to a [SelectionRegistrar].
-/// For the most cases, one can use [SelectionRegistrant] to auto-register
-/// itself with the register returned from [SelectionContainer.maybeOf] as
-/// seen in the example below.
-///
-/// {@tool dartpad}
-/// This sample demonstrates how to create an adapter widget that makes any
-/// child widget selectable.
-///
-/// ** See code in examples/api/lib/widgets/selectable_region/selectable_region.0.dart **
-/// {@end-tool}
-///
-/// ## Complex layout
-///
-/// By default, the screen order is used as the selection order. If a group of
-/// [Selectable]s needs to select differently, consider wrapping them with a
-/// [SelectionContainer] to customize its selection behavior.
-///
-/// {@tool dartpad}
-/// This sample demonstrates how to create a [SelectionContainer] that only
-/// allows selecting everything or nothing with no partial selection.
-///
-/// ** See code in examples/api/lib/widgets/selection_container/selection_container.0.dart **
-/// {@end-tool}
-///
-/// In the case where a group of widgets should be excluded from selection under
-/// a [SelectableRegion], consider wrapping that group of widgets using
-/// [SelectionContainer.disabled].
-///
-/// {@tool dartpad}
-/// This sample demonstrates how to disable selection for a Text in a Column.
-///
-/// ** See code in examples/api/lib/widgets/selection_container/selection_container_disabled.0.dart **
-/// {@end-tool}
-///
-/// To create a separate selection system from its parent selection area,
-/// wrap part of the subtree with another [SelectableRegion]. The selection of the
-/// child selection area can not extend past its subtree, and the selection of
-/// the parent selection area can not extend inside the child selection area.
-///
-/// ## Selection status
-///
-/// A [SelectableRegion]s [SelectableRegionSelectionStatus] is used to indicate whether
-/// the [SelectableRegion] is actively changing the selection, or has finalized it. For
-/// example, during a mouse click + drag, the [SelectableRegionSelectionStatus] will be
-/// set to [SelectableRegionSelectionStatus.changing], and when the mouse click is released
-/// the status will be set to [SelectableRegionSelectionStatus.finalized].
-///
-/// The default value of [SelectableRegion]s selection status
-/// is [SelectableRegionSelectionStatus.finalized].
-///
-/// To access the [SelectableRegionSelectionStatus] of a parent [SelectableRegion]
-/// use [SelectableRegionSelectionStatusScope.maybeOf] and retrieve the value from
-/// the [ValueListenable].
-///
-/// One can also listen for changes to the [SelectableRegionSelectionStatus] by
-/// adding a listener to the [ValueListenable] retrieved from [SelectableRegionSelectionStatusScope.maybeOf]
-/// through [ValueListenable.addListener]. In Stateful widgets this is typically
-/// done in [State.didChangeDependencies]. Remove the listener when no longer
-/// needed, typically in your Stateful widgets [State.dispose] method through
-/// [ValueListenable.removeListener].
-///
-/// ## Tests
-///
-/// In a test, a region can be selected either by faking drag events (e.g. using
-/// [WidgetTester.dragFrom]) or by sending intents to a widget inside the region
-/// that has been given a [GlobalKey], e.g.:
-///
-/// ```dart
-/// Actions.invoke(key.currentContext!, const SelectAllTextIntent(SelectionChangedCause.keyboard));
-/// ```
-///
-/// See also:
-///
-///  * [SelectionArea], which creates a [SelectableRegion] with
-///    platform-adaptive selection controls.
-///  * [SelectableText], which enables selection on a single run of text.
-///  * [SelectionHandler], which contains APIs to handle selection events from the
-///    [SelectableRegion].
-///  * [Selectable], which provides API to participate in the selection system.
-///  * [SelectionRegistrar], which [Selectable] needs to subscribe to receive
-///    selection events.
-///  * [SelectionContainer], which collects selectable widgets in the subtree
-///    and provides api to dispatch selection event to the collected widget.
-///  * [SelectionListener], which enables accessing the [SelectionDetails] of
-///    the selectable subtree it wraps.  €©»ÿÀ CÊ»é»ş»ê»ğ»ö»ı»÷¼¼¼¼+¼B¼,¼<¼A¼=¼a¼J¼c¼s¼¼t¼ˆ¼¼‰¼Ì¼–¼Î¼Ş½‹¼ç½½>½½?½ƒ½J½Y½d½f½u½v½º½“½¼½Ì¾n½Õ½õ¾½ö¾¾f¾)¾8¾C¾E¾T¾U¾–¾v¾˜¾¨¿?¾±¾Ñ¾ò¾Ò¾ó¿7¾ş¿¿¿¿)¿*¿g¿G¿i¿yÀ @¿‚¿§¿È¿¨¿ÉÀ @¿Ô¿ã¿î¿ğ¿ÿÀ @ À @IÀ @"À @KÀ @[À @şÀ @dÀ @‰À @±À @ŠÀ @²À @öÀ @½À @ÌÀ @×À @ÙÀ @èÀ @éÀ A&À AÀ A(À A8À AÔÀ AAÀ AfÀ A‡À AgÀ AˆÀ AÌÀ A“À A¢À A­À A¯À A¾À A¿À B	À AÜÀ BÀ BÀ BˆÀ B$À BLÀ BzÀ BMÀ B{À B€À B|À B·À BÀ B¹À BÉÀ CpÀ BÒÀ B÷À CÀ BøÀ C À ChÀ C+À C:À CEÀ CGÀ CVÀ CWÀ C…À CxÀ C‡À C•À C£À C–À C¤À CÄÀ C¥À C­À C¯»Ş»¹ˆ»Ş À D9À D:À DÀ D8À DÀ D À CüÀ CÒiÀ Cü  À DRÀ D@#À DR À DÀ D™À DšÀ DxÀ Dh3À Dx À DÆÀ DÏÀ DĞÀ D°À D 1À D° À DúÀ EÀ EÀ DæÀ DÖ/À Dæ À EFÀ EfÀ EgÀ E1À E
-^À E1  À EÊÀ E¾À EÊ  À F‘À F„À F‘  À F·À F¦%À F· À IŞÀ I÷À IøÀ IÈÀ IW€¢À IÈT/// The text processing service used to retrieve the native text processing actions.À J‘À J’À J~À JÀ JÀ JhÀ J €“À JhF/// The list of native text processing actions provided by the engine. À JâÀ J×À Jâ À LÀ LGÀ LHÀ LIÀ LJÀ KıÀ Ks€ØÀ KıW/// Notifies its listeners when the selection state in this [SelectableRegion] changes.À MÀ MÀ M;À MÀ M À M"À LñÀ LR€êÀ Lñ€ˆ/// Preserves the selection status scope and root selection container when the
-/// desktop web context menu wrapper is added or removed.À _nÀ _\À ^É€ªÀ _\€‡/// Whether the Shift key was pressed when the most recent [PointerDownEvent]
-/// was tracked by the [BaseTapAndDragGestureRecognizer]. À _áÀ _Ù%À _á  À `€À `m)À `€  À }òÀ }êÀ }ò  À »íÀ »åÀ »í À ¼wÀ ¼TÀ ¼O-À ¼T  À ÄZÀ ÄRÀ ÄZ À ÄìÀ ÄÇÀ ÄÂ/À ÄÇ  À ËhÀ Ë\-À Ëh  À ËšÀ Ë+À Ëš  À_ÀYÀ_  À­À¥&À­ À4>À4?À4IÀ4²À4PÀ4zÀ4·À4¸À4èÀ4îÀ4şÀ5À4ÿÀ5À5À4ÕÀ4>€ËÀ4Õ    À EÜÀ EÜ€¢À Eå    À FÒÀ FÒ›À G°7/// Whether the native browser context menu is enabled.  À HÿÀ I À HsÀ Hs€ŞÀ I+€‚/// The [SelectionOverlay] that is currently visible on the screen.
-///
-/// Can be null if there is no visible [SelectionOverlay].   À JöÀ JöwÀ K    À ¼À ¼DÀ ¼    À ÄvÀ ÄvHÀ Ä    À—À—ƒ¼À€Ä/// {@macro flutter.widgets.EditableText.getAnchors}
-///
-/// See also:
-///
-///  * [contextMenuButtonItems], which provides the [ContextMenuButtonItem]s
-///    for the default context menu buttons.   ÀrÀrŠ÷À(ƒe/// Returns the [ContextMenuButtonItem]s representing the buttons in this
-/// platform's default selection menu.
-///
-/// See also:
-///
-/// * [SelectableRegion.getSelectableButtonItems], which performs a similar role,
-///   but for any selectable text, not just specifically SelectableRegion.
-/// * [EditableTextState.contextMenuButtonItems], which performs a similar role
-///   but for content that is not just selectable but also editable.
-/// * [contextMenuAnchors], which provides the anchor points for the default
-///   context menu.
-/// * [AdaptiveTextSelectionToolbar], which builds the toolbar itself, and can
-///   take a list of [ContextMenuButtonItem]s with
-///   [AdaptiveTextSelectionToolbar.buttonItems].
-/// * [AdaptiveTextSelectionToolbar.getAdaptiveButtons], which builds the
-///   button Widgets for the current platform given [ContextMenuButtonItem]s.   À%oÀ%o‚ëÀ%    À(`À(`€¦À(©:/// The line height at the start of the current selection.   À)À)€ À)S8/// The line height at the end of the current selection.   À)²À)²ƒÀÀ*L/// Returns the local coordinates of the endpoints of the current selection.  À.JÀ.KÀ.UÀ.¾À.\À.†À.ÃÀ.ÄÀ.JÀ.J€£À.Ù   À.óÀ.ôÀ.şÀ/gÀ/À//À/lÀ/mÀ.óÀ.ó€¥À/‚  ?  À MCÀ MDÀ MQÀ MRÀ MCÀ MC‚2À Mc    À O{À O{À P q/// Query the engine to initialize the list of text processing actions to show
-/// in the text selection toolbar.  À PÀ PÀ P«À P¬À PÀ PƒÀ P½    À SêÀ SêÀ Sû À SºÀ S»À SÈÀ SÉÀ SºÀ Sº‚¸À SÚ À V“À V“À V“   À V¥À V¥À V¯  À VxÀ Vx€ŸÀ V‚    À WÀ W…&À W"    À \IÀ \I‚hÀ \N    À `ÁÀ `Á#À `Ó  À `À `’À `©    À b5À b59À b:    À eCÀ eCÀ eG  À eÀ e‰gÀ e"    À n‹À n‹ƒ‹À n    À rÀ r€İÀ r!    À rÿÀ rÿ<À s    À sAÀ sAŠ£À sF    À ~+À ~+À ~>  À ~À ~GÀ ~    À ‹oÀ ‹oÀ ‹ƒ  À ‹TÀ ‹T‚À ‹Y    À †À †À ›  À jÀ j½À o    À ›FÀ ›FÀ ›X  À ›-À ›-„°À ›2    À ŸúÀ ŸúÀ    À ŸãÀ Ÿã‰§À Ÿè    À ©À ©gÀ ©•    À «À «À «3  À ªıÀ ªı‚À «    À ­§À ­§"À ­Â  À ­‚À ­‚ À ­‡    À ®ÆÀ ®ÆÀ ®Ú  À ®¨À ®¨À ®­    À ¯ëÀ ¯ëÀ ¯û  À ¯ÈÀ ¯ÈÀ ¯Í    À ±‡À ±‡À ±–  À ±lÀ ±lŠJÀ ±q    À ½ÍÀ ½Í À ½Ş  À ¼ƒÀ ¼ƒ…šÀ ½­/// Sends end [SelectionEdgeUpdateEvent] to the selectable subtree.
-///
-/// If the selectable subtree returns a [SelectionResult.pending], this method
-/// continues to send [SelectionEdgeUpdateEvent]s every frame until the result
-/// is not pending or users end their gestures.   À Â6À Â6À ÂE  À Â#À Â#¨À Â(    À ÃÑÀ ÃÑ{À ÃÖ    À ÆFÀ ÆF À ÆW  À ÄøÀ Äø…°À Æ$/// Sends start [SelectionEdgeUpdateEvent] to the selectable subtree.
-///
-/// If the selectable subtree returns a [SelectionResult.pending], this method
-/// continues to send [SelectionEdgeUpdateEvent]s every frame until the result
-/// is not pending or users end their gestures.   À Ê®À Ê®À Ê³    À ËêÀ ËêÀ Ëû  À ËÀÀ ËÀ‚YÀ ËÅ    À ÎJÀ ÎJÀ Î\  À ÎÀ ÎƒÀ Î$    À ÑaÀ ÑaÀ Ñr  À Ñ9À Ñ9‚MÀ Ñ>    À ÓµÀ ÓµÀ ÓÇ  À ÓŒÀ ÓŒƒÀ Ó‘    À ÖÁÀ ÖÁÀ ÖÈ   À ÖäÀ ÖäÀ Öó  À Ö–À Ö–ƒ_À Ö¤    À ÙûÀ Ùû…†À Ú     À ß‡À ß‡‚À ßŒ    À âÀ â¬À â¤x/// Shows the selection handles.
-///
-/// Returns true if the handles are shown, false if the handles can't be
-/// shown.   À åeÀ åeÀ åm  À ãÌÀ ãÌ†ÏÀ åWm/// Shows the text selection toolbar.
-///
-/// If the parameter `location` is set, the toolbar will be shown at the
-/// location. Otherwise, the toolbar location will be calculated based on the
-/// handles' locations. The `location` is in the coordinates system of the
-/// [Overlay].
-///
-/// Returns true if the toolbar is shown, false if the toolbar can't be shown.   À ğãÀ ğãÀ ğó   À ñ À ñ À ñ   À ñÀ ñ À ñ/ À ñÀ ê¡À ê¡ˆÀ ğÏ…Î/// Sets or updates selection end edge to the `offset` location.
-///
-/// A selection always contains a select start edge and selection end edge.
-/// They can be created by calling both [_selectStartTo] and [_selectEndTo], or
-/// use other selection APIs, such as [_selectWordAt] or [selectAll].
-///
-/// This method sets or updates the selection end edge by sending
-/// [SelectionEdgeUpdateEvent]s to the child [Selectable]s.
-///
-/// If `continuous` is set to true and the update causes scrolling, the
-/// method will continue sending the same [SelectionEdgeUpdateEvent]s to the
-/// child [Selectable]s every frame until the scrolling finishes or a
-/// [_finalizeSelection] is called.
-///
-/// The `continuous` argument defaults to false.
-///
-/// The `offset` is in global coordinates.
-///
-/// Provide the `textGranularity` if the selection should not move by the default
-/// [TextGranularity.character]. Only [TextGranularity.character] and
-/// [TextGranularity.word] are currently supported.
-///
-/// See also:
-///  * [_selectStartTo], which sets or updates selection start edge.
-///  * [_finalizeSelection], which stops the `continuous` updates.
-///  * [clearSelection], which clears the ongoing selection.
-///  * [_selectWordAt], which selects a whole word at the location.
-///  * [_selectParagraphAt], which selects an entire paragraph at the location.
-///  * [_collapseSelectionAt], which collapses the selection at the location.
-///  * [selectAll], which selects the entire content.   À øıÀ øıÀ ù   À ùÀ ùÀ ù   À ù8À ù8 À ùI À ù,À ò¹À ò¹ˆÀ øç…Î/// Sets or updates selection start edge to the `offset` location.
-///
-/// A selection always contains a select start edge and selection end edge.
-/// They can be created by calling both [_selectStartTo] and [_selectEndTo], or
-/// use other selection APIs, such as [_selectWordAt] or [selectAll].
-///
-/// This method sets or updates the selection start edge by sending
-/// [SelectionEdgeUpdateEvent]s to the child [Selectable]s.
-///
-/// If `continuous` is set to true and the update causes scrolling, the
-/// method will continue sending the same [SelectionEdgeUpdateEvent]s to the
-/// child [Selectable]s every frame until the scrolling finishes or a
-/// [_finalizeSelection] is called.
-///
-/// The `continuous` argument defaults to false.
-///
-/// The `offset` is in global coordinates.
-///
-/// Provide the `textGranularity` if the selection should not move by the default
-/// [TextGranularity.character]. Only [TextGranularity.character] and
-/// [TextGranularity.word] are currently supported.
-///
-/// See also:
-///  * [_selectEndTo], which sets or updates selection end edge.
-///  * [_finalizeSelection], which stops the `continuous` updates.
-///  * [clearSelection], which clears the ongoing selection.
-///  * [_selectWordAt], which selects a whole word at the location.
-///  * [_selectParagraphAt], which selects an entire paragraph at the location.
-///  * [_collapseSelectionAt], which collapses the selection at the location.
-///  * [selectAll], which selects the entire content.   À ıgÀ ıgÀ ıw  À úÛÀ úÛƒ<À ıQ‚L/// Collapses the selection at the given `offset` location.
-///
-/// The `offset` is in global coordinates.
-///
-/// See also:
-///  * [_selectStartTo], which sets or updates selection start edge.
-///  * [_selectEndTo], which sets or updates selection end edge.
-///  * [_finalizeSelection], which stops the `continuous` updates.
-///  * [clearSelection], which clears the ongoing selection.
-///  * [_selectWordAt], which selects a whole word at the location.
-///  * [_selectParagraphAt], which selects an entire paragraph at the location.
-///  * [selectAll], which selects the entire content.   ÀÀÀ#  À şÀ ş„ºÀƒ¨/// Selects a whole word at the `offset` location.
-///
-/// The `offset` is in global coordinates.
-///
-/// If the whole word is already in the current selection, selection won't
-/// change. One call [clearSelection] first if the selection needs to be
-/// updated even if the word is already covered by the current selection.
-///
-/// One can also use [_selectEndTo] or [_selectStartTo] to adjust the selection
-/// edges after calling this method.
-///
-/// See also:
-///  * [_selectStartTo], which sets or updates selection start edge.
-///  * [_selectEndTo], which sets or updates selection end edge.
-///  * [_finalizeSelection], which stops the `continuous` updates.
-///  * [clearSelection], which clears the ongoing selection.
-///  * [_collapseSelectionAt], which collapses the selection at the location.
-///  * [_selectParagraphAt], which selects an entire paragraph at the location.
-///  * [selectAll], which selects the entire content.   À†À†À–  ÀİÀİ„rÀrƒY/// Selects the entire paragraph at the `offset` location.
-///
-/// The `offset` is in global coordinates.
-///
-/// If the paragraph is already in the current selection, selection won't
-/// change. One call [clearSelection] first if the selection needs to be
-/// updated even if the paragraph is already covered by the current selection.
-///
-/// One can also use [_selectEndTo] or [_selectStartTo] to adjust the selection
-/// edges after calling this method.
-///
-/// See also:
-///  * [_selectStartTo], which sets or updates selection start edge.
-///  * [_selectEndTo], which sets or updates selection end edge.
-///  * [_finalizeSelection], which stops the `continuous` updates.
-///  * [clearSelection], which clear the ongoing selection.
-///  * [_selectWordAt], which selects a whole word at the location.
-///  * [selectAll], which selects the entire content.   ÀUÀU‚2À	"¬/// Stops any ongoing selection updates.
-///
-/// This method is different from [clearSelection] that it does not remove
-/// the current selection. It only stops the continuous updates.
-///
-/// A continuous update can happen as result of calling [_selectStartTo] or
-/// [_selectEndTo] with `continuous` sets to true which causes a [Selectable]
-/// to scroll. Calling this method will stop the update as well as the
-/// scrolling.   À	À	7À	Ô>/// Removes the ongoing selection for this [SelectableRegion].   À
-ÊÀ
-Ê€ÙÀ
-×    À©À©€èÀ¶    À¡À¡À¦  ÀzÀz‚İÀ    À}À}À   ÀšÀšÀŸ  À]À]‚BÀb    ÀõÀõÀú  ÀÒÀÒ„oÀ×    À/½À/½À/Â À/À/ŸÀ/ĞÀ/À/€®À/°    À0pÀ0pÀ0~  À0RÀ0R€ÖÀ0Z    À1KÀ1KÀ1b À1.À1/À1.À1.«À1@    À3xÀ3xÀ3 À2ßÀ2àÀ2êÀ3SÀ2ñÀ3À3XÀ3YÀ2ßÀ2ßYÀ3j    À5©À5©À5¶ À5À5À5À5„À5"À5LÀ5‰À5ŠÀ5À5€ñÀ5›    À6ŸÀ6ŸÀ6µ À6À6À6À6{À6À6CÀ6€À6À6À6€ÏÀ6’    À7‚À7‚À7“   À7šÀ7šÀ7° À6ÜÀ6İÀ6çÀ7PÀ6îÀ7À7UÀ7VÀ6ÜÀ6ÜÀ7g    À8”À8”À8ª À7÷À7øÀ8À8kÀ8	À83À8pÀ8qÀ7÷À7÷€ÚÀ8Š    À9À9À9 À8şÀ8ÿÀ8şÀ8ş€ûÀ9    À:À:À:# À9ÿÀ: À9ÿÀ9ÿ€áÀ:   À:æÀ:çÀ:ôÀ:õÀ:æÀ:æ‚êÀ;    À=şÀ=şÀ> À=ÖÀ=×À=äÀ=åÀ=ÖÀ=Ö…ÍÀ=ø  »»À–»;#/// State for a [SelectableRegion]. ÀDÖÀDÖÀDÖ       ÀEÀEÀE   ÀE&ÀE&ÀE4  ÀEÀE8ÀE    ÀE`ÀE`ÀEb   ÀEkÀEkÀEy ÀEDÀEEÀEDÀED€×ÀEY  ÀCªÀCª‚tÀDÃ/// An action that does not override any [Action.overridable] in the subtree.
-///
-/// If this action is invoked by an [Action.overridable], it will immediately
-/// invoke the [Action.overridable] and do nothing else. Otherwise, it will call
-/// [invokeAction].  ÀFn ÀF~      ÀFÀF
-ÀF„  ÀFnÀFn    ÀF­ÀF‘!ÀF­      ÀFØÀFØÀFì   ÀFõÀFõÀG ÀF¹ÀFºÀF¹ÀF¹€ÀFË  ÀF"ÀF"*ÀF(   ÀG¤ ÀG¸      ÀG¹ÀG¹
-ÀG¾  ÀG¤ÀG¤!    ÀGçÀGË!ÀGç      ÀHÀHÀH*   ÀH3ÀH3ÀHA ÀGóÀGôÀGóÀGórÀH  ÀGPÀGPÀGV   ÀHã ÀI      ÀIÀI
-ÀI	   ÀIÀIÀI  ÀHãÀHãJ  ÀH“ÀH“&ÀH“  ÀIOÀI3!ÀIO  ÀIoÀIY!ÀIo      ÀI ÀI ÀI¢   ÀI«ÀI«ÀI¹ ÀIÀI‚ÀIÀI€ŒÀI“  ÀHlÀHl¤ÀHr   ÀJ’ ÀJ·      ÀJ¸ÀJ¸
-ÀJ½   ÀJÅÀJÅÀJÓ  ÀJ’ÀJ’O  ÀJ@ÀJ@(ÀJ@  ÀKÀJç!ÀK  ÀK#ÀK!ÀK#      ÀKTÀKTÀKV   ÀK_ÀK_ÀKm ÀK5ÀK6ÀK5ÀK5€şÀKG  ÀJÀJ‚"ÀJ   ÀL» ÀLã      ÀLäÀLä
-ÀLé  ÀL»ÀL»5  ÀLiÀLi(ÀLi  ÀMÀLö!ÀM      ÀM=ÀM=ÀM?   ÀMHÀMHÀMV ÀMÀMÀMÀM€ôÀM0  ÀL:ÀL:ÛÀL@   ÀTÀTÀTÀTÀTÀSëÀS”~ÀSë=/// The set of [Selectable]s that have received start events.ÀT‘ÀT’ÀT…ÀTÀT†ÀTnÀTzÀTn;/// The set of [Selectable]s that have received end events. ÀTæÀTšnÀTæ@/// The global position of the last selection start edge update. ÀUYÀUjÀUY>/// The global position of the last selection end edge update.     ÀXŠÀXŠÀX   ÀXªÀXªÀX° ÀXZÀX[ÀU€ÀU€„TÀXm‚¯/// Tracks whether a selection edge update event for a given [Selectable] was received.
-///
-/// When `forEnd` is true, the [Selectable] will be registered as having received
-/// an end event. When false, the [Selectable] is registered as having received
-/// a start event.
-///
-/// When `forEnd` is null, the [Selectable] will be registered as having received both
-/// start and end events.
-///
-/// Call this method when a [SelectionEvent] is dispatched to a child selectable managed
-/// by this delegate.
-///
-/// Subclasses should call [clearInternalSelectionStateForSelectable] to clean up any state
-/// added by this method, for example when removing a [Selectable] from this delegate.  À\~À\ÀYÚÀYÚ„¤À\‘‚‚/// Updates the internal selection state after a [SelectionEvent] that
-/// selects a boundary such as: [SelectWordSelectionEvent],
-/// [SelectParagraphSelectionEvent], and [SelectAllSelectionEvent].
-///
-/// Call this method after determining the new selection as a result of
-/// a [SelectionEvent] that selects a boundary. The [currentSelectionStartIndex]
-/// and [currentSelectionEndIndex] should be set to valid values at the time
-/// this method is called.
-///
-/// Subclasses should call [clearInternalSelectionStateForSelectable] to clean up any state
-/// added by this method, for example when removing a [Selectable] from this delegate.   À_FÀ_F+À_V   À_xÀ_xÀ_† À_À_À^„À^„ÎÀ_€/// Updates the last selection edge location of the edge specified by `forEnd`
-/// to the provided `globalSelectionEdgeLocation`.   À`XÀ`X…6À`ß{/// Updates the last selection edge locations of both start and end selection
-/// edges based on their [SelectionGeometry].  Àf“Àf”Àe”Àe”ØÀf¦€ï/// Clears the internal selection state.
-///
-/// This indicates that no [Selectable] child under this delegate
-/// has received start or end events, and resets any tracked global
-/// locations for start and end [SelectionEdgeUpdateEvent]s.   ÀiÀiÀi ÀhÒÀhÓÀgrÀgr‚ÀhåJ/// Clears the internal selection state for a given [Selectable].
-///
-/// This indicates that the given `selectable` has neither received a
-/// start or end [SelectionEdgeUpdateEvent]s.
-///
-/// Subclasses should call this method to clean up state added in
-/// [didReceiveSelectionEventFor] and [didReceiveSelectionBoundaryEvents].   Ài¨Ài¨Ài³ ÀiÀiÀiÀi€Ài¡    ÀjRÀjRÀjj Àj%Àj&Àj%Àj%€ÒÀjB    Àk+Àk+ÀkD ÀjıÀjşÀjıÀjı€ÕÀk    ÀlÀl#Àl) ÀkØÀkÙÀkØÀkØ€äÀkõ    ÀlôÀlôÀm ÀlÂÀlÃÀlÂÀlÂ€ÒÀlß    ÀmÑÀmÑÀmê ÀmšÀm›ÀmšÀmš8Àm·   ÀnØÀnÙÀnØÀnØ\Ànê    ÀouÀouÀo€   ÀoŒÀoŒÀo› Ào:Ào;Ào:Ào:ƒõÀoW    Àu‚Àu‚Àu Àu]Àu^Às5Às5…šÀuo‚	/// Ensures the `selectable` child has received the most up to date selection events.
-///
-/// This method is called when:
-///   1. A new [Selectable] is added to the delegate, and its screen location
-///   falls into the previous selection.
-///   2. Before a [SelectionEvent] of type
-///   [SelectionEventType.startEdgeUpdate], [SelectionEventType.endEdgeUpdate],
-///   [SelectionEventType.granularlyExtendSelection], or
-///   [SelectionEventType.directionallyExtendSelection] is dispatched
-///   to a [Selectable] child.  ÀxÕÀxÖÀxÕÀxÕƒÀxç  ÀNÀN­ÏÀS<…/// A delegate that manages updating multiple [Selectable] children where the
-/// [Selectable]s do not change or move around frequently.
-///
-/// This delegate keeps track of the [Selectable]s that received start or end
-/// [SelectionEvent]s and the global locations of those events to accurately
-/// synthesize [SelectionEvent]s for children [Selectable]s when needed.
-///
-/// When a new [SelectionEdgeUpdateEvent] is dispatched to a [Selectable], this
-/// delegate checks whether the [Selectable] has already received a selection
-/// update for each edge that currently exists, and synthesizes an event for the
-/// edges that have not yet received an update. This synthesized event is dispatched
-/// before dispatching the new event.
-///
-/// For example, if we have an existing start edge for this delegate and a [Selectable]
-/// child receives an end [SelectionEdgeUpdateEvent] and the child hasn't received a start
-/// [SelectionEdgeUpdateEvent], we synthesize a start [SelectionEdgeUpdateEvent] for the
-/// child [Selectable] and dispatch it before dispatching the original end [SelectionEdgeUpdateEvent].
-///
-/// See also:
-///
-///  * [MultiSelectableSelectionContainerDelegate], for the class that provides
-///  the main implementation details of this [SelectionContainerDelegate].  À}ñ À~      À}¦À}¦€ê G/// Creates an instance of [MultiSelectableSelectionContainerDelegate]. ÀÀÀ~öÀÀ~÷À~èÀ~–nÀ~è=/// Gets the list of [Selectable]s this delegate is managing.À9ÀÀ‚1ÀÑ/// The number of additional pixels added to the selection handle drawable
-/// area.
-///
-/// Selection handles that are outside of the drawable area will be hidden.
-/// That logic prevents handles that get scrolled off the viewport from being
-/// drawn on the screen.
-///
-/// The drawable area = current rectangle of [SelectionContainer] +
-/// _kSelectionHandleDrawableAreaPadding on each side.
-///
-/// This was an eyeballed value to create smooth user experiences.À‰ÀŠÀ¶À·À›ÀCuÀ›B/// The current [Selectable] that contains the selection end edge.À‚À‚À‚6À‚7À‚À¿yÀ‚D/// The current [Selectable] that contains the selection start edge. À‚JÀ‚?À‚J  À‚lÀ‚`"À‚l  À‚’À‚‡À‚’  À‚²À‚¦ À‚² À‚îÀ‚ÒÀ‚Í&À‚Ò ÀƒÀ‚ıÀ‚ø'À‚ı Àƒ@Àƒ)Àƒ$!Àƒ) ÀƒsÀƒtÀƒgÀƒrÀƒhÀƒZÀƒJ+ÀƒZ ÀƒÀƒÀƒ|'Àƒ À—hÀ—nÀ—À—¿À—†À—À—’À—À—¤À—¦À—µÀ—¶À—SÀ—AÀ—S   À–şÀ–ÿÀ–şÀ–ş?À—!   ÀšÔÀšÕÀš>Àš>€ãÀšı€‰/// The compare function this delegate used for determining the selection
-/// order of the selectables.
-///
-/// Defaults to screen order.  ÀÇÀÇÀÆÁÀÆÁXÀÇ¤€Á/// The total length of the content under this [SelectionContainerDelegate].
-///
-/// This value is derived from the [Selectable.contentLength] of each [Selectable]
-/// managed by this delegate. %   ÀƒÀÀƒÀÀƒË ÀƒªÀƒ«ÀƒªÀƒª€¦Àƒ¼    À„oÀ„oÀ„z À„VÀ„WÀ„VÀ„VŠÀ„h    À…æÀ…æ€†À†3D/// Notifies this delegate that layout of the container has changed.   À†rÀ†rƒÀÀ†w    ÀŠ8ÀŠ8€¥ÀŠ=    ÀŠãÀŠã‰|ÀŠè    À”|À”|À”‡  À”eÀ”eäÀ”j   À–•À––À–£À–¤À–OÀ–O€©À–ºB/// Called when this delegate finishes updating the [Selectable]s.   À—ÇÀ—ÇKÀ˜J/// Updates the [value] in this class and notifies listeners if necessary.   À™4À™4À™?  À™À™ À™$    À›FÀ›FÀ›Q   À›TÀ›TÀ›_  À›'À›'À›2    ÀÜÀÜÀá   ÀäÀäÀé  ÀœËÀœËƒIÀÉ€ã/// Compares two rectangles in the screen order solely by their vertical
-/// positions.
-///
-/// Returns positive if a is lower, negative if a is higher, 0 if their
-/// order can't be determine solely by their vertical position.   À¡À¡À¡    À¡#À¡#À¡(  À À ‚ÕÀ¡€Ô/// Compares two rectangles in the screen order by their horizontal positions
-/// assuming one of the rectangles enclose the other rect vertically.
-///
-/// Returns positive if a is lower, negative if a is higher.   À¢õÀ¢õvÀ¢ú   À¤·À¤¸À¤qÀ¤q‘#À¤×B/// Gets the combined [SelectionGeometry] for child [Selectable]s.   À·ÈÀ·ÈÀ·Ì   À·ÚÀ·ÚÀ·Ş  À·–À·–XÀ·š    À¹À¹À¹"   À¹/À¹/À¹: À¸ôÀ¸õÀ¸ôÀ¸ô'À¹    Àº!Àº!ŠmÀ»€G/// Pushes both handle layers to the selectables that contain selection edges.
-///
-/// This method needs to be called every time the selectables that contain the
-/// selection edges change, i.e. [currentSelectionStartIndex] or
-/// [currentSelectionEndIndex] changes. Otherwise, the handle may be painted
-/// in the wrong place.  ÀÄÎÀÄÏÀÄ”ÀÄ”‚'ÀÄì6/// Copies the selected contents of all [Selectable]s.   ÀÉ¬ÀÉ¬ÀÉÁ  ÀÈÀÈŠšÀÉ—R/// This method calculates a local [SelectedContentRange] based on the list
-/// of [selections] that are accumulated from the [Selectable] children under this
-/// delegate. This calculation takes into account the accumulated content
-/// length before the active selection, and returns null when either selection
-/// edge has not been set.  ÀÓÈÀÓÉÀÒ¿ÀÒ¿‚/ÀÓë€ù/// Returns a [SelectedContentRange] considering the [SelectedContentRange]
-/// from each [Selectable] child managed under this delegate.
-///
-/// When nothing is selected or either selection edge has not been set,
-/// this method will return `null`.   ÀÖJÀÖJƒIÀÖO    ÀÙùÀÙùÀÚ ÀÙËÀÙÌÀÙ™ÀÙ™|ÀÙé./// Selects all contents of all [Selectable]s.   ÀÛ£ÀÛ£ÀÛ¨  ÀÛ‹ÀÛ‹€öÀÛ    ÀÜ­ÀÜ­ÀÜ¼  ÀÜ‡ÀÜ‡§ÀÜ—    ÀëÍÀëÍÀëæ ÀëÀëŸÀë4Àë4€éÀë¼c/// Selects a word in a [Selectable] at the location
-/// [SelectWordSelectionEvent.globalPosition].   ÀìËÀìË#Àìé Àì—Àì˜Àì#Àì#€ıÀìµm/// Selects a paragraph in a [Selectable] at the location
-/// [SelectParagraphSelectionEvent.globalPosition].   Àí¢Àí¢Àí¶ ÀíoÀípÀí&Àí&ÀíE/// Removes the selection of all [Selectable]s this delegate manages.   Àï+Àï+$ÀïJ ÀîíÀîîÀî­Àî­…âÀï</// Extend current selection in a certain [TextGranularity].   ÀõÀõ'Àõ8 ÀôÕÀôÖÀô•Àô•ˆ‰Àôó</// Extend current selection in a certain [TextGranularity].   Àı€Àı€Àı™ ÀıHÀıIÀı$Àı$âÀıf /// Updates the selection edges.   Àÿ@Àÿ@ÀÿO ÀÿÀÿÀÿÀÿ‡(Àÿ)   À:À;À:À:ÀL    ÀÆÀÆÀÑ À À¡ÀLÀL‘À³>/// Ensures the [Selectable] child has received up to date selection event.
-///
-/// This method is called when a new [Selectable] is added to the delegate,
-/// and its screen location falls into the previous selection.
-///
-/// Subclasses are responsible for updating the selection of this newly added
-/// [Selectable].   À	ïÀ	ïÀ	ú   À
-À
-À
- À	³À	´ÀãÀãuÀ	Ñ€Ã/// Dispatches a selection event to a specific [Selectable].
-///
-/// Override this method if subclasses need to generate additional events or
-/// treatments prior to sending the [SelectionEvent].   ÀîÀîÀ   ÀÀÀ  À
-^À
-^ŒbÀß‚O/// Initializes the selection of the selectable children.
-///
-/// The goal is to find the selectable child that contains the selection edge.
-/// Returns [SelectionResult.end] if the selection edge ends on any of the
-/// children. Otherwise, it returns [SelectionResult.previous] if the selection
-/// does not reach any of its children. Returns [SelectionResult.next]
-/// if the selection reaches the end of its children.
-///
-/// Ideally, this method should only be called twice at the beginning of the
-/// drag selection, once for start edge update event, once for end edge update
-/// event.   À_À_Àx   À€À€À  ÀÆÀÆÏÀNe/// Adjusts the selection based on the drag selection update event if there
-/// is already a selectable child that contains the selection edge.
-///
-/// This method starts by sending the selection event to the current
-/// selectable that contains the selection edge, and finds forward or backward
-/// if that selectable no longer contains the selection edge. À{ìÀ{ìÀ «¬À};9/// A delegate that handles events and updates for multiple [Selectable]
-/// children.
-///
-/// Updates are optimized by tracking which [Selectable]s reside on the edges of
-/// a selection. Subclasses should implement [ensureChildUpdated] to describe
-/// how a [Selectable] should behave when added to a selection.  À0ØÀ1 À1      À0ØÀ0Ø-À1  À1UÀ1tÀ1uÀ1+À1sÀ1+   À2FÀ2GÀ1…À1…À2w€´/// The current value of the [SelectableRegionSelectionStatus] of the [SelectableRegion]
-/// that owns this object.
-///
-/// Defaults to [SelectableRegionSelectionStatus.finalized].   À3qÀ3q)À3‘ À3YÀ3ZÀ2§À2§‚oÀ3k€¥/// Sets the [SelectableRegionSelectionStatus] for the [SelectableRegion] that
-/// owns this object.
-///
-/// Listeners are notified even if the value did not change.  À/À/…ûÀ0R"/// Notifies its listeners when the [SelectableRegion] that created this object
-/// is changing or finalizes its selection.
-///
-/// To access the [_SelectableRegionSelectionStatusNotifier] from the nearest [SelectableRegion]
-/// ancestor, use [SelectableRegionSelectionStatusScope.maybeOf].  À7À74À76      À7>À7>	À7D   À7NÀ7N%À7\   À7zÀ7zÀ7‰  À7
-À7
-€ŒÀ75   À8úÀ7œuÀ8ú/// Tracks updates to the [SelectableRegionSelectionStatus] of the owning
-/// [SelectableRegion].
-///
-/// Listeners will be called even when the value of the [SelectableRegionSelectionStatus]
-/// does not change. The selection under the [SelectableRegion] still may have changed.     À:²À:²À:¿  À9À9‚CÀ:ªC/// The closest instance of this class that encloses the given context.
-///
-/// If there is no enclosing [SelectableRegion] or [SelectionArea] widget, then null is
-/// returned.
-///
-/// Calling this method will create a dependency on the closest
-/// [SelectableRegionSelectionStatusScope] in the [context], if there is one.   À;†À;†.À;« À;aÀ;bÀ;aÀ;a€¥À;s  À5À5†ìÀ6È—/// Notifies its listeners when the selection under a [SelectableRegion] or
-/// [SelectionArea] is being changed or finalized.
-///
-/// Use [SelectableRegionSelectionStatusScope.maybeOf], to access the [ValueListenable] of type
-/// [SelectableRegionSelectionStatus] under a [SelectableRegion]. Its listeners
-/// will be called even when the value of the [SelectableRegionSelectionStatus]
-/// does not change.  ÀAå ÀAö      ÀAøÀAø	ÀAş   ÀBÀBÀB   ÀB$ÀB$ÀB2  ÀA¯ÀA¯€‹ ,/// Create a new [SelectionListener] widget.  ÀBšÀB@kÀBš6/// Notifies listeners when the selection has changed. ÀC4ÀB²€‡ÀC4k/// The child widget this selection listener applies to.
-///
-/// {@macro flutter.widgets.ProxyWidget.child}    ÀC@ÀCAÀC@ÀC@QÀCf  À<À<‡‡ÀA…O/// A [SelectionContainer] that allows the user to access the [SelectionDetails] and
-/// listen to selection changes for the child subtree it wraps under a [SelectionArea]
-/// or [SelectableRegion].
-///
-/// The selection updates are provided through the [selectionNotifier], to listen
-/// to these updates attach a listener through [SelectionListenerNotifier.addListener].
-///
-/// This widget does not listen to selection changes of nested [SelectionArea]s
-/// or [SelectableRegion]s in its subtree because those widgets are self-contained
-/// and do not bubble up their selection. To listen to selection changes of a
-/// [SelectionArea] or [SelectableRegion] under this [SelectionListener], add
-/// an additional [SelectionListener] under each one.
-///
-/// {@tool dartpad}
-/// This example shows how to use [SelectionListener] to access the [SelectionDetails]
-/// under a [SelectionArea] or [SelectableRegion].
-///
-/// ** See code in examples/api/lib/material/selection_area/selection_area.1.dart **
-/// {@end-tool}
-///
-/// {@tool dartpad}
-/// This example shows how to color the active selection red under a
-/// [SelectionArea] or [SelectableRegion].
-///
-/// ** See code in examples/api/lib/material/selection_area/selection_area.2.dart **
-/// {@end-tool}
-///
-/// See also:
-///
-///   * [SelectableRegion], which provides an overview of the selection system.  ÀDÀD1ÀDhÀD8ÀDIÀDKÀDQÀDRÀDÀCÜ€ÀD      ÀD’ÀD’ÀD¤ ÀDpÀDqÀDpÀDp€ùÀD‚   ÀEoÀEpÀEoÀEo[ÀE    ÀEêÀEêÀE÷ ÀEĞÀEÑÀEĞÀEĞ€‰ÀEä  ÀC˜ÀC˜‚ÄÀC   ÀFÖ ÀFğ      ÀFòÀFò ÀG   ÀFÖÀFÖ€‡    ÀGvÀGc,ÀGv  ÀG°ÀG–,ÀG°   ÀJ•ÀJ–ÀJ•ÀJ•?ÀJ¼   ÀJÚÀJÛÀJÚÀJÚ8ÀJû     ÀGÙÀGÙ%ÀGó  ÀGÇÀGÇ€èÀGÌ   ÀHµÀH¶ÀHµÀHµ5ÀHÇ   ÀIğÀIñÀIğÀIğ€ŸÀJ  ÀF`ÀF`„µÀFl       ÀMsÀMs€«ÀN€/// The computed selection range of the owning [SelectionListener]s subtree.
-///
-/// Returns `null` if there is nothing selected.   ÀN$ÀN$€ÀNb/// The status that indicates whether there is a selection and whether the selection is collapsed.   ÀKÀKƒÀM]‚%/// A read-only interface for accessing the details of a selection under a [SelectionListener].
-///
-/// This includes information such as the status of the selection indicating
-/// if it is collapsed or uncollapsed, the [SelectedContentRange] that includes
-/// the start and end offsets of the selection local to the [SelectionListener]
-/// that reports this object.
-///
-/// This object is typically accessed by providing a [SelectionListenerNotifier]
-/// to a [SelectionListener] and retrieving the value from [SelectionListenerNotifier.selection].   ÀO®ÀO’.ÀO®    ÀOÇÀOÇ³ÀPù/// The details of the selection under the [SelectionListener] that owns this notifier.
-///
-/// Throws an exception if this notifier has not been registered to a [SelectionListener].
-/// To check if a notifier has been registered to a [SelectionListener] use [registered].   ÀQ€ÀQ€€ÀQçZ/// Whether this [SelectionListenerNotifier] has been registered to a [SelectionListener].    ÀR>ÀR>,ÀRY  ÀRÀR>ÀR    ÀSZÀSZRÀS_   ÀSÍÀSÎÀSÍÀSÍeÀSß    ÀUÀUÀU ÀTğÀTñÀT8ÀT8ÀU€«/// Calls the listener every time the [SelectionGeometry] of the selection changes under
-/// a [SelectionListener].
-///
-/// Listeners can be removed with [removeListener]. ÀN¬ÀN¬†¤ÀO\€Ÿ/// Notifies listeners when the selection under a [SelectionListener] has been
-/// changed.
-///
-/// This object is typically provided to a [SelectionListener].    À+BÀ+B½À,÷Ÿ/// Indicates that the selection under a [SelectableRegion] is changing.
-///
-/// A [SelectableRegion]s selection is changing when it is being
-/// updated by user through selection gestures and keyboard shortcuts.
-/// For example, during a text selection drag with a click + drag,
-/// a [SelectableRegion]s selection is considered changing until
-/// the user releases the click, then it will be considered finalized. À-À-‚À/î/// Indicates that the selection under a [SelectableRegion] is finalized.
-///
-/// A [SelectableRegion]s selection is finalized when it is no longer
-/// being updated by the user through selection gestures or keyboard
-/// shortcuts. For example, the selection will be finalized on a mouse
-/// drag end, touch long press drag end, a single click to collapse the
-/// selection, a double click/tap to select a word, ctrl + A / cmd + A to
-/// select all, or a triple click/tap to select a paragraph.    À)»À)»…_À+T/// The status of the selection under a [SelectableRegion].
-///
-/// This value can be accessed for a [SelectableRegion] by using
-/// [SelectableRegionSelectionStatusScope.maybeOf].
-///
-/// This value under a [SelectableRegion] is updated frequently
-/// during selection gestures such as clicks and taps to select
-/// and keyboard shortcuts.      …8…™…%…7…&…=…N…O…Y…j…k…v…‡…ˆ…„ê€°… †µ†Œ†9†Œ   À'œÀ'œ€¦À'şW/// The length of the content that can be selected, and the range that is
-/// selected.  À(FÀ(FqÀ)5€ß/// Signature for a widget builder that builds a context menu for the given
-/// [SelectableRegionState].
-///
-/// See also:
-///
-///  * [EditableTextContextMenuBuilder], which performs the same role for
-///    [EditableText].   €²  package:flutter/material.dart  €ã  &package:flutter_test/flutter_test.dart  "  editable_text.dart  H  	text.dart • =€ˆ€§€©€Ú?\fh~“•Àé‚‚=‚f‚™‚›‚³‚É‚òƒƒ&ƒBƒ\ƒ}ƒ—ƒ³ƒË„„'„B„g„†„µ„·„Ğ„è„ê…;…W…t…™……Ÿ…î†=††»†½†ø†ı‡K‡–‡Şˆ0ˆ{ˆÈ‰‰g‰—‰œ‰ìŠŠŠeŠ²‹ ‹O‹T‹‹†‹ØŒŒŒfŒªŒĞŒÕb²T£ĞÕ'v½-2~³‘‘T‘¤‘Ë‘Ğ‘ÿ’’’’+’=’\’—’±’ö““8“y“º“Ê“Ø“ä“î“õ“ş””””?”e”‡”ª”Î”ó••@•q••Ê•÷–%–[–’–—–œ–¿–Ä——X—q—v—Á˜˜G˜L˜œ˜è™4™T™Y™n™»™Ù™Şš9šJšOšfškš»›	›H›M›b›¯›ö›ûœZœkœpœÂ/4I˜fºŸ
-ŸYŸ^ŸwŸ|ŸÕ . ‡ ä¡0¡5¡t¡©¡®¢¢V¢r¢w¢È£6£ˆ£×¤&¤M¤R¤`¤e¤·¥	¥7¥<¥I¥®¥·¥¼¥Ë¥Ğ¦¦?¦Š¦Ş¦ú§K§š§´¨¨Q¨ ¨É¨ú©)©0©©¢©¾©Î©ìªªIªgªª§ª®ª°« ««Y«¥«Ø«ß¬¬K¬M¬}¬œ¬¬Ö¬İ­­&­(­h­©­«­õ®®®W®—®É®Ë®ü¯9¯;¯ˆ¯²¯¹°
-°'°.°?°F°°Ò±$±_±±±ç²²p²º²û³.³Q³y³³¦³ô´1´g´Š´´Èµ&µIµnµ‘µ½¶¶g¶—¶Ü···P·R·˜·ï·ñ¸C¸Š¸¸Ã¹#¹T¹«¹Äº#ºUº¬º´º¹º»ºÈ»»»»5»r»’»·¼¼F¼’¼á½B½Q½}½‡½½Ï¾!¾0¾`¾j¾r¾«¾ö¿¿1¿;¿C¿|¿Ì¿ÛÀ @À @À @À @^À @µÀ @ÄÀ @ğÀ @úÀ AÀ A;À A‹À AšÀ AÆÀ AĞÀ AØÀ BÀ B„À BŒÀ BÌÀ C#À C2À CbÀ ClÀ CtÀ CÈÀ CÎÀ CĞÀ DÀ D>À DfÀ DÀ DÔÀ EÀ EkÀ E¼À EØÀ EÚÀ FÀ FEÀ F€À F‚À F¤À FÎÀ FĞÀ GÀ GNÀ G’À G¥À GËÀ GÜÀ HÀ H;À HoÀ HqÀ H¸À H¿À HıÀ IÀ ISÀ IUÀ I­À IüÀ IşÀ JHÀ J–À J˜À JÕÀ JôÀ KÀ KoÀ KqÀ KÌÀ LÀ LNÀ LPÀ L¢À LßÀ M?À MAÀ MOÀ M\À MrÀ MŠÀ M¼À MàÀ NÀ NÀ NKÀ NÀ NÉÀ NöÀ O8À OFÀ ORÀ OrÀ OwÀ OyÀ OËÀ OñÀ P#À PEÀ P”À P™À P›À P©À P¶À PØÀ PüÀ Q"À QFÀ QfÀ QvÀ QšÀ Q¼À QŞÀ RÀ RÀ RÀ RÀ RhÀ R°À RÕÀ RüÀ SÀ SÀ S>À SeÀ SªÀ S±À S¶À S¸À SÆÀ SÓÀ T	À T0À TdÀ TªÀ TéÀ UÀ U/À U|À U¿À UÈÀ UüÀ V?À V_À VhÀ VoÀ VtÀ VvÀ VÁÀ WÀ WÀ WÀ W;À W\À WqÀ W¿À XÀ XXÀ XzÀ XÃÀ XÌÀ Y À YpÀ Y½À ZÀ Z[À Z®À ZÿÀ [$À [?À [“À [¿À [ÈÀ [òÀ \9À \@À \EÀ \GÀ \jÀ \¬À \ìÀ ]À ]kÀ ]´À ]¼À ^À ^1À ^SÀ ^aÀ ^†À ^§À ^®À ^³À ^µÀ ^ÅÀ ^ÇÀ _À _UÀ _vÀ _xÀ _¿À _×À `À `À `SÀ `kÀ `™À `›À `éÀ aÀ a0À aFÀ anÀ a”À aÂÀ açÀ bÀ b%À b,À b1À b3À b_À b¶À cÀ cÀ cÀ ckÀ cpÀ crÀ cÃÀ dÀ dhÀ d®À d´À eÀ eÀ eTÀ etÀ ešÀ e¾À eâÀ fFÀ f•À fâÀ gÀ g;À gFÀ g”À gêÀ h5À hÀ hÔÀ iÀ iLÀ idÀ i–À i½À iñÀ jÀ jaÀ j·À k	À kUÀ k¨À kòÀ l À l8À ljÀ l‘À lÅÀ låÀ mÀ m+À myÀ mÏÀ n#À nIÀ n{À n‚À n‡À n‰À n±À nèÀ o3À o`À oÀ oÌÀ oÚÀ pÀ p#À pWÀ p‹À pÇÀ pôÀ q)À q`À q‘À q¼À qùÀ rÀ rÀ rÀ rÀ r7À r‰À rãÀ röÀ rûÀ rıÀ sÀ s8À s=À s?À sgÀ sÀÀ tÀ tyÀ t»À uÀ uIÀ uhÀ uÃÀ uüÀ vÀ v#À vaÀ vwÀ v»À w	À wLÀ wÀ wÒÀ xÀ xVÀ xÀ xàÀ yÀ yaÀ y£À yÈÀ zÀ zVÀ zƒÀ z¸À zïÀ { À {KÀ {ˆÀ {–À {¢À {ÙÀ |$À |QÀ |pÀ |¬À |ºÀ |íÀ }À }BÀ }‹À }ÇÀ }ÕÀ }áÀ }æÀ }èÀ ~À ~JÀ ~vÀ ~ÄÀ ~ÓÀ ~÷À !À IÀ qÀ •À æÀ ûÀ €À €5À €[À €ƒÀ €ŸÀ €îÀ ?À À ·À åÀ ‚?À ‚gÀ ‚¤À ‚şÀ ƒÀ ƒ#À ƒBÀ ƒ…À ƒİÀ ƒèÀ ƒ÷À „!À „EÀ „£À „ıÀ …7À …MÀ …\À …˜À …ğÀ †DÀ †cÀ †rÀ †šÀ †ÂÀ †èÀ ‡À ‡6À ‡rÀ ‡ÊÀ ‡ÕÀ ‡äÀ ˆÀ ˆ6À ˆ^À ˆ‚À ˆÕÀ ‰À ‰YÀ ‰œÀ ‰öÀ ŠÀ Š+À ŠQÀ ŠyÀ ŠºÀ ‹À ‹À ‹$À ‹KÀ ‹PÀ ‹RÀ ‹À ‹İÀ ‹ìÀ Œ<À ŒˆÀ Œ›À Œ¦À ŒßÀ 3À :À aÀ fÀ hÀ §À õÀ À TÀ  À ³À ¾À À [À jÀ ”À ¼À äÀ 8À oÀ ÍÀ êÀ ‘À ‘>À ‘vÀ ‘ˆÀ ‘âÀ ‘ñÀ ’À ’0À ’YÀ ’•À ’ÂÀ “À “BÀ “{À “£À “²À “ÍÀ “üÀ ”À ”SÀ ”cÀ ”»À •À •.À •=À •cÀ •‰À •±À •ÌÀ •ûÀ –À –RÀ –bÀ –ºÀ –ÅÀ –ÔÀ –şÀ —&À —NÀ —rÀ —ÃÀ —íÀ ˜@À ˜]À ˜À ˜±À ˜îÀ ™ À ™ZÀ ™iÀ ™À ™µÀ ™İÀ ™øÀ š'À šHÀ šƒÀ š“À šëÀ šöÀ šıÀ ›$À ›)À ›+À ›dÀ ›‘À ›æÀ œ6À œ‰À œÛÀ œüÀ DÀ jÀ À ²À åÀ  À À &À FÀ yÀ ”À ŸÀ ÁÀ ãÀ ŸÀ ŸYÀ ŸiÀ ŸpÀ Ÿ‹À Ÿ²À ŸÚÀ ŸßÀ ŸáÀ  À  OÀ   À  ëÀ ¡-À ¡€À ¡ŸÀ ¡¼À ¡ÌÀ ¡åÀ ¡îÀ ¡ıÀ ¢À ¢RÀ ¢aÀ ¢‹À ¢³À ¢ÛÀ ¢ÿÀ £À £^À £¶À £ÜÀ ¤À ¤*À ¤oÀ ¤zÀ ¤‰À ¤×À ¥À ¥)À ¥QÀ ¥wÀ ¥ÍÀ ¦!À ¦@À ¦_À ¦nÀ ¦’À ¦¸À ¦ÕÀ §6À §NÀ §_À §±À ¨À ¨$À ¨3À ¨YÀ ¨À ¨§À ¨ïÀ ©À ©&À ©1À ©8À ©`À ©‡À ©ŒÀ ©À ©¹À ©çÀ ©öÀ ©ıÀ ªFÀ ªˆÀ ª¯À ªíÀ ªôÀ ªùÀ ªûÀ «?À «eÀ «…À «¹À ¬	À ¬UÀ ¬¨À ¬øÀ ­4À ­KÀ ­RÀ ­yÀ ­~À ­€À ­ÎÀ ®(À ®xÀ ®ŸÀ ®¤À ®¦À ®æÀ ¯À ¯(À ¯PÀ ¯ŒÀ ¯£À ¯ªÀ ¯¿À ¯ÄÀ ¯ÆÀ °À °`À °¤À °øÀ ±*À ±@À ±IÀ ±PÀ ±cÀ ±hÀ ±jÀ ±¢À ±÷À ²HÀ ²…À ²¥À ²ËÀ ²ïÀ ³À ³7À ³‰À ³ÊÀ ´/À ´bÀ ´nÀ ´¯À µÀ µ0À µsÀ µÀ µĞÀ µıÀ ¶À ¶À ¶bÀ ¶‚À ¶ÂÀ ¶äÀ ·JÀ ·dÀ ·wÀ ·‚À ·ÂÀ ·äÀ ¸À ¸À ¸2À ¸=À ¸À ¸ĞÀ ¹5À ¹hÀ ¹tÀ ¹¶À ¹ÿÀ º
-À ºÀ ºaÀ º‰À ºÙÀ ºşÀ »;À »PÀ »ŒÀ »³À »¸À »ºÀ »áÀ »ãÀ ¼À ¼MÀ ¼À ¼À ¼ÈÀ ¼ÏÀ ½!À ½sÀ ½¦À ½óÀ ¾@À ¾ŒÀ ¾ÜÀ ¿%À ¿pÀ ¿À ¿†À ¿´À ¿àÀ ÀÀ À@À ÀNÀ À\À À€À À°À ÀıÀ Á/À ÁBÀ ÁMÀ Á€À ÁËÀ ÂÀ ÂÀ ÂÀ ÂÀ Â!À ÂQÀ ÂsÀ Â™À ÂøÀ ÃÀ Ã@À ÃWÀ Ã^À ÃyÀ Ã À ÃÈÀ ÃÍÀ ÃÏÀ Ã÷À Ä&À ÄIÀ ÄNÀ ÄPÀ ÄtÀ ÄÀÀ ÄôÀ ÄöÀ Å?À ÅFÀ Å˜À ÅêÀ ÆÀ ÆlÀ Æ¹À ÇÀ ÇUÀ ÇÀ ÇíÀ ÇüÀ ÈÀ È1À È_À È–À ÈÁÀ ÈÏÀ ÈİÀ ÉÀ É3À É€À É´À ÉÇÀ ÉÒÀ ÊÀ ÊTÀ ÊÀ ÊÀ Ê¥À ÊªÀ Ê¬À ÊÖÀ ËÀ Ë*À Ë/À Ë1À ËXÀ ËZÀ ËŒÀ Ë¼À Ë¾À ÌÀ ÌJÀ ÌLÀ Ì«À ÌóÀ ÍXÀ ÍZÀ ÍÀ ÍçÀ ÍïÀ ÎÀ ÎÀ ÎÀ ÎhÀ ÎÄÀ ÏÀ ÏYÀ ÏxÀ Ï¥À Ï÷À Ğ À Ğ"À ĞKÀ Ğ±À Ğ¹À ĞàÀ Ñ0À Ñ5À Ñ7À Ñ~À Ñ¿À ÒÀ ÒdÀ ÒÇÀ ÒÉÀ ÒğÀ ÓTÀ Ó\À ÓƒÀ ÓˆÀ ÓŠÀ ÓÓÀ Ô+À ÔvÀ ÔÀÀ ÔİÀ ÕÀ ÕXÀ ÕÀ ÕÀ ÕªÀ ÖÀ ÖÀ Ö=À ÖÀ Ö’À Ö”À Ö½À ÖàÀ ×À ×À ×dÀ ×·À ×èÀ Ø)À ØOÀ ØwÀ Ø»À ØÅÀ ØçÀ ØïÀ ØñÀ ÙÀ ÙAÀ Ù^À ÙŸÀ ÙêÀ ÙòÀ Ù÷À ÙùÀ ÚÀ ÚHÀ ÚnÀ Ú}À Ú„À ÚÕÀ Û"À ÛMÀ ÛfÀ Û‡À Û×À ÜÀ Ü\À Ü£À ÜÏÀ İÀ İYÀ İšÀ İİÀ ŞÀ Ş6À ŞjÀ ŞŠÀ Ş¨À ŞÜÀ ßÀ ß8À ßvÀ ß~À ßƒÀ ß…À ß©À ßÏÀ ßŞÀ ßåÀ àÀ àaÀ à®À àÆÀ áÀ áUÀ áŸÀ áßÀ âÀ âÀ âÀ â<À âCÀ âÀ âÀ â¶À âÜÀ ãÀ ãÀ ã À ã"À ãLÀ ãaÀ ãhÀ ãjÀ ãŠÀ ã±À ãÃÀ ãÈÀ ãÊÀ ãóÀ ãúÀ äFÀ ä—À äåÀ ä÷À äşÀ åPÀ å{À åÂÀ å×À åŞÀ åàÀ æ2À æƒÀ æÔÀ ç À çbÀ ç…À çšÀ ç¡À ç£À çÉÀ çëÀ çòÀ çôÀ è(À èuÀ èÄÀ éÀ éXÀ éÀ é•À éœÀ éÀ éÅÀ éÇÀ éìÀ êÀ ê9À êtÀ ê~À ê†À ê˜À êÀ êŸÀ êãÀ êêÀ ë9À ëŒÀ ëÕÀ ëÜÀ ì!À ì`À ìgÀ ì²À íÀ íKÀ írÀ íyÀ í­À í´À íâÀ íéÀ î>À î‡À î¾À îÅÀ îÖÀ ïÀ ïdÀ ï¤À ïëÀ ğ>À ğÀ ğÈÀ ğßÀ ğüÀ ñÀ ñAÀ ñIÀ ñaÀ ñÀ ñíÀ ñ÷À òÀ òÀ ò9À ò`À ò©À ò°À òµÀ ò·À òıÀ óÀ óSÀ ó¦À óïÀ óöÀ ô=À ô|À ôƒÀ ôÎÀ õÀ õgÀ õÀ õ•À õÉÀ õĞÀ õşÀ öÀ öZÀ ö£À öÚÀ öáÀ öòÀ ÷6À ÷|À ÷¼À øÀ øVÀ ø§À øàÀ øùÀ ùÀ ù4À ù[À ùcÀ ù{À ù§À ú	À úÀ ú"À ú)À úWÀ ú€À úËÀ úÒÀ ú×À úÙÀ ûÀ ûÀ ûMÀ ûTÀ ûeÀ û­À ûñÀ ü7À üwÀ ü¾À ıÀ ıJÀ ıƒÀ ı±À ıÌÀ ıñÀ şÀ şÀ şÀ şQÀ şXÀ ş†À şÀ şÛÀ ÿ'À ÿtÀ ÿ{À ÿÎÀ ÿöÀ ÿıÀ À VÀ šÀ àÀ ÀqÀÄÀıÀ/À]ÀxÀÔÀÙÀÛÀÀ ÀNÀUÀ¢ÀîÀ@ÀGÀšÀÂÀÉÀÚÀ"ÀfÀ¬ÀëÀ2ÀkÀ¢ÀĞÀëÀLÀQÀSÀÀ†ÀÔÀÀÀnÀ¿À		À	À	:À	^À	„À	‰À	‹À	ÍÀ	èÀ
-À
-/À
-SÀ
-šÀ
-ÁÀ
-ÆÀ
-ÈÀ
-èÀ.ÀGÀVÀ]À À¥À§ÀÈÀÀ'À6À=ÀÀ“À•ÀÍÀÔÀåÀìÀ<ÀlÀ¤ÀÖÀ9ÀÀçÀÀ+À2ÀsÀªÀÇÀòÀÀHÀPÀUÀWÀxÀ²ÀİÀÀÀ'ÀxÀÅÀÿÀÀZÀuÀƒÀÆÀÍÀÀTÀYÀ[À«À×À
-ÀÀ ÀJÀqÀŒÀÈÀëÀõÀıÀ$ÀtÀœÀ¡À£ÀÎÀĞÀÀ9ÀHÀOÀ¦ÀéÀ ÀZÀ¢ÀíÀ&ÀYÀaÀ‹ÀµÀŞÀúÀ+ÀaÀÀ—ÀŸÀÆÀÀ>ÀCÀEÀnÀpÀ½ÀçÀîÀÿÀÀ[À©ÀüÀDÀ”À«ÀıÀ3ÀhÀµÀÀBÀyÀ­ÀÁÀÓÀÕÀÀ7À_À‡À¦ÀşÀ .À RÀ sÀ ™À ¿À çÀ!À!À!À!1À![À!ƒÀ!§À!ÏÀ"À",À"RÀ"zÀ"”À"°À"»À"ÅÀ"ÚÀ"íÀ"ïÀ#)À#SÀ#{À#£À#ÂÀ$À$JÀ$nÀ$À$µÀ$ÛÀ%À%À%*À%4À%fÀ%kÀ%mÀ%³À%çÀ&-À&FÀ&aÀ&hÀ&jÀ&­À&ÅÀ&åÀ'À'&À'_À'‹À'æÀ(À(À(!À(-À(7À(>À(WÀ(\À(^À(œÀ(½À)À)À)
-À)FÀ)eÀ)©À)®À)°À* À*5À*†À*ÓÀ*şÀ+QÀ+¢À+ÚÀ, À,BÀ,†À,À,À,ÄÀ-À-JÀ-TÀ-[À-oÀ-tÀ-vÀ-ŸÀ-âÀ.À.FÀ.HÀ.XÀ.‚À.¼À.ÁÀ.ÎÀ.ïÀ.ñÀ/À/+À/eÀ/jÀ/wÀ/šÀ/œÀ/©À/ÚÀ0À0À0BÀ0IÀ0NÀ0PÀ0‰À0ÂÀ0İÀ0ñÀ0øÀ1%À1*À1,À19À1mÀ1„À1ÏÀ2À2À20À27À2^À2®À2ÖÀ2ÛÀ2İÀ2íÀ3À3QÀ3VÀ3cÀ3˜À3¦À3½À4À45À4:À4<À4LÀ4vÀ4°À4µÀ4ÂÀ5À5À5À5HÀ5‚À5‡À5”À5ÃÀ5şÀ6À6À6À6?À6yÀ6~À6‹À6¿À6ÓÀ6ØÀ6ÚÀ6êÀ7À7NÀ7SÀ7`À7ºÀ7îÀ7óÀ7õÀ8À8/À8iÀ8nÀ8{À8ºÀ8ÎÀ8ÓÀ8ÕÀ8úÀ8üÀ9	À9.À9PÀ9oÀ9¦À9öÀ9ûÀ9ıÀ:
-À:2À:ZÀ:”À:ÄÀ:İÀ:âÀ:äÀ:òÀ:ÿÀ;À;MÀ;}À;À;×À;ŞÀ<À<*À<yÀ<´À<İÀ= À=À=[À=–À=·À=ÍÀ=ÒÀ=ÔÀ=âÀ=ïÀ>À>CÀ>€À>¦À>àÀ?FÀ?NÀ?qÀ?µÀ?¼À?ÓÀ?õÀ@%À@mÀ@·À@ÑÀ@İÀA ÀAMÀAdÀA…ÀAÀAšÀAÃÀAåÀB	ÀB3ÀBeÀBŒÀB§ÀBÇÀBøÀC ÀCFÀCdÀCtÀC‚ÀCÀC˜ÀC ÀC¥ÀC¨ÀCªÀCùÀCşÀDMÀDŸÀD´ÀEÀE@ÀEBÀEOÀE†ÀEºÀEæÀEíÀFÀFÀF ÀF"ÀFlÀFÀFÀFµÀF·ÀFÄÀGÀGFÀGKÀGNÀGPÀG¢ÀGÇÀGÉÀGïÀGñÀGşÀHNÀHbÀHgÀHjÀHlÀH¼ÀHáÀI/ÀI1ÀIWÀI}ÀIÀIŒÀIÆÀJ
-ÀJÀJÀJÀJkÀJÀJãÀJåÀKÀK1ÀK3ÀK@ÀKzÀKŸÀKÖÀKåÀKìÀL0ÀL5ÀL8ÀL:ÀL”ÀL¹ÀLòÀLôÀMÀMÀM)ÀMcÀMˆÀM¿ÀMÎÀMÕÀNÀNÀNÀNÀNhÀN¤ÀN©ÀNøÀOFÀOÀO•ÀOæÀP5ÀP‡ÀPİÀQÀQ	ÀQbÀQ¾ÀRÀR€ÀR…ÀR”ÀR™ÀRêÀS6ÀS’ÀSÓÀTÀTÀTVÀT–ÀT˜ÀTÜÀUÀUÀUOÀU|ÀU~ÀUÙÀUàÀV5ÀVˆÀVÀV¥ÀVÿÀWÀW#ÀWÀW˜ÀWŸÀWşÀXXÀXfÀX¼ÀXÓÀXåÀYÀY'ÀYXÀYjÀY›ÀYÊÀYÑÀYÖÀYØÀZ"ÀZaÀZ¨ÀZ¯ÀZúÀ[NÀ[À[¼À[ÃÀ\"À\|À\ŠÀ\¸À]À]À]À]oÀ]¿À]øÀ^<À^CÀ^{À^€À^‚À^ÔÀ_
-À_À_BÀ_tÀ_À_—À_ªÀ_ñÀ_ÿÀ`HÀ`OÀ`TÀ`VÀ`§À`ØÀaÀaAÀaˆÀaÑÀaöÀb2ÀbzÀb¢ÀbäÀcÀc&Àc2ÀcJÀcTÀc[Àc†ÀcËÀdÀd3ÀdkÀd¯Àd×ÀeÀe>ÀeWÀecÀezÀe„Àe‹ÀeÀe’Àe¾ÀeÅÀf
-ÀfQÀf‘ÀfŸÀfÇÀgÀg;ÀgiÀgnÀgpÀgµÀg¼ÀhÀh6Àh=Àh‚ÀhĞÀhŞÀi(ÀiXÀi†Ài‹ÀiÀišÀiÂÀiıÀjÀj!Àj#Àj0ÀjtÀj¶ÀjàÀjôÀjùÀjûÀkÀkNÀk‘Àk»ÀkÏÀkÔÀkÖÀkãÀl3Àl{Àl¥Àl¹Àl¾ÀlÀÀlÍÀmÀmYÀm}Àm‘Àm–Àm˜Àm¥ÀmôÀnÀnTÀn“Àn›ÀnÏÀnÔÀnÖÀnãÀn÷ÀoÀo1Ào6Ào8ÀoEÀo¥ÀoÀÀoğÀp=ÀpfÀp”ÀpàÀq	Àq/ÀqnÀq˜ÀqÃÀqóÀrÀr=ÀrzÀr¸ÀráÀrèÀs,Às1Às3ÀsŒÀs“Às¶ÀtÀt3ÀtaÀt´ÀtğÀu9Àu[ÀuhÀuœÀuùÀv:ÀvvÀv€Àv­ÀvãÀvìÀw(Àw/ÀwÀwÓÀxÀxÀxJÀx€Àx‰ÀxÅÀxÌÀxÑÀxÓÀxàÀyÀy6ÀyXÀyµÀy¿ÀyÆÀyıÀzÀz€ÀzŠÀz‘ÀzÑÀzøÀ{?À{GÀ{pÀ{·À{¿À{âÀ{çÀ{êÀ{ìÀ|6À|EÀ|JÀ|œÀ|ëÀ},À}‰À}¤À}ïÀ~ À~MÀ~†À~À~’À~”À~ÕÀÀ	ÀWÀdÀkÀºÀ€À€'À€.À€uÀ€¯À€¶À€üÀ?ÀAÀ‡À•À»À½À‚À‚À‚;À‚=À‚^À‚…À‚¤À‚ÉÀ‚ËÀ‚öÀƒ"ÀƒHÀƒxÀƒzÀƒ¦Àƒ¨ÀƒµÀƒÚÀ„
-À„+À„MÀ„RÀ„TÀ„aÀ„‰À„³À„üÀ…)À…3À…À…À…—À…»À…İÀ…âÀ…äÀ†,À†HÀ†iÀ†nÀ†pÀ†–À†¾À†èÀ‡À‡IÀ‡\À‡gÀ‡”À‡³À‡¼À‡¾ÀˆÀˆlÀˆ¹À‰À‰AÀ‰oÀ‰À‰¸À‰ÕÀŠÀŠÀŠ(ÀŠ/ÀŠ4ÀŠ6ÀŠUÀŠzÀŠœÀŠ¶ÀŠ½ÀŠÚÀŠßÀŠáÀŠıÀ‹WÀ‹–À‹¹À‹ÔÀ‹ğÀŒ+ÀŒbÀŒ‚ÀŒèÀ ÀZÀ¾À×ÀÀHÀSÀÀÀÀËÀ	À&À9ÀBÀDÀ–ÀµÀÀ[À³ÀãÀìÀ‘3À‘^À‘xÀ‘À‘ŒÀ‘ÀÀ‘úÀ’9À’AÀ’•À’åÀ“4À“„À“ĞÀ”À”:À”\À”aÀ”cÀ”–À”ñÀ•)À•KÀ•yÀ•ŸÀ•¦À•ÖÀ•şÀ–À–FÀ–KÀ–MÀ–“À–¡À–³À–ÔÀ–õÀ–úÀ–üÀ—	À—?À—‚À—šÀ—½À—ÃÀ—ÅÀ˜À˜8À˜xÀ˜£À˜ÉÀ˜ãÀ˜êÀ™À™À™À™NÀ™À™ÑÀšÀš!Àš5Àš:Àš<Àš‰ÀšªÀš±ÀšÒÀšàÀ›#À›%À›eÀ›ÄÀœ#Àœ]ÀœuÀœ‹Àœ’ÀœÂÀœÇÀœÉÀÀ'À.ÀyÀ¼ÀïÀ1ÀuÀÄÀŸÀŸWÀŸhÀŸoÀŸºÀŸàÀŸçÀ À À À iÀ ²À ¹À ùÀ¡.À¡DÀ¡ªÀ¡¼À¡ÃÀ¡ÙÀ¢?À¢PÀ¢WÀ¢•À¢½À¢ÄÀ¢ìÀ¢ñÀ¢óÀ£À£qÀ£ÀÀ¤À¤1À¤@À¤GÀ¤hÀ¤mÀ¤oÀ¤µÀ¤ÃÀ¤ñÀ¥WÀ¥~À¥áÀ¥èÀ¥êÀ¦À¦eÀ¦ŠÀ¦­À¦·À§À§+À§PÀ§ZÀ§aÀ§cÀ§œÀ§òÀ¨MÀ¨…À¨ÁÀ¨÷À©-À©iÀ©pÀ©rÀ©“À©ÉÀª ÀªXÀªqÀª¬Àª¶ÀªïÀ«À«2À«SÀ«™À«ßÀ«ëÀ«ôÀ«ûÀ«ıÀ¬4À¬†À¬ºÀ­À­SÀ­‹À­’À­±À­ãÀ®6À®lÀ®ƒÀ®ºÀ®ÄÀ®ıÀ¯À¯<À¯[À¯À¯ßÀ¯ëÀ¯ôÀ¯ûÀ¯ıÀ°GÀ°‹À°±À°ÙÀ±#À±4À±”À±ôÀ²LÀ²sÀ²ÀÀ³À³^À³lÀ³•À³ÛÀ³éÀ³ÿÀ´?À´FÀ´HÀ´gÀ´À´³À´ÚÀµ<ÀµpÀµ‰Àµ‘Àµ–Àµ˜ÀµäÀ¶2À¶À¶ÏÀ·À·=À·CÀ·”À·îÀ¸$À¸OÀ¸¡À¸ÊÀ¸ÑÀ¸ëÀ¸ğÀ¸òÀ¸ÿÀ¹HÀ¹•À¹¤À¹«À¹ÑÀ¹óÀºÀºÀºÀºqÀºxÀºÊÀ»À»^À»yÀ»¢À»ÜÀ¼À¼YÀ¼ƒÀ¼ŸÀ¼±À¼ÃÀ¼çÀ½À½IÀ½\À½€À½°À½ÓÀ¾ À¾BÀ¾pÀ¾“À¾ŞÀ¿(À¿lÀ¿sÀ¿ÂÀ¿àÀÀÀÀLÀÀtÀÀ}ÀÀ¨ÀÀåÀÁÀÁÀÁ#ÀÁ*ÀÁ,ÀÁzÀÁ·ÀÁ¾ÀÂÀÂCÀÂJÀÂLÀÂ“ÀÂ•ÀÂØÀÃÀÃCÀÃÀÃ­ÀÃ´ÀÃ¶ÀÄÀÄDÀÄ‹ÀÄÀÄ’ÀÄÌÀÄÙÀÅÀÅ/ÀÅgÀÅ»ÀÅÃÀÅâÀÅöÀÅıÀÆ!ÀÆLÀÆvÀÆ}ÀÆ¸ÀÆ½ÀÆ¿ÀÇÀÇÀÇlÀÇÀÇšÀÇ¶ÀÈÀÈÀÈlÀÈÂÀÉÀÉaÀÉÀÉĞÀÊÀÊ3ÀÊ:ÀÊTÀÊlÀÊ‰ÀÊŞÀË!ÀË”ÀÌÀÌFÀÌŠÀÌ¤ÀÍÀÍ
-ÀÍIÀÍ„ÀÍªÀÍÅÀÍíÀÎ3ÀÎwÀÎ…ÀÎÀÎÁÀÎãÀÎöÀÎÿÀÏ0ÀÏWÀÏ|ÀÏ†ÀÏµÀÏÜÀĞÀĞÀĞ%ÀĞWÀĞµÀĞÑÀĞáÀÑ2ÀÑ;ÀÑBÀÑOÀÑbÀÒÀÒÀÒ0ÀÒpÀÒ®ÀÒ¶ÀÒ»ÀÒ½ÀÓÀÓMÀÓTÀÓŸÀÓÆÀÓÓÀÓıÀÔ'ÀÔ_ÀÔµÀÔ½ÀÔëÀÔğÀÔòÀÕ4ÀÕpÀÕvÀÕÊÀÕıÀÖÀÖHÀÖmÀÖ¼ÀÖËÀÖÒÀ×!À×_À×…À×®À×ŞÀ×íÀ×ôÀØJÀØÀØáÀÙÀÙ)ÀÙ2ÀÙ‰ÀÙÀÙ•ÀÙ—ÀÙÉÀÙ×ÀÚÀÚSÀÚŒÀÚ“ÀÚ¸ÀÚğÀÛÀÛÀÛÀÛ^ÀÛ‰ÀÛ·ÀÛëÀÜÀÜÀÜ$ÀÜwÀÜ~ÀÜƒÀÜ…ÀÜÆÀÜÓÀİ'Àİ€ÀİˆÀİÅÀŞÀŞlÀŞ´ÀŞ¼ÀŞçÀß8ÀßjÀß…ÀßÈÀß÷ÀàAÀà„ÀàÑÀáÀá<ÀáNÀáYÀátÀáÀá÷ÀâÀâ<Àâ•ÀâĞÀãÀã6ÀãWÀãbÀãkÀã”ÀãâÀä;ÀäšÀäÂÀäÍÀå	ÀåÀå)ÀåwÀå£Àå®ÀåëÀæ<Àæ„Àæ´ÀæşÀç	Àç.Àç>ÀçzÀçÈÀçïÀçúÀèÀè
-Àè4Àè†ÀèáÀéÀéWÀéŸÀéáÀê0ÀêvÀê«ÀêúÀëÀë
-Àë+Àë0Àë2ÀëjÀëœÀëªÀëğÀìÀìÀì!Àì^Àì•Àì£ÀìóÀíÀí"Àí$ÀímÀí{ÀíÀÀíøÀî1Àî8Àî\Àî‚Àî¤Àî©Àî«ÀîëÀîùÀïTÀï©ÀïÖÀïòÀğ6ÀğFÀğŸÀğ¨Àğ¯ÀñÀñiÀñƒÀñ¶ÀòÀò)Àò{Àò°Àò¹ÀòÇÀòöÀó=ÀóXÀóªÀóÛÀóäÀóëÀôÀô2Àô@ÀôqÀôxÀôŒÀô‘Àô“ÀôÓÀôáÀõBÀõ—ÀõÄÀöÀöPÀö–ÀöëÀöõÀöüÀ÷XÀ÷¶À÷ÖÀø	Àø_Àø’Àø´ÀøÓÀùÀù1Àù~ÀùÀùÂÀùÏÀùÚÀú	Àú[ÀúŠÀúÁÀúàÀûÀû>ÀûŠÀûšÀûÎÀûÛÀûæÀüÀüCÀüsÀüzÀü’ÀüÁÀüÏÀı ÀıÀıÀı Àı"ÀıFÀıTÀı£ÀıŞÀşÀş;ÀşnÀşuÀş¢ÀşÑÀÿÀÿÀÿ
-ÀÿÀÿYÀÿŸÀÿŞÀ À AÀ HÀ À ¦À ÈÀ ãÀÀAÀnÀ¾ÀäÀÀWÀÀ®ÀóÀÀKÀ’ÀÂÀïÀ@ÀzÀ¦ÀÀ?ÀkÀÍÀÔÀüÀÀ1À6À8ÀEÀYÀ‘ÀÔÀÛÀÀ-ÀCÀHÀJÀ™À ÀïÀ1À8À‰ÀÀ¬ÀßÀáÀ	!À	(À	xÀ	±À	¿À
-À
-UÀ
-ZÀ
-\À
-™À
- À
-òÀ@À“ÀİÀÀÀmÀ¿ÀÍÀ(À5À—ÀŸÀ·ÀÛÀùÀÀaÀ©ÀÀ7À9ÀqÀ¥ÀıÀÀ?ÀbÀ‰À´ÀÈÀåÀÀÀ5ÀRÀuÀ’À»ÀàÀÀ%ÀLÀgÀ—À«À¸ÀÛÀÀ-ÀAÀ_À~À‹À²ÀÏÀüÀ!À*ÀJÀZÀcÀÀ–À˜À³À×ÀûÀÀÀ@ÀNÀ|ÀƒÀ¤ÀñÀBÀ‘À½ÀÂÀÄÀÀZÀaÀ©ÀûÀ<À™ÀªÀ¾ÀÀ5À>À¡ÀµÀÀÀãÀ1À‚ÀÂÀÀ,ÀzÀªÀ²ÀÀ.À]À•ÀĞÀ À:ÀsÀÕÀÀDÀ~À ÀÚÀÀNÀqÀyÀÀÀÀ À 6À ‰À °À!À!FÀ!NÀ!˜À!½À!ÅÀ!êÀ" À"aÀ"ŸÀ"ôÀ#RÀ#|À#ŸÀ#ÆÀ#êÀ$À$@À$cÀ$À$¯À$ëÀ%À%3À%PÀ%lÀ%yÀ%¡À%ÄÀ%àÀ&À&7À&kÀ&À&À&¹À&ÆÀ&ÏÀ&ÖÀ&èÀ'À'"À'PÀ'WÀ'xÀ'’À'—À'šÀ'œÀ'çÀ'öÀ(DÀ(FÀ(“À(±À(¶À(ÅÀ(ÊÀ)À)-À)lÀ)…À)µÀ)¹À)»À)øÀ)ıÀ*?À*tÀ*yÀ*ºÀ*ûÀ+À+@À+ŒÀ+“À+×À,!À,gÀ,«À,õÀ-À-À-QÀ-XÀ-¡À-éÀ.3À.~À.ËÀ/À/À/À/À/oÀ/œÀ/¡À0À0FÀ0“À0ÖÀ1À1	À1OÀ1À1ƒÀ1ßÀ1ıÀ2À2DÀ2QÀ2£À2¥À2÷À3À3À3WÀ3eÀ3ŸÀ3¬À3íÀ41À4sÀ4ÀÀ4ÈÀ4ûÀ5À5À5À5À5jÀ5À5£À6À6UÀ6¦À6¼À7À7:À7JÀ7vÀ7‘À7˜À7šÀ7çÀ8À8	À8fÀ8ÁÀ9À9À9aÀ9hÀ9ÃÀ9ÔÀ9ÛÀ:À:oÀ:ËÀ:ßÀ;4À;XÀ;]À;_À;lÀ;¹À<À<À<À<À<cÀ<»À<×À<ÜÀ=/À=ˆÀ=À=ŞÀ>2À>À>ĞÀ?À?À?!À?yÀ?­À?²À@À@À@À@3À@yÀ@¥À@ªÀA ÀAÀAÀA%ÀA*ÀA{ÀA­ÀAİÀB<ÀB>ÀBxÀB®ÀB°ÀBìÀBóÀC%ÀC<ÀC>ÀCKÀC“ÀC–ÀC˜ÀCÚÀD4ÀDfÀDlÀDnÀD{ÀD²ÀDÙÀEÀE_ÀEfÀEkÀEmÀEzÀEÀE±ÀEÇÀEÌÀEÎÀEÛÀFÀFVÀF[ÀF^ÀF`ÀF±ÀFÔÀGÀGZÀG_ÀGaÀG’ÀG”ÀGÅÀHÀHCÀHjÀH¬ÀH±ÀH³ÀHÀÀHÜÀHúÀI7ÀI|ÀI¦ÀIµÀI¼ÀIçÀIìÀIîÀIûÀJÀJOÀJvÀJŒÀJ‘ÀJ“ÀJ ÀJÖÀJØÀJåÀKÀKÀKÀKzÀKÀKÍÀLÀLoÀLÀL“ÀLåÀMHÀMqÀMÁÀMÈÀMüÀN ÀN"ÀNˆÀN§ÀNªÀN¬ÀNüÀO
-ÀOÀOPÀOÀOÃÀOÅÀP ÀP'ÀP…ÀPâÀQÀQ$ÀQ|ÀQ~ÀQÜÀRÀRÀRoÀR|ÀRÀSÀS$ÀSQÀSVÀSXÀS‰ÀS©ÀS®ÀS°ÀSËÀSØÀSìÀTÀT/ÀT4ÀT6ÀT’ÀT°ÀT·ÀTîÀTûÀU(ÀUJÀUOÀUR   _kLongPressSelectionDevices&_kSelectableVerticalComparingThresholdSelectableRegionSelectableRegionState_NonOverrideAction_SelectAllAction_CopySelectionAction _GranularlyExtendSelectionAction%_GranularlyExtendCaretSelectionAction(_DirectionallyExtendCaretSelectionAction StaticSelectionContainerDelegate)MultiSelectableSelectionContainerDelegateSelectableRegionSelectionStatus(_SelectableRegionSelectionStatusNotifier$SelectableRegionSelectionStatusScopeSelectionListener_SelectionListenerState_SelectionListenerDelegateSelectionDetailsSelectionListenerNotifier  ÍÛ

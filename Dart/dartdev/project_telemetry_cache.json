@@ -1,1 +1,0 @@
-{"version":1,"projects":{"-30a29e936c923f06":{"last_sent_seconds":1795700577,"content_hash":"-5df764c743edf4ae","public_dependencies":["archive","crypto","file_selector","flutter_lints","flutter_secure_storage","http","material_ui","path_provider"],"has_flutter_sdk":true,"environment_sdk":"^3.14.0"}}}
