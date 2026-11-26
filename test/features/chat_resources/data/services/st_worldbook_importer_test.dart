@@ -151,6 +151,55 @@ void main() {
       }
     });
 
+    test('未知命名位置和错型位置标记为不支持并保留原文', () {
+      for (final position in [
+        'future_custom_position',
+        true,
+        ['future'],
+        {'future': true},
+      ]) {
+        final raw = {
+          'key': ['k'],
+          'content': 'c',
+          'position': position,
+        };
+        final imported = _import(_world([raw]));
+        final entry = imported.entries.single;
+        expect(entry.compatibility.position, WorldbookExternalPosition.unknown);
+        expect(entry.runtimeSupported, isFalse);
+        expect(
+          exportStWorldbookDocument(imported)['entries'],
+          _world([raw])['entries'],
+        );
+      }
+      for (final position in [null, 'before_char', 'after_char']) {
+        final raw = {
+          'key': ['k'],
+          'content': 'c',
+          'position': ?position,
+        };
+        final entry = _one(raw);
+        expect(entry.compatibility.position, isNull);
+        expect(entry.runtimeSupported, isTrue);
+      }
+      final nullPosition = _one({
+        'key': ['k'],
+        'content': 'c',
+        'position': null,
+      });
+      expect(nullPosition.compatibility.position, isNull);
+      expect(nullPosition.runtimeSupported, isTrue);
+      final extensionPosition = _one({
+        'key': ['k'],
+        'content': 'c',
+        'position': 'future_custom_position',
+        'extensions': {'position': 4},
+      });
+      expect(extensionPosition.position, WorldbookPosition.atDepth);
+      expect(extensionPosition.compatibility.position, isNull);
+      expect(extensionPosition.runtimeSupported, isTrue);
+    });
+
     test('保留递归数值档位、概率开关、match 字段与自动化标识', () {
       final original = {
         'key': ['入口'],
@@ -228,6 +277,125 @@ void main() {
         'future': {'keep': true},
         'depth': 7,
       });
+    });
+
+    test('卡片编辑按导入优先级回写且不归一化冲突字段', () {
+      final originalEntry = {
+        'keys': ['old-key'],
+        'enabled': true,
+        'content': 'old',
+        'position': 'after_char',
+        'comment': '顶层名',
+        'name': '别名名',
+        'order': 3,
+        'insertion_order': 6,
+        'depth': 4,
+        'role': 0,
+        'extensions': {
+          'depth': 9,
+          'role': 2,
+          'unknown': null,
+          'future': {'keep': true},
+        },
+      };
+      final imported = _import({
+        'wrapperFuture': null,
+        'data': {
+          'character_book': {
+            'name': '卡片',
+            'extensions': {'bookFuture': null},
+            'entries': [originalEntry],
+          },
+        },
+      });
+      final edited = imported.copyWith(entries: [
+        imported.entries.single.copyWith(
+          keys: const ['new-key'],
+          name: '编辑名',
+          order: 12,
+          depth: 7,
+          role: PromptRole.user,
+          position: WorldbookPosition.atDepth,
+        ),
+      ]);
+
+      final root = exportStWorldbookDocument(edited);
+      final card = ((root['data'] as Map)['character_book'] as Map);
+      final exportedEntry = (card['entries'] as List).single as Map;
+      expect(root['wrapperFuture'], isNull);
+      expect(card['extensions'], {'bookFuture': null});
+      expect(exportedEntry, {
+        ...originalEntry,
+        'keys': ['new-key'],
+        'comment': '编辑名',
+        'order': 12,
+        'depth': 7,
+        'role': 1,
+        'extensions': {
+          'depth': 9,
+          'role': 2,
+          'unknown': null,
+          'future': {'keep': true},
+          'position': 4,
+        },
+      });
+      final reimported = _import(root).entries.single;
+      expect(reimported.keys, ['new-key']);
+      expect(reimported.name, '编辑名');
+      expect(reimported.order, 12);
+      expect(reimported.depth, 7);
+      expect(reimported.role, PromptRole.user);
+      expect(reimported.position, WorldbookPosition.atDepth);
+    });
+
+    test('顶层字段别名冲突时只改有效表示且扩展值编辑原处更新', () {
+      final raw = {
+        'key': ['top-key'],
+        'keys': ['alias-key'],
+        'comment': 'top-name',
+        'name': 'alias-name',
+        'order': 4,
+        'insertion_order': 8,
+        'position': 4,
+        'depth': 4,
+        'role': 0,
+        'extensions': {
+          'position': 6,
+          'depth': 9,
+          'role': 2,
+          'unknown': null,
+        },
+      };
+      final imported = _import(_world([raw]));
+      final edited = imported.copyWith(entries: [
+        imported.entries.single.copyWith(
+          keys: const ['edited-key'],
+          name: 'edited-name',
+          order: 12,
+          position: WorldbookPosition.examplesTop,
+          depth: 7,
+          role: PromptRole.user,
+        ),
+      ]);
+      final exported = exportStWorldbookDocument(edited);
+      final output = ((exported['entries'] as Map)['0'] as Map);
+      expect(output, {
+        'uid': 0,
+        ...raw,
+        'key': ['edited-key'],
+        'comment': 'edited-name',
+        'order': 12,
+        'position': 5,
+        'depth': 7,
+        'role': 1,
+      });
+      final reimported = _import(exported).entries.single;
+      expect(reimported.keys, ['edited-key']);
+      expect(reimported.name, 'edited-name');
+      expect(reimported.order, 12);
+      expect(reimported.position, WorldbookPosition.examplesTop);
+      expect(reimported.depth, 7);
+      expect(reimported.role, PromptRole.user);
     });
 
     test('作者注释位置改为插入对话，等待宏引用或位置不认识的词条导入后停用', () {

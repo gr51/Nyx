@@ -19,7 +19,7 @@ Matcher _issue(ResourceCatalogIssue issue) => throwsA(
 );
 
 Map<String, Object?> _nested(int depth) {
-  Object? child = null;
+  Object? child;
   for (var level = 1; level < depth; level++) {
     child = [child];
   }

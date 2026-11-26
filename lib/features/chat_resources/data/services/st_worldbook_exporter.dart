@@ -90,15 +90,7 @@ Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
     if (before != null && _same(field.value, before[field.key])) {
       continue;
     }
-    final alias = _cardFields[field.key];
-    if (card && alias != null) {
-      raw[alias] = field.value;
-    } else if (card) {
-      extensions[_extensionFields[field.key] ?? field.key] = field.value;
-      raw['extensions'] = extensions;
-    } else {
-      raw[field.key] = field.value;
-    }
+    _writeField(raw, extensions, field.key, field.value, card: card);
   }
   if (original == null || entry.enabled != original.enabled) {
     if (card) {
@@ -109,14 +101,11 @@ Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
       raw.remove('enabled');
     }
   }
+  if (original == null || entry.position != original.position ||
+      entry.compatibility.position != original.compatibility.position) {
+    _writePosition(raw, extensions, _positionCode(entry), card: card);
+  }
   if (card) {
-    if (original == null || entry.position != original.position ||
-        entry.compatibility.position != original.compatibility.position) {
-      final position = _positionCode(entry);
-      raw['position'] = position == 0 ? 'before_char' : 'after_char';
-      extensions['position'] = position;
-      raw['extensions'] = extensions;
-    }
     if (newIdentity) {
       raw['id'] = uid;
     }
@@ -124,6 +113,71 @@ Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
     raw['uid'] = uid;
   }
   return raw;
+}
+
+void _writeField(
+  Map<String, dynamic> raw,
+  Map<String, dynamic> extensions,
+  String field,
+  Object? value, {
+  required bool card,
+}) {
+  final cardField = _cardFields[field];
+  if (cardField != null) {
+    final String key;
+    if (raw[field] != null) {
+      key = field;
+    } else if (raw[cardField] != null || card) {
+      key = cardField;
+    } else {
+      key = field;
+    }
+    raw[key] = value;
+    return;
+  }
+  final extensionField = _extensionFields[field] ?? field;
+  if (raw[field] != null) {
+    raw[field] = value;
+    // Clearing the effective value must also clear a non-null fallback.
+    if (value == null && extensions[extensionField] != null) {
+      extensions[extensionField] = null;
+    }
+  } else if (extensions[extensionField] != null ||
+      (card && (!raw.containsKey('extensions') ||
+          raw['extensions'] is Map<String, dynamic>))) {
+    extensions[extensionField] = value;
+    raw['extensions'] = extensions;
+  } else {
+    raw[field] = value;
+  }
+}
+
+void _writePosition(
+  Map<String, dynamic> raw,
+  Map<String, dynamic> extensions,
+  int position, {
+  required bool card,
+}) {
+  final named = raw['position'];
+  if (named is num) {
+    raw['position'] = position;
+  } else if (extensions['position'] != null) {
+    extensions['position'] = position;
+    raw['extensions'] = extensions;
+  } else if ((named == 'before_char' || named == 'after_char') &&
+      (position == 0 || position == 1)) {
+    raw['position'] = position == 0 ? 'before_char' : 'after_char';
+  } else if (card && (!raw.containsKey('extensions') ||
+      raw['extensions'] is Map<String, dynamic>)) {
+    // Keep an existing named representation while the numeric extension wins.
+    if (named == null) {
+      raw['position'] = position == 0 ? 'before_char' : 'after_char';
+    }
+    extensions['position'] = position;
+    raw['extensions'] = extensions;
+  } else {
+    raw['position'] = position;
+  }
 }
 
 int _positionCode(WorldbookEntry entry) => switch (entry.compatibility.position) {
@@ -160,19 +214,6 @@ Map<String, Object?> _fields(WorldbookEntry entry) {
       WorldbookKeyLogic.andAll => 3,
     },
     'order': entry.order,
-    'position': switch (compatibility.position) {
-      WorldbookExternalPosition.beforeAuthorNote => 2,
-      WorldbookExternalPosition.afterAuthorNote => 3,
-      WorldbookExternalPosition.outlet => 7,
-      WorldbookExternalPosition.unknown => -1,
-      null => switch (entry.position) {
-        WorldbookPosition.beforeCharacter => 0,
-        WorldbookPosition.afterCharacter => 1,
-        WorldbookPosition.atDepth => 4,
-        WorldbookPosition.examplesTop => 5,
-        WorldbookPosition.examplesBottom => 6,
-      },
-    },
     'depth': entry.depth,
     'role': switch (entry.role) {
       PromptRole.system => 0,

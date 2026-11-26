@@ -231,7 +231,7 @@ WorldbookExternalPosition? _externalPosition(
   Map<String, dynamic> extensions,
 ) {
   final named = raw['position'];
-  final value = named is num ? named : extensions['position'];
+  final value = named is num ? named : extensions['position'] ?? named;
   return switch (value) {
     2 => WorldbookExternalPosition.beforeAuthorNote,
     3 => WorldbookExternalPosition.afterAuthorNote,

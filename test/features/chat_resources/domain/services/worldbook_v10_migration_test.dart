@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -90,6 +92,76 @@ void main() {
       );
       expect(skipped.lore.isEmpty, isTrue);
       expect(skipped.timing.effects, isEmpty);
+    }
+  });
+
+  test('未知命名位置经备份往返仍不执行、不占用分组预算或计时', () {
+    final sourceDocument = {
+      'futureWrapper': null,
+      'entries': {
+        'unknown-slot': {
+          'key': <String>[],
+          'content': '这段超长文本不得占预算',
+          'constant': true,
+          'position': 'future_custom_position',
+          'order': 999,
+          'group': 'shared',
+          'groupOverride': true,
+          'sticky': 20,
+          'future': null,
+        },
+        'supported-slot': {
+          'key': <String>[],
+          'content': 'ok',
+          'constant': true,
+          'position': 0,
+          'order': 1,
+          'group': 'shared',
+          'sticky': 2,
+        },
+      },
+    };
+    var nextId = 0;
+    final original = importStWorldbook(
+      utf8.encode(jsonEncode(sourceDocument)),
+      name: '合成位置',
+      newId: () => 'position-${++nextId}',
+    ).withRevision(1);
+    final restored = ResourceBundleMapper.decode(ResourceBundleMapper.encode(
+      ResourceCatalogSnapshot(revision: 1, worldbooks: [original]),
+    )).worldbooks.single;
+
+    for (final book in [original, restored]) {
+      expect(book.entries.first.compatibility.position, WorldbookExternalPosition.unknown);
+      expect(book.entries.first.runtimeSupported, isFalse);
+      expect(exportStWorldbookDocument(book), sourceDocument);
+      final unknown = book.entries.first;
+      final supported = book.entries.last;
+      final oldTiming = WorldbookTimingState([
+        WorldbookTimedEffect(
+          bookId: book.id,
+          entryId: unknown.id,
+          revision: book.revision,
+          activatedAt: 0,
+          stickyUntil: 99,
+          cooldownUntil: 100,
+        ),
+      ]);
+      final activated = <String>[];
+      final result = evaluateWorldbooks(
+        books: [book],
+        messages: const [],
+        messageCount: 1,
+        timing: oldTiming,
+        settings: const WorldbookScanSettings(budget: 3),
+        onActivated: (entry, text) => activated.add(entry.id),
+      );
+      expect(result.lore.before, ['ok']);
+      expect(activated, [supported.id]);
+      expect(
+        result.timing.effects.map((effect) => effect.entryId).toList(),
+        [supported.id],
+      );
     }
   });
 }
