@@ -1,6 +1,5 @@
-// 维护有界同步变量镜像和写穿队列，通过宿主端口异步保存并在失败后要求权威重载。
+// 维护有界同步变量镜像和写穿队列，公开 flush 门闩并在持久化失败后要求权威重载。
 import 'dart:async';
-import 'dart:math';
 
 import '../models/chat_session_failure.dart';
 import 'runtime_variable_port.dart';
@@ -27,10 +26,8 @@ final class VariableStore {
 
   final VariableWritePort _writer;
   final RuntimeVariablePort? runtime;
-  final Random _random = Random.secure();
   final List<VariableWriteOperation> _pending = [];
   VariableSnapshot _snapshot;
-  int _sequence = 0;
   int _pendingBytes = 0;
   Future<bool>? _flushing;
   bool _needsReset = false;
@@ -38,6 +35,7 @@ final class VariableStore {
   int get revision => _snapshot.revision;
   int get pendingOperationCount => _pending.length;
   bool get needsReset => _needsReset;
+  bool get isFlushing => _flushing != null;
   VariableSnapshot get snapshot => _snapshot;
 
   Map<String, Object?> values(VariableAddress address) =>
@@ -219,8 +217,8 @@ final class VariableStore {
       revision: revision,
       values: {..._snapshot.values, address: frozen},
     );
-    final operation = VariableWriteOperation(
-      opId: _opId(),
+    final operation = VariableWriteOperation.issue(
+      expectedRevision: revision + _pending.length,
       address: address,
       values: frozen,
     );
@@ -327,15 +325,6 @@ final class VariableStore {
     _pendingBytes = 0;
     _needsReset = false;
     return true;
-  }
-
-  String _opId() {
-    _sequence++;
-    final suffix = List.generate(
-      16,
-      (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-    return 'v1-$_sequence-$suffix';
   }
 
   static num? _finiteNumber(Object value) {

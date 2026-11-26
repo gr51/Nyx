@@ -454,6 +454,7 @@ void main() {
       expect(store.revision, 4);
       expect(await store.flush(), isTrue);
       expect(store.revision, 6);
+      expect(writer.operations.map((operation) => operation.expectedRevision), [4, 5]);
       expect(writer.operations.map((operation) => operation.opId).toSet().length, 2);
       expect(writer.operations.every(
         (operation) => operation.address == VariableAddress.chat('chat-a'),

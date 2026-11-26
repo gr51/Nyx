@@ -149,12 +149,15 @@ void main() {
       address: VariableAddress.global(),
       values: VariableValues(const {}),
     );
-    expect(() => operation('v1-12-abc_123'), returnsNormally);
+    final issued = VariableWriteOperation.issue(expectedRevision: 12,
+        address: VariableAddress.global(), values: VariableValues(const {}));
+    expect(() => operation(issued.opId), returnsNormally);
     expect(
       () => operation('x' * (VariableWriteOperation.maxOpIdLength + 1)),
       throwsA(_failure(ChatSessionFailureKind.tooLarge)),
     );
-    for (final id in ['', 'a/b', 'line\nbreak', 'two words']) {
+    for (final id in ['', 'a/b', 'line\nbreak', 'two words', 'v1-12-abc_123',
+      'vm2-01-${'a' * 32}', 'vm2-9007199254740991-${'a' * 32}']) {
       expect(
         () => operation(id),
         throwsA(_failure(ChatSessionFailureKind.invalidRecord)),

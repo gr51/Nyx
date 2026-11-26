@@ -1,0 +1,123 @@
+// 持久化全局变量的 CAS 写穿、幂等回执和有界日志，重启从已发布文件回放。
+import 'dart:typed_data';
+
+import '../../domain/models/chat_session_failure.dart';
+import '../../domain/variables/global_variable_repository.dart';
+import '../../domain/variables/variable_address.dart';
+import '../../domain/variables/variable_document_owner.dart';
+import '../../domain/variables/variable_snapshot.dart';
+import '../../domain/variables/variable_write_port.dart';
+import '../services/global_variable_document.dart';
+import '../services/global_variable_mapper.dart';
+import '../services/variable_file_store.dart';
+import '../services/variable_operation_digest.dart';
+
+/// Owns only global-variables-v1.json. A missing file starts revision zero;
+/// malformed/unsupported committed bytes block load/write/compaction unchanged.
+/// Pending bytes are never promoted on startup: they have no durable commit.
+/// Recent duplicates return their saved revision; expired IDs fail revision CAS.
+/// The stable v1 filename now holds v2 payloads. Valid v1 bytes are read-only
+/// migrated in memory; the next successful variable write publishes v2.
+final class LocalGlobalVariableRepository implements GlobalVariableRepository {
+  const LocalGlobalVariableRepository({this.fileStore = const VariableFileStore()});
+
+  final VariableFileStore fileStore;
+
+  @override
+  Future<VariableSnapshot> load() => _guard(ChatSessionFailureKind.load, () =>
+      fileStore.exclusive((file) async {
+        final bytes = await fileStore.read(file);
+        return (bytes == null ? GlobalVariableDocument.empty() :
+            GlobalVariableMapper.decode(bytes)).snapshot;
+      }));
+
+  @override
+  Future<int?> write({
+    required int expectedRevision,
+    required VariableWriteOperation operation,
+  }) => writeLeased(expectedRevision: expectedRevision, operation: operation,
+      lease: VariableWriteLease());
+
+  @override
+  Future<int?> writeLeased({
+    required int expectedRevision,
+    required VariableWriteOperation operation,
+    required VariableWriteLease lease,
+  }) => _guard(ChatSessionFailureKind.save, () async {
+    if (!lease.isActive || operation.address.scope != VariableScope.global ||
+        operation.expectedRevision != expectedRevision ||
+        expectedRevision < 0 || expectedRevision >= VariableSnapshot.maxRevision) {
+      return null;
+    }
+    return fileStore.exclusive((file) async {
+      final before = await fileStore.read(file);
+      final current = before == null ? GlobalVariableDocument.empty() :
+          GlobalVariableMapper.decode(before);
+      if (!lease.isActive) {
+        return null;
+      }
+      final digest = variableOperationDigest(operation);
+      final receipt = current.receipt(operation.opId);
+      if (receipt != null) {
+        return receipt.digest == digest &&
+                receipt.expectedRevision == expectedRevision
+            ? receipt.revision : null;
+      }
+      if (current.revision != expectedRevision) {
+        return null;
+      }
+      var next = current.append(operation);
+      Uint8List encoded;
+      try {
+        encoded = GlobalVariableMapper.encode(next);
+      } on ChatSessionFailure catch (failure) {
+        if (failure.kind != ChatSessionFailureKind.tooLarge || current.journal.isEmpty) {
+          rethrow;
+        }
+        // Node budgets can fill before byte/entry budgets; compact then retry.
+        next = current.compacted().append(operation);
+        encoded = GlobalVariableMapper.encode(next);
+      }
+      final pending = await fileStore.stage(file, encoded);
+      // Same-isolate writers share exclusive(). Also detect foreign replacement
+      // during staging; cross-process transactions are deliberately unsupported.
+      if (!VariableFileStore.sameBytes(await fileStore.read(file), before)) {
+        return null;
+      }
+      final published = await fileStore.publish(pending, file, () => lease.isActive);
+      return published ? next.revision : null;
+    });
+  });
+
+  @override
+  Future<void> compact() => _guard(ChatSessionFailureKind.save, () =>
+      fileStore.exclusive((file) async {
+        final before = await fileStore.read(file);
+        if (before == null) {
+          return;
+        }
+        final current = GlobalVariableMapper.decode(before);
+        if (current.journal.isEmpty) {
+          return;
+        }
+        final pending = await fileStore.stage(file,
+            GlobalVariableMapper.encode(current.compacted()));
+        if (!VariableFileStore.sameBytes(await fileStore.read(file), before)) {
+          throw const ChatSessionFailure(ChatSessionFailureKind.save);
+        }
+        if (!await fileStore.publish(pending, file, () => true)) {
+          throw const ChatSessionFailure(ChatSessionFailureKind.save);
+        }
+      }));
+
+  static Future<T> _guard<T>(ChatSessionFailureKind kind,
+      Future<T> Function() action) async {
+    try {
+      return await action();
+    } on ChatSessionFailure {
+      rethrow;
+    } on Object {
+      throw ChatSessionFailure(kind);
+    }
+  }
+}
