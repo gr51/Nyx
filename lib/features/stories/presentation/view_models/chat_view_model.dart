@@ -8,8 +8,10 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+
 import '../../domain/services/chat_resource_compiler.dart';
 import '../../domain/services/chat_turn_planner.dart';
+
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
@@ -25,6 +27,7 @@ import '../../domain/models/chat_character_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_reply.dart';
@@ -45,6 +48,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_session_fork.dart';
+import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
@@ -151,8 +155,11 @@ final class ChatViewModel extends ChangeNotifier
 
   ChatSessionSettingsToken? captureSettings() {
     final session = currentSession;
-    if (_disposed || _writesFrozen || _retiredAfterRestore ||
-        !_catalog.ready || session == null ||
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !_catalog.ready ||
+        session == null ||
         _persistence.isDeleting(session.id)) {
       return null;
     }
@@ -168,12 +175,14 @@ final class ChatViewModel extends ChangeNotifier
       !_retiredAfterRestore &&
       _catalog.ready &&
       token.epoch == _settingsEpoch &&
-      token.sessionId == sessionId && !_persistence.isDeleting(token.sessionId);
+      token.sessionId == sessionId &&
+      !_persistence.isDeleting(token.sessionId);
 
   bool get canChangeModel =>
       captureSettings() != null &&
       !busy &&
-      !_editingMessage && !_savingSessionSettings &&
+      !_editingMessage &&
+      !_savingSessionSettings &&
       !_persistence.isDeleting(sessionId!) &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
@@ -183,7 +192,8 @@ final class ChatViewModel extends ChangeNotifier
     ChatSessionNote value, {
     ChatSessionNote? expected,
   }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) return false;
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid)
+      return false;
     final session = currentSession!;
     if (expected != null && session.sessionNote != expected) return false;
     _savingSessionSettings = true;
@@ -201,9 +211,13 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
-  Future<bool> setCharacterOverrides(ChatSessionSettingsToken token,
-      ChatCharacterOverrides value, {required ChatCharacterOverrides expected}) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid) return false;
+  Future<bool> setCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required ChatCharacterOverrides expected,
+  }) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid)
+      return false;
     final session = currentSession!;
     if (session.characterOverrides != expected) return false;
     _savingSessionSettings = true;
@@ -221,9 +235,13 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
-  Future<bool> setSamplingOverrides(ChatSessionSettingsToken token, ChatSamplingOverrides value,
-      {required ChatSamplingOverrides expected}) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) return false;
+  Future<bool> setSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required ChatSamplingOverrides expected,
+  }) async {
+    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid)
+      return false;
     final session = currentSession!;
     if (session.samplingOverrides != expected) return false;
     _savingSessionSettings = true;
@@ -235,15 +253,23 @@ final class ChatViewModel extends ChangeNotifier
       final saved = _trackWrite(_persistence.save(session));
       _notify();
       return await saved && isSettingsCurrent(token);
-    } finally { _savingSessionSettings = false; _notify(); }
+    } finally {
+      _savingSessionSettings = false;
+      _notify();
+    }
   }
 
-  SamplingParameters _resolveSampling(SamplingParameters? preset) => SamplingParameters(
-    temperature: preset?.temperature, topP: preset?.topP,
-    frequencyPenalty: preset?.frequencyPenalty, presencePenalty: preset?.presencePenalty,
-    maxTokens: preset?.omitMaxTokens == true ? null : preset?.maxTokens ?? _defaultMaxTokens,
-    omitMaxTokens: preset?.omitMaxTokens == true,
-  );
+  SamplingParameters _resolveSampling(SamplingParameters? preset) =>
+      SamplingParameters(
+        temperature: preset?.temperature,
+        topP: preset?.topP,
+        frequencyPenalty: preset?.frequencyPenalty,
+        presencePenalty: preset?.presencePenalty,
+        maxTokens: preset?.omitMaxTokens == true
+            ? null
+            : preset?.maxTokens ?? _defaultMaxTokens,
+        omitMaxTokens: preset?.omitMaxTokens == true,
+      );
 
   bool get canChangeResources => canChangeModel;
 
@@ -260,18 +286,26 @@ final class ChatViewModel extends ChangeNotifier
     return true;
   }
 
-  bool canManageSession(String id) => !_disposed && !_writesFrozen &&
-      !_retiredAfterRestore && _catalog.ready &&
-      _catalog.find(id) != null && !_persistence.isDeleting(id) &&
-      !_editingMessage && !_savingSessionSettings && _attempt?.session.id != id &&
-      !_acceptanceSaves.containsKey(id) && !_pluginGrantSaves.containsKey(id);
+  bool canManageSession(String id) =>
+      !_disposed &&
+      !_writesFrozen &&
+      !_retiredAfterRestore &&
+      _catalog.ready &&
+      _catalog.find(id) != null &&
+      !_persistence.isDeleting(id) &&
+      !_editingMessage &&
+      !_savingSessionSettings &&
+      _attempt?.session.id != id &&
+      !_acceptanceSaves.containsKey(id) &&
+      !_pluginGrantSaves.containsKey(id);
 
   bool get isCurrentSessionDeleting {
     final id = sessionId;
     return id != null && _persistence.isDeleting(id);
   }
 
-  bool canDeleteSession(String id) => canManageSession(id) && _persistence.supportsDeletion;
+  bool canDeleteSession(String id) =>
+      canManageSession(id) && _persistence.supportsDeletion;
 
   Future<bool> renameSession(String id, String value) async {
     final title = value.trim();
@@ -312,7 +346,8 @@ final class ChatViewModel extends ChangeNotifier
       for (final turn in session.turns) {
         if (turn.id == turnId) selected = turn;
       }
-      if (selected == null || selected.status == ChatTurnStatus.generating) return null;
+      if (selected == null || selected.status == ChatTurnStatus.generating)
+        return null;
     }
     final visibility = switch (part) {
       ChatMessagePart.opening => session.openingVisibility,
@@ -329,22 +364,32 @@ final class ChatViewModel extends ChangeNotifier
       return null;
     }
     return ChatMessageTarget(
-      session: token, generation: _generationEpoch, part: part,
-      visibility: visibility, original: original, turn: selected,
+      session: token,
+      generation: _generationEpoch,
+      part: part,
+      visibility: visibility,
+      original: original,
+      turn: selected,
     );
   }
 
   bool isMessageCurrent(ChatMessageTarget target) {
-    if (!isSettingsCurrent(target.session) || !canChangeModel ||
+    if (!isSettingsCurrent(target.session) ||
+        !canChangeModel ||
         target.generation != _generationEpoch) {
       return false;
     }
     final current = captureMessage(target.part, target.turn?.id);
-    return current != null && identical(current.turn, target.turn) &&
-        current.visibility == target.visibility && current.original == target.original;
+    return current != null &&
+        identical(current.turn, target.turn) &&
+        current.visibility == target.visibility &&
+        current.original == target.original;
   }
 
-  bool setMessageVisibility(ChatMessageTarget target, ChatMessageVisibility value) {
+  bool setMessageVisibility(
+    ChatMessageTarget target,
+    ChatMessageVisibility value,
+  ) {
     if (!isMessageCurrent(target)) return false;
     if (target.visibility == value) return true;
     final session = currentSession!;
@@ -367,6 +412,50 @@ final class ChatViewModel extends ChangeNotifier
     _changed(session, immediate: true);
     _notify();
     return true;
+  }
+
+  /// Applies captured targets together with one session revision and save.
+  Future<bool> applyBatchVisibility(
+    List<ChatMessageTarget> targets,
+    ChatMessageVisibility visibility,
+  ) async {
+    if (!canChangeModel || targets.isEmpty) return false;
+    final session = currentSession!;
+    if (targets.any(
+      (target) =>
+          !isSettingsCurrent(target.session) ||
+          target.generation != _generationEpoch ||
+          target.session.sessionId != session.id ||
+          !isMessageCurrent(target),
+    )) {
+      return false;
+    }
+    final result = applyChatBatchVisibility(
+      session: session,
+      targets: [
+        for (final target in targets)
+          ChatBatchVisibilityTarget(part: target.part, turnId: target.turn?.id),
+      ],
+      visibility: visibility,
+    );
+    session.openingVisibility = result.openingVisibility;
+    session.opening = result.opening;
+    session.turns
+      ..clear()
+      ..addAll(result.turns);
+    if (visibility == ChatMessageVisibility.deleted) {
+      if (targets.any((target) => target.turn?.id == session.restoredTurnId)) {
+        session.restoredTurnId = null;
+      }
+      if (session.turns.isNotEmpty &&
+          session.turns.last.status != ChatTurnStatus.generating) {
+        session.failure = session.turns.last.failure;
+      }
+    }
+    _changed(session);
+    final saved = _trackWrite(_persistence.save(session));
+    _notify();
+    return saved;
   }
 
   ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) {
@@ -405,7 +494,7 @@ final class ChatViewModel extends ChangeNotifier
     final session = currentSession!;
     return edit.part == ChatMessagePart.opening
         ? session.openingVisibility != ChatMessageVisibility.deleted &&
-          session.opening == edit.original
+              session.opening == edit.original
         : session.turns.any((turn) => identical(turn, edit.turn));
   }
 
@@ -573,8 +662,10 @@ final class ChatViewModel extends ChangeNotifier
     return true;
   }
 
-  bool get canChangeAppearance => captureSettings() != null &&
-      !_writesFrozen && !_retiredAfterRestore &&
+  bool get canChangeAppearance =>
+      captureSettings() != null &&
+      !_writesFrozen &&
+      !_retiredAfterRestore &&
       !_acceptanceSaves.containsKey(sessionId);
 
   Future<bool> setAppearance(
@@ -596,7 +687,8 @@ final class ChatViewModel extends ChangeNotifier
   CharacterCard? get character => currentSession?.character;
   String get opening => currentSession?.openingText ?? '';
 
-  ChatSessionNote get sessionNote => currentSession?.sessionNote ?? const ChatSessionNote();
+  ChatSessionNote get sessionNote =>
+      currentSession?.sessionNote ?? const ChatSessionNote();
 
   /// Every persona the user has, for choosing one in this conversation.
   PersonaLibrary get personaLibrary => _personas.library;
@@ -613,6 +705,7 @@ final class ChatViewModel extends ChangeNotifier
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy => _attempt != null;
+  bool get impersonating => _attempt?.isImpersonation == true;
 
   /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
   /// 接收有效推理增量时只通知监听者，不标脏或保存；达到累积上限后忽略后续增量。
@@ -633,8 +726,23 @@ final class ChatViewModel extends ChangeNotifier
       !busy &&
       character != null &&
       !_persistence.isDeleting(sessionId!) &&
-      !_editingMessage && !_savingSessionSettings &&
+      !_editingMessage &&
+      !_savingSessionSettings &&
       !_pluginGrantSaves.containsKey(sessionId);
+
+  bool get canContinueLast {
+    final current = currentSession;
+    if (!canSend || current == null || current.turns.isEmpty) return false;
+    final turn = current.turns.last;
+    return turn.userVisibility.includedInHistory &&
+        turn.assistantVisibility.includedInHistory &&
+        turn.assistantText.isNotEmpty &&
+        (turn.status == ChatTurnStatus.complete ||
+            turn.status == ChatTurnStatus.truncated) &&
+        turn.assistantText.length < ChatMessageLimits.assistant;
+  }
+
+  bool get canImpersonate => canSend && character != null;
   ChatFailureKind? get failure => currentSession?.failure;
   ChatTurn? get retryableTurn {
     final turns = currentSession?.turns;
@@ -762,9 +870,8 @@ final class ChatViewModel extends ChangeNotifier
     );
     if (!isPromptPreviewCurrent(request)) return null;
     final baseSampling = _resolveSampling(compiled.preset?.sampling);
-    final previewSampling = (request.previous != null
-            ? request.previous?.sampling
-            : null) ??
+    final previewSampling =
+        (request.previous != null ? request.previous?.sampling : null) ??
         (request.previous == null
             ? session.samplingOverrides.apply(baseSampling)
             : baseSampling);
@@ -789,8 +896,11 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   void setDraft(String value) {
-    if (_disposed || _writesFrozen || _retiredAfterRestore ||
-        !_catalog.ready || value == draft ||
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !_catalog.ready ||
+        value == draft ||
         (sessionId != null && _persistence.isDeleting(sessionId!))) {
       return;
     }
@@ -812,7 +922,10 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     characterSelectionError = null;
-    if (character.id == this.character?.id) { _notify(); return; }
+    if (character.id == this.character?.id) {
+      _notify();
+      return;
+    }
     final existing = _catalog.latestFor(character);
     if (existing != null) {
       // Existing history is a frozen snapshot, not an active-library lookup.
@@ -823,39 +936,74 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool canForkMessage(ChatMessageTarget target) =>
-      target.part == ChatMessagePart.assistant && target.turn != null &&
+      target.part == ChatMessagePart.assistant &&
+      target.turn != null &&
       identical(target.turn, currentSession?.turns.lastOrNull) &&
-      isMessageCurrent(target) && canForkTail(currentSession!.snapshot(), target.turn!.id);
+      isMessageCurrent(target) &&
+      canForkTail(currentSession!.snapshot(), target.turn!.id);
 
   Future<bool> forkMessage(ChatMessageTarget target) async {
     if (!canForkMessage(target)) return false;
     final source = currentSession!.snapshot();
-    final fork = forkChatSession(source, turnId: target.turn!.id,
-      nextId: _catalog.nextId, now: DateTime.now().toUtc());
+    final fork = forkChatSession(
+      source,
+      turnId: target.turn!.id,
+      nextId: _catalog.nextId,
+      now: DateTime.now().toUtc(),
+    );
     if (fork == null) return false;
-    return _acceptNewSession(target.session, fork,
-        expectedRevision: source.revision, useLatestCharacter: false);
+    return _acceptNewSession(
+      target.session,
+      fork,
+      expectedRevision: source.revision,
+      useLatestCharacter: false,
+    );
   }
 
-  Future<bool> importSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
-      {required int expectedRevision}) => _acceptNewSession(token, snapshot,
-          expectedRevision: expectedRevision, useLatestCharacter: true);
+  Future<bool> importSession(
+    ChatSessionSettingsToken token,
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+  }) => _acceptNewSession(
+    token,
+    snapshot,
+    expectedRevision: expectedRevision,
+    useLatestCharacter: true,
+  );
 
-  Future<bool> _acceptNewSession(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
-      {required int expectedRevision, required bool useLatestCharacter}) =>
-      _trackWrite(_acceptNewSessionStable(token, snapshot,
-          expectedRevision: expectedRevision, useLatestCharacter: useLatestCharacter),
-          reportFailure: false);
+  Future<bool> _acceptNewSession(
+    ChatSessionSettingsToken token,
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+    required bool useLatestCharacter,
+  }) => _trackWrite(
+    _acceptNewSessionStable(
+      token,
+      snapshot,
+      expectedRevision: expectedRevision,
+      useLatestCharacter: useLatestCharacter,
+    ),
+    reportFailure: false,
+  );
 
-  Future<bool> _acceptNewSessionStable(ChatSessionSettingsToken token, ChatSessionSnapshot snapshot,
-      {required int expectedRevision, required bool useLatestCharacter}) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || _catalog.find(snapshot.id) != null ||
-        currentSession!.revision != expectedRevision || snapshot.character.id != character?.id) {
+  Future<bool> _acceptNewSessionStable(
+    ChatSessionSettingsToken token,
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+    required bool useLatestCharacter,
+  }) async {
+    if (!isSettingsCurrent(token) ||
+        !canChangeModel ||
+        _catalog.find(snapshot.id) != null ||
+        currentSession!.revision != expectedRevision ||
+        snapshot.character.id != character?.id) {
       return false;
     }
     final previous = currentSession!;
     final request = ++_selectionEpoch;
-    bool current() => isSettingsCurrent(token) && request == _selectionEpoch &&
+    bool current() =>
+        isSettingsCurrent(token) &&
+        request == _selectionEpoch &&
         previous.revision == expectedRevision;
     _savingSessionSettings = true;
     characterSelectionError = null;
@@ -867,13 +1015,21 @@ final class ChatViewModel extends ChangeNotifier
       ChatSessionSnapshot? admitted;
       void create(CharacterCard latest) {
         if (!current() || latest.id != snapshot.character.id) return;
-        admitted = snapshot.copyWith(character: useLatestCharacter ? latest : snapshot.character);
+        admitted = snapshot.copyWith(
+          character: useLatestCharacter ? latest : snapshot.character,
+        );
       }
-      if (previous.character.isLibraryManaged || snapshot.character.isLibraryManaged) {
+
+      if (previous.character.isLibraryManaged ||
+          snapshot.character.isLibraryManaged) {
         try {
           final repository = _characters;
-          final available = repository != null &&
-              await repository.withAvailableImported(snapshot.character.id, create);
+          final available =
+              repository != null &&
+              await repository.withAvailableImported(
+                snapshot.character.id,
+                create,
+              );
           if (!available) {
             if (current()) characterSelectionError = '角色已移除或不可用，请重新选择。';
             return false;
@@ -898,8 +1054,12 @@ final class ChatViewModel extends ChangeNotifier
       if (select) _settingsEpoch++;
       _personas.apply([imported]);
       return true;
-    } catch (_) { return false; }
-    finally { _savingSessionSettings = false; _notify(); }
+    } catch (_) {
+      return false;
+    } finally {
+      _savingSessionSettings = false;
+      _notify();
+    }
   }
 
   void openSession(String id) {
@@ -909,7 +1069,9 @@ final class ChatViewModel extends ChangeNotifier
     _selectionEpoch++;
     characterSelectionError = null;
     final next = _catalog.find(id);
-    if (_disposed || _writesFrozen || _retiredAfterRestore ||
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
         !_catalog.ready ||
         next == null ||
         _persistence.isDeleting(id) ||
@@ -930,8 +1092,11 @@ final class ChatViewModel extends ChangeNotifier
     }
     final request = ++_selectionEpoch;
     final selected = character ?? this.character;
-    if (_disposed || _writesFrozen || _retiredAfterRestore ||
-        !_catalog.ready || selected == null) {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !_catalog.ready ||
+        selected == null) {
       return;
     }
     characterSelectionError = null;
@@ -943,16 +1108,25 @@ final class ChatViewModel extends ChangeNotifier
     int request, {
     required bool consumeUnselectedDraft,
   }) async {
-    bool current() => !_disposed && !_writesFrozen && !_retiredAfterRestore &&
-        _catalog.ready && request == _selectionEpoch;
+    bool current() =>
+        !_disposed &&
+        !_writesFrozen &&
+        !_retiredAfterRestore &&
+        _catalog.ready &&
+        request == _selectionEpoch;
     void create(CharacterCard latest) {
       if (!current() || latest.id != selected.id) return;
       _startNewSession(latest, consumeUnselectedDraft: consumeUnselectedDraft);
     }
-    if (!selected.isLibraryManaged) { create(selected); return; }
+
+    if (!selected.isLibraryManaged) {
+      create(selected);
+      return;
+    }
     try {
       final repository = _characters;
-      final available = repository != null &&
+      final available =
+          repository != null &&
           await repository.withAvailableImported(selected.id, create);
       if (current() && !available) {
         characterSelectionError = '角色已移除或不可用，请重新选择。';
@@ -1023,7 +1197,9 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     return _start(
-      currentSession!, turn.userText, turn.id,
+      currentSession!,
+      turn.userText,
+      turn.id,
       mode: ChatGenerationMode.retry,
     );
   }
@@ -1037,7 +1213,8 @@ final class ChatViewModel extends ChangeNotifier
     return turn.userVisibility.includedInHistory &&
         turn.assistantVisibility.includedInHistory &&
         turn.status != ChatTurnStatus.generating &&
-        (turn.assistantText.isEmpty || turn.replies.length < ChatTurn.maxReplies);
+        (turn.assistantText.isEmpty ||
+            turn.replies.length < ChatTurn.maxReplies);
   }
 
   bool regenerateLast() {
@@ -1046,14 +1223,54 @@ final class ChatViewModel extends ChangeNotifier
     }
     final turn = currentSession!.turns.last;
     return _start(
-      currentSession!, turn.userText, turn.id,
+      currentSession!,
+      turn.userText,
+      turn.id,
       mode: ChatGenerationMode.regenerate,
     );
   }
 
+  bool continueLast() {
+    if (!canContinueLast) return false;
+    final session = currentSession!;
+    final turn = session.turns.last;
+    final accepted = _start(
+      session,
+      turn.userText,
+      turn.id,
+      mode: ChatGenerationMode.continueReply,
+    );
+    if (accepted) _attempt!.continuationPrefix = turn.assistantText;
+    return accepted;
+  }
+
+  bool impersonate() {
+    if (!canImpersonate) return false;
+    return _start(
+      currentSession!,
+      _impersonationPrompt(currentSession!),
+      null,
+      mode: ChatGenerationMode.impersonate,
+    );
+  }
+
+  String _impersonationPrompt(ChatSession session) {
+    final persona = session.persona;
+    final description = persona?.description.trim() ?? '';
+    final name = persona?.name.trim() ?? 'the user';
+    return [
+      'Write the next in-character response as the user, in first person as $name.',
+      if (description.isNotEmpty) 'User persona: $description',
+      'Return only the user\'s dialogue or action; do not speak as the character.',
+    ].join('\n');
+  }
+
   bool canSelectReply(String turnId) {
     final current = currentSession;
-    if (!canSend || !canChangeModel || current == null || current.turns.isEmpty) {
+    if (!canSend ||
+        !canChangeModel ||
+        current == null ||
+        current.turns.isEmpty) {
       return false;
     }
     final turn = current.turns.last;
@@ -1122,7 +1339,7 @@ final class ChatViewModel extends ChangeNotifier
       mode: mode,
     );
     _attempt = attempt; // Synchronous: no double taps before load/save awaits.
-    if (session.failure != null) {
+    if (!attempt.isImpersonation && session.failure != null) {
       session.failure = null;
       _changed(session);
     }
@@ -1172,13 +1389,17 @@ final class ChatViewModel extends ChangeNotifier
       _personas.apply(sessions);
       final previous = attempt.retryId == null ? null : session.turns.last;
       final target =
-          (attempt.isRetry ? previous?.routing?.target : null) ??
+          ((attempt.isRetry || attempt.isContinuation)
+              ? previous?.routing?.target
+              : null) ??
           session.modelTarget ??
           configuration.currentTarget;
       final allocation = ChatRouteAllocation.prepare(
         configuration: configuration.select(target),
         cursors: session.routingCursors,
-        retry: attempt.isRetry ? previous?.routing : null,
+        retry: (attempt.isRetry || attempt.isContinuation)
+            ? previous?.routing
+            : null,
       );
       if (allocation == null) {
         _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
@@ -1186,6 +1407,51 @@ final class ChatViewModel extends ChangeNotifier
       }
       final compiled = await _compileResources(session, attempt, previous);
       if (!_current(attempt)) return;
+      if (attempt.isImpersonation) {
+        attempt.plan = allocation.plan;
+        attempt.turnId = _catalog.nextId('draft');
+        attempt.rules = compiled.rules;
+        attempt.sampling = session.samplingOverrides.apply(
+          _resolveSampling(compiled.preset?.sampling),
+        );
+        attempt.messages = assembleChatTurnRequest(
+          session: session,
+          compiled: compiled,
+          modelContextTokens: configuration.contextTokens,
+          sampling: attempt.sampling,
+          defaultReplyTokens: _defaultMaxTokens,
+        );
+        await _runner.run(
+          attempt: attempt,
+          isCurrent: () => _current(attempt),
+          onDelta: _notify,
+          onReasoningDelta: _notify,
+          onCandidateDelta: (candidate) {
+            if (!_current(attempt)) return;
+            session.draft = candidate;
+            session.draftRevision++;
+            session.restoredTurnId = null;
+            _changed(session);
+            _notify();
+          },
+          onComplete: () {
+            if (_current(attempt)) {
+              _attempt = null;
+              _notify();
+            }
+          },
+          onFailure: (kind, status) {
+            if (_current(attempt)) {
+              _fail(attempt, kind, status);
+            }
+          },
+          rewriteReply: attempt.rules.isEmpty
+              ? null
+              : (text) =>
+                    _planner.reply(text, attempt.rules, macros: session.macros),
+        );
+        return;
+      }
       // Resolve the whole plan before accepting a user turn, then freeze once.
       attempt.plan = allocation.plan;
       attempt.previousCursors = session.routingCursors;
@@ -1207,14 +1473,21 @@ final class ChatViewModel extends ChangeNotifier
       attempt.rules = compiled.rules;
       final baseSampling = _resolveSampling(compiled.preset?.sampling);
       // Legacy retries lack a snapshot: retain pinned preset/default behavior, never new overrides.
-      final sampling = (attempt.isRetry ? previous?.sampling : null) ??
-          (!attempt.isRetry
+      final sampling =
+          ((attempt.isRetry || attempt.isContinuation)
+              ? previous?.sampling
+              : null) ??
+          (!attempt.isRetry && !attempt.isContinuation
               ? session.samplingOverrides.apply(baseSampling)
               : baseSampling);
       attempt.sampling = sampling;
       final reply = ChatReply(
+        text: attempt.isContinuation ? attempt.continuationPrefix : '',
+        status: ChatTurnStatus.generating,
         routing: ChatTurnRouting.fromPlan(allocation.plan),
-        resourcePins: compiled.pins,
+        resourcePins: attempt.isContinuation
+            ? previous?.resourcePins
+            : compiled.pins,
         sampling: sampling,
       );
       final ChatTurn pending;
@@ -1244,6 +1517,25 @@ final class ChatViewModel extends ChangeNotifier
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
         );
+        if (attempt.isContinuation) {
+          final history = [...attempt.messages];
+          if (history.isNotEmpty &&
+              history.last.role == ChatMessageRole.assistant &&
+              history.last.content == attempt.continuationPrefix) {
+            history.removeLast();
+          }
+          attempt.messages = [
+            ...history,
+            const ChatMessage(
+              role: ChatMessageRole.system,
+              content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
+            ),
+            ChatMessage(
+              role: ChatMessageRole.assistant,
+              content: attempt.continuationPrefix,
+            ),
+          ];
+        }
       } on ChatRequestBudgetExceeded {
         if (attempt.previousTurn == null) {
           session.turns.removeWhere((t) => t.id == id);
@@ -1275,7 +1567,7 @@ final class ChatViewModel extends ChangeNotifier
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
-      if (!attempt.isRegeneration) {
+      if (!attempt.isRegeneration && !attempt.isContinuation) {
         _turnEventIdBySession[session.id] = attempt.turnId;
         _turnEventSerialBySession.update(
           session.id,
@@ -1348,7 +1640,9 @@ final class ChatViewModel extends ChangeNotifier
       seed = (seed * 31 + unit) & 0x7fffffff;
     }
     final selection = session.resources;
-    final pins = attempt.isRetry ? previous?.resourcePins ?? const [] : null;
+    final pins = (attempt.isRetry || attempt.isContinuation)
+        ? previous?.resourcePins ?? const []
+        : null;
     if (pins != null && pins.isEmpty) return ChatTurnPlan.plain(messages);
     ResourceCatalogSnapshot catalog;
     try {
@@ -1370,8 +1664,8 @@ final class ChatViewModel extends ChangeNotifier
       final presetId = pins != null
           ? pins.where((pin) => pin.kind == ResourceKind.preset).firstOrNull?.id
           : selection.presetMode == ChatPresetMode.selected
-              ? selection.presetId
-              : null;
+          ? selection.presetId
+          : null;
       catalog = await resources!.loadForCharacter(
         characterId: session.character.id,
         presetId: presetId,
@@ -1390,11 +1684,12 @@ final class ChatViewModel extends ChangeNotifier
       catalog: catalog,
       selection: selection,
       messages: messages,
-      retryPins: pins,
+      retryPins: attempt.isContinuation ? null : pins,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
-      timing:
-          session.worldbookTiming?.forTurn(attempt.retryId) ??
-          const WorldbookTimingState.empty(),
+      timing: attempt.isContinuation
+          ? session.worldbookTiming ?? const WorldbookTimingState.empty()
+          : session.worldbookTiming?.forTurn(attempt.retryId) ??
+                const WorldbookTimingState.empty(),
       messageCount: messageCount,
       worldbookSettings: session.worldbookSettings.effective,
       random: dryRun?.worldbookRandom ?? Random(seed),
@@ -1441,6 +1736,11 @@ final class ChatViewModel extends ChangeNotifier
     ChatTurnStatus status,
   ) {
     if (!_current(attempt)) return;
+    if (attempt.isImpersonation) {
+      _attempt = null;
+      _notify();
+      return;
+    }
     attempt.session.failure = kind;
     attempt.replace(
       (turn) => turn.withReply(
@@ -1458,7 +1758,8 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     final completedTurn = attempt.turn;
-    if (completedTurn == null || completedTurn.status != ChatTurnStatus.complete) {
+    if (completedTurn == null ||
+        completedTurn.status != ChatTurnStatus.complete) {
       return;
     }
     final session = attempt.session;
@@ -1470,8 +1771,7 @@ final class ChatViewModel extends ChangeNotifier
     );
     // The app restored this draft for a reply that is now regenerated. Text
     // typed since then has already dropped the marker and stays untouched.
-    if (attempt.isRegeneration &&
-        session.restoredTurnId == attempt.turnId) {
+    if (attempt.isRegeneration && session.restoredTurnId == attempt.turnId) {
       session.draft = '';
       session.draftRevision++;
       session.restoredTurnId = null;
@@ -1494,6 +1794,11 @@ final class ChatViewModel extends ChangeNotifier
     final attempt = _attempt;
     if (attempt == null) return;
     _attempt = null;
+    if (attempt.isImpersonation) {
+      attempt.operation?.cancel();
+      if (notify) _notify();
+      return;
+    }
     attempt.replace(
       (turn) => turn
           .withReply(text: turn.assistantText, status: ChatTurnStatus.stopped)
@@ -1512,9 +1817,11 @@ final class ChatViewModel extends ChangeNotifier
     } else {
       attempt.session.changed(DateTime.now().toUtc());
       if (persist) {
-        unawaited(_trackWrite(
-          _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
-        ));
+        unawaited(
+          _trackWrite(
+            _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
+          ),
+        );
       }
     }
     if (notify) _notify();
@@ -1527,7 +1834,9 @@ final class ChatViewModel extends ChangeNotifier
   ) async {
     if (await saved) {
       // A stopped turn only survives if its original acceptance was durable.
-      if (!_writesFrozen && !_retiredAfterRestore && pendingTurnId != null &&
+      if (!_writesFrozen &&
+          !_retiredAfterRestore &&
+          pendingTurnId != null &&
           session.turns.any((turn) => turn.id == pendingTurnId)) {
         await _trackWrite(_persistence.save(session));
       }
@@ -1540,7 +1849,10 @@ final class ChatViewModel extends ChangeNotifier
     if (acceptance != null && !await acceptance) {
       return false;
     }
-    if (_disposed || _writesFrozen || _retiredAfterRestore || epoch != _selectionEpoch) {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        epoch != _selectionEpoch) {
       return false;
     }
     final grantSave = _pluginGrantSaves[session.id];
@@ -1548,7 +1860,10 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     // A freeze/resume cycle must also invalidate this continuation.
-    if (_disposed || _writesFrozen || _retiredAfterRestore || epoch != _selectionEpoch) {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        epoch != _selectionEpoch) {
       return false;
     }
     return _trackWrite(_persistence.save(session));
@@ -1573,26 +1888,31 @@ final class ChatViewModel extends ChangeNotifier
 
   Future<T> _trackWrite<T>(Future<T> operation, {bool reportFailure = true}) {
     late final Future<void> completion;
-    completion = operation.then<void>(
-      (result) {
-        if (reportFailure && _writesFrozen && result == false) {
-          _drainWriteFailed = true;
-        }
-      },
-      onError: (Object _, StackTrace __) {
-        if (_writesFrozen) {
-          _drainWriteFailed = true;
-        }
-      },
-    ).whenComplete(() => _inFlightWrites.remove(completion));
+    completion = operation
+        .then<void>(
+          (result) {
+            if (reportFailure && _writesFrozen && result == false) {
+              _drainWriteFailed = true;
+            }
+          },
+          onError: (Object _, StackTrace __) {
+            if (_writesFrozen) {
+              _drainWriteFailed = true;
+            }
+          },
+        )
+        .whenComplete(() => _inFlightWrites.remove(completion));
     _inFlightWrites.add(completion);
     return operation;
   }
 
   Future<bool> retrySave([String? id]) async {
     final session = id == null ? currentSession : _catalog.find(id);
-    if (_disposed || _writesFrozen || _retiredAfterRestore ||
-        !_catalog.ready || session == null) {
+    if (_disposed ||
+        _writesFrozen ||
+        _retiredAfterRestore ||
+        !_catalog.ready ||
+        session == null) {
       return false;
     }
     final saved = _saveStable(session);
@@ -1638,12 +1958,18 @@ final class ChatViewModel extends ChangeNotifier
       // Timer checkpoints are owned by persistence rather than _trackWrite.
       // Even a different session's failure must not skip these pending writes.
       await _persistence.drainAccepted();
-      if (pendingFailed || _retiredAfterRestore || (_writesFrozen && !forBackup) ||
-          (_writesFrozen && (_drainWriteFailed ||
-              sessions.any((session) => session.saveFailed)))) {
+      if (pendingFailed ||
+          _retiredAfterRestore ||
+          (_writesFrozen && !forBackup) ||
+          (_writesFrozen &&
+              (_drainWriteFailed ||
+                  sessions.any((session) => session.saveFailed)))) {
         return false;
       }
-      final flushed = await _persistence.flush(sessions, allowPaused: forBackup);
+      final flushed = await _persistence.flush(
+        sessions,
+        allowPaused: forBackup,
+      );
       return flushed;
     } catch (_) {
       return false;
