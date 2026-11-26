@@ -1,4 +1,4 @@
-// 使用独立 HTTP 客户端执行可取消、有界的流式生成，并在输出前分离开头思考块。
+// 使用独立 HTTP 客户端执行可取消、有界的流式或完整 JSON 生成，并在输出前分离开头思考块。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -13,15 +13,17 @@ import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
+import '../services/chat_completion_json_parser.dart';
 import '../services/chat_completion_sse_parser.dart';
 
 /// One owned HTTP client per generation, with no retries, discovery or fallback.
 final class HttpChatGenerationRepository implements ChatGenerationRepository, ChatGenerationDefaults {
   const HttpChatGenerationRepository({
     this._clientFactory,
-    this.headerTimeout = const Duration(seconds: 30),
-    this.idleTimeout = const Duration(seconds: 30),
-    this.totalTimeout = const Duration(minutes: 3),
+    this.headerTimeout = const Duration(seconds: 90),
+    this.startTimeout = const Duration(minutes: 5),
+    this.idleTimeout = const Duration(seconds: 90),
+    this.totalTimeout = const Duration(minutes: 20),
     this.maxTokens = 1024,
     int maxRequestBytes = hardMaxRequestBytes,
     this.maxResponseBytes = 4 * 1024 * 1024,
@@ -44,6 +46,7 @@ final class HttpChatGenerationRepository implements ChatGenerationRepository, Ch
 
   final http.Client Function()? _clientFactory;
   final Duration headerTimeout;
+  final Duration startTimeout;
   final Duration idleTimeout;
   final Duration totalTimeout;
 
@@ -108,6 +111,8 @@ final class _HttpChatGeneration implements ChatGeneration {
   http.Client? _client;
   StreamSubscription<List<int>>? _body;
   ChatCompletionSseParser? _parser;
+  BytesBuilder? _jsonBody;
+  int _jsonResponseBytes = 0;
   Iterator<ChatGenerationEvent>? _pending;
   Iterator<ChatGenerationEvent>? _tail;
   ChatFailure? _failure;
@@ -121,6 +126,7 @@ final class _HttpChatGeneration implements ChatGeneration {
   bool _emitting = false;
   bool _outputClosed = false;
   bool _responseAccepted = false;
+  bool _generationStarted = false;
 
   @override
   Stream<ChatGenerationEvent> get events => _controller.stream;
@@ -190,12 +196,12 @@ final class _HttpChatGeneration implements ChatGeneration {
         >= 300 && < 400 => ChatFailureKind.redirect,
         _ => ChatFailureKind.request,
       };
-      final contentType = response.headers['content-type'];
+      final contentType = _mediaType(response.headers['content-type']);
+      final isJson = contentType == 'application/json';
+      final isSse = contentType == null || contentType == 'text/event-stream';
       if (failure != null ||
           (response.contentLength ?? 0) > _settings.maxResponseBytes ||
-          (contentType != null &&
-              contentType.split(';').first.trim().toLowerCase() !=
-                  'text/event-stream')) {
+          !isJson && !isSse) {
         _discard(response);
         throw ChatFailure(
           failure ??
@@ -210,35 +216,33 @@ final class _HttpChatGeneration implements ChatGeneration {
               : null,
         );
       }
-      _parser = ChatCompletionSseParser(
-        maxResponseBytes: _settings.maxResponseBytes,
-        maxEventBytes: _settings.maxEventBytes,
-        maxContentBytes: _settings.maxContentBytes,
-        maxReasoningBytes: _settings.maxReasoningBytes,
-      );
       _resetIdle();
-      final subscription = response.stream.listen(
-        (chunk) {
-          if (_stopped || chunk.isEmpty) return;
-          _resetIdle();
-          _pending = _separate(_parser!.add(chunk)).iterator;
-          _pump();
-        },
-        onError: (Object _) =>
-            _fail(const ChatFailure(ChatFailureKind.interrupted)),
-        onDone: () {
-          if (_stopped) return;
-          _pending = _separate(_parser!.close()).iterator;
-          _pump();
-        },
-      );
-      _body = subscription;
-      // Also cover a custom client whose stream completes during listen().
-      if (_stopped) {
-        _body = null;
-        _cancelBody(subscription);
-      } else if (_paused) {
-        _pauseBody();
+      if (isJson) {
+        _jsonBody = BytesBuilder(copy: false);
+        _jsonResponseBytes = 0;
+        _listenBody(
+          response.stream,
+          onChunk: _addJsonChunk,
+          onDone: _finishJsonBody,
+        );
+      } else {
+        _parser = ChatCompletionSseParser(
+          maxResponseBytes: _settings.maxResponseBytes,
+          maxEventBytes: _settings.maxEventBytes,
+          maxContentBytes: _settings.maxContentBytes,
+          maxReasoningBytes: _settings.maxReasoningBytes,
+        );
+        _listenBody(
+          response.stream,
+          onChunk: (chunk) {
+            _pending = _separate(_parser!.add(chunk)).iterator;
+            _pump();
+          },
+          onDone: () {
+            _pending = _separate(_parser!.close()).iterator;
+            _pump();
+          },
+        );
       }
     } on ChatFailure catch (failure) {
       _fail(failure);
@@ -285,6 +289,67 @@ final class _HttpChatGeneration implements ChatGeneration {
     return sink.bytes.takeBytes();
   }
 
+  void _addJsonChunk(List<int> chunk) {
+    final body = _jsonBody;
+    if (body == null) return;
+    if (chunk.length > _settings.maxResponseBytes - _jsonResponseBytes) {
+      _fail(const ChatFailure(ChatFailureKind.responseTooLarge));
+      return;
+    }
+    _jsonResponseBytes += chunk.length;
+    body.add(chunk);
+  }
+
+  void _finishJsonBody() {
+    final body = _jsonBody;
+    _jsonBody = null;
+    _jsonResponseBytes = 0;
+    if (body == null || _stopped) return;
+    try {
+      final events = ChatCompletionJsonParser(
+        maxContentBytes: _settings.maxContentBytes,
+        maxReasoningBytes: _settings.maxReasoningBytes,
+      ).parse(body.takeBytes());
+      _pending = _separate(events).iterator;
+      _pump();
+    } on ChatFailure catch (failure) {
+      _fail(failure);
+    } catch (_) {
+      _fail(const ChatFailure(ChatFailureKind.invalidResponse));
+    }
+  }
+
+  void _listenBody(
+    Stream<List<int>> stream, {
+    required void Function(List<int> chunk) onChunk,
+    required void Function() onDone,
+  }) {
+    final subscription = stream.listen(
+      (chunk) {
+        if (_stopped || chunk.isEmpty) return;
+        _resetIdle();
+        onChunk(chunk);
+      },
+      onError: (Object _) =>
+          _fail(const ChatFailure(ChatFailureKind.interrupted)),
+      onDone: () {
+        if (_stopped) return;
+        onDone();
+      },
+    );
+    _body = subscription;
+    // Also cover a custom client whose stream completes during listen().
+    if (_stopped) {
+      _body = null;
+      _cancelBody(subscription);
+    } else if (_paused) {
+      _pauseBody();
+    }
+  }
+
+  String? _mediaType(String? value) =>
+      value?.split(';').first.trim().toLowerCase();
+
   Iterable<ChatGenerationEvent> _separate(
     Iterable<ChatGenerationEvent> events,
   ) sync* {
@@ -296,8 +361,8 @@ final class _HttpChatGeneration implements ChatGeneration {
           yield event;
         case ChatCompleted(:final reason):
           yield* _splitter.close();
-          // The SSE parser counts raw content. An inline thought is not a
-          // reply, so apply the same empty-result rules after separating it.
+          // Both parsers count raw content. An inline thought is not a reply,
+          // so apply the same empty-result rules after separating it.
           if (!_splitter.hasContent) {
             throw ChatFailure(switch (reason) {
               ChatFinishReason.stop => ChatFailureKind.emptyResponse,
@@ -322,7 +387,7 @@ final class _HttpChatGeneration implements ChatGeneration {
         final event = iterator.current;
         _emitting = true;
         try {
-          _controller.add(event);
+          _addEvent(event);
         } finally {
           _emitting = false;
         }
@@ -346,7 +411,20 @@ final class _HttpChatGeneration implements ChatGeneration {
 
   void _resetIdle() {
     _idleTimer?.cancel();
-    _idleTimer = Timer(_settings.idleTimeout, _timeout);
+    _idleTimer = Timer(
+      _generationStarted ? _settings.idleTimeout : _settings.startTimeout,
+      _timeout,
+    );
+  }
+
+  void _addEvent(ChatGenerationEvent event) {
+    if (!_stopped &&
+        !_generationStarted &&
+        (event is ChatTextDelta || event is ChatReasoningDelta)) {
+      _generationStarted = true;
+      _resetIdle();
+    }
+    _controller.add(event);
   }
 
   void _timeout() => _fail(const ChatFailure(ChatFailureKind.timeout));
@@ -365,6 +443,8 @@ final class _HttpChatGeneration implements ChatGeneration {
     _stopped = true;
     _pending = null;
     _parser = null;
+    _jsonBody = null;
+    _jsonResponseBytes = 0;
     _headersTimer?.cancel();
     _idleTimer?.cancel();
     _totalTimer?.cancel();
@@ -393,7 +473,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       while (!_paused && !_cancelled && tail.moveNext()) {
         _emitting = true;
         try {
-          _controller.add(tail.current);
+          _addEvent(tail.current);
         } finally {
           _emitting = false;
         }

@@ -158,6 +158,7 @@ void main() {
         final client = _ProbeClient((_) async => http.StreamedResponse(body.stream, 200));
         final result = await _collect(HttpChatGenerationRepository(
           clientFactory: () => client,
+          startTimeout: const Duration(milliseconds: 20),
           idleTimeout: const Duration(milliseconds: 20),
         ).generate(connection: _connection, messages: _messages));
         _expectFailure(result, timeout ? ChatFailureKind.timeout : ChatFailureKind.interrupted,
@@ -271,7 +272,9 @@ void main() {
     body.add(utf8.encode(_chunk(text: '<think>private</thi')));
     final client = _ProbeClient((_) async => http.StreamedResponse(body.stream, 200));
     final generation = HttpChatGenerationRepository(
-      clientFactory: () => client, idleTimeout: const Duration(milliseconds: 20),
+      clientFactory: () => client,
+      startTimeout: const Duration(milliseconds: 20),
+      idleTimeout: const Duration(milliseconds: 20),
     ).generate(connection: _connection, messages: _messages);
     final result = _Result();
     final paused = Completer<void>();
@@ -303,9 +306,10 @@ void main() {
     'const defaults are bounded and request limit cannot exceed 1 MiB',
     () {
       const repository = HttpChatGenerationRepository();
-      expect(repository.headerTimeout, const Duration(seconds: 30));
-      expect(repository.idleTimeout, const Duration(seconds: 30));
-      expect(repository.totalTimeout, const Duration(minutes: 3));
+      expect(repository.headerTimeout, const Duration(seconds: 90));
+      expect(repository.startTimeout, const Duration(minutes: 5));
+      expect(repository.idleTimeout, const Duration(seconds: 90));
+      expect(repository.totalTimeout, const Duration(minutes: 20));
       expect(repository.maxTokens, 1024);
       expect(repository.maxRequestBytes, 1024 * 1024);
       expect(repository.maxResponseBytes, 4 * 1024 * 1024);
@@ -579,7 +583,7 @@ void main() {
   });
 
   test('declared wrong content type is rejected before parsing', () async {
-    for (final type in ['text/html', 'application/json']) {
+    for (final type in ['text/html', 'application/problem+json']) {
       final client = _ProbeClient(
         (_) async => _response(_answer, headers: {'content-type': type}),
       );
@@ -596,6 +600,138 @@ void main() {
       ),
     );
     expect((await _collect(_generate(client))).errors, isEmpty);
+  });
+
+  test(
+    'case-insensitive JSON content type accepts one complete completion',
+    () async {
+      final bytes = utf8.encode(
+        jsonEncode({
+          'choices': [
+            {
+              'message': {
+                'role': 'assistant',
+                'reasoning_content': 'field ',
+                'reasoning': 'ignored mirror',
+                'content': ' \n<THINK>inline thought</thINK> answer',
+              },
+              'finish_reason': 'stop',
+            },
+          ],
+        }),
+      );
+      final client = _ProbeClient(
+        (_) async => http.StreamedResponse(
+          Stream.fromIterable(bytes.map((byte) => [byte])),
+          200,
+          headers: {
+            'content-type': 'Application/Json; Charset=UTF-8',
+          },
+        ),
+      );
+
+      final result = await _collect(_generate(client));
+
+      expect(result.values, [
+        ('reasoning', 'field '),
+        ('reasoning', 'inline thought'),
+        'answer',
+        ChatFinishReason.stop,
+      ]);
+      expect(result.errors, isEmpty);
+      expect(client.closes, 1);
+    },
+  );
+
+  test(
+    'non-streaming JSON has no partial events and resumes from pause',
+    () async {
+      final body = StreamController<List<int>>();
+      final client = _ProbeClient(
+        (_) async => http.StreamedResponse(
+          body.stream,
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
+      final generation = _generate(client);
+      final result = _Result();
+      final done = Completer<void>();
+      final subscription = generation.events.listen(
+        result.events.add,
+        onError: result.errors.add,
+        onDone: done.complete,
+      );
+      await client.sent.future;
+      await _turn();
+      subscription.pause();
+      await _turn();
+      expect(body.isPaused, isTrue);
+
+      body.add(
+        utf8.encode(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {'content': 'answer'},
+                'finish_reason': 'stop',
+              },
+            ],
+          }),
+        ),
+      );
+      await _turn();
+      expect(result.events, isEmpty);
+
+      subscription.resume();
+      await body.close();
+      await done.future.timeout(const Duration(seconds: 1));
+      expect(result.values, ['answer', ChatFinishReason.stop]);
+      expect(result.errors, isEmpty);
+      expect(client.closes, 1);
+    },
+  );
+
+  test('cancelling non-streaming JSON suppresses buffered events', () async {
+    final body = StreamController<List<int>>();
+    final client = _ProbeClient(
+      (_) async => http.StreamedResponse(
+        body.stream,
+        200,
+        headers: {'content-type': 'application/json'},
+      ),
+    );
+    final generation = _generate(client);
+    final result = _Result();
+    final done = Completer<void>();
+    generation.events.listen(
+      result.events.add,
+      onError: result.errors.add,
+      onDone: done.complete,
+    );
+    await client.sent.future;
+    await _turn();
+    body.add(
+      utf8.encode(
+        jsonEncode({
+          'choices': [
+            {
+              'message': {'content': 'must not escape'},
+              'finish_reason': 'stop',
+            },
+          ],
+        }),
+      ),
+    );
+    await _turn();
+    expect(result.events, isEmpty);
+
+    generation.cancel();
+    await done.future.timeout(const Duration(seconds: 1));
+    expect(result.events, isEmpty);
+    expect(result.errors, isEmpty);
+    expect(client.closes, 1);
+    await body.close();
   });
 
   test(
@@ -652,6 +788,45 @@ void main() {
         ChatFailureKind.invalidResponse,
       );
       expect(client.closes, 1);
+    },
+  );
+
+  test(
+    'complete JSON failures keep their kind and use the accepted phase',
+    () async {
+      for (final entry in {
+        jsonEncode({
+          'error': {'message': 'private ${_connection.apiKey}'},
+        }): ChatFailureKind.request,
+        jsonEncode({'choices': const []}): ChatFailureKind.invalidResponse,
+        jsonEncode({
+          'choices': [
+            {
+              'message': {'content': 'private'},
+              'finish_reason': 'tool_calls',
+            },
+          ],
+        }): ChatFailureKind.unsupportedResponse,
+      }.entries) {
+        final client = _ProbeClient(
+          (_) async => _response(
+            entry.key,
+            headers: {'content-type': 'application/json'},
+          ),
+        );
+        final result = await _collect(_generate(client));
+        _expectFailure(result, entry.value);
+        expect(
+          (result.errors.single as ChatFailure).phase,
+          ChatFailurePhase.responseAccepted,
+        );
+        expect(result.errors.single.toString(), isNot(contains('private')));
+        expect(
+          result.errors.single.toString(),
+          isNot(contains(_connection.apiKey)),
+        );
+        expect(client.closes, 1);
+      }
     },
   );
 
@@ -745,30 +920,45 @@ void main() {
   test(
     'response length and streamed byte limits both abort and close',
     () async {
-      for (final declared in [false, true]) {
-        var cancellations = 0;
-        final body = StreamController<List<int>>(
-          onCancel: () => cancellations++,
-        );
-        body.add(List.filled(declared ? 0 : 129, 120));
-        final client = _ProbeClient(
-          (_) async => http.StreamedResponse(
-            body.stream,
-            200,
-            contentLength: declared ? 129 : null,
-          ),
-        );
-        final result = await _collect(
-          HttpChatGenerationRepository(
-            clientFactory: () => client,
-            maxResponseBytes: 128,
-          ).generate(connection: _connection, messages: _messages),
-        );
-        _expectFailure(result, ChatFailureKind.responseTooLarge);
-        expect(cancellations, 1);
-        expect(client.closes, 1);
-        await (client.request! as http.AbortableRequest).abortTrigger;
-        await body.close();
+      for (final contentType in [
+        null,
+        'text/event-stream',
+        'application/json',
+      ]) {
+        for (final declared in [false, true]) {
+          var cancellations = 0;
+          final body = StreamController<List<int>>(
+            onCancel: () => cancellations++,
+          );
+          if (declared) {
+            body.add(const []);
+          } else {
+            body.add(List.filled(64, 120));
+            body.add(List.filled(65, 120));
+          }
+          final headers = contentType == null
+              ? const <String, String>{}
+              : <String, String>{'content-type': contentType};
+          final client = _ProbeClient(
+            (_) async => http.StreamedResponse(
+              body.stream,
+              200,
+              headers: headers,
+              contentLength: declared ? 129 : null,
+            ),
+          );
+          final result = await _collect(
+            HttpChatGenerationRepository(
+              clientFactory: () => client,
+              maxResponseBytes: 128,
+            ).generate(connection: _connection, messages: _messages),
+          );
+          _expectFailure(result, ChatFailureKind.responseTooLarge);
+          expect(cancellations, 1);
+          expect(client.closes, 1);
+          await (client.request! as http.AbortableRequest).abortTrigger;
+          await body.close();
+        }
       }
     },
   );
@@ -842,6 +1032,7 @@ void main() {
         final result = await _collect(
           HttpChatGenerationRepository(
             clientFactory: () => client,
+            startTimeout: const Duration(milliseconds: 20),
             idleTimeout: const Duration(milliseconds: 20),
           ).generate(connection: _connection, messages: _messages),
         );
@@ -868,6 +1059,7 @@ void main() {
         await _collect(
           HttpChatGenerationRepository(
             clientFactory: () => client,
+            startTimeout: const Duration(milliseconds: 20),
             idleTimeout: const Duration(milliseconds: 20),
           ).generate(connection: _connection, messages: _messages),
         ),
@@ -879,6 +1071,31 @@ void main() {
       await body.close();
     }
   });
+
+  test(
+    'first generated delta replaces the start deadline with the idle deadline',
+    () async {
+      final body = StreamController<List<int>>();
+      body.add(utf8.encode(_chunk(text: 'partial')));
+      final client = _ProbeClient(
+        (_) async => http.StreamedResponse(body.stream, 200),
+      );
+      final clock = Stopwatch()..start();
+      final result = await _collect(
+        HttpChatGenerationRepository(
+          clientFactory: () => client,
+          startTimeout: const Duration(seconds: 1),
+          idleTimeout: const Duration(milliseconds: 20),
+        ).generate(connection: _connection, messages: _messages),
+      );
+      _expectFailure(result, ChatFailureKind.timeout, hasPartial: true);
+      expect(result.values, ['partial']);
+      expect(clock.elapsedMilliseconds, lessThan(500));
+      expect(client.closes, 1);
+      await (client.request! as http.AbortableRequest).abortTrigger;
+      await body.close();
+    },
+  );
 
   test(
     'total deadline bounds stalled headers independently of header deadline',
@@ -1068,6 +1285,7 @@ void main() {
       );
       final generation = HttpChatGenerationRepository(
         clientFactory: () => client,
+        startTimeout: const Duration(milliseconds: 20),
         idleTimeout: const Duration(milliseconds: 20),
       ).generate(connection: _connection, messages: _messages);
       final done = Completer<void>();
@@ -1206,6 +1424,7 @@ void main() {
       final generation = HttpChatGenerationRepository(
         clientFactory: () => client,
         headerTimeout: const Duration(milliseconds: 5),
+        startTimeout: const Duration(milliseconds: 200),
         idleTimeout: const Duration(milliseconds: 200),
       ).generate(connection: _connection, messages: _messages);
       final collected = _collect(generation);

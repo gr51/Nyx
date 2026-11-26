@@ -48,7 +48,7 @@ const _candidates = [
 ];
 
 ModelExecutionPlan _plan({
-  Duration timeout = const Duration(seconds: 90),
+  Duration timeout = const Duration(minutes: 30),
   ModelRoutingStrategy strategy = ModelRoutingStrategy.ordered,
   List<ModelExecutionCandidate> candidates = _candidates,
 }) => ModelExecutionPlan(
@@ -86,6 +86,16 @@ Future<({List<ChatGenerationEvent> events, List<Object> errors})> _collect(
 Future<void> _tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('execution plan defaults to a thirty minute fallback', () {
+    final plan = ModelExecutionPlan(
+      target: DirectModelTarget(_candidates.first.reference),
+      strategy: ModelRoutingStrategy.manual,
+      candidates: [_candidates.first],
+    );
+
+    expect(plan.timeout, const Duration(minutes: 30));
+  });
+
   for (final status in [429, 502, 503, 504]) {
     test(
       'actual HTTP $status -> 200 uses same context and sanitized metadata',
@@ -240,6 +250,7 @@ void main() {
         final body = StreamController<List<int>>();
         final transport = HttpChatGenerationRepository(
           headerTimeout: const Duration(milliseconds: 15),
+          startTimeout: const Duration(milliseconds: 15),
           idleTimeout: const Duration(milliseconds: 15),
           clientFactory: () => MockClient.streaming((_, _) async {
             calls++;

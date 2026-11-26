@@ -22,14 +22,18 @@ final class ModelExecutionPlan {
     required List<ModelExecutionCandidate> candidates,
     this.groupVersion,
     this.rotationIndex,
-    this.timeout = const Duration(seconds: 90),
+    this.timeout = const Duration(minutes: 30),
   }) : candidates = List.unmodifiable(candidates);
   final ModelTarget target;
   final ModelRoutingStrategy strategy;
   final List<ModelExecutionCandidate> candidates;
   final int? groupVersion;
   final int? rotationIndex;
+
+  /// Hard limit across every candidate. This must exceed the transport
+  /// total timeout so the transport can report its more specific timeout first.
   final Duration timeout;
+
   @override
   String toString() => 'ModelExecutionPlan(<redacted>)';
 }
