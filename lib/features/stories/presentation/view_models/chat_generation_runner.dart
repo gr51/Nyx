@@ -1,14 +1,19 @@
-// 消费流式正文与临时推理并隔离通知，检查会话身份屏蔽迟到结果，仅对正文转换状态和改写。
+// 通过带安全身份的生成服务消费流式正文与临时推理，隔离迟到结果并更新当前轮。
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
+import '../../domain/models/chat_generation_signal.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
-import '../../domain/services/chat_route_executor.dart';
+import '../../domain/services/chat_generation_service.dart';
+import 'chat_generation_adapter.dart';
 import 'chat_generation_attempt.dart';
 
 final class ChatGenerationRunner {
-  const ChatGenerationRunner(this.repository);
+  const ChatGenerationRunner(this.repository, {this.generations});
   final ChatGenerationRepository repository;
+
+  /// Share a session-owned service for cancellation by id and injections.
+  final ChatGenerationService? generations;
 
   Future<void> run({
     required ChatGenerationAttempt attempt,
@@ -22,9 +27,11 @@ final class ChatGenerationRunner {
     Future<String> Function(String text)? rewriteReply,
   }) async {
     try {
-      final operation = ChatRouteExecutor(repository).generate(
+      final generation = (generations ?? ChatGenerationService(repository)).start(
+        targetTurnId: attempt.turnId!,
         plan: attempt.plan!,
         messages: attempt.messages,
+        request: attempt.generationRequest,
         sampling: attempt.sampling,
         isCurrent: isCurrent,
         onAttempts: (attempts) {
@@ -34,9 +41,13 @@ final class ChatGenerationRunner {
           onDelta();
         },
       );
+      attempt.generationId = generation.id;
+      final operation = ChatGenerationAdapter(generation);
       attempt.operation = operation;
       await for (final event in operation.events) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) {
+          return;
+        }
         switch (event) {
           case ChatReasoningDelta(:final text):
             if (attempt.appendReasoning(text)) {
@@ -57,7 +68,9 @@ final class ChatGenerationRunner {
             }
             if (rewriteReply != null) {
               final kept = await rewriteReply(attempt.turn!.assistantText);
-              if (!isCurrent()) return;
+              if (!isCurrent()) {
+                return;
+              }
               attempt.replace(
                 (turn) => turn.withReply(
                   text: kept,
@@ -85,10 +98,20 @@ final class ChatGenerationRunner {
         }
       }
       if (isCurrent()) {
-        onFailure(ChatFailureKind.interrupted, ChatTurnStatus.failed);
+        final result = await generation.result;
+        if (isCurrent()) {
+          onFailure(
+            ChatFailureKind.interrupted,
+            result.kind == ChatGenerationResultKind.stopped
+                ? ChatTurnStatus.stopped
+                : ChatTurnStatus.failed,
+          );
+        }
       }
     } on ChatFailure catch (failure) {
-      if (isCurrent()) onFailure(failure.kind, ChatTurnStatus.failed);
+      if (isCurrent()) {
+        onFailure(failure.kind, ChatTurnStatus.failed);
+      }
     } catch (_) {
       if (isCurrent()) {
         onFailure(ChatFailureKind.request, ChatTurnStatus.failed);

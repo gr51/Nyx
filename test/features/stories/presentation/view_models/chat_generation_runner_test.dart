@@ -8,9 +8,12 @@ import 'package:nyx/features/model_settings/domain/models/model_routing_group.da
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
+import 'package:nyx/features/stories/domain/models/chat_generation_request.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_routing.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/services/chat_generation_service.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_generation_attempt.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_generation_runner.dart';
 
@@ -39,12 +42,67 @@ ChatGenerationAttempt _attempt() {
   session.turns.add(ChatTurn(id: 'turn', userText: 'question', routing: ChatTurnRouting.fromPlan(plan)));
   return ChatGenerationAttempt(session: session, text: 'question', retryId: null)
     ..turnId = 'turn'
+    ..messages = const [ChatMessage(role: ChatMessageRole.user, content: 'question')]
     ..plan = plan;
 }
 
 Future<void> _tick() => Future<void>.delayed(Duration.zero);
 
 void main() {
+  test('runner exposes generated id and adapts bounded prompt options', () async {
+    final transport = MemoryChatGenerationRepository();
+    final generations = ChatGenerationService(transport);
+    final attempt = _attempt()
+      ..generationRequest = ChatGenerationRequest(
+        orderedPrompts: const [
+          ChatOrderedPrompt(id: 'main', role: ChatMessageRole.system, content: 'old'),
+          ChatOrderedPrompt.history(),
+        ],
+        overrides: const {'main': 'new'},
+      );
+    generations.injections.inject('turn', const [
+      ChatPromptInjection(id: 'once', role: ChatMessageRole.user, content: 'only this turn', once: true),
+    ]);
+    final failures = <ChatFailureKind>[];
+    final done = ChatGenerationRunner(transport, generations: generations).run(
+      attempt: attempt, isCurrent: () => true,
+      onDelta: () {}, onReasoningDelta: () {}, onComplete: () {},
+      onFailure: (kind, _) => failures.add(kind),
+    );
+    await _tick();
+    expect(attempt.generationId, matches(RegExp(r'^[0-9a-f]{48}$')));
+    expect(transport.calls.single.messages.map((message) => message.content), ['new', 'question', 'only this turn']);
+    expect(generations.injections.snapshot('turn'), isEmpty);
+    transport.calls.single.text('answer');
+    transport.calls.single.finish();
+    await done;
+    expect(attempt.turn!.assistantText, 'answer');
+    expect(failures, isEmpty);
+    generations.dispose();
+    await transport.dispose();
+  });
+
+  test('cancel by id adapts to stopped status and suppresses late replies', () async {
+    final transport = MemoryChatGenerationRepository();
+    final generations = ChatGenerationService(transport);
+    final attempt = _attempt();
+    final failures = <(ChatFailureKind, ChatTurnStatus)>[];
+    final done = ChatGenerationRunner(transport, generations: generations).run(
+      attempt: attempt, isCurrent: () => true,
+      onDelta: () {}, onReasoningDelta: () {}, onComplete: () {},
+      onFailure: (kind, status) => failures.add((kind, status)),
+    );
+    await _tick();
+    expect(generations.cancel(attempt.generationId!), isTrue);
+    transport.calls.single.text('late');
+    transport.calls.single.finish();
+    await done;
+    expect(failures, [(ChatFailureKind.interrupted, ChatTurnStatus.stopped)]);
+    expect(attempt.turn!.assistantText, isEmpty);
+    generations.dispose();
+    await transport.dispose();
+  });
+
   test('reasoning only notifies; completion rewrites only reply', () async {
     final transport = MemoryChatGenerationRepository();
     final attempt = _attempt();

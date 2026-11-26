@@ -4,6 +4,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
 
+import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
@@ -39,6 +40,10 @@ final class ChatGenerationAttempt {
   ChatTurn? previousTurn;
   String? previousRestoredTurnId;
   ChatGeneration? operation;
+
+  /// Transient capability identity; never persisted in the session document.
+  String? generationId;
+  ChatGenerationRequest? generationRequest;
   ModelExecutionPlan? plan;
   List<ChatMessage> messages = const [];
   SamplingParameters sampling = const SamplingParameters();
