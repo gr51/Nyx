@@ -1,4 +1,4 @@
-// 构造真实旧版混合目录与带 BOM、角色顺序及本地编辑的合成预设迁移样本。
+// 构造合成迁移样本，并提供保留顺序和全部字段的快捷短语值投影。
 import 'dart:convert';
 
 import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
@@ -6,6 +6,19 @@ import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 
 import 'st_preset_fixture.dart';
+
+List<Map<String, Object>> migrationQuickPhraseValues(
+  Iterable<QuickPhrase> phrases,
+) => [
+  for (final phrase in phrases)
+    {
+      'id': phrase.id,
+      'name': phrase.name,
+      'revision': phrase.revision,
+      'actionName': phrase.actionName,
+      'text': phrase.text,
+    },
+];
 
 Map<String, Object?> syntheticMigrationRegexDocument() => {
   'scriptName': '合成正则',

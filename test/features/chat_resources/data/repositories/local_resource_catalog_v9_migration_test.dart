@@ -48,7 +48,10 @@ void main() {
       expect(saved.presets.last, draft.withRevision(saved.revision));
       expect(saved.regexRules, initial.regexRules);
       expect(saved.worldbooks, initial.worldbooks);
-      expect(saved.quickPhrases, initial.quickPhrases);
+      expect(
+        migrationQuickPhraseValues(saved.quickPhrases),
+        migrationQuickPhraseValues(initial.quickPhrases),
+      );
       final written = jsonDecode(utf8.decode(await file.readAsBytes())) as Map;
       expect(written['version'], 9);
       expect(written['worldbooks'], old['worldbooks']);
@@ -57,7 +60,10 @@ void main() {
       expect(cold.presets, saved.presets);
       expect(cold.regexRules, saved.regexRules);
       expect(cold.worldbooks, saved.worldbooks);
-      expect(cold.quickPhrases, saved.quickPhrases);
+      expect(
+        migrationQuickPhraseValues(cold.quickPhrases),
+        migrationQuickPhraseValues(saved.quickPhrases),
+      );
       expect(cold.presets.last.stSource!.document,
           syntheticMigrationPresetSource());
       expect(cold.presets.last.stSource!.characterId, 'role-a');
@@ -84,7 +90,10 @@ void main() {
       expect(restored.presets, appended.presets);
       expect(restored.regexRules, appended.regexRules);
       expect(restored.worldbooks, appended.worldbooks);
-      expect(restored.quickPhrases, appended.quickPhrases);
+      expect(
+        migrationQuickPhraseValues(restored.quickPhrases),
+        migrationQuickPhraseValues(appended.quickPhrases),
+      );
       final archive = restored.presets.last;
       expect(archive.stSource!.document, draft.stSource!.document);
       expect(archive.stSource!.characterId, draft.stSource!.characterId);

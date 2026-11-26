@@ -148,7 +148,10 @@ void main() {
       expect(restored.presets, combined.presets);
       expect(restored.worldbooks, combined.worldbooks);
       expect(restored.regexRules, combined.regexRules);
-      expect(restored.quickPhrases, combined.quickPhrases);
+      expect(
+        migrationQuickPhraseValues(restored.quickPhrases),
+        migrationQuickPhraseValues(combined.quickPhrases),
+      );
       _expectRegex(restored.regexRules.single, version);
       _expectArchive(restored.presets.last);
       expect(ResourceCatalogMapper.encode(restored), written);
@@ -182,7 +185,10 @@ void main() {
       ]);
       expect(restored.worldbooks, combined.worldbooks);
       expect(restored.regexRules, combined.regexRules);
-      expect(restored.quickPhrases, combined.quickPhrases);
+      expect(
+        migrationQuickPhraseValues(restored.quickPhrases),
+        migrationQuickPhraseValues(combined.quickPhrases),
+      );
       _expectRegex(restored.regexRules.single, version);
       _expectArchive(restored.presets.last);
 
