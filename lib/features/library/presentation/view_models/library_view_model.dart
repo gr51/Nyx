@@ -152,18 +152,9 @@ class LibraryViewModel extends ChangeNotifier {
   bool get canChooseExportFormat => _repository is CharacterFormatExportRepository;
   String? get exportingId => _exportingId;
 
-  Future<bool> canExportCharx(CharacterCard card) async {
-    if (card.source != TestCharacterSource.imported) return false;
-    if (card.portraitPath != null) return true;
-    if (_repository case final CharacterOfflineAssetRepository repository) {
-      try {
-        return (await repository.loadOfflineAssets(card.id)).isNotEmpty;
-      } on Exception {
-        return false;
-      }
-    }
-    return false;
-  }
+  // 素材是否齐全由仓库在导出时校验；没有头像不影响格式选择。
+  bool canExportCharx(CharacterCard card) =>
+      canChooseExportFormat && card.source != TestCharacterSource.test;
 
   Future<CharacterExportResult?> exportCard(
     CharacterCard card, {

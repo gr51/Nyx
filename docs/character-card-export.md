@@ -3,10 +3,10 @@
 ## Behavior and boundaries
 
 - A labelled action on each library card starts export independently of card selection and prevents duplicate exports while busy.
-- Imported cards use their preserved original V1/V2/V3 JSON, including embedded lorebooks and unknown public extensions. Missing or invalid originals fail explicitly rather than silently falling back to a lossy display-model projection. Built-in cards use a V2 projection.
+- Saved cards use their stored V1/V2/V3 JSON, including embedded lorebooks and unknown public extensions. Missing or invalid originals fail explicitly rather than silently falling back to a lossy display-model projection. Built-in cards use the existing V2 metadata projection as their source.
 - The data layer removes known private fields and local paths in explicit resource-location fields (`uri`, `url`, `path`, `src`, `href`) from a copy without modifying the source card. Authored prose, regular expressions and opaque extension keys remain intact. Encoding stops as soon as output exceeds 8 MiB, including indentation. The workflow does not read sessions, model configuration or credentials; filtering is not a general-purpose secret detector for arbitrary extension data.
 - Android `ACTION_CREATE_DOCUMENT` lets the user choose the destination. Its path is not returned to Dart. Cancellation and failure have distinct typed results; cancellation is silent, while failures use safe messages and a retry action.
-- JSON exports metadata only. PNG embeds that metadata in a cleaned, managed portrait and does not bundle other resources. CHARX exports V3 metadata with the portrait and supported, declared assets already in Nyx storage, including static images and WOFF/WOFF2. Package export rejects unresolved local references rather than emitting a broken package.
+- JSON exports metadata only. PNG requires a real, managed PNG portrait; it embeds the card in a cleaned copy and does not bundle other resources. CHARX writes V3 `card.json` at the ZIP root and includes the managed portrait and supported declared assets (static images and WOFF/WOFF2) when available. With no managed portrait and no assets to bundle, a valid saved or built-in card can export a CHARX containing only `card.json`, without a placeholder image. The exporter still rejects unresolved local references it detects and does not fetch remote assets.
 - Original metadata is authoritative; later session overrides and workshop worldbook edits are not merged. Temporary-catalog cards must be imported normally first.
 - Existing favorites, local tags, combination filters and sorting remain available and independent of export. Their sidecar data is neither exported nor changed. Editing, deletion and chat import/export are separate features.
 
@@ -24,6 +24,7 @@ Paths below are relative to `E:/Project/yetan-learning-archive/Tavern-App-Assess
 - TauriTavern snapshot `85dc9908`: `source/TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:544` and `source/TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:820` use stored card JSON for export and sanitize it.
 - Liyuan snapshot `f7a14154`: `source/Liyuan/skills/card-authoring/references/export.md:1` documents preserving embedded lorebooks and unsupported public extensions while excluding internal state.
 - dsh-tavern snapshot `f480b3c5`: `source/dsh-tavern/tavern-plugin/lib/domain/dsh-card-export.js:1`, `source/dsh-tavern/tavern-plugin/lib/domain/card-export-settings.js:1` and `source/dsh-tavern/tavern-plugin/lib/domain/dsh-card-export-projection.js:1` export a copy and exclude player-local stage choices.
+- For portraitless CHARX, `source/SillyTavern/src/charx.js:66` reads root `card.json` and falls back to the reader's default avatar without an embedded icon. `source/dsh-tavern/tavern-plugin/lib/domain/card-archive.js:97` reads the same root entry, and `source/dsh-tavern/tavern-plugin/lib/domain/card-assets.js:277` writes V3 metadata plus optional files, using `ccdefault:` when no cover is available.
 
 ## Changed paths
 

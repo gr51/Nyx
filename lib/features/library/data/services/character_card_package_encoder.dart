@@ -1,4 +1,4 @@
-// 后台生成 PNG 或 CHARX：净化头像，并将已托管的声明素材放进 CHARX。
+// 后台生成 PNG 或 CHARX：净化可用头像，CHARX 可只包含卡片元数据。
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -15,7 +15,7 @@ import 'png_character_metadata.dart';
 
 Future<CharacterExportDocument> encodeCharacterCardPackageExport(
   CharacterCard card, {
-  required Uint8List sourceDocument,
+  required Uint8List? sourceDocument,
   required Uint8List? portraitBytes,
   required CharacterExportFormat format,
   Map<String, Uint8List> offlineAssets = const {},
@@ -39,7 +39,7 @@ Future<CharacterExportDocument> encodeCharacterCardPackageExport(
 
 typedef _PackageInput = ({
   CharacterCard card,
-  Uint8List sourceDocument,
+  Uint8List? sourceDocument,
   Uint8List? portraitBytes,
   CharacterExportFormat format,
   Map<String, Uint8List> offlineAssets,
@@ -54,16 +54,16 @@ typedef _PackageInput = ({
   }
   final isPng = format == CharacterExportFormat.png;
   final originalPortrait = input.portraitBytes;
+  if (isPng && originalPortrait == null) {
+    throw const CharacterExportException(CharacterExportIssue.missingPortrait);
+  }
   final metadata = encodeCharacterExportMetadata(
     input.card,
     sourceDocument: input.sourceDocument,
     format: format,
-    hasPortrait: isPng || originalPortrait != null,
+    hasPortrait: originalPortrait != null,
     hostedPaths: isPng ? const <String>{} : input.offlineAssets.keys.toSet(),
   );
-  if (originalPortrait == null && (isPng || metadata.charxAssetPaths.isEmpty)) {
-    throw const CharacterExportException(CharacterExportIssue.missingPortrait);
-  }
   final files = {_cardEntry: metadata.bytes};
   final selection = CharacterOfflineAssetSelection();
   for (final path in metadata.charxAssetPaths) {

@@ -6,7 +6,7 @@ import '../../domain/models/character_export.dart';
 Future<CharacterExportFormat?> chooseCharacterExportFormat(
   BuildContext context, {
   required bool supportsManagedPortrait,
-  bool? supportsCharx,
+  required bool supportsCharx,
 }) => showDialog<CharacterExportFormat>(
   context: context,
   builder: (context) => AlertDialog(
@@ -34,15 +34,11 @@ Future<CharacterExportFormat?> chooseCharacterExportFormat(
               : null,
         ),
         ListTile(
-          enabled: supportsCharx ?? supportsManagedPortrait,
+          enabled: supportsCharx,
           leading: const Icon(Icons.folder_zip_outlined),
           title: const Text('CHARX'),
-          subtitle: Text(
-            (supportsCharx ?? supportsManagedPortrait)
-                ? '打包角色卡和已托管图片'
-                : '需要本地图片',
-          ),
-          onTap: (supportsCharx ?? supportsManagedPortrait)
+          subtitle: Text(supportsCharx ? '打包角色卡与可用素材' : '当前角色卡不支持打包'),
+          onTap: supportsCharx
               ? () => Navigator.pop(context, CharacterExportFormat.charx)
               : null,
         ),

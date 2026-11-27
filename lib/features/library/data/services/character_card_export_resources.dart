@@ -113,7 +113,7 @@ CharacterExportResources projectCharacterExportResources(
     return (document: document, portraitPath: null, assetPaths: const <String>{});
   }
 
-  // CHARX 统一使用 V3 外层，保留作者字段并补齐缺少的标准字段。
+  // CHARX 统一使用 V3 外层；已保存的 V3 卡也可能缺少标准字段。
   if (legacy) {
     document.remove('spec');
     document.remove('spec_version');
@@ -121,29 +121,27 @@ CharacterExportResources projectCharacterExportResources(
   }
   document['spec'] = 'chara_card_v3';
   document['spec_version'] = '3.0';
-  if (spec != 'chara_card_v3') {
-    for (final key in const [
-      'description',
-      'personality',
-      'scenario',
-      'first_mes',
-      'mes_example',
-      'system_prompt',
-      'post_history_instructions',
-      'creator',
-      'character_version',
-    ]) {
-      fields.putIfAbsent(key, () => '');
-    }
-    final legacyNotes = fields['creatorcomment'];
-    fields.putIfAbsent(
-      'creator_notes',
-      () => legacyNotes is String ? legacyNotes : '',
-    );
-    fields.putIfAbsent('extensions', () => <String, Object?>{});
-    fields.putIfAbsent('tags', () => <String>[]);
-    fields.putIfAbsent('alternate_greetings', () => <String>[]);
+  for (final key in const [
+    'description',
+    'personality',
+    'scenario',
+    'first_mes',
+    'mes_example',
+    'system_prompt',
+    'post_history_instructions',
+    'creator',
+    'character_version',
+  ]) {
+    fields.putIfAbsent(key, () => '');
   }
+  final legacyNotes = fields['creatorcomment'];
+  fields.putIfAbsent(
+    'creator_notes',
+    () => legacyNotes is String ? legacyNotes : '',
+  );
+  fields.putIfAbsent('extensions', () => <String, Object?>{});
+  fields.putIfAbsent('tags', () => <String>[]);
+  fields.putIfAbsent('alternate_greetings', () => <String>[]);
   fields.putIfAbsent('group_only_greetings', () => <String>[]);
   return (document: document, portraitPath: portraitPath, assetPaths: pathsToPack);
 }

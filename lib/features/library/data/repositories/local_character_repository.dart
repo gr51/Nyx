@@ -150,23 +150,22 @@ final class LocalCharacterRepository
         CharacterExportIssue.unsupportedSource,
       );
     }
-    final withPortrait = format != CharacterExportFormat.json;
     final imported = card.source == TestCharacterSource.imported;
-    if (withPortrait && !imported) {
+    if (format == CharacterExportFormat.png && !imported) {
       throw const CharacterExportException(CharacterExportIssue.missingPortrait);
     }
     final (source, portrait, offlineAssets) = imported
         ? await _readExportSource(card.id, format: format)
         : (null, null, const <String, Uint8List>{});
-    final document = withPortrait
-        ? await encodeCharacterCardPackageExport(
+    final document = format == CharacterExportFormat.json
+        ? encodeCharacterCardExport(card, sourceDocument: source)
+        : await encodeCharacterCardPackageExport(
             card,
-            sourceDocument: source!,
+            sourceDocument: source,
             portraitBytes: portrait,
             format: format,
             offlineAssets: offlineAssets,
-          )
-        : encodeCharacterCardExport(card, sourceDocument: source);
+          );
     try {
       final result = await _saveDocument(
         suggestedName: document.suggestedName,

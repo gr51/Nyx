@@ -130,13 +130,12 @@ class _LibraryPageState extends State<LibraryPage> {
     var selected = format ?? CharacterExportFormat.json;
     try {
       if (format == null && _viewModel.canChooseExportFormat) {
-        final supportsCharx = await _viewModel.canExportCharx(card);
-        if (!mounted) return;
         final choice = await chooseCharacterExportFormat(
           context,
           supportsManagedPortrait:
-              card.source == TestCharacterSource.imported && card.portraitPath != null,
-          supportsCharx: supportsCharx,
+              card.source == TestCharacterSource.imported &&
+              card.portraitPath != null,
+          supportsCharx: _viewModel.canExportCharx(card),
         );
         if (!mounted || choice == null) return;
         selected = choice;
