@@ -3,16 +3,21 @@ import 'dart:async';
 import 'dart:isolate';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/services/worldbook_trial.dart';
 
-final class IsolateWorldbookTrialRunner implements WorldbookTrialRunner {
+final class IsolateWorldbookTrialRunner implements WorldbookCharacterTrialRunner {
   IsolateWorldbookTrialRunner({this.timeout = const Duration(seconds: 2)});
   final Duration timeout;
   _TrialJob? _active;
   bool _closed = false;
 
   @override
-  Future<WorldbookTrialResult> run(Worldbook book, String sample) {
+  Future<WorldbookTrialResult> run(
+    Worldbook book,
+    String sample, {
+    WorldbookCharacterContext? character,
+  }) {
     cancel();
     if (_closed) {
       return Future.error(
@@ -20,7 +25,7 @@ final class IsolateWorldbookTrialRunner implements WorldbookTrialRunner {
       );
     }
     final job = _active = _TrialJob(timeout);
-    unawaited(job.start(book, sample));
+    unawaited(job.start(book, sample, character));
     return job.result.future.whenComplete(() {
       if (identical(_active, job)) _active = null;
     });
@@ -62,11 +67,15 @@ final class _TrialJob {
   late final Timer _timer;
   Isolate? _worker;
 
-  Future<void> start(Worldbook book, String sample) async {
+  Future<void> start(
+    Worldbook book,
+    String sample,
+    WorldbookCharacterContext? character,
+  ) async {
     try {
       final worker = await Isolate.spawn(
         _evaluate,
-        (_replies.sendPort, book, sample),
+        (_replies.sendPort, book, sample, character),
         onError: _replies.sendPort,
         onExit: _replies.sendPort,
         debugName: 'nyx-worldbook-trial',
@@ -95,11 +104,11 @@ final class _TrialJob {
   }
 }
 
-void _evaluate((SendPort, Worldbook, String) request) {
-  final (replies, book, sample) = request;
+void _evaluate((SendPort, Worldbook, String, WorldbookCharacterContext?) request) {
+  final (replies, book, sample, character) = request;
   Object response;
   try {
-    response = WorldbookTrial.evaluate(book, sample);
+    response = WorldbookTrial.evaluate(book, sample, character: character);
   } on WorldbookTrialFailure catch (failure) {
     response = failure.kind;
   } catch (_) {

@@ -1,4 +1,5 @@
 // 世界书与词条在界面上的称呼和一行说明，列表与编辑页共用。
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/models/worldbook_entry.dart';
@@ -51,14 +52,23 @@ String worldbookUnsupportedLabel(WorldbookUnsupportedStrategy strategy) =>
       WorldbookUnsupportedStrategy.additionalMatchSources => '额外匹配来源',
       WorldbookUnsupportedStrategy.vectorMatching => '向量匹配',
       WorldbookUnsupportedStrategy.groupScoring => '分组评分',
-      WorldbookUnsupportedStrategy.characterFilter => '角色筛选',
-      WorldbookUnsupportedStrategy.generationTypeFilter => '生成类型筛选',
+      WorldbookUnsupportedStrategy.characterFilter => '无法识别的角色筛选',
+      WorldbookUnsupportedStrategy.generationTypeFilter => '生成类型无效或不受支持',
       WorldbookUnsupportedStrategy.automation => '自动化调用',
     };
 
+String worldbookGenerationLabel(PromptGenerationMode mode) => switch (mode) {
+  PromptGenerationMode.normal => '普通发送',
+  PromptGenerationMode.regenerate => '重新生成',
+  PromptGenerationMode.continueReply => '续写',
+  PromptGenerationMode.impersonate => '代答',
+};
+
 /// What triggers an entry and where it is sent, in a few words.
 String worldbookEntrySummary(WorldbookEntry entry) {
-  final external = entry.compatibility.position;
+  final compatibility = entry.compatibility;
+  final modes = compatibility.supportedGenerationModes;
+  final external = compatibility.position;
   final position = external == null
       ? worldbookPositionOptions
           .firstWhere((option) => option.$1 == entry.position)
@@ -76,7 +86,13 @@ String worldbookEntrySummary(WorldbookEntry entry) {
         : external == WorldbookExternalPosition.outlet && entry.compatibility.outletName.isNotEmpty
             ? '$position · ${entry.compatibility.outletName}' : position,
     '次序 ${entry.order}',
-    if (entry.compatibility.useProbability && entry.probability < 100)
+    if (entry.runtimeSupported && entry.groups.isNotEmpty && compatibility.useGroupScoring)
+      '组内关键词计分',
+    if (entry.runtimeSupported && modes.isNotEmpty)
+      modes.map(worldbookGenerationLabel).join('、'),
+    if (compatibility.characterFilterRule case final filter?)
+      filter.isExclude ? '排除指定角色/标签' : '仅限指定角色/标签',
+    if (compatibility.useProbability && entry.probability < 100)
       '概率 ${entry.probability}%',
     if (!entry.runtimeSupported) '暂不参与生成',
   ].join(' · ');

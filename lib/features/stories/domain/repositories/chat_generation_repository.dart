@@ -20,6 +20,11 @@ abstract interface class ChatGenerationDefaults {
   int get maxTokens;
 }
 
+/// Optional encoded-request ceiling used to budget trusted host prompts.
+abstract interface class ChatGenerationByteLimit {
+  int get maxRequestBytes;
+}
+
 abstract interface class ChatGeneration {
   /// Single-subscription stream; subscribing starts the request.
   Stream<ChatGenerationEvent> get events;

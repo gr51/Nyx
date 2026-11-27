@@ -21,7 +21,7 @@ import '../services/native_chat_response_parser.dart';
 
 /// One owned HTTP client per generation, with no retries, discovery or fallback.
 final class HttpChatGenerationRepository
-    implements ChatGenerationRepository, ChatGenerationDefaults {
+    implements ChatGenerationRepository, ChatGenerationDefaults, ChatGenerationByteLimit {
   const HttpChatGenerationRepository({
     this._clientFactory,
     this.headerTimeout = const Duration(seconds: 90),
@@ -57,6 +57,7 @@ final class HttpChatGenerationRepository
   /// The reply length asked for when the request names none.
   @override
   final int maxTokens;
+  @override
   final int maxRequestBytes;
   final int maxResponseBytes;
   final int maxEventBytes;

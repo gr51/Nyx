@@ -1,7 +1,9 @@
-// 严格读写世界书兼容元数据与有界原文，并迁移旧版尚未执行时被规范化的插槽名。
+// 严格读写世界书兼容元数据与有界原文，并从原文恢复旧版角色筛选和插槽名。
+import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/models/worldbook_compatibility.dart';
 import 'catalog_json.dart';
-import 'st_worldbook_importer.dart' show projectStWorldbookEntry;
+import 'st_worldbook_importer.dart'
+    show projectStWorldbookEntry, stWorldbookGenerationFilter;
 import 'worldbook_json.dart';
 
 abstract final class WorldbookCompatibilityMapper {
@@ -39,7 +41,9 @@ abstract final class WorldbookCompatibilityMapper {
     'automationId': value.automationId,
     'vectorized': value.vectorized,
     'useGroupScoring': value.useGroupScoring,
-    'characterFilter': value.characterFilter,
+    'characterFilter': value.characterFilterRule == null
+        ? (value.characterFilter ? true : null)
+        : encodeWorldbookCharacterFilter(value.characterFilterRule),
     'generationTypeFilter': value.generationTypeFilter,
     'triggers': value.triggers,
     'outletName': value.outletName,
@@ -60,6 +64,7 @@ abstract final class WorldbookCompatibilityMapper {
     }
     final document = jsonOptional<String>(map, 'document');
     final raw = document == null ? null : readWorldbookDocument(document);
+    final character = _decodeCharacterFilter(map['characterFilter'], raw);
     var outletName = jsonString(map, 'outletName');
     if (!exactOutlet && raw != null) {
       // Older v10 normalized identifiers while outlet execution was disabled.
@@ -81,6 +86,12 @@ abstract final class WorldbookCompatibilityMapper {
         sources.any((name) => !WorldbookMatchSource.values.any((s) => s.name == name))) {
       throw const FormatException();
     }
+    final storedRestriction = jsonBool(map, 'generationTypeFilter');
+    final storedTriggers = jsonStrings(map, 'triggers', max: 64);
+    // 旧版本可能把非列表的条件记为无限制；原字段仍在归档里。
+    final generation = raw == null
+        ? (restricted: storedRestriction, names: storedTriggers)
+        : stWorldbookGenerationFilter(raw);
     return WorldbookEntryCompatibility(
       document: document,
       sourceKey: jsonOptional<String>(map, 'sourceKey'),
@@ -95,10 +106,31 @@ abstract final class WorldbookCompatibilityMapper {
       automationId: jsonString(map, 'automationId'),
       vectorized: jsonBool(map, 'vectorized'),
       useGroupScoring: jsonBool(map, 'useGroupScoring'),
-      characterFilter: jsonBool(map, 'characterFilter'),
-      generationTypeFilter: jsonBool(map, 'generationTypeFilter'),
-      triggers: jsonStrings(map, 'triggers', max: 64),
+      characterFilter: character.blocked,
+      characterFilterRule: character.rule,
+      generationTypeFilter: generation.restricted,
+      triggers: generation.names,
       outletName: outletName,
     );
+  }
+
+  static ({bool blocked, WorldbookCharacterFilter? rule}) _decodeCharacterFilter(
+    Object? stored,
+    Map<String, dynamic>? raw,
+  ) {
+    if (stored is bool) {
+      // 旧版只存是否有筛选；能从归档恢复完整规则时才解除阻断。
+      final original = raw == null ? null : stWorldbookCharacterFilter(raw);
+      final rule = original?.rule;
+      return (
+        blocked: rule == null && (stored || (original?.blocked ?? false)),
+        rule: rule,
+      );
+    }
+    // 新版 null 是无筛选（也可能是用户显式清除），不再回读旧原文。
+    if (stored == null) return (blocked: false, rule: null);
+    final rule = decodeWorldbookCharacterFilter(stored);
+    if (rule == null || !rule.hasSelectors) throw const FormatException();
+    return (blocked: false, rule: rule);
   }
 }

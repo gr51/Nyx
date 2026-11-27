@@ -14,6 +14,7 @@ final class KernelReadonlyService {
   KernelReadonlyService({
     required this.resources,
     this.variables,
+    this.variableSnapshot,
     this.messages,
     this.messageId,
     this.messageAddress,
@@ -21,6 +22,7 @@ final class KernelReadonlyService {
 
   final KernelResourceService resources;
   final VariableStore? Function(String chatId)? variables;
+  final VariableSnapshot? Function(String chatId)? variableSnapshot;
   /// Host-approved TH messages in floor order: {message_id, role, message}.
   /// Missing input means unavailable, never a fabricated turn-to-floor map.
   final List<Map<String, Object?>> Function()? messages;
@@ -60,10 +62,17 @@ final class KernelReadonlyService {
         charName: values['char']!, userName: values['user']!,
         stableSeed: session.id, values: values,
       );
-      final store = variables?.call(session.id);
-      final reader = _ReadOnlyVariables(store == null || store.needsReset ? null : VariableMacroResolver(
-        store: store, chatId: session.id, message: messageAddress?.call(), allowWrites: false,
-      ));
+      final snapshotVariables = variableSnapshot?.call(session.id);
+      final store = snapshotVariables == null ? variables?.call(session.id) : null;
+      final reader = _ReadOnlyVariables(
+        snapshotVariables != null
+            ? VariableMacroResolver.readOnly(
+                snapshot: snapshotVariables, chatId: session.id, message: messageAddress?.call(),
+              )
+            : store == null || store.needsReset
+            ? null
+            : VariableMacroResolver(store: store, chatId: session.id, message: messageAddress?.call()),
+      );
       String substitute(String text) => substituteMacros(
         text, context: context, variables: reader,
         messages: messages?.call(), messageId: messageId,

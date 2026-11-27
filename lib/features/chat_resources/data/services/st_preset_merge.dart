@@ -215,9 +215,13 @@ final class _Merge {
 }
 
 bool _fieldsChanged(PresetPrompt prompt, PresetPrompt previous) =>
-    prompt.name != previous.name || prompt.role != previous.role ||
-    prompt.content != previous.content || prompt.depth != previous.depth ||
-    prompt.order != previous.order || prompt.cardOverride != previous.cardOverride;
+    prompt.name != previous.name ||
+    prompt.role != previous.role ||
+    prompt.content != previous.content ||
+    prompt.depth != previous.depth ||
+    prompt.order != previous.order ||
+    prompt.cardOverride != previous.cardOverride ||
+    prompt.generationTriggers != previous.generationTriggers;
 
 void _patchPrompt(
   Map<String, dynamic> definition,
@@ -249,6 +253,18 @@ void _patchPrompt(
   }
   if (prompt.cardOverride != previous.cardOverride) {
     definition['forbid_overrides'] = !prompt.cardOverride;
+  }
+  if (prompt.generationTriggers != previous.generationTriggers) {
+    final triggers = prompt.generationTriggers;
+    final original = definition['injection_trigger'];
+    definition['injection_trigger'] = [
+      // Editing known choices preserves other ST modes. Only explicitly
+      // removing the restriction replaces the entire list with a wildcard.
+      if (!triggers.isUnrestricted && original is List)
+        for (final value in original)
+          if (!stPresetGenerationModes.containsKey(value)) value,
+      ...stPresetTriggerNames(triggers),
+    ];
   }
 }
 

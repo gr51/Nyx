@@ -18,3 +18,8 @@ abstract interface class ModelConnectionRepository {
     Map<String, String> headers = const {},
   });
 }
+
+/// 只向提示词预览提供全局上下文预算，不返回模型连接或凭据。
+abstract interface class ModelContextBudgetReader implements ModelConnectionRepository {
+  Future<int?> loadContextTokens();
+}

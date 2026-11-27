@@ -7,8 +7,7 @@ import '../../domain/repositories/model_connection_repository.dart';
 import '../services/model_catalog_client.dart';
 import '../services/model_configuration_store.dart';
 
-final class LocalModelConnectionRepository
-    implements ModelConnectionRepository {
+final class LocalModelConnectionRepository implements ModelContextBudgetReader {
   const LocalModelConnectionRepository({
     this._secureStore = const FlutterSecureValueStore(),
     this._clientFactory,
@@ -24,6 +23,10 @@ final class LocalModelConnectionRepository
 
   @override
   Future<ModelConfiguration> loadConfiguration() => _store.load();
+
+  @override
+  Future<int?> loadContextTokens() async => (await _store.load()).contextTokens;
+
   @override
   Future<ModelConfiguration> commitConfiguration(
     ModelConfiguration value, {

@@ -148,7 +148,7 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      '核心提示词与当前消息已超出上下文预算，请适当调大上下文窗口或精简设定。',
+                      '提示词与当前消息超出请求预算，请精简设定或消息。',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.error,
                       ),

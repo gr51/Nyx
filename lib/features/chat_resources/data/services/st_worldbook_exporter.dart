@@ -92,6 +92,17 @@ Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
     }
     _writeField(raw, extensions, field.key, field.value, card: card);
   }
+  final compatibility = entry.compatibility;
+  final rule = compatibility.characterFilterRule;
+  if (compatibility.characterFilter) {
+    if (original?.compatibility.characterFilter != true) {
+      // 只有本地旧布尔标记时，导出后再导入也不能把它误认成无限制。
+      _writeCharacterFilter(raw, true, card: card);
+    }
+  } else if (rule != original?.compatibility.characterFilterRule) {
+    // 用空筛选覆盖旧值，避免清空主字段后使归档中的兼容别名重新生效。
+    _writeCharacterFilter(raw, encodeWorldbookCharacterFilter(rule), card: card);
+  }
   if (original == null || entry.enabled != original.enabled) {
     if (card) {
       raw['enabled'] = entry.enabled;
@@ -113,6 +124,26 @@ Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
     raw['uid'] = uid;
   }
   return raw;
+}
+
+void _writeCharacterFilter(
+  Map<String, dynamic> raw,
+  Object value, {
+  required bool card,
+}) {
+  final fields = stWorldbookCharacterFilterFields(raw).toList();
+  for (final field in fields) {
+    if (field.object[field.key] != null) {
+      field.object[field.key] = value;
+      return;
+    }
+  }
+  final field = fields.firstOrNull;
+  if (field != null) {
+    field.object[field.key] = value;
+  } else {
+    raw[card ? 'character_filter' : 'characterFilter'] = value;
+  }
 }
 
 void _writeField(

@@ -1,6 +1,7 @@
 // 保存单个对话的设置和草稿，以兼容回合编辑合并独立消息流快照。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/macro_variable_resolver.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -13,6 +14,7 @@ import 'package:nyx/features/personas/domain/models/persona.dart';
 import '../services/chat_budget_assembler.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
+import '../variables/chat_mvu_state.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
@@ -20,6 +22,7 @@ import 'chat_message.dart';
 import 'chat_message_visibility.dart';
 import 'chat_message_stream.dart';
 import 'chat_plugin_grant.dart';
+import 'chat_reply.dart';
 import 'chat_request_budget.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
@@ -67,6 +70,7 @@ final class ChatSession {
       restoredTurnId = snapshot.restoredTurnId,
       failure = snapshot.failure {
     _messageStream = snapshot.messageStream;
+    _variableBase = _messageStream!.chatVariables;
     turns.addAll(snapshot.turns);
     routingCursors = snapshot.routingCursors;
   }
@@ -94,6 +98,49 @@ final class ChatSession {
   List<ChatPluginGrant> pluginGrants = const [];
   final List<ChatTurn> turns = [];
   ChatMessageStream? _messageStream;
+  Map<String, Object?> _variableBase = const {};
+  final _mvu = ChatMvuState();
+
+  Map<String, Object?> get detachedCharacterVariables =>
+      _messageStream?.characterVariables ?? const {};
+
+  /// Retry/regenerate read the state before their target; a continuation
+  /// reads the approved part of the selected reply it is extending.
+  Map<String, Object?> projectedChatVariables({String? beforeTurnId}) {
+    final boundary = beforeTurnId == null
+        ? -1
+        : turns.indexWhere((turn) => turn.id == beforeTurnId);
+    return _mvu.project(
+      base: _variableBase,
+      turns: turns,
+      endBefore: boundary < 0 ? null : boundary,
+    );
+  }
+
+  /// 把本次成功生成的片段和正文放进同一文档；保留旧授权，不跨越中断或导入的前缀。
+  void releaseReplyVariables(ChatTurn completed, {required String prefix}) {
+    if (!identical(turns.lastOrNull, completed) ||
+        completed.status != ChatTurnStatus.complete) return;
+    final selected = completed.replies[completed.selectedReply];
+    final ranges = selected.mvuRanges;
+    final start = prefix.length;
+    final end = selected.text.length;
+    if (start >= end ||
+        !selected.text.startsWith(prefix) ||
+        ranges.length >= ChatReply.maxMvuRanges ||
+        (ranges.isNotEmpty && ranges.last.end > start)) {
+      return;
+    }
+    final range = (start: start, end: end);
+    if (!ChatMvuState.acceptsRelease(
+      variables: projectedChatVariables(), turn: completed, range: range,
+    )) {
+      return;
+    }
+    turns[turns.length - 1] = completed.replaceReply(
+      selected.withMvuRanges([...ranges, range]),
+    );
+  }
 
   /// The persistent stream, reconciled with edits made through the legacy UI.
   ChatMessageStream get messageStream {
@@ -108,6 +155,9 @@ final class ChatSession {
   /// Replaces canonical messages and refreshes the compatibility projection.
   /// The caller owns revision/save scheduling, as with edits to [turns].
   void replaceMessageStream(ChatMessageStream stream) {
+    if (!identical(_messageStream?.chatVariables, stream.chatVariables)) {
+      _variableBase = stream.chatVariables;
+    }
     _messageStream = stream;
     opening = stream.opening?.mes ?? '';
     openingVisibility = stream.openingVisibility;
@@ -153,13 +203,19 @@ final class ChatSession {
     return true;
   }
 
-  String _expandOpening(String text) => expandMacros(
+  String _expandOpening(
+    String text, {
+    MacroVariableResolver? variables,
+    Map<String, Object?>? templateVariables,
+  }) => expandMacros(
     text,
     _macros(
       now: createdAt.toLocal,
       repeatable: true,
       includeOverrides: false,
     ).withValues({MacroValue.greeting: text}),
+    variables: variables,
+    templateVariables: templateVariables,
   );
 
   /// The greeting as shown and sent. Its time and random macros are tied to
@@ -281,12 +337,19 @@ final class ChatSession {
   );
 
   /// The conversation up to and including [pending], as resources read it.
-  List<ChatMessage> historyFor(ChatTurn pending) =>
-      buildChatHistory(
-        opening: openingVisibility.includedInHistory ? openingText : '',
-        turns: turns,
-        pending: pending,
-      );
+  List<ChatMessage> historyFor(
+    ChatTurn pending, {
+    MacroVariableResolver? variables,
+    Map<String, Object?>? templateVariables,
+  }) => buildChatHistory(
+    opening: !openingVisibility.includedInHistory
+        ? ''
+        : variables == null && templateVariables == null
+        ? openingText
+        : _expandOpening(opening, variables: variables, templateVariables: templateVariables),
+    turns: turns,
+    pending: pending,
+  );
 
   /// Stable message slots: opening, two per accepted turn, then pending input.
   /// Hidden/deleted text and an empty failed reply never rewind the clock.
@@ -308,6 +371,9 @@ final class ChatSession {
     Preset? preset,
     ActivatedLore lore = const ActivatedLore.none(),
     MacroContext? macroContext,
+    DepthNote? memoryNote,
+    Map<String, Object?>? templateVariables,
+    MacroVariableResolver? variables,
   }) => assemblePresetRequest(
     preset: preset ?? standardPreset,
     character: character,
@@ -317,6 +383,9 @@ final class ChatSession {
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
     lore: lore,
+    memoryNote: memoryNote,
+    templateVariables: templateVariables,
+    variables: variables,
   );
 
   /// Assembles [history] under [budget], returning pruning and token metrics.
@@ -326,6 +395,10 @@ final class ChatSession {
     Preset? preset,
     ActivatedLore lore = const ActivatedLore.none(),
     MacroContext? macroContext,
+    DepthNote? memoryNote,
+    Map<String, Object?>? templateVariables,
+    MacroVariableResolver? variables,
+    List<ChatMessage> trailing = const [],
     bool throwOnExceeded = true,
   }) => assembleBudgetedPresetRequest(
     preset: preset ?? standardPreset,
@@ -337,6 +410,10 @@ final class ChatSession {
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
     lore: lore,
+    memoryNote: memoryNote,
+    templateVariables: templateVariables,
+    variables: variables,
+    trailing: trailing,
     throwOnExceeded: throwOnExceeded,
   );
 }

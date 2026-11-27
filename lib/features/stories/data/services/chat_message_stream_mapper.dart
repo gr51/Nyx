@@ -22,7 +22,8 @@ abstract final class _StreamMapper {
       'routing': ChatRoutingMapper.routing(link.state.routing),
       'resources': ChatResourceMapper.pins(link.state.resourcePins),
       'sampling': ChatSamplingMapper.frozen(link.state.sampling),
-      if (link.state.replies.length > 1)
+      if (link.state.replies.length > 1 ||
+          link.state.replies.any((reply) => reply.mvuRanges.isNotEmpty))
         'replyStates': [
           for (final reply in link.state.replies)
             {
@@ -31,6 +32,11 @@ abstract final class _StreamMapper {
               'routing': ChatRoutingMapper.routing(reply.routing),
               'resources': ChatResourceMapper.pins(reply.resourcePins),
               'sampling': ChatSamplingMapper.frozen(reply.sampling),
+              if (reply.mvuRanges.isNotEmpty)
+                'mvuRanges': [
+                  for (final range in reply.mvuRanges)
+                    {'start': range.start, 'end': range.end},
+                ],
             },
         ],
     }],
@@ -76,16 +82,7 @@ abstract final class _StreamMapper {
         }
         final replies = <ChatReply>[
           for (var i = 0; i < rawStates.length; i++)
-            ChatSessionMapper._reply(
-              {
-                ...ChatSessionMapper._object(rawStates[i], const {
-                  'status', 'failure', 'routing', 'resources', 'sampling',
-                }),
-                'assistantText': assistant.swipes[i],
-              },
-              16,
-              assistantVis,
-            ),
+            _readReplyState(rawStates[i], assistant.swipes[i], assistantVis),
         ];
         if ((userVis == ChatMessageVisibility.deleted && user.mes.isNotEmpty) ||
             (assistantVis == ChatMessageVisibility.deleted &&
@@ -119,6 +116,55 @@ abstract final class _StreamMapper {
       openingMessageId: openingId as String?,
       openingVisibility: ChatSessionMapper._enum(ChatMessageVisibility.values, root['openingVisibility']),
       chatMetadata: _map(root['chatMetadata']), characterVariables: _map(root['characterVariables']));
+  }
+
+  static ChatReply _readReplyState(
+    Object? raw,
+    String text,
+    ChatMessageVisibility visibility,
+  ) {
+    if (raw is! Map<String, Object?>) {
+      ChatSessionMapper._invalid();
+    }
+    final hasRange = raw.containsKey('mvuRange');
+    final hasRanges = raw.containsKey('mvuRanges');
+    final fields = ChatSessionMapper._object(raw, {
+      'status',
+      'failure',
+      'routing',
+      'resources',
+      'sampling',
+      if (hasRange) 'mvuRange',
+      if (hasRanges) 'mvuRanges',
+    });
+    final reply = ChatSessionMapper._reply(
+      {...fields, 'assistantText': text},
+      16,
+      visibility,
+    );
+    if (!hasRange && !hasRanges) return reply;
+    if ((hasRange && hasRanges) || visibility == ChatMessageVisibility.deleted) {
+      ChatSessionMapper._invalid();
+    }
+
+    // 对照原始候选正文验证偏移；旧单区间中的空标记不代表已授权正文。
+    final rawRanges = hasRange
+        ? [fields['mvuRange']]
+        : _list(fields['mvuRanges'], ChatReply.maxMvuRanges);
+    final ranges = <ChatMvuRange>[];
+    var previousEnd = 0;
+    for (final rawRange in rawRanges) {
+      final range = ChatSessionMapper._object(rawRange, const {'start', 'end'});
+      final start = range['start'];
+      final end = range['end'];
+      if (start is! int || end is! int || start < previousEnd ||
+          end < start || end > text.length || (!hasRange && end == start)) {
+        ChatSessionMapper._invalid();
+      }
+      if (end > start) ranges.add((start: start, end: end));
+      previousEnd = end;
+    }
+    return reply.withMvuRanges(ranges);
   }
 
   static ChatMessageRecord _readMessage(Object? raw) {

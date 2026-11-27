@@ -113,16 +113,7 @@ class PresetPromptsViewModel extends ChangeNotifier {
         .take(ResourceCatalogLimits.name - 8)
         .map(String.fromCharCode)
         .join();
-    final copy = PresetPrompt(
-      id: fresh,
-      name: '$name（副本）',
-      content: source.content,
-      role: source.role,
-      enabled: source.enabled,
-      depth: source.depth,
-      order: source.order,
-      cardOverride: source.cardOverride,
-    );
+    final copy = source.copyWith(id: fresh, name: '$name（副本）');
     return _apply(
       List.of(_prompts)..insert(_prompts.indexOf(source) + 1, copy),
     );
@@ -143,20 +134,7 @@ class PresetPromptsViewModel extends ChangeNotifier {
         break;
       }
     }
-    next.insert(
-      insertion,
-      PresetPrompt(
-        id: id,
-        name: source.name,
-        slot: source.slot,
-        role: source.role,
-        content: source.content,
-        enabled: source.enabled,
-        depth: source.depth,
-        order: source.order,
-        cardOverride: source.cardOverride,
-      ),
-    );
+    next.insert(insertion, source.copyWith(id: id));
     return _apply(next);
   }
 

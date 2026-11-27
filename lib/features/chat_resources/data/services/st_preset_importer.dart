@@ -1,4 +1,4 @@
-// 导入有界 ST 原文和普通生成投影，并提供不泄露正文的静态兼容诊断。
+// 导入有界 ST 原文与可编辑触发条件，并诊断当前实际采用的兼容投影。
 import 'dart:convert';
 
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -7,6 +7,7 @@ import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import '../../domain/models/st_preset_source.dart';
 import 'st_preset_document.dart';
+import 'st_preset_merge.dart';
 import 'st_preset_projection.dart';
 
 /// Only [characterId]'s order or a shared order is compiled. Other owners are
@@ -37,16 +38,19 @@ Preset importStPreset(
           : utf8.decode(bytes),
       promptIds: projection.preset.prompts.map((prompt) => prompt.id).toList(),
       characterId: characterId,
+      bindingVersion: StPresetBindingVersion.generationModes,
     ),
   );
 }
 
-/// Reports archived semantics that the normal-generation projection cannot
-/// implement. Native presets have no archived ST semantics and return [].
-/// The caller must surface these diagnostics when presenting compatibility.
+/// Checks the effective ST document after edits without exposing prompt text.
 List<StPresetUnsupported> diagnoseStPreset(Preset preset) {
   final source = preset.stSource;
-  return source == null
-      ? const []
-      : StPresetDocument.baseline(source).unsupported;
+  if (source == null) return const [];
+  return projectStPreset(
+    mergeStPreset(preset).document,
+    name: preset.name,
+    presetId: () => preset.id,
+    characterId: source.characterId,
+  ).unsupported;
 }

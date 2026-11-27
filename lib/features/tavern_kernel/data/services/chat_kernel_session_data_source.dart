@@ -3,6 +3,7 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
+import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
 
 import 'kernel_host_bridge.dart';
 import 'kernel_protocol.dart';
@@ -20,6 +21,7 @@ final class ChatKernelSessionDataSource implements KernelSessionDataSource {
     required ResourceCatalogRepository catalog,
     required CharacterRepository characters,
     required PersonaRepository personas,
+    VariableSnapshot? Function(String chatId)? variableSnapshot,
   }) : _isCurrent = isCurrent {
     resources = KernelResourceService(
       catalog: catalog, characters: characters, personas: personas,
@@ -27,7 +29,10 @@ final class ChatKernelSessionDataSource implements KernelSessionDataSource {
       isCurrent: () => this.isCurrent(sessionId, epoch),
     );
     // 宏与资源必须共享同一个会话校验器，不能各自捕获不同的激活状态。
-    readonly = KernelReadonlyService(resources: resources);
+    readonly = KernelReadonlyService(
+      resources: resources,
+      variableSnapshot: variableSnapshot,
+    );
   }
 
   static const features = <String>{

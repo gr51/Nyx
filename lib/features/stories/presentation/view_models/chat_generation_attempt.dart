@@ -1,5 +1,6 @@
 // 区分发送、重试和重新生成，隔离临时推理、草稿和迟到结果。
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/model_settings/domain/models/model_execution_plan.dart';
@@ -19,6 +20,7 @@ final class ChatGenerationAttempt {
     required this.text,
     required this.retryId,
     this.mode = ChatGenerationMode.send,
+    this.continuationPrefix = '',
   }) : draftRevision = session.draftRevision,
        mayClearDraft =
            mode != ChatGenerationMode.regenerate &&
@@ -35,11 +37,19 @@ final class ChatGenerationAttempt {
   final String text;
   final String? retryId;
   final ChatGenerationMode mode;
+  PromptGenerationMode get promptMode => switch (mode) {
+    ChatGenerationMode.send || ChatGenerationMode.retry =>
+      PromptGenerationMode.normal,
+    ChatGenerationMode.regenerate => PromptGenerationMode.regenerate,
+    ChatGenerationMode.continueReply => PromptGenerationMode.continueReply,
+    ChatGenerationMode.impersonate => PromptGenerationMode.impersonate,
+  };
+
   bool get isRegeneration => mode == ChatGenerationMode.regenerate;
   bool get isRetry => mode == ChatGenerationMode.retry;
   bool get isContinuation => mode == ChatGenerationMode.continueReply;
   bool get isImpersonation => mode == ChatGenerationMode.impersonate;
-  String continuationPrefix = '';
+  final String continuationPrefix;
   String candidate = '';
   final int draftRevision;
   final bool mayClearDraft;

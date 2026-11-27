@@ -4,11 +4,12 @@ import 'dart:convert';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
-import '../../domain/models/worldbook_entry.dart';
 import '../../domain/models/worldbook_compatibility.dart';
+import '../../domain/models/worldbook_entry.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/worldbook_rules.dart';
 import 'import_json.dart' show importBounded, importLabel, importLine;
@@ -119,6 +120,8 @@ WorldbookEntry projectStWorldbookEntry(
   final scanDepth = field('scanDepth', 'scan_depth');
   final caseSensitive = field('caseSensitive', 'case_sensitive');
   final wholeWords = field('matchWholeWords', 'match_whole_words');
+  final character = stWorldbookCharacterFilter(raw);
+  final generation = stWorldbookGenerationFilter(raw);
   return WorldbookEntry(
     id: id,
     name: importLine(raw['comment'] ?? raw['name']),
@@ -196,22 +199,47 @@ WorldbookEntry projectStWorldbookEntry(
           max: ResourceCatalogLimits.keyLength),
       vectorized: field('vectorized', 'vectorized') == true,
       useGroupScoring: field('useGroupScoring', 'use_group_scoring') == true,
-      characterFilter: _hasFilter(
-        raw['characterFilter'] ?? raw['character_filter'] ??
-            extensions['character_filter'] ?? extensions['characterFilter'],
-      ),
-      generationTypeFilter: switch (field('triggers', 'triggers')) {
-        final List list => list.isNotEmpty,
-        _ => false,
-      },
-      triggers: switch (field('triggers', 'triggers')) {
-        final List list => list.whereType<String>().take(64).toList(),
-        _ => const [],
-      },
+      characterFilter: character.blocked,
+      characterFilterRule: character.rule,
+      generationTypeFilter: generation.restricted,
+      triggers: generation.names,
       outletName: stWorldbookOutletName(field('outletName', 'outlet_name')),
     ),
   );
 }
+
+/// 保留原文中的无效条件，但不将它们投影成无限制或近似匹配。
+({bool restricted, List<String> names}) stWorldbookGenerationFilter(
+  Map<String, dynamic> raw,
+) {
+  final extensions = raw['extensions'];
+  final value = raw['triggers'] ??
+      (extensions is Map<String, dynamic> ? extensions['triggers'] : null);
+  if (value is! List) return (restricted: value != null, names: const []);
+  final supported = {
+    for (final mode in PromptGenerationMode.values)
+      if (value.contains(mode.externalName)) mode.externalName,
+  };
+  const maxNames = 64;
+  final names = <String>{};
+  var remainingUnknown = maxNames - supported.length;
+  for (final name in value) {
+    if (name is! String || name.isEmpty ||
+        name.length > ResourceCatalogLimits.keyLength ||
+        _controlCharacters.hasMatch(name)) {
+      continue;
+    }
+    if (supported.contains(name)) {
+      names.add(name);
+    } else if (remainingUnknown > 0 && names.add(name)) {
+      remainingUnknown--;
+    }
+    if (names.length == maxNames) break;
+  }
+  return (restricted: value.isNotEmpty, names: names.toList());
+}
+
+final _controlCharacters = RegExp(r'[\x00-\x1f\x7f]');
 
 const stMatchFields = <WorldbookMatchSource, (String, String)>{
   WorldbookMatchSource.characterDescription: ('matchCharacterDescription', 'match_character_description'),
@@ -226,9 +254,6 @@ const stMatchFields = <WorldbookMatchSource, (String, String)>{
 String stWorldbookOutletName(Object? value) => value is String &&
     value.length <= ResourceCatalogLimits.keyLength &&
     !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) ? value : '';
-
-bool _hasFilter(Object? filter) => filter is Map &&
-    [filter['names'], filter['tags']].any((value) => value is List && value.isNotEmpty);
 
 WorldbookExternalPosition? _externalPosition(
   Map<String, dynamic> raw,

@@ -1,4 +1,7 @@
 // 保存世界书原始文档、外部位置和扫描来源，并隔离当前不能执行的策略。
+import 'prompt_generation_mode.dart';
+import 'worldbook_character_filter.dart';
+
 enum WorldbookExternalPosition { beforeAuthorNote, afterAuthorNote, outlet, unknown }
 
 enum WorldbookMatchSource {
@@ -51,6 +54,7 @@ final class WorldbookEntryCompatibility {
     this.vectorized = false,
     this.useGroupScoring = false,
     this.characterFilter = false,
+    this.characterFilterRule,
     this.generationTypeFilter = false,
     List<String> triggers = const [],
     this.outletName = '',
@@ -68,6 +72,7 @@ final class WorldbookEntryCompatibility {
       vectorized = false,
       useGroupScoring = false,
       characterFilter = false,
+      characterFilterRule = null,
       generationTypeFilter = false,
       triggers = const [],
       outletName = '';
@@ -84,6 +89,7 @@ final class WorldbookEntryCompatibility {
        recursionDelayLevel = null,
        useProbability = true,
        automationId = '',
+       characterFilterRule = null,
        triggers = const [],
        outletName = '';
 
@@ -100,10 +106,23 @@ final class WorldbookEntryCompatibility {
   final String automationId;
   final bool vectorized;
   final bool useGroupScoring;
+
+  /// 仅当旧版或外部筛选无法解释时为真，此时词条不参与生成。
   final bool characterFilter;
+  final WorldbookCharacterFilter? characterFilterRule;
   final bool generationTypeFilter;
   final List<String> triggers;
   final String outletName;
+
+  bool get hasGenerationFilter => generationTypeFilter || triggers.isNotEmpty;
+
+  List<PromptGenerationMode> get supportedGenerationModes => [
+    for (final mode in PromptGenerationMode.values)
+      if (triggers.contains(mode.externalName)) mode,
+  ];
+
+  bool runsFor(PromptGenerationMode mode) =>
+      !hasGenerationFilter || triggers.contains(mode.externalName);
 
   /// Unsupported entries do not consume budget or affect groups/timing.
   List<WorldbookUnsupportedStrategy> get unsupportedStrategies => [
@@ -114,9 +133,9 @@ final class WorldbookEntryCompatibility {
     if (position == WorldbookExternalPosition.unknown)
       WorldbookUnsupportedStrategy.unknownPosition,
     if (vectorized) WorldbookUnsupportedStrategy.vectorMatching,
-    if (useGroupScoring) WorldbookUnsupportedStrategy.groupScoring,
     if (characterFilter) WorldbookUnsupportedStrategy.characterFilter,
-    if (generationTypeFilter) WorldbookUnsupportedStrategy.generationTypeFilter,
+    if (hasGenerationFilter && supportedGenerationModes.isEmpty)
+      WorldbookUnsupportedStrategy.generationTypeFilter,
     if (automationId.isNotEmpty) WorldbookUnsupportedStrategy.automation,
   ];
 
@@ -128,6 +147,7 @@ final class WorldbookEntryCompatibility {
     String? automationId,
     bool? vectorized,
     bool? useGroupScoring,
+    WorldbookCharacterFilter? Function()? characterFilterRule,
     String? outletName,
   }) => WorldbookEntryCompatibility(
     document: document,
@@ -141,6 +161,8 @@ final class WorldbookEntryCompatibility {
     vectorized: vectorized ?? this.vectorized,
     useGroupScoring: useGroupScoring ?? this.useGroupScoring,
     characterFilter: characterFilter,
+    characterFilterRule: characterFilterRule == null
+        ? this.characterFilterRule : characterFilterRule(),
     generationTypeFilter: generationTypeFilter,
     triggers: triggers,
     outletName: outletName ?? this.outletName,
@@ -149,7 +171,7 @@ final class WorldbookEntryCompatibility {
   List<Object?> get _values => [
     document, sourceKey, position, recursionDelayLevel, useProbability,
     automationId, vectorized, useGroupScoring, characterFilter,
-    generationTypeFilter, outletName,
+    characterFilterRule, generationTypeFilter, outletName,
   ];
 
   @override

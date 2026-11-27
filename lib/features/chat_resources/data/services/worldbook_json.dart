@@ -2,6 +2,7 @@
 import 'dart:convert';
 
 import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'bounded_resource_json.dart';
 
@@ -51,6 +52,63 @@ Map<String, dynamic> readWorldbookJson(List<int> bytes) {
 
 Map<String, dynamic> readWorldbookDocument(String document) =>
     readWorldbookJson(utf8.encode(document));
+
+// 独立世界书字段优先，其次是卡内词条及其扩展字段中的旧写法。
+Iterable<({Map<String, dynamic> object, String key})>
+stWorldbookCharacterFilterFields(Map<String, dynamic> raw) sync* {
+  for (final key in const ['characterFilter', 'character_filter']) {
+    if (raw.containsKey(key)) yield (object: raw, key: key);
+  }
+  final extensions = raw['extensions'];
+  if (extensions is Map<String, dynamic>) {
+    for (final key in const ['character_filter', 'characterFilter']) {
+      if (extensions.containsKey(key)) yield (object: extensions, key: key);
+    }
+  }
+}
+
+/// 只投影能完整解释的筛选；不裁剪名单，以免改变排除范围。
+({bool blocked, WorldbookCharacterFilter? rule}) stWorldbookCharacterFilter(
+  Map<String, dynamic> raw,
+) {
+  for (final field in stWorldbookCharacterFilterFields(raw)) {
+    final value = field.object[field.key];
+    if (value == null) continue;
+    final rule = decodeWorldbookCharacterFilter(value);
+    return (blocked: rule == null, rule: rule?.hasSelectors == true ? rule : null);
+  }
+  return (blocked: false, rule: null);
+}
+
+WorldbookCharacterFilter? decodeWorldbookCharacterFilter(Object? value) {
+  if (value is! Map<String, dynamic> || value.isEmpty ||
+      value.keys.any((key) => !const {'isExclude', 'names', 'tags'}.contains(key))) {
+    return null;
+  }
+  final isExclude = value['isExclude'];
+  if (value.containsKey('isExclude') && isExclude is! bool) return null;
+  List<String>? selectors(String key) {
+    if (!value.containsKey(key)) return const [];
+    final items = value[key];
+    if (items is! List || items.length > ResourceCatalogLimits.keys ||
+        items.any((item) => item is! String)) {
+      return null;
+    }
+    final strings = items.cast<String>();
+    return WorldbookCharacterFilter.validSelectors(strings) ? strings : null;
+  }
+
+  final names = selectors('names');
+  final tags = selectors('tags');
+  if (names == null || tags == null) return null;
+  return WorldbookCharacterFilter(isExclude: isExclude == true, names: names, tags: tags);
+}
+
+Map<String, Object> encodeWorldbookCharacterFilter(WorldbookCharacterFilter? rule) => {
+  'isExclude': rule?.isExclude ?? false,
+  'names': rule?.names ?? const <String>[],
+  'tags': rule?.tags ?? const <String>[],
+};
 
 /// Locates the original book without removing wrapper or card extensions.
 Map<String, dynamic>? stWorldbookIn(Map<String, dynamic> root) {

@@ -6,6 +6,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/memory_entry.dart';
 import '../../domain/models/memory_settings.dart';
+import '../../domain/repositories/memory_repository.dart';
 
 abstract final class MemoryMapper {
   static const maxBytes = 2 * 1024 * 1024;
@@ -28,6 +29,13 @@ abstract final class MemoryMapper {
     'version',
     'sessionId',
     'entries',
+  };
+  static const _sessionV2Keys = {..._entriesKeys, 'injectionSettings'};
+  static const _injectionKeys = {
+    'longTermEnabled',
+    'capacity',
+    'injectionDepth',
+    'injectionRole',
   };
   static const _entryKeys = {
     'id',
@@ -74,9 +82,16 @@ abstract final class MemoryMapper {
     return result;
   }
 
-  static Uint8List encodeEntries(String sessionId, List<MemoryEntry> entries) {
-    sessionFileName(sessionId);
+  static Uint8List encodeEntries(
+    String sessionId,
+    List<MemoryEntry> entries, {
+    MemoryInjectionSettings? injectionSettings,
+  }) {
+    _validateSessionId(sessionId);
     _validateEntries(entries);
+    if (injectionSettings != null && !injectionSettings.isValid) {
+      throw const FormatException('Invalid memory injection settings');
+    }
     var estimatedBytes = 64;
     final rows = <Map<String, Object?>>[];
     for (final entry in entries) {
@@ -90,30 +105,45 @@ abstract final class MemoryMapper {
     }
     return _encode({
       'namespace': _entriesNamespace,
-      'version': 1,
+      'version': injectionSettings == null ? 1 : 2,
       'sessionId': sessionId,
       'entries': rows,
+      if (injectionSettings != null)
+        'injectionSettings': {
+          'longTermEnabled': injectionSettings.longTermEnabled,
+          'capacity': injectionSettings.capacity,
+          'injectionDepth': injectionSettings.injectionDepth,
+          'injectionRole': injectionSettings.injectionRole.name,
+        },
     });
   }
 
-  static List<MemoryEntry> decodeEntries(Uint8List? bytes, String sessionId) {
-    sessionFileName(sessionId);
+  static List<MemoryEntry> decodeEntries(Uint8List? bytes, String sessionId) =>
+      decodeSession(bytes, sessionId).entries;
+
+  static SessionMemory decodeSession(Uint8List? bytes, String sessionId) {
+    _validateSessionId(sessionId);
     if (bytes == null) {
-      return const [];
+      return (entries: const <MemoryEntry>[], injectionSettings: null);
     }
     final map = _object(
       bytes,
       namespace: _entriesNamespace,
       keys: _entriesKeys,
+      version2Keys: _sessionV2Keys,
     );
+    final rows = map['entries'];
     if (map['sessionId'] != sessionId ||
-        map['entries'] is! List ||
-        (map['entries'] as List).length > maxEntries) {
+        rows is! List ||
+        rows.length > maxEntries) {
       throw const FormatException('Invalid memory entries');
     }
+    final injectionSettings = map['version'] == 2
+        ? _decodeInjectionSettings(map['injectionSettings'])
+        : null;
     final ids = <String>{};
     final result = <MemoryEntry>[];
-    for (final Object? row in map['entries'] as List) {
+    for (final Object? row in rows) {
       if (row is! Map<String, dynamic> || !_sameKeys(row, _entryKeys)) {
         throw const FormatException('Invalid memory entry');
       }
@@ -146,15 +176,32 @@ abstract final class MemoryMapper {
       }
       result.add(entry);
     }
-    return List.unmodifiable(result);
+    return (
+      entries: List<MemoryEntry>.unmodifiable(result),
+      injectionSettings: injectionSettings,
+    );
+  }
+
+  static MemoryInjectionSettings _decodeInjectionSettings(Object? value) {
+    if (value is! Map<String, dynamic> || !_sameKeys(value, _injectionKeys)) {
+      throw const FormatException('Invalid memory injection settings');
+    }
+    final settings = MemoryInjectionSettings(
+      longTermEnabled: _boolean(value['longTermEnabled']),
+      capacity: _integer(value['capacity']),
+      injectionDepth: _integer(value['injectionDepth']),
+      injectionRole: PromptRole.values.byName(_string(value['injectionRole'])),
+    );
+    if (!settings.isValid) {
+      throw const FormatException('Invalid memory injection settings');
+    }
+    return settings;
   }
 
   static String sessionFileName(String sessionId) {
-    _id(sessionId);
-    final encoded = base64Url
-        .encode(utf8.encode(sessionId))
-        .replaceAll('=', '');
-    return 'nyx-session-memory-v1-$encoded.json';
+    _validateSessionId(sessionId);
+    // 保持已发布的文件名；升级只改文档内的 version。
+    return 'nyx-session-memory-v1-$sessionId.json';
   }
 
   static void _validateSettings(MemorySettings value) {
@@ -197,16 +244,24 @@ abstract final class MemoryMapper {
     Uint8List bytes, {
     required String namespace,
     required Set<String> keys,
+    Set<String>? version2Keys,
   }) {
     if (bytes.length > maxBytes) {
       throw const FormatException('Memory document too large');
     }
     final value = jsonDecode(utf8.decode(bytes));
-    if (value is! Map<String, dynamic> ||
-        !_sameKeys(value, keys) ||
-        value['namespace'] != namespace ||
-        value['version'] is! int ||
-        value['version'] != 1) {
+    if (value is! Map<String, dynamic> || value['namespace'] != namespace) {
+      throw const FormatException('Invalid memory document');
+    }
+    final version = value['version'];
+    final expectedKeys = version is! int
+        ? null
+        : switch (version) {
+            1 => keys,
+            2 => version2Keys,
+            _ => null,
+          };
+    if (expectedKeys == null || !_sameKeys(value, expectedKeys)) {
       throw const FormatException('Invalid memory document');
     }
     return value;
@@ -228,11 +283,8 @@ abstract final class MemoryMapper {
   static bool _boolean(Object? value) =>
       value is bool ? value : throw const FormatException('Expected boolean');
 
-  static void _id(String id) {
-    if (id.isEmpty ||
-        id.length > 256 ||
-        id != id.trim() ||
-        id.contains(RegExp(r'[\\/\x00-\x1f\x7f]'))) {
+  static void _validateSessionId(String id) {
+    if (!isValidMemorySessionId(id)) {
       throw const FormatException('Invalid session id');
     }
   }

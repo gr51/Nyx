@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
@@ -13,16 +14,32 @@ import 'st_preset_exporter.dart';
 import 'st_preset_fields.dart';
 import 'st_preset_projection.dart';
 
-/// Selects this owner's order, then shared defaults, never another owner.
-/// This is a detached view: it does not write the catalog or a conversation.
-/// Passing null selects shared defaults even if the editor last viewed a role.
+/// Selects this owner's ST order, then shared defaults, never another owner.
+/// An explicit mode selects request prompts for imported and native presets.
+/// Without a mode, an old archive is upgraded to editable bindings in memory.
+/// This view never writes the catalog or the conversation.
 Preset selectStPresetCharacter(
   Preset preset, {
   required String? characterId,
   String Function() newId = newOpaqueId,
+  PromptGenerationMode? generationMode,
 }) {
   final source = preset.stSource;
-  if (source == null || source.characterId == characterId) return preset;
+  if (source == null) {
+    if (generationMode == null) return preset;
+    final prompts = [
+      for (final prompt in preset.prompts)
+        if (prompt.generationTriggers.matches(generationMode)) prompt,
+    ];
+    return prompts.length == preset.prompts.length
+        ? preset
+        : preset.copyWith(prompts: prompts);
+  }
+  if (source.characterId == characterId &&
+      generationMode == null &&
+      source.bindingVersion == StPresetBindingVersion.generationModes) {
+    return preset;
+  }
   if (characterId != null &&
       (characterId.isEmpty || characterId.length > StPresetSource.maxCharacterId)) {
     throw const ResourceImportException(ResourceImportIssue.unrecognized);
@@ -39,6 +56,7 @@ Preset selectStPresetCharacter(
     presetId: () => preset.id,
     newId: newId,
     characterId: characterId,
+    generationMode: generationMode,
   );
   final idsByIdentifier = <String, String>{
     for (final prompt in preset.prompts)
@@ -76,6 +94,14 @@ Preset selectStPresetCharacter(
     }
     prompts.add(prompt.copyWith(id: id));
   }
+  if (generationMode != null) {
+    return projected.preset.copyWith(
+      name: preset.name,
+      revision: preset.revision,
+      contextTokens: () => preset.contextTokens,
+      prompts: prompts,
+    );
+  }
   return projected.preset.copyWith(
     name: preset.name,
     revision: preset.revision,
@@ -88,6 +114,7 @@ Preset selectStPresetCharacter(
           : utf8.decode(bytes),
       promptIds: prompts.map((prompt) => prompt.id).toList(),
       characterId: characterId,
+      bindingVersion: StPresetBindingVersion.generationModes,
     ),
   );
 }

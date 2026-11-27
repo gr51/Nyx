@@ -1,132 +1,115 @@
-// 管理长期记忆全局策略与会话记忆条目的读取、编辑和原子持久化。
+// 组装工坊记忆默认设置及会话的注入覆盖、条目和手动摘要。
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
-import 'package:nyx/features/memory/domain/models/memory_entry.dart';
-import 'package:nyx/features/memory/domain/models/memory_settings.dart';
-import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
-import 'package:nyx/features/memory/presentation/widgets/context_budget_section.dart';
-import 'package:nyx/features/memory/presentation/widgets/long_term_memory_section.dart';
 
-/// When [repository] is omitted, keeps the original local preview mode for
-/// backwards compatibility with isolated widget tests. When [repository] is
-/// provided, persists global [MemorySettings] and optional per-session
-/// [MemoryEntry] records atomically.
+import '../../domain/models/memory_entry.dart';
+import '../../domain/models/memory_summary_draft.dart';
+import '../../domain/repositories/memory_repository.dart';
+import '../view_models/memory_settings_view_model.dart';
+import '../widgets/context_budget_section.dart';
+import '../widgets/long_term_memory_section.dart';
+import '../widgets/memory_summary_section.dart';
+
 class MemorySettingsPage extends StatefulWidget {
   const MemorySettingsPage({
     super.key,
     this.repository,
     this.sessionId,
     this.sessionTitle,
+    this.canGenerateSummary = false,
+    this.onStartSummary,
+    this.onConfigureModel,
   });
 
   final MemoryRepository? repository;
   final String? sessionId;
   final String? sessionTitle;
+  final bool canGenerateSummary;
+  final StartMemorySummary? onStartSummary;
+  final VoidCallback? onConfigureModel;
 
   @override
   State<MemorySettingsPage> createState() => _MemorySettingsPageState();
 }
 
 class _MemorySettingsPageState extends State<MemorySettingsPage> {
-  // Legacy preview state (when repository == null)
+  MemorySettingsViewModel? _model;
+  final _summaryPrompt = TextEditingController();
   bool _ltmPreview = false;
   int _shortContextTokens = 8192;
 
-  // Real persisted state (when repository != null)
-  bool _loading = false;
-  String? _error;
-  MemorySettings _settings = const MemorySettings();
-  List<MemoryEntry> _entries = const [];
-  final _summaryPrompt = TextEditingController();
-  bool _syncingPrompt = false;
+  String get _title {
+    if (widget.sessionId == null) return '长期记忆';
+    final sessionTitle = widget.sessionTitle?.trim();
+    return sessionTitle == null || sessionTitle.isEmpty
+        ? '会话记忆'
+        : '会话记忆 · $sessionTitle';
+  }
 
   @override
   void initState() {
     super.initState();
-    _summaryPrompt.text = _settings.summaryPrompt;
-    if (widget.repository != null) {
-      unawaited(_load());
+    _bindModel();
+  }
+
+  @override
+  void didUpdateWidget(covariant MemorySettingsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.repository, widget.repository) ||
+        oldWidget.sessionId != widget.sessionId) {
+      _bindModel();
+    }
+  }
+
+  void _bindModel() {
+    _model?.dispose();
+    final repository = widget.repository;
+    if (repository == null) {
+      _model = null;
+      return;
+    }
+    final model = MemorySettingsViewModel(repository, sessionId: widget.sessionId);
+    _model = model;
+    if (!model.isSession) {
+      model.addListener(() {
+        final prompt = model.settings.summaryPrompt;
+        if (_summaryPrompt.text != prompt) _summaryPrompt.text = prompt;
+      });
+    }
+    unawaited(model.load());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final current = ModalRoute.isCurrentOf(context) ?? true;
+    final model = _model;
+    if (!current && model != null && model.generatingSummary) {
+      model.cancelSummary(notify: false);
     }
   }
 
   @override
   void dispose() {
+    _model?.dispose();
     _summaryPrompt.dispose();
     super.dispose();
   }
 
-  Future<void> _load() async {
-    final repo = widget.repository;
-    if (repo == null) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final loaded = await repo.loadSettings();
-      final entries = widget.sessionId == null
-          ? const <MemoryEntry>[]
-          : await repo.loadEntries(widget.sessionId!);
-      if (!mounted) return;
-      _syncingPrompt = true;
-      _summaryPrompt.text = loaded.summaryPrompt;
-      _syncingPrompt = false;
-      setState(() {
-        _settings = loaded;
-        _entries = entries;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '读取记忆设置失败，请重试。';
-      });
-    }
-  }
-
-  Future<void> _saveSettings(MemorySettings next) async {
-    final repo = widget.repository;
-    if (repo == null) return;
-    setState(() {
-      _settings = next;
-      _error = null;
-    });
-    try {
-      await repo.saveSettings(next);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _error = '保存记忆设置失败，请重试。');
-    }
-  }
-
-  Future<void> _saveEntries(List<MemoryEntry> next) async {
-    final repo = widget.repository;
-    final sessionId = widget.sessionId;
-    if (repo == null || sessionId == null) return;
-    setState(() {
-      _entries = List.unmodifiable(next);
-      _error = null;
-    });
-    try {
-      await repo.saveEntries(sessionId, next);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _error = '保存会话记忆条目失败，请重试。');
-    }
-  }
-
-  Future<void> _editEntry({MemoryEntry? existing}) async {
+  Future<void> _editEntry(
+    MemorySettingsViewModel model, {
+    MemoryEntry? existing,
+  }) async {
     final result = await showDialog<String>(
       context: context,
       builder: (context) => _MemoryEntryDialog(initialText: existing?.content),
     );
     if (result == null || result.isEmpty || !mounted) return;
-    final next = [..._entries];
+    final next = [...model.entries];
     if (existing == null) {
       next.insert(
         0,
@@ -137,31 +120,39 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         ),
       );
     } else {
-      final idx = next.indexWhere((e) => e.id == existing.id);
-      if (idx >= 0) {
-        next[idx] = existing.copyWith(content: result);
-      }
+      final index = next.indexWhere((entry) => entry.id == existing.id);
+      if (index < 0) return;
+      next[index] = next[index].copyWith(content: result);
     }
-    await _saveEntries(next);
+    await model.saveEntries(next);
   }
-
-  String _roleLabel(PromptRole role) => switch (role) {
-    PromptRole.system => 'System',
-    PromptRole.user => 'User',
-    PromptRole.assistant => 'Assistant',
-  };
 
   @override
   Widget build(BuildContext context) {
-    if (widget.repository == null) {
-      return _buildPreview(context);
+    final model = _model;
+    if (model != null) {
+      return PopScope<void>(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) model.cancelSummary(notify: false);
+        },
+        child: ListenableBuilder(
+          listenable: model,
+          builder: (context, _) => _buildPersisted(context, model),
+        ),
+      );
     }
-    return _buildPersisted(context);
+    if (widget.sessionId != null) {
+      return NyxPageScaffold(
+        title: _title,
+        body: const Center(child: Text('会话记忆不可用')),
+      );
+    }
+    return _buildPreview(context);
   }
 
   Widget _buildPreview(BuildContext context) {
     return NyxPageScaffold(
-      title: '长期记忆',
+      title: _title,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
@@ -186,295 +177,339 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     );
   }
 
-  Widget _buildPersisted(BuildContext context) {
+  Widget _buildPersisted(BuildContext context, MemorySettingsViewModel model) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final title = widget.sessionId == null
-        ? '长期记忆'
-        : (widget.sessionTitle?.trim().isNotEmpty == true
-              ? '会话记忆 · ${widget.sessionTitle}'
-              : '会话记忆');
+    final error = model.error;
+    final startSummary = widget.onStartSummary;
+    final configureModel = widget.onConfigureModel;
     return NyxPageScaffold(
-      title: title,
+      title: _title,
       actions: [
-        if (widget.sessionId != null)
+        if (model.isSession)
           TextButton.icon(
             key: const Key('memory-entry-add'),
-            onPressed: _loading ? null : () => _editEntry(),
+            onPressed: model.canEditEntries ? () => _editEntry(model) : null,
             icon: const Icon(Icons.add_rounded, size: 18),
             label: const Text('新增条目'),
           ),
       ],
-      body: _loading
+      body: model.loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
               children: [
-                if (_error != null) ...[
+                if (error != null) ...[
                   Card(
-                    color: colors.errorContainer,
+                    color: theme.colorScheme.errorContainer,
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
                       child: Row(
                         children: [
                           Expanded(
                             child: Text(
-                              _error!,
+                              error,
                               style: theme.textTheme.bodyMedium?.copyWith(
-                                color: colors.onErrorContainer,
+                                color: theme.colorScheme.onErrorContainer,
                               ),
                             ),
                           ),
                           TextButton(
-                            onPressed: _load,
-                            child: const Text('重试'),
+                            onPressed: model.load,
+                            child: const Text('重新读取'),
                           ),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  if (model.hasData) const SizedBox(height: 12),
                 ],
-                LongTermMemorySection(
-                  enabled: _settings.longTermEnabled,
-                  onChanged: (value) => unawaited(
-                    _saveSettings(_settings.copyWith(longTermEnabled: value)),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '短期保留轮次',
-                                style: theme.textTheme.titleSmall,
-                              ),
-                            ),
-                            Text(
-                              '${_settings.shortTermLimit} 轮',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          key: const Key('memory-short-term-slider'),
-                          value: _settings.shortTermLimit.toDouble().clamp(
-                            0,
-                            100,
-                          ),
-                          min: 0,
-                          max: 100,
-                          divisions: 20,
-                          label: '${_settings.shortTermLimit} 轮',
-                          onChanged: (v) => unawaited(
-                            _saveSettings(
-                              _settings.copyWith(shortTermLimit: v.round()),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '长期记忆注入容量',
-                                style: theme.textTheme.titleSmall,
-                              ),
-                            ),
-                            Text(
-                              '${_settings.capacity} B',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          key: const Key('memory-capacity-slider'),
-                          value: _settings.capacity.toDouble().clamp(
-                            512,
-                            16384,
-                          ),
-                          min: 512,
-                          max: 16384,
-                          divisions: 31,
-                          label: '${_settings.capacity} B',
-                          onChanged: (v) => unawaited(
-                            _saveSettings(
-                              _settings.copyWith(capacity: v.round()),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '注入深度',
-                                style: theme.textTheme.titleSmall,
-                              ),
-                            ),
-                            Text(
-                              '倒数第 ${_settings.injectionDepth} 条',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Slider(
-                          key: const Key('memory-depth-slider'),
-                          value: _settings.injectionDepth.toDouble().clamp(
-                            0,
-                            16,
-                          ),
-                          min: 0,
-                          max: 16,
-                          divisions: 16,
-                          label: '${_settings.injectionDepth}',
-                          onChanged: (v) => unawaited(
-                            _saveSettings(
-                              _settings.copyWith(injectionDepth: v.round()),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          '注入角色',
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        SegmentedButton<PromptRole>(
-                          key: const Key('memory-injection-role'),
-                          showSelectedIcon: false,
-                          segments: [
-                            for (final role in PromptRole.values)
-                              ButtonSegment<PromptRole>(
-                                value: role,
-                                label: Text(_roleLabel(role)),
-                              ),
-                          ],
-                          selected: {_settings.injectionRole},
-                          onSelectionChanged: (selection) => unawaited(
-                            _saveSettings(
-                              _settings.copyWith(
-                                injectionRole: selection.first,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                if (model.hasData) ...[
+                  if (model.showsInjectionSettings) ...[
+                    if (model.isSession) _buildScope(theme, model),
+                    LongTermMemorySection(
+                      enabled: model.settings.longTermEnabled,
+                      onChanged: model.canEditInjection
+                          ? (value) => unawaited(model.saveSettings(
+                                model.settings.copyWith(longTermEnabled: value),
+                              ))
+                          : null,
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text('摘要指令模板', style: theme.textTheme.titleSmall),
-                        const SizedBox(height: 8),
-                        TextField(
-                          key: const Key('memory-summary-prompt'),
-                          controller: _summaryPrompt,
-                          maxLines: 4,
-                          minLines: 2,
-                          decoration: const InputDecoration(
-                            hintText: '支持 {{conversation}} 占位符',
-                          ),
-                          onChanged: (text) {
-                            if (_syncingPrompt) return;
-                            unawaited(
-                              _saveSettings(
-                                _settings.copyWith(summaryPrompt: text),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (widget.sessionId != null) ...[
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '当前会话记忆条目 (${_entries.length})',
-                          style: theme.textTheme.titleMedium,
-                        ),
+                    const SizedBox(height: 16),
+                    _buildInjection(theme, model),
+                    const SizedBox(height: 16),
+                  ],
+                  if (model.isSession) ...[
+                    if (startSummary != null && configureModel != null) ...[
+                      MemorySummarySection(
+                        model: model,
+                        start: startSummary,
+                        canGenerate: widget.canGenerateSummary,
+                        onConfigureModel: configureModel,
                       ),
+                      const SizedBox(height: 16),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  if (_entries.isEmpty)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Text(
-                          '暂无记忆条目。点击右上角“新增条目”记录本场剧情的重要事实，将在启用长期记忆后按设定深度注入。',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: Column(
-                        children: [
-                          for (final (index, entry) in _entries.indexed) ...[
-                            if (index > 0) const Divider(height: 1),
-                            ListTile(
-                              title: Text(
-                                entry.content,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              leading: Switch(
-                                value: entry.enabled,
-                                onChanged: (enabled) {
-                                  final next = [..._entries];
-                                  next[index] = entry.copyWith(
-                                    enabled: enabled,
-                                  );
-                                  unawaited(_saveEntries(next));
-                                },
-                              ),
-                              onTap: () => _editEntry(existing: entry),
-                              trailing: IconButton(
-                                tooltip: '删除条目',
-                                icon: Icon(
-                                  Icons.delete_outline_rounded,
-                                  color: colors.error,
-                                ),
-                                onPressed: () {
-                                  final next = [..._entries]..removeAt(index);
-                                  unawaited(_saveEntries(next));
-                                },
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                    _buildEntries(theme, model),
+                  ] else
+                    _buildSummaryPrompt(theme, model),
                 ],
               ],
             ),
+    );
+  }
+
+  Widget _buildScope(ThemeData theme, MemorySettingsViewModel model) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            model.hasSessionOverride ? '仅此会话' : '跟随工坊默认',
+            style: theme.textTheme.labelLarge,
+          ),
+        ),
+        if (model.hasSessionOverride)
+          TextButton(
+            key: const Key('memory-session-reset'),
+            onPressed: model.canEditInjection ? model.resetSessionSettings : null,
+            child: const Text('恢复默认'),
+          ),
+      ],
+    ),
+  );
+
+  Widget _buildInjection(ThemeData theme, MemorySettingsViewModel model) {
+    final settings = model.settings;
+    final editable = model.canEditInjection;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!model.isSession) ...[
+              _slider(
+                theme,
+                key: const Key('memory-short-term-slider'),
+                title: '短期保留轮次',
+                label: '${settings.shortTermLimit} 轮',
+                value: settings.shortTermLimit,
+                max: 100,
+                divisions: 20,
+                onChanged: editable
+                    ? (v) => unawaited(model.saveSettings(
+                          model.settings.copyWith(shortTermLimit: v.round()),
+                        ))
+                    : null,
+              ),
+              const SizedBox(height: 8),
+            ],
+            _slider(
+              theme,
+              key: const Key('memory-capacity-slider'),
+              title: '长期记忆注入容量',
+              label: '${settings.capacity} B',
+              value: settings.capacity,
+              max: 16384,
+              divisions: 32,
+              onChanged: editable
+                  ? (v) => model.previewSettings(
+                        model.settings.copyWith(capacity: v.round()),
+                      )
+                  : null,
+              onChangeEnd: editable
+                  ? (v) => unawaited(model.saveSettings(
+                        model.settings.copyWith(capacity: v.round()),
+                      ))
+                  : null,
+            ),
+            const SizedBox(height: 8),
+            _slider(
+              theme,
+              key: const Key('memory-depth-slider'),
+              title: '注入深度',
+              label: settings.injectionDepth == 0
+                  ? '历史末尾'
+                  : '倒数第 ${settings.injectionDepth} 条',
+              value: settings.injectionDepth,
+              max: 16,
+              divisions: 16,
+              onChanged: editable
+                  ? (v) => model.previewSettings(
+                        model.settings.copyWith(injectionDepth: v.round()),
+                      )
+                  : null,
+              onChangeEnd: editable
+                  ? (v) => unawaited(model.saveSettings(
+                        model.settings.copyWith(injectionDepth: v.round()),
+                      ))
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '注入角色',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SegmentedButton<PromptRole>(
+              key: const Key('memory-injection-role'),
+              showSelectedIcon: false,
+              segments: [
+                for (final role in PromptRole.values)
+                  ButtonSegment<PromptRole>(value: role, label: Text(_roleLabel(role))),
+              ],
+              selected: {settings.injectionRole},
+              onSelectionChanged: editable
+                  ? (selection) => unawaited(model.saveSettings(
+                        model.settings.copyWith(injectionRole: selection.first),
+                      ))
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _slider(
+    ThemeData theme, {
+    required Key key,
+    required String title,
+    required String label,
+    required int value,
+    required double max,
+    required int divisions,
+    ValueChanged<double>? onChanged,
+    ValueChanged<double>? onChangeEnd,
+  }) => Column(
+    children: [
+      Row(
+        children: [
+          Expanded(child: Text(title, style: theme.textTheme.titleSmall)),
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+      Slider(
+        key: key,
+        value: value.clamp(0, max).toDouble(),
+        max: max,
+        divisions: divisions,
+        label: label,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+      ),
+    ],
+  );
+
+  String _roleLabel(PromptRole role) => switch (role) {
+    PromptRole.system => 'System',
+    PromptRole.user => 'User',
+    PromptRole.assistant => 'Assistant',
+  };
+
+  Widget _buildSummaryPrompt(ThemeData theme, MemorySettingsViewModel model) =>
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('摘要指令模板', style: theme.textTheme.titleSmall),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('memory-summary-prompt'),
+                controller: _summaryPrompt,
+                enabled: model.canEditInjection,
+                maxLines: 4,
+                minLines: 2,
+                decoration: const InputDecoration(
+                  hintText: '支持 {{conversation}} 占位符',
+                ),
+                onChanged: (text) => unawaited(model.saveSettings(
+                      model.settings.copyWith(summaryPrompt: text),
+                    )),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Widget _buildEntries(ThemeData theme, MemorySettingsViewModel model) {
+    final entries = model.entries;
+    final editable = model.canEditEntries;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('当前会话记忆条目 (${entries.length})', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        if (entries.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                '暂无记忆条目。点击「新增条目」记录剧情要点。',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          )
+        else
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, entry) in entries.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    title: Text(
+                      entry.content,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    leading: Switch(
+                      value: entry.enabled,
+                      onChanged: editable
+                          ? (enabled) {
+                              final next = [...model.entries];
+                              final entryIndex = next.indexWhere(
+                                (item) => item.id == entry.id,
+                              );
+                              if (entryIndex < 0) return;
+                              next[entryIndex] = next[entryIndex].copyWith(
+                                enabled: enabled,
+                              );
+                              unawaited(model.saveEntries(next));
+                            }
+                          : null,
+                    ),
+                    onTap: editable ? () => _editEntry(model, existing: entry) : null,
+                    trailing: IconButton(
+                      tooltip: '删除条目',
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        color: theme.colorScheme.error,
+                      ),
+                      onPressed: editable
+                          ? () {
+                              final next = [...model.entries]
+                                ..removeWhere((item) => item.id == entry.id);
+                              unawaited(model.saveEntries(next));
+                            }
+                          : null,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
     );
   }
 }
@@ -489,9 +524,7 @@ class _MemoryEntryDialog extends StatefulWidget {
 }
 
 class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
-  late final _controller = TextEditingController(
-    text: widget.initialText ?? '',
-  );
+  late final _controller = TextEditingController(text: widget.initialText ?? '');
 
   @override
   void dispose() {

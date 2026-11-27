@@ -8,9 +8,11 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/preset_prompt.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/st_preset_source.dart';
 import '../../domain/services/preset_rules.dart';
-import '../widgets/editable_item_tile.dart';
+import '../view_models/preset_compatibility_view_model.dart';
 import '../view_models/preset_prompts_view_model.dart';
+import '../widgets/editable_item_tile.dart';
 import '../widgets/item_edit.dart';
 import '../widgets/preset_compatibility_notice.dart';
 import '../widgets/preset_labels.dart';
@@ -34,8 +36,9 @@ class PresetEditorPage extends StatefulWidget {
 
 class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
-  late final Preset _initial =
-      widget.preset ?? newPresetDraft(id: newOpaqueId());
+  late final Preset _initial = preparePresetEditorDraft(
+    widget.preset ?? newPresetDraft(id: newOpaqueId()),
+  );
   late Preset _source = _initial;
   late final _name = TextEditingController(text: _initial.name);
   late final _newChat = TextEditingController(text: _initial.newChatPrompt);
@@ -73,10 +76,17 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   Future<void> _save() async {
     if (saving || !validateAndReveal(context, _form.currentState!)) return;
     final draft = _draft;
-    if (checkPreset(draft) == PresetProblem.tooLarge) {
-      return failSave('提示词总长度超出限制。');
+    switch (checkPreset(draft)) {
+      case PresetProblem.tooLarge:
+        return failSave('提示词总长度超出限制。');
+      case PresetProblem.invalid:
+        return failSave('提示词结构无效，请检查后重试。');
+      case null:
+        if (validatePresetArchiveEdits(draft) case final error?) {
+          return failSave(error);
+        }
+        await save(() => widget.onSave(draft));
     }
-    await save(() => widget.onSave(draft));
   }
 
   Future<ItemEdit<PresetPrompt>?> _openPrompt(
@@ -88,6 +98,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
         prompt: prompt,
         isNew: isNew,
         contentLimit: _prompts.contentLimitFor(isNew ? null : prompt.id),
+        canEditGeneration:
+            _source.stSource?.bindingVersion != StPresetBindingVersion.normalOnly,
       ),
     ),
   );
@@ -185,7 +197,7 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 ),
                 if (_source.stSource != null)
                   PresetCompatibilityNotice(
-                    preset: _source,
+                    preset: _draft,
                     readDraft: () => _draft,
                     showOrder: true,
                     onOrderChanged: saving ? null : (value) {

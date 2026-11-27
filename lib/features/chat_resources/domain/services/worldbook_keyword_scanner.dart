@@ -19,6 +19,7 @@ final class WorldbookKeywordScanner {
   final String Function(String) _expand;
   final _recursion = <String>[];
   final _texts = <int, String>{};
+  final _keyHits = Map<WorldbookEntry, Map<String, bool>>.identity();
   final _matches = <(String, String), bool>{};
   final _invalidPatterns = <String>{};
   var _depth = 0;
@@ -29,6 +30,7 @@ final class WorldbookKeywordScanner {
     _depth = depth;
     _includeRecursion = includeRecursion;
     _texts.clear();
+    _keyHits.clear();
     _matches.clear();
   }
 
@@ -67,12 +69,7 @@ final class WorldbookKeywordScanner {
   bool matches(WorldbookEntry entry) {
     final text = _textFor(entry);
     if (text == null) return false;
-    bool has(String raw) {
-      final key = _expand(raw).trim();
-      if (key.isEmpty || _validRegex(key)) return false;
-      return _literal(text, key, entry);
-    }
-
+    bool has(String raw) => _hit(entry, text, raw);
     if (!entry.keys.any(has)) return false;
     return entry.secondaryKeys.isEmpty ||
         switch (entry.logic) {
@@ -86,28 +83,7 @@ final class WorldbookKeywordScanner {
   Future<bool> matchesAsync(WorldbookEntry entry, RegexMatcher? matcher) async {
     final text = _textFor(entry);
     if (text == null) return false;
-    Future<bool> has(String raw) async {
-      final key = _expand(raw).trim();
-      if (key.isEmpty) return false;
-      final pattern = _invalidPatterns.contains(key) ? null : _pattern(key);
-      if (pattern != null) {
-        final cached = _matches[(text, key)];
-        if (cached != null) return cached;
-        if (matcher == null) throw const RegexFailure(RegexFailureKind.timeout);
-        try {
-          final hits = (await matcher.find(pattern, [text])).single;
-          final flags = key.substring(key.lastIndexOf('/') + 1);
-          return _matches[(text, key)] =
-              hits.isNotEmpty &&
-              (!flags.contains('y') || hits.first.start == 0);
-        } on RegexFailure catch (failure) {
-          if (failure.kind != RegexFailureKind.invalid) rethrow;
-          _invalidPatterns.add(key);
-        }
-      }
-      return _literal(text, key, entry);
-    }
-
+    Future<bool> has(String raw) => _hitAsync(entry, text, raw, matcher);
     if (!await _any(entry.keys, has)) return false;
     if (entry.secondaryKeys.isEmpty) return true;
     return switch (entry.logic) {
@@ -116,6 +92,69 @@ final class WorldbookKeywordScanner {
       WorldbookKeyLogic.notAny => !await _any(entry.secondaryKeys, has),
       WorldbookKeyLogic.notAll => !await _every(entry.secondaryKeys, has),
     };
+  }
+
+  int score(WorldbookEntry entry) {
+    final text = _textFor(entry);
+    if (text == null || entry.keys.isEmpty) return 0;
+    bool has(String raw) => _hit(entry, text, raw);
+    return entry.keys.where(has).length + (_countsSecondary(entry)
+        ? _secondaryScore(entry, entry.secondaryKeys.where(has).length) : 0);
+  }
+
+  Future<int> scoreAsync(WorldbookEntry entry, RegexMatcher? matcher) async {
+    final text = _textFor(entry);
+    if (text == null || entry.keys.isEmpty) return 0;
+    Future<int> count(List<String> keys) async {
+      var hits = 0;
+      for (final key in keys) {
+        if (await _hitAsync(entry, text, key, matcher)) hits++;
+      }
+      return hits;
+    }
+    return await count(entry.keys) + (_countsSecondary(entry)
+        ? _secondaryScore(entry, await count(entry.secondaryKeys)) : 0);
+  }
+
+  static bool _countsSecondary(WorldbookEntry entry) =>
+      entry.logic == WorldbookKeyLogic.andAny || entry.logic == WorldbookKeyLogic.andAll;
+
+  static int _secondaryScore(WorldbookEntry entry, int score) =>
+      entry.logic == WorldbookKeyLogic.andAll && score != entry.secondaryKeys.length
+          ? 0 : score;
+
+  // 激活和计分共用本次扫描的关键词结果，不重新展开其中的随机宏。
+  bool _hit(WorldbookEntry entry, String text, String raw) =>
+      _keyHits.putIfAbsent(entry, () => {}).putIfAbsent(raw, () {
+        final key = _expand(raw).trim();
+        return key.isNotEmpty && !_validRegex(key) && _literal(text, key, entry);
+      });
+
+  Future<bool> _hitAsync(
+    WorldbookEntry entry, String text, String raw, RegexMatcher? matcher,
+  ) async {
+    final perEntry = _keyHits.putIfAbsent(entry, () => {});
+    final known = perEntry[raw];
+    if (known != null) return known;
+    final key = _expand(raw).trim();
+    if (key.isEmpty) return perEntry[raw] = false;
+    final pattern = _invalidPatterns.contains(key) ? null : _pattern(key);
+    if (pattern != null) {
+      final cached = _matches[(text, key)];
+      if (cached != null) return perEntry[raw] = cached;
+      if (matcher == null) throw const RegexFailure(RegexFailureKind.timeout);
+      try {
+        final hits = (await matcher.find(pattern, [text])).single;
+        final flags = key.substring(key.lastIndexOf('/') + 1);
+        final matched = hits.isNotEmpty && (!flags.contains('y') || hits.first.start == 0);
+        _matches[(text, key)] = matched;
+        return perEntry[raw] = matched;
+      } on RegexFailure catch (failure) {
+        if (failure.kind != RegexFailureKind.invalid) rethrow;
+        _invalidPatterns.add(key);
+      }
+    }
+    return perEntry[raw] = _literal(text, key, entry);
   }
 
   bool _literal(String text, String rawKey, WorldbookEntry entry) {

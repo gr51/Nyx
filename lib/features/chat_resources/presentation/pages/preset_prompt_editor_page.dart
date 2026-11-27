@@ -1,4 +1,4 @@
-// 编辑预设中的一条提示词：名称、正文、发送身份与位置；改动随预设一起保存。
+// 编辑预设条目的正文、发送身份、位置与生成时机，改动随预设保存。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
@@ -7,6 +7,7 @@ import 'package:nyx/core/widgets/prompt_fields.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/services/preset_rules.dart';
 import '../widgets/item_edit.dart';
@@ -21,6 +22,7 @@ class PresetPromptEditorPage extends StatefulWidget {
     required this.prompt,
     this.isNew = false,
     this.contentLimit = ResourceCatalogLimits.promptContent,
+    this.canEditGeneration = true,
   });
 
   final PresetPrompt prompt;
@@ -28,6 +30,7 @@ class PresetPromptEditorPage extends StatefulWidget {
   /// A prompt that is not in the preset yet: leaving without text adds none.
   final bool isNew;
   final int contentLimit;
+  final bool canEditGeneration;
 
   @override
   State<PresetPromptEditorPage> createState() => _PresetPromptEditorPageState();
@@ -47,6 +50,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
   late bool _inChat = _initial.depth != null;
   late bool _cardOverride = _initial.cardOverride;
   late bool _enabled = _initial.enabled;
+  late PresetGenerationTriggers _generationTriggers = _initial.generationTriggers;
   String? _error;
 
   PresetSlot? get _slot => _initial.slot;
@@ -67,6 +71,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
     role: _role,
     enabled: _enabled,
     cardOverride: _cardOverride,
+    generationTriggers: _generationTriggers,
     // Hidden fields are unchecked, so fall back to what was opened.
     depth: () => _inChat
         ? int.tryParse(_depth.text) ??
@@ -75,6 +80,20 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
         : null,
     order: int.tryParse(_order.text) ?? _initial.order,
   );
+
+  void _toggleGenerationMode(PromptGenerationMode mode, bool selected) {
+    final modes = _generationTriggers.modes.toSet();
+    if (selected) {
+      modes.add(mode);
+    } else {
+      modes.remove(mode);
+    }
+    setState(() {
+      _generationTriggers = modes.isEmpty
+          ? const PresetGenerationTriggers.unrestricted()
+          : PresetGenerationTriggers.only(modes);
+    });
+  }
 
   void _done() {
     if (!validateAndReveal(context, _form.currentState!)) return;
@@ -120,6 +139,7 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
       _inChat = source.depth != null;
       _cardOverride = source.cardOverride;
       _enabled = source.enabled;
+      _generationTriggers = source.generationTriggers;
       _error = null;
     });
   }
@@ -215,6 +235,37 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
               PromptRoleSelector(
                 role: _role,
                 onChanged: (value) => setState(() => _role = value),
+              ),
+            ],
+            if (slot != PresetSlot.history && widget.canEditGeneration) ...[
+              const SizedBox(height: 20),
+              Text('生成时机', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  ChoiceChip(
+                    key: const Key('preset-prompt-trigger-any'),
+                    label: const Text('不限'),
+                    selected: _generationTriggers.isUnrestricted,
+                    onSelected: (selected) {
+                      if (selected) {
+                        setState(() {
+                          _generationTriggers =
+                              const PresetGenerationTriggers.unrestricted();
+                        });
+                      }
+                    },
+                  ),
+                  for (final mode in PromptGenerationMode.values)
+                    FilterChip(
+                      key: Key('preset-prompt-trigger-${mode.externalName}'),
+                      label: Text(presetGenerationModeLabel(mode)),
+                      selected: _generationTriggers.modes.contains(mode),
+                      onSelected: (selected) => _toggleGenerationMode(mode, selected),
+                    ),
+                ],
               ),
             ],
             if (_placeable) ...[

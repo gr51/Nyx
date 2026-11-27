@@ -1,8 +1,9 @@
-// 严格映射 v11 预设原文、上下文预算与投影，并只读兼容旧版条目。
+// 严格映射预设的原文绑定、上下文预算与生成触发条件，并兼容旧目录。
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
@@ -20,7 +21,8 @@ abstract final class PresetMapper {
   };
 
   static Map<String, Object?> encode(Preset preset) {
-    validateSource(preset.stSource);
+    final source = preset.stSource;
+    validateSource(source);
     return {
       'id': preset.id,
       'name': preset.name,
@@ -37,6 +39,11 @@ abstract final class PresetMapper {
             'depth': prompt.depth,
             'order': prompt.order,
             'cardOverride': prompt.cardOverride,
+            if (!prompt.generationTriggers.isUnrestricted)
+              'generationTriggers': [
+                for (final mode in PromptGenerationMode.values)
+                  if (prompt.generationTriggers.modes.contains(mode)) mode.name,
+              ],
           },
       ],
       'sampling': {
@@ -50,11 +57,15 @@ abstract final class PresetMapper {
       'newChatPrompt': preset.newChatPrompt,
       'newExampleChatPrompt': preset.newExampleChatPrompt,
       'squashSystemMessages': preset.squashSystemMessages,
-      'stSource': preset.stSource == null ? null : {
-        'document': preset.stSource!.document,
-        'promptIds': preset.stSource!.promptIds,
-        'characterId': preset.stSource!.characterId,
-      },
+      'stSource': source == null
+          ? null
+          : {
+              'document': source.document,
+              'promptIds': source.promptIds,
+              'characterId': source.characterId,
+              if (source.bindingVersion != StPresetBindingVersion.normalOnly)
+                'bindingVersion': source.bindingVersion.name,
+            },
     };
   }
 
@@ -97,7 +108,8 @@ abstract final class PresetMapper {
         map,
         'prompts',
         max: ResourceCatalogLimits.prompts,
-      ).map(_prompt).toList(),
+      ).map((value) => _prompt(value, allowGenerationFields: hasContextTokens))
+          .toList(),
       sampling: SamplingParameters(
         temperature: _number(sampling, 'temperature'),
         topP: _number(sampling, 'topP'),
@@ -108,15 +120,25 @@ abstract final class PresetMapper {
       newChatPrompt: jsonString(map, 'newChatPrompt'),
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
       squashSystemMessages: jsonBool(map, 'squashSystemMessages'),
-      stSource: hasSource ? _source(map['stSource']) : null,
+      stSource: hasSource
+          ? _source(map['stSource'], allowGenerationFields: hasContextTokens)
+          : null,
     );
   }
 
-  static StPresetSource? _source(Object? value) {
+  static StPresetSource? _source(
+    Object? value, {
+    required bool allowGenerationFields,
+  }) {
     if (value == null) {
       return null;
     }
-    final map = jsonObject(value, const {'document', 'promptIds', 'characterId'});
+    final hasBindingVersion = allowGenerationFields &&
+        value is Map<String, dynamic> && value.containsKey('bindingVersion');
+    final map = jsonObject(value, {
+      'document', 'promptIds', 'characterId',
+      if (hasBindingVersion) 'bindingVersion',
+    });
     final source = StPresetSource(
       document: jsonString(map, 'document'),
       promptIds: jsonList(map, 'promptIds', max: ResourceCatalogLimits.prompts)
@@ -127,6 +149,9 @@ abstract final class PresetMapper {
             return value;
           }).toList(),
       characterId: jsonOptional<String>(map, 'characterId'),
+      bindingVersion: hasBindingVersion
+          ? jsonEnum(StPresetBindingVersion.values, map, 'bindingVersion')
+          : StPresetBindingVersion.normalOnly,
     );
     validateSource(source);
     return source;
@@ -186,8 +211,13 @@ abstract final class PresetMapper {
     );
   }
 
-  static PresetPrompt _prompt(Object? value) {
-    final map = jsonObject(value, const {
+  static PresetPrompt _prompt(
+    Object? value, {
+    required bool allowGenerationFields,
+  }) {
+    final hasTriggers = allowGenerationFields &&
+        value is Map<String, dynamic> && value.containsKey('generationTriggers');
+    final map = jsonObject(value, {
       'id',
       'name',
       'slot',
@@ -197,6 +227,7 @@ abstract final class PresetMapper {
       'depth',
       'order',
       'cardOverride',
+      if (hasTriggers) 'generationTriggers',
     });
     return PresetPrompt(
       id: jsonString(map, 'id'),
@@ -210,7 +241,26 @@ abstract final class PresetMapper {
       depth: jsonOptional<int>(map, 'depth'),
       order: jsonInt(map, 'order'),
       cardOverride: jsonBool(map, 'cardOverride'),
+      generationTriggers: hasTriggers
+          ? _generationTriggers(map)
+          : const PresetGenerationTriggers.unrestricted(),
     );
+  }
+
+  static PresetGenerationTriggers _generationTriggers(Map<String, dynamic> map) {
+    final modes = <PromptGenerationMode>{};
+    for (final name in jsonStrings(
+      map,
+      'generationTriggers',
+      max: PromptGenerationMode.values.length,
+    )) {
+      final mode = PromptGenerationMode.values
+          .where((mode) => mode.name == name)
+          .firstOrNull;
+      if (mode == null || !modes.add(mode)) throw const FormatException();
+    }
+    if (modes.isEmpty) throw const FormatException();
+    return PresetGenerationTriggers.only(modes);
   }
 
   static double? _number(Map<String, dynamic> map, String key) {

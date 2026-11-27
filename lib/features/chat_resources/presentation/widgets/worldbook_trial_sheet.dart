@@ -1,8 +1,11 @@
 // 展示世界书草稿的独立离线试算，只接受上层注入的运行器，不访问会话或存储。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/form_scroll.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_character_filter.dart';
+import '../../domain/services/worldbook_rules.dart';
 import '../../domain/services/worldbook_trial.dart';
 import '../view_models/worldbook_trial_view_model.dart';
 
@@ -19,14 +22,137 @@ class WorldbookTrialSheet extends StatefulWidget {
 }
 
 class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
+  final _characterForm = GlobalKey<FormState>();
   final _sample = TextEditingController();
+  final _characterName = TextEditingController();
+  final _characterAlias = TextEditingController();
+  final _characterTags = TextEditingController();
   late final _model = WorldbookTrialViewModel(widget.createRunner());
+  late final _showCharacter = _model.supportsCharacter && widget.book.entries.any(
+    (entry) => entry.enabled && entry.runtimeSupported &&
+        entry.compatibility.characterFilterRule != null,
+  );
+
   @override
   void dispose() {
     _model.dispose();
     _sample.dispose();
+    _characterName.dispose();
+    _characterAlias.dispose();
+    _characterTags.dispose();
     super.dispose();
   }
+
+  Future<void> _run() async {
+    final form = _characterForm.currentState;
+    if (_showCharacter && (form == null || !validateAndReveal(context, form))) {
+      return;
+    }
+    final name = _characterName.text;
+    final alias = _characterAlias.text;
+    final tags = worldbookFilterSelectorsFromText(_characterTags.text);
+    final character = _showCharacter &&
+            (name.isNotEmpty || alias.isNotEmpty || tags.isNotEmpty)
+        ? WorldbookCharacterContext(name: name, aliases: [alias], tags: tags)
+        : null;
+    FocusManager.instance.primaryFocus?.unfocus();
+    await _model.run(widget.book, character: character);
+  }
+
+  Widget _inputs() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        key: const Key('worldbook-trial-sample'),
+        controller: _sample,
+        onChanged: _model.setSample,
+        minLines: 3,
+        maxLines: 6,
+        maxLength: ResourceCatalogLimits.sample,
+        keyboardType: TextInputType.multiline,
+        decoration: const InputDecoration(
+          labelText: '示例最近对话',
+          helperText: '每个非空行一条消息，由旧到新',
+          alignLabelWithHint: true,
+        ),
+      ),
+      if (_showCharacter) ...[
+        const SizedBox(height: 12),
+        _characterFields(),
+      ],
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('试算范围'),
+        children: [
+          if (_showCharacter)
+            const Text('未提供示例角色时，跳过设有角色筛选的词条。'),
+          const Text(
+            '使用默认扫描与预算、固定时间和概率种子，不保存、不联网。未使用角色描述、人设或作者备注，也不执行预设与正则。',
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 12,
+        children: [
+          FilledButton.icon(
+            key: const Key('worldbook-trial-run'),
+            onPressed: _run,
+            icon: const Icon(Icons.play_arrow),
+            label: Text(_model.busy ? '重新试算' : '开始试算'),
+          ),
+          if (_model.busy)
+            TextButton(onPressed: _model.cancel, child: const Text('取消试算')),
+        ],
+      ),
+    ],
+  );
+
+  Widget _characterFields() => Form(
+    key: _characterForm,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextFormField(
+          key: const Key('worldbook-trial-character-name'),
+          controller: _characterName,
+          onChanged: (_) => _model.cancel(),
+          decoration: const InputDecoration(labelText: '示例角色名'),
+          validator: _characterLabelProblem,
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const Key('worldbook-trial-character-alias'),
+          controller: _characterAlias,
+          onChanged: (_) => _model.cancel(),
+          decoration: const InputDecoration(
+            labelText: '角色内部 ID 或原头像名',
+            helperText: '头像名不含后缀',
+          ),
+          validator: _characterLabelProblem,
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const Key('worldbook-trial-character-tags'),
+          controller: _characterTags,
+          onChanged: (_) => _model.cancel(),
+          maxLines: 4,
+          minLines: 1,
+          keyboardType: TextInputType.multiline,
+          decoration: const InputDecoration(
+            labelText: '示例角色标签',
+            helperText: '每行一个；留空表示没有标签',
+          ),
+          validator: (value) => worldbookFilterSelectorsProblem(
+            worldbookFilterSelectorsFromText(value ?? ''),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  String? _characterLabelProblem(String? value) => value == null || value.isEmpty
+      ? null : worldbookFilterSelectorsProblem([value]);
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -61,49 +187,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
-                  TextField(
-                    key: const Key('worldbook-trial-sample'),
-                    controller: _sample,
-                    onChanged: _model.setSample,
-                    minLines: 3,
-                    maxLines: 6,
-                    maxLength: ResourceCatalogLimits.sample,
-                    keyboardType: TextInputType.multiline,
-                    decoration: const InputDecoration(
-                      labelText: '示例最近对话',
-                      helperText: '每个非空行一条消息，由旧到新',
-                      alignLabelWithHint: true,
-                    ),
-                  ),
-                  const ExpansionTile(
-                    tilePadding: EdgeInsets.zero,
-                    title: Text('试算范围'),
-                    children: [
-                      Text(
-                        '只试算本书草稿，不保存、不联网。使用默认扫描与预算、固定概率种子；角色名“角色”、用户名“用户”、时间固定为 2000-01-01 UTC。没有角色、人设字段或作者备注；Outlet 仅展示聚合。未执行预设与正则，结果可能与会话不同。',
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    children: [
-                      FilledButton.icon(
-                        key: const Key('worldbook-trial-run'),
-                        onPressed: () {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          _model.run(widget.book);
-                        },
-                        icon: const Icon(Icons.play_arrow),
-                        label: Text(_model.busy ? '重新试算' : '开始试算'),
-                      ),
-                      if (_model.busy)
-                        TextButton(
-                          onPressed: _model.cancel,
-                          child: const Text('取消试算'),
-                        ),
-                    ],
-                  ),
+                  _inputs(),
                   if (_model.busy)
                     const Padding(
                       padding: EdgeInsets.only(top: 12),

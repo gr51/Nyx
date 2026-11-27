@@ -1,6 +1,7 @@
 // 词条编辑页的草稿：文字输入框与各项选择，合成待交还的词条。
 import 'package:flutter/widgets.dart';
 
+import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/worldbook_rules.dart';
 
@@ -22,6 +23,12 @@ final class WorldbookEntryDraft {
       group = TextEditingController(text: initial.group),
       groupWeight = TextEditingController(text: '${initial.groupWeight}'),
       outletName = TextEditingController(text: initial.compatibility.outletName),
+      filterNames = TextEditingController(
+        text: initial.compatibility.characterFilterRule?.names.join('\n'),
+      ),
+      filterTags = TextEditingController(
+        text: initial.compatibility.characterFilterRule?.tags.join('\n'),
+      ),
       choices = ValueNotifier(initial);
 
   /// The entry as it was opened.
@@ -45,6 +52,8 @@ final class WorldbookEntryDraft {
   final TextEditingController group;
   final TextEditingController groupWeight;
   final TextEditingController outletName;
+  final TextEditingController filterNames;
+  final TextEditingController filterTags;
 
   /// Everything that is chosen rather than typed, held as an entry of which
   /// only those fields are read.
@@ -65,6 +74,8 @@ final class WorldbookEntryDraft {
     group,
     groupWeight,
     outletName,
+    filterNames,
+    filterTags,
   ];
 
   /// Notifies whenever [value] may have changed.
@@ -73,13 +84,37 @@ final class WorldbookEntryDraft {
   void choose(WorldbookEntry Function(WorldbookEntry chosen) change) =>
       choices.value = change(choices.value);
 
+  void setFilterMode(bool? isExclude) => choose((entry) => entry.copyWith(
+    compatibility: entry.compatibility.copyWith(
+      characterFilterRule: () => isExclude == null
+          ? null : WorldbookCharacterFilter(isExclude: isExclude),
+    ),
+  ));
+
   /// What the page says. A field that is hidden goes unchecked, so one that
   /// does not hold a usable value counts as left the way it was opened.
   WorldbookEntry get value {
     final chosen = choices.value;
-    final compatibility = chosen.compatibility.outletName == outletName.text
-        ? chosen.compatibility
-        : chosen.compatibility.copyWith(outletName: outletName.text);
+    var compatibility = chosen.compatibility;
+    if (compatibility.outletName != outletName.text) {
+      compatibility = compatibility.copyWith(outletName: outletName.text);
+    }
+    if (compatibility.characterFilterRule case final filter?) {
+      final names = worldbookFilterSelectorsFromText(filterNames.text);
+      final tags = worldbookFilterSelectorsFromText(filterTags.text);
+      final usable = (names.isNotEmpty || tags.isNotEmpty) &&
+          WorldbookCharacterFilter.validSelectors(names) &&
+          WorldbookCharacterFilter.validSelectors(tags);
+      compatibility = compatibility.copyWith(
+        characterFilterRule: () => usable
+            ? WorldbookCharacterFilter(
+                isExclude: filter.isExclude,
+                names: names,
+                tags: tags,
+              )
+            : initial.compatibility.characterFilterRule,
+      );
+    }
     return chosen.copyWith(
       name: name.text.trim(),
       keys: _keys(keys, initial.keys),

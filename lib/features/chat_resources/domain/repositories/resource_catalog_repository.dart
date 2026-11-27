@@ -1,6 +1,7 @@
 // 约定共享目录读写、修订冲突与变更通知的边界，不向调用方泄漏文档内容。
 import 'dart:async';
 
+import '../models/prompt_generation_mode.dart';
 import '../models/resource_catalog_snapshot.dart';
 
 enum ResourceCatalogIssue {
@@ -34,11 +35,13 @@ abstract class ResourceCatalogRepository {
   /// for this character; null characterId explicitly selects shared order.
   /// The target is the catalog default when useDefaultPreset is true, otherwise
   /// exactly presetId. A null or missing target leaves every preset unchanged.
+  /// A generation mode produces a request-only projection, never a catalog edit.
   /// Implementations without ST-aware data loading retain load().
   Future<ResourceCatalogSnapshot> loadForCharacter({
     required String? characterId,
     String? presetId,
     bool useDefaultPreset = true,
+    PromptGenerationMode? generationMode,
   }) => load();
 
   Future<ResourceCatalogSnapshot> read() => load();

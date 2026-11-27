@@ -184,7 +184,19 @@ final class MvuPatchEngine {
     r'<UpdateVariable>([\s\S]*?)</UpdateVariable>',
     caseSensitive: false,
   );
-  static final _opening = RegExp(r'<UpdateVariable>', caseSensitive: false);
+  static const _openingTag = '<UpdateVariable>';
+  static final _opening = RegExp(_openingTag, caseSensitive: false);
+  static final _closing = RegExp(r'</UpdateVariable>', caseSensitive: false);
+
+  /// 检查已校验的 UTF-16 区间，不分配正文切片或读取区间外文本。
+  static bool hasOpeningIn(String text, {required int start, required int end}) {
+    for (var i = start; i <= end - _openingTag.length; i++) {
+      if (text.codeUnitAt(i) == 0x3c && _opening.matchAsPrefix(text, i) != null) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   MvuPatchBatch parse(
     String text, {
@@ -193,7 +205,7 @@ final class MvuPatchEngine {
   }) {
     final patches = <MvuPatch>[];
     final diagnostics = <MvuDiagnostic>[];
-    if (utf8.encode(text).length > maxInputBytes) {
+    if (text.length > maxInputBytes || utf8.encode(text).length > maxInputBytes) {
       return MvuPatchBatch(
         turnId: turnId,
         swipeIndex: swipeIndex,
@@ -202,25 +214,27 @@ final class MvuPatchEngine {
       );
     }
     var blockCount = 0;
-    for (final block in _blocks.allMatches(text)) {
+    final blocks = _blockBodies(text);
+    for (final block in blocks) {
       if (++blockCount > maxBlocks) {
         diagnostics.add(const MvuDiagnostic('MVU 指令块数量超过上限'));
         break;
       }
-      final body = block[1]!;
-      if (utf8.encode(body).length > maxBlockBytes) {
+      final body = text.substring(block.start, block.end);
+      if (body.length > maxBlockBytes ||
+          utf8.encode(body).length > maxBlockBytes) {
         diagnostics.add(const MvuDiagnostic('补丁块超过大小上限'));
         continue;
       }
       _parseBlock(body, patches, diagnostics);
       if (patches.length >= maxPatches) {
-        if (blockCount < _blocks.allMatches(text).length) {
+        if (blocks.skip(blockCount).isNotEmpty) {
           diagnostics.add(const MvuDiagnostic('补丁数量超过上限'));
         }
         break;
       }
     }
-    if (_opening.allMatches(text).length > blockCount) {
+    if (_opening.allMatches(text).skip(blockCount).isNotEmpty) {
       diagnostics.add(const MvuDiagnostic('忽略未闭合的 MVU 指令块'));
     }
     return MvuPatchBatch(
@@ -229,6 +243,18 @@ final class MvuPatchEngine {
       patches: patches,
       diagnostics: diagnostics,
     );
+  }
+
+  // 逐段查询闭合标记，避免连续未闭合的起始标记反复扫描同一尾部。
+  static Iterable<({int start, int end})> _blockBodies(String text) sync* {
+    var cursor = 0;
+    for (final opening in _opening.allMatches(text)) {
+      if (opening.start < cursor) continue;
+      final closing = _closing.allMatches(text, opening.end).firstOrNull;
+      if (closing == null) break;
+      cursor = closing.end;
+      yield (start: opening.end, end: closing.start);
+    }
   }
 
   static String stripMvuBlocks(String text) {
@@ -251,12 +277,10 @@ final class MvuPatchEngine {
         final decoded = jsonDecode(trimmed);
         final rows = switch (decoded) {
           List<Object?> list => list,
-          Map<String, dynamic> map when map.length == 1 =>
-            map['json_patch'] is List<Object?>
-                ? map['json_patch']! as List<Object?>
-                : map['op'] is String
-                ? <Object?>[map]
-                : throw const FormatException(),
+          Map<String, Object?> map
+              when map.length == 1 && map['json_patch'] is List<Object?> =>
+            map['json_patch']! as List<Object?>,
+          Map<String, Object?> map when map['op'] is String => <Object?>[map],
           _ => throw const FormatException(),
         };
         for (final row in rows) {
@@ -386,12 +410,18 @@ final class MvuPatchEngine {
   }
 }
 
-/// Applies a bounded batch transactionally per patch without mutating the base.
+/// Applies a bounded batch without mutating the base. [atomic] rejects the
+/// entire batch on any parse or application diagnostic; the default skips
+/// only the individual invalid operations for existing callers.
 MvuApplyResult applyMvuPatch(
   Map<String, Object?> baseVariables,
-  MvuPatchBatch batch,
-) {
+  MvuPatchBatch batch, {
+  bool atomic = false,
+}) {
   final diagnostics = <MvuDiagnostic>[...batch.diagnostics];
+  if (atomic && diagnostics.isNotEmpty) {
+    return MvuApplyResult(baseVariables, diagnostics);
+  }
   Map<String, Object?> current;
   try {
     current = VariableValues(baseVariables).entries;
@@ -399,11 +429,12 @@ MvuApplyResult applyMvuPatch(
       throw const FormatException();
     }
   } on Object {
-    return MvuApplyResult(const {}, <MvuDiagnostic>[
+    return MvuApplyResult(atomic ? baseVariables : const {}, <MvuDiagnostic>[
       ...diagnostics,
       const MvuDiagnostic('基础变量无效'),
     ]);
   }
+  final original = current;
   final patches = batch.patches.take(MvuPatchEngine.maxPatches);
   for (final patch in patches) {
     try {
@@ -413,6 +444,7 @@ MvuApplyResult applyMvuPatch(
       current = VariableValues(mutable).entries;
     } on Object {
       diagnostics.add(MvuDiagnostic('跳过非法或超限路径：${_safePath(patch.path)}'));
+      if (atomic) return MvuApplyResult(original, diagnostics);
     }
   }
   return MvuApplyResult(current, diagnostics);

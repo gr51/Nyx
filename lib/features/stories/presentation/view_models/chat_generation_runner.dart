@@ -2,6 +2,7 @@
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_generation_signal.dart';
+import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_generation_service.dart';
@@ -63,9 +64,15 @@ final class ChatGenerationRunner {
               onCandidateDelta?.call(attempt.candidate);
               continue;
             }
+            final currentText = attempt.turn!.assistantText;
+            if (text.length > ChatMessageLimits.assistant - currentText.length) {
+              // 单次输出的限制不含续写前缀；不可让整条候选变得无法落盘。
+              onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
+              return;
+            }
             attempt.replace(
               (turn) => turn.withReply(
-                text: turn.assistantText + text,
+                text: currentText + text,
                 status: ChatTurnStatus.generating,
               ),
             );
@@ -88,23 +95,18 @@ final class ChatGenerationRunner {
               if (!isCurrent()) {
                 return;
               }
-              if (attempt.isContinuation) {
+              if (attempt.isImpersonation) {
+                attempt.candidate = kept;
+                onCandidateDelta?.call(kept);
+              } else if (kept.length <=
+                  ChatMessageLimits.assistant - attempt.continuationPrefix.length) {
+                // 超限的正则改写忽略，保留已成功接收的原正文。
                 attempt.replace(
                   (turn) => turn.withReply(
                     text: attempt.continuationPrefix + kept,
                     status: ChatTurnStatus.generating,
                   ),
                 );
-              } else if (!attempt.isImpersonation) {
-                attempt.replace(
-                  (turn) => turn.withReply(
-                    text: kept,
-                    status: ChatTurnStatus.generating,
-                  ),
-                );
-              } else {
-                attempt.candidate = kept;
-                onCandidateDelta?.call(kept);
               }
             }
             if (reason == ChatFinishReason.stop) {

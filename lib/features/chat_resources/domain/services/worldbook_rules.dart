@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
+import '../models/worldbook_character_filter.dart';
 import '../models/worldbook_entry.dart';
 
 enum WorldbookProblem { invalid, tooLarge }
@@ -33,6 +34,13 @@ WorldbookProblem? checkWorldbook(Worldbook book) {
         compatibility.automationId.length > ResourceCatalogLimits.keyLength ||
         compatibility.outletName.length > ResourceCatalogLimits.keyLength) {
       return WorldbookProblem.tooLarge;
+    }
+    final filter = compatibility.characterFilterRule;
+    if (filter != null &&
+        (compatibility.characterFilter || !filter.hasSelectors ||
+            !WorldbookCharacterFilter.validSelectors(filter.names) ||
+            !WorldbookCharacterFilter.validSelectors(filter.tags))) {
+      return WorldbookProblem.invalid;
     }
     final level = compatibility.recursionDelayLevel;
     if ((level != null &&
@@ -93,6 +101,21 @@ String? worldbookKeysProblem(List<String> keys) {
   return _validKeys(keys)
       ? null
       : '每个关键词最多 ${ResourceCatalogLimits.keyLength} 个字符，不能包含控制字符';
+}
+
+/// Identifiers are exact; ignore blank lines without trimming a valid line.
+List<String> worldbookFilterSelectorsFromText(String text) => text
+    .replaceAll('\r\n', '\n')
+    .split('\n')
+    .where((line) => line.trim().isNotEmpty)
+    .toList();
+
+String? worldbookFilterSelectorsProblem(List<String> values) {
+  if (values.length > ResourceCatalogLimits.keys) {
+    return '最多 ${ResourceCatalogLimits.keys} 项';
+  }
+  return WorldbookCharacterFilter.validSelectors(values) ? null
+      : '每项最多 ${ResourceCatalogLimits.keyLength} 个字符，不能包含控制字符';
 }
 
 bool _validKeys(List<String> keys) =>

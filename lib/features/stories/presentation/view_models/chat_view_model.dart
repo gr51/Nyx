@@ -15,6 +15,10 @@ import '../../domain/services/chat_turn_planner.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
+import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
+import 'package:nyx/features/memory/domain/services/chat_memory_note.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -40,8 +44,15 @@ import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
 import '../../domain/models/chat_request_budget.dart';
+import '../../domain/services/chat_memory_summary.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
+import '../../domain/services/chat_prompt_parts.dart';
+import '../../domain/variables/chat_prompt_variables.dart';
+import '../../domain/variables/global_variable_repository.dart';
+import '../../domain/variables/variable_snapshot.dart';
 import 'chat_prompt_preview_request.dart';
+import 'chat_shared_variable_reader.dart';
+import 'chat_variable_view.dart';
 import 'chat_request_assembly.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
@@ -70,14 +81,25 @@ final class ChatViewModel extends ChangeNotifier
     this.resources,
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
+    MemoryRepository? memory,
+    GlobalVariableRepository? globalVariables,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _defaultMaxTokens = generation is ChatGenerationDefaults
            ? (generation as ChatGenerationDefaults).maxTokens
            : 1024,
+       _maxRequestBytes = generation is ChatGenerationByteLimit
+           ? (generation as ChatGenerationByteLimit).maxRequestBytes
+           : null,
        _runner = ChatGenerationRunner(generation),
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
-       _personas = ChatPersonaBinding(personas) {
+       _personas = ChatPersonaBinding(personas),
+       _memory = memory {
+    final Object? characters = _characters;
+    _variableReader = ChatSharedVariableReader(
+      global: globalVariables,
+      characters: characters is CharacterVariableRepository ? characters : null,
+    );
     _catalog = ChatSessionCatalog(repository: sessions, onChanged: _notify);
     _persistence = ChatSessionPersistence(
       repository: sessions,
@@ -97,13 +119,20 @@ final class ChatViewModel extends ChangeNotifier
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
   final int _defaultMaxTokens;
+  final int? _maxRequestBytes;
   final ChatTurnPlanner _planner;
   final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
+  final MemoryRepository? _memory;
+  late final ChatSharedVariableReader _variableReader;
+  ChatSession? _variableSession;
+  ChatSharedVariables _sharedVariables = (global: null, character: null);
+  int _variableRead = 0;
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
   ChatGenerationAttempt? _attempt;
+  ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
   final Set<Future<void>> _inFlightWrites = {};
@@ -542,9 +571,10 @@ final class ChatViewModel extends ChangeNotifier
         session.opening = rewritten;
       } else {
         final index = session.turns.indexOf(edit.turn!);
+        final turn = edit.turn!;
         session.turns[index] = edit.part == ChatMessagePart.user
-            ? edit.turn!.withText(userText: rewritten)
-            : edit.turn!.withText(assistantText: rewritten);
+            ? turn.withText(userText: rewritten)
+            : turn.replaceReply(turn.replies[turn.selectedReply].withEditedText(rewritten));
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
           session.restoredTurnId = null;
@@ -770,6 +800,7 @@ final class ChatViewModel extends ChangeNotifier
     }
     final selectionAtLoad = ++_selectionEpoch;
     _settingsEpoch++;
+    if (_cancelMemorySummary()) _notify();
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);
@@ -812,6 +843,58 @@ final class ChatViewModel extends ChangeNotifier
     tracked = task.whenComplete(() => _catalogLoads.remove(tracked));
     _catalogLoads.add(tracked);
     return task;
+  }
+
+  bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
+      _memory != null && isSettingsCurrent(token) && canChangeModel;
+
+  MemorySummaryOperation? startMemorySummary(ChatSessionSettingsToken token) {
+    if (_memorySummary != null || !canGenerateMemorySummary(token)) return null;
+    final memory = _memory!;
+    final session = currentSession!;
+    final revision = session.revision;
+    final attempt = ChatMemorySummary(session);
+    bool current() =>
+        identical(_memorySummary?.attempt, attempt) &&
+        isSettingsCurrent(token) &&
+        identical(currentSession, session) &&
+        session.revision == revision &&
+        !busy;
+    _memorySummary = (attempt: attempt, isCurrent: current);
+    final result = attempt.generate(
+      memory: memory,
+      connections: _connections,
+      generation: _runner.repository,
+      resources: resources,
+      defaultReplyTokens: _defaultMaxTokens,
+      maxRequestBytes: _maxRequestBytes,
+      isCurrent: current,
+    );
+    // 生成失败只交给记忆页；备份等待它退出，不能把失败当作会话写入错误。
+    late final Future<void> tracked;
+    tracked = result
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _generationTasks.remove(tracked));
+    _generationTasks.add(tracked);
+    return MemorySummaryOperation(
+      result: result,
+      cancel: () {
+        if (identical(_memorySummary?.attempt, attempt)) _cancelMemorySummary();
+      },
+      saveEntries: (entries) async {
+        if (!current()) return false;
+        await _trackWrite(memory.saveEntries(token.sessionId, entries));
+        return true;
+      },
+    );
+  }
+
+  bool _cancelMemorySummary() {
+    final summary = _memorySummary;
+    if (summary == null) return false;
+    _memorySummary = null;
+    summary.attempt.cancel();
+    return true;
   }
 
   bool get canPreviewPrompt =>
@@ -866,11 +949,14 @@ final class ChatViewModel extends ChangeNotifier
           ? ChatGenerationMode.send
           : ChatGenerationMode.retry,
     );
+    final inputs = await _loadPromptInputs(session, attempt, dryRun: request.dryRun);
+    if (!isPromptPreviewCurrent(request)) return null;
     final compiled = await _compileResources(
       session,
       attempt,
       request.previous,
       dryRun: request.dryRun,
+      promptVariables: inputs.variables,
     );
     if (!isPromptPreviewCurrent(request)) return null;
     final baseSampling = _resolveSampling(compiled.preset?.sampling);
@@ -879,12 +965,27 @@ final class ChatViewModel extends ChangeNotifier
         (request.previous == null
             ? session.samplingOverrides.apply(baseSampling)
             : baseSampling);
+    final contextBudgetReader = _connections;
+    int? modelContextTokens;
+    if (compiled.preset?.contextTokens == null &&
+        contextBudgetReader is ModelContextBudgetReader) {
+      try {
+        modelContextTokens = await contextBudgetReader.loadContextTokens();
+      } on ModelConfigurationFailure {
+        // The read-only preview remains available with the limits it knows.
+      }
+      if (!isPromptPreviewCurrent(request)) return null;
+    }
     final assembled = assembleBudgetedChatTurnRequest(
       session: session,
       compiled: compiled,
       dryRun: request.dryRun,
+      promptVariables: inputs.variables,
+      memoryNote: inputs.memoryNote,
+      modelContextTokens: modelContextTokens,
       sampling: previewSampling,
       defaultReplyTokens: _defaultMaxTokens,
+      maxRequestBytes: _maxRequestBytes,
       throwOnExceeded: false,
     );
     final result = ChatPromptPreview.fromMessages(
@@ -895,8 +996,72 @@ final class ChatViewModel extends ChangeNotifier
     return isPromptPreviewCurrent(request) ? result : null;
   }
 
+  ChatVariableView _variableView(ChatSession session) => ChatVariableView(
+    session,
+    identical(session, _variableSession)
+        ? _sharedVariables
+        : (global: null, character: null),
+  );
+
+  VariableSnapshot? readActiveVariableSnapshot(String chatId) {
+    final token = captureSettings();
+    if (token == null || token.sessionId != chatId) return null;
+    return _variableView(currentSession!).snapshot();
+  }
+
+  ChatCompatibilityVariables? readCompatibilityVariables(ChatSession session, Set<String> keys) {
+    if (!identical(currentSession, session) || captureSettings() == null) return null;
+    return _variableView(session).compatibility(keys);
+  }
+
+  Future<void> refreshActiveVariables() async {
+    final token = captureSettings();
+    final session = currentSession;
+    if (token == null || session == null) return;
+    final read = ++_variableRead;
+    final shared = await _variableReader.load(session.character);
+    if (read != _variableRead || !identical(currentSession, session) ||
+        !isSettingsCurrent(token)) {
+      return;
+    }
+    _sharedVariables = shared;
+    _notify();
+  }
+
+  Future<({ChatPromptVariables variables, DepthNote? memoryNote})> _loadPromptInputs(
+    ChatSession session,
+    ChatGenerationAttempt attempt, {
+    ChatPromptDryRun? dryRun,
+  }) async {
+    final memory = loadChatMemoryNote(_memory, session.id);
+    final shared = await _variableReader.load(session.character);
+    final note = await memory;
+    final snapshot = ChatVariableView(session, shared).snapshot(
+      beforeTurnId: attempt.isContinuation ? null : attempt.retryId,
+    );
+    return (
+      variables: ChatPromptVariables(
+        snapshot: snapshot,
+        sessionId: session.id,
+        characterId: session.character.id,
+        context: dryRun?.macros ?? session.macros,
+      ),
+      memoryNote: note,
+    );
+  }
+
   void _notify() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    final summary = _memorySummary;
+    if (summary != null && !summary.isCurrent()) _cancelMemorySummary();
+    final session = currentSession;
+    if (!identical(session, _variableSession)) {
+      _variableSession = session;
+      _sharedVariables = (global: null, character: null);
+      _variableRead++;
+      if (session != null) unawaited(refreshActiveVariables());
+    }
+    notifyListeners();
   }
 
   void setDraft(String value) {
@@ -1203,7 +1368,7 @@ final class ChatViewModel extends ChangeNotifier
     return _start(
       currentSession!,
       turn.userText,
-      turn.id,
+      turn,
       mode: ChatGenerationMode.retry,
     );
   }
@@ -1229,7 +1394,7 @@ final class ChatViewModel extends ChangeNotifier
     return _start(
       currentSession!,
       turn.userText,
-      turn.id,
+      turn,
       mode: ChatGenerationMode.regenerate,
     );
   }
@@ -1238,14 +1403,12 @@ final class ChatViewModel extends ChangeNotifier
     if (!canContinueLast) return false;
     final session = currentSession!;
     final turn = session.turns.last;
-    final accepted = _start(
+    return _start(
       session,
       turn.userText,
-      turn.id,
+      turn,
       mode: ChatGenerationMode.continueReply,
     );
-    if (accepted) _attempt!.continuationPrefix = turn.assistantText;
-    return accepted;
   }
 
   bool impersonate() {
@@ -1316,10 +1479,8 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final session = currentSession!;
-    final previous = session.turns.last;
-    final selected = previous.deleteReply();
-    session.turns[session.turns.length - 1] = selected;
-    session.failure = selected.failure;
+    session.replaceMessageStream(session.messageStream.removeSelectedReply(target.turn!.id));
+    session.failure = session.turns.last.failure;
     _changed(session, immediate: true);
     _notify();
     return true;
@@ -1328,7 +1489,7 @@ final class ChatViewModel extends ChangeNotifier
   bool _start(
     ChatSession session,
     String text,
-    String? retryId, {
+    ChatTurn? target, {
     ChatGenerationMode mode = ChatGenerationMode.send,
   }) {
     if (_disposed || _writesFrozen || _retiredAfterRestore) {
@@ -1339,8 +1500,11 @@ final class ChatViewModel extends ChangeNotifier
     final attempt = ChatGenerationAttempt(
       session: session,
       text: text,
-      retryId: retryId,
+      retryId: target?.id,
       mode: mode,
+      continuationPrefix: mode == ChatGenerationMode.continueReply
+          ? target!.assistantText
+          : '',
     );
     _attempt = attempt; // Synchronous: no double taps before load/save awaits.
     if (!attempt.isImpersonation && session.failure != null) {
@@ -1348,7 +1512,7 @@ final class ChatViewModel extends ChangeNotifier
       _changed(session);
     }
     _notify();
-    final task = _loadAndGenerate(attempt);
+    final task = _loadAndGenerate(attempt, target);
     late final Future<void> tracked;
     tracked = task.whenComplete(() => _generationTasks.remove(tracked));
     _generationTasks.add(tracked);
@@ -1362,16 +1526,17 @@ final class ChatViewModel extends ChangeNotifier
       identical(_attempt, attempt) &&
       identical(currentSession, attempt.session);
 
-  Future<void> _loadAndGenerate(ChatGenerationAttempt attempt) async {
+  Future<void> _loadAndGenerate(
+    ChatGenerationAttempt attempt,
+    ChatTurn? previous,
+  ) async {
     try {
       // A stopped pending save still owns its tentative routing allocation.
       final earlierSave = _acceptanceSaves[attempt.session.id];
       if (earlierSave != null) await earlierSave;
       if (!_current(attempt)) return;
-      if (attempt.isRegeneration &&
-          attempt.session.turns.lastOrNull?.id != attempt.retryId) {
-        // A stopped send may disappear when its acceptance save rolls back.
-        // A queued regeneration still belongs to that exact user turn.
+      if (previous != null && !identical(attempt.session.turns.lastOrNull, previous)) {
+        // A rollback can also restore a different candidate under the same turn ID.
         _attempt = null;
         _notify();
         return;
@@ -1391,7 +1556,6 @@ final class ChatViewModel extends ChangeNotifier
         return;
       }
       _personas.apply(sessions);
-      final previous = attempt.retryId == null ? null : session.turns.last;
       final target =
           ((attempt.isRetry || attempt.isContinuation)
               ? previous?.routing?.target
@@ -1409,7 +1573,11 @@ final class ChatViewModel extends ChangeNotifier
         _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
         return;
       }
-      final compiled = await _compileResources(session, attempt, previous);
+      final inputs = await _loadPromptInputs(session, attempt);
+      if (!_current(attempt)) return;
+      final compiled = await _compileResources(
+        session, attempt, previous, promptVariables: inputs.variables,
+      );
       if (!_current(attempt)) return;
       if (attempt.isImpersonation) {
         attempt.plan = allocation.plan;
@@ -1421,9 +1589,12 @@ final class ChatViewModel extends ChangeNotifier
         attempt.messages = assembleChatTurnRequest(
           session: session,
           compiled: compiled,
+          promptVariables: inputs.variables,
+          memoryNote: inputs.memoryNote,
           modelContextTokens: configuration.contextTokens,
           sampling: attempt.sampling,
           defaultReplyTokens: _defaultMaxTokens,
+          maxRequestBytes: _maxRequestBytes,
         );
         await _runner.run(
           attempt: attempt,
@@ -1486,13 +1657,17 @@ final class ChatViewModel extends ChangeNotifier
               : baseSampling);
       attempt.sampling = sampling;
       final reply = ChatReply(
-        text: attempt.isContinuation ? attempt.continuationPrefix : '',
+        text: attempt.continuationPrefix,
         status: ChatTurnStatus.generating,
         routing: ChatTurnRouting.fromPlan(allocation.plan),
         resourcePins: attempt.isContinuation
             ? previous?.resourcePins
             : compiled.pins,
         sampling: sampling,
+        // 续写期间只继承旧授权，新的增量要等本次成功完成才发布。
+        mvuRanges: attempt.isContinuation && previous != null
+            ? previous.replies[previous.selectedReply].mvuRanges
+            : const [],
       );
       final ChatTurn pending;
       if (previous == null) {
@@ -1517,19 +1692,13 @@ final class ChatViewModel extends ChangeNotifier
         attempt.messages = assembleChatTurnRequest(
           session: session,
           compiled: compiled,
+          promptVariables: inputs.variables,
+          memoryNote: inputs.memoryNote,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
-        );
-        if (attempt.isContinuation) {
-          final history = [...attempt.messages];
-          if (history.isNotEmpty &&
-              history.last.role == ChatMessageRole.assistant &&
-              history.last.content == attempt.continuationPrefix) {
-            history.removeLast();
-          }
-          attempt.messages = [
-            ...history,
+          maxRequestBytes: _maxRequestBytes,
+          trailing: attempt.isContinuation ? [
             const ChatMessage(
               role: ChatMessageRole.system,
               content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
@@ -1538,8 +1707,8 @@ final class ChatViewModel extends ChangeNotifier
               role: ChatMessageRole.assistant,
               content: attempt.continuationPrefix,
             ),
-          ];
-        }
+          ] : const [],
+        );
       } on ChatRequestBudgetExceeded {
         if (attempt.previousTurn == null) {
           session.turns.removeWhere((t) => t.id == id);
@@ -1632,12 +1801,17 @@ final class ChatViewModel extends ChangeNotifier
     ChatGenerationAttempt attempt,
     ChatTurn? previous, {
     ChatPromptDryRun? dryRun,
+    required ChatPromptVariables promptVariables,
   }) async {
     final messageBoundary = ChatTurn(
       id: previous?.id ?? '__pending-resources__',
       userText: attempt.text,
     );
-    final messages = session.historyFor(messageBoundary);
+    final messages = session.historyFor(
+      messageBoundary,
+      variables: promptVariables.macros,
+      templateVariables: promptVariables.template,
+    );
     final messageCount = session.worldbookMessageCountFor(messageBoundary);
     var seed = messageCount;
     for (final unit in session.id.codeUnits) {
@@ -1675,6 +1849,7 @@ final class ChatViewModel extends ChangeNotifier
         presetId: presetId,
         useDefaultPreset:
             pins == null && selection.presetMode == ChatPresetMode.inherit,
+        generationMode: attempt.promptMode,
       );
     } on ChatResourceCompileException {
       rethrow;
@@ -1688,8 +1863,10 @@ final class ChatViewModel extends ChangeNotifier
       catalog: catalog,
       selection: selection,
       messages: messages,
-      retryPins: attempt.isContinuation ? null : pins,
+      retryPins: pins,
+      generationMode: attempt.promptMode,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
+      character: session.character,
       timing: attempt.isContinuation
           ? session.worldbookTiming?.forTurn(null) ??
                 const WorldbookTimingState.empty()
@@ -1699,6 +1876,7 @@ final class ChatViewModel extends ChangeNotifier
       worldbookSettings: session.worldbookSettings.effective,
       random: dryRun?.worldbookRandom ?? Random(seed),
       macros: dryRun?.macros ?? session.macros,
+      promptVariables: promptVariables,
     );
   }
 
@@ -1768,6 +1946,10 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     final session = attempt.session;
+    session.releaseReplyVariables(
+      completedTurn,
+      prefix: attempt.continuationPrefix,
+    );
     _completedReplyTurnIdBySession[session.id] = completedTurn.id;
     _completedReplySerialBySession.update(
       session.id,
@@ -1993,6 +2175,8 @@ final class ChatViewModel extends ChangeNotifier
     _generationEpoch++;
     _persistence.pauseForBackup();
     _stop(notify: false, persist: false);
+    _cancelMemorySummary();
+    _notify();
   }
 
   @override
@@ -2044,6 +2228,8 @@ final class ChatViewModel extends ChangeNotifier
     _generationEpoch++;
     _persistence.retireAfterRestore();
     _stop(notify: false, persist: false);
+    _cancelMemorySummary();
+    _notify();
   }
 
   @override
@@ -2055,6 +2241,7 @@ final class ChatViewModel extends ChangeNotifier
     _disposed = true;
     _previewEpoch++;
     unawaited(_resourcePreviewChanges?.cancel());
+    _cancelMemorySummary();
     _stop(notify: false, persist: !_writesFrozen && !_retiredAfterRestore);
     _catalog.dispose();
     _persistence.dispose(

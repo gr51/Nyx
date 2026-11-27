@@ -1,26 +1,28 @@
-// 统一发送、重试和预览的请求组装调用点，沿用已解析的角色预设快照并应用上下文词元与字节预算裁剪。
+// 统一装配真实生成与预览请求，将冻结的资源、变量和可选记忆纳入提示词预算。
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_request_budget.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
+import '../../domain/services/chat_prompt_parts.dart';
 import '../../domain/services/chat_turn_planner.dart';
+import '../../domain/variables/chat_prompt_variables.dart';
 
-/// Resolves the effective context window in priority order:
-/// explicit session override (when present), pinned/active preset contextTokens,
-/// then global model configuration contextTokens.
+/// An explicit session override takes precedence over preset and model defaults.
 int? resolveEffectiveContextTokens({
   int? sessionContextTokens,
   int? presetContextTokens,
   int? modelContextTokens,
 }) => sessionContextTokens ?? presetContextTokens ?? modelContextTokens;
 
-/// Builds the full budgeted assembly result for both live turns and dry-run previews.
 ChatAssembledRequest assembleBudgetedChatTurnRequest({
   required ChatSession session,
   required ChatTurnPlan compiled,
   ChatPromptDryRun? dryRun,
+  ChatPromptVariables? promptVariables,
+  DepthNote? memoryNote,
+  List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
   int? modelContextTokens,
   SamplingParameters? sampling,
@@ -41,22 +43,35 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
     replyTokens: replyTokens,
     maxRequestBytes: maxRequestBytes,
   );
-  return session.budgetedRequestFor(
+
+  ChatAssembledRequest build(DepthNote? note) => session.budgetedRequestFor(
     compiled.messages,
     budget: budget,
     preset: compiled.preset,
     lore: compiled.lore,
     macroContext: dryRun?.macros,
-    throwOnExceeded: throwOnExceeded,
+    memoryNote: note,
+    templateVariables: promptVariables?.template,
+    variables: promptVariables?.macros,
+    trailing: trailing,
+    throwOnExceeded: false,
   );
+
+  var result = build(memoryNote);
+  // Optional memory must not prevent a request that fits without it.
+  if (result.budgetExceeded && memoryNote != null) result = build(null);
+  if (throwOnExceeded && result.budgetExceeded) throw ChatRequestBudgetExceeded(result);
+  return result;
 }
 
 /// Uses the already resolved plan, including the pin-checked preset on retries.
-/// Never reloads the catalog or changes shared configuration during assembly.
 List<ChatMessage> assembleChatTurnRequest({
   required ChatSession session,
   required ChatTurnPlan compiled,
   ChatPromptDryRun? dryRun,
+  ChatPromptVariables? promptVariables,
+  DepthNote? memoryNote,
+  List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
   int? modelContextTokens,
   SamplingParameters? sampling,
@@ -66,6 +81,9 @@ List<ChatMessage> assembleChatTurnRequest({
   session: session,
   compiled: compiled,
   dryRun: dryRun,
+  promptVariables: promptVariables,
+  memoryNote: memoryNote,
+  trailing: trailing,
   sessionContextTokens: sessionContextTokens,
   modelContextTokens: modelContextTokens,
   sampling: sampling,

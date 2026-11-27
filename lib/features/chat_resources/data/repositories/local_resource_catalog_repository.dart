@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
@@ -67,11 +68,13 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     required String? characterId,
     String? presetId,
     bool useDefaultPreset = true,
+    PromptGenerationMode? generationMode,
   }) => _load(
     projectStPreset: true,
     characterId: characterId,
     presetId: presetId,
     useDefaultPreset: useDefaultPreset,
+    generationMode: generationMode,
   );
 
   Future<ResourceCatalogSnapshot> _load({
@@ -79,6 +82,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     String? characterId,
     String? presetId,
     bool useDefaultPreset = true,
+    PromptGenerationMode? generationMode,
   }) => _run((directory) async {
         final bytes = await _fileStore.read(directory);
         final snapshot = bytes == null
@@ -95,7 +99,11 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
           presets: [
             for (final preset in snapshot.presets)
               if (targetPresetId == preset.id)
-                selectStPresetCharacter(preset, characterId: characterId)
+                selectStPresetCharacter(
+                  preset,
+                  characterId: characterId,
+                  generationMode: generationMode,
+                )
               else
                 preset,
           ],

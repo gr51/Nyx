@@ -85,13 +85,19 @@ final class VariableStore {
     VariableAddress address,
     String path, {
     bool hideMetadata = false,
+  }) => valueAtPath(values(address), path, hideMetadata: hideMetadata);
+
+  static Object? valueAtPath(
+    Map<String, Object?> table,
+    String path, {
+    bool hideMetadata = false,
   }) {
     VariableValues.checkKey(path);
     final segments = _pathSegments(path);
     if (segments == null) {
       return null;
     }
-    Object? value = values(address);
+    Object? value = table;
     for (final segment in segments) {
       if (hideMetadata && segment.startsWith(r'$')) {
         return null;

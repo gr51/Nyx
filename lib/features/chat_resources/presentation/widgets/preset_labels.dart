@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 
 String presetSlotLabel(PresetSlot slot) => switch (slot) {
@@ -30,11 +31,24 @@ String presetSlotSource(PresetSlot slot) => switch (slot) {
   PresetSlot.history => '发送时填入开场白与对话，始终启用。',
 };
 
-/// Where and as whom a prompt is sent, in a few words.
+String presetGenerationModeLabel(PromptGenerationMode mode) => switch (mode) {
+  PromptGenerationMode.normal => '普通发送',
+  PromptGenerationMode.regenerate => '重新生成',
+  PromptGenerationMode.continueReply => '续写',
+  PromptGenerationMode.impersonate => '帮我回复',
+};
+
+/// When, where and as whom a prompt is sent, in a few words.
 String presetPromptSummary(PresetPrompt prompt) {
   final slot = prompt.slot;
   final slotLabel = slot == null ? null : presetSlotLabel(slot);
+  final modes = prompt.generationTriggers.modes;
+  final modeLabels = PromptGenerationMode.values
+      .where(modes.contains)
+      .map(presetGenerationModeLabel);
   return [
+    if (modes.isNotEmpty && modes.length < PromptGenerationMode.values.length)
+      '仅${modeLabels.join('、')}',
     if (slotLabel != null && slotLabel != prompt.name) slotLabel,
     if (slot == null) '自定义',
     if (prompt.depth case final depth?) '插入对话，深度 $depth',

@@ -7,6 +7,7 @@ import 'package:nyx/domain/services/macro_expander.dart';
 import '../models/activated_lore.dart';
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
+import '../models/worldbook_character_filter.dart';
 import '../models/worldbook_entry.dart';
 import 'worldbook_activation.dart';
 import 'worldbook_rules.dart';
@@ -53,11 +54,26 @@ abstract interface class WorldbookTrialRunner {
   void close();
 }
 
+/// An offline runner that can also supply an explicit simulated character.
+abstract interface class WorldbookCharacterTrialRunner
+    implements WorldbookTrialRunner {
+  @override
+  Future<WorldbookTrialResult> run(
+    Worldbook book,
+    String sample, {
+    WorldbookCharacterContext? character,
+  });
+}
+
 abstract final class WorldbookTrial {
   static const settings = WorldbookScanSettings();
   static const maxExpandedCharacters = ResourceCatalogLimits.worldbookContent;
 
-  static WorldbookTrialResult evaluate(Worldbook book, String sample) {
+  static WorldbookTrialResult evaluate(
+    Worldbook book,
+    String sample, {
+    WorldbookCharacterContext? character,
+  }) {
     if (sample.length > ResourceCatalogLimits.sample) {
       throw const WorldbookTrialFailure(
         WorldbookTrialFailureKind.sampleTooLarge,
@@ -85,7 +101,8 @@ abstract final class WorldbookTrial {
         .where((line) => line.trim().isNotEmpty)
         .toList();
     final macros = MacroContext(
-      charName: '角色',
+      charName: character == null || character.name.isEmpty
+          ? '角色' : character.name,
       userName: '用户',
       now: () => DateTime.utc(2000, 1, 1),
       stableSeed: 'worldbook-trial',
@@ -97,6 +114,7 @@ abstract final class WorldbookTrial {
     final lore = activateWorldbooks(
       books: [book],
       messages: messages,
+      character: character,
       settings: settings,
       expand: (text) {
         final expanded = expandMacros(text, macros, outlets: const {});

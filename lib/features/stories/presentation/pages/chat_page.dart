@@ -27,6 +27,7 @@ import '../widgets/chat_plugin_panels.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/variables/global_variable_repository.dart';
 import '../../domain/variables/variable_address.dart';
 import '../../domain/variables/variable_snapshot.dart';
 import '../services/chat_message_actions.dart';
@@ -109,6 +110,7 @@ class ChatPage extends StatefulWidget {
     this.connectionRepository,
     this.generationRepository,
     this.sessionRepository,
+    this.globalVariableRepository,
     this.characterRepository,
     this.historyRepository,
     this.bookmarkRepository,
@@ -166,6 +168,7 @@ class ChatPage extends StatefulWidget {
   final ModelConnectionRepository? connectionRepository;
   final ChatGenerationRepository? generationRepository;
   final ChatSessionRepository? sessionRepository;
+  final GlobalVariableRepository? globalVariableRepository;
   final CharacterRepository? characterRepository;
   final ChatHistoryRepository? historyRepository;
   final ChatBookmarkRepository? bookmarkRepository;
@@ -382,6 +385,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         resources: widget.resourceRepository,
         regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
+        memory: widget.memoryRepository,
+        globalVariables: widget.globalVariableRepository,
         initialCharacter: widget.initialCharacter,
       )..addListener(_onModelChanged);
       _unregisterBackupWriter = widget.registerBackupWriter?.call(_model!);
@@ -414,7 +419,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     super.didChangeDependencies();
     // Personas are edited in the workshop; pick them up on the way back.
     final current = ModalRoute.isCurrentOf(context) ?? true;
-    if (current && !_routeCurrent) unawaited(_model?.refreshPersonas());
+    if (current && !_routeCurrent) {
+      unawaited(_model?.refreshPersonas());
+      unawaited(_model?.refreshActiveVariables());
+    }
     _routeCurrent = current;
   }
 
@@ -501,8 +509,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openSessionMemory() {
     final model = _model;
     final repo = widget.memoryRepository;
-    final session = model?.currentSession;
-    if (model == null || repo == null || session == null) return;
+    final token = model?.captureSettings();
+    if (model == null || repo == null || token == null) return;
+    final session = model.currentSession!;
+    final title = session.title;
     final appearance = session.appearanceOverrides;
     final defaults = _appearanceDefaults;
     unawaited(
@@ -511,10 +521,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           builder: (_) => ChatAppearanceScope(
             overrides: appearance,
             defaults: defaults,
-            child: MemorySettingsPage(
-              repository: repo,
-              sessionId: session.id,
-              sessionTitle: session.title,
+            child: ListenableBuilder(
+              listenable: model,
+              builder: (context, _) => MemorySettingsPage(
+                repository: model.isSettingsCurrent(token) ? repo : null,
+                sessionId: token.sessionId,
+                sessionTitle: title,
+                canGenerateSummary: model.canGenerateMemorySummary(token),
+                onStartSummary: () => model.startMemorySummary(token),
+                onConfigureModel: () {
+                  if (model.isSettingsCurrent(token)) {
+                    unawaited(_openModelPicker());
+                  }
+                },
+              ),
             ),
           ),
         ),
@@ -737,6 +757,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         state == AppLifecycleState.paused) {
       final model = _model;
       if (model != null) unawaited(model.flush());
+    } else if (state == AppLifecycleState.resumed && _routeCurrent) {
+      unawaited(_model?.refreshActiveVariables());
     }
   }
 

@@ -3,6 +3,7 @@ import 'chat_message.dart';
 import 'chat_message_record.dart';
 import 'chat_message_visibility.dart';
 import 'chat_opaque_data.dart';
+import 'chat_reply.dart';
 import 'chat_session_failure.dart';
 import 'chat_turn.dart';
 
@@ -104,29 +105,38 @@ final class ChatMessageStream {
   ChatMessageRecord? get opening =>
       openingMessageId == null ? null : messageAt(indexOfId(openingMessageId!));
 
-  List<ChatTurn> projectTurns() => List<ChatTurn>.unmodifiable([
-    for (final link in turnLinks) () {
-      final user = messages[indexOfId(link.userMessageId)];
-      final assistant = messages[indexOfId(link.assistantMessageId)];
-      if (link.state.replies.length == assistant.swipes.length) {
-        return ChatTurn.withReplies(
-          id: link.state.id,
-          userText: user.mes,
-          replies: [
-            for (var i = 0; i < assistant.swipes.length; i++)
-              link.state.replies[i].withText(assistant.swipes[i]),
-          ],
-          selectedReply: assistant.swipeId,
-          userVisibility: link.state.userVisibility,
-          assistantVisibility: link.state.assistantVisibility,
-        );
-      }
-      return link.state.withText(
-        userText: user.mes,
-        assistantText: assistant.mes,
-      );
-    }(),
-  ]);
+  List<ChatTurn> projectTurns() => List<ChatTurn>.unmodifiable(
+    turnLinks.map(_projectTurn),
+  );
+
+  ChatTurn _projectTurn(ChatTurnLink link) {
+    final user = messages[indexOfId(link.userMessageId)];
+    final assistant = messages[indexOfId(link.assistantMessageId)];
+    final states = link.state.replies;
+    final aligned = states.length == assistant.swipes.length;
+    // 旧链接可能只保存了选中候选的状态；其余正文不继承已有授权。
+    return ChatTurn.withReplies(
+      id: link.state.id,
+      userText: user.mes,
+      replies: [
+        for (final (index, text) in assistant.swipes.indexed)
+          if (aligned)
+            states[index].withText(text)
+          else if (index == assistant.swipeId)
+            states[link.state.selectedReply].withText(text).withMvuRanges(const [])
+          else
+            ChatReply(
+              text: text,
+              status: text.trim().isEmpty
+                  ? ChatTurnStatus.stopped
+                  : ChatTurnStatus.complete,
+            ),
+      ],
+      selectedReply: assistant.swipeId,
+      userVisibility: link.state.userVisibility,
+      assistantVisibility: link.state.assistantVisibility,
+    );
+  }
 
   /// Explicit legacy adapter. Names and dates missing in old versions use
   /// session-level values, never the current clock or random identifiers.
@@ -180,7 +190,7 @@ final class ChatMessageStream {
       if (old == null) {
         value = next;
       } else if (multiSwipe &&
-          (next.swipes.length > 1 || next.swipeId != 0)) {
+          (next.swipes.length > 1 || old.swipes.length > 1)) {
         final deleted = visibility == ChatMessageVisibility.deleted &&
             previousVisibility != ChatMessageVisibility.deleted;
         value = ChatMessageRecord(
@@ -233,6 +243,34 @@ final class ChatMessageStream {
     return ChatMessageStream(messages: result, openingMessageId: openingId,
       openingVisibility: openingVisibility, turnLinks: links,
       chatMetadata: chatMetadata, characterVariables: characterVariables);
+  }
+
+  /// Removes the selected reply and its own variables together. All remaining
+  /// swipe tables follow their candidate, even when two replies share text.
+  ChatMessageStream removeSelectedReply(String turnId) {
+    final link = turnLinks.firstWhere((link) => link.state.id == turnId);
+    final id = link.assistantMessageId;
+    final message = messages[indexOfId(id)];
+    final removed = message.swipeId;
+    if (message.swipes.length < 2) _invalid();
+    final state = _projectTurn(link).deleteReply();
+    final texts = [...message.swipes]..removeAt(removed);
+    final variables = [...message.variables]..removeAt(removed);
+    final info = [...message.swipeInfo]..removeAt(removed);
+    final selected = state.selectedReply;
+    final next = ChatMessageRecord(
+      id: id, role: message.role, name: message.name, hidden: message.hidden,
+      createdAt: message.createdAt, mes: texts[selected], swipes: texts,
+      swipeId: selected, variables: variables, swipeInfo: info, extra: message.extra,
+    );
+    return copyWith(
+      messages: [for (final record in messages) record.id == id ? next : record],
+      turnLinks: [for (final item in turnLinks)
+        identical(item, link)
+            ? ChatTurnLink(state: state, userMessageId: item.userMessageId, assistantMessageId: id)
+            : item,
+      ],
+    );
   }
 
   ChatMessageStream copyWith({List<ChatMessageRecord>? messages,

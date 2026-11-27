@@ -1,4 +1,4 @@
-// 展示长期记忆功能说明与启用开关，并向页面报告预览状态变更。
+// 展示启用长期记忆注入的开关，由页面决定设置的作用域。
 import 'package:material_ui/material_ui.dart';
 
 class LongTermMemorySection extends StatelessWidget {
@@ -9,7 +9,7 @@ class LongTermMemorySection extends StatelessWidget {
   });
 
   final bool enabled;
-  final ValueChanged<bool> onChanged;
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +23,6 @@ class LongTermMemorySection extends StatelessWidget {
             value: enabled,
             onChanged: onChanged,
             title: const Text('启用长期记忆 (LTM)'),
-            subtitle: const Text('自动摘要关键剧情并向量检索注入'),
             secondary: ExcludeSemantics(
               child: Icon(
                 Icons.psychology_outlined,

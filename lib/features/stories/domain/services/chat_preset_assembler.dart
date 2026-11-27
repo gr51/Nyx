@@ -1,6 +1,7 @@
 // 按预设的条目顺序编排请求：填充角色、人设、世界书、示例与对话，并处理深度插入和系统消息合并。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/macro_variable_resolver.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -36,6 +37,8 @@ List<ChatMessage> assemblePresetRequest({
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
   Map<String, Object?>? templateVariables,
+  MacroVariableResolver? variables,
+  List<String>? examplesOverride,
 }) {
   final context = withHistoryMacros(
     macros ?? characterMacros(character),
@@ -47,18 +50,19 @@ List<ChatMessage> assemblePresetRequest({
     context,
     outlets: outlets,
     templateVariables: templateVariables,
+    variables: variables,
   ).trim();
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
 
+  String instruction(PresetPrompt prompt, String cardText) => cardInstruction(
+    prompt.cardOverride ? cardText : '', prompt.content, context,
+    outlets: outlets, templateVariables: templateVariables, variables: variables,
+  );
+
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
     null => expand(prompt.content),
-    PresetSlot.main => _instruction(prompt, character.systemPrompt, context, outlets),
-    PresetSlot.postHistory => _instruction(
-      prompt,
-      character.postHistoryInstructions,
-      context,
-      outlets,
-    ),
+    PresetSlot.main => instruction(prompt, character.systemPrompt),
+    PresetSlot.postHistory => instruction(prompt, character.postHistoryInstructions),
     PresetSlot.loreBefore => lore.before.join('\n').trim(),
     PresetSlot.loreAfter => lore.after.join('\n').trim(),
     PresetSlot.persona =>
@@ -81,7 +85,7 @@ List<ChatMessage> assemblePresetRequest({
         parts = after;
       case PresetSlot.examples:
         final heading = expand(preset.newExampleChatPrompt);
-        for (final block in [
+        for (final block in examplesOverride ?? [
           ...lore.examplesTop.expand(exampleBlocks),
           ...exampleBlocks(expand(character.messageExample)),
           ...lore.examplesBottom.expand(exampleBlocks),
@@ -131,20 +135,6 @@ List<ChatMessage> assemblePresetRequest({
     preset.squashSystemMessages ? _squashed(sequence) : sequence.map(_message),
   );
 }
-
-/// The prompt's own text, or the card's instruction in its place when the
-/// prompt allows that.
-String _instruction(
-  PresetPrompt prompt,
-  String cardText,
-  MacroContext context,
-  Map<String, String> outlets,
-) => cardInstruction(
-  prompt.cardOverride ? cardText : '',
-  prompt.content,
-  context,
-  outlets: outlets,
-);
 
 /// Joins neighbouring system messages with a line break.
 Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {

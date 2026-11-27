@@ -1,4 +1,4 @@
-// 定义受限的全局短期与长期记忆策略及其提示词注入参数。
+// 定义全局记忆默认值与只包含长期记忆注入参数的会话快照。
 import 'dart:convert';
 
 import 'package:nyx/domain/models/prompt_role.dart';
@@ -26,11 +26,15 @@ final class MemorySettings {
   bool get isValid =>
       shortTermLimit >= 0 &&
       shortTermLimit <= maxShortTermLimit &&
-      capacity >= 0 &&
-      capacity <= maxCapacity &&
-      injectionDepth >= 0 &&
-      injectionDepth <= maxDepth &&
+      _validInjectionBounds(capacity, injectionDepth) &&
       utf8.encode(summaryPrompt).length <= maxSummaryPromptBytes;
+
+  MemoryInjectionSettings get injectionSettings => MemoryInjectionSettings(
+    longTermEnabled: longTermEnabled,
+    capacity: capacity,
+    injectionDepth: injectionDepth,
+    injectionRole: injectionRole,
+  );
 
   MemorySettings copyWith({
     int? shortTermLimit,
@@ -48,3 +52,33 @@ final class MemorySettings {
     summaryPrompt: summaryPrompt ?? this.summaryPrompt,
   );
 }
+
+/// 会话覆盖时固定这四项；短期保留轮次和摘要指令不属于会话快照。
+final class MemoryInjectionSettings {
+  const MemoryInjectionSettings({
+    required this.longTermEnabled,
+    required this.capacity,
+    required this.injectionDepth,
+    required this.injectionRole,
+  });
+
+  final bool longTermEnabled;
+  final int capacity;
+  final int injectionDepth;
+  final PromptRole injectionRole;
+
+  bool get isValid => _validInjectionBounds(capacity, injectionDepth);
+
+  MemorySettings toMemorySettings() => MemorySettings(
+    longTermEnabled: longTermEnabled,
+    capacity: capacity,
+    injectionDepth: injectionDepth,
+    injectionRole: injectionRole,
+  );
+}
+
+bool _validInjectionBounds(int capacity, int depth) =>
+    capacity >= 0 &&
+    capacity <= MemorySettings.maxCapacity &&
+    depth >= 0 &&
+    depth <= MemorySettings.maxDepth;

@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
+import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
@@ -14,6 +16,8 @@ import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+
+import '../variables/chat_prompt_variables.dart';
 
 enum ChatResourceCompileFailureKind { missing, changed, invalid, limit }
 
@@ -105,10 +109,13 @@ final class ChatResourceCompiler {
     required List<CatalogResource> resources,
     required List<ChatMessage> messages,
     MacroContext? macros,
+    WorldbookCharacterContext? character,
+    ChatPromptVariables? promptVariables,
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
     int? messageCount,
     WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
+    PromptGenerationMode generationMode = PromptGenerationMode.normal,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -125,10 +132,16 @@ final class ChatResourceCompiler {
               : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
       ],
       sources: _matchSources(macros),
-      expand: macros == null ? null : (text) => expandMacros(text, macros),
+      character: character,
+      expand: macros == null ? null : (text) => expandMacros(
+        text, macros,
+        variables: promptVariables?.macros,
+        templateVariables: promptVariables?.template,
+      ),
       random: random,
       timing: timing,
       settings: worldbookSettings,
+      generationMode: generationMode,
       messageCount: messageCount,
     );
     return _compiled(resources, activation);
@@ -138,13 +151,18 @@ final class ChatResourceCompiler {
     required List<CatalogResource> resources,
     required List<ChatMessage> messages,
     MacroContext? macros,
+    WorldbookCharacterContext? character,
+    ChatPromptVariables? promptVariables,
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
     int? messageCount,
     WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
+    PromptGenerationMode generationMode = PromptGenerationMode.normal,
+    bool hasCurrentUserMessage = true,
     RegexMatcher? regexMatcher,
   }) async {
-    if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
+    if (hasCurrentUserMessage &&
+        (messages.isEmpty || messages.last.role != ChatMessageRole.user)) {
       throw const ChatResourceCompileException(
         ChatResourceCompileFailureKind.invalid,
         'Messages must end in the current user prompt',
@@ -159,11 +177,17 @@ final class ChatResourceCompiler {
               : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
       ],
       sources: _matchSources(macros),
-      expand: macros == null ? null : (text) => expandMacros(text, macros),
+      character: character,
+      expand: macros == null ? null : (text) => expandMacros(
+        text, macros,
+        variables: promptVariables?.macros,
+        templateVariables: promptVariables?.template,
+      ),
       random: random,
       timing: timing,
       messageCount: messageCount,
       settings: worldbookSettings,
+      generationMode: generationMode,
       regexMatcher: regexMatcher,
     );
     return _compiled(resources, activation);

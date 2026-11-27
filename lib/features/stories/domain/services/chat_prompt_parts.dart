@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/macro_variable_resolver.dart';
+import 'package:nyx/domain/services/template_evaluator.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
@@ -88,14 +90,20 @@ String cardInstruction(
   String original,
   MacroContext context, {
   Map<String, String>? outlets,
+  Map<String, Object?>? templateVariables,
+  MacroVariableResolver? variables,
 }) {
-  final replaced = expandMacros(
+  String expand(String text, MacroContext macros, {bool evaluate = true}) =>
+      expandMacros(text, macros, outlets: outlets, variables: variables,
+        templateVariables: evaluate ? templateVariables : null).trim();
+  final prepared = templateVariables != null && original.contains('<%')
+      ? const TemplateEvaluator().evaluate(original, templateVariables)
+      : original;
+  final replaced = expand(
     cardText,
-    context.withValues({MacroValue.original: original}),
-    outlets: outlets,
-  ).trim();
-  return replaced.isEmpty
-      ? expandMacros(original, context, outlets: outlets).trim() : replaced;
+    context.withValues({MacroValue.original: prepared}),
+  );
+  return replaced.isEmpty ? expand(prepared, context, evaluate: false) : replaced;
 }
 
 /// The card's depth note, session author's note, depth persona and depth lore.

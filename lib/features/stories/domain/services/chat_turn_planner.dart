@@ -3,8 +3,10 @@ import 'dart:math';
 
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
+import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'chat_resource_compiler.dart';
 
@@ -13,9 +15,12 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_scan_setting
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
+
+import '../variables/chat_prompt_variables.dart';
 
 /// What the resources in effect make of one turn.
 final class ChatTurnPlan {
@@ -67,9 +72,9 @@ final class ChatTurnPlanner {
 
   RegexRewriter get _rewriter => RegexRewriter(_matcher ?? const _NoMatcher());
 
-  /// [messages] are the conversation alone and end in the user's message of
-  /// this turn. On a retry, [retryPins] fix the resources and the message is
-  /// already as it was kept.
+  /// [messages] are the conversation alone. They end in the user's message
+  /// unless [hasCurrentUserMessage] is false. On a retry, [retryPins] fix the
+  /// resources and the message is already as it was kept.
   /// Set [rewriteUserMessage] to false for regeneration with fresh resources
   /// and a saved user message. Omitting it keeps the legacy retry behavior.
   ///
@@ -80,11 +85,15 @@ final class ChatTurnPlanner {
     required List<ChatMessage> messages,
     List<ChatResourcePin>? retryPins,
     bool? rewriteUserMessage,
+    bool hasCurrentUserMessage = true,
     MacroContext? macros,
+    CharacterCard? character,
+    ChatPromptVariables? promptVariables,
     Random? random,
     WorldbookTimingState timing = const WorldbookTimingState.empty(),
     int? messageCount,
     WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
+    PromptGenerationMode generationMode = PromptGenerationMode.normal,
   }) async {
     const compiler = ChatResourceCompiler();
     final resources = compiler.resolve(
@@ -93,9 +102,13 @@ final class ChatTurnPlanner {
       retryPins: retryPins,
     );
     final rules = ChatResourceCompiler.rulesOf(resources);
+    final worldbookCharacter = character == null
+        ? null : _worldbookCharacter(character);
     try {
       var kept = messages;
-      if ((rewriteUserMessage ?? retryPins == null) && messages.isNotEmpty) {
+      if (hasCurrentUserMessage &&
+          (rewriteUserMessage ?? retryPins == null) &&
+          messages.isNotEmpty) {
         final written = messages.last.content;
         final rewritten = await _rewriter.rewriteOne(
           written,
@@ -117,9 +130,13 @@ final class ChatTurnPlanner {
         resources: resources,
         messages: kept,
         macros: macros,
+        character: worldbookCharacter,
+        promptVariables: promptVariables,
         random: random,
         timing: timing,
         worldbookSettings: worldbookSettings,
+        generationMode: generationMode,
+        hasCurrentUserMessage: hasCurrentUserMessage,
         regexMatcher: _matcher,
         messageCount: messageCount,
       );
@@ -178,7 +195,7 @@ final class ChatTurnPlanner {
           for (final (index, message) in kept.indexed)
             ChatMessage(role: message.role, content: sent[index]),
         ],
-        userText: kept.last.content,
+        userText: hasCurrentUserMessage ? kept.last.content : '',
         pins: compiled.pins,
         timing: compiled.timing,
         preset: compiled.preset,
@@ -235,6 +252,23 @@ final class ChatTurnPlanner {
       return text;
     }
   }
+}
+
+final _pathSeparators = RegExp(r'[/\\]');
+final _filenameExtension = RegExp(r'\.[^.]+$');
+
+WorldbookCharacterContext _worldbookCharacter(CharacterCard card) {
+  final filename = card.portraitPath?.split(_pathSeparators).last;
+  // 导入后统一使用的本地头像文件名不是原角色标识。
+  final portrait = filename == null ||
+          (card.isLibraryManaged && filename.toLowerCase() == 'portrait.png')
+      ? null
+      : filename.replaceFirst(_filenameExtension, '');
+  return WorldbookCharacterContext(
+    name: card.name,
+    aliases: [card.id, if (portrait != null) portrait],
+    tags: card.tags,
+  );
 }
 
 final class _NoMatcher implements RegexMatcher {

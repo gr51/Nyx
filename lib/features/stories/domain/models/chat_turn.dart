@@ -43,7 +43,9 @@ final class ChatTurn {
         selectedReply < 0 ||
         selectedReply >= replies.length ||
         (assistantVisibility == ChatMessageVisibility.deleted &&
-            (replies.length != 1 || replies.single.text.isNotEmpty))) {
+            (replies.length != 1 ||
+                replies.single.text.isNotEmpty ||
+                replies.single.mvuRanges.isNotEmpty))) {
       throw ArgumentError('Invalid reply selection');
     }
   }
@@ -93,7 +95,7 @@ final class ChatTurn {
     id: id,
     userText: user == ChatMessageVisibility.deleted ? '' : userText,
     replies: assistant == ChatMessageVisibility.deleted
-        ? [replies[selectedReply].withText('')]
+        ? [replies[selectedReply].withText('').withMvuRanges(const [])]
         : replies,
     selectedReply: assistant == ChatMessageVisibility.deleted ? 0 : selectedReply,
     userVisibility: user ?? userVisibility,

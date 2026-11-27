@@ -1,5 +1,15 @@
 // 集中定义 Nyx 已支持的 ST 字段和槽位标识，供投影及导出共用。
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
+
+final stPresetGenerationModes = Map<String, PromptGenerationMode>.unmodifiable(
+  {for (final mode in PromptGenerationMode.values) mode.externalName: mode},
+);
+
+List<String> stPresetTriggerNames(PresetGenerationTriggers triggers) => [
+  for (final mode in PromptGenerationMode.values)
+    if (triggers.modes.contains(mode)) mode.externalName,
+];
 
 const stPresetSlots = <String, PresetSlot>{
   'main': PresetSlot.main,
@@ -40,5 +50,7 @@ Map<String, dynamic> stPromptDocument(PresetPrompt prompt, String identifier) =>
   'injection_position': prompt.depth == null ? 0 : 1,
   if (prompt.depth != null) 'injection_depth': prompt.depth,
   'injection_order': prompt.order,
+  if (!prompt.generationTriggers.isUnrestricted)
+    'injection_trigger': stPresetTriggerNames(prompt.generationTriggers),
   'forbid_overrides': !prompt.cardOverride,
 };

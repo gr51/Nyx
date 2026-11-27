@@ -161,6 +161,9 @@ final class KernelSessionMountState extends State<KernelSessionMount>
         sourceFactory: (epoch) => ChatKernelSessionDataSource(
           sessionId: session.id, epoch: epoch,
           currentSession: () => current() ? session.snapshot() : null,
+          variableSnapshot: (chatId) => current() && host.epoch == epoch
+              ? chat.readActiveVariableSnapshot(chatId)
+              : null,
           isCurrent: () => current() && host.epoch == epoch,
           catalog: catalog, characters: characters, personas: personas,
         ),

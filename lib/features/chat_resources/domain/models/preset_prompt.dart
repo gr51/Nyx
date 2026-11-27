@@ -1,5 +1,7 @@
-// 定义预设中的单条提示词：自带正文或由会话内容填充，以及它在请求里的位置。
+// 定义预设条目的内容、请求位置与生效的生成时机。
 import 'package:nyx/domain/models/prompt_role.dart';
+
+import 'prompt_generation_mode.dart';
 
 /// What a preset prompt stands for besides plain text of its own.
 ///
@@ -24,6 +26,33 @@ enum PresetSlot {
   bool get allowsDepth => this != examples && this != history;
 }
 
+/// An unrestricted prompt runs for all modes; a restriction names at least
+/// one supported mode. Unsupported external values never enter this type.
+final class PresetGenerationTriggers {
+  const PresetGenerationTriggers.unrestricted()
+    : modes = const <PromptGenerationMode>{};
+
+  PresetGenerationTriggers.only(Iterable<PromptGenerationMode> modes)
+    : modes = Set.unmodifiable(modes) {
+    if (this.modes.isEmpty) throw ArgumentError('Expected a generation mode');
+  }
+
+  final Set<PromptGenerationMode> modes;
+
+  bool get isUnrestricted => modes.isEmpty;
+  bool matches(PromptGenerationMode mode) =>
+      isUnrestricted || modes.contains(mode);
+
+  @override
+  bool operator ==(Object other) =>
+      other is PresetGenerationTriggers &&
+      modes.length == other.modes.length &&
+      modes.containsAll(other.modes);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(modes);
+}
+
 /// One entry of a preset. Its place in the preset's list is its place in the
 /// request, unless [depth] puts it inside the conversation instead.
 final class PresetPrompt {
@@ -37,6 +66,7 @@ final class PresetPrompt {
     this.depth,
     this.order = defaultOrder,
     this.cardOverride = true,
+    this.generationTriggers = const PresetGenerationTriggers.unrestricted(),
   });
 
   static const maxDepth = 999;
@@ -66,6 +96,9 @@ final class PresetPrompt {
   /// [PresetSlot.main] and [PresetSlot.postHistory].
   final bool cardOverride;
 
+  /// Separate from the order's switch; an enabled prompt can target one mode.
+  final PresetGenerationTriggers generationTriggers;
+
   bool get hasContent => slot?.hasContent ?? true;
 
   PresetPrompt copyWith({
@@ -77,6 +110,7 @@ final class PresetPrompt {
     int? Function()? depth,
     int? order,
     bool? cardOverride,
+    PresetGenerationTriggers? generationTriggers,
   }) => PresetPrompt(
     id: id ?? this.id,
     slot: slot,
@@ -87,6 +121,7 @@ final class PresetPrompt {
     depth: depth == null ? this.depth : depth(),
     order: order ?? this.order,
     cardOverride: cardOverride ?? this.cardOverride,
+    generationTriggers: generationTriggers ?? this.generationTriggers,
   );
 
   @override
@@ -100,7 +135,8 @@ final class PresetPrompt {
       other.enabled == enabled &&
       other.depth == depth &&
       other.order == order &&
-      other.cardOverride == cardOverride;
+      other.cardOverride == cardOverride &&
+      other.generationTriggers == generationTriggers;
 
   @override
   int get hashCode => Object.hash(
@@ -113,5 +149,6 @@ final class PresetPrompt {
     depth,
     order,
     cardOverride,
+    generationTriggers,
   );
 }

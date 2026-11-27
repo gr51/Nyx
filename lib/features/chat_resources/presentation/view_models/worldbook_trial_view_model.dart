@@ -2,6 +2,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_character_filter.dart';
 import '../../domain/services/worldbook_trial.dart';
 
 final class WorldbookTrialViewModel extends ChangeNotifier {
@@ -14,13 +15,15 @@ final class WorldbookTrialViewModel extends ChangeNotifier {
   WorldbookTrialResult? result;
   String? error;
 
+  bool get supportsCharacter => _runner is WorldbookCharacterTrialRunner;
+
   void setSample(String value) {
     if (_disposed || value == _sample) return;
     _sample = value;
     cancel();
   }
 
-  Future<void> run(Worldbook book) async {
+  Future<void> run(Worldbook book, {WorldbookCharacterContext? character}) async {
     if (_disposed) return;
     final attempt = ++_attempt;
     _runner.cancel();
@@ -29,7 +32,12 @@ final class WorldbookTrialViewModel extends ChangeNotifier {
     busy = true;
     notifyListeners();
     try {
-      final outcome = await _runner.run(book, _sample);
+      final runner = _runner;
+      final outcome = runner is WorldbookCharacterTrialRunner
+          ? await runner.run(book, _sample, character: character)
+          : character == null
+          ? await runner.run(book, _sample)
+          : throw const WorldbookTrialFailure(WorldbookTrialFailureKind.unavailable);
       if (!_disposed && attempt == _attempt) result = outcome;
     } on WorldbookTrialFailure catch (failure) {
       if (_disposed || attempt != _attempt) return;

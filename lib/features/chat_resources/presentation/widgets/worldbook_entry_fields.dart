@@ -1,4 +1,4 @@
-// 词条编辑页的三组字段：触发方式与关键词、发送位置与次序、进阶的匹配、递归与分组选项。
+// 组装词条触发、角色筛选、发送位置与进阶匹配字段。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
@@ -87,8 +87,75 @@ class WorldbookTriggerFields extends StatelessWidget {
             ),
           ),
         ),
+        if (!chosen.compatibility.characterFilter) ...[
+          const SizedBox(height: 16),
+          _CharacterFilterFields(
+            draft: draft,
+            mode: chosen.compatibility.characterFilterRule?.isExclude,
+          ),
+        ],
       ],
     ),
+  );
+}
+
+class _CharacterFilterFields extends StatelessWidget {
+  const _CharacterFilterFields({required this.draft, required this.mode});
+
+  final WorldbookEntryDraft draft;
+  final bool? mode;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      OptionField<bool?>(
+        key: const Key('worldbook-entry-character-filter'),
+        label: '角色筛选',
+        value: mode,
+        options: const [(null, '不限'), (false, '仅包含'), (true, '排除')],
+        onChanged: draft.setFilterMode,
+      ),
+      if (mode != null) ...[
+        const SizedBox(height: 16),
+        TextFormField(
+          key: const Key('worldbook-entry-filter-names'),
+          controller: draft.filterNames,
+          maxLines: 4,
+          minLines: 1,
+          decoration: const InputDecoration(
+            labelText: '角色名称或标识',
+            helperText: '每行一个：角色名、内部 ID 或原头像文件名（不含后缀）',
+            helperMaxLines: 2,
+            alignLabelWithHint: true,
+          ),
+          validator: (value) {
+            final names = worldbookFilterSelectorsFromText(value ?? '');
+            return worldbookFilterSelectorsProblem(names) ??
+                (names.isEmpty &&
+                    worldbookFilterSelectorsFromText(draft.filterTags.text).isEmpty
+                    ? '请填写角色名称、标识或标签' : null);
+          },
+        ),
+        const SizedBox(height: 16),
+        TextFormField(
+          key: const Key('worldbook-entry-filter-tags'),
+          controller: draft.filterTags,
+          maxLines: 4,
+          minLines: 1,
+          keyboardType: TextInputType.multiline,
+          decoration: const InputDecoration(
+            labelText: '角色标签',
+            helperText: '每行一个，按角色卡标签原值匹配。两栏都填写时，需分别通过。',
+            helperMaxLines: 2,
+            alignLabelWithHint: true,
+          ),
+          validator: (value) => worldbookFilterSelectorsProblem(
+            worldbookFilterSelectorsFromText(value ?? ''),
+          ),
+        ),
+      ],
+    ],
   );
 }
 
@@ -384,6 +451,14 @@ class WorldbookAdvancedFields extends StatelessWidget {
                     max: WorldbookEntry.maxGroupWeight,
                     label: '分组权重',
                     helper: '权重越大越容易被选中',
+                  ),
+                  _switch(
+                    '按命中关键词计分',
+                    chosen.compatibility.useGroupScoring,
+                    (entry, value) => entry.copyWith(
+                      compatibility: entry.compatibility.copyWith(useGroupScoring: value),
+                    ),
+                    key: const Key('worldbook-entry-group-scoring'),
                   ),
                   _switch(
                     '优先于同组词条',

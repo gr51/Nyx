@@ -1,9 +1,10 @@
-// 将已校验的 ST 文档编译为普通生成投影，并显式诊断不能执行的语义。
+// 将 ST 预设投影到指定生成方式，兼容旧归档绑定并诊断未支持的语义。
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/preset_prompt.dart';
+import '../../domain/models/prompt_generation_mode.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
@@ -18,7 +19,8 @@ const _inChat = 1;
 const _defaultNewChat = '[Start a new Chat]';
 const _defaultNewExampleChat = '[Example Chat]';
 
-/// Compiles normal generation only; the original document stays authoritative.
+/// Editor projections keep every supported trigger; a request projects only
+/// its mode. The legacy recipe is only used to recover saved archival IDs.
 StPresetProjection projectStPreset(
   Map<String, dynamic> root, {
   required String name,
@@ -26,8 +28,16 @@ StPresetProjection projectStPreset(
   String Function() newId = newOpaqueId,
   List<String>? promptIds,
   String? characterId,
+  PromptGenerationMode? generationMode,
+  StPresetBindingVersion bindingVersion = StPresetBindingVersion.generationModes,
 }) {
-  final reader = _StPrompts(root, newId, characterId);
+  final reader = _StPrompts(
+    root,
+    newId,
+    characterId,
+    generationMode,
+    bindingVersion,
+  );
   var prompts = reader.read();
   if (root.keys.any((key) => !stPresetDocumentFields.contains(key))) {
     reader.unsupported.add(const StPresetUnsupported('unknown_document_field'));
@@ -95,9 +105,17 @@ final class StPresetProjection {
 }
 
 final class _StPrompts {
-  _StPrompts(this.root, this.newId, this.characterId);
+  _StPrompts(
+    this.root,
+    this.newId,
+    this.characterId,
+    this.generationMode,
+    this.bindingVersion,
+  );
 
   final String? characterId;
+  final PromptGenerationMode? generationMode;
+  final StPresetBindingVersion bindingVersion;
   final identifiers = <String?>[];
   final unsupported = <StPresetUnsupported>[];
   int? orderIndex;
@@ -250,13 +268,28 @@ final class _StPrompts {
     if (rawName != null && rawName != name) {
       unsupported.add(const StPresetUnsupported('name'));
     }
-    final unknownTrigger =
-        trigger is List && trigger.any((value) => value != 'normal');
-    if (unknownTrigger || (trigger != null && trigger is! List)) {
-      unsupported.add(const StPresetUnsupported('injection_trigger'));
-      // Other generation modes are not implemented. A list also containing
-      // normal still has an unambiguous meaning for an ordinary request.
-      supported = supported && trigger is List && trigger.contains('normal');
+    var triggers = const PresetGenerationTriggers.unrestricted();
+    if (bindingVersion == StPresetBindingVersion.normalOnly) {
+      // Old bindings are positional: do not reintroduce rows when reading
+      // their baseline, or treat its historically omitted trigger as an edit.
+      final unknownTrigger =
+          trigger is List && trigger.any((value) => value != 'normal');
+      if (unknownTrigger || (trigger != null && trigger is! List)) {
+        unsupported.add(const StPresetUnsupported('injection_trigger'));
+        supported = supported && trigger is List && trigger.contains('normal');
+      }
+    } else {
+      final projected = _readTriggers(trigger);
+      if (projected == null) {
+        supported = false;
+      } else if (slot == PresetSlot.history) {
+        // The required history falls back to an unrestricted Nyx slot.
+        supported = supported && projected.isUnrestricted;
+      } else {
+        triggers = projected;
+        final mode = generationMode;
+        if (mode != null && !triggers.matches(mode)) supported = false;
+      }
     }
     if (position != null && position != 0 && position != _inChat) {
       unsupported.add(const StPresetUnsupported('injection_position'));
@@ -320,10 +353,7 @@ final class _StPrompts {
         _ => PromptRole.system,
       },
       content: text,
-      // A prompt reserved for other kinds of generation never fires here.
-      enabled: supported &&
-          enabled &&
-          (trigger is! List || trigger.isEmpty || trigger.contains('normal')),
+      enabled: supported && enabled,
       depth: position == _inChat && (slot?.allowsDepth ?? true)
           ? importBounded(
               definition?['injection_depth'],
@@ -337,7 +367,31 @@ final class _StPrompts {
         PresetPrompt.maxOrder,
       ),
       cardOverride: definition?['forbid_overrides'] != true,
+      generationTriggers: triggers,
     );
+  }
+
+  PresetGenerationTriggers? _readTriggers(Object? raw) {
+    if (raw == null || (raw is List && raw.isEmpty)) {
+      return const PresetGenerationTriggers.unrestricted();
+    }
+    final modes = <PromptGenerationMode>{};
+    var hasUnknown = raw is! List;
+    if (raw is List) {
+      for (final value in raw) {
+        final mode = stPresetGenerationModes[value];
+        if (mode == null) {
+          hasUnknown = true;
+        } else {
+          modes.add(mode);
+        }
+      }
+    }
+    if (hasUnknown) {
+      unsupported.add(const StPresetUnsupported('injection_trigger'));
+    }
+    // A nonempty external restriction with no match is not a wildcard.
+    return modes.isEmpty ? null : PresetGenerationTriggers.only(modes);
   }
 
   /// A request without the conversation is useless, so the history is always

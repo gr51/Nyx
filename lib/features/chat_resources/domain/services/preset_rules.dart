@@ -89,8 +89,9 @@ PresetProblem? checkPreset(Preset preset) {
                 !(slot?.allowsDepth ?? true))) ||
         prompt.order < 0 ||
         prompt.order > PresetPrompt.maxOrder ||
-        // Without the history a request would not carry the conversation.
-        (slot == PresetSlot.history && !prompt.enabled)) {
+        // The conversation must remain available for every generation mode.
+        (slot == PresetSlot.history &&
+            (!prompt.enabled || !prompt.generationTriggers.isUnrestricted))) {
       return PresetProblem.invalid;
     }
   }

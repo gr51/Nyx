@@ -4,7 +4,9 @@ import 'dart:math';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../models/activated_lore.dart';
+import '../models/prompt_generation_mode.dart';
 import '../models/resource_catalog_snapshot.dart';
+import '../models/worldbook_character_filter.dart';
 import '../models/worldbook_compatibility.dart';
 import '../models/worldbook_entry.dart';
 import '../models/worldbook_timing.dart';
@@ -28,7 +30,9 @@ ActivatedLore activateWorldbooks({
   required List<Worldbook> books,
   required List<String> messages,
   Map<WorldbookMatchSource, String> sources = const {},
+  WorldbookCharacterContext? character,
   WorldbookScanSettings settings = const WorldbookScanSettings(),
+  PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
@@ -36,7 +40,9 @@ ActivatedLore activateWorldbooks({
   books: books,
   messages: messages,
   sources: sources,
+  character: character,
   settings: settings,
+  generationMode: generationMode,
   expand: expand,
   random: random,
   onActivated: onActivated,
@@ -48,7 +54,9 @@ WorldbookActivationResult evaluateWorldbooks({
   required List<Worldbook> books,
   required List<String> messages,
   Map<WorldbookMatchSource, String> sources = const {},
+  WorldbookCharacterContext? character,
   WorldbookScanSettings settings = const WorldbookScanSettings(),
+  PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
@@ -60,7 +68,9 @@ WorldbookActivationResult evaluateWorldbooks({
     books: books,
     messages: messages,
     sources: sources,
+    character: character,
     settings: settings,
+    generationMode: generationMode,
     expand: expand,
     random: random,
     onActivated: onActivated,
@@ -68,7 +78,11 @@ WorldbookActivationResult evaluateWorldbooks({
     messageCount: messageCount,
     run: run,
   )) {
-    probe.matched = probe.scan.matches(probe.entry);
+    if (probe.scoring) {
+      probe.score = probe.scan.score(probe.entry);
+    } else {
+      probe.matched = probe.scan.matches(probe.entry);
+    }
   }
   return run.result!;
 }
@@ -77,7 +91,9 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
   required List<Worldbook> books,
   required List<String> messages,
   Map<WorldbookMatchSource, String> sources = const {},
+  WorldbookCharacterContext? character,
   WorldbookScanSettings settings = const WorldbookScanSettings(),
+  PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
@@ -90,7 +106,9 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
     books: books,
     messages: messages,
     sources: sources,
+    character: character,
     settings: settings,
+    generationMode: generationMode,
     expand: expand,
     random: random,
     onActivated: onActivated,
@@ -98,7 +116,11 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
     messageCount: messageCount,
     run: run,
   )) {
-    probe.matched = await probe.scan.matchesAsync(probe.entry, regexMatcher);
+    if (probe.scoring) {
+      probe.score = await probe.scan.scoreAsync(probe.entry, regexMatcher);
+    } else {
+      probe.matched = await probe.scan.matchesAsync(probe.entry, regexMatcher);
+    }
   }
   return run.result!;
 }
@@ -108,17 +130,21 @@ final class _ScanRun {
 }
 
 final class _MatchProbe {
-  _MatchProbe(this.scan, this.entry);
+  _MatchProbe(this.scan, this.entry, {this.scoring = false});
   final WorldbookKeywordScanner scan;
   final WorldbookEntry entry;
+  final bool scoring;
   bool matched = false;
+  int score = 0;
 }
 
 Iterable<_MatchProbe> _evaluation({
   required List<Worldbook> books,
   required List<String> messages,
   Map<WorldbookMatchSource, String> sources = const {},
+  WorldbookCharacterContext? character,
   WorldbookScanSettings settings = const WorldbookScanSettings(),
+  PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
@@ -126,7 +152,12 @@ Iterable<_MatchProbe> _evaluation({
   int? messageCount,
   required _ScanRun run,
 }) sync* {
-  final entries = _candidates(books);
+  final candidates = _candidates(books);
+  final entries = candidates.where((candidate) {
+    final compatibility = candidate.entry.compatibility;
+    return compatibility.runsFor(generationMode) &&
+        (compatibility.characterFilterRule?.allows(character) ?? true);
+  }).toList(growable: false);
   final dice = random ?? Random();
   String expanded(String text) => expand == null ? text : expand(text);
   final scan = WorldbookKeywordScanner(
@@ -138,12 +169,15 @@ Iterable<_MatchProbe> _evaluation({
   }
   final effects = <(String, String), WorldbookTimedEffect>{};
   final previous = {for (final effect in timing.effects) effect.key: effect};
-  for (final candidate in entries) {
+  // Generation and character filters gate injection, not the existing clock.
+  for (final candidate in candidates) {
     final entry = candidate.entry;
     final old = previous[(candidate.book.id, entry.id)];
     if (old == null ||
         old.revision != candidate.book.revision ||
-        old.activatedAt >= count) {
+        old.activatedAt > count ||
+        (old.activatedAt == count &&
+            generationMode != PromptGenerationMode.continueReply)) {
       continue;
     }
     var next = old;
@@ -223,7 +257,7 @@ Iterable<_MatchProbe> _evaluation({
       ...matching.where(sticky),
       ...matching.where((candidate) => !sticky(candidate)),
     ];
-    _keepOnePerGroup(now, activated.keys, dice, sticky);
+    yield* _keepOnePerGroup(now, activated.keys, dice, sticky, scan);
     final added = <String>[];
     for (final candidate in now) {
       final entry = candidate.entry;
@@ -320,12 +354,13 @@ List<_Candidate> _candidates(List<Worldbook> books) {
   });
 }
 
-void _keepOnePerGroup(
+Iterable<_MatchProbe> _keepOnePerGroup(
   List<_Candidate> now,
   Iterable<_Candidate> activated,
   Random dice,
   bool Function(_Candidate) sticky,
-) {
+  WorldbookKeywordScanner scan,
+) sync* {
   final groups = <String, List<_Candidate>>{};
   for (final entry in now) {
     for (final name in entry.entry.groups) {
@@ -337,6 +372,7 @@ void _keepOnePerGroup(
   }
   final taken = {for (final entry in activated) ...entry.entry.groups};
   final removed = <_Candidate>{};
+  final scores = <_Candidate, int>{};
   for (final MapEntry(key: name, value: members) in groups.entries) {
     final live = members.where((entry) => !removed.contains(entry)).toList();
     if (taken.contains(name)) {
@@ -348,9 +384,27 @@ void _keepOnePerGroup(
       removed.addAll(live.where((entry) => !sticky(entry)));
       continue;
     }
-    if (live.length < 2) {
-      continue;
+    if (live.length < 2) continue;
+    // 只对实际竞争的组计分。未开启计分的候选参与比较但不因低分淘汰。
+    if (live.any((member) => member.entry.compatibility.useGroupScoring)) {
+      var best = 0;
+      for (final member in live) {
+        if (!scores.containsKey(member)) {
+          final probe = _MatchProbe(scan, member.entry, scoring: true);
+          yield probe;
+          scores[member] = probe.score;
+        }
+        best = max(best, scores[member]!);
+      }
+      live.removeWhere((member) {
+        if (member.entry.compatibility.useGroupScoring && scores[member]! < best) {
+          removed.add(member);
+          return true;
+        }
+        return false;
+      });
     }
+    if (live.length < 2) continue;
     final winner =
         live.where((entry) => entry.entry.groupOverride).firstOrNull ??
         _drawByWeight(live, dice);

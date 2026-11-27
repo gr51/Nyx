@@ -143,6 +143,7 @@ abstract final class StPresetDocument {
       newId: fresh,
       promptIds: source.promptIds,
       characterId: source.characterId,
+      bindingVersion: source.bindingVersion,
     );
   }
 

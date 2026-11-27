@@ -1,6 +1,7 @@
 // 按上下文词元和传输字节预算装配预设请求，依次裁剪示例对话和较早历史，保留核心提示与当前消息。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/macro_variable_resolver.dart';
 import 'package:nyx/domain/services/token_estimator.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -35,6 +36,10 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   ChatSessionNote sessionNote = const ChatSessionNote(),
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
+  DepthNote? memoryNote,
+  Map<String, Object?>? templateVariables,
+  MacroVariableResolver? variables,
+  List<ChatMessage> trailing = const [],
   bool throwOnExceeded = true,
 }) {
   final promptTokenLimit = budget.promptTokens;
@@ -50,17 +55,26 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     return true;
   }
 
+  List<ChatMessage> build(List<ChatMessage> slice, {List<String>? examples}) {
+    final assembled = assemblePresetRequest(
+      preset: preset,
+      character: character,
+      history: slice,
+      macros: macros,
+      persona: persona,
+      sessionNote: sessionNote,
+      characterOverrides: characterOverrides,
+      lore: lore,
+      memoryNote: memoryNote,
+      templateVariables: templateVariables,
+      variables: variables,
+      examplesOverride: examples,
+    );
+    return trailing.isEmpty ? assembled : [...assembled, ...trailing];
+  }
+
   // Fast path: try the full unpruned request first.
-  final full = assemblePresetRequest(
-    preset: preset,
-    character: character,
-    history: history,
-    macros: macros,
-    persona: persona,
-    sessionNote: sessionNote,
-    characterOverrides: characterOverrides,
-    lore: lore,
-  );
+  final full = build(history);
   final fullTokens = estimateRequestTokens(full.map((m) => m.content));
   if ((!hasTokenLimit && !hasByteLimit) || fits(full, fullTokens)) {
     return ChatAssembledRequest(
@@ -80,80 +94,25 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     history,
   );
   final outlets = lore.outletValues;
-  String expand(String text) => expandMacros(text, context, outlets: outlets).trim();
-  final totalExamples = [
+  final expandedExamples = expandMacros(
+    character.messageExample, context, outlets: outlets,
+    templateVariables: templateVariables, variables: variables,
+  );
+  final examples = [
     ...lore.examplesTop.expand(exampleBlocks),
-    ...exampleBlocks(expand(character.messageExample)),
+    ...exampleBlocks(expandedExamples),
     ...lore.examplesBottom.expand(exampleBlocks),
-  ].length;
+  ];
+  final totalExamples = examples.length;
 
   List<ChatMessage> buildWith({
     required int keepExamples,
     required int dropHistory,
-  }) {
-    final trimmedHistory = dropHistory <= 0
-        ? history
-        : history.sublist(dropHistory.clamp(0, history.length));
-    if (keepExamples >= totalExamples) {
-      return assemblePresetRequest(
-        preset: preset,
-        character: character,
-        history: trimmedHistory,
-        macros: macros,
-        persona: persona,
-        sessionNote: sessionNote,
-        characterOverrides: characterOverrides,
-        lore: lore,
-      );
-    }
-    // Trim example dialogue blocks cleanly without mutating the character card.
-    final trimmedLore = ActivatedLore(
-      before: lore.before,
-      after: lore.after,
-      beforeAuthorNote: lore.beforeAuthorNote,
-      afterAuthorNote: lore.afterAuthorNote,
-      outlets: lore.outlets,
-      atDepth: lore.atDepth,
-      examplesTop: const [],
-      examplesBottom: const [],
-    );
-    final allBlocks = [
-      ...lore.examplesTop.expand(exampleBlocks),
-      ...exampleBlocks(expand(character.messageExample)),
-      ...lore.examplesBottom.expand(exampleBlocks),
-    ];
-    final keptExamplesText = keepExamples <= 0
-        ? ''
-        : allBlocks.take(keepExamples).join('\n<START>\n');
-    final adjustedCard = CharacterCard(
-      id: character.id,
-      name: character.name,
-      description: character.description,
-      personality: character.personality,
-      scenario: character.scenario,
-      openingMessage: character.openingMessage,
-      tags: character.tags,
-      format: character.format,
-      source: character.source,
-      hasLorebook: character.hasLorebook,
-      portraitPath: character.portraitPath,
-      systemPrompt: character.systemPrompt,
-      postHistoryInstructions: character.postHistoryInstructions,
-      messageExample: keptExamplesText,
-      alternateGreetings: character.alternateGreetings,
-      depthPrompt: character.depthPrompt,
-    );
-    return assemblePresetRequest(
-      preset: preset,
-      character: adjustedCard,
-      history: trimmedHistory,
-      macros: macros,
-      persona: persona,
-      sessionNote: sessionNote,
-      characterOverrides: characterOverrides,
-      lore: trimmedLore,
-    );
-  }
+  }) => build(
+    dropHistory <= 0 ? history : history.sublist(dropHistory),
+    // Do not feed already expanded example text back through EJS.
+    examples: examples.take(keepExamples).toList(growable: false),
+  );
 
   // Stage 1: prune example blocks while keeping full history.
   if (totalExamples > 0) {

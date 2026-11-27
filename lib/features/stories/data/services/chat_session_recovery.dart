@@ -9,6 +9,7 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
   var restoreDraft = false;
   String? restoredTurnId;
   String? draft;
+  String? discardedSwipeTurnId;
   final turns = <ChatTurn>[];
   for (final (turnIndex, original) in snapshot.turns.indexed) {
     var turn = original;
@@ -27,6 +28,7 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
       changed = true;
       interruptedTail = true;
       if (turn.assistantText.isEmpty && turn.replies.length > 1) {
+        discardedSwipeTurnId = turn.id;
         final previous = turn.selectedReply > 0 ? turn.selectedReply - 1 : 0;
         turn = turn.deleteReply().selectReply(previous);
       } else {
@@ -45,9 +47,13 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
   if (!changed) {
     return snapshot;
   }
+  final originalStream = snapshot.messageStream;
+  final stream = discardedSwipeTurnId == null
+      ? originalStream
+      : originalStream.removeSelectedReply(discardedSwipeTurnId);
   return snapshot.copyWith(
-    turns: turns,
-    messageStream: snapshot.messageStream.reconcile(
+    // 先按被丢弃的索引移动元数据，再合并恢复后的状态与选中位置。
+    messageStream: stream.reconcile(
       opening: snapshot.opening,
       openingVisibility: snapshot.openingVisibility,
       turns: turns,

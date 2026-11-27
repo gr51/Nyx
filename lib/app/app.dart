@@ -60,6 +60,8 @@ import 'package:nyx/features/smart_import/domain/models/smart_import_detection.d
 import 'package:nyx/features/smart_import/presentation/view_models/smart_import_view_model.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
+import 'package:nyx/features/stories/data/repositories/local_global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_history_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_bookmark_repository.dart';
@@ -108,6 +110,7 @@ class NyxApp extends StatefulWidget {
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
     this.chatSessionRepository = const LocalChatSessionRepository(),
+    this.globalVariableRepository = const LocalGlobalVariableRepository(),
     this.resourceRepository,
     this.resourceExportRepository,
     this.resourceBackupService,
@@ -142,6 +145,7 @@ class NyxApp extends StatefulWidget {
   final ModelConnectionRepository modelConnectionRepository;
   final ChatGenerationRepository chatGenerationRepository;
   final ChatSessionRepository chatSessionRepository;
+  final GlobalVariableRepository globalVariableRepository;
   final ResourceCatalogRepository? resourceRepository;
   final ResourceExportRepository? resourceExportRepository;
   final ResourceBackupService? resourceBackupService;
@@ -497,6 +501,7 @@ class _NyxAppState extends State<NyxApp> {
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
+        globalVariables: widget.globalVariableRepository,
         history: _history,
         bookmarks: widget.bookmarkRepository,
         transfer: widget.transferRepository,
@@ -576,6 +581,7 @@ class _NyxHome extends StatelessWidget {
     required this.connections,
     required this.generation,
     required this.sessions,
+    required this.globalVariables,
     required this.history,
     required this.bookmarks,
     required this.transfer,
@@ -602,6 +608,7 @@ class _NyxHome extends StatelessWidget {
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
+  final GlobalVariableRepository globalVariables;
   final ChatHistoryRepository history;
   final ChatBookmarkRepository? bookmarks;
   final ChatTransferRepository? transfer;
@@ -672,6 +679,7 @@ class _NyxHome extends StatelessWidget {
     connectionRepository: connections,
     generationRepository: generation,
     sessionRepository: sessions,
+    globalVariableRepository: globalVariables,
     historyRepository: history,
     bookmarkRepository: bookmarks,
     transferRepository: transfer,
