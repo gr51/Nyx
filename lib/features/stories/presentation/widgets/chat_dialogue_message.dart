@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
+import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/chat_bookmark.dart';
+import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_reasoning_panel.dart';
 import 'chat_search_text.dart';
@@ -175,6 +177,18 @@ class ChatDialogueMessage extends StatelessWidget {
         context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
         null;
     final userBubble = isUser && !novel;
+    final style = nyx.layoutMode == NyxLayoutMode.bubble
+        ? CustomStyleScope.maybeOf(context)?.style
+        : null;
+    final appearance = style == null ? null : ChatAppearanceScope.overridesOf(context);
+    // 工坊 CSS 是默认值；会话显式选择的配色与圆角优先。
+    final inheritsPalette = nyx.brightness == Brightness.dark
+        ? appearance?.darkPreset == null
+        : appearance?.lightPreset == null;
+    final customFill = inheritsPalette ? style?.backgroundColor : null;
+    final customText = inheritsPalette ? style?.textColor : null;
+    final customBorder = inheritsPalette ? style?.borderColor : null;
+    final customRadius = appearance?.bubbleRadius == null ? style?.radius : null;
     final content = GestureDetector(
       onTap: onToggleBatchSelect,
       onLongPress: onToggleBatchSelect ?? () => showContextSheet(context),
@@ -240,9 +254,11 @@ class ChatDialogueMessage extends StatelessWidget {
                   ChatMarkdownBody(
                     body,
                     isStreaming: isStreaming,
-                    useSemanticTones: !userBubble,
+                    useSemanticTones: !userBubble && customText == null,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      color: userBubble ? nyx.bubbleUserText : nyx.text,
+                      color: customText == null
+                          ? (userBubble ? nyx.bubbleUserText : nyx.text)
+                          : Color(customText),
                       fontSize: nyx.readingSize,
                       height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
                       letterSpacing: novel ? 0.15 : null,
@@ -344,15 +360,20 @@ class ChatDialogueMessage extends StatelessWidget {
             canOpen: false,
             showZoomIcon: false,
           );
+    final bubbleRadius = BorderRadius.circular(customRadius ?? nyx.bubbleRadius);
     final bubbleBox = DecoratedBox(
       decoration: BoxDecoration(
-        color: (userBubble ? nyx.bubbleUser : nyx.bubbleAi).withValues(
-          alpha: nyx.bubbleBlur > 0 ? 0.90 : 1,
-        ),
-        border: userBubble
+        color: customFill != null
+            ? Color(customFill)
+            : (userBubble ? nyx.bubbleUser : nyx.bubbleAi).withValues(
+                alpha: nyx.bubbleBlur > 0 ? 0.90 : 1,
+              ),
+        border: customBorder != null
+            ? Border.all(color: Color(customBorder))
+            : userBubble
             ? null
             : Border.all(color: nyx.border.withValues(alpha: 0.85), width: 0.8),
-        borderRadius: BorderRadius.circular(nyx.bubbleRadius),
+        borderRadius: bubbleRadius,
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -362,9 +383,9 @@ class ChatDialogueMessage extends StatelessWidget {
         child: interactiveContent,
       ),
     );
-    final bubbleSurface = nyx.bubbleBlur > 0
+    final bubbleSurface = nyx.bubbleBlur > 0 && customFill == null
         ? ClipRRect(
-            borderRadius: BorderRadius.circular(nyx.bubbleRadius),
+            borderRadius: bubbleRadius,
             child: BackdropFilter(
               filter: ImageFilter.blur(
                 sigmaX: nyx.bubbleBlur,

@@ -29,7 +29,7 @@ class AppearanceHubPage extends StatelessWidget {
       ('画布与背景', '背景预设、暗化与模糊', onOpenCanvas),
       ('气泡与排版', '阅读模式、气泡圆角与网页卡片', onOpenBubbleLayout),
       ('字体与高亮', '正文字号、行高与高亮配色', onOpenTypography),
-      ('自定义样式与脚本', '编辑草稿与查看内置预览', onOpenCustomStyle),
+      ('自定义气泡样式', '实时预览与设置默认样式', onOpenCustomStyle),
     ];
     return Scaffold(
       appBar: AppBar(

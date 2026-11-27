@@ -6,9 +6,13 @@ import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
 import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
+import 'package:nyx/features/appearance/data/repositories/local_custom_style_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
+import 'package:nyx/features/appearance/domain/repositories/custom_style_repository.dart';
 import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
+import 'package:nyx/features/appearance/presentation/view_models/custom_style_view_model.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
+import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart' as quick_phrase_files;
@@ -115,6 +119,7 @@ class NyxApp extends StatefulWidget {
     this.stExtensionDiagnosisRepository = const LocalStExtensionDiagnosisRepository(),
     this.appearanceRepository,
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
+    this.customStyleRepository = const LocalCustomStyleRepository(),
     this.personaRepository = const LocalPersonaRepository(),
     this.backupRepository,
     this.memoryRepository,
@@ -153,6 +158,7 @@ class NyxApp extends StatefulWidget {
   /// 为空时外观只在本次运行内生效。
   final AppearanceRepository? appearanceRepository;
   final BackgroundImageRepository backgroundImageRepository;
+  final CustomStyleRepository customStyleRepository;
   final BackupRepository? backupRepository;
   final MemoryRepository? memoryRepository;
   final TrashRepository? trashRepository;
@@ -170,6 +176,9 @@ class _NyxAppState extends State<NyxApp> {
   );
   late BackgroundImageViewModel _backgroundImages = BackgroundImageViewModel(
     widget.backgroundImageRepository,
+  );
+  late final _customStyle = CustomStyleViewModel(
+    repository: widget.customStyleRepository,
   );
   late final _resources =
       widget.resourceRepository ?? LocalResourceCatalogRepository();
@@ -233,6 +242,7 @@ class _NyxAppState extends State<NyxApp> {
       _onboarding.load(),
       _appearance.ready,
       _backgroundImages.ready,
+      _customStyle.load(),
       ?widget.entranceReady,
     ]).then<void>((_) {});
   }
@@ -305,6 +315,7 @@ class _NyxAppState extends State<NyxApp> {
     _onboarding.dispose();
     _appearance.dispose();
     _backgroundImages.dispose();
+    _customStyle.dispose();
     _kernelDiagnostics.dispose();
     _ownRegex?.close();
     super.dispose();
@@ -502,9 +513,12 @@ class _NyxAppState extends State<NyxApp> {
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
-        builder: (context, child) => BackgroundImageScope(
-          controller: _backgroundImages,
-          child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => CustomStyleScope(
+          controller: _customStyle,
+          child: BackgroundImageScope(
+            controller: _backgroundImages,
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
         title: 'Nyx',
         debugShowCheckedModeBanner: false,

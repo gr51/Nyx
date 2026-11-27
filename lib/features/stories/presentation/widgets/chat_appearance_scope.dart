@@ -23,6 +23,10 @@ class ChatAppearanceScope extends StatefulWidget {
   final NyxAppearance defaults;
   final Widget child;
 
+  static ChatAppearanceOverrides? overridesOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_ChatAppearanceSelection>()
+      ?.overrides;
+
   @override
   State<ChatAppearanceScope> createState() => _ChatAppearanceScopeState();
 }
@@ -65,8 +69,21 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
       value: overlay,
       child: BackgroundImageSelectionScope(
         selection: widget.overrides?.backgroundImage,
-        child: Theme(data: _theme!, child: widget.child),
+        child: _ChatAppearanceSelection(
+          overrides: widget.overrides,
+          child: Theme(data: _theme!, child: widget.child),
+        ),
       ),
     );
   }
+}
+
+class _ChatAppearanceSelection extends InheritedWidget {
+  const _ChatAppearanceSelection({required this.overrides, required super.child});
+
+  final ChatAppearanceOverrides? overrides;
+
+  @override
+  bool updateShouldNotify(_ChatAppearanceSelection oldWidget) =>
+      overrides != oldWidget.overrides;
 }

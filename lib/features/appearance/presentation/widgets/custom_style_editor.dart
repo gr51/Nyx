@@ -1,59 +1,190 @@
-// 提供不执行脚本的样式草稿编辑器与内置样式示例预览。
+// 实时预览两条原生气泡，并显式保存工坊默认样式草稿。
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
+import '../../domain/models/appearance_defaults.dart';
+import '../../domain/models/custom_bubble_style.dart';
+import '../view_models/custom_style_view_model.dart';
+import 'appearance_controls.dart';
 import 'appearance_page_body.dart';
-import 'appearance_preview.dart';
+import 'custom_style_scope.dart';
 
-const _sampleCss = '.msg-bubble {\n  border: 1px dashed;\n}';
+const _sampleCss = '''.msg-bubble {
+  background-color: #26344A;
+  color: #F0F4FA;
+  border-color: #586B89;
+  border-radius: 24px;
+}''';
 
 class CustomStyleEditor extends StatefulWidget {
   const CustomStyleEditor({super.key});
+
   @override
   State<CustomStyleEditor> createState() => _CustomStyleEditorState();
 }
 
 class _CustomStyleEditorState extends State<CustomStyleEditor> {
-  final _controller = TextEditingController();
+  final _input = TextEditingController();
+  CustomStyleViewModel? _controller;
+  var _committed = CustomStyleDocument.empty;
+  var _draft = CustomStyleDraft.fromDocument(CustomStyleDocument.empty);
+  bool _saveFailed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final controller = CustomStyleScope.maybeOf(context);
+    final document = controller?.document ?? CustomStyleDocument.empty;
+    if (!identical(controller, _controller) ||
+        (!identical(document, _committed) &&
+            _input.text == _committed.source)) {
+      _draft = CustomStyleDraft.fromDocument(document);
+      _saveFailed = false;
+      if (_input.text != document.source) _writeInput(document.source);
+    } else if (_draft.document?.source == document.source) {
+      _saveFailed = false;
+    }
+    _controller = controller;
+    _committed = document;
+  }
+
+  void _writeInput(String source) {
+    _input.value = TextEditingValue(
+      text: source,
+      selection: TextSelection.collapsed(offset: source.length),
+    );
+  }
+
+  void _edit(String source) => setState(() {
+    _draft = _draft.edit(source);
+    _saveFailed = false;
+  });
+
+  void _replaceDraft(String source) {
+    _writeInput(source);
+    _edit(source);
+  }
+
+  Future<void> _save(CustomStyleViewModel controller) async {
+    final document = _draft.document;
+    if (document == null || controller.isSaving) return;
+    final submitted = _input.text;
+    final saved = await controller.save(document);
+    if (!mounted ||
+        !identical(controller, _controller) ||
+        _input.text != submitted) {
+      return;
+    }
+    if (saved && submitted != document.source) _writeInput(document.source);
+    setState(() => _saveFailed = !saved);
+  }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _input.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final controller = _controller;
+    final loadFailed = controller?.loadState == CustomStyleLoadState.failed;
+    final loaded =
+        controller == null ||
+        controller.loadState == CustomStyleLoadState.ready;
+    final saving = controller?.isSaving ?? false;
+    final editable = loaded && !saving;
+    final document = _draft.document;
+    final canSave =
+        editable && document != null && document.source != _committed.source;
+    final storageError = loadFailed
+        ? '无法读取已保存的样式。'
+        : _saveFailed
+        ? '无法保存样式。'
+        : null;
     return AppearancePageBody(
       children: [
-        Text('草稿仅在本页保留，不应用样式或运行脚本。', style: theme.textTheme.bodySmall),
-        TextField(
-          controller: _controller,
-          minLines: 9,
-          maxLines: 16,
-          keyboardType: TextInputType.multiline,
-          autocorrect: false,
-          enableSuggestions: false,
-          smartDashesType: SmartDashesType.disabled,
-          smartQuotesType: SmartQuotesType.disabled,
-          style: theme.textTheme.bodyMedium?.copyWith(fontFamily: 'monospace'),
-          decoration: const InputDecoration(
-            labelText: '样式与脚本草稿',
-            alignLabelWithHint: true,
-          ),
-        ),
-        Wrap(
+        _CustomStylePreview(style: _draft.preview),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 8,
-          runSpacing: 8,
           children: [
-            OutlinedButton(
-              onPressed: () => _controller.value = const TextEditingValue(
-                text: _sampleCss,
-                selection: TextSelection.collapsed(offset: _sampleCss.length),
-              ),
-              child: const Text('填入示例'),
+            const AppearanceSectionHeading('样式规则'),
+            Text(
+              controller == null
+                  ? '仅供预览，不运行脚本。'
+                  : '仅在气泡排版生效，不运行脚本。会话自定义配色与圆角优先。',
+              style: theme.textTheme.bodySmall,
             ),
-            TextButton(onPressed: _controller.clear, child: const Text('清空样式')),
+            TextField(
+              controller: _input,
+              enabled: loaded,
+              readOnly: saving,
+              onChanged: _edit,
+              minLines: 6,
+              maxLines: 10,
+              keyboardType: TextInputType.multiline,
+              autocorrect: false,
+              enableSuggestions: false,
+              smartDashesType: SmartDashesType.disabled,
+              smartQuotesType: SmartQuotesType.disabled,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontFamily: 'monospace',
+              ),
+              decoration: InputDecoration(
+                labelText: '气泡 CSS',
+                alignLabelWithHint: true,
+                hintText: '.msg-bubble {\n  border-radius: 24px;\n}',
+                hintMaxLines: 3,
+                errorText: _draft.error,
+                errorMaxLines: 3,
+              ),
+            ),
+            if (storageError != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  storageError,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                TextButton(
+                  onPressed: editable ? () => _replaceDraft(_sampleCss) : null,
+                  child: const Text('填入示例'),
+                ),
+                TextButton(
+                  onPressed: editable && _input.text.isNotEmpty
+                      ? () => _replaceDraft('')
+                      : null,
+                  child: const Text('清空'),
+                ),
+                if (controller != null)
+                  FilledButton(
+                    onPressed: loadFailed
+                        ? controller.load
+                        : canSave
+                        ? () => _save(controller)
+                        : null,
+                    child: Text(
+                      loadFailed
+                          ? '重试读取'
+                          : _saveFailed
+                          ? '重试保存'
+                          : '保存为默认',
+                    ),
+                  ),
+              ],
+            ),
           ],
         ),
       ],
@@ -61,37 +192,128 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
   }
 }
 
-/// Opens an independent sample preview; the editor draft is never evaluated.
-class CustomStylePreviewAction extends StatelessWidget {
-  const CustomStylePreviewAction({super.key});
+class _CustomStylePreview extends StatelessWidget {
+  const _CustomStylePreview({required this.style});
+
+  final CustomBubbleStyle? style;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: '预览效果',
-    icon: const Icon(Icons.preview_outlined),
-    onPressed: () {
-      FocusManager.instance.primaryFocus?.unfocus();
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('预览效果'),
-          scrollable: true,
-          content: const SizedBox(
-            width: 360,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 12,
-              children: [Text('内置样例，未应用草稿。'), AppearancePreview()],
-            ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      const AppearanceSectionHeading('实时预览'),
+      Card.outlined(
+        margin: EdgeInsets.zero,
+        color: context.nyx.bg,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            spacing: 12,
+            children: [
+              _PreviewBubble(isUser: true, style: style, text: '还要往前走吗？'),
+              _PreviewBubble(isUser: false, style: style, text: '走吧，前面还有一盏灯。'),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
+        ),
+      ),
+    ],
+  );
+}
+
+class _PreviewBubble extends StatelessWidget {
+  const _PreviewBubble({
+    required this.isUser,
+    required this.style,
+    required this.text,
+  });
+
+  final bool isUser;
+  final CustomBubbleStyle? style;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final theme = Theme.of(context);
+    final atEnd = switch (nyx.bubbleAlignment) {
+      BubbleAlignment.bySpeaker => isUser,
+      BubbleAlignment.start => false,
+      BubbleAlignment.end => true,
+    };
+    final round = Radius.circular(nyx.bubbleRadius);
+    final tail = Radius.circular(math.min(nyx.bubbleRadius, 6.0));
+    final background = style?.backgroundColor;
+    final foreground = style?.textColor;
+    final borderColor = style?.borderColor;
+    final radius = style?.radius;
+    return Align(
+      alignment: atEnd
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: nyx.bubbleMaxWidth),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: atEnd
+              ? CrossAxisAlignment.end
+              : CrossAxisAlignment.start,
+          spacing: 4,
+          children: [
+            Text(
+              isUser ? '你' : '角色',
+              style: theme.textTheme.labelSmall?.copyWith(color: nyx.muted),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: background != null
+                    ? Color(background)
+                    : (isUser ? nyx.bubbleUser : nyx.bubbleAi).withValues(
+                        alpha: nyx.bubbleBlur > 0 ? 0.90 : 1,
+                      ),
+                borderRadius: radius != null
+                    ? BorderRadius.circular(radius)
+                    : BorderRadiusDirectional.only(
+                        topStart: atEnd ? round : tail,
+                        topEnd: atEnd ? tail : round,
+                        bottomStart: round,
+                        bottomEnd: round,
+                      ),
+                border: borderColor != null
+                    ? Border.all(color: Color(borderColor), width: 1)
+                    : isUser
+                    ? Border.all(
+                        color: nyx.bubbleUser.withValues(alpha: 0.2),
+                        width: 0.5,
+                      )
+                    : Border.all(
+                        color: nyx.border.withValues(alpha: 0.85),
+                        width: 0.8,
+                      ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: foreground != null
+                        ? Color(foreground)
+                        : isUser
+                        ? nyx.bubbleUserText
+                        : nyx.text,
+                    fontSize: nyx.readingSize,
+                    height: nyx.lineHeight ?? 1.55,
+                    fontFamily: nyx.readingFontFamily,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }
