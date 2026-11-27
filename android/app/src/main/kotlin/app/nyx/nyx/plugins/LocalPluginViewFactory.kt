@@ -189,7 +189,11 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
     private fun generate(r: PluginResources, request: JSONObject) {
         val id = request.opt("id") as? Int ?: return
         if (id <= 0 || id == generationId || id in pending) return
-        if (!ready || request.optJSONObject("config") == null) {
+        if (!ready) {
+            reply(id, false, null, "generation_not_ready")
+            return
+        }
+        if (request.optJSONObject("config") == null) {
             reply(id, false, null, "invalid_parameters")
             return
         }

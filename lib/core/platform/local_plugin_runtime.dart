@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'plugin_generation_request.dart';
 
 const localPluginViewType = 'app.nyx/local_plugin';
+const localPluginMaxContextUnits = 262144;
 const localPluginCapabilities = {
   'ui.render', 'storage.local', 'chat.read', localPluginGenerationCapability,
 };
@@ -98,11 +99,13 @@ class LocalPluginRuntime {
     required this.configuration,
     required this.isCurrent,
     required this.onStorage,
+    this.readContext,
     this.onGeneration,
   });
   final PluginRuntimeConfiguration configuration;
   final bool Function() isCurrent;
   final Future<String?> Function(PluginStorageRequest) onStorage;
+  final Map<String, Object?> Function()? readContext;
   final Future<String> Function(PluginGenerationRequest)? onGeneration;
   _PluginGenerationRun? _generation;
   final _state = ValueNotifier(PluginRuntimeState.detached);
@@ -147,13 +150,18 @@ class LocalPluginRuntime {
     failure = null;
     _state.value = PluginRuntimeState.loading;
     try {
+      final snapshot = configuration.capabilities.contains('chat.read')
+          ? readContext?.call()
+          : null;
       await channel.invokeMethod<void>('start', {
         ...configuration._scope(run),
         'entry': configuration.entry,
         'css': configuration.css,
         'files': configuration.files,
         'capabilities': configuration.capabilities.toList(),
-        'contextJson': configuration._contextJson,
+        'contextJson': snapshot == null
+            ? configuration._contextJson
+            : jsonEncode(snapshot),
         'initialState': configuration.initialState,
       });
     } on Exception {
@@ -226,8 +234,11 @@ class LocalPluginRuntime {
   Future<Object?> _receiveGeneration(Map<String, Object?> message, int run) async {
     final method = message['method'];
     final id = message['id'];
-    if (id is! int || id <= 0 || _state.value != PluginRuntimeState.ready) {
+    if (id is! int || id <= 0) {
       throw PlatformException(code: 'invalid_parameters');
+    }
+    if (_state.value != PluginRuntimeState.ready) {
+      throw PlatformException(code: 'generation_not_ready');
     }
     if (method == 'stopGeneration') {
       if (_generation?.id == id) _generation?.cancel();

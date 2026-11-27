@@ -32,7 +32,7 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
             Text('$name 请求生成', style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
             Text(
-              raw == null ? '将发送当前会话上下文' : '只发送以下提示词',
+              raw == null ? '使用当前会话上下文与已启用的记忆' : '只发送以下提示词',
               style: theme.textTheme.bodySmall,
             ),
             if (raw != null || input.isNotEmpty) ...[

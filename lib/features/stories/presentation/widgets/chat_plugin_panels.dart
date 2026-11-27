@@ -1,6 +1,5 @@
 // 按本会话已持久化的精确摘要授权加载插件，只向其投递有界聊天事件。
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +16,7 @@ import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
 import '../view_models/chat_plugin_generation.dart';
+import '../view_models/chat_plugin_read_context.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
 import 'chat_plugin_generation_confirmation.dart';
@@ -63,7 +63,6 @@ final class _PluginGenerationConsent {
 
 class _ChatPluginPanelsState extends State<ChatPluginPanels>
     with WidgetsBindingObserver {
-  static const _maxText = 2000;
   static const _maxDraft = 100000;
 
   ChatSessionSettingsToken? _token;
@@ -229,13 +228,17 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                   file.key: Uint8List.fromList(file.value),
             },
             capabilities: grant.capabilities,
-            contextSnapshot: _context(),
             initialState: state,
           ),
           isCurrent: () =>
               _valid(generation) &&
               widget.model.isPluginGrantActive(token, grant),
           onStorage: (request) => _storage(scope, request),
+          readContext: () {
+            final session = widget.model.currentSession;
+            if (session == null || session.id != token.sessionId) return const {};
+            return buildPluginChatContext(session, dark: _dark);
+          },
           onGeneration: (request) => _generate(
             request,
             generation: generation,
@@ -342,27 +345,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     return null;
   }
 
-  String _clip(String text) =>
-      text.length <= _maxText ? text : text.substring(0, _maxText);
-
-  Map<String, Object?> _context() {
-    final model = widget.model;
-    final turns = model.turns;
-    return {
-      'theme': _dark ? 'dark' : 'light',
-      'characterName': model.character?.name ?? '',
-      'turns': [
-        for (final turn in turns.skip(max(0, turns.length - 20)))
-          {
-            'id': turn.id,
-            'userText': _clip(turn.userText),
-            'assistantText': _clip(turn.assistantText),
-            'status': turn.status.name,
-          },
-      ],
-    };
-  }
-
   void _send(
     LocalPluginRuntime runtime,
     String name,
@@ -403,10 +385,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       _acceptedSerial = serial;
       final acceptedId = model.acceptedTurnId;
       for (final turn in model.turns) {
-        if (turn.id == acceptedId) {
+        if (turn.id == acceptedId && turn.userVisibility.includedInHistory) {
           _publish('turn.saved', {
             'turnId': turn.id,
-            'userText': _clip(turn.userText),
+            'userText': pluginUserText(turn),
           });
           break;
         }
@@ -417,10 +399,11 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       _completedSerial = completed;
       for (final turn in model.turns) {
         if (turn.id == model.completedReplyTurnId &&
-            turn.status == ChatTurnStatus.complete) {
+            turn.status == ChatTurnStatus.complete &&
+            turn.assistantVisibility.includedInHistory) {
           _publish('reply.completed', {
             'turnId': turn.id,
-            'text': _clip(turn.assistantText),
+            'text': pluginAssistantText(turn),
           });
           break;
         }
@@ -433,7 +416,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     final entries = _entries;
     if (entries.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    final index = _selected.clamp(0, entries.length - 1);
+    final index = _selected.clamp(0, entries.length - 1).toInt();
     final entry = entries[index];
     final runtime = entry.runtime;
     final consent = _consent;
