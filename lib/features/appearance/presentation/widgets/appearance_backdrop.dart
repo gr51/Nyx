@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter, TileMode;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/appearance_defaults.dart';
 import 'background_image_builder.dart';
@@ -103,7 +104,10 @@ class CanvasBackdrop extends StatelessWidget {
               ),
         if (sizedImage case final provider?)
           AnimatedSwitcher(
-            duration: const Duration(milliseconds: 320),
+            duration: NyxMotion.duration(
+              context,
+              const Duration(milliseconds: 320),
+            ),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
             child: Image(

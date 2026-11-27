@@ -685,9 +685,11 @@ void main() {
     await launch(tester, narrow: true);
     await openHistory(tester);
     expect(find.text('新建对话').hitTestable(), findsOneWidget);
-    for (final label in ['角色', '工坊', '智能导入']) {
+    for (final label in ['角色', '工坊']) {
       expect(find.text(label).hitTestable(), findsOneWidget);
     }
+    expect(find.text('智能导入'), findsNothing);
+    expect(find.text('聊天文件'), findsNothing);
     await tester.scrollUntilVisible(
       _openTile('narrow-1'),
       140,

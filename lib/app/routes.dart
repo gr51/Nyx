@@ -102,6 +102,7 @@ abstract final class NyxRoutes {
     TrashRepository? trashRepository,
     StorageStatsRepository? storageStatsRepository,
     UsageStatsRepository? usageStatsRepository,
+    VoidCallback? onOpenOnboarding,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -122,15 +123,14 @@ abstract final class NyxRoutes {
               (backupViewModel == null
                   ? null
                   : () => Navigator.of(context).pushNamed(backup)),
-          onOpenTrash: trashRepository == null
-              ? null
-              : () => Navigator.of(context).pushNamed(trash),
+          onOpenTrash: null,
           onOpenStorage: storageStatsRepository == null
               ? null
               : () => Navigator.of(context).pushNamed(storage),
           onOpenUsageStats: usageStatsRepository == null
               ? null
               : () => Navigator.of(context).pushNamed(usageStats),
+          onOpenOnboarding: onOpenOnboarding,
         ),
       ),
       if (backupViewModel != null)

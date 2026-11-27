@@ -245,8 +245,8 @@ class _TrialResult extends StatelessWidget {
           ('角色设定之后', result.lore.after.join('\n')),
           ('示例对话之前', result.lore.examplesTop.join('\n')),
           ('示例对话之后', result.lore.examplesBottom.join('\n')),
-          ('作者注释之前 · 需会话备注启用', result.lore.beforeAuthorNote.join('\n')),
-          ('作者注释之后 · 需会话备注启用', result.lore.afterAuthorNote.join('\n')),
+          ('作者注释之前 · 需作者注释启用', result.lore.beforeAuthorNote.join('\n')),
+          ('作者注释之后 · 需作者注释启用', result.lore.afterAuthorNote.join('\n')),
           for (final outlet in result.lore.outlets.entries)
             ('Outlet · ${outlet.key} · 仅供宏引用', outlet.value.join('\n')),
           for (final block in result.lore.atDepth)

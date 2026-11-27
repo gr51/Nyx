@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import '../widgets/model_context_budget_dialog.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -203,8 +204,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
   }
 
   void _showExchangeError(String message) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    showNyxNotice(context, message, isError: true);
   }
 
   Future<void> _editContextBudget() async {
@@ -387,6 +387,15 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             onChanged: (_) => setState(() {}),
           ),
         ),
+        if (_model.configuration.currentTarget == null)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: NyxNoticeBanner(
+              informational: true,
+              icon: Icons.touch_app_outlined,
+              message: '已添加模型，点击下方任意一项的“使用”即可设为当前模型。',
+            ),
+          ),
         Expanded(
           child: visible.isEmpty
               ? Center(
@@ -433,6 +442,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
                                   selected:
                                       choice.value ==
                                       _model.configuration.currentTarget,
+                                  useActionLabel:
+                                      _model.configuration.currentTarget == null
+                                          ? '使用'
+                                          : null,
                                   onTap: _model.busy
                                       ? null
                                       : () => _notify(

@@ -10,7 +10,7 @@ class ChatHistoryDrawer extends StatelessWidget {
     super.key,
     required this.onOpenCharacters,
     required this.onOpenStudio,
-    required this.onImport,
+    this.onImport,
     this.sessions = const [],
     this.selectedSessionId,
     this.loading = false,
@@ -29,7 +29,7 @@ class ChatHistoryDrawer extends StatelessWidget {
 
   final VoidCallback? onOpenCharacters;
   final VoidCallback onOpenStudio;
-  final VoidCallback onImport;
+  final VoidCallback? onImport;
   final List<ChatSession> sessions;
   final String? selectedSessionId;
   final bool loading;
@@ -146,24 +146,6 @@ class ChatHistoryDrawer extends StatelessWidget {
                         icon: const Icon(Icons.auto_awesome_outlined, size: 18),
                         label: const Text('工坊', textAlign: TextAlign.center),
                       );
-                      final smartImport = Tooltip(
-                        message: '智能导入',
-                        child: FilledButton.tonalIcon(
-                          style: FilledButton.styleFrom(
-                            shape: buttonShape,
-                            minimumSize: const Size.fromHeight(40),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                          ),
-                          onPressed: onImport,
-                          icon:
-                              const Icon(Icons.file_upload_outlined, size: 18),
-                          label: const Text(
-                            '智能导入',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      );
                       final primaryRow = vertical
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -180,32 +162,14 @@ class ChatHistoryDrawer extends StatelessWidget {
                                 Expanded(child: studio),
                               ],
                             );
-                      final secondaryRow = transferActions == null
-                          ? smartImport
-                          : vertical
-                              ? Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    transferActions!,
-                                    const SizedBox(height: 8),
-                                    smartImport,
-                                  ],
-                                )
-                              : Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(child: transferActions!),
-                                    const SizedBox(width: 8),
-                                    Expanded(child: smartImport),
-                                  ],
-                                );
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           primaryRow,
-                          const SizedBox(height: 8),
-                          secondaryRow,
+                          if (transferActions case final actions?) ...[
+                            const SizedBox(height: 8),
+                            actions,
+                          ],
                         ],
                       );
                     },

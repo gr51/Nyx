@@ -1,5 +1,6 @@
 // 组装跨供应商路由编辑，提供拖动和按钮排序以及显式手动模型选择。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_routing_group.dart';
@@ -121,23 +122,26 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                       onPressed: _model.saving ? null : _reload,
                       child: const Text('重新读取'),
                     ),
+                  const NyxFieldLabel('名称', required: true),
                   TextField(
                     key: const Key('routing-name'),
                     controller: _model.name,
                     focusNode: _nameFocus,
                     enabled: !_model.saving,
                     decoration: InputDecoration(
-                      labelText: '名称',
+                      hintText: '填写路由组名称',
                       errorText: _model.nameError,
                       errorMaxLines: 4,
                     ),
                   ),
                   const SizedBox(height: 20),
+                  const NyxFieldLabel('策略'),
                   DropdownButtonFormField<ModelRoutingStrategy>(
                     key: ValueKey('routing-strategy-${_model.strategy.name}'),
                     initialValue: _model.strategy,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: '策略'),
+                    borderRadius: BorderRadius.circular(14),
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
                     items: [
                       for (final strategy in ModelRoutingStrategy.values)
                         DropdownMenuItem(
@@ -153,14 +157,16 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                   ),
                   if (_model.strategy == ModelRoutingStrategy.ordered) ...[
                     const SizedBox(height: 20),
+                    const NyxFieldLabel('最多请求'),
                     DropdownButtonFormField<int>(
                       key: ValueKey(
                         'routing-attempts-${_model.maxAttempts}-${_model.attemptsLimit}',
                       ),
                       initialValue: _model.maxAttempts,
                       isExpanded: true,
+                      borderRadius: BorderRadius.circular(14),
+                      icon: const Icon(Icons.keyboard_arrow_down_rounded),
                       decoration: InputDecoration(
-                        labelText: '最多请求',
                         errorText: _model.attemptsError,
                         errorMaxLines: 4,
                       ),

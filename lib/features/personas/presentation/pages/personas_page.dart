@@ -4,6 +4,7 @@ import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
@@ -88,7 +89,7 @@ class _PersonasPageState extends State<PersonasPage> {
     else { await model.exportPersonas(persona); }
     if (!mounted || !identical(model, _model)) return;
     if (model.exchangeFailure case final failure?) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(failure)));
+      showNyxNotice(context, failure, isError: true);
     }
     if (!importing || model.preview == null) return;
     try {

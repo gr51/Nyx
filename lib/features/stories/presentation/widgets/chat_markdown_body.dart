@@ -2,6 +2,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import 'chat_markdown_document.dart';
 import 'chat_search_text.dart';
@@ -199,7 +200,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
             label = '无法复制代码，请重试';
           }
           if (!context.mounted) return;
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(label)));
+          showNyxNotice(context, label, isError: label.startsWith('无法'));
         },
         icon: const Icon(Icons.copy_rounded, size: 18),
       )),

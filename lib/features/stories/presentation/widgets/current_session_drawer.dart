@@ -40,6 +40,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.regexSummary,
     this.quickPhraseSummary,
     this.bookmarkSummary,
+    this.transferActions,
   });
 
   final ValueChanged<NyxTheme>? onSelectTheme;
@@ -78,6 +79,7 @@ class CurrentSessionDrawer extends StatelessWidget {
   final String? regexSummary;
   final String? quickPhraseSummary;
   final String? bookmarkSummary;
+  final Widget? transferActions;
 
   void _close(BuildContext context) {
     if (onClose case final close?) {
@@ -235,9 +237,10 @@ class CurrentSessionDrawer extends StatelessWidget {
                         _DrawerEntryTile(
                           tileKey: const Key('current-session-note'),
                           icon: Icons.sticky_note_2_outlined,
-                          title: '会话备注',
-                          subtitle:
-                              sessionNoteEnabled ? '仅此会话 · 已启用' : '仅此会话',
+                          title: '作者注释',
+                          subtitle: sessionNoteEnabled
+                              ? '仅此会话 · 已启用'
+                              : '按深度注入剧情或文风提示',
                           onTap: hasSession ? _afterClose(context, note) : null,
                         ),
                       if (onOpenBookmarks case final open?)
@@ -272,12 +275,13 @@ class CurrentSessionDrawer extends StatelessWidget {
                             style: theme.textTheme.titleSmall,
                           ),
                           subtitle: Text(
-                            '提示词、正则、扩展与高级参数',
+                            '聊天文件、提示词、正则与高级参数',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colors.onSurfaceVariant,
                             ),
                           ),
                           children: [
+                            ?transferActions,
                             if (onOpenCharacterOverrides case final open?)
                               _DrawerEntryTile(
                                 icon: Icons.badge_outlined,

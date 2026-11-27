@@ -104,7 +104,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     surface: Color(0xFFFFFFFF),
     surfaceAlt: Color(0xFFF0F0F3),
     text: Color(0xFF111114),
-    muted: Color(0xFF6E6E77),
+    muted: Color(0xFF64646D),
     border: Color(0xFFE5E5EA),
     accent: Color(0xFF111114),
     accentText: Color(0xFFFFFFFF),
@@ -112,7 +112,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     bubbleUser: Color(0xFF141418),
     bubbleUserText: Color(0xFFFFFFFF),
     quoteColor: Color(0xFF111114),
-    emColor: Color(0xFF6E6E77),
+    emColor: Color(0xFF64646D),
   );
 
   static const darkStar = NyxTheme(
@@ -142,7 +142,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     surface: Color(0xFFFAF6EE),
     surfaceAlt: Color(0xFFEBE3D5),
     text: Color(0xFF2C241B),
-    muted: Color(0xFF7A6D5E),
+    muted: Color(0xFF685B4E),
     border: Color(0xFFDFD5C5),
     accent: Color(0xFF3E3022),
     accentText: Color(0xFFFAF6EE),
@@ -150,7 +150,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     bubbleUser: Color(0xFF3E3022),
     bubbleUserText: Color(0xFFFAF6EE),
     quoteColor: Color(0xFF5C3D1E),
-    emColor: Color(0xFF7D6E5D),
+    emColor: Color(0xFF685B4E),
   );
 
   static const indigoMist = NyxTheme(

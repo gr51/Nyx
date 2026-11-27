@@ -201,7 +201,7 @@ class WorldbookPlacementFields extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              '需启用会话作者备注；跟随其深度和身份。',
+              '需启用作者注释；跟随其深度和身份。',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

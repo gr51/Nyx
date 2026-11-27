@@ -260,7 +260,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('底部发送栏按钮高度统一且底部对齐', (tester) async {
+  testWidgets('底部发送栏隐藏放大按钮且对齐', (tester) async {
     await _pumpConversation(
       tester,
       messages: ValueNotifier(_messages(lines: 1)),
@@ -268,12 +268,10 @@ void main() {
       onSubmit: (_) => true,
     );
     final actionsBox = tester.getRect(find.byTooltip('快捷动作'));
-    final expandBox = tester.getRect(find.byTooltip('展开草稿编辑器'));
     final sendBox = tester.getRect(find.byTooltip('发送'));
+    expect(find.byTooltip('展开草稿编辑器'), findsNothing);
     expect(actionsBox.height, 36);
-    expect(expandBox.height, 36);
     expect(sendBox.height, 36);
-    expect(expandBox.bottom, actionsBox.bottom);
     expect(sendBox.bottom, actionsBox.bottom);
   });
 }

@@ -22,6 +22,8 @@ final class MemorySettingsViewModel extends ChangeNotifier {
   bool _resetting = false;
   bool _hasSessionOverride = false;
   String? _error;
+  Future<void> Function()? _pendingWrite;
+  String? _pendingFailure;
   MemorySettings _settings = const MemorySettings();
   List<MemoryEntry> _entries = const [];
   MemorySummaryOperation? _summaryOperation;
@@ -43,6 +45,7 @@ final class MemorySettingsViewModel extends ChangeNotifier {
   bool get canEditInjection => _canEdit && showsInjectionSettings;
   bool get canEditEntries => _canEdit && isSession;
   String? get error => _error;
+  bool get hasPendingRetry => _pendingWrite != null;
   MemorySettings get settings => _settings;
   List<MemoryEntry> get entries => _entries;
   MemorySummaryDraft? get summaryDraft => _summaryDraft;
@@ -58,6 +61,8 @@ final class MemorySettingsViewModel extends ChangeNotifier {
     if (_disposed || _loading || _resetting || _savingSummary) return;
     _loading = true;
     _error = null;
+    _pendingWrite = null;
+    _pendingFailure = null;
     _notify();
     try {
       await _writes;
@@ -267,11 +272,31 @@ final class MemorySettingsViewModel extends ChangeNotifier {
     operation?.cancel();
   }
 
+  Future<void> retry() async {
+    final write = _pendingWrite;
+    final failure = _pendingFailure;
+    if (write == null || failure == null) {
+      await load();
+      return;
+    }
+    if (_disposed || _loading || _resetting || _savingSummary) return;
+    _error = null;
+    _pendingWrite = null;
+    _pendingFailure = null;
+    final saved = _save(write, failure);
+    _notify();
+    await saved;
+  }
+
   Future<void> _save(Future<void> Function() write, String failure) {
     _writes = _writes.then((_) async {
       try {
         await write();
+        _pendingWrite = null;
+        _pendingFailure = null;
       } catch (_) {
+        _pendingWrite = write;
+        _pendingFailure = failure;
         _error = failure;
         _notify();
       }

@@ -26,6 +26,8 @@ class OptionField<T> extends StatelessWidget {
       key: ValueKey((selected, value)),
       initialValue: selected < 0 ? null : selected,
       isExpanded: true,
+      borderRadius: BorderRadius.circular(14),
+      icon: const Icon(Icons.keyboard_arrow_down_rounded),
       decoration: InputDecoration(labelText: label),
       items: [
         for (final (index, option) in options.indexed)

@@ -50,13 +50,7 @@ class MessageContextSheet extends StatelessWidget {
       (
         icon: Icons.visibility_off_outlined,
         label: isHidden ? '恢复显示' : '隐藏',
-        onTap: onHide,
-        danger: false,
-      ),
-      (
-        icon: Icons.unfold_less_rounded,
-        label: isFolded ? '展开' : '折叠',
-        onTap: onFold,
+        onTap: onHide ?? onFold,
         danger: false,
       ),
       if (onContinue != null)
@@ -85,14 +79,14 @@ class MessageContextSheet extends StatelessWidget {
       if (onFork != null)
         (
           icon: Icons.call_split,
-          label: '从当前回复创建分支',
+          label: '创建分支',
           onTap: onFork,
           danger: false,
         ),
       if (onSelectToHere != null)
         (
           icon: Icons.checklist_rounded,
-          label: '批量选中到此楼层',
+          label: '全选',
           onTap: onSelectToHere,
           danger: false,
         ),

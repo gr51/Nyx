@@ -45,7 +45,7 @@ class LibraryContent extends StatelessWidget {
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 8),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
           sliver: SliverToBoxAdapter(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,12 +54,26 @@ class LibraryContent extends StatelessWidget {
                   query: viewModel.query,
                   onQueryChanged: viewModel.updateQuery,
                 ),
-                const SizedBox(height: 16),
-                LibraryFilterTabs(
-                  selected: viewModel.filter,
-                  onChanged: viewModel.updateFilter,
+                const SizedBox(height: 12),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  primary: false,
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      LibraryFilterTabs(
+                        selected: viewModel.filter,
+                        onChanged: viewModel.updateFilter,
+                        scrollable: false,
+                      ),
+                      LibraryOrganizationControls(
+                        viewModel: viewModel,
+                        scrollable: false,
+                      ),
+                    ],
+                  ),
                 ),
-                LibraryOrganizationControls(viewModel: viewModel),
               ],
             ),
           ),
@@ -73,20 +87,28 @@ class LibraryContent extends StatelessWidget {
             ),
           ),
         SliverPadding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
           sliver: SliverToBoxAdapter(
             child: Wrap(
-              spacing: 12,
+              spacing: 8,
+              runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
                   '${characters.length} / ${viewModel.totalCount} 个角色',
-                  style: Theme.of(context).textTheme.labelMedium,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
                 if (viewModel.hasConstraints ||
                     viewModel.sort != LibrarySort.libraryOrder)
                   TextButton(
                     onPressed: viewModel.resetFilters,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      visualDensity: VisualDensity.compact,
+                    ),
                     child: const Text('重置筛选'),
                   ),
               ],
@@ -95,22 +117,10 @@ class LibraryContent extends StatelessWidget {
         ),
         if (characters.isNotEmpty) ...[
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            sliver: SliverToBoxAdapter(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  onPressed: onImport,
-                  icon: const Icon(Icons.file_upload_outlined),
-                  label: const Text('导入角色卡'),
-                ),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            sliver: SliverList.builder(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            sliver: SliverList.separated(
               itemCount: characters.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final card = characters[index];
                 return LibraryCharacterTile(
@@ -157,6 +167,7 @@ class LibraryContent extends StatelessWidget {
                     child: LibraryEmptyState(
                       hasConstraints: viewModel.hasConstraints,
                       onImport: onImport,
+                      onResetFilters: viewModel.resetFilters,
                     ),
                   ),
                 ),

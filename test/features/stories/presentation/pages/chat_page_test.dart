@@ -153,12 +153,15 @@ void main() {
     expect(calls, contains(_session));
   });
 
-  testWidgets('history drawer exposes only three caller-owned actions', (
+  testWidgets('history drawer exposes only character and studio actions', (
     tester,
   ) async {
     final calls = <String>[];
     await _pumpPage(tester, calls: calls);
     await _tapIcon(tester, '打开对话抽屉');
+
+    expect(find.byTooltip('智能导入'), findsNothing);
+    expect(find.text('智能导入'), findsNothing);
 
     await tester.tap(find.widgetWithText(OutlinedButton, '角色'));
     await tester.pumpAndSettle();
@@ -169,12 +172,6 @@ void main() {
     await tester.tap(find.widgetWithText(OutlinedButton, '工坊'));
     await tester.pumpAndSettle();
     expect(calls, contains(_studio));
-    expect(find.byType(ChatHistoryDrawer), findsNothing);
-
-    await _tapIcon(tester, '打开对话抽屉');
-    await tester.tap(find.byTooltip('智能导入'));
-    await tester.pumpAndSettle();
-    expect(calls, contains(_import));
     expect(find.byType(ChatHistoryDrawer), findsNothing);
   });
 
@@ -284,7 +281,7 @@ void main() {
 
     expect(find.text('第一条消息'), findsNWidgets(2));
     expect(find.byType(MessageContextSheet), findsOneWidget);
-    for (final action in <String>['复制', '编辑', '隐藏', '折叠', '删除']) {
+    for (final action in <String>['复制', '编辑', '隐藏', '删除']) {
       final button = tester.widget<InkWell>(
         find.ancestor(
           of: find.text(action),
@@ -293,6 +290,7 @@ void main() {
       );
       expect(button.onTap, isNull, reason: '$action must not fake success');
     }
+    expect(find.text('折叠'), findsNothing);
     expect(calls, isNot(contains('copy')));
   });
 

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_export.dart';
@@ -142,24 +143,20 @@ class _LibraryPageState extends State<LibraryPage> {
       }
       final result = await _viewModel.exportCard(card, format: selected);
       if (!mounted || result != CharacterExportResult.saved) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('已导出角色卡')),
-      );
+      showNyxNotice(context, '已导出角色卡');
     } on CharacterExportException catch (error) {
       if (!mounted) return;
       final changeFormat = selected != CharacterExportFormat.json &&
           _viewModel.canChooseExportFormat &&
           characterExportCanChangeFormat(error.issue);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(characterExportFailureMessage(error.issue)),
-          action: SnackBarAction(
-            label: changeFormat ? '更换格式' : '重试',
-            onPressed: () => unawaited(
-              _exportCharacter(card, format: changeFormat ? null : selected),
-            ),
-          ),
+      showNyxNotice(
+        context,
+        characterExportFailureMessage(error.issue),
+        actionLabel: changeFormat ? '更换格式' : '重试',
+        onAction: () => unawaited(
+          _exportCharacter(card, format: changeFormat ? null : selected),
         ),
+        isError: true,
       );
     } finally {
       _exportFlowOpen = false;
@@ -180,11 +177,12 @@ class _LibraryPageState extends State<LibraryPage> {
   Future<void> _favorite(CharacterCard card) async {
     final saved = await _viewModel.toggleFavorite(card);
     if (!mounted || saved) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: const Text('无法更新收藏，请重试。'),
-        action: SnackBarAction(label: '重试', onPressed: () => _favorite(card)),
-      ),
+    showNyxNotice(
+      context,
+      '无法更新收藏，请重试。',
+      actionLabel: '重试',
+      onAction: () => _favorite(card),
+      isError: true,
     );
   }
 
@@ -213,6 +211,11 @@ class _LibraryPageState extends State<LibraryPage> {
             onPressed: _editCharacter,
             icon: const Icon(Icons.person_add_alt_1_outlined),
           ),
+        IconButton(
+          tooltip: '导入角色卡',
+          onPressed: _import,
+          icon: const Icon(Icons.file_upload_outlined),
+        ),
         IconButton(
           tooltip: '设置',
           onPressed: _openSettings,

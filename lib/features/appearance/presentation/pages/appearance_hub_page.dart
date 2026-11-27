@@ -1,6 +1,7 @@
 // 组装外观设置首页，提供主题选择和各类外观配置入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
 import '../widgets/appearance_controls.dart';
 import '../widgets/appearance_page_body.dart';
@@ -31,29 +32,9 @@ class AppearanceHubPage extends StatelessWidget {
       ('字体与高亮', '正文字号、行高与高亮配色', onOpenTypography),
       ('自定义气泡样式', '实时预览与设置默认样式', onOpenCustomStyle),
     ];
-    return Scaffold(
-      appBar: AppBar(
-        centerTitle: true,
-        title: const Text('外观'),
-        titleTextStyle: theme.textTheme.titleSmall,
-        leadingWidth: 88,
-        leading: Navigator.canPop(context)
-            ? TextButton.icon(
-                onPressed: () => Navigator.maybePop(context),
-                icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                label: const Text('返回'),
-                style: TextButton.styleFrom(padding: const EdgeInsets.all(4)),
-              )
-            : null,
-        actions: const [TextButton(onPressed: null, child: Text('导出'))],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(1),
-          child: Divider(height: 1),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: AppearancePageBody(
+    return NyxPageScaffold(
+      title: '外观',
+      body: AppearancePageBody(
           children: [
             AppearancePresetSection(onSelect: onSelectTheme),
             Column(
@@ -85,7 +66,6 @@ class AppearanceHubPage extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }

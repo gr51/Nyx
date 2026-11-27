@@ -1,6 +1,7 @@
 // 组装当前会话作者备注草稿表单，取消和返回不写共享设置。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 import '../../domain/models/chat_session_note.dart';
 import '../view_models/chat_session_note_view_model.dart';
@@ -32,26 +33,29 @@ class _ChatSessionNotePageState extends State<ChatSessionNotePage> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
     builder: (context, _) => DraftPageScaffold(
-      title: '会话备注', changes: _model, hasChanges: () => _model.hasChanges,
+      title: '作者注释', changes: _model, hasChanges: () => _model.hasChanges,
       busy: _model.saving, error: _model.error,
       onSave: _save,
       body: ListView(padding: const EdgeInsets.all(20), children: [
         SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,
-          title: const Text('每次请求注入备注'), value: _model.enabled,
+          title: const Text('每次请求注入作者注释'), value: _model.enabled,
           onChanged: _model.saving ? null : (value) => _model.update(enabled: value)),
-        TextField(controller: _text, minLines: 5, maxLines: 12,
+        const SizedBox(height: 8),
+        const NyxFieldLabel('注释内容'),
+        TextField(controller: _text, minLines: 3, maxLines: 7,
           enabled: !_model.saving, maxLength: ChatSessionNote.maxTextLength,
           onChanged: (value) => _model.update(text: value),
-          decoration: const InputDecoration(labelText: '作者备注')),
+          decoration: const InputDecoration(hintText: '输入按深度注入的剧情提醒、文风或人称要求…', counterText: '')),
         const SizedBox(height: 16),
         PromptRoleSelector(role: _model.role,
           onChanged: (value) => _model.update(role: value)),
         const SizedBox(height: 16),
+        const NyxFieldLabel('注入深度'),
         TextField(controller: _depth, enabled: !_model.saving,
           keyboardType: TextInputType.number,
           onChanged: (value) => _model.update(depth: value),
-          decoration: const InputDecoration(labelText: '注入深度',
-            helperText: '0为历史末尾，包含本次用户输入')),
+          decoration: const InputDecoration(hintText: '0',
+            helperText: '0 为历史末尾，包含本次用户输入')),
       ]),
     ),
   );

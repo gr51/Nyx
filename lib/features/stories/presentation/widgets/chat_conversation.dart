@@ -1,10 +1,13 @@
 // 组装三种聊天排版与有界消息兼容面，保留独立输入区、原生滚动和正文操作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import 'chat_composer.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
+import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
 import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
@@ -31,6 +34,7 @@ class ChatConversation extends StatefulWidget {
     this.onCloseSearch,
     this.onSearchQueryChanged,
     this.draftController,
+    this.draftFocusNode,
     this.stageBackground,
     this.stageSprite,
     this.onSend,
@@ -41,6 +45,7 @@ class ChatConversation extends StatefulWidget {
     this.bottomOverlay,
     this.wrapTranscript,
     this.inputEnabled = true,
+    this.allowExpand = false,
   });
 
   final Widget header;
@@ -54,6 +59,7 @@ class ChatConversation extends StatefulWidget {
   final Widget emptyState;
   final VoidCallback onOpenActions;
   final TextEditingController? draftController;
+  final FocusNode? draftFocusNode;
   final ImageProvider? stageBackground;
   final ImageProvider? stageSprite;
   final ValueChanged<String>? onSend;
@@ -67,6 +73,7 @@ class ChatConversation extends StatefulWidget {
   final Widget Function(Widget transcript, {required bool active})?
       wrapTranscript;
   final bool inputEnabled;
+  final bool allowExpand;
 
   @override
   State<ChatConversation> createState() => _ChatConversationState();
@@ -76,13 +83,14 @@ class _ChatConversationState extends State<ChatConversation> {
   final _ownedDraft = TextEditingController();
   final _selectedReplies = <Object, int>{};
   final _editorKey = GlobalKey();
-  final _draftFocus = FocusNode();
+  final _ownedDraftFocus = FocusNode();
   LocalHistoryEntry? _editorHistory;
   bool _expanded = false;
   bool _immersiveReading = false;
   int _latestRequest = 0;
 
   TextEditingController get _draft => widget.draftController ?? _ownedDraft;
+  FocusNode get _draftFocus => widget.draftFocusNode ?? _ownedDraftFocus;
 
   @override
   void initState() {
@@ -117,7 +125,7 @@ class _ChatConversationState extends State<ChatConversation> {
       WidgetsBinding.instance.addPostFrameCallback((_) => history.remove());
     }
     _draftFocus.removeListener(_onDraftFocus);
-    _draftFocus.dispose();
+    _ownedDraftFocus.dispose();
     _ownedDraft.dispose();
     super.dispose();
   }
@@ -283,14 +291,12 @@ class _ChatConversationState extends State<ChatConversation> {
       );
     }
     final wrap = widget.wrapTranscript;
-    final header = _immersiveReading
-        ? AnimatedOpacity(
-            opacity: 0.22,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            child: widget.header,
-          )
-        : widget.header;
+    final header = AnimatedOpacity(
+      opacity: _immersiveReading ? 0.35 : 1,
+      duration: NyxMotion.duration(context, NyxMotion.short),
+      curve: Curves.easeOutCubic,
+      child: widget.header,
+    );
     final transcript = ChatTranscript(
       header: wrap == null ? header : const SizedBox.shrink(),
       emptyState: widget.emptyState,
@@ -325,6 +331,17 @@ class _ChatConversationState extends State<ChatConversation> {
       return NyxGalgameStage(
         header: widget.header,
         speaker: turn.speakerLabel,
+        speakerAvatar: turn.isUser
+            ? PersonaAvatar(name: turn.speakerLabel, size: 40)
+            : CharacterPortrait(
+                name: turn.speakerLabel,
+                image: turn.portrait,
+                width: 40,
+                height: 40,
+                radius: 20,
+                canOpen: false,
+                showZoomIcon: false,
+              ),
         text: turn.textAt(index),
         reasoning:
             turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
@@ -336,6 +353,8 @@ class _ChatConversationState extends State<ChatConversation> {
         onNextReply: _replyStep(turn, 1),
         onOpenBacklog: _openBacklog,
         onEdit: turn.onEdit,
+        onContinue: turn.onContinue,
+        onCopy: turn.onCopy,
         onMessageActions: () => turn.showContextSheet(context),
         onReveal: turn.onReveal,
         background: widget.stageBackground,
@@ -344,7 +363,7 @@ class _ChatConversationState extends State<ChatConversation> {
         draftEditor: editor,
         draftFocus: _draftFocus,
         keepReplyOpen: _expanded || _draftFocus.hasFocus,
-        onExpandDraft: _openEditor,
+        onExpandDraft: widget.allowExpand ? _openEditor : null,
         onSend: widget.onSend,
         onSubmit: widget.onSubmit == null ? null : _submit,
         onStop: widget.onStop,
@@ -353,6 +372,7 @@ class _ChatConversationState extends State<ChatConversation> {
         status: widget.status,
         statusLabel: turn.statusLabel,
         pluginPanel: widget.pluginPanel,
+        bottomOverlay: widget.bottomOverlay,
       );
     }
 
@@ -375,7 +395,7 @@ class _ChatConversationState extends State<ChatConversation> {
                 ChatComposer(
                   controller: _draft,
                   editor: editor,
-                  onExpand: _openEditor,
+                  onExpand: widget.allowExpand ? _openEditor : null,
                   onOpenActions: widget.onOpenActions,
                   onSend: widget.onSend,
                   onSubmit: widget.onSubmit == null ? null : _submit,

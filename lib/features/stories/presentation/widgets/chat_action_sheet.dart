@@ -1,6 +1,7 @@
 // 以图标宫格与快捷短语列表展示写作插入和续写/代写等动作，未满足条件时清晰禁用。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 
 import 'chat_resource_catalog.dart';
@@ -41,9 +42,7 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
     if (inserted) {
       Navigator.of(context).pop();
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('短语不可用，请重新读取或检查会话选择')),
-      );
+      showNyxNotice(context, '短语不可用，请重新读取或检查会话选择', isError: true);
     }
   }
 

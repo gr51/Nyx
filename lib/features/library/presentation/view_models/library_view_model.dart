@@ -45,6 +45,7 @@ class LibraryViewModel extends ChangeNotifier {
   LibraryFilter get filter => _filter;
   bool get loadFailed => _loadFailed;
   bool get testLoadFailed => _testLoadFailed;
+  bool get hasTestCharacters => _testDefaults.isNotEmpty;
   bool get loading => _loading;
   bool get organizationLoadFailed => _organizationLoadFailed;
   bool get favoritesOnly => _favoritesOnly;

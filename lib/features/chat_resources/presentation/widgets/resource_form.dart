@@ -141,21 +141,26 @@ class ResourceTextField extends StatelessWidget {
   final bool labelOnly;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        NyxFieldLabel(label),
-        TextFormField(
-          controller: controller,
-          focusNode: focusNode,
-          minLines: lines,
-          maxLines: lines == 1 ? 1 : lines + 4,
-          maxLength: max,
-          keyboardType:
-              lines > 1 ? TextInputType.multiline : TextInputType.text,
-          decoration: InputDecoration(hintText: '填写$label'),
+  Widget build(BuildContext context) {
+    final min = lines > 2 ? 2 : lines;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          NyxFieldLabel(label),
+          TextFormField(
+            controller: controller,
+            focusNode: focusNode,
+            minLines: min,
+            maxLines: lines == 1 ? 1 : min + 4,
+            maxLength: max,
+            keyboardType:
+                lines > 1 ? TextInputType.multiline : TextInputType.text,
+            decoration: InputDecoration(
+              hintText: '填写$label',
+              counterText: '',
+            ),
           validator: (value) {
             final text = value ?? '';
             if (text.trim().isEmpty) return '请填写$label';
@@ -170,4 +175,5 @@ class ResourceTextField extends StatelessWidget {
       ],
     ),
   );
+  }
 }

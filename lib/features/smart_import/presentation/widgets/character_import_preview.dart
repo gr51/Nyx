@@ -59,11 +59,11 @@ class CharacterImportPreview extends StatelessWidget {
                   Text(card.hasLorebook ? '$format · 含世界书' : format),
                   if (card.tags.isNotEmpty)
                     Text(card.tags.join('、'), style: theme.textTheme.bodySmall),
-                  if (portrait == null && showPortraitAction)
+                  if (showPortraitAction && onChoosePortrait != null)
                     TextButton.icon(
                       onPressed: onChoosePortrait,
                       icon: const Icon(Icons.add_photo_alternate_outlined),
-                      label: const Text('选择头像'),
+                      label: Text(portrait == null ? '选择头像' : '更换头像'),
                     ),
                 ],
               ),

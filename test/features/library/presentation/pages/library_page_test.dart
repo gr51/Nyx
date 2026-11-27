@@ -8,6 +8,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_organization.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
+import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/library/presentation/widgets/library_character_tile.dart';
 
@@ -45,21 +46,13 @@ void main() {
         onOpenSettings: () {},
       );
       expect(find.byTooltip('取消收藏林渡'), findsOneWidget);
-      final filter = find.widgetWithText(FilterChip, '收藏');
-      await tester.tap(filter);
-      await _pump(tester);
-      expect(find.text('林渡'), findsOneWidget);
+      expect(find.widgetWithText(FilterChip, '收藏'), findsNothing);
       final remove = find.byTooltip('取消收藏林渡');
       await tester.ensureVisible(remove);
       await tester.tap(remove);
       await _pump(tester);
-      expect(find.text('没有找到符合条件的角色'), findsOneWidget);
-      expect(find.text('0 / 1 个角色'), findsOneWidget);
-      final reset = find.text('重置筛选');
-      await tester.ensureVisible(reset);
-      await tester.tap(reset);
-      await _pump(tester);
-      expect(find.text('林渡'), findsOneWidget);
+      expect(find.byTooltip('收藏林渡'), findsOneWidget);
+      expect(repository.organization['lin-du']!.isFavorite, isFalse);
       expect(selections, 0);
     },
   );
@@ -157,22 +150,27 @@ void main() {
           .card
           .id;
       expect(firstCardId(), zulu.id);
+      await tester.ensureVisible(find.byTooltip('角色排序'));
       await tester.tap(find.byTooltip('角色排序'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('名称排序'));
       await tester.pumpAndSettle();
       expect(firstCardId(), alpha.id);
+      await tester.ensureVisible(find.byTooltip('角色排序'));
       await tester.tap(find.byTooltip('角色排序'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('收藏优先'));
       await tester.pumpAndSettle();
       expect(firstCardId(), 'lin-du');
+      await tester.ensureVisible(find.byTooltip('筛选来源'));
       await tester.tap(find.byTooltip('筛选来源'));
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(PopupMenuItem<String>, '测试'), findsNothing);
       await tester.tap(find.widgetWithText(PopupMenuItem<String>, '已导入'));
       await tester.pumpAndSettle();
       expect(firstCardId(), alpha.id);
       expect(find.text('2 / 3 个角色'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('筛选来源'));
       await tester.tap(find.byTooltip('筛选来源'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(PopupMenuItem<String>, '内置'));
@@ -182,6 +180,7 @@ void main() {
       await tester.tap(find.text('重置筛选'));
       await tester.pumpAndSettle();
       expect(find.text('3 / 3 个角色'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('角色排序'));
       await tester.tap(find.byTooltip('角色排序'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('名称排序'));
@@ -295,7 +294,7 @@ void main() {
     );
 
     expect(find.text('林渡'), findsOneWidget);
-    final importAction = find.widgetWithText(TextButton, '导入角色卡');
+    final importAction = find.byTooltip('导入角色卡');
     await tester.ensureVisible(importAction);
     await _pumpUi(tester);
     expect(
@@ -340,7 +339,7 @@ void main() {
       );
 
       final name = find.text(draft.card.name);
-      final import = find.widgetWithText(TextButton, '导入角色卡');
+      final import = find.byTooltip('导入角色卡');
       expect(name, findsNothing);
       await tester.tap(import);
       await _pump(tester);
@@ -364,11 +363,13 @@ void main() {
         ('V3 角色卡', true),
         ('V2 角色卡', false),
         ('含世界书', true),
-        ('全部', true),
+        ('全部类型', true),
       ]) {
-        final tab = find.widgetWithText(ChoiceChip, label);
-        await tester.ensureVisible(tab);
-        await tester.tap(tab);
+        final filterMenu = find.byTooltip('筛选类型');
+        await tester.ensureVisible(filterMenu);
+        await tester.tap(filterMenu);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PopupMenuItem<LibraryFilter>, label));
         await _pump(tester);
         expect(name, visible ? findsOneWidget : findsNothing);
       }
@@ -427,7 +428,7 @@ void main() {
           expect(tester.widget<TextField>(field).controller!.text, isEmpty);
           expect(find.text('林渡'), findsOneWidget);
 
-          final importAction = find.widgetWithText(TextButton, '导入角色卡');
+          final importAction = find.byTooltip('导入角色卡');
           await tester.ensureVisible(importAction);
           await tester.tap(importAction);
           await _pump(tester);
@@ -454,15 +455,18 @@ void main() {
             onOpenSettings: () {},
           );
 
-          for (final label in ['全部', 'V3 角色卡', 'V2 角色卡', '含世界书']) {
-            final tab = find.widgetWithText(ChoiceChip, label);
-            expect(tab, findsOneWidget);
-            await tester.ensureVisible(tab);
+          for (final label in ['全部类型', 'V3 角色卡', 'V2 角色卡', '含世界书']) {
+            final filterMenu = find.byTooltip('筛选类型');
+            expect(filterMenu, findsOneWidget);
+            await tester.ensureVisible(filterMenu);
             await _pump(tester);
-            await tester.tap(tab);
+            await tester.tap(filterMenu);
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.widgetWithText(PopupMenuItem<LibraryFilter>, label),
+            );
             await _pump(tester);
-            expect(tester.widget<ChoiceChip>(tab).selected, isTrue);
-            if (label == '全部') {
+            if (label == '全部类型') {
               expect(find.text('林渡'), findsOneWidget);
             } else {
               expect(find.text('林渡'), findsNothing);

@@ -86,7 +86,10 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
             controller: _name,
             maxLength: PersonaLimits.name,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: '如 旅人 / 侦探 / 自己'),
+            decoration: const InputDecoration(
+              hintText: '如 旅人 / 侦探 / 自己',
+              counterText: '',
+            ),
             validator: _checkName,
           ),
           const SizedBox(height: 14),
@@ -94,12 +97,13 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
           TextFormField(
             key: const Key('persona-description'),
             controller: _description,
-            minLines: 6,
-            maxLines: 14,
+            minLines: 3,
+            maxLines: 8,
             maxLength: PersonaLimits.description,
             keyboardType: TextInputType.multiline,
             decoration: const InputDecoration(
               hintText: '描述角色外貌、性格、身份与和角色的关系…',
+              counterText: '',
             ),
             validator: _checkDescription,
           ),

@@ -15,6 +15,7 @@ class SettingsPage extends StatelessWidget {
     this.onOpenTrash,
     this.onOpenStorage,
     this.onOpenUsageStats,
+    this.onOpenOnboarding,
   });
 
   final ThemeMode themeMode;
@@ -28,6 +29,7 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onOpenTrash;
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenUsageStats;
+  final VoidCallback? onOpenOnboarding;
 
   @override
   Widget build(BuildContext context) {
@@ -218,18 +220,41 @@ class SettingsPage extends StatelessWidget {
             ],
             const SizedBox(height: 24),
             Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                leading: Icon(
-                  Icons.memory_outlined,
-                  color: colors.onSurfaceVariant,
-                ),
-                title: const Text('内核诊断'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: onOpenKernelDiagnosis,
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  if (onOpenOnboarding != null) ...[
+                    ListTile(
+                      key: const Key('settings-onboarding'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      leading: Icon(
+                        Icons.explore_outlined,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      title: const Text('查看新手引导'),
+                      subtitle: const Text('分步检查角色与模型配置'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: onOpenOnboarding,
+                    ),
+                    const Divider(height: 1),
+                  ],
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    leading: Icon(
+                      Icons.memory_outlined,
+                      color: colors.onSurfaceVariant,
+                    ),
+                    title: const Text('内核诊断'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: onOpenKernelDiagnosis,
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 24),

@@ -1,4 +1,5 @@
-// 验证快捷短语选择只属于当前会话，两个入口都仅编辑草稿，不触发发送。
+// 验证快捷短语与格式插入动作，均仅编辑草稿并唤起键盘将光标留在符号中间。
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -118,6 +119,83 @@ void main() {
     expect(stored.turns, isEmpty);
     expect(connections.loadAttempts, loadsBeforePageAction);
     expect(transport.calls, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await transport.dispose();
+  });
+
+  testWidgets('插入动作与插入对话后自动聚焦输入框、请求唤起键盘并将光标留在符号中间', (tester) async {
+    final textInputMethods = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.textInput, (call) async {
+          textInputMethods.add(call.method);
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.textInput, null);
+    });
+
+    final connections = MemoryModelConnectionRepository();
+    final transport = MemoryChatGenerationRepository();
+    final sessions = MemoryChatSessionRepository();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.paperInk),
+        home: ChatPage(
+          initialCharacter: builtInCharacters.single,
+          connectionRepository: connections,
+          generationRepository: transport,
+          sessionRepository: sessions,
+          resourceRepository: _ReadOnlyCatalog(),
+          onOpenHistory: () {},
+          onOpenSessionContext: () {},
+          onOpenCharacters: () async => null,
+          onOpenStudio: () {},
+          onOpenComposerActions: () {},
+          onOpenImport: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final fieldFinder = find.byType(TextField);
+    TextField draftField() => tester.widget<TextField>(fieldFinder);
+
+    textInputMethods.clear();
+    await tester.tap(find.byTooltip('快捷动作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('插入动作'));
+    await tester.pumpAndSettle();
+
+    expect(draftField().controller!.text, '**');
+    expect(
+      draftField().controller!.selection,
+      const TextSelection.collapsed(offset: 1),
+    );
+    expect(draftField().focusNode!.hasFocus, isTrue);
+    expect(textInputMethods, contains('TextInput.show'));
+
+    draftField().controller!.value = const TextEditingValue(
+      text: '她抬头',
+      selection: TextSelection.collapsed(offset: 3),
+    );
+    draftField().focusNode!.unfocus();
+    await tester.pump();
+    textInputMethods.clear();
+
+    await tester.tap(find.byTooltip('快捷动作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('插入对话'));
+    await tester.pumpAndSettle();
+
+    expect(draftField().controller!.text, '她抬头「」');
+    expect(
+      draftField().controller!.selection,
+      const TextSelection.collapsed(offset: 4),
+    );
+    expect(draftField().focusNode!.hasFocus, isTrue);
+    expect(textInputMethods, contains('TextInput.show'));
+
     await tester.pumpWidget(const SizedBox.shrink());
     await transport.dispose();
   });

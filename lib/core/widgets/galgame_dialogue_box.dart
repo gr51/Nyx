@@ -10,6 +10,7 @@ class GalgameDialogueBox extends StatelessWidget {
     super.key,
     required this.speaker,
     required this.dialogue,
+    this.speakerAvatar,
     this.actions = const [],
     this.footer,
     this.blur,
@@ -18,6 +19,7 @@ class GalgameDialogueBox extends StatelessWidget {
 
   final String speaker;
   final Widget dialogue;
+  final Widget? speakerAvatar;
   final List<Widget> actions;
   final Widget? footer;
   final double? blur;
@@ -90,7 +92,20 @@ class GalgameDialogueBox extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   spacing: 8,
-                  children: [dialogue, ?footer],
+                  children: [
+                    if (speakerAvatar case final avatar?)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 12,
+                        children: [
+                          avatar,
+                          Expanded(child: dialogue),
+                        ],
+                      )
+                    else
+                      dialogue,
+                    ?footer,
+                  ],
                 ),
               ),
             ),

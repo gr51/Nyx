@@ -139,6 +139,15 @@ final class OnboardingViewModel extends ChangeNotifier {
     }
   }
 
+  void reopen() {
+    if (_disposed || _busy) return;
+    _loadRequest++;
+    _phase = OnboardingPhase.welcome;
+    _error = null;
+    notifyListeners();
+    unawaited(refreshModel());
+  }
+
   Future<void> complete() async {
     if (_disposed || _busy || _phase != OnboardingPhase.welcome) return;
     _selectionRequest++;

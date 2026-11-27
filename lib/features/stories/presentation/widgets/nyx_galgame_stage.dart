@@ -23,6 +23,7 @@ class NyxGalgameStage extends StatefulWidget {
     required this.replyCount,
     required this.draft,
     required this.onOpenBacklog,
+    this.speakerAvatar,
     this.background,
     this.sprite,
     this.onPreviousReply,
@@ -31,6 +32,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.onSubmit,
     this.onStop,
     this.onContinue,
+    this.onCopy,
     this.onEdit,
     this.onMessageActions,
     this.onReveal,
@@ -39,6 +41,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.statusLabel,
     this.reasoning,
     this.pluginPanel,
+    this.bottomOverlay,
     this.inputEnabled = true,
     this.draftEditor,
     this.draftFocus,
@@ -53,6 +56,7 @@ class NyxGalgameStage extends StatefulWidget {
   final int replyCount;
   final TextEditingController draft;
   final VoidCallback onOpenBacklog;
+  final Widget? speakerAvatar;
   final ImageProvider? background;
   final ImageProvider? sprite;
   final VoidCallback? onPreviousReply;
@@ -61,6 +65,7 @@ class NyxGalgameStage extends StatefulWidget {
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
   final VoidCallback? onContinue;
+  final VoidCallback? onCopy;
   final VoidCallback? onEdit;
   final VoidCallback? onMessageActions;
   final VoidCallback? onReveal;
@@ -69,6 +74,7 @@ class NyxGalgameStage extends StatefulWidget {
   final String? statusLabel;
   final String? reasoning;
   final Widget? pluginPanel;
+  final Widget? bottomOverlay;
   final bool inputEnabled;
   final Widget? draftEditor;
   final FocusNode? draftFocus;
@@ -172,7 +178,43 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             ),
           ),
         ),
-        if (!_hidden) ...[
+        if (_hidden)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.only(bottom: 18),
+              child: IgnorePointer(
+                child: Center(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: nyx.surface.withValues(alpha: 0.78),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: nyx.border.withValues(alpha: 0.7),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      child: Text(
+                        '轻点屏幕恢复对话',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: nyx.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          )
+        else ...[
           Positioned(
             left: 0,
             right: 0,
@@ -215,6 +257,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                           children: [
                             GalgameDialogueBox(
                               speaker: widget.speaker,
+                              speakerAvatar: context.nyx.showAvatar
+                                  ? widget.speakerAvatar
+                                  : null,
                               actions: [
                                 if (widget.onMessageActions != null)
                                   IconButton(
@@ -318,6 +363,15 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                       icon: const Icon(Icons.stop_rounded),
                                       label: const Text('停止生成'),
                                     ),
+                                  if (widget.onCopy != null)
+                                    TextButton.icon(
+                                      onPressed: widget.onCopy,
+                                      icon: const Icon(
+                                        Icons.content_copy_rounded,
+                                        size: 15,
+                                      ),
+                                      label: const Text('复制'),
+                                    ),
                                   TextButton(
                                     onPressed: widget.onContinue,
                                     child: const Text('继续剧情'),
@@ -344,7 +398,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                               ),
                             ?widget.status,
                             ?widget.pluginPanel,
-                            if (_replyOpen)
+                            if (_replyOpen && widget.bottomOverlay == null)
                               GalgameReplyInput(
                                 controller: widget.draft,
                                 editor: widget.draftEditor,
@@ -365,6 +419,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                   ),
                 ),
               ),
+              ?widget.bottomOverlay,
             ],
           ),
         ],

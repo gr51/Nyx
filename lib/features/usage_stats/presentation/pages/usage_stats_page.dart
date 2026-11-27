@@ -159,20 +159,40 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                         ),
                       )
                     else
-                      SizedBox(
-                        height: 150,
-                        child: CustomPaint(
-                          painter: _DailyUsageBarPainter(
-                            daily: summary.daily,
-                            inputColor: colors.primary.withValues(alpha: 0.45),
-                            outputColor: colors.primary,
-                            axisColor: colors.outlineVariant,
-                            labelStyle: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                              fontSize: 10,
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final width = summary.daily.length > 14
+                              ? math.max(
+                                  constraints.maxWidth,
+                                  summary.daily.length * 36.0,
+                                )
+                              : constraints.maxWidth;
+                          final chart = SizedBox(
+                            width: width,
+                            height: 150,
+                            child: CustomPaint(
+                              painter: _DailyUsageBarPainter(
+                                daily: summary.daily,
+                                inputColor:
+                                    colors.primary.withValues(alpha: 0.45),
+                                outputColor: colors.primary,
+                                axisColor: colors.outlineVariant,
+                                labelStyle: theme.textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 10,
+                                    ),
+                              ),
                             ),
-                          ),
-                        ),
+                          );
+                          return summary.daily.length > 14
+                              ? SingleChildScrollView(
+                                  scrollDirection: Axis.horizontal,
+                                  reverse: true,
+                                  child: chart,
+                                )
+                              : chart;
+                        },
                       ),
                   ],
                 ),
@@ -253,9 +273,7 @@ class _DailyUsageBarPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (daily.isEmpty) return;
-    final items = daily.length > 14
-        ? daily.sublist(daily.length - 14)
-        : daily;
+    final items = daily;
     const labelHeight = 20.0;
     final chartHeight = math.max(16.0, size.height - labelHeight - 6);
     final baselineY = chartHeight;

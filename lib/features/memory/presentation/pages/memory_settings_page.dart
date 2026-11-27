@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -214,8 +215,12 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                             ),
                           ),
                           TextButton(
-                            onPressed: model.load,
-                            child: const Text('重新读取'),
+                            onPressed: model.hasPendingRetry
+                                ? model.retry
+                                : model.load,
+                            child: Text(
+                              model.hasPendingRetry ? '重试保存' : '重新读取',
+                            ),
                           ),
                         ],
                       ),
@@ -497,7 +502,13 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                         color: theme.colorScheme.error,
                       ),
                       onPressed: editable
-                          ? () {
+                          ? () async {
+                              final confirmed = await confirmDelete(
+                                context,
+                                '这条记忆条目',
+                                message: '将永久删除这条会话记忆，此操作无法撤销。',
+                              );
+                              if (!confirmed || !mounted) return;
                               final next = [...model.entries]
                                 ..removeWhere((item) => item.id == entry.id);
                               unawaited(model.saveEntries(next));

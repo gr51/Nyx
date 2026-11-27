@@ -66,4 +66,60 @@ void main() {
     expect(find.text('3 / 3'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('新建角色默认折叠高级提示词与创作者分组，有内容时自动展开', (tester) async {
+    final emptyDraft = CharacterEditorViewModel(_FakeCharacterRepository(), null);
+    addTearDown(emptyDraft.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.paperInk),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: CharacterCardFields(draft: emptyDraft),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('基础设定'), findsOneWidget);
+    expect(find.text('提示词与高级设定'), findsOneWidget);
+    expect(find.text('创作者信息'), findsOneWidget);
+    expect(find.text('系统提示词').hitTestable(), findsNothing);
+    expect(find.text('创作者备注').hitTestable(), findsNothing);
+
+    await tester.ensureVisible(find.text('提示词与高级设定'));
+    await tester.tap(find.text('提示词与高级设定'));
+    await tester.pumpAndSettle();
+    expect(find.text('系统提示词').hitTestable(), findsOneWidget);
+
+    final filledDraft = CharacterEditorViewModel(
+      _FakeCharacterRepository(),
+      const CharacterCard(
+        id: 'char-2',
+        name: '林渡',
+        description: '说明',
+        tags: [],
+        openingMessage: '开场白',
+        systemPrompt: '系统指令',
+        source: TestCharacterSource.imported,
+      ),
+    );
+    addTearDown(filledDraft.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.paperInk),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: CharacterCardFields(draft: filledDraft),
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('系统提示词'));
+    expect(find.text('系统提示词').hitTestable(), findsOneWidget);
+  });
 }

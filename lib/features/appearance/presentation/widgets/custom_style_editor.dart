@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/appearance_defaults.dart';
 import '../../domain/models/custom_bubble_style.dart';
@@ -119,13 +120,14 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                   : '仅在气泡排版生效，不运行脚本。会话自定义配色与圆角优先。',
               style: theme.textTheme.bodySmall,
             ),
+            const NyxFieldLabel('气泡 CSS'),
             TextField(
               controller: _input,
               enabled: loaded,
               readOnly: saving,
               onChanged: _edit,
-              minLines: 6,
-              maxLines: 10,
+              minLines: 3,
+              maxLines: 7,
               keyboardType: TextInputType.multiline,
               autocorrect: false,
               enableSuggestions: false,
@@ -135,8 +137,6 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                 fontFamily: 'monospace',
               ),
               decoration: InputDecoration(
-                labelText: '气泡 CSS',
-                alignLabelWithHint: true,
                 hintText: '.msg-bubble {\n  border-radius: 24px;\n}',
                 hintMaxLines: 3,
                 errorText: _draft.error,

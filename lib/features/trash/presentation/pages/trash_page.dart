@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
@@ -154,16 +155,16 @@ class _TrashPageState extends State<TrashPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final canRestore = widget.onRestoreItem != null;
     return NyxPageScaffold(
       title: '回收站',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+            child: Row(
               children: [
                 for (final category in <TrashItemCategory?>[
                   null,
@@ -174,7 +175,6 @@ class _TrashPageState extends State<TrashPage> {
                     label: Text(_categoryLabel(category)),
                     selected: _filter == category,
                     showCheckmark: false,
-                    visualDensity: VisualDensity.compact,
                     onSelected: _busy
                         ? null
                         : (_) {
@@ -193,6 +193,14 @@ class _TrashPageState extends State<TrashPage> {
                 : ListView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                     children: [
+                      if (!canRestore) ...[
+                        const NyxNoticeBanner(
+                          informational: true,
+                          icon: Icons.info_outline_rounded,
+                          message: '当前版本尚未接入自动恢复通道，仅可查看或永久清理。',
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       if (_error != null) ...[
                         Card(
                           color: colors.errorContainer,
@@ -236,7 +244,9 @@ class _TrashPageState extends State<TrashPage> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '软删除的对话、角色与资源会在此保留 30 天，随时可恢复。',
+                                  canRestore
+                                      ? '软删除的对话、角色与资源会在此保留 30 天，随时可恢复。'
+                                      : '当前版本暂无可清理的回收站条目。',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
@@ -271,13 +281,17 @@ class _TrashPageState extends State<TrashPage> {
                                     children: [
                                       IconButton(
                                         key: Key('trash-restore-${item.id}'),
-                                        tooltip: '恢复',
-                                        onPressed: _busy
+                                        tooltip: canRestore ? '恢复' : '暂不支持恢复',
+                                        onPressed: _busy || !canRestore
                                             ? null
                                             : () => _restore(item),
                                         icon: Icon(
                                           Icons.restore_rounded,
-                                          color: colors.primary,
+                                          color: canRestore
+                                              ? colors.primary
+                                              : colors.onSurface.withValues(
+                                                  alpha: 0.38,
+                                                ),
                                         ),
                                       ),
                                       IconButton(

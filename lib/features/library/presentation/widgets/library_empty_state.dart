@@ -1,4 +1,4 @@
-// 展示角色库为空或筛选无结果时的说明，并提供角色导入入口。
+// 展示角色库为空或筛选无结果时的说明，并提供角色导入或重置筛选入口。
 import 'package:material_ui/material_ui.dart';
 
 /// Describes an empty library or a search with no matches.
@@ -7,10 +7,12 @@ class LibraryEmptyState extends StatelessWidget {
     super.key,
     required this.onImport,
     this.hasConstraints = false,
+    this.onResetFilters,
   });
 
   final VoidCallback onImport;
   final bool hasConstraints;
+  final VoidCallback? onResetFilters;
 
   @override
   Widget build(BuildContext context) {
@@ -58,20 +60,42 @@ class LibraryEmptyState extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 28),
-              FilledButton.icon(
-                onPressed: onImport,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(176, 48),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
+              if (hasConstraints && onResetFilters != null) ...[
+                FilledButton.icon(
+                  onPressed: onResetFilters,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(176, 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
                   ),
-                  visualDensity: VisualDensity.standard,
-                  tapTargetSize: MaterialTapTargetSize.padded,
+                  icon: const Icon(Icons.filter_alt_off_outlined, size: 20),
+                  label: const Text('清除筛选条件', textAlign: TextAlign.center),
                 ),
-                icon: const Icon(Icons.file_upload_outlined, size: 20),
-                label: const Text('导入角色卡', textAlign: TextAlign.center),
-              ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: onImport,
+                  icon: const Icon(Icons.file_upload_outlined, size: 18),
+                  label: const Text('导入角色卡', textAlign: TextAlign.center),
+                ),
+              ] else
+                FilledButton.icon(
+                  onPressed: onImport,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(176, 48),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  icon: const Icon(Icons.file_upload_outlined, size: 20),
+                  label: const Text('导入角色卡', textAlign: TextAlign.center),
+                ),
             ],
           ),
         ),

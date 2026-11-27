@@ -1,67 +1,110 @@
-// 在会话列表提供显式文件交换入口及简短失败反馈。
+// 在更多资源或会话列表提供显式聊天文件交换入口及简短失败反馈。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 class ChatTransferActions extends StatelessWidget {
-  const ChatTransferActions({super.key, this.onImport, this.onExportJsonl, this.onExportText, this.onExportMarkdown, this.error});
+  const ChatTransferActions({
+    super.key,
+    this.onImport,
+    this.onExportJsonl,
+    this.onExportText,
+    this.onExportMarkdown,
+    this.error,
+    this.asDrawerTile = false,
+  });
+
   final VoidCallback? onImport;
   final VoidCallback? onExportJsonl;
   final VoidCallback? onExportText;
   final VoidCallback? onExportMarkdown;
   final String? error;
+  final bool asDrawerTile;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final enabled = onImport != null ||
+    final nyx = context.nyx;
+    final enabled =
+        onImport != null ||
         onExportJsonl != null ||
         onExportText != null ||
         onExportMarkdown != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.7),
-              width: 0.8,
-            ),
-          ),
-          child: PopupMenuButton<String>(
-            tooltip: '聊天文件',
-            enabled: enabled,
-            borderRadius: BorderRadius.circular(12),
-            onSelected: (value) {
-              if (value == 'import') onImport?.call();
-              if (value == 'export') onExportJsonl?.call();
-              if (value == 'txt') onExportText?.call();
-              if (value == 'md') onExportMarkdown?.call();
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'import',
-                enabled: onImport != null,
-                child: const Text('导入聊天 JSONL'),
+    final menuButton = PopupMenuButton<String>(
+      tooltip: '聊天文件',
+      enabled: enabled,
+      borderRadius: BorderRadius.circular(12),
+      position: PopupMenuPosition.under,
+      onSelected: (value) {
+        if (value == 'import') onImport?.call();
+        if (value == 'export') onExportJsonl?.call();
+        if (value == 'txt') onExportText?.call();
+        if (value == 'md') onExportMarkdown?.call();
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem(
+          value: 'import',
+          enabled: onImport != null,
+          child: const Text('导入聊天 JSONL'),
+        ),
+        PopupMenuItem(
+          value: 'export',
+          enabled: onExportJsonl != null,
+          child: const Text('导出聊天 JSONL'),
+        ),
+        PopupMenuItem(
+          value: 'txt',
+          enabled: onExportText != null,
+          child: const Text('导出原文 TXT'),
+        ),
+        PopupMenuItem(
+          value: 'md',
+          enabled: onExportMarkdown != null,
+          child: const Text('导出原文 Markdown'),
+        ),
+      ],
+      child: asDrawerTile
+          ? Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_zip_outlined,
+                    size: 20,
+                    color: enabled ? nyx.muted : theme.disabledColor,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '聊天文件',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: enabled ? nyx.text : theme.disabledColor,
+                          ),
+                        ),
+                        Text(
+                          '导入或导出对话记录',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: enabled
+                        ? nyx.muted.withValues(alpha: 0.72)
+                        : theme.disabledColor,
+                  ),
+                ],
               ),
-              PopupMenuItem(
-                value: 'export',
-                enabled: onExportJsonl != null,
-                child: const Text('导出聊天 JSONL'),
-              ),
-              PopupMenuItem(
-                value: 'txt',
-                enabled: onExportText != null,
-                child: const Text('导出原文 TXT'),
-              ),
-              PopupMenuItem(
-                value: 'md',
-                enabled: onExportMarkdown != null,
-                child: const Text('导出原文 Markdown'),
-              ),
-            ],
-            child: SizedBox(
+            )
+          : SizedBox(
               height: 40,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -92,11 +135,34 @@ class ChatTransferActions extends StatelessWidget {
                 ),
               ),
             ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (asDrawerTile)
+          menuButton
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: colors.outlineVariant.withValues(alpha: 0.7),
+                width: 0.8,
+              ),
+            ),
+            child: menuButton,
           ),
-        ),
         if (error != null)
           Padding(
-            padding: const EdgeInsets.only(top: 6),
+            padding: EdgeInsetsDirectional.fromSTEB(
+              asDrawerTile ? 14 : 0,
+              4,
+              asDrawerTile ? 14 : 0,
+              asDrawerTile ? 8 : 0,
+            ),
             child: Semantics(
               liveRegion: true,
               child: Text(error!, style: TextStyle(color: colors.error)),

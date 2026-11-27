@@ -22,6 +22,7 @@ void main() {
           emptyState: const SizedBox.shrink(),
           onOpenActions: () {},
           draftController: draft,
+          allowExpand: true,
           onSubmit: (text) { submissions.add(text); return false; },
         )),
       ));

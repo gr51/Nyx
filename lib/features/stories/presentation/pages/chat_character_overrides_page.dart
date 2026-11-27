@@ -44,24 +44,78 @@ class _ChatCharacterOverridesPageState extends State<ChatCharacterOverridesPage>
   Widget build(BuildContext context) => PopScope(canPop: !_saving,
     child: ListenableBuilder(listenable: _draft, builder: (context, _) => Scaffold(
       appBar: AppBar(title: const Text('角色提示词')),
-      body: ListView(padding: const EdgeInsets.all(20), children: [
-        for (final field in ChatCharacterField.values) ...[
-          SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,
-            title: Text(switch (field) { ChatCharacterField.description => '描述',
-              ChatCharacterField.personality => '性格', ChatCharacterField.scenario => '场景' }),
-            subtitle: Text(_draft.field(field) == null ? '沿用角色卡' : '仅此会话'),
-            value: _draft.field(field) != null,
-            onChanged: widget.canApply && !_saving ? (enabled) {
-              _draft.setField(field, enabled ? _controllers[field]!.text : null);
-            } : null),
-          TextField(controller: _controllers[field], minLines: 3, maxLines: 8,
-            maxLength: 64 * 1024, enabled: _draft.field(field) != null && widget.canApply && !_saving,
-            onChanged: (text) => _draft.setField(field, text),
-            decoration: const InputDecoration(border: OutlineInputBorder(), hintText: '留空表示清空此字段')),
-          const SizedBox(height: 16),
-        ],
-        if (!_draft.value.isValid) const Text('内容过长或包含空字符'),
-        if (_failed) const Text('未保存或设置已变化，请重试。'),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          for (final field in ChatCharacterField.values) ...[
+            Card.outlined(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SwitchListTile.adaptive(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        switch (field) {
+                          ChatCharacterField.description => '描述',
+                          ChatCharacterField.personality => '性格',
+                          ChatCharacterField.scenario => '场景',
+                        },
+                      ),
+                      subtitle: Text(
+                        _draft.field(field) == null ? '沿用角色卡' : '仅此会话',
+                      ),
+                      value: _draft.field(field) != null,
+                      onChanged: widget.canApply && !_saving
+                          ? (enabled) {
+                              _draft.setField(
+                                field,
+                                enabled ? _controllers[field]!.text : null,
+                              );
+                            }
+                          : null,
+                    ),
+                    if (_draft.field(field) != null) ...[
+                      const SizedBox(height: 6),
+                      TextField(
+                        controller: _controllers[field],
+                        minLines: 2,
+                        maxLines: 5,
+                        maxLength: 64 * 1024,
+                        enabled: widget.canApply && !_saving,
+                        onChanged: (text) => _draft.setField(field, text),
+                        decoration: const InputDecoration(
+                          hintText: '留空表示清空此字段',
+                          counterText: '',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        if (!_draft.value.isValid)
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              '内容过长或包含空字符',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        if (_failed)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                '未保存或设置已变化，请重试。',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         FilledButton(onPressed: widget.canApply && !_saving && _draft.value.isValid ? _apply : null,
           child: const Text('应用')),

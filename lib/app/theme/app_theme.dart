@@ -26,8 +26,8 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
   )!;
   final inputStroke = Color.lerp(
     nyx.border,
-    nyx.muted,
-    isDark ? 0.48 : 0.62,
+    nyx.text,
+    isDark ? 0.36 : 0.48,
   )!;
   final inputFill = Color.lerp(
     nyx.surface,
@@ -47,6 +47,7 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     onSecondaryContainer: nyx.text,
     surface: nyx.surface,
     onSurface: nyx.text,
+    onSurfaceVariant: nyx.muted,
     surfaceContainerLowest: isDark ? nyx.bg : nyx.surface,
     surfaceContainerLow: surfaceLow,
     surfaceContainer: surfaceMid,
@@ -79,12 +80,56 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     borderSide: BorderSide(color: inputStroke, width: 1),
   );
 
+  final menuShadow = nyx.text.withValues(alpha: isDark ? 0.45 : 0.12);
+  final menuShape = RoundedRectangleBorder(
+    borderRadius: const BorderRadius.all(Radius.circular(14)),
+    side: BorderSide(color: nyx.border),
+  );
+  final menuStyle = MenuStyle(
+    backgroundColor: WidgetStatePropertyAll(nyx.surface),
+    surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+    elevation: const WidgetStatePropertyAll(6),
+    shadowColor: WidgetStatePropertyAll(menuShadow),
+    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)),
+    shape: WidgetStatePropertyAll(menuShape),
+  );
+
   return ThemeData(
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
     scaffoldBackgroundColor: nyx.bg,
-    canvasColor: nyx.bg,
+    canvasColor: nyx.surface,
+    drawerTheme: DrawerThemeData(
+      backgroundColor: nyx.bg,
+      surfaceTintColor: Colors.transparent,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: nyx.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: menuShadow,
+      menuPadding: const EdgeInsets.symmetric(vertical: 6),
+      shape: menuShape,
+      textStyle: textTheme.bodyMedium?.copyWith(color: nyx.text),
+      labelTextStyle: WidgetStatePropertyAll(
+        textTheme.bodyMedium?.copyWith(color: nyx.text),
+      ),
+    ),
+    menuTheme: MenuThemeData(style: menuStyle),
+    dropdownMenuTheme: DropdownMenuThemeData(
+      menuStyle: menuStyle,
+      textStyle: textTheme.bodyMedium?.copyWith(color: nyx.text),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: nyx.surface,
+      contentTextStyle: textTheme.bodyMedium?.copyWith(color: nyx.text),
+      actionTextColor: nyx.accent,
+      closeIconColor: nyx.muted,
+      elevation: 6,
+      behavior: SnackBarBehavior.floating,
+      shape: menuShape,
+    ),
     cardColor: nyx.surface,
     dividerColor: nyx.border,
     hintColor: nyx.muted,
@@ -135,7 +180,7 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
       filled: true,
       fillColor: inputFill,
       hoverColor: nyx.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       hintStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
       labelStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
       floatingLabelStyle: textTheme.labelMedium?.copyWith(

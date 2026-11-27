@@ -79,6 +79,8 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
             key: ValueKey(('preset-order', _model.selectedOrder, _orderAttempt)),
             initialValue: _model.selectedOrder,
             isExpanded: true,
+            borderRadius: BorderRadius.circular(14),
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
             decoration: const InputDecoration(labelText: '提示词顺序'),
             items: [
               for (final (index, owner) in _model.owners.indexed)

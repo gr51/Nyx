@@ -84,6 +84,10 @@ class _TypographySettingsControlsState
               selected: context.nyx.readingFont,
               onChanged: widget.onReadingFontChanged,
             ),
+            const AppearanceSectionHeading(
+              '预览配色（仅用于本页预览）',
+              detail: '实际对话配色跟随主题预设',
+            ),
             PreviewColorControl(
               label: '引号对话高亮色 (“…”)',
               selected: _quote,

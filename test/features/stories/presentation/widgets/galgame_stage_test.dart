@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_conversation.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_dialogue_message.dart';
 import 'package:nyx/features/stories/presentation/widgets/galgame_dialogue_box.dart';
@@ -167,6 +168,36 @@ void main() {
     expect(find.text('测试空态'), findsOneWidget);
     expect(find.byTooltip('发送（暂不可用）'), findsOneWidget);
   });
+
+  testWidgets('视觉小说对话处显示角色头像并响应显示头像开关', (tester) async {
+    const portrait = AssetImage('assets/brand/nyx_static_icon.png');
+    final showAvatar = ValueNotifier(true);
+    addTearDown(showAvatar.dispose);
+    await _pumpConversation(
+      tester,
+      showAvatar: showAvatar,
+      messages: const [
+        ChatDialogueMessage(
+          body: _original,
+          isUser: false,
+          speaker: _speaker,
+          portrait: portrait,
+        ),
+      ],
+    );
+
+    final dialogueBox = find.byType(GalgameDialogueBox);
+    final avatarFinder = find.descendant(
+      of: dialogueBox,
+      matching: find.byType(CharacterPortrait),
+    );
+    expect(avatarFinder, findsOneWidget);
+    expect(tester.widget<CharacterPortrait>(avatarFinder).image, portrait);
+
+    showAvatar.value = false;
+    await tester.pumpAndSettle();
+    expect(avatarFinder, findsNothing);
+  });
 }
 
 IconButton _replyArrow(WidgetTester tester, String label) =>
@@ -192,10 +223,14 @@ Future<ValueNotifier<NyxLayoutMode>> _pumpConversation(
   double textScale = 1,
   bool disableAnimations = false,
   bool withArt = false,
+  ValueNotifier<bool>? showAvatar,
   List<Widget> messages = _messages,
   ValueChanged<String>? onSend,
 }) async {
   final layout = ValueNotifier(NyxLayoutMode.galgame);
+  final listenable = showAvatar == null
+      ? layout
+      : Listenable.merge([layout, showAvatar]);
   addTearDown(() {
     layout.dispose();
     tester.view.resetDevicePixelRatio();
@@ -211,8 +246,8 @@ Future<ValueNotifier<NyxLayoutMode>> _pumpConversation(
       FakeAccessibilityFeatures(disableAnimations: disableAnimations);
   const artwork = AssetImage('assets/brand/nyx_static_icon.png');
   await tester.pumpWidget(
-    ValueListenableBuilder<NyxLayoutMode>(
-      valueListenable: layout,
+    AnimatedBuilder(
+      animation: listenable,
       child: Scaffold(
         body: ChatConversation(
           header: const Text('测试页头'),
@@ -224,8 +259,13 @@ Future<ValueNotifier<NyxLayoutMode>> _pumpConversation(
           onSend: onSend,
         ),
       ),
-      builder: (context, mode, child) => MaterialApp(
-        theme: buildNyxTheme(NyxTheme.paperInk.copyWith(layoutMode: mode)),
+      builder: (context, child) => MaterialApp(
+        theme: buildNyxTheme(
+          NyxTheme.paperInk.copyWith(
+            layoutMode: layout.value,
+            showAvatar: showAvatar?.value ?? true,
+          ),
+        ),
         themeAnimationDuration: Duration.zero,
         home: child,
       ),

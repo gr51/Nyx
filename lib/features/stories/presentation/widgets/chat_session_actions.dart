@@ -1,6 +1,7 @@
 // 为指定会话提供重命名和确认删除，失败时保留操作入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import '../../domain/models/chat_session.dart';
 
@@ -17,7 +18,6 @@ class ChatSessionActions extends StatelessWidget {
   final bool archived;
 
   Future<void> _select(BuildContext context, bool delete) async {
-    final messenger = ScaffoldMessenger.of(context);
     final bool saved;
     if (delete) {
       final callback = onDelete;
@@ -34,37 +34,111 @@ class ChatSessionActions extends StatelessWidget {
       if (value == null || !context.mounted) return;
       saved = await callback(value);
     }
-    if (!saved && messenger.mounted) {
-      messenger.showSnackBar(SnackBar(content: Text(delete
-          ? '删除失败，对话已保留，请重试。' : '重命名未保存，请重试。')));
+    if (!saved && context.mounted) {
+      showNyxNotice(
+        context,
+        delete ? '删除失败，对话已保留，请重试。' : '重命名未保存，请重试。',
+        isError: true,
+      );
     }
   }
 
   @override
-  Widget build(BuildContext context) => PopupMenuButton<String>(
-    key: ValueKey('session-actions:${session.id}'),
-    tooltip: '对话操作',
-    icon: const Icon(Icons.more_horiz_rounded, size: 20),
-    iconSize: 20,
-    padding: EdgeInsets.zero,
-    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-    enabled: onRename != null || onDelete != null || onTogglePin != null || onToggleArchive != null,
-    onSelected: (action) async {
-      if (action == 'rename' || action == 'delete') {
-        await _select(context, action == 'delete');
-      } else if (action == 'pin') {
-        await onTogglePin?.call();
-      } else if (action == 'archive') {
-        await onToggleArchive?.call();
-      }
-    },
-    itemBuilder: (_) => [
-      if (onTogglePin != null) PopupMenuItem(value: 'pin', child: Text(pinned ? '取消置顶' : '置顶')),
-      if (onToggleArchive != null) PopupMenuItem(value: 'archive', child: Text(archived ? '取消归档' : '归档')),
-      if (onRename != null) const PopupMenuItem(value: 'rename', child: Text('重命名')),
-      if (onDelete != null) const PopupMenuItem(value: 'delete', child: Text('删除')),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuButton<String>(
+      key: ValueKey('session-actions:${session.id}'),
+      tooltip: '对话操作',
+      icon: const Icon(Icons.more_horiz_rounded, size: 20),
+      style: IconButton.styleFrom(
+        minimumSize: const Size(34, 34),
+        fixedSize: const Size(34, 34),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      constraints: const BoxConstraints(minWidth: 152, maxWidth: 220),
+      position: PopupMenuPosition.under,
+      enabled:
+          onRename != null ||
+          onDelete != null ||
+          onTogglePin != null ||
+          onToggleArchive != null,
+      onSelected: (action) async {
+        if (action == 'rename' || action == 'delete') {
+          await _select(context, action == 'delete');
+        } else if (action == 'pin') {
+          await onTogglePin?.call();
+        } else if (action == 'archive') {
+          await onToggleArchive?.call();
+        }
+      },
+      itemBuilder: (_) => [
+        if (onTogglePin != null)
+          PopupMenuItem(
+            value: 'pin',
+            child: _MenuActionRow(
+              icon: pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              label: pinned ? '取消置顶' : '置顶',
+            ),
+          ),
+        if (onToggleArchive != null)
+          PopupMenuItem(
+            value: 'archive',
+            child: _MenuActionRow(
+              icon: archived
+                  ? Icons.unarchive_outlined
+                  : Icons.archive_outlined,
+              label: archived ? '取消归档' : '归档',
+            ),
+          ),
+        if (onRename != null)
+          const PopupMenuItem(
+            value: 'rename',
+            child: _MenuActionRow(
+              icon: Icons.drive_file_rename_outline_rounded,
+              label: '重命名',
+            ),
+          ),
+        if (onDelete != null)
+          PopupMenuItem(
+            value: 'delete',
+            child: _MenuActionRow(
+              icon: Icons.delete_outline_rounded,
+              label: '删除',
+              color: colors.error,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MenuActionRow extends StatelessWidget {
+  const _MenuActionRow({required this.icon, required this.label, this.color});
+
+  final IconData icon;
+  final String label;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = color ?? Theme.of(context).colorScheme.onSurface;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: tint),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: color == null ? null : TextStyle(color: color),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _RenameSessionDialog extends StatefulWidget {

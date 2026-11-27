@@ -100,6 +100,7 @@ class ModelChoiceTile<T> extends StatelessWidget {
     this.multiple = false,
     this.showSource = true,
     this.contentPadding,
+    this.useActionLabel,
   });
   final ModelChoice<T> choice;
   final bool selected;
@@ -107,6 +108,7 @@ class ModelChoiceTile<T> extends StatelessWidget {
   final bool multiple;
   final bool showSource;
   final EdgeInsetsGeometry? contentPadding;
+  final String? useActionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -158,6 +160,16 @@ class ModelChoiceTile<T> extends StatelessWidget {
                 Icons.check_rounded,
                 color: colors.primary,
                 semanticLabel: '当前选择',
+              )
+            : (!multiple && useActionLabel != null && onTap != null)
+            ? TextButton(
+                onPressed: onTap,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(52, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(useActionLabel!),
               )
             : null,
         selected: selected,

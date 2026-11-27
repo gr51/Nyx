@@ -21,6 +21,7 @@ List<Widget> presentChatMessages({
   ChatDisplayText? display,
   String? sessionId,
   String? generatingReasoning,
+  void Function(String text)? onCopy,
   void Function(ChatMessagePart part, String? turnId)? onEdit,
   ChatMessageVisibility openingVisibility = ChatMessageVisibility.visible,
   ChatMessageActions? actions,
@@ -134,6 +135,12 @@ List<Widget> presentChatMessages({
           : statusLabel,
       isHidden: visibility == ChatMessageVisibility.hidden,
       isFolded: visibility == ChatMessageVisibility.folded,
+      onCopy: onCopy != null &&
+              visibility == ChatMessageVisibility.visible &&
+              !isStreaming &&
+              body.isNotEmpty
+          ? () => onCopy(body)
+          : null,
       onEdit:
           onEdit == null ||
               !editable ||

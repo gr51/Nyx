@@ -115,6 +115,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             decoration: const InputDecoration(
               labelText: '名称',
               helperText: '只用于列表，不发送',
+              counterText: '',
             ),
             validator: (value) =>
                 (value ?? '').contains(_controls) ? '名称包含无效字符' : null,
@@ -126,14 +127,15 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             key: const Key('worldbook-entry-content'),
             controller: _draft.content,
             focusNode: _contentFocus,
-            minLines: 6,
-            maxLines: 16,
+            minLines: 3,
+            maxLines: 9,
             maxLength: widget.contentLimit == 0 ? null : widget.contentLimit,
             maxLengthEnforcement: MaxLengthEnforcement.none,
             keyboardType: TextInputType.multiline,
             decoration: const InputDecoration(
               labelText: '正文',
               alignLabelWithHint: true,
+              counterText: '',
             ),
             validator: (value) {
               final text = value ?? '';

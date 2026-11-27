@@ -1,4 +1,4 @@
-// 在批量选中消息模式下展示底部精简操作条，支持隐藏、折叠、恢复、删除与取消。
+// 在批量选中消息模式下展示底部精简操作条，支持隐藏、恢复、删除与取消。
 import 'package:material_ui/material_ui.dart';
 
 class ChatBatchActionBar extends StatelessWidget {
@@ -6,7 +6,7 @@ class ChatBatchActionBar extends StatelessWidget {
     super.key,
     required this.selectedCount,
     required this.onHide,
-    required this.onFold,
+    this.onFold,
     required this.onRestore,
     required this.onDelete,
     required this.onCancel,
@@ -69,12 +69,6 @@ class ChatBatchActionBar extends StatelessWidget {
                       onPressed: enabled ? onHide : null,
                       icon: const Icon(Icons.visibility_off_outlined, size: 17),
                       label: const Text('隐藏'),
-                    ),
-                    FilledButton.tonalIcon(
-                      key: const Key('chat-batch-fold'),
-                      onPressed: enabled ? onFold : null,
-                      icon: const Icon(Icons.unfold_less_rounded, size: 17),
-                      label: const Text('折叠'),
                     ),
                     FilledButton.tonalIcon(
                       key: const Key('chat-batch-restore'),

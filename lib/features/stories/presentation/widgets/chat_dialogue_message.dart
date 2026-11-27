@@ -310,14 +310,13 @@ class ChatDialogueMessage extends StatelessWidget {
             onNext: controls.next,
           );
     final quickActions = (!searching &&
-            !isUser &&
             !isHidden &&
             !isFolded &&
             !isStreaming &&
-            (onRegenerate != null || onContinue != null))
+            (onRegenerate != null || onContinue != null || onCopy != null))
         ? _ReplyQuickBar(
-            onRegenerate: onRegenerate,
-            onContinue: onContinue,
+            onRegenerate: isUser ? null : onRegenerate,
+            onContinue: isUser ? null : onContinue,
             onCopy: onCopy,
             onMore: () => showContextSheet(context),
           )
@@ -352,7 +351,17 @@ class ChatDialogueMessage extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       spacing: 5,
-                      children: [_speaker(theme, nyx), interactiveContent, ?pager],
+                      children: [
+                        _speaker(theme, nyx),
+                        interactiveContent,
+                        if (pager != null || quickActions != null)
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [?pager, ?quickActions],
+                          ),
+                      ],
                     ),
                   ),
                 )

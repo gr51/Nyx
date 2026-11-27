@@ -1,10 +1,12 @@
 // 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
@@ -194,6 +196,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _historyKey = GlobalKey();
   final _draft = TextEditingController();
+  final _draftFocus = FocusNode();
   ChatViewModel? _model;
   VoidCallback? _unregisterBackupWriter;
   ChatHistoryViewModel? _history;
@@ -244,18 +247,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final session = model?.currentSession;
     if (model == null || session == null || !model.canChangeModel) return;
     final items = _orderedBatchItems(session);
-    final anchorKey = _batchKey(part, turnId);
-    final index = items.indexWhere(
-      (item) => _batchKey(item.$1, item.$2) == anchorKey,
-    );
-    if (index < 0) return;
+    if (items.isEmpty) return;
     setState(() {
       _batchSelecting = true;
       _batchSessionId = session.id;
       _batchSelectedKeys
         ..clear()
-        ..addAll(items.skip(index).map((item) => _batchKey(item.$1, item.$2)));
+        ..addAll(items.map((item) => _batchKey(item.$1, item.$2)));
     });
+  }
+
+  Future<void> _copyMessageText(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+      if (mounted) showNyxNotice(context, '已复制内容');
+    } on Exception {
+      if (mounted) showNyxNotice(context, '复制失败，请重试', isError: true);
+    }
   }
 
   void _toggleBatchKey(ChatMessagePart part, String? turnId) {
@@ -316,9 +324,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final ok = await model.applyBatchVisibility(targets, visibility);
       if (!mounted) return;
       if (!ok) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('消息已变化，批量操作未执行，请重试。')),
-        );
+        showNyxNotice(context, '消息已变化，批量操作未执行，请重试。', isError: true);
       }
       _clearBatchSelection();
     } finally {
@@ -326,7 +332,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  void _insertDraftWrapper(String open, String close) {
+  void _focusDraftWithCursor(int cursor) {
+    if (!mounted) return;
+    final clamped = cursor.clamp(0, _draft.text.length);
+    _draftFocus.requestFocus();
+    _draft.value = _draft.value.copyWith(
+      selection: TextSelection.collapsed(offset: clamped),
+      composing: TextRange.empty,
+    );
+    SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+  }
+
+  int _insertDraftWrapper(String open, String close) {
     final value = _draft.value;
     final selection = value.selection;
     final text = value.text;
@@ -342,6 +359,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       text: updated,
       selection: TextSelection.collapsed(offset: cursor),
     );
+    return cursor;
   }
   Future<void> _openPromptPreview() async {
     final model = _model;
@@ -689,8 +707,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     await bookmarks.set(bookmark, added: !bookmarks.contains(bookmark));
     if (!mounted || !model.isSettingsCurrent(target.session) || bookmarks.error == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(bookmarks.error!),
-      action: SnackBarAction(label: '书签', onPressed: _openBookmarks)));
+    showNyxNotice(
+      context,
+      bookmarks.error!,
+      actionLabel: '书签',
+      onAction: _openBookmarks,
+      isError: true,
+    );
   }
 
   Future<void> _openBookmarks() async {
@@ -779,6 +802,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _bookmarks?.removeListener(_onChoicesChanged);
     _bookmarks?.dispose();
     _draft.dispose();
+    _draftFocus.dispose();
     super.dispose();
   }
 
@@ -858,11 +882,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  void _openComposerActions(BuildContext context) {
+  Future<void> _openComposerActions(BuildContext context) async {
     final model = _model;
     if (model == null) {
       widget.onOpenComposerActions?.call();
-      showModalBottomSheet<void>(
+      await showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -875,7 +899,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (token == null) return;
     final defaults = _appearanceDefaults;
     final initialAppearance = model.currentSession!.appearanceOverrides;
-    showModalBottomSheet<void>(
+    int? pendingFocusCursor;
+    void scheduleDraftFocus(int cursor) {
+      pendingFocusCursor = cursor;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _focusDraftWithCursor(cursor),
+      );
+    }
+
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -894,18 +926,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     repository: model.resources,
                     enabledQuickPhraseIds:
                         model.currentSession!.resources.quickPhraseIds,
-                    onInsertQuickPhrase: (id) =>
-                        ChatQuickPhraseDraftActions.insert(
-                          model: model,
-                          token: token,
-                          controller: _draft,
-                          phraseId: id,
-                        ),
+                    onInsertQuickPhrase: (id) async {
+                      final inserted = await ChatQuickPhraseDraftActions.insert(
+                        model: model,
+                        token: token,
+                        controller: _draft,
+                        phraseId: id,
+                      );
+                      if (inserted) {
+                        final cursor = _draft.selection.isValid
+                            ? _draft.selection.baseOffset
+                            : _draft.text.length;
+                        scheduleDraftFocus(cursor);
+                      }
+                      return inserted;
+                    },
                     onInsertAction: _ready && !model.isCurrentSessionDeleting
-                        ? () => _insertDraftWrapper('*', '*')
+                        ? () =>
+                              scheduleDraftFocus(_insertDraftWrapper('*', '*'))
                         : null,
                     onInsertDialogue: _ready && !model.isCurrentSessionDeleting
-                        ? () => _insertDraftWrapper('「', '」')
+                        ? () =>
+                              scheduleDraftFocus(_insertDraftWrapper('「', '」'))
                         : null,
                     onContinue: model.canContinueLast
                         ? model.continueLast
@@ -922,6 +964,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         },
       ),
     );
+    final cursor = pendingFocusCursor;
+    if (cursor != null) {
+      _focusDraftWithCursor(cursor);
+    }
   }
 
   @override
@@ -974,15 +1020,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final header = ChatHeader(
       title: hasCharacter ? name : widget.title,
       subtitle: hasCharacter ? '角色对话' : '未选择角色',
-      portrait: portraitPath == null
+      portrait: !hasCharacter
           ? null
           : CharacterPortrait(
-              name: character!.name,
+              name: name,
               width: 36,
               height: 36,
               radius: 18,
               showZoomIcon: false,
-              image: localImageProvider(portraitPath),
+              image: portraitPath == null
+                  ? null
+                  : localImageProvider(portraitPath),
             ),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
@@ -1042,15 +1090,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           loadFailed: _history!.loadFailed, saveFailed: _history!.saveFailed,
           onRetry: _history!.load),
         isPinned: _history?.isPinned,
-        transferActions: _transfer == null ? null : ChatTransferActions(
-          onImport: _transfer!.available && widget.transferRepository != null ? _transfer!.importChat : null,
-          onExportJsonl: _transfer!.available && widget.transferRepository != null
-              ? () => _transfer!.exportChat(() => confirmJsonlExport(context)) : null,
-          onExportText: _transfer!.available && widget.transcriptExporter != null
-              ? () => _transfer!.exportReadable(ReadableTranscriptFormat.txt, () => confirmReadableExport(context)) : null,
-          onExportMarkdown: _transfer!.available && widget.transcriptExporter != null
-              ? () => _transfer!.exportReadable(ReadableTranscriptFormat.markdown, () => confirmReadableExport(context)) : null,
-          error: _transfer!.error),
         emptyMessage: _history?.query.trim().isNotEmpty == true ? '没有匹配的对话'
             : _history?.archivedView == true ? '没有已归档的对话' : '还没有对话',
         selectedSessionId: model?.sessionId,
@@ -1166,6 +1205,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             : (_bookmarks!.bookmarks.isNotEmpty
                 ? '${_bookmarks!.bookmarks.length} 条'
                 : '暂无'),
+        transferActions: _transfer == null
+            ? null
+            : ChatTransferActions(
+                asDrawerTile: true,
+                onImport: _transfer!.available &&
+                        widget.transferRepository != null
+                    ? _transfer!.importChat
+                    : null,
+                onExportJsonl: _transfer!.available &&
+                        widget.transferRepository != null
+                    ? () => _transfer!.exportChat(
+                        () => confirmJsonlExport(context),
+                      )
+                    : null,
+                onExportText: _transfer!.available &&
+                        widget.transcriptExporter != null
+                    ? () => _transfer!.exportReadable(
+                        ReadableTranscriptFormat.txt,
+                        () => confirmReadableExport(context),
+                      )
+                    : null,
+                onExportMarkdown: _transfer!.available &&
+                        widget.transcriptExporter != null
+                    ? () => _transfer!.exportReadable(
+                        ReadableTranscriptFormat.markdown,
+                        () => confirmReadableExport(context),
+                      )
+                    : null,
+                error: _transfer!.error,
+              ),
         onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
       ),
       body: SafeArea(
@@ -1215,6 +1284,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             display: _display,
             sessionId: model?.sessionId,
             generatingReasoning: model?.generatingReasoning,
+            onCopy: model == null ? null : _copyMessageText,
             onEdit: model?.canEditMessages == true ? _editMessage : null,
             openingVisibility: model?.currentSession?.openingVisibility ?? ChatMessageVisibility.visible,
             actions: model == null ? null : ChatMessageActions(context, model),
@@ -1240,6 +1310,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       : null,
                 ),
           draftController: model == null ? widget.draftController : _draft,
+          draftFocusNode: model == null ? null : _draftFocus,
           inputEnabled: _ready && !(model?.isCurrentSessionDeleting ?? false),
           onOpenActions: () => _openComposerActions(context),
           stageBackground: widget.stageBackground,

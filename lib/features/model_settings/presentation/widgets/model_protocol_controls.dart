@@ -45,30 +45,32 @@ class ModelProviderPresetStrip extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: ProviderPresets.all.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final preset = ProviderPresets.all[index];
-              final selected =
-                  preset.baseUrl.isNotEmpty &&
-                  currentUrl == preset.baseUrl &&
-                  viewModel.protocol == preset.protocol;
-              return ChoiceChip(
-                key: Key('provider-preset-${preset.name}'),
-                label: Text(preset.name),
-                selected: selected,
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onSelected: viewModel.saving
-                    ? null
-                    : (_) => viewModel.applyPreset(preset),
-              );
-            },
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (var index = 0; index < ProviderPresets.all.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                Builder(
+                  builder: (context) {
+                    final preset = ProviderPresets.all[index];
+                    final selected =
+                        preset.baseUrl.isNotEmpty &&
+                        currentUrl == preset.baseUrl &&
+                        viewModel.protocol == preset.protocol;
+                    return ChoiceChip(
+                      key: Key('provider-preset-${preset.name}'),
+                      label: Text(preset.name),
+                      selected: selected,
+                      showCheckmark: false,
+                      onSelected: viewModel.saving
+                          ? null
+                          : (_) => viewModel.applyPreset(preset),
+                    );
+                  },
+                ),
+              ],
+            ],
           ),
         ),
       ],

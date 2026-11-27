@@ -102,9 +102,7 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
           color: _focused ? colors.surface : colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(24),
           border: Border.all(
-            color: _focused
-                ? nyx.accent
-                : nyx.border.withValues(alpha: isDark ? 0.9 : 0.85),
+            color: _focused ? nyx.accent : colors.outline,
             width: _focused ? 1.4 : 1.0,
           ),
           boxShadow: [
@@ -249,31 +247,39 @@ class NyxEmptyStateCard extends StatelessWidget {
   }
 }
 
-/// Tonal error or warning notice banner with icon and optional trailing actions.
+/// Tonal notice banner with icon and optional trailing actions.
 class NyxNoticeBanner extends StatelessWidget {
   const NyxNoticeBanner({
     super.key,
     required this.message,
     this.actions = const [],
+    this.icon,
+    this.informational = false,
   });
 
   final String message;
   final List<Widget> actions;
+  final IconData? icon;
+  final bool informational;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final bgColor = informational
+        ? colors.surfaceContainerHigh
+        : colors.errorContainer.withValues(alpha: 0.45);
+    final borderColor = informational
+        ? colors.outlineVariant
+        : colors.error.withValues(alpha: 0.4);
+    final iconColor = informational ? colors.primary : colors.error;
     return Semantics(
       liveRegion: true,
       child: Material(
-        color: colors.errorContainer.withValues(alpha: 0.45),
+        color: bgColor,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: colors.error.withValues(alpha: 0.4),
-            width: 0.9,
-          ),
+          side: BorderSide(color: borderColor, width: 0.9),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
@@ -286,9 +292,12 @@ class NyxNoticeBanner extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 1),
                     child: Icon(
-                      Icons.warning_amber_rounded,
+                      icon ??
+                          (informational
+                              ? Icons.info_outline_rounded
+                              : Icons.warning_amber_rounded),
                       size: 18,
-                      color: colors.error,
+                      color: iconColor,
                     ),
                   ),
                   const SizedBox(width: 10),

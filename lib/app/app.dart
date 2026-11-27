@@ -325,6 +325,11 @@ class _NyxAppState extends State<NyxApp> {
     super.dispose();
   }
 
+  void _reopenOnboarding() {
+    _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    _onboarding.reopen();
+  }
+
   Future<void> _browseForOnboarding() => _onboarding.runSetup(() async {
     final character = await _navigatorKey.currentState
         ?.pushNamed<CharacterCard>(NyxRoutes.characters);
@@ -543,6 +548,7 @@ class _NyxAppState extends State<NyxApp> {
           trashRepository: _trashRepository,
           storageStatsRepository: _storageStatsRepository,
           usageStatsRepository: _usageStatsRepository,
+          onOpenOnboarding: _reopenOnboarding,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
           characterRepository: widget.characterRepository,

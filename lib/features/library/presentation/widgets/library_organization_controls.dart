@@ -1,67 +1,131 @@
-// 提供可组合的收藏、来源、标签筛选与排序，在窄屏和大字号下自动换行。
+// 提供单行横向可组合的收藏、来源、标签筛选与排序控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/character_card.dart';
 import '../view_models/library_view_model.dart';
 
 class LibraryOrganizationControls extends StatelessWidget {
-  const LibraryOrganizationControls({super.key, required this.viewModel});
+  const LibraryOrganizationControls({
+    super.key,
+    required this.viewModel,
+    this.scrollable = true,
+  });
 
   final LibraryViewModel viewModel;
+  final bool scrollable;
 
   @override
   Widget build(BuildContext context) {
     final tag = viewModel.tag;
     final tags = {...viewModel.availableTags, ?tag};
-    return Wrap(
+    final sources = [
+      TestCharacterSource.builtIn,
+      TestCharacterSource.imported,
+      if (viewModel.hasTestCharacters ||
+          viewModel.source == TestCharacterSource.test)
+        TestCharacterSource.test,
+    ];
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
       spacing: 8,
-      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        FilterChip(
-          avatar: const Icon(Icons.star_outline_rounded, size: 18),
-          label: const Text('收藏'),
-          selected: viewModel.favoritesOnly,
-          onSelected: viewModel.updateFavoritesOnly,
-        ),
         PopupMenuButton<String>(
           tooltip: '筛选标签',
           initialValue: tag ?? '',
+          position: PopupMenuPosition.under,
           onSelected: (value) =>
               viewModel.updateTag(value.isEmpty ? null : value),
           itemBuilder: (context) => [
-            const PopupMenuItem(value: '', child: Text('全部标签')),
+            _menuItem(context, value: '', label: '全部标签', selected: tag == null),
             for (final value in tags)
-              PopupMenuItem(value: value, child: Text(value)),
+              _menuItem(
+                context,
+                value: value,
+                label: value,
+                selected: tag == value,
+              ),
           ],
-          child: _MenuLabel(label: tag ?? '标签'),
+          child: _MenuLabel(label: tag ?? '标签', active: tag != null),
         ),
         PopupMenuButton<String>(
           tooltip: '筛选来源',
           initialValue: viewModel.source?.name ?? '',
+          position: PopupMenuPosition.under,
           onSelected: (value) => viewModel.updateSource(
             value.isEmpty ? null : TestCharacterSource.values.byName(value),
           ),
           itemBuilder: (context) => [
-            const PopupMenuItem(value: '', child: Text('全部来源')),
-            for (final source in TestCharacterSource.values)
-              PopupMenuItem(
+            _menuItem(
+              context,
+              value: '',
+              label: '全部来源',
+              selected: viewModel.source == null,
+            ),
+            for (final source in sources)
+              _menuItem(
+                context,
                 value: source.name,
-                child: Text(_sourceLabel(source)),
+                label: _sourceLabel(source),
+                selected: viewModel.source == source,
               ),
           ],
-          child: _MenuLabel(label: _sourceLabel(viewModel.source)),
+          child: _MenuLabel(
+            label: _sourceLabel(viewModel.source),
+            active: viewModel.source != null,
+          ),
         ),
         PopupMenuButton<LibrarySort>(
           tooltip: '角色排序',
           initialValue: viewModel.sort,
+          position: PopupMenuPosition.under,
           onSelected: viewModel.updateSort,
           itemBuilder: (context) => [
             for (final sort in LibrarySort.values)
-              PopupMenuItem(value: sort, child: Text(_sortLabel(sort))),
+              _menuItem(
+                context,
+                value: sort,
+                label: _sortLabel(sort),
+                selected: viewModel.sort == sort,
+              ),
           ],
-          child: _MenuLabel(label: _sortLabel(viewModel.sort)),
+          child: _MenuLabel(
+            label: _sortLabel(viewModel.sort),
+            active: viewModel.sort != LibrarySort.libraryOrder,
+          ),
         ),
       ],
+    );
+    return scrollable
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            primary: false,
+            child: row,
+          )
+        : row;
+  }
+
+  PopupMenuItem<T> _menuItem<T>(
+    BuildContext context, {
+    required T value,
+    required String label,
+    required bool selected,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuItem<T>(
+      value: value,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+          if (selected) ...[
+            const SizedBox(width: 12),
+            Icon(Icons.check_rounded, size: 17, color: colors.primary),
+          ],
+        ],
+      ),
     );
   }
 
@@ -80,23 +144,51 @@ class LibraryOrganizationControls extends StatelessWidget {
 }
 
 class _MenuLabel extends StatelessWidget {
-  const _MenuLabel({required this.label});
+  const _MenuLabel({required this.label, this.active = false});
   final String label;
+  final bool active;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(minHeight: 48, maxWidth: 200),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 34, maxWidth: 180),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: active ? colors.primaryContainer : colors.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active ? colors.primary.withValues(alpha: 0.4) : nyx.border,
           ),
-          const Icon(Icons.arrow_drop_down, size: 20),
-        ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: active ? colors.onPrimaryContainer : nyx.text,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 17,
+                color: active ? colors.onPrimaryContainer : nyx.muted,
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
