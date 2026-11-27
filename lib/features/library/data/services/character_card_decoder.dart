@@ -150,6 +150,7 @@ CharacterCard _mapCard(
     messageExample: example,
     alternateGreetings: _greetings(fields['alternate_greetings']),
     depthPrompt: _depthPrompt(fields['extensions']),
+    hasEmbeddedScripts: _hasEmbeddedScripts(fields['extensions']),
     creatorNotes: creatorNotes,
     creator: _label(fields['creator']),
     characterVersion: _label(fields['character_version']),
@@ -166,6 +167,24 @@ CharacterCard _mapCard(
     source: TestCharacterSource.imported,
     hasLorebook: entries is List && entries.isNotEmpty,
   );
+}
+
+bool _hasEmbeddedScripts(Object? value) {
+  if (value is! Map) return false;
+  bool hasEntries(Object? scripts) => scripts is List && scripts.isNotEmpty;
+  if (hasEntries(value['TavernHelper_scripts'])) return true;
+  final helper = value['tavern_helper'];
+  return switch (helper) {
+    Map() => hasEntries(helper['scripts']),
+    List() => helper.any(
+      (pair) =>
+          pair is List &&
+          pair.length == 2 &&
+          pair.first == 'scripts' &&
+          hasEntries(pair.last),
+    ),
+    _ => false,
+  };
 }
 
 String _text(Map<String, dynamic> fields, String key) {

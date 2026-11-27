@@ -1,0 +1,458 @@
+// 提供新建表、添加行与单元格编辑弹窗，并保留提交失败时的输入。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
+
+import '../../domain/models/table_row.dart';
+import '../../domain/models/table_schema.dart';
+import '../../domain/services/table_exchange_codec.dart';
+import '../view_models/tables_view_model.dart';
+
+Future<void> showCreateTableDialog(
+  BuildContext context,
+  TablesViewModel model,
+) async {
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _CreateTableDialog(model: model),
+  );
+}
+
+Future<void> showTableRowEditor(
+  BuildContext context,
+  TablesViewModel model,
+  TableDocument table, {
+  TableRowRecord? row,
+  TableColumn? column,
+}) async {
+  assert((row == null) == (column == null));
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) =>
+        _TableRowEditor(model: model, table: table, row: row, column: column),
+  );
+}
+
+String _typeLabel(TableColumnType type) => switch (type) {
+  TableColumnType.text => '文本',
+  TableColumnType.number => '数字',
+  TableColumnType.boolean => '布尔值',
+};
+
+class _CreateTableDialog extends StatefulWidget {
+  const _CreateTableDialog({required this.model});
+
+  final TablesViewModel model;
+
+  @override
+  State<_CreateTableDialog> createState() => _CreateTableDialogState();
+}
+
+class _CreateTableDialogState extends State<_CreateTableDialog> {
+  final _name = TextEditingController();
+  final _columns = [_NewColumn(name: '内容')];
+  String? _primaryKey;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    for (final column in _columns) {
+      column.name.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final schema = TableSchema(
+      id: newOpaqueId(),
+      name: _name.text.trim(),
+      primaryKeyColumn: _primaryKey,
+      columns: [
+        for (final column in _columns)
+          TableColumn(
+            id: column.id,
+            name: column.name.text.trim(),
+            type: column.type,
+            required: column.required,
+            unique: column.unique,
+          ),
+      ],
+    );
+    try {
+      schema.validate();
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final saved = await widget.model.createTable(schema);
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _saving = false;
+        _error = widget.model.actionError ?? '无法新建表格';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: const Text('新建表格'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _name,
+              autofocus: true,
+              enabled: !_saving,
+              decoration: const InputDecoration(labelText: '表名'),
+            ),
+            for (final column in _columns)
+              Padding(
+                key: ValueKey(column.id),
+                padding: const EdgeInsets.only(top: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: column.name,
+                      enabled: !_saving,
+                      decoration: InputDecoration(
+                        labelText: '列名',
+                        suffixIcon: _columns.length == 1
+                            ? null
+                            : IconButton(
+                                tooltip: '移除列',
+                                onPressed: _saving
+                                    ? null
+                                    : () {
+                                        setState(() {
+                                          _columns.remove(column);
+                                          if (_primaryKey == column.id) {
+                                            _primaryKey = null;
+                                          }
+                                        });
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback(
+                                              (_) => column.name.dispose(),
+                                            );
+                                      },
+                                icon: const Icon(Icons.close),
+                              ),
+                      ),
+                    ),
+                    DropdownButtonFormField<TableColumnType>(
+                      initialValue: column.type,
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: '列类型'),
+                      items: [
+                        for (final type in TableColumnType.values)
+                          DropdownMenuItem(
+                            value: type,
+                            child: Text(_typeLabel(type)),
+                          ),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) {
+                              if (value != null) {
+                                setState(() => column.type = value);
+                              }
+                            },
+                    ),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        FilterChip(
+                          label: const Text('必填'),
+                          selected: column.required || _primaryKey == column.id,
+                          onSelected: _saving || _primaryKey == column.id
+                              ? null
+                              : (value) =>
+                                    setState(() => column.required = value),
+                        ),
+                        FilterChip(
+                          label: const Text('唯一'),
+                          selected: column.unique || _primaryKey == column.id,
+                          onSelected: _saving || _primaryKey == column.id
+                              ? null
+                              : (value) =>
+                                    setState(() => column.unique = value),
+                        ),
+                        FilterChip(
+                          label: const Text('主键'),
+                          selected: _primaryKey == column.id,
+                          onSelected: _saving
+                              ? null
+                              : (value) => setState(() {
+                                  _primaryKey = value ? column.id : null;
+                                }),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            TextButton.icon(
+              onPressed: _saving || _columns.length >= 64
+                  ? null
+                  : () => setState(() => _columns.add(_NewColumn())),
+              icon: const Icon(Icons.add),
+              label: const Text('添加列'),
+            ),
+            if (_error case final error?) _DialogError(error),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('创建'),
+        ),
+      ],
+    ),
+  );
+}
+
+final class _NewColumn {
+  _NewColumn({String? name}) : name = TextEditingController(text: name);
+
+  final String id = newOpaqueId();
+  final TextEditingController name;
+  TableColumnType type = TableColumnType.text;
+  bool required = false;
+  bool unique = false;
+}
+
+class _TableRowEditor extends StatefulWidget {
+  const _TableRowEditor({
+    required this.model,
+    required this.table,
+    required this.row,
+    required this.column,
+  });
+
+  final TablesViewModel model;
+  final TableDocument table;
+  final TableRowRecord? row;
+  final TableColumn? column;
+
+  @override
+  State<_TableRowEditor> createState() => _TableRowEditorState();
+}
+
+class _TableRowEditorState extends State<_TableRowEditor> {
+  late final List<_CellInput> _inputs;
+  String? _error;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final column = widget.column;
+    final row = widget.row;
+    _inputs = [
+      for (final item
+          in column == null ? widget.table.schema.columns : [column])
+        _CellInput(
+          item,
+          row == null ? item.defaultValue : row.cells[item.id],
+          required:
+              item.required || widget.table.schema.primaryKeyColumn == item.id,
+        ),
+    ];
+  }
+
+  @override
+  void dispose() {
+    for (final input in _inputs) {
+      input.controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final cells = <String, Object?>{};
+    try {
+      for (final input in _inputs) {
+        final value = input.value;
+        input.column.validateValue(value, primaryKey: input.required);
+        cells[input.column.id] = value;
+      }
+    } on FormatException catch (error) {
+      setState(() => _error = error.message);
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final row = widget.row;
+    final saved = row == null
+        ? await widget.model.insertRow(widget.table, cells)
+        : await widget.model.editCell(
+            widget.table,
+            row.rowId,
+            widget.column!.id,
+            cells[widget.column!.id],
+          );
+    if (!mounted) return;
+    if (saved) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _saving = false;
+        _error = widget.model.actionError ?? '无法保存这行数据';
+      });
+    }
+  }
+
+  Widget _field(_CellInput input) {
+    final column = input.column;
+    final label = input.required ? '${column.name}（必填）' : column.name;
+    if (column.type == TableColumnType.boolean) {
+      return DropdownButtonFormField<_BooleanInput>(
+        initialValue: input.boolean,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: label),
+        items: [
+          if (!input.required || input.boolean == _BooleanInput.unset)
+            DropdownMenuItem(
+              value: _BooleanInput.unset,
+              enabled: !input.required,
+              child: const Text('未设置'),
+            ),
+          const DropdownMenuItem(value: _BooleanInput.yes, child: Text('是')),
+          const DropdownMenuItem(value: _BooleanInput.no, child: Text('否')),
+        ],
+        onChanged: _saving
+            ? null
+            : (value) {
+                if (value != null) setState(() => input.boolean = value);
+              },
+      );
+    }
+    final isText = column.type == TableColumnType.text;
+    return TextField(
+      controller: input.controller,
+      enabled: !_saving,
+      autofocus: _inputs.length == 1,
+      keyboardType: isText
+          ? TextInputType.multiline
+          : const TextInputType.numberWithOptions(decimal: true, signed: true),
+      minLines: 1,
+      maxLines: isText ? 4 : 1,
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: input.hasValue ? null : '未设置',
+        suffixIcon: input.required
+            ? null
+            : IconButton(
+                tooltip: '清空值',
+                onPressed: _saving || !input.hasValue
+                    ? null
+                    : () => setState(() {
+                        input.controller.clear();
+                        input.hasValue = false;
+                      }),
+                icon: const Icon(Icons.clear),
+              ),
+      ),
+      onChanged: (value) =>
+          setState(() => input.hasValue = isText || value.isNotEmpty),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: Text(widget.row == null ? '添加行' : '编辑单元格'),
+      scrollable: true,
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final input in _inputs)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _field(input),
+              ),
+            if (_error case final error?) _DialogError(error),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _saving ? null : _save,
+          child: const Text('保存'),
+        ),
+      ],
+    ),
+  );
+}
+
+enum _BooleanInput { unset, yes, no }
+
+final class _CellInput {
+  _CellInput(this.column, Object? initial, {required this.required})
+    : controller = TextEditingController(text: initial?.toString()),
+      hasValue = initial != null,
+      boolean = switch (initial) {
+        true => _BooleanInput.yes,
+        false => _BooleanInput.no,
+        _ => _BooleanInput.unset,
+      };
+
+  final TableColumn column;
+  final bool required;
+  final TextEditingController controller;
+  bool hasValue;
+  _BooleanInput boolean;
+
+  Object? get value => column.type == TableColumnType.boolean
+      ? switch (boolean) {
+          _BooleanInput.unset => null,
+          _BooleanInput.yes => true,
+          _BooleanInput.no => false,
+        }
+      : hasValue
+      ? const TableExchangeCodec().parseCell(column, controller.text)
+      : null;
+}
+
+class _DialogError extends StatelessWidget {
+  const _DialogError(this.message);
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    message,
+    style: TextStyle(color: Theme.of(context).colorScheme.error),
+  );
+}

@@ -9,6 +9,8 @@ import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../../domain/models/chat_bookmark.dart';
 import 'chat_appearance_scope.dart';
@@ -32,6 +34,8 @@ class ChatDialogueMessage extends StatelessWidget {
     super.key,
     required this.body,
     required this.isUser,
+    this.sourceMessageId,
+    this.sourceSwipeIndex,
     this.speaker,
     this.portrait,
     this.alternatives = const [],
@@ -60,6 +64,8 @@ class ChatDialogueMessage extends StatelessWidget {
 
   final String body;
   final bool isUser;
+  final String? sourceMessageId;
+  final int? sourceSwipeIndex;
   final String? speaker;
   final ImageProvider<Object>? portrait;
   final List<String> alternatives;
@@ -113,6 +119,8 @@ class ChatDialogueMessage extends StatelessWidget {
           key: key,
           body: textAt(replyIndex),
           isUser: isUser,
+          sourceMessageId: sourceMessageId,
+          sourceSwipeIndex: sourceSwipeIndex,
           speaker: speaker,
           portrait: portrait,
           onCopy: onCopy,
@@ -521,8 +529,35 @@ class ChatDialogueMessage extends StatelessWidget {
                           spacing: 6,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [?pager, ?quickActions],
+                          children: [
+                            ?pager,
+                            ?quickActions,
+                            PluginSlotHost(
+                              slot: PluginSlotId.messageActionMenu,
+                              contextData: {
+                                'isUser': isUser,
+                                'body': body,
+                                'rawText': body,
+                                if (sourceMessageId != null)
+                                  'sourceMessageId': sourceMessageId,
+                                if (sourceSwipeIndex != null)
+                                  'sourceSwipeIndex': sourceSwipeIndex,
+                              },
+                            ),
+                          ],
                         ),
+                      PluginSlotHost(
+                        slot: PluginSlotId.messageAfterContent,
+                        contextData: {
+                          'isUser': isUser,
+                          'body': body,
+                          'rawText': body,
+                          if (sourceMessageId != null)
+                            'sourceMessageId': sourceMessageId,
+                          if (sourceSwipeIndex != null)
+                            'sourceSwipeIndex': sourceSwipeIndex,
+                        },
+                      ),
                     ],
                   ),
                 ),

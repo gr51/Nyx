@@ -41,8 +41,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v16: reply candidates; v17: message stream with compatibility projection links.
-  static const currentVersion = 17;
+  // v16: 回复候选；v17: 消息流投影；v18: 保存角色卡脚本标记。
+  static const currentVersion = 18;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -141,6 +141,7 @@ abstract final class ChatSessionMapper {
         'openingMessage': value.character.openingMessage,
         'format': value.character.format.name,
         'hasLorebook': value.character.hasLorebook,
+        'hasEmbeddedScripts': value.character.hasEmbeddedScripts,
         'systemPrompt': value.character.systemPrompt,
         'postHistoryInstructions': value.character.postHistoryInstructions,
         'messageExample': value.character.messageExample,
@@ -242,7 +243,7 @@ abstract final class ChatSessionMapper {
             _personaId.stringMatch(personaId) != personaId)) {
       _invalid();
     }
-    final stream = version == 17 ? _StreamMapper.read(root) : null;
+    final stream = version >= 17 ? _StreamMapper.read(root) : null;
     final v16 = version == 16 ? _V16Migration.read(root, character.name) : null;
     final entries = version < 16 ? root['turns'] : const <Object?>[];
     if (entries is! List) {
@@ -435,6 +436,7 @@ abstract final class ChatSessionMapper {
     final prompts = version >= 6;
     final fields = _object(value, {
       ..._characterKeys,
+      if (version >= 18) 'hasEmbeddedScripts',
       if (prompts) ..._promptCharacterKeys,
     });
     final tags = fields['tags'];
@@ -453,6 +455,9 @@ abstract final class ChatSessionMapper {
       }
     }
     if (fields['hasLorebook'] is! bool) {
+      _invalid();
+    }
+    if (version >= 18 && fields['hasEmbeddedScripts'] is! bool) {
       _invalid();
     }
     final greetings = prompts ? fields['alternateGreetings'] : const <String>[];
@@ -484,6 +489,9 @@ abstract final class ChatSessionMapper {
       format: _enum(CharacterCardFormat.values, fields['format']),
       source: TestCharacterSource.builtIn,
       hasLorebook: fields['hasLorebook'] as bool,
+      hasEmbeddedScripts: version >= 18
+          ? fields['hasEmbeddedScripts'] as bool
+          : false,
       systemPrompt: prompt('systemPrompt'),
       postHistoryInstructions: prompt('postHistoryInstructions'),
       messageExample: prompt('messageExample'),

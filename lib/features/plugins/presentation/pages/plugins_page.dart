@@ -16,10 +16,14 @@ class PluginsPage extends StatefulWidget {
     required this.repository,
     this.picker,
     this.onDiagnoseExtension,
+    this.onOpenCompatRuntime,
+    this.onOpenMatrix,
   });
   final PluginPackageRepository repository;
   final PickPluginPackage? picker;
   final VoidCallback? onDiagnoseExtension;
+  final VoidCallback? onOpenCompatRuntime;
+  final VoidCallback? onOpenMatrix;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
 }
@@ -96,6 +100,8 @@ class _PluginsPageState extends State<PluginsPage> {
     builder: (context, _) => PluginRegistryScaffold(
       onImport: _import,
       onDiagnoseExtension: widget.onDiagnoseExtension,
+      onOpenCompatRuntime: widget.onOpenCompatRuntime,
+      onOpenMatrix: widget.onOpenMatrix,
       busy: _viewModel.busy,
       error: _viewModel.error,
       onDismissError: _viewModel.clearError,

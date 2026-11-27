@@ -24,7 +24,7 @@ void main() {
           utf8.encode(
             jsonEncode(
               pluginManifest(
-                capabilities: ['ui.render', 'chat.read', 'storage.local'],
+                capabilities: ['ui.render', 'chat.read', 'storage.local', 'chat.generate'],
               ),
             ),
           ),

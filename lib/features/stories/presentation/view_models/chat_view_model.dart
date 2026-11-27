@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
+import 'package:nyx/features/tables/domain/models/table_query.dart';
+import 'package:nyx/features/tables/domain/services/table_prompt_formatter.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_host.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -86,7 +89,9 @@ final class ChatViewModel extends ChangeNotifier
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     MemoryRepository? memory,
+    TableRepository? tables,
     GlobalVariableRepository? globalVariables,
+    bool Function()? canUseNativeRuntime,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _defaultMaxTokens = generation is ChatGenerationDefaults
            ? (generation as ChatGenerationDefaults).maxTokens
@@ -98,7 +103,9 @@ final class ChatViewModel extends ChangeNotifier
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas),
-       _memory = memory {
+       _memory = memory,
+       _canUseNativeRuntime = canUseNativeRuntime,
+       _tables = tables {
     final Object? characters = _characters;
     _variableReader = ChatSharedVariableReader(
       global: globalVariables,
@@ -128,6 +135,10 @@ final class ChatViewModel extends ChangeNotifier
   final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
   final MemoryRepository? _memory;
+  final bool Function()? _canUseNativeRuntime;
+  final TableRepository? _tables;
+  StreamSubscription<TableChangeEvent>? _tableChanges;
+  String? _tableSessionId;
   late final ChatSharedVariableReader _variableReader;
   ChatSession? _variableSession;
   ChatSharedVariables _sharedVariables = (global: null, character: null);
@@ -145,7 +156,9 @@ final class ChatViewModel extends ChangeNotifier
   final Set<Future<void>> _catalogLoads = {};
   bool _disposed = false;
   bool _disposeStarted = false;
-  bool _writesFrozen = false;
+  bool _backupWritesFrozen = false;
+  Completer<void>? _runtimeSwitch;
+  bool get _writesFrozen => _backupWritesFrozen || _runtimeSwitch != null;
   bool _loadNeedsApply = false;
   bool _drainWriteFailed = false;
   bool _retiredAfterRestore = false;
@@ -648,17 +661,62 @@ final class ChatViewModel extends ChangeNotifier
     List<ChatMessage>? rawMessages,
     required bool Function() isRendererCurrent,
     void Function(String)? onDelta,
+  }) => _startPluginGeneration(
+    token: token,
+    grant: grant,
+    instanceId: instanceId,
+    expectedRevision: expectedRevision,
+    input: input,
+    rawMessages: rawMessages,
+    isRendererCurrent: isRendererCurrent,
+    onDelta: onDelta,
+  );
+
+  /// 为应用内受信任的表格提取入口复用同一保存屏障和可取消生成管线。
+  /// 此入口不写入或伪造会话插件授权；调用者仍须提供当前渲染租约。
+  ChatPluginGenerationOperation? startBuiltinTableGeneration({
+    required ChatSessionSettingsToken token,
+    required int expectedRevision,
+    required String input,
+    required bool Function() isRendererCurrent,
+  }) => _startPluginGeneration(
+    token: token,
+    grant: _builtinTableGenerationGrant,
+    instanceId: 'table-extraction:${token.epoch}',
+    expectedRevision: expectedRevision,
+    input: input,
+    rawMessages: [ChatMessage(role: ChatMessageRole.user, content: input)],
+    isRendererCurrent: isRendererCurrent,
+    trustedBuiltin: true,
+  );
+
+  ChatPluginGenerationOperation? _startPluginGeneration({
+    required ChatSessionSettingsToken token,
+    required ChatPluginGrant grant,
+    required String instanceId,
+    required int expectedRevision,
+    required String input,
+    List<ChatMessage>? rawMessages,
+    required bool Function() isRendererCurrent,
+    void Function(String)? onDelta,
+    bool trustedBuiltin = false,
   }) {
     final session = currentSession;
+    final canGenerate = trustedBuiltin
+        ? isSettingsCurrent(token) && canChangeModel && _memorySummary == null
+        : canStartPluginGeneration(token, grant);
     if (session == null || session.revision != expectedRevision ||
-        !canStartPluginGeneration(token, grant) || !isRendererCurrent()) {
+        !canGenerate || !isRendererCurrent()) {
       return null;
     }
     final raw = rawMessages == null ? null : List<ChatMessage>.unmodifiable(rawMessages);
     late final ChatPluginGeneration job;
     bool current() => identical(_pluginGeneration, job) &&
         identical(currentSession, session) && session.revision == expectedRevision &&
-        isPluginGrantActive(token, grant) && isRendererCurrent();
+        (trustedBuiltin
+            ? isSettingsCurrent(token)
+            : isPluginGrantActive(token, grant)) &&
+        isRendererCurrent();
     job = ChatPluginGeneration(
       scope: KernelGenerationScope(
         sessionId: session.id,
@@ -699,6 +757,12 @@ final class ChatViewModel extends ChangeNotifier
       },
     );
   }
+
+  static final _builtinTableGenerationGrant = ChatPluginGrant(
+    id: 'nyx-table-extraction',
+    digest: '0' * 64,
+    capabilities: const {'chat.generate'},
+  );
 
   bool _cancelPluginGeneration() {
     final job = _pluginGeneration;
@@ -818,6 +882,37 @@ final class ChatViewModel extends ChangeNotifier
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy => _attempt != null || _pluginGeneration != null;
+  bool get canSwitchRuntime => canChangeModel && _memorySummary == null;
+
+  /// 从空闲检查到切换结束持有同一个写租约，避免生成或会话切换抢占。
+  Future<T?> withRuntimeSwitch<T>(
+    ChatSessionSettingsToken token,
+    Future<T> Function(Future<void> Function() freeze) operation,
+  ) async {
+    if (!isSettingsCurrent(token) || !canSwitchRuntime) return null;
+    final session = currentSession!;
+    final lease = Completer<void>();
+    _runtimeSwitch = lease;
+    _settingsEpoch++;
+    _selectionEpoch++;
+    _generationEpoch++;
+    try {
+      _notify();
+      return await operation(() async {
+        if (!identical(currentSession, session) ||
+            !await _flush(forRuntimeSwitch: true) ||
+            _disposed ||
+            _backupWritesFrozen ||
+            !identical(currentSession, session)) {
+          throw StateError('无法保存当前会话');
+        }
+      });
+    } finally {
+      _runtimeSwitch = null;
+      lease.complete();
+      _notify();
+    }
+  }
   bool get impersonating => _attempt?.isImpersonation == true;
 
   /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
@@ -835,6 +930,7 @@ final class ChatViewModel extends ChangeNotifier
       !_disposed &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
+      (_canUseNativeRuntime?.call() ?? true) &&
       _catalog.ready &&
       !busy &&
       character != null &&
@@ -1062,6 +1158,8 @@ final class ChatViewModel extends ChangeNotifier
       dryRun: request.dryRun,
       promptVariables: inputs.variables,
       memoryNote: inputs.memoryNote,
+          extraSystemText: inputs.tables.systemText,
+          extraNotes: inputs.tables.depthNotes,
       modelContextTokens: modelContextTokens,
       sampling: previewSampling,
       defaultReplyTokens: _defaultMaxTokens,
@@ -1108,7 +1206,8 @@ final class ChatViewModel extends ChangeNotifier
     _notify();
   }
 
-  Future<({ChatPromptVariables variables, DepthNote? memoryNote})> _loadPromptInputs(
+  Future<({ChatPromptVariables variables, DepthNote? memoryNote,
+      TablePromptContribution tables})> _loadPromptInputs(
     ChatSession session,
     ChatGenerationAttempt attempt, {
     ChatPromptDryRun? dryRun,
@@ -1116,6 +1215,9 @@ final class ChatViewModel extends ChangeNotifier
     final memory = loadChatMemoryNote(_memory, session.id);
     final shared = await _variableReader.load(session.character);
     final note = await memory;
+    final tables = const TablePromptFormatter().format(
+      await _tables?.listTables(session.id) ?? const [],
+    );
     final snapshot = ChatVariableView(session, shared).snapshot(
       beforeTurnId: attempt.isContinuation ? null : attempt.retryId,
     );
@@ -1127,6 +1229,7 @@ final class ChatViewModel extends ChangeNotifier
         context: dryRun?.macros ?? session.macros,
       ),
       memoryNote: note,
+      tables: tables,
     );
   }
 
@@ -1137,6 +1240,15 @@ final class ChatViewModel extends ChangeNotifier
     final plugin = _pluginGeneration;
     if (plugin != null && !plugin.isCurrent(plugin.scope)) _cancelPluginGeneration();
     final session = currentSession;
+    if (_tableSessionId != session?.id) {
+      _tableSessionId = session?.id;
+      unawaited(_tableChanges?.cancel());
+      _tableChanges = session == null ? null : _tables?.watchChanges(session.id).listen((_) {
+        if (_disposed || sessionId != session.id) return;
+        _previewEpoch++;
+        _notify();
+      });
+    }
     if (!identical(session, _variableSession)) {
       _variableSession = session;
       _sharedVariables = (global: null, character: null);
@@ -1673,6 +1785,8 @@ final class ChatViewModel extends ChangeNotifier
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
+          extraSystemText: inputs.tables.systemText,
+          extraNotes: inputs.tables.depthNotes,
           modelContextTokens: configuration.contextTokens,
           sampling: attempt.sampling,
           defaultReplyTokens: _defaultMaxTokens,
@@ -1776,6 +1890,8 @@ final class ChatViewModel extends ChangeNotifier
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
+          extraSystemText: inputs.tables.systemText,
+          extraNotes: inputs.tables.depthNotes,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
@@ -1942,6 +2058,8 @@ final class ChatViewModel extends ChangeNotifier
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
+          extraSystemText: inputs.tables.systemText,
+          extraNotes: inputs.tables.depthNotes,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
@@ -2285,11 +2403,18 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   /// Returns false while frozen/retired or when a pending write failed.
-  /// Only drainForBackup may create the final checkpoint while frozen.
+  /// 只有持有冻结租约的操作可写入最后一个检查点。
   Future<bool> flush() => _flush();
 
-  Future<bool> _flush({bool forBackup = false}) async {
-    if (_retiredAfterRestore || (_writesFrozen && !forBackup)) {
+  Future<bool> _flush({
+    bool forBackup = false,
+    bool forRuntimeSwitch = false,
+  }) async {
+    bool blocked() =>
+        _retiredAfterRestore ||
+        (_backupWritesFrozen && !forBackup) ||
+        (_runtimeSwitch != null && !forRuntimeSwitch);
+    if (blocked()) {
       return false;
     }
     var pendingFailed = false;
@@ -2323,9 +2448,8 @@ final class ChatViewModel extends ChangeNotifier
       // Even a different session's failure must not skip these pending writes.
       await _persistence.drainAccepted();
       if (pendingFailed ||
-          _retiredAfterRestore ||
-          (_writesFrozen && !forBackup) ||
-          (_writesFrozen &&
+          blocked() ||
+          (_backupWritesFrozen &&
               (_drainWriteFailed ||
                   sessions.any((session) => session.saveFailed)))) {
         return false;
@@ -2342,10 +2466,10 @@ final class ChatViewModel extends ChangeNotifier
 
   @override
   void pauseForBackup() {
-    if (_retiredAfterRestore || _writesFrozen) {
+    if (_retiredAfterRestore || _backupWritesFrozen) {
       return;
     }
-    _writesFrozen = true;
+    _backupWritesFrozen = true;
     _drainWriteFailed = false;
     _settingsEpoch++;
     _selectionEpoch++;
@@ -2358,7 +2482,8 @@ final class ChatViewModel extends ChangeNotifier
 
   @override
   Future<void> drainForBackup() async {
-    if (!_writesFrozen || _retiredAfterRestore) {
+    await _runtimeSwitch?.future;
+    if (!_backupWritesFrozen || _retiredAfterRestore) {
       return;
     }
     var generationFailed = false;
@@ -2383,7 +2508,7 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     _persistence.resumeAfterBackup();
-    _writesFrozen = false;
+    _backupWritesFrozen = false;
     if (_loadNeedsApply && _catalog.ready) {
       // A replacement may be registered before its cold load finishes. Finish
       // that accepted load only after release, without rereading or writing
@@ -2398,7 +2523,7 @@ final class ChatViewModel extends ChangeNotifier
 
   @override
   void retireAfterRestore() {
-    _writesFrozen = true;
+    _backupWritesFrozen = true;
     _retiredAfterRestore = true;
     _settingsEpoch++;
     _selectionEpoch++;
@@ -2418,6 +2543,7 @@ final class ChatViewModel extends ChangeNotifier
     _disposed = true;
     _previewEpoch++;
     unawaited(_resourcePreviewChanges?.cancel());
+    unawaited(_tableChanges?.cancel());
     _cancelMemorySummary();
     _stop(notify: false, persist: !_writesFrozen && !_retiredAfterRestore);
     _catalog.dispose();

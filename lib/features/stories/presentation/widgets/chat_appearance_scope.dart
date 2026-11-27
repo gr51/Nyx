@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
 import 'chat_appearance_adapter.dart';
@@ -35,6 +37,7 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
   ChatAppearanceOverrides? _overrides;
   NyxAppearance? _defaults;
   Brightness? _brightness;
+  ComposerAppearance? _composer;
   ThemeData? _theme;
 
   @override
@@ -47,14 +50,26 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
       appearance.mode,
       MediaQuery.platformBrightnessOf(context),
     );
+    final globalTheme = context.nyx;
+    final ComposerAppearance composer = (
+      composerStyle:
+          widget.overrides?.composerStyle ?? globalTheme.composerStyle,
+      glassDegradeOnLowPerf:
+          widget.overrides?.glassDegradeOnLowPerf ??
+          globalTheme.glassDegradeOnLowPerf,
+    );
     if (_theme == null ||
         _overrides != widget.overrides ||
         _defaults != widget.defaults ||
-        _brightness != brightness) {
+        _brightness != brightness ||
+        _composer != composer) {
       _overrides = widget.overrides;
       _defaults = widget.defaults;
       _brightness = brightness;
-      _theme = buildNyxTheme(appearance.tokensFor(brightness));
+      _composer = composer;
+      _theme = buildNyxTheme(
+        appearance.tokensFor(brightness, composer: composer),
+      );
     }
     final overlay =
         (brightness == Brightness.dark
@@ -79,7 +94,10 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
 }
 
 class _ChatAppearanceSelection extends InheritedWidget {
-  const _ChatAppearanceSelection({required this.overrides, required super.child});
+  const _ChatAppearanceSelection({
+    required this.overrides,
+    required super.child,
+  });
 
   final ChatAppearanceOverrides? overrides;
 

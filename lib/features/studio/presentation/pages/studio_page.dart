@@ -22,6 +22,8 @@ class StudioPage extends StatelessWidget {
     this.onOpenAppearance,
     this.onOpenMemory,
     this.onOpenResourceBackup,
+    this.onOpenCompatRuntime,
+    this.onOpenCompatibilityMatrix,
   });
 
   final VoidCallback onImport;
@@ -36,6 +38,8 @@ class StudioPage extends StatelessWidget {
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenMemory;
   final VoidCallback? onOpenResourceBackup;
+  final VoidCallback? onOpenCompatRuntime;
+  final VoidCallback? onOpenCompatibilityMatrix;
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +100,22 @@ class StudioPage extends StatelessWidget {
         group: '扩展与运维',
         onTap: onOpenPlugins,
       ),
+      if (onOpenCompatRuntime case final open?)
+        StudioModuleTile(
+          title: 'ST 兼容运行时',
+          subtitle: '酒馆前端、JSR 与按需兼容包',
+          icon: Icons.public_rounded,
+          group: '扩展与运维',
+          onTap: open,
+        ),
+      if (onOpenCompatibilityMatrix case final open?)
+        StudioModuleTile(
+          title: '兼容矩阵与许可',
+          subtitle: '已验证组合与第三方许可清单',
+          icon: Icons.verified_outlined,
+          group: '扩展与运维',
+          onTap: open,
+        ),
       StudioModuleTile(
         title: '本地资源管理器',
         icon: Icons.folder_open_outlined,

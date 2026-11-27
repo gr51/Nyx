@@ -1,6 +1,7 @@
 // 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
@@ -52,6 +53,7 @@ import 'package:nyx/features/plugins/domain/repositories/st_extension_diagnosis_
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_lifecycle_manager.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
@@ -72,6 +74,8 @@ import 'package:nyx/features/stories/domain/repositories/chat_transfer_repositor
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/session_runtime_repository.dart';
+import 'package:nyx/features/stories/presentation/services/chat_st_runtime_host.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
@@ -110,6 +114,9 @@ class NyxApp extends StatefulWidget {
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
     this.chatSessionRepository = const LocalChatSessionRepository(),
+    this.sessionRuntimeRepository,
+    this.runtimePluginLifecycle,
+    this.compatibilityRuntime,
     this.globalVariableRepository = const LocalGlobalVariableRepository(),
     this.resourceRepository,
     this.resourceExportRepository,
@@ -145,6 +152,13 @@ class NyxApp extends StatefulWidget {
   final ModelConnectionRepository modelConnectionRepository;
   final ChatGenerationRepository chatGenerationRepository;
   final ChatSessionRepository chatSessionRepository;
+  final SessionRuntimeRepository? sessionRuntimeRepository;
+  final PluginLifecycleManager? Function(String sessionId)?
+  runtimePluginLifecycle;
+  final ValueListenable<ChatStRuntimeConfiguration>? Function(
+    String sessionId,
+  )?
+  compatibilityRuntime;
   final GlobalVariableRepository globalVariableRepository;
   final ResourceCatalogRepository? resourceRepository;
   final ResourceExportRepository? resourceExportRepository;
@@ -506,6 +520,9 @@ class _NyxAppState extends State<NyxApp> {
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
         sessions: widget.chatSessionRepository,
+        sessionRuntimeRepository: widget.sessionRuntimeRepository,
+        runtimePluginLifecycle: widget.runtimePluginLifecycle,
+        compatibilityRuntime: widget.compatibilityRuntime,
         globalVariables: widget.globalVariableRepository,
         history: _history,
         bookmarks: widget.bookmarkRepository,
@@ -535,8 +552,8 @@ class _NyxAppState extends State<NyxApp> {
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: buildNyxTheme(appearance.tokensFor(Brightness.light)),
-        darkTheme: buildNyxTheme(appearance.tokensFor(Brightness.dark)),
+        theme: buildNyxTheme(_appearance.tokensFor(Brightness.light)),
+        darkTheme: buildNyxTheme(_appearance.tokensFor(Brightness.dark)),
         themeMode: appearance.mode,
         themeAnimationDuration: Duration.zero,
         routes: NyxRoutes.builders(
@@ -587,6 +604,9 @@ class _NyxHome extends StatelessWidget {
     required this.connections,
     required this.generation,
     required this.sessions,
+    this.sessionRuntimeRepository,
+    this.runtimePluginLifecycle,
+    this.compatibilityRuntime,
     required this.globalVariables,
     required this.history,
     required this.bookmarks,
@@ -614,6 +634,13 @@ class _NyxHome extends StatelessWidget {
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
+  final SessionRuntimeRepository? sessionRuntimeRepository;
+  final PluginLifecycleManager? Function(String sessionId)?
+  runtimePluginLifecycle;
+  final ValueListenable<ChatStRuntimeConfiguration>? Function(
+    String sessionId,
+  )?
+  compatibilityRuntime;
   final GlobalVariableRepository globalVariables;
   final ChatHistoryRepository history;
   final ChatBookmarkRepository? bookmarks;
@@ -685,6 +712,9 @@ class _NyxHome extends StatelessWidget {
     connectionRepository: connections,
     generationRepository: generation,
     sessionRepository: sessions,
+    sessionRuntimeRepository: sessionRuntimeRepository,
+    runtimePluginLifecycle: runtimePluginLifecycle,
+    compatibilityRuntime: compatibilityRuntime,
     globalVariableRepository: globalVariables,
     historyRepository: history,
     bookmarkRepository: bookmarks,

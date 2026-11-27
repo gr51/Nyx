@@ -43,9 +43,8 @@ final class ChatTurn {
         selectedReply < 0 ||
         selectedReply >= replies.length ||
         (assistantVisibility == ChatMessageVisibility.deleted &&
-            (replies.length != 1 ||
-                replies.single.text.isNotEmpty ||
-                replies.single.mvuRanges.isNotEmpty))) {
+            replies.any((reply) =>
+                reply.text.isNotEmpty || reply.mvuRanges.isNotEmpty))) {
       throw ArgumentError('Invalid reply selection');
     }
   }

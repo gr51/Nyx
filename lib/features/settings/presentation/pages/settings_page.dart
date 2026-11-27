@@ -16,6 +16,7 @@ class SettingsPage extends StatelessWidget {
     this.onOpenStorage,
     this.onOpenUsageStats,
     this.onOpenOnboarding,
+    this.onOpenCompatibilityMatrix,
   });
 
   final ThemeMode themeMode;
@@ -30,6 +31,7 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenUsageStats;
   final VoidCallback? onOpenOnboarding;
+  final VoidCallback? onOpenCompatibilityMatrix;
 
   @override
   Widget build(BuildContext context) {
@@ -238,6 +240,24 @@ class SettingsPage extends StatelessWidget {
                       subtitle: const Text('分步检查角色与模型配置'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: onOpenOnboarding,
+                    ),
+                    const Divider(height: 1),
+                  ],
+                  if (onOpenCompatibilityMatrix != null) ...[
+                    ListTile(
+                      key: const Key('settings-compat-matrix'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      leading: Icon(
+                        Icons.verified_outlined,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      title: const Text('兼容矩阵与许可'),
+                      subtitle: const Text('已验证插件组合、基准比对与许可清单'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: onOpenCompatibilityMatrix,
                     ),
                     const Divider(height: 1),
                   ],

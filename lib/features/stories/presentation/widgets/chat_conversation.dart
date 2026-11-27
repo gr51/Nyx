@@ -8,6 +8,8 @@ import 'chat_composer.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
@@ -404,6 +406,7 @@ class _ChatConversationState extends State<ChatConversation> {
                 ),
           ],
         ),
+        const PluginSlotHost(slot: PluginSlotId.chatOverlay),
       ],
     );
   }

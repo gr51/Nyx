@@ -25,6 +25,10 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onOpenBookmarks,
     this.onOpenCharacterOverrides,
     this.onOpenSampling,
+    this.onOpenTables,
+    this.onOpenRules,
+    this.onOpenRuntimeMode,
+    this.runtimeModeLabel,
     this.sessionNoteEnabled = false,
     this.personaLabel = '未设置人设',
     this.followsDefaultPersona = true,
@@ -64,6 +68,10 @@ class CurrentSessionDrawer extends StatelessWidget {
   final VoidCallback? onOpenBookmarks;
   final VoidCallback? onOpenCharacterOverrides;
   final VoidCallback? onOpenSampling;
+  final VoidCallback? onOpenTables;
+  final VoidCallback? onOpenRules;
+  final VoidCallback? onOpenRuntimeMode;
+  final String? runtimeModeLabel;
   final bool sessionNoteEnabled;
   final String personaLabel;
   final bool followsDefaultPersona;
@@ -200,6 +208,16 @@ class CurrentSessionDrawer extends StatelessWidget {
                               ? _afterClose(context, open)
                               : null,
                         ),
+                      if (onOpenRuntimeMode case final open?) ...[
+                        const Divider(height: 1, indent: 50),
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-runtime-mode'),
+                          icon: Icons.swap_horiz_rounded,
+                          title: '运行模式',
+                          subtitle: runtimeModeLabel ?? '原生模式 (Flutter)',
+                          onTap: hasSession ? _afterClose(context, open) : null,
+                        ),
+                      ],
                     ],
                   ),
                   const SizedBox(height: 16),
@@ -248,6 +266,22 @@ class CurrentSessionDrawer extends StatelessWidget {
                           icon: Icons.bookmark_border_rounded,
                           title: '会话书签',
                           trailingValue: bookmarkSummary,
+                          onTap: hasSession ? _afterClose(context, open) : null,
+                        ),
+                      if (onOpenTables case final open?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-tables'),
+                          icon: Icons.table_chart_outlined,
+                          title: '结构化表格',
+                          subtitle: 'SQLite 表格记忆、审阅与注入',
+                          onTap: hasSession ? _afterClose(context, open) : null,
+                        ),
+                      if (onOpenRules case final open?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-rules'),
+                          icon: Icons.rule_rounded,
+                          title: '原生规则与变量',
+                          subtitle: '事件规则、Schema 与兼容导入',
                           onTap: hasSession ? _afterClose(context, open) : null,
                         ),
                     ],

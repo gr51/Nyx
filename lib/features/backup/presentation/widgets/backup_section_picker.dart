@@ -12,6 +12,8 @@ String backupSectionLabel(BackupSection section) => switch (section) {
   BackupSection.appearance => '外观与背景',
   BackupSection.models => '模型配置',
   BackupSection.plugins => '插件',
+  BackupSection.tables => '结构化表格',
+  BackupSection.rules => '原生规则与变量',
 };
 
 String backupByteLabel(int bytes) {

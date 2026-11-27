@@ -1,4 +1,4 @@
-// 管理全局外观的串行保存，并支持备份冻结、排空及恢复后旧实例退役。
+// 管理全局外观与输入区设置，串行保存并协调备份冻结与恢复。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -7,6 +7,8 @@ import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../features/appearance/domain/models/appearance_defaults.dart';
 import '../../features/appearance/domain/repositories/appearance_repository.dart';
+import '../../features/appearance/domain/services/theme_token_exchange.dart'
+    show NyxThemeTokens;
 import 'nyx_theme.dart';
 
 typedef NyxAppearance = ({
@@ -30,7 +32,7 @@ typedef NyxAppearance = ({
 });
 
 extension NyxAppearanceThemes on NyxAppearance {
-  NyxTheme tokensFor(Brightness brightness) {
+  NyxTheme tokensFor(Brightness brightness, {ComposerAppearance? composer}) {
     final preset = brightness == Brightness.light ? lightPreset : darkPreset;
     return preset.copyWith(
       layoutMode: layout,
@@ -48,9 +50,41 @@ extension NyxAppearanceThemes on NyxAppearance {
       lineHeight: lineHeight,
       clearLineHeight: lineHeight == null,
       readingFont: readingFont,
+      composerStyle: composer?.composerStyle,
+      glassDegradeOnLowPerf: composer?.glassDegradeOnLowPerf,
     );
   }
+
+  AppearanceDefaults _toDefaults() => (
+    mode: AppearanceMode.values.byName(mode.name),
+    lightPreset: LightPresetId.values.byName(lightPreset.presetId.name),
+    darkPreset: DarkPresetId.values.byName(darkPreset.presetId.name),
+    layout: AppearanceLayout.values.byName(layout.name),
+    readingSize: readingSize,
+    background: background,
+    backgroundDim: backgroundDim,
+    backgroundBlur: backgroundBlur,
+    bubbleRadius: bubbleRadius,
+    bubbleBlur: bubbleBlur,
+    bubbleMaxWidth: bubbleMaxWidth,
+    messageSpacing: messageSpacing,
+    bubbleAlignment: bubbleAlignment,
+    showAvatar: showAvatar,
+    showName: showName,
+    lineHeight: lineHeight,
+    readingFont: readingFont,
+  );
 }
+
+NyxTheme _lightPreset(LightPresetId id) => switch (id) {
+  LightPresetId.paperInk => NyxTheme.paperInk,
+  LightPresetId.parchment => NyxTheme.parchment,
+};
+
+NyxTheme _darkPreset(DarkPresetId id) => switch (id) {
+  DarkPresetId.darkStar => NyxTheme.darkStar,
+  DarkPresetId.indigoMist => NyxTheme.indigoMist,
+};
 
 enum AppearancePersistenceFailure { load, invalidDocument, save }
 
@@ -72,6 +106,8 @@ enum _Field {
   showName,
   lineHeight,
   readingFont,
+  composerStyle,
+  glassDegradeOnLowPerf,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -102,6 +138,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   }
 
   final AppearanceRepository? _repository;
+  ComposerAppearance _composer = defaultComposerAppearance;
+
+  ComposerStyle get composerStyle => _composer.composerStyle;
+  bool get glassDegradeOnLowPerf => _composer.glassDegradeOnLowPerf;
+
+  AppearanceSettings get settings =>
+      (defaults: value._toDefaults(), composer: _composer);
+
+  NyxTheme tokensFor(Brightness brightness) =>
+      value.tokensFor(brightness, composer: _composer);
 
   /// 首次读取已结束（不等待保存）；失败原因见 failure。
   late final Future<void> ready;
@@ -113,7 +159,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   bool _disposed = false;
   bool _pausedForBackup = false;
   bool _retiredAfterRestore = false;
-  NyxAppearance? _pending;
+  ({NyxAppearance appearance, ComposerAppearance composer})? _pending;
   Future<void>? _loading;
   Future<bool>? _saving;
 
@@ -125,8 +171,25 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
 
   Future<void> _startLoad() => _loading ??= Future.microtask(() async {
     try {
-      final stored = await _repository!.load();
-      final local = _pending ?? value;
+      final repository = _repository!;
+      final storedSettings = repository is AppearanceSettingsRepository
+          ? await repository.loadSettings()
+          : null;
+      final stored = repository is AppearanceSettingsRepository
+          ? storedSettings?.defaults
+          : await repository.load();
+      final local = _pending?.appearance ?? value;
+      final localComposer = _pending?.composer ?? _composer;
+      final storedComposer = storedSettings?.composer;
+      final ComposerAppearance restoredComposer = (
+        composerStyle: _edited.contains(_Field.composerStyle)
+            ? localComposer.composerStyle
+            : storedComposer?.composerStyle ?? localComposer.composerStyle,
+        glassDegradeOnLowPerf: _edited.contains(_Field.glassDegradeOnLowPerf)
+            ? localComposer.glassDegradeOnLowPerf
+            : storedComposer?.glassDegradeOnLowPerf ??
+                  localComposer.glassDegradeOnLowPerf,
+      );
       final restored = stored == null
           ? local
           : (
@@ -135,16 +198,10 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
                   : ThemeMode.values.byName(stored.mode.name),
               lightPreset: _edited.contains(_Field.lightPreset)
                   ? local.lightPreset
-                  : switch (stored.lightPreset) {
-                      LightPresetId.paperInk => NyxTheme.paperInk,
-                      LightPresetId.parchment => NyxTheme.parchment,
-                    },
+                  : _lightPreset(stored.lightPreset),
               darkPreset: _edited.contains(_Field.darkPreset)
                   ? local.darkPreset
-                  : switch (stored.darkPreset) {
-                      DarkPresetId.darkStar => NyxTheme.darkStar,
-                      DarkPresetId.indigoMist => NyxTheme.indigoMist,
-                    },
+                  : _darkPreset(stored.darkPreset),
               layout: _edited.contains(_Field.layout)
                   ? local.layout
                   : NyxLayoutMode.values.byName(stored.layout.name),
@@ -189,12 +246,12 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
                   : stored.readingFont,
             );
       if (_pending != null) {
-        _pending = restored;
+        _pending = (appearance: restored, composer: restoredComposer);
       }
       _edited.clear();
       _loaded = true;
       if (!_disposed) {
-        value = restored;
+        _publish(restored, restoredComposer);
       }
       _report(null);
       _scheduleSave();
@@ -289,6 +346,46 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
 
   void resetLineHeight() => _update(clearLineHeight: true);
   void setReadingFont(ReadingFont font) => _update(readingFont: font);
+  void setComposerStyle(ComposerStyle style) => _update(composerStyle: style);
+  void setGlassDegradeOnLowPerf(bool enabled) =>
+      _update(glassDegradeOnLowPerf: enabled);
+
+  void applyThemeTokens(NyxThemeTokens tokens) {
+    final settings = tokens.clamped().toAppearanceSettings();
+    final defaults = settings.defaults;
+    _update(
+      mode: ThemeMode.values.byName(defaults.mode.name),
+      lightPreset: _lightPreset(defaults.lightPreset),
+      darkPreset: _darkPreset(defaults.darkPreset),
+      layout: NyxLayoutMode.values.byName(defaults.layout.name),
+      readingSize: defaults.readingSize,
+      background: defaults.background,
+      backgroundDim: defaults.backgroundDim,
+      backgroundBlur: defaults.backgroundBlur,
+      bubbleRadius: defaults.bubbleRadius,
+      bubbleBlur: defaults.bubbleBlur,
+      bubbleMaxWidth: defaults.bubbleMaxWidth,
+      messageSpacing: defaults.messageSpacing,
+      bubbleAlignment: defaults.bubbleAlignment,
+      showAvatar: defaults.showAvatar,
+      showName: defaults.showName,
+      lineHeight: defaults.lineHeight,
+      clearLineHeight: defaults.lineHeight == null,
+      readingFont: defaults.readingFont,
+      composerStyle: settings.composer.composerStyle,
+      glassDegradeOnLowPerf: settings.composer.glassDegradeOnLowPerf,
+    );
+  }
+
+  void _publish(NyxAppearance next, ComposerAppearance composer) {
+    final composerChanged = _composer != composer;
+    _composer = composer;
+    if (next != value) {
+      value = next;
+    } else if (composerChanged) {
+      notifyListeners();
+    }
+  }
 
   void _update({
     ThemeMode? mode,
@@ -309,6 +406,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     double? lineHeight,
     bool clearLineHeight = false,
     ReadingFont? readingFont,
+    ComposerStyle? composerStyle,
+    bool? glassDegradeOnLowPerf,
   }) {
     if (_pausedForBackup || _retiredAfterRestore || _disposed) {
       return;
@@ -332,6 +431,11 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
       showName: showName ?? current.showName,
       lineHeight: clearLineHeight ? null : lineHeight ?? current.lineHeight,
       readingFont: readingFont ?? current.readingFont,
+    );
+    final ComposerAppearance nextComposer = (
+      composerStyle: composerStyle ?? _composer.composerStyle,
+      glassDegradeOnLowPerf:
+          glassDegradeOnLowPerf ?? _composer.glassDegradeOnLowPerf,
     );
     if (_repository != null) {
       if (!_loaded) {
@@ -387,13 +491,19 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         if (readingFont != null) {
           _edited.add(_Field.readingFont);
         }
-      } else if (next == current) {
+        if (composerStyle != null) {
+          _edited.add(_Field.composerStyle);
+        }
+        if (glassDegradeOnLowPerf != null) {
+          _edited.add(_Field.glassDegradeOnLowPerf);
+        }
+      } else if (next == current && nextComposer == _composer) {
         return;
       }
-      _pending = next;
+      _pending = (appearance: next, composer: nextComposer);
       _scheduleSave();
     }
-    value = next;
+    _publish(next, nextComposer);
   }
 
   Future<bool>? _scheduleSave({bool retry = false, bool allowPaused = false}) {
@@ -415,29 +525,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           final snapshot = _pending!;
           _pending = null;
           try {
-            await _repository!.save((
-              mode: AppearanceMode.values.byName(snapshot.mode.name),
-              lightPreset: LightPresetId.values.byName(
-                snapshot.lightPreset.presetId.name,
-              ),
-              darkPreset: DarkPresetId.values.byName(
-                snapshot.darkPreset.presetId.name,
-              ),
-              layout: AppearanceLayout.values.byName(snapshot.layout.name),
-              readingSize: snapshot.readingSize,
-              background: snapshot.background,
-              backgroundDim: snapshot.backgroundDim,
-              backgroundBlur: snapshot.backgroundBlur,
-              bubbleRadius: snapshot.bubbleRadius,
-              bubbleBlur: snapshot.bubbleBlur,
-              bubbleMaxWidth: snapshot.bubbleMaxWidth,
-              messageSpacing: snapshot.messageSpacing,
-              bubbleAlignment: snapshot.bubbleAlignment,
-              showAvatar: snapshot.showAvatar,
-              showName: snapshot.showName,
-              lineHeight: snapshot.lineHeight,
-              readingFont: snapshot.readingFont,
-            ));
+            final repository = _repository!;
+            final defaults = snapshot.appearance._toDefaults();
+            if (repository is AppearanceSettingsRepository) {
+              await repository.saveSettings((
+                defaults: defaults,
+                composer: snapshot.composer,
+              ));
+            } else {
+              await repository.save(defaults);
+            }
           } catch (_) {
             _pending ??= snapshot;
             rethrow;

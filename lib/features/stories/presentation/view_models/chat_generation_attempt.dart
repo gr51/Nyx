@@ -10,6 +10,7 @@ import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
+import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 
 enum ChatGenerationMode { send, retry, regenerate, continueReply, impersonate }
@@ -100,6 +101,7 @@ final class ChatGenerationAttempt {
 
   /// The rules this turn runs under, for its reply.
   List<RegexRule> rules = const [];
+  ChatRuleEvaluation? nativeRules;
   List<ChatRoutingCursor>? previousCursors;
   List<ChatRoutingCursor>? allocatedCursors;
   WorldbookTimingCheckpoint? previousWorldbookTiming;

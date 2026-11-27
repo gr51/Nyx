@@ -1,4 +1,4 @@
-// 定义全局外观的持久值，只包含稳定标识与字号，不包含界面主题或会话覆盖。
+// 定义全局外观和输入区设置的持久值，不依赖界面主题或会话覆盖。
 enum AppearanceMode { light, dark, system }
 
 enum LightPresetId { paperInk, parchment }
@@ -12,6 +12,20 @@ enum ReadingFont { system, sansSerif, serif, monospace }
 enum BubbleAlignment { bySpeaker, start, end }
 
 enum AppearanceBackground { plain, mist, paper }
+
+enum ComposerStyle { floating, standard, toolbar }
+
+typedef ComposerAppearance = ({
+  ComposerStyle composerStyle,
+  bool glassDegradeOnLowPerf,
+});
+
+const defaultComposerStyle = ComposerStyle.floating;
+const defaultGlassDegradeOnLowPerf = true;
+const ComposerAppearance defaultComposerAppearance = (
+  composerStyle: defaultComposerStyle,
+  glassDegradeOnLowPerf: defaultGlassDegradeOnLowPerf,
+);
 
 bool isValidBackgroundDim(num value) =>
     value.isFinite && value >= 0 && value <= 75;
@@ -36,4 +50,10 @@ typedef AppearanceDefaults = ({
   bool showName,
   double? lineHeight,
   ReadingFont readingFont,
+});
+
+/// 完整的外观快照；基础记录保留原有字段结构。
+typedef AppearanceSettings = ({
+  AppearanceDefaults defaults,
+  ComposerAppearance composer,
 });

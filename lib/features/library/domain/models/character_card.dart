@@ -26,6 +26,7 @@ class CharacterCard {
     this.creatorNotes = '',
     this.creator = '',
     this.characterVersion = '',
+    this.hasEmbeddedScripts = false,
   });
 
   final String id;
@@ -54,6 +55,8 @@ class CharacterCard {
   final CharacterCardFormat format;
   final TestCharacterSource source;
   final bool hasLorebook;
+  /// 导入时检测到的脚本元数据；不包含可执行内容。
+  final bool hasEmbeddedScripts;
 
   static final _localIdentity = RegExp(r'^(?:import-[0-9a-f]{64}|[0-9a-f]{32})$');
 
@@ -97,6 +100,7 @@ class CharacterCard {
     format: format,
     source: source ?? this.source,
     hasLorebook: hasLorebook,
+    hasEmbeddedScripts: hasEmbeddedScripts,
     portraitPath: portraitPath ?? this.portraitPath,
   );
 }

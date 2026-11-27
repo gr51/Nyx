@@ -25,6 +25,8 @@ abstract final class ChatAppearanceMapper {
     'lineHeight',
     'readingFont',
     'backgroundImage',
+    'composerStyle',
+    'glassDegradeOnLowPerf',
   };
 
   static Map<String, Object?>? encode(ChatAppearanceOverrides? overrides) {
@@ -61,6 +63,10 @@ abstract final class ChatAppearanceMapper {
         'backgroundImage': BackgroundImageMapper.encodeSelection(
           overrides.backgroundImage!,
         ),
+      if (overrides.composerStyle != null)
+        'composerStyle': overrides.composerStyle!.name,
+      if (overrides.glassDegradeOnLowPerf != null)
+        'glassDegradeOnLowPerf': overrides.glassDegradeOnLowPerf,
     };
   }
 
@@ -109,6 +115,8 @@ abstract final class ChatAppearanceMapper {
       backgroundImage: value['backgroundImage'] == null
           ? null
           : BackgroundImageMapper.readSelection(value['backgroundImage']),
+      composerStyle: _readEnum(value, 'composerStyle', ComposerStyle.values),
+      glassDegradeOnLowPerf: _boolean(value['glassDegradeOnLowPerf']),
     );
   }
 
@@ -122,7 +130,7 @@ abstract final class ChatAppearanceMapper {
 
   static bool? _boolean(Object? value) {
     if (value == null) return null;
-    if (value is! bool) throw const FormatException('气泡开关无效');
+    if (value is! bool) throw const FormatException('会话外观开关无效');
     return value;
   }
 

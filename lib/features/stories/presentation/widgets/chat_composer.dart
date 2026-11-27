@@ -1,4 +1,4 @@
-// 提供带聚焦光晕与弹性反馈的聊天草稿输入坞、发送和停止操作，并在纯色背景下跳过离屏模糊以降低 GPU 开销。
+// 渲染三种聊天输入区样式，承载草稿与快捷操作，并按外观配置跳过玻璃模糊。
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +6,8 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 class ChatComposer extends StatefulWidget {
   const ChatComposer({
@@ -43,7 +45,9 @@ class _ChatComposerState extends State<ChatComposer> {
     final text = widget.controller.text.trim();
     if (text.isEmpty || !_canSend) return;
     if (widget.onSubmit != null) {
-      widget.onSubmit!(text); // The ViewModel owns draft clearing and error recovery.
+      widget.onSubmit!(
+        text,
+      ); // The ViewModel owns draft clearing and error recovery.
     } else {
       widget.onSend!(text);
       widget.controller.clear();
@@ -54,26 +58,49 @@ class _ChatComposerState extends State<ChatComposer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final nyx = theme.extension<NyxTheme>();
-    final hasImage =
-        BackgroundImageScope.maybeOf(context)?.selection.asset != null;
-    final needsBlur =
-        hasImage ||
-        (nyx != null && nyx.background != AppearanceBackground.plain);
+    final nyx = context.nyx;
+    final style = nyx.composerStyle;
+    final floating = style == ComposerStyle.floating;
+    final toolbar = style == ComposerStyle.toolbar;
+    final selection =
+        BackgroundImageSelectionScope.maybeOf(context) ??
+        BackgroundImageScope.maybeOf(context)?.selection;
+    final hasTexture =
+        selection?.asset != null ||
+        nyx.background != AppearanceBackground.plain;
+    final needsBlur = hasTexture && !nyx.glassDegradeOnLowPerf;
     final duration = NyxMotion.duration(context, NyxMotion.short);
     final isDark = theme.brightness == Brightness.dark;
-    final capsuleColor = _focused
+    final editorColor = _focused
         ? colors.surface
         : Color.lerp(colors.surface, colors.surfaceContainerLow, 0.35)!;
-    final borderColor = _focused
-        ? colors.primary
-        : colors.outline;
+    final borderColor = _focused ? colors.primary : colors.outline;
+
+    final actionsButton = _ComposerButton(
+      tooltip: '快捷动作',
+      onPressed: widget.onOpenActions,
+      background: colors.surfaceContainerHigh,
+      foreground: colors.onSurface,
+      icon: Icons.add_rounded,
+    );
+    final expandButton = widget.onExpand == null
+        ? null
+        : TextFieldTapRegion(
+            child: _ComposerButton(
+              tooltip: '展开草稿编辑器',
+              onPressed: widget.inputEnabled ? widget.onExpand : null,
+              background: Colors.transparent,
+              foreground: colors.onSurfaceVariant,
+              icon: Icons.open_in_full_rounded,
+              iconSize: 17,
+            ),
+          );
+    const pluginToolbar = PluginSlotHost(slot: PluginSlotId.composerToolbar);
 
     final surface = DecoratedBox(
       decoration: BoxDecoration(
-        gradient: needsBlur
-            ? null
-            : LinearGradient(
+        gradient: floating && !hasTexture
+            ? LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
@@ -82,146 +109,183 @@ class _ChatComposerState extends State<ChatComposer> {
                   theme.scaffoldBackgroundColor,
                 ],
                 stops: const [0, 0.32, 1],
-              ),
-        color: needsBlur ? colors.surface.withValues(alpha: 0.82) : null,
+              )
+            : null,
+        color: floating && !hasTexture
+            ? null
+            : colors.surface.withValues(alpha: needsBlur ? 0.82 : 1),
+        border: floating
+            ? null
+            : Border(top: BorderSide(color: colors.outlineVariant)),
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.only(bottom: 4),
+        minimum: EdgeInsets.only(bottom: floating ? 4 : 0),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-          child: Focus(
-            onFocusChange: (focused) {
-              if (_focused != focused) setState(() => _focused = focused);
-            },
-            child: AnimatedContainer(
-              duration: duration,
-              curve: NyxMotion.curve,
-              decoration: BoxDecoration(
-                color: capsuleColor,
-                borderRadius: BorderRadius.circular(26),
-                border: Border.all(
-                  color: borderColor,
-                  width: _focused ? 1.6 : 1.0,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: _focused
-                        ? colors.primary.withValues(alpha: isDark ? 0.18 : 0.12)
-                        : Colors.black.withValues(alpha: isDark ? 0.24 : 0.05),
-                    blurRadius: _focused ? 16 : 12,
-                    spreadRadius: _focused ? 1 : 0,
-                    offset: Offset(0, _focused ? 3 : 2),
+          padding: floating
+              ? const EdgeInsets.fromLTRB(12, 8, 12, 10)
+              : const EdgeInsets.fromLTRB(8, 4, 8, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PluginSlotHost(slot: PluginSlotId.composerSuggestions),
+              if (toolbar)
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: colors.outlineVariant),
+                    ),
                   ),
-                ],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 6,
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _ComposerButton(
-                      tooltip: '快捷动作',
-                      onPressed: widget.onOpenActions,
-                      background: colors.surfaceContainerHigh,
-                      foreground: colors.onSurface,
-                      icon: Icons.add_rounded,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                    child: Row(
+                      spacing: 6,
+                      children: [
+                        actionsButton,
+                        const Expanded(child: pluginToolbar),
+                        ?expandButton,
+                      ],
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child:
-                          widget.editor ??
-                          Semantics(
-                            label: '消息',
-                            child: TextField(
-                              controller: widget.controller,
-                              enabled: widget.inputEnabled,
-                              keyboardType: TextInputType.multiline,
-                              textInputAction: TextInputAction.newline,
-                              minLines: 1,
-                              maxLines: 4,
-                              onTapOutside: (_) => FocusManager
-                                  .instance
-                                  .primaryFocus
-                                  ?.unfocus(),
-                              decoration: InputDecoration(
-                                hintText: '输入对话或 *动作*…',
-                                hintStyle: theme.textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color: colors.onSurfaceVariant
-                                          .withValues(alpha: 0.78),
-                                      fontSize: 14,
+                  ),
+                )
+              else
+                pluginToolbar,
+              Focus(
+                onFocusChange: (focused) {
+                  if (_focused != focused) setState(() => _focused = focused);
+                },
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: NyxMotion.curve,
+                  decoration: BoxDecoration(
+                    color: floating ? editorColor : null,
+                    borderRadius: BorderRadius.circular(floating ? 26 : 12),
+                    border: Border.all(
+                      color: floating || _focused
+                          ? borderColor
+                          : Colors.transparent,
+                      width: _focused ? 1.6 : 1.0,
+                    ),
+                    boxShadow: floating
+                        ? [
+                            BoxShadow(
+                              color: _focused
+                                  ? colors.primary.withValues(
+                                      alpha: isDark ? 0.18 : 0.12,
+                                    )
+                                  : Colors.black.withValues(
+                                      alpha: isDark ? 0.24 : 0.05,
                                     ),
-                                filled: false,
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                disabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 8,
-                                ),
-                                isDense: true,
-                              ),
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontSize: 14,
-                                height: 1.45,
-                                color: colors.onSurface,
-                              ),
+                              blurRadius: _focused ? 16 : 12,
+                              spreadRadius: _focused ? 1 : 0,
+                              offset: Offset(0, _focused ? 3 : 2),
                             ),
-                          ),
-                    ),
-                    if (widget.onExpand != null) ...[
-                      const SizedBox(width: 2),
-                      TextFieldTapRegion(
-                        child: _ComposerButton(
-                          tooltip: '展开草稿编辑器',
-                          onPressed: widget.inputEnabled ? widget.onExpand : null,
-                          background: Colors.transparent,
-                          foreground: colors.onSurfaceVariant,
-                          icon: Icons.open_in_full_rounded,
-                          iconSize: 17,
+                          ]
+                        : null,
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: floating ? 8 : 3,
+                    vertical: floating ? 6 : 4,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (!toolbar) actionsButton,
+                      const PluginSlotHost(slot: PluginSlotId.composerLeading),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        key: const ValueKey('composer-editor'),
+                        child: widget.editor ?? _buildEditor(theme),
+                      ),
+                      if (!toolbar && expandButton != null) ...[
+                        const SizedBox(width: 2),
+                        expandButton,
+                      ],
+                      const PluginSlotHost(slot: PluginSlotId.composerTrailing),
+                      const SizedBox(width: 4),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: widget.controller,
+                        builder: (context, draft, child) => _ComposerButton(
+                          tooltip: widget.onStop != null
+                              ? '停止生成'
+                              : (_canSend ? '发送' : '发送（暂不可用）'),
+                          onPressed:
+                              widget.onStop ??
+                              (_canSend && draft.text.trim().isNotEmpty
+                                  ? _submit
+                                  : null),
+                          background: colors.primary,
+                          foreground: colors.onPrimary,
+                          icon: widget.onStop != null
+                              ? Icons.stop_rounded
+                              : Icons.arrow_upward_rounded,
                         ),
                       ),
                     ],
-                    const SizedBox(width: 4),
-                    ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: widget.controller,
-                      builder: (context, draft, child) => _ComposerButton(
-                        tooltip: widget.onStop != null
-                            ? '停止生成'
-                            : (_canSend ? '发送' : '发送（暂不可用）'),
-                        onPressed:
-                            widget.onStop ??
-                            (_canSend && draft.text.trim().isNotEmpty
-                                ? _submit
-                                : null),
-                        background: colors.primary,
-                        foreground: colors.onPrimary,
-                        icon: widget.onStop != null
-                            ? Icons.stop_rounded
-                            : Icons.arrow_upward_rounded,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
-    if (!needsBlur) {
-      return RepaintBoundary(child: surface);
-    }
+
     return RepaintBoundary(
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-          child: surface,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          // 只在需要时挂载滤镜，输入区本身始终留在原位。
+          Positioned.fill(
+            child: needsBlur
+                ? ClipRect(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                      child: const SizedBox.expand(),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          surface,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEditor(ThemeData theme) {
+    final colors = theme.colorScheme;
+    return Semantics(
+      label: '消息',
+      child: TextField(
+        controller: widget.controller,
+        enabled: widget.inputEnabled,
+        keyboardType: TextInputType.multiline,
+        textInputAction: TextInputAction.newline,
+        minLines: 1,
+        maxLines: 4,
+        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+        decoration: InputDecoration(
+          hintText: '输入对话或 *动作*…',
+          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+            fontSize: 14,
+          ),
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          disabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 8,
+          ),
+          isDense: true,
+        ),
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontSize: 14,
+          height: 1.45,
+          color: colors.onSurface,
         ),
       ),
     );

@@ -120,7 +120,8 @@ final class ChatSession {
   /// 把本次成功生成的片段和正文放进同一文档；保留旧授权，不跨越中断或导入的前缀。
   void releaseReplyVariables(ChatTurn completed, {required String prefix}) {
     if (!identical(turns.lastOrNull, completed) ||
-        completed.status != ChatTurnStatus.complete) return;
+        completed.status != ChatTurnStatus.complete)
+      return;
     final selected = completed.replies[completed.selectedReply];
     final ranges = selected.mvuRanges;
     final start = prefix.length;
@@ -133,7 +134,9 @@ final class ChatSession {
     }
     final range = (start: start, end: end);
     if (!ChatMvuState.acceptsRelease(
-      variables: projectedChatVariables(), turn: completed, range: range,
+      variables: projectedChatVariables(),
+      turn: completed,
+      range: range,
     )) {
       return;
     }
@@ -145,11 +148,21 @@ final class ChatSession {
   /// The persistent stream, reconciled with edits made through the legacy UI.
   ChatMessageStream get messageStream {
     final previous = _messageStream;
-    return _messageStream = previous == null ? ChatMessageStream.fromTurns(
-      opening: opening, openingVisibility: openingVisibility, turns: turns,
-      characterName: character.name, createdAt: createdAt,
-    ) : previous.reconcile(opening: opening, openingVisibility: openingVisibility,
-      turns: turns, characterName: character.name, createdAt: createdAt);
+    return _messageStream = previous == null
+        ? ChatMessageStream.fromTurns(
+            opening: opening,
+            openingVisibility: openingVisibility,
+            turns: turns,
+            characterName: character.name,
+            createdAt: createdAt,
+          )
+        : previous.reconcile(
+            opening: opening,
+            openingVisibility: openingVisibility,
+            turns: turns,
+            characterName: character.name,
+            createdAt: createdAt,
+          );
   }
 
   /// Replaces canonical messages and refreshes the compatibility projection.
@@ -166,6 +179,7 @@ final class ChatSession {
       ..addAll(stream.projectTurns());
     _openingText = null;
   }
+
   List<ChatRoutingCursor> routingCursors = const [];
   String draft = '';
   int draftRevision = 0;
@@ -192,7 +206,9 @@ final class ChatSession {
   bool selectOpening(int index) {
     final choices = openingChoices;
     if (openingVisibility == ChatMessageVisibility.deleted ||
-        turns.isNotEmpty || index < 0 || index >= choices.length) {
+        turns.isNotEmpty ||
+        index < 0 ||
+        index >= choices.length) {
       return false;
     }
     if (opening == choices[index]) {
@@ -243,28 +259,34 @@ final class ChatSession {
     DateTime Function() now = DateTime.now,
     bool repeatable = false,
     bool includeOverrides = true,
-  }) => characterMacros(
-    character,
-    userName: persona?.name ?? MacroContext.defaultUserName,
-    persona: persona?.description ?? '',
-    now: now,
-    stableSeed: id,
-    repeatable: repeatable,
-  ).withValues({
-    MacroValue.greeting: opening,
-    if (includeOverrides) ...{
-      MacroValue.description: characterOverrides.description ?? character.description,
-      MacroValue.personality: characterOverrides.personality ?? character.personality,
-      MacroValue.scenario: characterOverrides.scenario ?? character.scenario,
-    },
-  });
+  }) =>
+      characterMacros(
+        character,
+        userName: persona?.name ?? MacroContext.defaultUserName,
+        persona: persona?.description ?? '',
+        now: now,
+        stableSeed: id,
+        repeatable: repeatable,
+      ).withValues({
+        MacroValue.greeting: opening,
+        if (includeOverrides) ...{
+          MacroValue.description:
+              characterOverrides.description ?? character.description,
+          MacroValue.personality:
+              characterOverrides.personality ?? character.personality,
+          MacroValue.scenario:
+              characterOverrides.scenario ?? character.scenario,
+        },
+      });
 
   static const maxTitleLength = 120;
 
   static final _invalidTitleCharacters = RegExp(r'[\x00-\x1f\x7f  ]');
 
-  static bool isValidTitle(String value) => value.trim().isNotEmpty &&
-      value.length <= maxTitleLength && !_invalidTitleCharacters.hasMatch(value);
+  static bool isValidTitle(String value) =>
+      value.trim().isNotEmpty &&
+      value.length <= maxTitleLength &&
+      !_invalidTitleCharacters.hasMatch(value);
 
   String? customTitle;
   ChatSessionNote sessionNote = const ChatSessionNote();
@@ -346,7 +368,11 @@ final class ChatSession {
         ? ''
         : variables == null && templateVariables == null
         ? openingText
-        : _expandOpening(opening, variables: variables, templateVariables: templateVariables),
+        : _expandOpening(
+            opening,
+            variables: variables,
+            templateVariables: templateVariables,
+          ),
     turns: turns,
     pending: pending,
   );
@@ -372,6 +398,8 @@ final class ChatSession {
     ActivatedLore lore = const ActivatedLore.none(),
     MacroContext? macroContext,
     DepthNote? memoryNote,
+    List<DepthNote> extraNotes = const [],
+    String? extraSystemText,
     Map<String, Object?>? templateVariables,
     MacroVariableResolver? variables,
   }) => assemblePresetRequest(
@@ -384,6 +412,8 @@ final class ChatSession {
     characterOverrides: characterOverrides,
     lore: lore,
     memoryNote: memoryNote,
+    extraNotes: extraNotes,
+    extraSystemText: extraSystemText,
     templateVariables: templateVariables,
     variables: variables,
   );
@@ -396,6 +426,8 @@ final class ChatSession {
     ActivatedLore lore = const ActivatedLore.none(),
     MacroContext? macroContext,
     DepthNote? memoryNote,
+    List<DepthNote> extraNotes = const [],
+    String? extraSystemText,
     Map<String, Object?>? templateVariables,
     MacroVariableResolver? variables,
     List<ChatMessage> trailing = const [],
@@ -411,6 +443,8 @@ final class ChatSession {
     characterOverrides: characterOverrides,
     lore: lore,
     memoryNote: memoryNote,
+    extraNotes: extraNotes,
+    extraSystemText: extraSystemText,
     templateVariables: templateVariables,
     variables: variables,
     trailing: trailing,

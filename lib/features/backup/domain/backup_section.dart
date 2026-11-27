@@ -6,7 +6,9 @@ enum BackupSection {
   resources,
   appearance,
   models,
-  plugins;
+  plugins,
+  tables,
+  rules;
 
   String get wireName => name;
 }

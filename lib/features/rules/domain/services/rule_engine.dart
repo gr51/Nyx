@@ -1,0 +1,434 @@
+// 实现确定性原生规则引擎：按优先级求值触发事件、条件与动作，并按预算整理提示词贡献。
+import '../models/rule_definition.dart';
+import '../models/rule_prompt_contribution.dart';
+import '../models/variable_schema.dart';
+
+/// 规则执行时的输入上下文。
+final class RuleExecutionContext {
+  const RuleExecutionContext({
+    this.variables = const {},
+    this.messageText = '',
+    this.swipeIndex = 0,
+    this.eventPayload = const {},
+    this.totalPromptBudget,
+    this.emittedOnceIds = const {},
+  });
+
+  final Map<String, Object?> variables;
+  final String messageText;
+  final int swipeIndex;
+  final Map<String, Object?> eventPayload;
+  final int? totalPromptBudget;
+  final Set<String> emittedOnceIds;
+}
+
+/// 规则触发的生成意图，由调用方决定是否和如何发出实际请求。
+final class RuleGenerationRequest {
+  const RuleGenerationRequest({
+    required this.ruleId,
+    required this.prompt,
+    required this.mode,
+    this.stream = false,
+    this.output = RuleGenerationOutput.text,
+    this.jsonSchema,
+  });
+
+  final String ruleId;
+  final String prompt;
+  final RuleGenerationMode mode;
+  final bool stream;
+  final RuleGenerationOutput output;
+  final Map<String, Object?>? jsonSchema;
+}
+
+/// 规则引擎单次执行的确定性结果。
+final class RuleExecutionResult {
+  const RuleExecutionResult({
+    required this.variables,
+    required this.promptContributions,
+    required this.notices,
+    required this.generationRequests,
+    required this.matchedRuleIds,
+    required this.newlyEmittedOnceIds,
+  });
+
+  final Map<String, Object?> variables;
+  final List<RulePromptContribution> promptContributions;
+  final List<String> notices;
+  final List<RuleGenerationRequest> generationRequests;
+  final List<String> matchedRuleIds;
+  final Set<String> newlyEmittedOnceIds;
+}
+
+/// 确定性原生规则求值器。
+final class RuleEngine {
+  const RuleEngine();
+
+  /// 每次只处理一个显式事件；写变量不会递归触发 variableChanged。
+  RuleExecutionResult evaluate({
+    required RulePack pack,
+    required RuleTriggerEvent event,
+    required RuleExecutionContext context,
+  }) {
+    final workingVars = Map<String, Object?>.from(
+      pack.variableSchema.applyDefaultsAndClamp(context.variables),
+    );
+    final rawContributions = <RulePromptContribution>[];
+    final notices = <String>[];
+    final generationRequests = <RuleGenerationRequest>[];
+    final matchedRuleIds = <String>[];
+    final seenOnceIds = Set<String>.from(context.emittedOnceIds);
+
+    final candidates =
+        pack.rules
+            .where(
+              (rule) =>
+                  rule.enabled &&
+                  rule.trigger == event &&
+                  rule.schemaVersion == RuleDefinition.currentSchemaVersion,
+            )
+            .toList()
+          ..sort((a, b) {
+            final byPriority = a.priority.compareTo(b.priority);
+            return byPriority != 0 ? byPriority : a.id.compareTo(b.id);
+          });
+
+    for (final rule in candidates) {
+      if (!_matchesAll(rule.conditions, workingVars, context)) {
+        continue;
+      }
+      matchedRuleIds.add(rule.id);
+
+      for (final action in rule.actions) {
+        if (action.writesVariable) {
+          _applyVariableAction(pack, workingVars, action);
+          continue;
+        }
+        switch (action.type) {
+          case RuleActionType.setVariable ||
+              RuleActionType.incrementVariable ||
+              RuleActionType.clampVariable:
+            break;
+          case RuleActionType.emitPromptContribution:
+            final id = action.target ?? '${rule.id}_prompt';
+            final content = action.value;
+            if (content is! String || content.trim().isEmpty) break;
+            rawContributions.add(
+              RulePromptContribution(
+                id: id,
+                content: content,
+                position: action.position ?? RulePromptPosition.afterSystem,
+                depth: (action.depth ?? 0) < 0 ? 0 : (action.depth ?? 0),
+                order: action.order ?? 100,
+                tokenBudget: action.tokenBudget,
+                once: action.once,
+              ),
+            );
+          case RuleActionType.emitNotice:
+            final message = action.value;
+            if (message is String && message.trim().isNotEmpty) {
+              notices.add(message);
+            }
+          case RuleActionType.requestGeneration:
+            final prompt = action.value;
+            if (prompt is String &&
+                prompt.trim().isNotEmpty &&
+                action.hasValidGenerationOutput) {
+              final schema = action.generationSchema;
+              generationRequests.add(
+                RuleGenerationRequest(
+                  ruleId: rule.id,
+                  prompt: prompt,
+                  mode: action.generationMode,
+                  stream: action.stream,
+                  output: action.generationOutput,
+                  jsonSchema: schema == null ? null : freezeRuleValues(schema),
+                ),
+              );
+            }
+        }
+      }
+    }
+
+    final orderedContributions = _orderAndApplyBudget(
+      rawContributions,
+      totalBudget: context.totalPromptBudget,
+      seenOnceIds: seenOnceIds,
+    );
+
+    return RuleExecutionResult(
+      variables: Map.unmodifiable(workingVars),
+      promptContributions: orderedContributions,
+      notices: List<String>.unmodifiable(notices),
+      generationRequests: List<RuleGenerationRequest>.unmodifiable(
+        generationRequests,
+      ),
+      matchedRuleIds: List<String>.unmodifiable(matchedRuleIds),
+      newlyEmittedOnceIds: Set<String>.unmodifiable(
+        seenOnceIds.difference(context.emittedOnceIds),
+      ),
+    );
+  }
+
+  void _applyVariableAction(
+    RulePack pack,
+    Map<String, Object?> workingVars,
+    RuleAction action,
+  ) {
+    final key = action.target;
+    if (key == null || key.trim().isEmpty) return;
+    final exact = pack.variableSchema.fieldByKey(key);
+    final parts = key.split('.');
+    final root = parts.first;
+    final nested =
+        exact == null &&
+        !workingVars.containsKey(key) &&
+        parts.length > 1 &&
+        (workingVars[root] is Map ||
+            pack.variableSchema.fieldByKey(root)?.type ==
+                VariableValueType.object);
+    if (nested) {
+      final rootField = pack.variableSchema.fieldByKey(root);
+      if (rootField?.readOnly == true || rootField?.isDerived == true) return;
+      final updated = _nestedWrite(workingVars[root], parts, 1, action);
+      if (updated != null) _writeVariable(pack, workingVars, root, updated);
+      return;
+    }
+    final field = exact;
+    if (field != null && (field.readOnly || field.isDerived)) return;
+    final old = workingVars[key];
+    final (valid, value) = _actionValue(action, old, field);
+    if (valid) _writeVariable(pack, workingVars, key, value);
+  }
+
+  Map<String, Object?>? _nestedWrite(
+    Object? previous,
+    List<String> parts,
+    int index,
+    RuleAction action,
+  ) {
+    if (index > 64 || (previous != null && previous is! Map<String, Object?>)) {
+      return null;
+    }
+    final part = parts[index];
+    if (part.isEmpty) return null;
+    final map = previous as Map<String, Object?>? ?? const {};
+    if (index == parts.length - 1) {
+      final (valid, value) = _actionValue(action, map[part], null);
+      return valid ? {...map, part: value} : null;
+    }
+    final next = _nestedWrite(map[part], parts, index + 1, action);
+    return next == null ? null : {...map, part: next};
+  }
+
+  (bool, Object?) _actionValue(
+    RuleAction action,
+    Object? old,
+    VariableFieldSchema? field,
+  ) {
+    final Object? value;
+    if (action.type == RuleActionType.setVariable) {
+      value = action.value;
+      if (field != null && !field.acceptsValue(value)) return (false, null);
+    } else {
+      if (field != null && field.type != VariableValueType.number) {
+        return (false, null);
+      }
+      final current = parseRuleNumber(old);
+      if (action.type == RuleActionType.incrementVariable) {
+        final delta = action.value == null ? 1 : parseRuleNumber(action.value);
+        if (delta == null || (old != null && current == null)) {
+          return (false, null);
+        }
+        final result = (current ?? 0) + delta;
+        if (!result.isFinite) return (false, null);
+        value = result;
+      } else {
+        final min = action.minValue;
+        final max = action.maxValue;
+        if (current == null ||
+            (min != null && !min.isFinite) ||
+            (max != null && !max.isFinite) ||
+            (min != null && max != null && min > max)) {
+          return (false, null);
+        }
+        value = min != null && current < min
+            ? min
+            : max != null && current > max
+            ? max
+            : current;
+      }
+    }
+    return (true, value);
+  }
+
+  void _writeVariable(
+    RulePack pack,
+    Map<String, Object?> workingVars,
+    String key,
+    Object? value,
+  ) {
+    final normalized = pack.variableSchema.applyDefaultsAndClamp({
+      ...workingVars,
+      key: value,
+    });
+    workingVars
+      ..clear()
+      ..addAll(normalized);
+  }
+
+  bool _matchesAll(
+    List<RuleCondition> conditions,
+    Map<String, Object?> variables,
+    RuleExecutionContext context,
+  ) {
+    for (final condition in conditions) {
+      if (!_matches(condition, variables, context)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool _matches(
+    RuleCondition condition,
+    Map<String, Object?> variables,
+    RuleExecutionContext context,
+  ) {
+    final actual = _resolvePath(condition.path, variables, context);
+    switch (condition.operator) {
+      case RuleConditionOperator.exists:
+        return actual != null;
+      case RuleConditionOperator.eq:
+        return _equals(actual, condition.value);
+      case RuleConditionOperator.neq:
+        return !_equals(actual, condition.value);
+      case RuleConditionOperator.gt:
+        final a = _asNum(actual);
+        final b = _asNum(condition.value);
+        return a != null && b != null && a > b;
+      case RuleConditionOperator.gte:
+        final a = _asNum(actual);
+        final b = _asNum(condition.value);
+        return a != null && b != null && a >= b;
+      case RuleConditionOperator.lt:
+        final a = _asNum(actual);
+        final b = _asNum(condition.value);
+        return a != null && b != null && a < b;
+      case RuleConditionOperator.lte:
+        final a = _asNum(actual);
+        final b = _asNum(condition.value);
+        return a != null && b != null && a <= b;
+      case RuleConditionOperator.contains:
+        final target = condition.value;
+        if (actual is String && target != null) {
+          return actual.contains(target.toString());
+        }
+        if (actual is Iterable) {
+          return actual.any((item) => _equals(item, target));
+        }
+        if (actual is Map && target != null) {
+          return actual.containsKey(target.toString());
+        }
+        return false;
+    }
+  }
+
+  Object? _resolvePath(
+    String path,
+    Map<String, Object?> variables,
+    RuleExecutionContext context,
+  ) {
+    if (path == 'messageText') return context.messageText;
+    if (path == 'swipeIndex') return context.swipeIndex;
+    if (path == 'payload') return context.eventPayload;
+    if (path.startsWith('payload.')) {
+      return _walkMap(context.eventPayload, path.substring('payload.'.length));
+    }
+    if (path == 'variables') return variables;
+    if (path.startsWith('variables.')) {
+      return _walkMap(variables, path.substring('variables.'.length));
+    }
+    return _walkMap(variables, path);
+  }
+
+  Object? _walkMap(Map<String, Object?> root, String path) {
+    if (root.containsKey(path)) return root[path];
+    final parts = path.split('.');
+    Object? current = root;
+    for (final part in parts) {
+      if (current is Map && current.containsKey(part)) {
+        current = current[part];
+      } else if (current is List) {
+        final index = int.tryParse(part);
+        if (index == null || index < 0 || index >= current.length) return null;
+        current = current[index];
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
+  bool _equals(Object? a, Object? b) {
+    if (identical(a, b)) return true;
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_equals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.keys.every((key) => b.containsKey(key) && _equals(a[key], b[key]));
+    }
+    return a == b;
+  }
+
+  num? _asNum(Object? value) => parseRuleNumber(value);
+
+  List<RulePromptContribution> _orderAndApplyBudget(
+    List<RulePromptContribution> contributions, {
+    int? totalBudget,
+    required Set<String> seenOnceIds,
+  }) {
+    final sorted = contributions.indexed.toList()
+      ..sort((a, b) {
+        final (indexA, itemA) = a;
+        final (indexB, itemB) = b;
+        final aPosition = itemA.position;
+        final bPosition = itemB.position;
+        final byPos = aPosition.index.compareTo(bPosition.index);
+        if (byPos != 0) return byPos;
+        if (aPosition == RulePromptPosition.atDepth) {
+          final byDepth = itemA.depth.compareTo(itemB.depth);
+          if (byDepth != 0) return byDepth;
+        }
+        final byOrder = itemA.order.compareTo(itemB.order);
+        if (byOrder != 0) return byOrder;
+        final byId = itemA.id.compareTo(itemB.id);
+        return byId != 0 ? byId : indexA.compareTo(indexB);
+      });
+
+    var remainingBudget = totalBudget;
+    final accepted = <RulePromptContribution>[];
+
+    for (final (_, item) in sorted) {
+      if (remainingBudget != null && remainingBudget <= 0) break;
+      if (item.once && seenOnceIds.contains(item.id)) continue;
+      var candidate = item;
+      final itemBudget = candidate.tokenBudget;
+      if (itemBudget != null) candidate = candidate.fitBudget(itemBudget);
+      if (remainingBudget != null) {
+        candidate = candidate.fitBudget(remainingBudget);
+      }
+      if (candidate.content.trim().isEmpty) continue;
+      if (remainingBudget != null) remainingBudget -= candidate.estimatedTokens;
+      if (candidate.once) seenOnceIds.add(candidate.id);
+      accepted.add(candidate);
+    }
+
+    return List<RulePromptContribution>.unmodifiable(accepted);
+  }
+}

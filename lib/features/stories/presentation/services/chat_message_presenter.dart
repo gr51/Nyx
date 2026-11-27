@@ -72,6 +72,8 @@ List<Widget> presentChatMessages({
       key: key,
       body: body,
       isUser: isUser,
+      sourceMessageId: isUser ? null : turnId,
+      sourceSwipeIndex: isUser ? null : replyTurn?.selectedReply,
       speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,

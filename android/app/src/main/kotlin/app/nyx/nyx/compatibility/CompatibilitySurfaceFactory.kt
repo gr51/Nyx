@@ -42,9 +42,12 @@ class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : Plat
     companion object {
         const val TYPE = "app.nyx/compatibility_surface"
 
-        fun registerWith(engine: FlutterEngine) = engine.platformViewsController.registry.registerViewFactory(
-            TYPE, CompatibilitySurfaceFactory(engine.dartExecutor.binaryMessenger),
-        )
+        fun registerWith(engine: FlutterEngine) {
+            StCompatWebViewFactory.registerWith(engine)
+            engine.platformViewsController.registry.registerViewFactory(
+                TYPE, CompatibilitySurfaceFactory(engine.dartExecutor.binaryMessenger),
+            )
+        }
     }
 }
 

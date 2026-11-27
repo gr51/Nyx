@@ -5,7 +5,9 @@ import '../../domain/models/appearance_defaults.dart';
 
 abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
+  // 旧接口仍可编写不包含输入区设置的第四版文档。
   static const currentVersion = 4;
+  static const currentSettingsVersion = 5;
   static const _v1Keys = {
     'version',
     'mode',
@@ -31,16 +33,19 @@ abstract final class AppearanceDefaultsMapper {
     'showName',
   };
   static const _v4Keys = {..._v3Keys, 'lineHeight', 'readingFont'};
-  static const _keys = _v4Keys;
+  static const _v5Keys = {..._v4Keys, 'composerStyle', 'glassDegradeOnLowPerf'};
 
-  static AppearanceDefaults decode(List<int> bytes) {
+  static AppearanceDefaults decode(List<int> bytes) =>
+      decodeSettings(bytes).defaults;
+
+  static AppearanceSettings decodeSettings(List<int> bytes) {
     if (bytes.length > maxBytes) throw const FormatException('外观文档过大');
     final seen = <String>{};
     final json = jsonDecode(
       utf8.decode(bytes),
       reviver: (key, value) {
         if (key != null &&
-            (key is! String || !_keys.contains(key) || !seen.add(key))) {
+            (key is! String || !_v5Keys.contains(key) || !seen.add(key))) {
           throw const FormatException('未知或重复的外观字段');
         }
         return value;
@@ -49,19 +54,21 @@ abstract final class AppearanceDefaultsMapper {
     if (json is! Map<String, dynamic> || json['version'] is! int) {
       throw const FormatException('外观文档版本或字段不符');
     }
-    final keys = switch (json['version']) {
+    final version = json['version'] as int;
+    final keys = switch (version) {
       1 => _v1Keys,
       2 => _v2Keys,
       3 => _v3Keys,
       4 => _v4Keys,
+      currentSettingsVersion => _v5Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
       throw const FormatException('外观文档字段不符');
     }
-    final legacy = json['version'] == 1;
-    final legacyBubble = (json['version'] as int) < 3;
-    return (
+    final legacy = version == 1;
+    final legacyBubble = version < 3;
+    final AppearanceDefaults defaults = (
       mode: _choice(json['mode'], AppearanceMode.values),
       lightPreset: _choice(json['lightPreset'], LightPresetId.values),
       darkPreset: _choice(json['darkPreset'], DarkPresetId.values),
@@ -85,12 +92,24 @@ abstract final class AppearanceDefaultsMapper {
           : _choice(json['bubbleAlignment'], BubbleAlignment.values),
       showAvatar: legacyBubble ? false : _boolean(json['showAvatar']),
       showName: legacyBubble ? true : _boolean(json['showName']),
-      lineHeight: json['version'] == 4 && json['lineHeight'] != null
+      lineHeight: version >= 4 && json['lineHeight'] != null
           ? _number(json['lineHeight'], 1.35, 2.1)
           : null,
-      readingFont: json['version'] == 4
+      readingFont: version >= 4
           ? _choice(json['readingFont'], ReadingFont.values)
           : ReadingFont.system,
+    );
+    return (
+      defaults: defaults,
+      composer: version >= currentSettingsVersion
+          ? (
+              composerStyle: _choice(
+                json['composerStyle'],
+                ComposerStyle.values,
+              ),
+              glassDegradeOnLowPerf: _boolean(json['glassDegradeOnLowPerf']),
+            )
+          : defaultComposerAppearance,
     );
   }
 
@@ -102,7 +121,7 @@ abstract final class AppearanceDefaultsMapper {
   }
 
   static bool _boolean(Object? value) {
-    if (value is! bool) throw const FormatException('气泡开关无效');
+    if (value is! bool) throw const FormatException('外观开关无效');
     return value;
   }
 
@@ -113,9 +132,17 @@ abstract final class AppearanceDefaultsMapper {
     return value.toDouble();
   }
 
-  static List<int> encode(AppearanceDefaults value) => utf8.encode(
+  static List<int> encode(AppearanceDefaults value) => _encode(value);
+
+  static List<int> encodeSettings(AppearanceSettings settings) =>
+      _encode(settings.defaults, composer: settings.composer);
+
+  static List<int> _encode(
+    AppearanceDefaults value, {
+    ComposerAppearance? composer,
+  }) => utf8.encode(
     jsonEncode({
-      'version': currentVersion,
+      'version': composer == null ? currentVersion : currentSettingsVersion,
       'mode': value.mode.name,
       'lightPreset': value.lightPreset.name,
       'darkPreset': value.darkPreset.name,
@@ -135,6 +162,10 @@ abstract final class AppearanceDefaultsMapper {
           ? null
           : _number(value.lineHeight, 1.35, 2.1),
       'readingFont': value.readingFont.name,
+      if (composer != null) ...{
+        'composerStyle': composer.composerStyle.name,
+        'glassDegradeOnLowPerf': composer.glassDegradeOnLowPerf,
+      },
     }),
   );
 }

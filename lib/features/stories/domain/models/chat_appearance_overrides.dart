@@ -29,6 +29,8 @@ enum ChatAppearanceField {
   lineHeight,
   readingFont,
   backgroundImage,
+  composerStyle,
+  glassDegradeOnLowPerf,
 }
 
 final class ChatAppearanceOverrides {
@@ -51,6 +53,8 @@ final class ChatAppearanceOverrides {
     this.lineHeight,
     this.readingFont,
     this.backgroundImage,
+    this.composerStyle,
+    this.glassDegradeOnLowPerf,
   }) {
     if (backgroundDim != null && !isValidBackgroundDim(backgroundDim!)) {
       throw RangeError.range(backgroundDim!, 0, 75, 'backgroundDim');
@@ -111,7 +115,9 @@ final class ChatAppearanceOverrides {
       showName = null,
       lineHeight = null,
       readingFont = null,
-      backgroundImage = null;
+      backgroundImage = null,
+      composerStyle = null,
+      glassDegradeOnLowPerf = null;
 
   static const minReadingSize = 12;
   static const maxReadingSize = 19;
@@ -136,6 +142,8 @@ final class ChatAppearanceOverrides {
   final double? lineHeight;
   final ReadingFont? readingFont;
   final BackgroundImageSelection? backgroundImage;
+  final ComposerStyle? composerStyle;
+  final bool? glassDegradeOnLowPerf;
 
   bool get isEmpty => this == const ChatAppearanceOverrides.empty();
 
@@ -159,6 +167,8 @@ final class ChatAppearanceOverrides {
     double? lineHeight,
     ReadingFont? readingFont,
     BackgroundImageSelection? backgroundImage,
+    ComposerStyle? composerStyle,
+    bool? glassDegradeOnLowPerf,
   }) => ChatAppearanceOverrides(
     mode: mode ?? this.mode,
     lightPreset: lightPreset ?? this.lightPreset,
@@ -178,6 +188,8 @@ final class ChatAppearanceOverrides {
     lineHeight: lineHeight ?? this.lineHeight,
     readingFont: readingFont ?? this.readingFont,
     backgroundImage: backgroundImage ?? this.backgroundImage,
+    composerStyle: composerStyle ?? this.composerStyle,
+    glassDegradeOnLowPerf: glassDegradeOnLowPerf ?? this.glassDegradeOnLowPerf,
   );
 
   ChatAppearanceOverrides reset([ChatAppearanceField? field]) => field == null
@@ -231,6 +243,13 @@ final class ChatAppearanceOverrides {
           backgroundImage: field == ChatAppearanceField.backgroundImage
               ? null
               : backgroundImage,
+          composerStyle: field == ChatAppearanceField.composerStyle
+              ? null
+              : composerStyle,
+          glassDegradeOnLowPerf:
+              field == ChatAppearanceField.glassDegradeOnLowPerf
+              ? null
+              : glassDegradeOnLowPerf,
         );
 
   @override
@@ -253,7 +272,9 @@ final class ChatAppearanceOverrides {
       other.showName == showName &&
       other.lineHeight == lineHeight &&
       other.readingFont == readingFont &&
-      other.backgroundImage == backgroundImage;
+      other.backgroundImage == backgroundImage &&
+      other.composerStyle == composerStyle &&
+      other.glassDegradeOnLowPerf == glassDegradeOnLowPerf;
 
   @override
   int get hashCode => Object.hash(
@@ -275,5 +296,7 @@ final class ChatAppearanceOverrides {
     lineHeight,
     readingFont,
     backgroundImage,
+    composerStyle,
+    glassDegradeOnLowPerf,
   );
 }

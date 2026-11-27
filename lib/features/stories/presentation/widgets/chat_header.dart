@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 class ChatHeader extends StatelessWidget {
   const ChatHeader({
@@ -94,6 +96,7 @@ class ChatHeader extends StatelessWidget {
                     ),
                   ),
                 ),
+                const PluginSlotHost(slot: PluginSlotId.chatAppBarActions),
                 _HeaderButton(
                   tooltip: '打开当前会话侧栏',
                   icon: Icons.view_sidebar_outlined,

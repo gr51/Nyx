@@ -8,7 +8,7 @@ import '../../domain/repositories/appearance_repository.dart';
 import '../services/appearance_atomic_file_writer.dart';
 import '../services/appearance_defaults_mapper.dart';
 
-final class LocalAppearanceRepository implements AppearanceRepository {
+final class LocalAppearanceRepository implements AppearanceSettingsRepository {
   const LocalAppearanceRepository({
     this.documentsDirectory = getApplicationDocumentsDirectory,
     this.atomicWriter = const AppearanceAtomicFileWriter(),
@@ -26,7 +26,7 @@ final class LocalAppearanceRepository implements AppearanceRepository {
     }
   }
 
-  Future<AppearanceDefaults?> _read(File target) async {
+  Future<AppearanceSettings?> _read(File target) async {
     final root = target.parent;
     await _checkDirectory(root);
     final type = await FileSystemEntity.type(target.path, followLinks: false);
@@ -46,21 +46,30 @@ final class LocalAppearanceRepository implements AppearanceRepository {
     final handle = await target.open();
     try {
       final bytes = await handle.read(AppearanceDefaultsMapper.maxBytes + 1);
-      return AppearanceDefaultsMapper.decode(bytes);
+      return AppearanceDefaultsMapper.decodeSettings(bytes);
     } finally {
       await handle.close();
     }
   }
 
   @override
-  Future<AppearanceDefaults?> load() async {
+  Future<AppearanceDefaults?> load() async => (await loadSettings())?.defaults;
+
+  @override
+  Future<AppearanceSettings?> loadSettings() async {
     final root = await documentsDirectory();
     return _read(File.fromUri(root.uri.resolve(fileName)));
   }
 
   @override
-  Future<void> save(AppearanceDefaults defaults) async {
-    final bytes = AppearanceDefaultsMapper.encode(defaults);
+  Future<void> save(AppearanceDefaults defaults) async =>
+      _save(AppearanceDefaultsMapper.encode(defaults));
+
+  @override
+  Future<void> saveSettings(AppearanceSettings settings) async =>
+      _save(AppearanceDefaultsMapper.encodeSettings(settings));
+
+  Future<void> _save(List<int> bytes) async {
     final root = await documentsDirectory();
     final target = File.fromUri(root.uri.resolve(fileName));
     await _checkDirectory(root);

@@ -3,14 +3,19 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:flutter/services.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
+import 'package:nyx/core/storage/sqflite_document_store.dart';
+import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/features/appearance/data/services/appearance_backup_participant.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_backup_participant.dart';
 import 'package:nyx/features/library/data/services/character_backup_participant.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
 import 'package:nyx/features/personas/data/services/persona_backup_participant.dart';
 import 'package:nyx/features/plugins/data/services/plugin_backup_participant.dart';
+import 'package:nyx/features/rules/data/services/rule_backup_participant.dart';
 import 'package:nyx/features/stories/data/services/session_backup_participant.dart';
+import 'package:nyx/features/tables/data/services/table_backup_participant.dart';
 
 import '../../domain/backup_failure.dart';
 import '../../domain/backup_manifest.dart';
@@ -31,8 +36,8 @@ final class BackupPaths {
   final String cache;
 }
 
-/// The worker owns file-system handles. Messages contain paths and
-/// credential-free bytes so platform stores and callbacks stay on the caller.
+/// The worker owns file-system handles and a dedicated SQLite connection.
+/// Secure model configuration and its credentials stay on the caller.
 final class BackupWorkerClient {
   BackupWorkerClient._(this._isolate, this._commands, this._replies);
 
@@ -50,7 +55,7 @@ final class BackupWorkerClient {
     try {
       isolate = await Isolate.spawn(
         _backupWorkerEntry,
-        (ready.sendPort, replies.sendPort),
+        (ready.sendPort, replies.sendPort, RootIsolateToken.instance),
         onError: replies.sendPort,
         onExit: replies.sendPort,
         errorsAreFatal: true,
@@ -61,11 +66,7 @@ final class BackupWorkerClient {
       }
       final client = BackupWorkerClient._(isolate, initial, replies);
       replies.listen(client._receive, onDone: client._workerClosed);
-      await client._call('open', [
-        paths.documents,
-        paths.support,
-        paths.cache,
-      ]);
+      await client._call('open', [paths.documents, paths.support, paths.cache]);
       return client;
     } catch (_) {
       isolate?.kill(priority: Isolate.immediate);
@@ -82,11 +83,13 @@ final class BackupWorkerClient {
       final result = <BackupSectionUsage>[];
       for (final value in raw as List<Object?>) {
         final usage = value as Map<Object?, Object?>;
-        result.add(BackupSectionUsage(
-          section: _section(usage),
-          entryCount: usage['entries'] as int,
-          byteCount: usage['bytes'] as int,
-        ));
+        result.add(
+          BackupSectionUsage(
+            section: _section(usage),
+            entryCount: usage['entries'] as int,
+            byteCount: usage['bytes'] as int,
+          ),
+        );
       }
       return result;
     } catch (_) {
@@ -101,10 +104,10 @@ final class BackupWorkerClient {
     DateTime createdAt,
   ) async {
     final raw = await _call('export', [
-    workspace,
-    [for (final section in selected) section.name],
-    modelBytes,
-    createdAt.toUtc().toIso8601String(),
+      workspace,
+      [for (final section in selected) section.name],
+      modelBytes,
+      createdAt.toUtc().toIso8601String(),
     ]);
     final counts = raw as Map<Object?, Object?>;
     return Map.unmodifiable({
@@ -122,18 +125,15 @@ final class BackupWorkerClient {
 
   Future<void> validate(String stageRoot, Set<BackupSection> selected) async {
     await _call('validate', [
-        stageRoot,
-        [for (final section in selected) section.name],
-      ]);
+      stageRoot,
+      [for (final section in selected) section.name],
+    ]);
   }
 
-  Future<void> publish(
-    String stageRoot,
-    Set<BackupSection> selected,
-  ) async {
+  Future<void> publish(String stageRoot, Set<BackupSection> selected) async {
     await _call('publish', [
-    stageRoot,
-    [for (final section in selected) section.name],
+      stageRoot,
+      [for (final section in selected) section.name],
     ]);
   }
 
@@ -193,9 +193,7 @@ final class BackupWorkerClient {
     _closed = true;
     for (final completer in _pending.values) {
       if (!completer.isCompleted) {
-        completer.completeError(
-          const BackupFailure(BackupFailureKind.storage),
-        );
+        completer.completeError(const BackupFailure(BackupFailureKind.storage));
       }
     }
     _pending.clear();
@@ -218,13 +216,18 @@ final class BackupWorkerClient {
   }
 }
 
-Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
+Future<void> _backupWorkerEntry(
+  (SendPort, SendPort, RootIsolateToken?) ports,
+) async {
+  final token = ports.$3;
+  if (token != null) BackgroundIsolateBinaryMessenger.ensureInitialized(token);
   final commands = ReceivePort();
   final replies = ports.$2;
   ports.$1.send(commands.sendPort);
   Directory? documents;
   Directory? support;
   Directory? cache;
+  SqfliteDocumentStore? sqlite;
   var commits = <BackupCommit>[];
   Directory? transactionRollbackRoot;
 
@@ -244,6 +247,8 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
       ResourceBackupParticipant(docs),
       AppearanceBackupParticipant(docs, resources),
       PluginBackupParticipant(docs, resources),
+      TableBackupParticipant(sqlite!),
+      RuleBackupParticipant(sqlite!),
     ];
   }
 
@@ -253,8 +258,13 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
         documents = Directory(args[0] as String);
         support = Directory(args[1] as String);
         cache = Directory(args[2] as String);
+        sqlite = SqfliteDocumentStore(
+          documentsDirectory: () async => documents!,
+          singleInstance: false,
+        );
         return true;
       case 'close':
+        await sqlite?.close();
         return true;
       case 'measure':
         final result = <BackupSectionUsage>[];
@@ -299,9 +309,7 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
             continue;
           }
           await participant.validate(
-            Directory(
-              '${stage.path}/sections/${participant.section.name}',
-            ),
+            Directory('${stage.path}/sections/${participant.section.name}'),
           );
         }
         if (selected.contains(BackupSection.models)) {
@@ -328,17 +336,14 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
             }
             commits.add(
               await participant.publish(
-                Directory(
-                  '${stage.path}/sections/${participant.section.name}',
-                ),
+                Directory('${stage.path}/sections/${participant.section.name}'),
                 Directory('${rollbackRoot.path}/${participant.section.name}'),
               ),
             );
           }
           return true;
         } catch (error) {
-          if (error is BackupCommitFailure &&
-              !commits.contains(error.commit)) {
+          if (error is BackupCommitFailure && !commits.contains(error.commit)) {
             commits.add(error.commit);
           }
           final rollbackFailed = await _rollbackAll(commits);
@@ -375,9 +380,8 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
       case 'readModel':
         final root = Directory('${args[0] as String}/sections/models');
         await ModelBackupParticipant.readStage(root);
-        return File(
-          '${root.path}/${ModelBackupParticipant.fileName}',
-        ).readAsBytes();
+        return File('${root.path}/${ModelBackupParticipant.fileName}')
+            .readAsBytes();
       default:
         throw const FormatException('Unknown backup operation');
     }
@@ -401,6 +405,10 @@ Future<void> _backupWorkerEntry((SendPort, SendPort) ports) async {
     } on BackupFailure catch (error) {
       replies.send((id, null, error.kind.name));
     } on FileSystemException {
+      replies.send((id, null, BackupFailureKind.storage.name));
+    } on SqliteStoreException {
+      replies.send((id, null, BackupFailureKind.storage.name));
+    } on PlatformException {
       replies.send((id, null, BackupFailureKind.storage.name));
     } catch (_) {
       replies.send((id, null, BackupFailureKind.corrupted.name));
@@ -435,9 +443,8 @@ Future<Map<String, int>> _export(
       if (modelBytes == null) {
         throw const BackupFailure(BackupFailureKind.storage);
       }
-      await File(
-        '${root.path}/${ModelBackupParticipant.fileName}',
-      ).writeAsBytes(modelBytes, flush: true);
+      await File('${root.path}/${ModelBackupParticipant.fileName}')
+          .writeAsBytes(modelBytes, flush: true);
       await ModelBackupParticipant.readStage(root);
     } else {
       final participant = available[section];
@@ -449,8 +456,7 @@ Future<Map<String, int>> _export(
       await participant.validate(root);
     }
     final members = <BackupFileEntry>[];
-    await for (final entity
-        in root.list(recursive: true, followLinks: false)) {
+    await for (final entity in root.list(recursive: true, followLinks: false)) {
       if (entity is File) {
         final relative = entity.path
             .substring(root.path.length + 1)
@@ -535,10 +541,7 @@ Future<void> _deleteRollbackRoot(Directory? root) async {
     return;
   }
   try {
-    final type = await FileSystemEntity.type(
-      root.path,
-      followLinks: false,
-    );
+    final type = await FileSystemEntity.type(root.path, followLinks: false);
     if (type == FileSystemEntityType.directory) {
       await root.delete(recursive: true);
     }

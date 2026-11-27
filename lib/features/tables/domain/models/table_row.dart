@@ -1,0 +1,103 @@
+// 定义行记录、已提交表格快照以及绑定候选版本的提取草稿。
+import 'table_batch.dart';
+import 'table_schema.dart';
+
+final class TableRowRecord {
+  TableRowRecord({
+    required this.rowId,
+    required Map<String, Object?> cells,
+    this.sourceMessageId,
+    this.sourceSwipeIndex,
+    required this.updatedAt,
+  }) : cells = Map.unmodifiable(cells);
+
+  final String rowId;
+  final Map<String, Object?> cells;
+  final String? sourceMessageId;
+  final int? sourceSwipeIndex;
+  final DateTime updatedAt;
+
+  void validate(TableSchema schema) {
+    validateTableId(rowId, '行 ID');
+    validateTableSource(sourceMessageId, sourceSwipeIndex);
+    schema.validateCells(cells);
+  }
+}
+
+final class TableDocument {
+  TableDocument({
+    required this.sessionId,
+    required this.tableId,
+    required this.schema,
+    required Iterable<TableRowRecord> rows,
+    required this.revision,
+  }) : rows = List.unmodifiable(rows);
+
+  final String sessionId;
+  final String tableId;
+  final TableSchema schema;
+  final List<TableRowRecord> rows;
+  final int revision;
+
+  void validate() {
+    validateTableId(sessionId, '会话 ID');
+    schema.validate();
+    if (tableId != schema.id || revision < 1) {
+      throw const FormatException('表 ID 或修订号无效');
+    }
+    final ids = <String>{};
+    for (final row in rows) {
+      row.validate(schema);
+      if (!ids.add(row.rowId)) throw const FormatException('行 ID 重复');
+    }
+    schema.validateUniqueCells(rows.map((row) => row.cells));
+  }
+}
+
+/// 审批要使用提取时的修订号；右滑换稿不改变该草稿记录的来源。
+final class TableExtractionDraft {
+  TableExtractionDraft({
+    required this.id,
+    required this.sessionId,
+    required this.tableId,
+    required this.expectedRevision,
+    required Iterable<TableBatchOp> operations,
+    this.sourceMessageId,
+    this.sourceSwipeIndex,
+  }) : operations = List.unmodifiable(
+         operations.map(
+           (op) =>
+               op.kind == TableBatchOpKind.insertRow && sourceMessageId != null
+               ? TableBatchOp.insertRow(
+                   rowId: op.rowId,
+                   cells: op.cells,
+                   sourceMessageId: sourceMessageId,
+                   sourceSwipeIndex: sourceSwipeIndex,
+                 )
+               : op,
+         ),
+       ) {
+    validateTableId(id, '草稿 ID');
+    validateTableId(sessionId, '会话 ID');
+    validateTableId(tableId, '表 ID');
+    validateTableSource(sourceMessageId, sourceSwipeIndex);
+    if (expectedRevision < 1 || this.operations.isEmpty) {
+      throw const FormatException('草稿缺少操作或有效修订号');
+    }
+  }
+
+  final String id;
+  final String sessionId;
+  final String tableId;
+  final int expectedRevision;
+  final List<TableBatchOp> operations;
+  final String? sourceMessageId;
+  final int? sourceSwipeIndex;
+}
+
+void validateTableSource(String? messageId, int? swipeIndex) {
+  if (messageId != null) validateTableId(messageId, '来源消息 ID');
+  if (swipeIndex != null && (messageId == null || swipeIndex < 0)) {
+    throw const FormatException('来源消息的候选索引无效');
+  }
+}

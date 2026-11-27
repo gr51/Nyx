@@ -45,7 +45,10 @@ List<ChatMessage> buildChatHistory({
     }
     if (turn.assistantVisibility.includedInHistory) {
       history.add(
-        ChatMessage(role: ChatMessageRole.assistant, content: turn.assistantText),
+        ChatMessage(
+          role: ChatMessageRole.assistant,
+          content: turn.assistantText,
+        ),
       );
     }
   }
@@ -94,8 +97,13 @@ String cardInstruction(
   MacroVariableResolver? variables,
 }) {
   String expand(String text, MacroContext macros, {bool evaluate = true}) =>
-      expandMacros(text, macros, outlets: outlets, variables: variables,
-        templateVariables: evaluate ? templateVariables : null).trim();
+      expandMacros(
+        text,
+        macros,
+        outlets: outlets,
+        variables: variables,
+        templateVariables: evaluate ? templateVariables : null,
+      ).trim();
   final prepared = templateVariables != null && original.contains('<%')
       ? const TemplateEvaluator().evaluate(original, templateVariables)
       : original;
@@ -103,7 +111,9 @@ String cardInstruction(
     cardText,
     context.withValues({MacroValue.original: prepared}),
   );
-  return replaced.isEmpty ? expand(prepared, context, evaluate: false) : replaced;
+  return replaced.isEmpty
+      ? expand(prepared, context, evaluate: false)
+      : replaced;
 }
 
 /// The card's depth note, session author's note, depth persona and depth lore.
@@ -117,6 +127,7 @@ List<DepthNote> contextNotes({
   required ActivatedLore lore,
   required String Function(String text) expand,
   DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
 }) {
   final cardNote = character.depthPrompt;
   return [
@@ -153,7 +164,9 @@ List<DepthNote> contextNotes({
         role: block.role,
         text: block.text.trim(),
       ),
-  ].where((note) => note.text.isNotEmpty).toList();
+    // 表格和规则提供最终文本，沿用深度、顺序与角色，不再展开模板。
+    ...extraNotes,
+  ].where((note) => note.text.trim().isNotEmpty).toList();
 }
 
 /// Places [notes] into [history]. A depth beyond the history lands before its

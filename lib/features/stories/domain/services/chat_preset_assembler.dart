@@ -36,6 +36,8 @@ List<ChatMessage> assemblePresetRequest({
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
+  String? extraSystemText,
   Map<String, Object?>? templateVariables,
   MacroVariableResolver? variables,
   List<String>? examplesOverride,
@@ -55,23 +57,36 @@ List<ChatMessage> assemblePresetRequest({
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
 
   String instruction(PresetPrompt prompt, String cardText) => cardInstruction(
-    prompt.cardOverride ? cardText : '', prompt.content, context,
-    outlets: outlets, templateVariables: templateVariables, variables: variables,
+    prompt.cardOverride ? cardText : '',
+    prompt.content,
+    context,
+    outlets: outlets,
+    templateVariables: templateVariables,
+    variables: variables,
   );
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
     null => expand(prompt.content),
     PresetSlot.main => instruction(prompt, character.systemPrompt),
-    PresetSlot.postHistory => instruction(prompt, character.postHistoryInstructions),
+    PresetSlot.postHistory => instruction(
+      prompt,
+      character.postHistoryInstructions,
+    ),
     PresetSlot.loreBefore => lore.before.join('\n').trim(),
     PresetSlot.loreAfter => lore.after.join('\n').trim(),
     PresetSlot.persona =>
       persona != null && persona.placement == PersonaPlacement.inPrompt
           ? expand(persona.description)
           : '',
-    PresetSlot.description => expand(characterOverrides.description ?? character.description),
-    PresetSlot.personality => expand(characterOverrides.personality ?? character.personality),
-    PresetSlot.scenario => expand(characterOverrides.scenario ?? character.scenario),
+    PresetSlot.description => expand(
+      characterOverrides.description ?? character.description,
+    ),
+    PresetSlot.personality => expand(
+      characterOverrides.personality ?? character.personality,
+    ),
+    PresetSlot.scenario => expand(
+      characterOverrides.scenario ?? character.scenario,
+    ),
     PresetSlot.examples || PresetSlot.history => '',
   };
 
@@ -85,11 +100,13 @@ List<ChatMessage> assemblePresetRequest({
         parts = after;
       case PresetSlot.examples:
         final heading = expand(preset.newExampleChatPrompt);
-        for (final block in examplesOverride ?? [
-          ...lore.examplesTop.expand(exampleBlocks),
-          ...exampleBlocks(expand(character.messageExample)),
-          ...lore.examplesBottom.expand(exampleBlocks),
-        ]) {
+        for (final block
+            in examplesOverride ??
+                [
+                  ...lore.examplesTop.expand(exampleBlocks),
+                  ...exampleBlocks(expand(character.messageExample)),
+                  ...lore.examplesBottom.expand(exampleBlocks),
+                ]) {
           parts.add((
             role: messageRole(prompt.role),
             text: heading.isEmpty ? block : '$heading\n$block',
@@ -119,11 +136,15 @@ List<ChatMessage> assemblePresetRequest({
       lore: lore,
       expand: expand,
       memoryNote: memoryNote,
+      extraNotes: extraNotes,
     ),
   );
   final newChat = expand(preset.newChatPrompt);
   final sequence = [
     ...before,
+    // 外部贡献已经完成格式化，不能再次执行宏或模板。
+    if (extraSystemText != null && extraSystemText.trim().isNotEmpty)
+      (role: ChatMessageRole.system, text: extraSystemText, joins: true),
     // Marks where the real conversation begins; never merged into a neighbour.
     if (newChat.isNotEmpty)
       (role: ChatMessageRole.system, text: newChat, joins: false),

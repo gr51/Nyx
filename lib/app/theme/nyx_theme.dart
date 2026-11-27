@@ -47,6 +47,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.showName = true,
     this.lineHeight,
     this.readingFont = ReadingFont.system,
+    this.composerStyle = defaultComposerStyle,
+    this.glassDegradeOnLowPerf = defaultGlassDegradeOnLowPerf,
     this.blurSigma = 10,
     this.htmlPassthrough = true,
     this.customCss = '',
@@ -85,6 +87,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
   final bool showName;
   final double? lineHeight;
   final ReadingFont readingFont;
+  final ComposerStyle composerStyle;
+  final bool glassDegradeOnLowPerf;
   String? get readingFontFamily => switch (readingFont) {
     ReadingFont.system => null,
     ReadingFont.sansSerif => 'sans-serif',
@@ -207,6 +211,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     double? lineHeight,
     bool clearLineHeight = false,
     ReadingFont? readingFont,
+    ComposerStyle? composerStyle,
+    bool? glassDegradeOnLowPerf,
     double? blurSigma,
     bool? htmlPassthrough,
     String? customCss,
@@ -242,6 +248,8 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     showName: showName ?? this.showName,
     lineHeight: clearLineHeight ? null : lineHeight ?? this.lineHeight,
     readingFont: readingFont ?? this.readingFont,
+    composerStyle: composerStyle ?? this.composerStyle,
+    glassDegradeOnLowPerf: glassDegradeOnLowPerf ?? this.glassDegradeOnLowPerf,
     blurSigma: blurSigma ?? this.blurSigma,
     htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
     customCss: customCss ?? this.customCss,
@@ -284,6 +292,10 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
           ? (t < 0.5 ? lineHeight : other.lineHeight)
           : lerpDouble(lineHeight, other.lineHeight, t),
       readingFont: t < 0.5 ? readingFont : other.readingFont,
+      composerStyle: t < 0.5 ? composerStyle : other.composerStyle,
+      glassDegradeOnLowPerf: t < 0.5
+          ? glassDegradeOnLowPerf
+          : other.glassDegradeOnLowPerf,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
       htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,
       customCss: t < 0.5 ? customCss : other.customCss,

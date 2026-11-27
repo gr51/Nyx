@@ -30,8 +30,11 @@ import 'package:nyx/features/plugins/presentation/pages/st_extension_diagnosis_p
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
+import 'package:nyx/features/tavern_kernel/presentation/pages/compatibility_matrix_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_page.dart';
+import 'package:nyx/features/tavern_kernel/presentation/pages/st_compat_runtime_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
+import 'package:nyx/features/appearance/presentation/widgets/theme_token_exchange_sheet.dart';
 import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
@@ -55,6 +58,8 @@ abstract final class NyxRoutes {
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
   static const kernelDiagnosis = '/settings/kernel-diagnosis';
+  static const compatMatrix = '/settings/compat-matrix';
+  static const compatRuntime = '/plugins/compat-runtime';
   static const characters = '/characters';
   static const studio = '/studio';
   static const memory = '/memory';
@@ -131,6 +136,8 @@ abstract final class NyxRoutes {
               ? null
               : () => Navigator.of(context).pushNamed(usageStats),
           onOpenOnboarding: onOpenOnboarding,
+          onOpenCompatibilityMatrix: () =>
+              Navigator.of(context).pushNamed(compatMatrix),
         ),
       ),
       if (backupViewModel != null)
@@ -149,6 +156,22 @@ abstract final class NyxRoutes {
       if (memoryRepository != null)
         memory: (context) => MemorySettingsPage(repository: memoryRepository),
       kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),
+      compatMatrix: (context) => CompatibilityMatrixPage(
+        onOpenCompatRuntime: () =>
+            Navigator.of(context).pushNamed(compatRuntime),
+      ),
+      compatRuntime: (context) => StCompatRuntimePage(
+        sessionId: 'global-compat',
+        bundle: null,
+        jsr: null,
+        extensions: const [],
+        buildWebView: (context, _) => const Center(
+          child: Text('请先按需下载兼容包后再启动酒馆兼容页'),
+        ),
+        loadSnapshot: (_) async => null,
+        saveSnapshot: (_) async {},
+        onDownloadBundle: () async {},
+      ),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,
@@ -164,6 +187,10 @@ abstract final class NyxRoutes {
         onOpenPresets: () => Navigator.of(context).pushNamed(presets),
         onOpenRegex: () => Navigator.of(context).pushNamed(regex),
         onOpenPlugins: () => Navigator.of(context).pushNamed(plugins),
+        onOpenCompatRuntime: () =>
+            Navigator.of(context).pushNamed(compatRuntime),
+        onOpenCompatibilityMatrix: () =>
+            Navigator.of(context).pushNamed(compatMatrix),
         onOpenQuickPhrases: () => Navigator.of(context).pushNamed(quickPhrases),
         onOpenPersonas: () => Navigator.of(context).pushNamed(personas),
         onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
@@ -189,6 +216,19 @@ abstract final class NyxRoutes {
         onOpenBubbleLayout: () => Navigator.of(context).pushNamed(bubbleLayout),
         onOpenTypography: () => Navigator.of(context).pushNamed(typography),
         onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
+        onOpenTokenExchange: () => showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          builder: (_) {
+            final settings = appearance.settings;
+            return ThemeTokenExchangeSheet(
+              currentDefaults: settings.defaults,
+              composer: settings.composer,
+              onApplyTokens: appearance.applyThemeTokens,
+            );
+          },
+        ),
       ),
       canvas: (context) => ListenableBuilder(
         listenable: Listenable.merge([appearance, appearance.failure]),
@@ -237,6 +277,9 @@ abstract final class NyxRoutes {
         repository: pluginPackageRepository,
         onDiagnoseExtension: stExtensionDiagnosisRepository == null ? null
             : () => Navigator.of(context).pushNamed(extensionDiagnosis),
+        onOpenCompatRuntime: () =>
+            Navigator.of(context).pushNamed(compatRuntime),
+        onOpenMatrix: () => Navigator.of(context).pushNamed(compatMatrix),
       ),
       if (stExtensionDiagnosisRepository != null)
         extensionDiagnosis: (context) => StExtensionDiagnosisPage(

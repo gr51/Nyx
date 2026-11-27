@@ -8,6 +8,8 @@ class PluginRegistryScaffold extends StatelessWidget {
     super.key,
     required this.onImport,
     this.onDiagnoseExtension,
+    this.onOpenCompatRuntime,
+    this.onOpenMatrix,
     required this.searchField,
     required this.body,
     this.busy = false,
@@ -17,6 +19,8 @@ class PluginRegistryScaffold extends StatelessWidget {
   });
   final VoidCallback onImport;
   final VoidCallback? onDiagnoseExtension;
+  final VoidCallback? onOpenCompatRuntime;
+  final VoidCallback? onOpenMatrix;
   final Widget searchField;
   final Widget body;
   final bool busy;
@@ -28,6 +32,18 @@ class PluginRegistryScaffold extends StatelessWidget {
   Widget build(BuildContext context) => NyxPageScaffold(
     title: '插件 (.tpg)',
     actions: [
+      if (onOpenCompatRuntime != null)
+        IconButton(
+          tooltip: 'ST 兼容运行时',
+          onPressed: busy ? null : onOpenCompatRuntime,
+          icon: const Icon(Icons.public_rounded),
+        ),
+      if (onOpenMatrix != null)
+        IconButton(
+          tooltip: '兼容矩阵',
+          onPressed: busy ? null : onOpenMatrix,
+          icon: const Icon(Icons.verified_outlined),
+        ),
       if (onDiagnoseExtension != null)
         IconButton(
           tooltip: '检查 ST 扩展',

@@ -5,6 +5,7 @@ import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/domain/models/chat_opaque_data.dart';
+import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
@@ -145,12 +146,31 @@ void main() {
         swipeInfo: const [{'order': 0}, {'order': 1}]),
     ]);
     final session = ChatSession.fromSnapshot(storageSnapshot().copyWith(messageStream: stream));
+    expect(session.turns.single.replies, hasLength(2));
+    expect(session.turns.single.selectedReply, 1);
+    expect(session.turns.single.replies.every((reply) =>
+      reply.text.isEmpty && reply.mvuRanges.isEmpty), isTrue);
     final first = session.snapshot().messageStream.messages.last;
     final second = session.snapshot().messageStream.messages.last;
     expect(first.swipes, ['', '']);
     expect(second.swipeId, 1);
     expect(second.variables, [{'a': 1}, {'a': 2}]);
     expect(second.swipeInfo, [{'order': 0}, {'order': 1}]);
+  });
+
+  test('deleted candidates reject retained text or MVU permission in any slot', () {
+    for (final unsafe in const [
+      ChatReply(text: 'old body'),
+      ChatReply(mvuRanges: [(start: 0, end: 1)]),
+    ]) {
+      for (final selected in [0, 1]) {
+        expect(() => ChatTurn.withReplies(
+          id: 'turn-1', userText: 'question',
+          replies: [const ChatReply(), unsafe], selectedReply: selected,
+          assistantVisibility: ChatMessageVisibility.deleted,
+        ), throwsArgumentError);
+      }
+    }
   });
 
   test('rejects duplicates missing references invalid scope and excess total opaque bytes', () {

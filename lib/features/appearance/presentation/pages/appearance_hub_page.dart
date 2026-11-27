@@ -15,6 +15,7 @@ class AppearanceHubPage extends StatelessWidget {
     required this.onOpenBubbleLayout,
     required this.onOpenTypography,
     required this.onOpenCustomStyle,
+    this.onOpenTokenExchange,
   });
 
   final ValueChanged<NyxTheme> onSelectTheme;
@@ -22,6 +23,7 @@ class AppearanceHubPage extends StatelessWidget {
   final VoidCallback onOpenBubbleLayout;
   final VoidCallback onOpenTypography;
   final VoidCallback onOpenCustomStyle;
+  final VoidCallback? onOpenTokenExchange;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,8 @@ class AppearanceHubPage extends StatelessWidget {
       ('气泡与排版', '阅读模式、气泡圆角与网页卡片', onOpenBubbleLayout),
       ('字体与高亮', '正文字号、行高与高亮配色', onOpenTypography),
       ('自定义气泡样式', '实时预览与设置默认样式', onOpenCustomStyle),
+      if (onOpenTokenExchange != null)
+        ('主题令牌备份', '导入与导出纯主题配置 JSON', onOpenTokenExchange!),
     ];
     return NyxPageScaffold(
       title: '外观',

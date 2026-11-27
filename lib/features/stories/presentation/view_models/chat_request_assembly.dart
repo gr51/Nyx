@@ -1,4 +1,4 @@
-// 统一装配真实生成与预览请求，将冻结的资源、变量和可选记忆纳入提示词预算。
+// 统一装配真实生成与预览请求，将资源、变量、记忆及表格规则贡献纳入提示词预算。
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import '../../domain/models/chat_message.dart';
@@ -22,6 +22,8 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   ChatPromptDryRun? dryRun,
   ChatPromptVariables? promptVariables,
   DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
+  String? extraSystemText,
   List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
   int? modelContextTokens,
@@ -37,7 +39,9 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   );
   final replyTokens = sampling == null
       ? defaultReplyTokens
-      : (sampling.omitMaxTokens ? 0 : (sampling.maxTokens ?? defaultReplyTokens));
+      : (sampling.omitMaxTokens
+            ? 0
+            : (sampling.maxTokens ?? defaultReplyTokens));
   final budget = ChatRequestBudget(
     contextTokens: contextTokens,
     replyTokens: replyTokens,
@@ -51,6 +55,8 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
     lore: compiled.lore,
     macroContext: dryRun?.macros,
     memoryNote: note,
+    extraNotes: extraNotes,
+    extraSystemText: extraSystemText,
     templateVariables: promptVariables?.template,
     variables: promptVariables?.macros,
     trailing: trailing,
@@ -60,7 +66,8 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   var result = build(memoryNote);
   // Optional memory must not prevent a request that fits without it.
   if (result.budgetExceeded && memoryNote != null) result = build(null);
-  if (throwOnExceeded && result.budgetExceeded) throw ChatRequestBudgetExceeded(result);
+  if (throwOnExceeded && result.budgetExceeded)
+    throw ChatRequestBudgetExceeded(result);
   return result;
 }
 
@@ -71,6 +78,8 @@ List<ChatMessage> assembleChatTurnRequest({
   ChatPromptDryRun? dryRun,
   ChatPromptVariables? promptVariables,
   DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
+  String? extraSystemText,
   List<ChatMessage> trailing = const [],
   int? sessionContextTokens,
   int? modelContextTokens,
@@ -83,6 +92,8 @@ List<ChatMessage> assembleChatTurnRequest({
   dryRun: dryRun,
   promptVariables: promptVariables,
   memoryNote: memoryNote,
+  extraNotes: extraNotes,
+  extraSystemText: extraSystemText,
   trailing: trailing,
   sessionContextTokens: sessionContextTokens,
   modelContextTokens: modelContextTokens,

@@ -37,6 +37,8 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
   ActivatedLore lore = const ActivatedLore.none(),
   DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
+  String? extraSystemText,
   Map<String, Object?>? templateVariables,
   MacroVariableResolver? variables,
   List<ChatMessage> trailing = const [],
@@ -66,6 +68,8 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
       characterOverrides: characterOverrides,
       lore: lore,
       memoryNote: memoryNote,
+      extraNotes: extraNotes,
+      extraSystemText: extraSystemText,
       templateVariables: templateVariables,
       variables: variables,
       examplesOverride: examples,
@@ -95,8 +99,11 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   );
   final outlets = lore.outletValues;
   final expandedExamples = expandMacros(
-    character.messageExample, context, outlets: outlets,
-    templateVariables: templateVariables, variables: variables,
+    character.messageExample,
+    context,
+    outlets: outlets,
+    templateVariables: templateVariables,
+    variables: variables,
   );
   final examples = [
     ...lore.examplesTop.expand(exampleBlocks),
