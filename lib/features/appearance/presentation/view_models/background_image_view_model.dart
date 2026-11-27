@@ -32,6 +32,10 @@ final class BackgroundImageViewModel extends ChangeNotifier
   Future<Uint8List>? _resolvedBytes;
 
   bool get _inactive => _disposed || _pausedForBackup || _retiredAfterRestore;
+  bool get storageAvailable => !_inactive;
+  bool get supportsCatalog => repository is BackgroundImageCatalog;
+  bool get canPickImage => storageAvailable && !picking && !loading && !saving;
+  bool get canSelectDefault => canPickImage && !loadFailed;
 
   Future<void> reload() async {
     if (loading || saving || picking || _inactive) {
@@ -72,7 +76,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
   }
 
   Future<bool> select(BackgroundImageSelection next) async {
-    if (_inactive || loading || loadFailed || saving || picking) {
+    if (!canSelectDefault) {
       return false;
     }
     final operation = _beginOperation();
@@ -104,10 +108,27 @@ final class BackgroundImageViewModel extends ChangeNotifier
     }
   }
 
+  /// 目录读取也须排空，避免恢复替换目录后发布旧快照。
+  Future<BackgroundImageCatalogSnapshot?> listImages() async {
+    final catalog = repository;
+    if (_inactive || catalog is! BackgroundImageCatalog) return null;
+
+    final operation = _beginOperation();
+    try {
+      final snapshot = await catalog.listImages();
+      return _inactive ? null : snapshot;
+    } catch (_) {
+      if (_inactive) return null;
+      throw const BackgroundImageException(BackgroundImageIssue.storage);
+    } finally {
+      _finishOperation(operation);
+    }
+  }
+
   /// UI must call this tracked import instead of repository.pickImage().
   /// A frozen/retired owner or a late result returns null; no selection is saved.
   Future<BackgroundImageRef?> pickImage() async {
-    if (_inactive || picking || loading || saving) {
+    if (!canPickImage) {
       return null;
     }
     final operation = _beginOperation();
@@ -123,6 +144,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
         return null;
       }
       _operationFailed = false;
+      if (asset != null) _invalidateAssets();
       return asset;
     } catch (error) {
       _operationFailed = true;
@@ -138,13 +160,15 @@ final class BackgroundImageViewModel extends ChangeNotifier
   }
 
   void refreshAssets() {
-    if (_inactive) {
-      return;
-    }
+    if (_inactive) return;
+    _invalidateAssets();
+    _notify();
+  }
+
+  void _invalidateAssets() {
     _resolvedAsset = null;
     _resolvedBytes = null;
     assetRevision++;
-    _notify();
   }
 
   Future<Uint8List> resolve(BackgroundImageRef asset) {
@@ -186,10 +210,9 @@ final class BackgroundImageViewModel extends ChangeNotifier
 
   @override
   void pauseForBackup() {
-    if (_retiredAfterRestore) {
-      return;
-    }
+    if (_retiredAfterRestore || _pausedForBackup) return;
     _pausedForBackup = true;
+    _notify();
   }
 
   @override
@@ -231,8 +254,12 @@ final class BackgroundImageViewModel extends ChangeNotifier
 
   @override
   void retireAfterRestore() {
+    if (_retiredAfterRestore) return;
     _pausedForBackup = true;
     _retiredAfterRestore = true;
+    _resolvedAsset = null;
+    _resolvedBytes = null;
+    _notify();
   }
 
   void _notify() {

@@ -1,9 +1,8 @@
-// 组装本地资源管理页面，并将导入请求交由应用处理。
+// 组装本地背景资源管理页面，并保留应用的通用资源导入入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/features/local_assets/presentation/widgets/local_asset_list.dart';
 
-/// Import is app-owned; this page only forwards the request.
 class LocalAssetsPage extends StatelessWidget {
   const LocalAssetsPage({super.key, required this.onImport});
 

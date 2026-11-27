@@ -1,4 +1,4 @@
-// 协调受限选图、私有资产和独立工坊默认文档，不写入任何会话。
+// 协调受限选图、私有背景目录与独立工坊默认文档，不写入任何会话。
 import 'dart:typed_data';
 
 import 'package:nyx/core/platform/bounded_raster_image.dart';
@@ -11,7 +11,7 @@ import '../services/background_image_mapper.dart';
 import '../services/background_image_store.dart';
 
 final class LocalBackgroundImageRepository
-    implements BackgroundImageRepository {
+    implements BackgroundImageCatalog {
   const LocalBackgroundImageRepository({
     this.pick = pickLocalDocument,
     this.store = const BackgroundImageStore(),
@@ -49,6 +49,9 @@ final class LocalBackgroundImageRepository
   }
 
   @override
+  Future<BackgroundImageCatalogSnapshot> listImages() => store.listImages();
+
+  @override
   Future<Uint8List> loadImage(BackgroundImageRef asset) => store.read(asset);
   @override
   Future<BackgroundImageSelection> loadDefault() async =>
@@ -59,6 +62,7 @@ final class LocalBackgroundImageRepository
         final previous = await document.read();
         BackgroundImageMapper.decodeDefault(previous);
         if (selection.asset case final asset?) await store.read(asset);
+        // 清除只写空引用；背景资产仍可供会话覆盖和备份使用。
         await document.replace(
           expected: previous,
           next: BackgroundImageMapper.encodeDefault(selection),
