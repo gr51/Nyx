@@ -4,8 +4,18 @@ import 'dart:convert';
 import '../models/regex_rule_options.dart';
 import '../models/resource_catalog_limits.dart';
 import '../models/resource_catalog_snapshot.dart';
+import 'regex_pattern.dart';
 
 enum RegexRuleProblem { invalid, tooLarge }
+
+/// Checks a bounded written pattern; a conversation supplies macro values later.
+RegexPatternProblem? diagnoseRegexRulePattern(
+  String pattern,
+  RegexMacroMode macroMode,
+) => RegexPattern.diagnose(
+  pattern,
+  checkSyntax: macroMode == RegexMacroMode.none,
+);
 
 /// A rule to start from: it tidies what is shown of the replies and changes
 /// nothing that is kept or sent.

@@ -12,6 +12,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limit
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rules.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/charx_character_decoder.dart';
 
@@ -92,10 +93,16 @@ SmartImportPreview _resources(SmartImportKind kind, String fileName,
 
 List<SmartImportItem> _items(List<CatalogResource> resources) => [
   for (final resource in resources)
-    SmartImportItem(name: resource.name, resourceKind: resource.kind,
+    SmartImportItem(
+      name: resource.name,
+      resourceKind: resource.kind,
       count: switch (resource) {
         Preset() => resource.prompts.length,
         Worldbook() => resource.entries.length,
         RegexRule() || QuickPhrase() => 1,
-      }),
+      },
+      regexPatternProblem: resource is RegexRule
+          ? diagnoseRegexRulePattern(resource.pattern, resource.macroMode)
+          : null,
+    ),
 ];

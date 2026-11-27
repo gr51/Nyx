@@ -1,16 +1,23 @@
 // 描述智能导入的只读预览、待保存草稿及确认后的资源定位结果。
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
 import 'smart_import_detection.dart';
 
 final class SmartImportItem {
-  const SmartImportItem({required this.name, required this.count, this.resourceKind});
+  const SmartImportItem({
+    required this.name,
+    required this.count,
+    this.resourceKind,
+    this.regexPatternProblem,
+  });
   final String name;
   /// 预设提示词数、世界书条目数；正则和短语每项为一。
   final int count;
   final ResourceKind? resourceKind;
+  final RegexPatternProblem? regexPatternProblem;
 }
 
 final class SmartImportPreview {

@@ -8,7 +8,7 @@ import '../../domain/models/regex_script_source.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
-import '../../domain/services/regex_pattern.dart';
+import '../../domain/services/regex_rules.dart';
 import 'bounded_resource_json.dart';
 import 'import_json.dart';
 import 'regex_script_source_codec.dart';
@@ -19,8 +19,8 @@ const _displayPlacement = 0;
 /// Reads one exported script, or a list of them, into rules named after
 /// each script or else [name]. No more than a catalog holds are returned.
 ///
-/// A script whose pattern does not compile arrives switched off, to be
-/// mended in the editor. Throws [ResourceImportException] when [bytes] hold
+/// A script with incompatible flags or invalid syntax arrives switched off,
+/// to be mended in the editor. Throws [ResourceImportException] when [bytes] hold
 /// no script at all. [scriptType] supplies the type of an enclosing character
 /// or preset; without it, the script's type is read, defaulting to GLOBAL.
 List<RegexRule> importStRegexScripts(
@@ -120,7 +120,8 @@ List<RegexRule> importStRegexScripts(
           (false, false) => RegexScope.message,
         },
         // With macros in it, only the conversation can tell what it becomes.
-        enabled: raw['disabled'] != true && _usablePattern(pattern, macroMode),
+        enabled: raw['disabled'] != true &&
+            diagnoseRegexRulePattern(pattern, macroMode) == null,
         runOnEdit: raw['runOnEdit'] == true,
         macroMode: macroMode,
         minDepth: _depth(raw['minDepth']),
@@ -136,18 +137,6 @@ List<RegexRule> importStRegexScripts(
     );
   }
   return rules;
-}
-
-bool _usablePattern(String written, RegexMacroMode macroMode) {
-  try {
-    final pattern = RegexPattern.parse(written);
-    if (macroMode == RegexMacroMode.none) {
-      pattern.compile();
-    }
-    return true;
-  } on FormatException {
-    return false;
-  }
 }
 
 RegexMacroMode _macroMode(Object? value) => switch (value) {

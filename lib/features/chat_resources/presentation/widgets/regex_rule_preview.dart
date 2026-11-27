@@ -128,7 +128,10 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
         } on RegexFailure catch (failure) {
           outcome = (
             text: switch (failure.kind) {
-              RegexFailureKind.invalid => '不是有效的正则表达式',
+              RegexFailureKind.invalid => switch (failure.patternProblem) {
+                final problem? => regexPatternProblemMessage(problem),
+                null => '不是有效的正则表达式',
+              },
               RegexFailureKind.timeout => '匹配超时，查找式可能过于复杂',
               RegexFailureKind.tooLarge => '结果过长',
             },

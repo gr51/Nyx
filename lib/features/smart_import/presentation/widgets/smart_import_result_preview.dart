@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/presentation/widgets/preset_compatibility_notice.dart';
+import 'package:nyx/features/chat_resources/presentation/widgets/regex_labels.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
@@ -63,7 +64,10 @@ class SmartImportResultPreview extends StatelessWidget {
                   if (index > 0) const Divider(height: 1),
                   ListTile(
                     title: Text(item.name),
-                    subtitle: Text('${item.count} 条'),
+                    subtitle: Text(switch (item.regexPatternProblem) {
+                      final problem? => regexImportPatternNotice(problem),
+                      null => '${item.count} 条',
+                    }),
                   ),
                 ],
               ],

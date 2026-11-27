@@ -31,12 +31,15 @@ enum RegexFailureKind {
 }
 
 final class RegexFailure implements Exception {
-  const RegexFailure(this.kind, {this.ruleId});
+  const RegexFailure(this.kind, {this.ruleId, this.patternProblem});
 
   final RegexFailureKind kind;
 
   /// The rule that failed, where one rule among several did.
   final String? ruleId;
+
+  /// Safe detail when parsing an invalid pattern before it can be matched.
+  final RegexPatternProblem? patternProblem;
 
   @override
   String toString() => 'RegexFailure(${kind.name})';

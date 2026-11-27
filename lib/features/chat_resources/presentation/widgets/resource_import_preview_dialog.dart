@@ -1,10 +1,13 @@
 // 展示待导入资源名称、容量和选择，取消不写入，只有确认才调用原子追加。
 import 'package:material_ui/material_ui.dart';
 
+import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import '../../domain/services/regex_rules.dart';
 import '../view_models/resource_import_view_model.dart';
 import 'preset_compatibility_notice.dart';
+import 'regex_labels.dart';
 import 'resource_form.dart';
 
 class ResourceImportPreviewDialog extends StatefulWidget {
@@ -37,6 +40,12 @@ class _ResourceImportPreviewDialogState
     existingCount: widget.existingCount,
     drafts: widget.drafts,
   );
+  late final _regexProblems = {
+    for (final rule in widget.drafts.whereType<RegexRule>())
+      if (rule.pattern.length <= ResourceCatalogLimits.pattern)
+        rule.id: diagnoseRegexRulePattern(rule.pattern, rule.macroMode),
+  };
+
   @override
   void dispose() {
     _model.dispose();
@@ -117,6 +126,12 @@ class _ResourceImportPreviewDialogState
                       }
                       return CheckboxListTile(
                         title: Text(value.name),
+                        subtitle: switch (_regexProblems[value.id]) {
+                          final problem? => Text(
+                            regexImportPatternNotice(problem),
+                          ),
+                          null => null,
+                        },
                         value: _model.selected(value),
                         onChanged: _model.busy
                             ? null

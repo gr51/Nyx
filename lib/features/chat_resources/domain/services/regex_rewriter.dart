@@ -114,7 +114,17 @@ final class RegexRewriter {
           );
         }
       } on RegexFailure catch (failure) {
-        throw RegexFailure(failure.kind, ruleId: rule.id);
+        throw RegexFailure(
+          failure.kind,
+          ruleId: rule.id,
+          patternProblem: failure.patternProblem,
+        );
+      } on RegexPatternProblem catch (problem) {
+        throw RegexFailure(
+          RegexFailureKind.invalid,
+          ruleId: rule.id,
+          patternProblem: problem,
+        );
       } on FormatException {
         throw RegexFailure(RegexFailureKind.invalid, ruleId: rule.id);
       }

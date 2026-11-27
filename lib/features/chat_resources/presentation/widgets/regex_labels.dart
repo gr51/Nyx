@@ -1,6 +1,27 @@
-// 正则规则在界面上的称呼和一行说明，列表与编辑页共用。
+// 集中正则规则用语与安全错误提示，供列表、编辑和导入预览共用。
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/services/regex_pattern.dart';
+
+String regexPatternProblemMessage(RegexPatternProblem problem) {
+  final flags = problem.flags.runes.map(_flagLabel).join('、');
+  return switch (problem.issue) {
+    RegexPatternIssue.unsupportedFlags => 'Nyx 不支持正则标志：$flags',
+    RegexPatternIssue.duplicateFlags => '正则标志重复：$flags',
+    RegexPatternIssue.invalidFlags => '无效的正则标志：$flags',
+    RegexPatternIssue.invalidSyntax => '不是有效的正则表达式',
+  };
+}
+
+String regexImportPatternNotice(RegexPatternProblem problem) =>
+    '${regexPatternProblemMessage(problem)} · 修正后再启用';
+
+// An unknown flag may be a control or bidi character from an imported file.
+String _flagLabel(int codePoint) => switch (codePoint) {
+  0x20 => '空格',
+  >= 0x21 && <= 0x7e => String.fromCharCode(codePoint),
+  _ => 'U+${codePoint.toRadixString(16).toUpperCase().padLeft(4, '0')}',
+};
 
 const regexPlacementOptions = [
   (RegexPlacement.userInput, '用户输入'),

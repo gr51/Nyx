@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/services/regex_rules.dart';
 import 'regex_script_source_codec.dart';
 import 'st_regex_importer.dart';
 
@@ -23,6 +24,13 @@ Map<String, Object?> exportStRegexScript(RegexRule rule) {
     newId: () => rule.id,
   ).single;
   final before = _projection(original);
+  // Nyx used to accept `d` without effect. Keep that export baseline so a
+  // locally disabled `d` rule cannot accidentally export as active.
+  if (!original.enabled &&
+      raw['disabled'] != true &&
+      _acceptedWithIgnoredIndices(original)) {
+    before['disabled'] = false;
+  }
   final placementChanged = !_same(current['placement'], before['placement']);
   final scopeChanged = rule.scope != original.scope;
   final rawPlacements = raw['placement'];
@@ -47,6 +55,18 @@ Map<String, Object?> exportStRegexScript(RegexRule rule) {
     if (rule.pattern != original.pattern || rule.macroMode != original.macroMode)
       'disabled': !rule.enabled,
   };
+}
+
+// The temporary pattern is only compiled for legacy export comparison. The
+// rule itself and its exported pattern always retain every original flag.
+bool _acceptedWithIgnoredIndices(RegexRule rule) {
+  final pattern = rule.pattern;
+  final close = pattern.lastIndexOf('/');
+  if (!pattern.startsWith('/') || close < 2) return false;
+  final indicesFlag = pattern.indexOf('d', close + 1);
+  if (indicesFlag < 0) return false;
+  final legacyPattern = pattern.replaceRange(indicesFlag, indicesFlag + 1, '');
+  return diagnoseRegexRulePattern(legacyPattern, rule.macroMode) == null;
 }
 
 bool _same(Object? left, Object? right) => jsonEncode(left) == jsonEncode(right);

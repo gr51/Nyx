@@ -4,7 +4,6 @@ import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_limits.dart';
-import '../../domain/services/regex_pattern.dart';
 import '../../domain/services/regex_rules.dart';
 import 'option_field.dart';
 import 'regex_labels.dart';
@@ -24,17 +23,9 @@ class RegexReplaceFields extends StatelessWidget {
     final text = value ?? '';
     if (text.isEmpty) return '请填写查找式';
     if (text.contains('\u0000')) return '查找式包含无效字符';
-    try {
-      // Flags are independent of unresolved macros and must always be valid.
-      final pattern = RegexPattern.parse(text);
-      // Only a conversation can compile the expanded source of a macro rule.
-      if (draft.choices.value.macroMode == RegexMacroMode.none) {
-        pattern.compile();
-      }
-      return null;
-    } on FormatException {
-      return '不是有效的正则表达式';
-    }
+    if (text.length > ResourceCatalogLimits.pattern) return '查找式超出长度限制';
+    final problem = diagnoseRegexRulePattern(text, draft.choices.value.macroMode);
+    return problem == null ? null : regexPatternProblemMessage(problem);
   }
 
   @override
@@ -51,11 +42,15 @@ class RegexReplaceFields extends StatelessWidget {
         keyboardType: TextInputType.multiline,
         autocorrect: false,
         enableSuggestions: false,
+        autovalidateMode: draft.initial.pattern.isNotEmpty
+            ? AutovalidateMode.always
+            : AutovalidateMode.disabled,
         decoration: const InputDecoration(
           labelText: '查找',
           hintText: '/表达式/g',
-          helperText: '斜杠后可写 g、i、m、s、u；不写斜杠只替换第一处',
+          helperText: '斜杠后可写 g、i、m、s、u；不加 g 只替换第一处',
           helperMaxLines: 2,
+          errorMaxLines: 2,
         ),
         validator: _checkPattern,
       ),
