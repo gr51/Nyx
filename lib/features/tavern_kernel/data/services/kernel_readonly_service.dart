@@ -67,11 +67,19 @@ final class KernelReadonlyService {
       final reader = _ReadOnlyVariables(
         snapshotVariables != null
             ? VariableMacroResolver.readOnly(
-                snapshot: snapshotVariables, chatId: session.id, message: messageAddress?.call(),
+                snapshot: snapshotVariables,
+                chatId: session.id,
+                characterId: session.character.id,
+                message: messageAddress?.call(),
               )
             : store == null || store.needsReset
             ? null
-            : VariableMacroResolver(store: store, chatId: session.id, message: messageAddress?.call()),
+            : VariableMacroResolver(
+                store: store,
+                chatId: session.id,
+                characterId: session.character.id,
+                message: messageAddress?.call(),
+              ),
       );
       String substitute(String text) => substituteMacros(
         text, context: context, variables: reader,
@@ -177,7 +185,7 @@ final class _ReadOnlyVariables implements MacroVariableResolver {
 
   @override
   String? resolve(String name, List<String> arguments) {
-    if (!const {'getvar', 'getglobalvar', 'get_message_variable'}.contains(name)) {
+    if (!readOnlyVariableMacroArguments.containsKey(name)) {
       KernelProtocol.fail(KernelError.denied);
     }
     if (reader == null) { KernelProtocol.fail(KernelError.unavailable); }

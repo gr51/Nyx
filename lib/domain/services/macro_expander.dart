@@ -77,18 +77,6 @@ const _takesArguments = {
   'outlet',
 };
 
-const _variableArgumentCounts = {
-  'getvar': 1,
-  'setvar': 2,
-  'getglobalvar': 1,
-  'setglobalvar': 2,
-  'incvar': 1,
-  'decvar': 1,
-  'incglobalvar': 1,
-  'decglobalvar': 1,
-  'get_message_variable': 1,
-};
-
 /// Rewrites the spellings older cards use into the current ones.
 String _modernize(String text) => text
     .replaceAllMapped(_legacyTime, (match) => '{{time::${match[1]}}}')
@@ -192,7 +180,7 @@ final class _Expansion {
     final match = _name.firstMatch(content);
     final name = match?[0]!.toLowerCase();
     final variableMacro = variables != null &&
-        _variableArgumentCounts.containsKey(name);
+        variableMacroArgumentCounts.containsKey(name);
     final rest = match == null
         ? ''
         : (variableMacro ? body.trimLeft() : content).substring(match.end);
@@ -210,7 +198,7 @@ final class _Expansion {
     }
     if (variableMacro) {
       if (arguments == null ||
-          arguments.length != _variableArgumentCounts[name]) {
+          arguments.length != variableMacroArgumentCounts[name]) {
         return '{{$body}}';
       }
       final expanded = [

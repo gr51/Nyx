@@ -18,6 +18,10 @@
 
 少量旧卡的字面量用法可以点选：例如 `onclick="triggerSlash('/send 我推开门 | /trigger')"` 和 `onclick="TavernHelper.generate({user_input: '我推开门'})"`。Nyx 只提取其中的字面回复，仍需原生确认；不会执行 `onclick`、斜杠命令、表达式、带插值的模板或脚本文件。此入口不是通用 TavernHelper 或 SillyTavern 扩展宿主。
 
+## 只读变量
+
+卡片文本节点可使用 `{{get_chat_variable::path}}`、`{{get_global_variable::path}}`、`{{get_character_variable::path}}` 和 `{{get_message_variable::path}}`。消息变量只读取产生该卡片的消息及当前选中版本；未提供的作用域不借用其他数据。支持嵌套键、数字下标和反斜杠转义的点。变量值只填入文本，不当作 HTML 或脚本执行。
+
 ## 包内素材
 
 CHARX 导入时保留符合限制的声明素材：静态 PNG、JPEG、WebP、GIF 和 WOFF/WOFF2。卡片可在 `<img>` 中引用图片，或在 CSS `url(...)` 中引用图片及 `@font-face` 字体。可用包内相对路径（如 `assets/background/bridge.png`）或 `embeded://assets/background/bridge.png`；`embedded://` 和 `__asset:` 也可用。未被包内声明占用且配额允许时，`portrait.png` 指当前角色的托管头像。

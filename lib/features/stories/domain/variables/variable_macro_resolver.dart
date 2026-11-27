@@ -15,11 +15,15 @@ final class VariableMacroResolver implements MacroVariableResolver {
   VariableMacroResolver({
     required VariableStore store,
     required String chatId,
+    String? characterId,
     VariableAddress? message,
     bool allowWrites = false,
   }) : _store = store,
        _snapshot = null,
        chat = VariableAddress.chat(chatId),
+       character = characterId == null
+           ? null
+           : VariableAddress.character(characterId),
        message = _checkedMessage(chatId, message),
        allowWrites = allowWrites;
 
@@ -27,16 +31,21 @@ final class VariableMacroResolver implements MacroVariableResolver {
   VariableMacroResolver.readOnly({
     required VariableSnapshot snapshot,
     required String chatId,
+    String? characterId,
     VariableAddress? message,
   }) : _store = null,
        _snapshot = snapshot,
        chat = VariableAddress.chat(chatId),
+       character = characterId == null
+           ? null
+           : VariableAddress.character(characterId),
        message = _checkedMessage(chatId, message),
        allowWrites = false;
 
   final VariableStore? _store;
   final VariableSnapshot? _snapshot;
   final VariableAddress chat;
+  final VariableAddress? character;
   final VariableAddress? message;
   final bool allowWrites;
 
@@ -51,21 +60,9 @@ final class VariableMacroResolver implements MacroVariableResolver {
   Map<String, Object?> _values(VariableAddress address) =>
       _store?.values(address) ?? _snapshot?.values[address]?.entries ?? const {};
 
-  static const _argumentCounts = {
-    'getvar': 1,
-    'setvar': 2,
-    'getglobalvar': 1,
-    'setglobalvar': 2,
-    'incvar': 1,
-    'decvar': 1,
-    'incglobalvar': 1,
-    'decglobalvar': 1,
-    'get_message_variable': 1,
-  };
-
   @override
   String? resolve(String name, List<String> arguments) {
-    if (arguments.length != _argumentCounts[name]) {
+    if (arguments.length != variableMacroArgumentCounts[name]) {
       return null;
     }
     final key = arguments.first.trim();
@@ -100,13 +97,14 @@ final class VariableMacroResolver implements MacroVariableResolver {
         return _store!.adjust(address, key, delta)
             ? _format(_values(address)[key])
             : null;
+      case 'get_chat_variable':
+        return _readPath(chat, key);
+      case 'get_global_variable':
+        return _readPath(VariableAddress.global(), key);
+      case 'get_character_variable':
+        return _readPath(character, key);
       case 'get_message_variable':
-        final target = message;
-        if (target == null) return null;
-        final value = VariableStore.valueAtPath(
-          _values(target), key, hideMetadata: true,
-        );
-        return _format(_withoutMetadata(value));
+        return _readPath(message, key);
       default:
         return null;
     }
@@ -116,6 +114,18 @@ final class VariableMacroResolver implements MacroVariableResolver {
     final snapshot = _snapshot;
     if (snapshot != null && !snapshot.values.containsKey(address)) return null;
     return _format(_values(address)[key]);
+  }
+
+  String? _readPath(VariableAddress? address, String path) {
+    final snapshot = _snapshot;
+    if (address == null ||
+        (snapshot != null && !snapshot.values.containsKey(address))) {
+      return null;
+    }
+    final value = VariableStore.valueAtPath(
+      _values(address), path, hideMetadata: true,
+    );
+    return _format(_withoutMetadata(value));
   }
 
   static Object? _withoutMetadata(Object? value) {

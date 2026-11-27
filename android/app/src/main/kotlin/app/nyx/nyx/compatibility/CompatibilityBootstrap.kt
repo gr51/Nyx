@@ -25,17 +25,43 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     }
     return value;
   };
-  const clone = value => JSON.parse(JSON.stringify(value));
+  const publicJson = value => JSON.stringify(value, (key, child) => key.startsWith('$') ? undefined : child);
+  const clone = value => JSON.parse(publicJson(value));
   const own = (value, key) => value && Object.prototype.hasOwnProperty.call(value, key);
+  const pathParts = raw => {
+    const path = raw.trim();
+    const name = /(?:\\[\s\S]|[^.\\[\]])+/y, index = /\[(\d+)\]/y;
+    const parts = []; let offset = 0;
+    while (offset < path.length) {
+      name.lastIndex = offset;
+      const segment = name.exec(path);
+      if (!segment) return null;
+      parts.push(segment[0].replace(/\\([\s\S])/g, '$1'));
+      offset = name.lastIndex;
+      while (path[offset] === '[') {
+        index.lastIndex = offset;
+        const step = index.exec(path);
+        if (!step) return null;
+        parts.push(step[1]); offset = index.lastIndex;
+      }
+      if (offset === path.length) return parts;
+      if (path[offset++] !== '.') return null;
+    }
+    return null;
+  };
   const lookup = (tables, scope, path) => {
     let value = tables[scope];
-    for (const key of path.split('.')) {
+    const parts = pathParts(path);
+    if (!parts) return undefined;
+    for (const part of parts) {
+      if (part.startsWith('$') || !value || typeof value !== 'object') return undefined;
+      const key = Array.isArray(value) ? (/^\d+$/.test(part) ? Number(part) : -1) : part;
       if (!own(value, key)) return undefined;
       value = value[key];
     }
     return value;
   };
-  const text = value => value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value);
+  const text = value => value == null ? '' : typeof value === 'string' ? value : publicJson(value);
   const issue = (slot, code) => {
     if (!slot.issues.has(code)) { slot.issues.add(code); dirty = true; }
   };
@@ -206,22 +232,29 @@ ${compatibilityCardActions}
       try { styleRules(slot, sheet.cssRules, sheet.href || slot.url); }
       catch (_) { /* 跨源离线 CSS 的 URL 由原生精确资源表继续约束。 */ }
     }
-    // 仅文本节点的只读宏；不会把变量拼成 HTML、CSS、资源地址或脚本。
+    // 仅文本投影；宏和显式绑定都不写入脚本、样式或输入值。
+    const excludedText = 'script,style,textarea';
     const walker = doc.createTreeWalker(doc.body || html, NodeFilter.SHOW_TEXT);
     const nodes = []; let node;
     while ((node = walker.nextNode())) {
       if (nodes.length >= 12000) { issue(slot, 'unsupported_document'); break; }
-      if (!node.parentElement || node.parentElement.closest('script,style,textarea')) continue;
+      if (!node.parentElement || node.parentElement.closest(excludedText)) continue;
       nodes.push(node);
     }
+    const variableScopes = {
+      getvar: 'chat', getglobalvar: 'global', get_chat_variable: 'chat',
+      get_global_variable: 'global', get_character_variable: 'character',
+      get_message_variable: 'message'
+    };
     for (const node of nodes) node.nodeValue = node.nodeValue.replace(
-      /\{\{\s*(getvar|getglobalvar|get_message_variable)::([^{}]+)\}\}/gi,
+      /\{\{\s*(getvar|getglobalvar|get_(?:chat|global|character|message)_variable)::([^{}]+)\}\}/gi,
       (original, macro, path) => {
-        const scope = {getvar: 'chat', getglobalvar: 'global', get_message_variable: 'message'}[macro.toLowerCase()];
+        const scope = variableScopes[macro.toLowerCase()];
         if (!own(tables, scope)) return original;
-        return text(lookup(tables, scope, path.trim()));
+        return text(lookup(tables, scope, path));
       });
     for (const element of Array.from(doc.querySelectorAll('[data-nyx-variable]'))) {
+      if (element.closest(excludedText)) continue;
       const scope = element.getAttribute('data-nyx-scope') || 'message';
       if (own(tables, scope)) element.textContent = text(lookup(tables, scope, element.getAttribute('data-nyx-variable')));
     }

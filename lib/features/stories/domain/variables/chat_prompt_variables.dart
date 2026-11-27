@@ -16,6 +16,7 @@ final class ChatPromptVariables {
   }) : macros = VariableMacroResolver.readOnly(
          snapshot: snapshot,
          chatId: sessionId,
+         characterId: characterId,
        ),
        template = _template(
          context,
