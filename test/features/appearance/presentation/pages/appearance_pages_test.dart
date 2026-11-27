@@ -68,7 +68,7 @@ void main() {
     await tester.tap(find.text('暗夜星穹'));
     expect(selected, [NyxTheme.darkStar]);
 
-    for (final title in ['画布与背景', '气泡与排版', '字体与高亮', '自定义样式与脚本']) {
+    for (final title in ['画布与背景', '气泡与排版', '字体与高亮', '自定义气泡样式']) {
       final row = find.widgetWithText(ListTile, title);
       await tester.ensureVisible(row);
       await tester.tap(row);
@@ -172,30 +172,21 @@ void main() {
     tester,
   ) async {
     await pumpPage(tester, const CustomStylePage());
-    expect(find.widgetWithText(AppBar, '自定义样式与脚本'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, '自定义气泡样式'), findsOneWidget);
     final editor = find.byType(TextField);
     String draft() => tester.widget<TextField>(editor).controller!.text;
     await tester.tap(find.text('填入示例'));
     await tester.pumpAndSettle();
-    expect(draft(), contains('border: 1px dashed'));
+    expect(draft(), contains('background-color: #26344A'));
+    expect(find.text('实时预览'), findsOneWidget);
+    expect(find.text('走吧，前面还有一盏灯。'), findsOneWidget);
     const script = "throw new Error('must not run');";
     await tester.enterText(editor, script);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('预览效果'));
-    await tester.pumpAndSettle();
-    final dialog = find.byType(AlertDialog);
-    expect(
-      find.descendant(of: dialog, matching: find.byType(AppearancePreview)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: dialog, matching: find.text(script)),
-      findsNothing,
-    );
-    await tester.tap(find.widgetWithText(TextButton, '关闭'));
-    await tester.pumpAndSettle();
     expect(draft(), script);
-    await tester.tap(find.text('清空样式'));
+    expect(find.text('走吧，前面还有一盏灯。'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('清空'));
     await tester.pumpAndSettle();
     expect(draft(), isEmpty);
     expect(tester.takeException(), isNull);
