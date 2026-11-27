@@ -13,10 +13,12 @@ final class SmartImportFiles {
 
   Future<SmartImportPreview> inspect(LocalFile file) async {
     final preview = await compute(_parse, file);
-    if (preview.characterDraft?.portraitBytes case final portrait?) {
-      await validateCharacterPortrait(portrait);
-    }
-    return preview;
+    final draft = preview.characterDraft;
+    if (draft == null) return preview;
+    final prepared = await prepareCharacterImportPortrait(draft);
+    return identical(prepared, draft)
+        ? preview
+        : preview.withCharacterDraft(prepared);
   }
 
   Future<SmartImportPreview> prepareResources(

@@ -1,4 +1,4 @@
-// 在原生像素解码前限制静态栅格输入，并重编码为不含外部内容的 PNG。
+// 在原生解码前限制静态栅格输入，并提供无外部内容的 PNG 转码。
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -16,35 +16,42 @@ abstract final class BoundedRasterImage {
   static const maxPixels = 12 * 1024 * 1024;
   static const _pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
 
-  /// Pure container checks for already normalized private PNG assets.
+  /// 只检查 PNG 容器，可在后台 isolate 调用。
   static void validateStoredPng(Uint8List bytes) {
-    if (bytes.length > maxBytes) {
-      throw const RasterImageTooLarge();
-    }
-    if (bytes.length < 8 || !List.generate(8, (i) => bytes[i] == _pngSignature[i]).every((v) => v)) {
-      throw const InvalidRasterImage();
-    }
+    _checkByteLength(bytes);
+    if (!_hasPngSignature(bytes)) throw const InvalidRasterImage();
     _inspectPng(bytes);
   }
 
+  /// 校验已有 PNG 是否可解码，不重编码或替换其字节。
+  static Future<void> validatePng(Uint8List bytes) async {
+    validateStoredPng(bytes);
+    await _withDecodedImage<void>(bytes, (_) async {}, maxDecodeWidth: 128);
+  }
+
   static Future<Uint8List> normalize(Uint8List bytes) async {
-    if (bytes.length > maxBytes) {
-      throw const RasterImageTooLarge();
-    }
-    final isPng =
-        bytes.length >= 8 &&
-        List.generate(8, (i) => bytes[i] == _pngSignature[i]).every((v) => v);
-    final isJpeg =
-        bytes.length >= 4 &&
-        bytes[0] == 0xff &&
-        bytes[1] == 0xd8 &&
-        bytes[2] == 0xff;
-    if (!isPng && !isJpeg) {
-      throw const InvalidRasterImage();
-    }
-    if (isPng) {
+    _checkByteLength(bytes);
+    if (_hasPngSignature(bytes)) {
       _inspectPng(bytes);
+    } else if (!_hasJpegSignature(bytes)) {
+      validateStaticWebP(bytes);
     }
+    return _withDecodedImage(bytes, (image) async {
+      final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (encoded == null) throw const InvalidRasterImage();
+      if (encoded.lengthInBytes > maxBytes) throw const RasterImageTooLarge();
+      return encoded.buffer.asUint8List(
+        encoded.offsetInBytes,
+        encoded.lengthInBytes,
+      );
+    });
+  }
+
+  static Future<T> _withDecodedImage<T>(
+    Uint8List bytes,
+    Future<T> Function(ui.Image image) useImage, {
+    int? maxDecodeWidth,
+  }) async {
     ui.ImmutableBuffer? buffer;
     ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
@@ -53,23 +60,15 @@ abstract final class BoundedRasterImage {
       buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       descriptor = await ui.ImageDescriptor.encoded(buffer);
       _checkDimensions(descriptor.width, descriptor.height);
-      codec = await descriptor.instantiateCodec();
-      if (codec.frameCount != 1) {
-        throw const InvalidRasterImage();
-      }
+      codec = await descriptor.instantiateCodec(
+        targetWidth: maxDecodeWidth != null && descriptor.width > maxDecodeWidth
+            ? maxDecodeWidth
+            : null,
+      );
+      if (codec.frameCount != 1) throw const InvalidRasterImage();
       image = (await codec.getNextFrame()).image;
       _checkDimensions(image.width, image.height);
-      final encoded = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (encoded == null) {
-        throw const InvalidRasterImage();
-      }
-      if (encoded.lengthInBytes > maxBytes) {
-        throw const RasterImageTooLarge();
-      }
-      return encoded.buffer.asUint8List(
-        encoded.offsetInBytes,
-        encoded.lengthInBytes,
-      );
+      return await useImage(image);
     } on RasterImageTooLarge {
       rethrow;
     } catch (_) {
@@ -82,10 +81,104 @@ abstract final class BoundedRasterImage {
     }
   }
 
-  static void _checkDimensions(int width, int height) {
-    if (width <= 0 || height <= 0) {
+  /// 只检查静态 WebP 的 RIFF、单张图像和尺寸，不解码像素。
+  static void validateStaticWebP(Uint8List bytes) {
+    _checkByteLength(bytes);
+    if (bytes.length < 20) throw const InvalidRasterImage();
+    final data = ByteData.sublistView(bytes);
+    // RIFF <size> WEBP。
+    if (data.getUint32(0) != 0x52494646 ||
+        data.getUint32(4, Endian.little) != bytes.length - 8 ||
+        data.getUint32(8) != 0x57454250) {
       throw const InvalidRasterImage();
     }
+    (int, int)? canvas;
+    (int, int)? image;
+    var sawAlpha = false;
+    var offset = 12;
+    while (offset + 8 <= bytes.length) {
+      final kind = data.getUint32(offset);
+      final length = data.getUint32(offset + 4, Endian.little);
+      final start = offset + 8;
+      final end = start + length;
+      final next = end + (length & 1);
+      if (next > bytes.length || (next != end && bytes[end] != 0)) {
+        throw const InvalidRasterImage();
+      }
+      switch (kind) {
+        case 0x56503858: // VP8X
+          if (offset != 12 ||
+              length != 10 ||
+              (data.getUint32(start) & 0xc3ffffff) != 0) {
+            throw const InvalidRasterImage(); // 拒绝动画标志及保留位。
+          }
+          canvas = (
+            1 + _readU24(bytes, start + 4),
+            1 + _readU24(bytes, start + 7),
+          );
+          _checkDimensions(canvas.$1, canvas.$2);
+          break;
+        case 0x56503820: // VP8
+          if (image != null ||
+              length <= 10 ||
+              (_readU24(bytes, start) & 1) != 0 ||
+              _readU24(bytes, start + 3) != 0x2a019d) {
+            throw const InvalidRasterImage();
+          }
+          image = (
+            data.getUint16(start + 6, Endian.little),
+            data.getUint16(start + 8, Endian.little),
+          );
+          break;
+        case 0x5650384c: // VP8L
+          if (image != null || sawAlpha || length <= 5 || bytes[start] != 0x2f) {
+            throw const InvalidRasterImage();
+          }
+          final bits = data.getUint32(start + 1, Endian.little);
+          if (bits >>> 29 != 0) throw const InvalidRasterImage();
+          image = (1 + (bits & 0x3fff), 1 + ((bits >>> 14) & 0x3fff));
+          break;
+        case 0x414c5048: // ALPH
+          if (canvas == null || image != null || sawAlpha || length <= 1) {
+            throw const InvalidRasterImage();
+          }
+          sawAlpha = true;
+          break;
+        case 0x49434350: // ICCP
+        case 0x45584946: // EXIF
+        case 0x584d5020: // XMP
+          if (canvas == null) throw const InvalidRasterImage();
+          break;
+        default:
+          throw const InvalidRasterImage(); // 包括 ANIM、ANMF。
+      }
+      offset = next;
+    }
+    if (offset != bytes.length || image == null) throw const InvalidRasterImage();
+    _checkDimensions(image.$1, image.$2);
+    if (canvas != null && canvas != image) throw const InvalidRasterImage();
+  }
+
+  static int _readU24(Uint8List bytes, int at) =>
+      bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16);
+
+  static bool _hasPngSignature(Uint8List bytes) {
+    if (bytes.length < _pngSignature.length) return false;
+    for (var i = 0; i < _pngSignature.length; i++) {
+      if (bytes[i] != _pngSignature[i]) return false;
+    }
+    return true;
+  }
+
+  static bool _hasJpegSignature(Uint8List bytes) =>
+      bytes.length >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff;
+
+  static void _checkByteLength(Uint8List bytes) {
+    if (bytes.length > maxBytes) throw const RasterImageTooLarge();
+  }
+
+  static void _checkDimensions(int width, int height) {
+    if (width <= 0 || height <= 0) throw const InvalidRasterImage();
     if (width > maxDimension ||
         height > maxDimension ||
         width * height > maxPixels) {
@@ -106,10 +199,7 @@ abstract final class BoundedRasterImage {
         if (type != 'IHDR' || length != 13) {
           throw const InvalidRasterImage();
         }
-        _checkDimensions(
-          data.getUint32(offset + 8),
-          data.getUint32(offset + 12),
-        );
+        _checkDimensions(data.getUint32(offset + 8), data.getUint32(offset + 12));
       }
       if (type == 'acTL' || type == 'fcTL' || type == 'fdAT') {
         throw const InvalidRasterImage();

@@ -8,6 +8,9 @@ final class CharacterImportDraft {
     required this.card,
     required Uint8List sourceDocument,
     Uint8List? portraitBytes,
+    this.portraitError,
+    this.portraitNeedsNormalization = false,
+    this.portraitIsOptional = false,
     Map<String, Uint8List> offlineAssets = const {},
   }) : sourceDocument = sourceDocument.asUnmodifiableView(),
        portraitBytes = portraitBytes?.asUnmodifiableView(),
@@ -19,14 +22,23 @@ final class CharacterImportDraft {
   final CharacterCard card;
   final Uint8List sourceDocument;
   final Uint8List? portraitBytes;
+  final CharacterImportIssue? portraitError;
+  final bool portraitNeedsNormalization;
+  final bool portraitIsOptional;
   final Map<String, Uint8List> offlineAssets;
 
-  CharacterImportDraft withPortrait(Uint8List bytes) => CharacterImportDraft(
-    card: card,
-    sourceDocument: sourceDocument,
-    portraitBytes: bytes,
-    offlineAssets: offlineAssets,
-  );
+  CharacterImportDraft withPortrait(Uint8List bytes) =>
+      _withPreparedPortrait(bytes);
+
+  CharacterImportDraft withoutPortrait() => _withPreparedPortrait(null);
+
+  CharacterImportDraft _withPreparedPortrait(Uint8List? bytes) =>
+      CharacterImportDraft(
+        card: card,
+        sourceDocument: sourceDocument,
+        portraitBytes: bytes,
+        offlineAssets: offlineAssets,
+      );
 }
 
 enum CharacterImportIssue {

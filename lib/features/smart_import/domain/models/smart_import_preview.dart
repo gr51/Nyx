@@ -48,6 +48,19 @@ final class SmartImportPreview {
   bool get canImport => SmartImportDetection(kind).canImport &&
       (characterDraft != null || resources.isNotEmpty || bundle != null);
 
+  SmartImportPreview withCharacterDraft(CharacterImportDraft draft) =>
+      SmartImportPreview(
+        kind: kind,
+        fileName: fileName,
+        items: items,
+        characterDraft: draft,
+        embeddedWorldbookEntries: embeddedWorldbookEntries,
+        embeddedRegexCount: embeddedRegexCount,
+        resources: resources,
+        bundle: bundle,
+        expectedRevision: expectedRevision,
+      );
+
   SmartImportPreview withResources(List<CatalogResource> drafts, int revision) =>
       SmartImportPreview(
         kind: kind,

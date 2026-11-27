@@ -13,7 +13,7 @@ String characterOfflineImageExtension(String path) {
 }
 
 bool isStaticCharacterOfflineImage(String path, Uint8List bytes) =>
-    switch (characterOfflineImageExtension(path)) {
+    switch (characterOfflineImageExtension(path).toLowerCase()) {
       'png' => _isPng(bytes),
       'jpg' || 'jpeg' => _isJpeg(bytes),
       'webp' => _isWebP(bytes),
@@ -104,77 +104,13 @@ bool _isJpeg(Uint8List bytes) {
 }
 
 bool _isWebP(Uint8List bytes) {
-  if (bytes.length < 20) return false;
-  final data = ByteData.sublistView(bytes);
-  // RIFF <size> WEBP。
-  if (data.getUint32(0) != 0x52494646 ||
-      data.getUint32(4, Endian.little) != bytes.length - 8 ||
-      data.getUint32(8) != 0x57454250) {
+  try {
+    BoundedRasterImage.validateStaticWebP(bytes);
+    return true;
+  } on Exception {
     return false;
   }
-  (int, int)? canvas;
-  (int, int)? image;
-  var sawAlpha = false;
-  var offset = 12;
-  while (offset + 8 <= bytes.length) {
-    final kind = data.getUint32(offset);
-    final length = data.getUint32(offset + 4, Endian.little);
-    final start = offset + 8;
-    final end = start + length;
-    final next = end + (length & 1);
-    if (next > bytes.length || (next != end && bytes[end] != 0)) return false;
-    switch (kind) {
-      case 0x56503858: // VP8X
-        if (offset != 12 || length != 10 || (data.getUint32(start) & 0xc3ffffff) != 0) {
-          return false; // 拒绝动画标志及保留位。
-        }
-        canvas = (1 + _u24(bytes, start + 4), 1 + _u24(bytes, start + 7));
-        if (!_bounded(canvas.$1, canvas.$2)) return false;
-        break;
-      case 0x56503820: // VP8
-        if (image != null ||
-            length <= 10 ||
-            (_u24(bytes, start) & 1) != 0 ||
-            _u24(bytes, start + 3) != 0x2a019d) {
-          return false;
-        }
-        image = (
-          data.getUint16(start + 6, Endian.little),
-          data.getUint16(start + 8, Endian.little),
-        );
-        break;
-      case 0x5650384c: // VP8L
-        if (image != null || sawAlpha || length <= 5 || bytes[start] != 0x2f) {
-          return false;
-        }
-        final bits = data.getUint32(start + 1, Endian.little);
-        if (bits >>> 29 != 0) return false;
-        image = (1 + (bits & 0x3fff), 1 + ((bits >>> 14) & 0x3fff));
-        break;
-      case 0x414c5048: // ALPH
-        if (canvas == null || image != null || sawAlpha || length <= 1) {
-          return false;
-        }
-        sawAlpha = true;
-        break;
-      case 0x49434350: // ICCP
-      case 0x45584946: // EXIF
-      case 0x584d5020: // XMP
-        if (canvas == null) return false;
-        break;
-      default:
-        return false; // 包括 ANIM、ANMF。
-    }
-    offset = next;
-  }
-  return offset == bytes.length &&
-      image != null &&
-      _bounded(image.$1, image.$2) &&
-      (canvas == null || canvas == image);
 }
-
-int _u24(Uint8List bytes, int at) =>
-    bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16);
 
 bool _isGif(Uint8List bytes) {
   if (bytes.length < 14) return false;

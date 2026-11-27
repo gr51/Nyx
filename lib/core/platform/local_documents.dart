@@ -38,6 +38,7 @@ Future<LocalFile?> pickLocalFile({
     'zip': ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
     'jpg': ['image/jpeg'],
     'jpeg': ['image/jpeg'],
+    'webp': ['image/webp'],
   };
   final file = await openFile(
     acceptedTypeGroups: [

@@ -18,24 +18,19 @@ final class CharacterImportFiles {
 
   Future<CharacterImportDraft?> pickCard() async {
     final bytes = await _read(['png', 'json', 'charx']);
-    if (bytes == null) {
-      return null;
-    }
-    final draft = await compute(_decode, bytes);
-    if (draft.portraitBytes case final portrait?) {
-      await validateCharacterPortrait(portrait);
-    }
-    return draft;
+    if (bytes == null) return null;
+    return prepareCharacterImportPortrait(await compute(_decode, bytes));
   }
 
   Future<Uint8List?> pickPortrait() async {
-    final bytes = await _read(['png']);
-    if (bytes == null) {
-      return null;
+    final bytes = await _read(['png', 'jpg', 'jpeg', 'webp']);
+    if (bytes == null) return null;
+    if (isPng(bytes)) {
+      await compute(_inspectPortrait, bytes);
+      await validateCharacterPortrait(bytes);
+      return bytes;
     }
-    await compute(_inspectPortrait, bytes);
-    await validateCharacterPortrait(bytes);
-    return bytes;
+    return normalizeCharacterPortrait(bytes);
   }
 
   Future<Uint8List?> _read(List<String> extensions) async {
@@ -50,7 +45,8 @@ final class CharacterImportFiles {
 }
 
 CharacterImportDraft _decode(Uint8List bytes) => isCharacterArchive(bytes)
-    ? decodeCharacterArchive(bytes) : decodeCharacterFile(bytes);
+    ? decodeCharacterArchive(bytes)
+    : decodeCharacterFile(bytes);
 
 void _inspectPortrait(Uint8List bytes) {
   inspectCharacterPng(bytes, readMetadata: false);

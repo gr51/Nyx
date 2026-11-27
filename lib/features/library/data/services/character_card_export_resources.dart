@@ -1,9 +1,8 @@
 // 投影角色导出的素材声明，只为 CHARX 保留实际随包写入的包内引用。
 import '../../domain/models/character_export.dart';
-import '../../domain/models/character_import_draft.dart';
 import 'character_offline_assets.dart';
-import 'character_offline_image.dart';
-import 'charx_character_decoder.dart' show findEmbeddedCharacterPngIcon;
+import 'charx_character_decoder.dart'
+    show findEmbeddedCharacterImageIcon, findEmbeddedCharacterPngIcon;
 
 const charxPortraitPath = 'assets/icon/image/main.png';
 const characterResourceLocationFields = {'uri', 'url', 'path', 'src', 'href'};
@@ -42,62 +41,74 @@ CharacterExportResources projectCharacterExportResources(
     _ => _unsupported(),
   };
   final isCharx = format == CharacterExportFormat.charx;
-  final ({int index, String path})? embeddedIcon;
-  try {
-    embeddedIcon = findEmbeddedCharacterPngIcon(assets);
-  } on CharacterImportException {
-    _unsupported();
-  }
-  final embeddedIndex = hasPortrait ? embeddedIcon?.index : null;
-  final originalPath = isCharx && hasPortrait ? embeddedIcon?.path : null;
-  // 若可沿用原 PNG 路径，直接以净化后的托管头像替换该条目；正文中的引用不变。
-  final originalPortraitPath = originalPath != null &&
-          isCharacterOfflineAssetPath(originalPath) &&
-          characterOfflineImageExtension(originalPath) == 'png'
+  final embeddedPng = hasPortrait ? _findReplaceableIcon(assets, isCharx) : null;
+  final originalPath = isCharx ? embeddedPng?.path : null;
+  final reusablePath = originalPath != null && isCharacterOfflineAssetPath(originalPath)
       ? originalPath
       : null;
+  var portraitIndex = embeddedPng?.index;
   final pathsToPack = <String>{};
-  var portraitIndex = embeddedIndex;
+  final preservedMainIcons = <Map<String, Object?>>[];
+  final iconNames = <String>{};
   for (var index = 0; index < assets.length; index++) {
     final asset = assets[index];
     if (asset is! Map<String, Object?>) _unsupported();
-    if (index == embeddedIndex) continue;
+    if (index == embeddedPng?.index) continue;
     final type = asset['type'];
     final name = asset['name'];
-    final uri = asset['uri'];
-    if (uri is! String) _unsupported();
+    final rawUri = asset['uri'];
+    if (rawUri is! String) _unsupported();
+    final uri = rawUri.trim();
     final isIcon = type is String && type.toLowerCase() == 'icon';
+    final iconName = isIcon && name is String ? name.toLowerCase() : null;
+    if (iconName != null) iconNames.add(iconName);
     final path = isCharx ? characterOfflinePathForReference(uri) : null;
-    if (path != null && (path == originalPortraitPath || hostedPaths.contains(path))) {
-      if (path != originalPortraitPath) pathsToPack.add(path);
-      // 包内路径不变；将非标准相对声明转换为可被 CHARX 读取的内嵌 URI。
-      if (embeddedCharacterAssetPath(uri.trim()) == null) {
+    if (path != null && (path == reusablePath || hostedPaths.contains(path))) {
+      if (path != reusablePath) pathsToPack.add(path);
+      // 包内路径不变；将相对声明转成 CHARX 的内嵌 URI。
+      if (embeddedCharacterAssetPath(uri) == null) {
         asset['uri'] = 'embeded://$path';
       }
+      if (hasPortrait && iconName == 'main') preservedMainIcons.add(asset);
       continue;
     }
-    if (!(_isWebLink(uri.trim()) || (isIcon && uri.trim() == _defaultPortraitUri))) {
+    if (!(_isWebLink(uri) || (isIcon && uri == _defaultPortraitUri))) {
       _unsupported();
     }
-    if (hasPortrait && isIcon && name is String && name.toLowerCase() == 'main') {
+    if (hasPortrait && iconName == 'main') {
       if (portraitIndex != null) _unsupported();
       portraitIndex = index;
     }
   }
 
+  // 只在导出副本中让托管 PNG 独占 main，保留原图的路径、格式和字节。
+  var suffix = 1;
+  for (final icon in preservedMainIcons) {
+    var name = 'original-main';
+    while (!iconNames.add(name)) {
+      name = 'original-main-${++suffix}';
+    }
+    icon['name'] = name;
+  }
+
   final portraitPath = isCharx && hasPortrait
-      ? originalPortraitPath ?? _availablePortraitPath(pathsToPack)
+      ? reusablePath ?? _availablePortraitPath(pathsToPack)
       : null;
-  if (hasPortrait && (isCharx || spec == 'chara_card_v3' || embeddedIndex != null)) {
-    final portrait = <String, Object?>{
+  Map<String, Object?>? portrait;
+  if (hasPortrait && (isCharx || spec == 'chara_card_v3' || embeddedPng != null)) {
+    portrait = <String, Object?>{
       if (portraitIndex != null)
         ...assets[portraitIndex] as Map<String, Object?>,
       'type': 'icon',
       'name': 'main',
       'ext': 'png',
-      'uri': portraitPath == null ? _defaultPortraitUri : 'embeded://$portraitPath',
+      'uri': reusablePath == null ? _defaultPortraitUri : 'embeded://$reusablePath',
     };
-    if (portraitIndex == null) {
+    if (isCharx && reusablePath == null) {
+      // 新增的 PNG 排在已有素材之后，回导时不占用原素材的配额。
+      if (portraitIndex != null) assets.removeAt(portraitIndex);
+      assets.add(portrait);
+    } else if (portraitIndex == null) {
       assets.insert(0, portrait);
     } else {
       assets[portraitIndex] = portrait;
@@ -105,12 +116,17 @@ CharacterExportResources projectCharacterExportResources(
     fields['assets'] = assets;
   }
 
-  final portablePaths = {...pathsToPack, if (portraitPath != null) portraitPath};
-  _requireDistinctPaths(portablePaths);
-  // 无法随卡解析的已知本地引用一律拒绝；PNG 不会带上附加文件。
-  _requirePortableReferences(document, portablePaths);
+  // 先检查原有引用，再登记新分配的头像路径，避免掩盖缺失素材。
+  _requirePortableReferences(document, {
+    ...pathsToPack,
+    if (reusablePath != null) reusablePath,
+  });
   if (!isCharx) {
     return (document: document, portraitPath: null, assetPaths: const <String>{});
+  }
+  _requireDistinctPaths({...pathsToPack, if (portraitPath != null) portraitPath});
+  if (portrait != null && portraitPath != null && reusablePath == null) {
+    portrait['uri'] = 'embeded://$portraitPath';
   }
 
   // CHARX 统一使用 V3 外层；已保存的 V3 卡也可能缺少标准字段。
@@ -144,6 +160,13 @@ CharacterExportResources projectCharacterExportResources(
   fields.putIfAbsent('alternate_greetings', () => <String>[]);
   fields.putIfAbsent('group_only_greetings', () => <String>[]);
   return (document: document, portraitPath: portraitPath, assetPaths: pathsToPack);
+}
+
+({int index, String path})? _findReplaceableIcon(Object? assets, bool isCharx) {
+  if (!isCharx) return findEmbeddedCharacterPngIcon(assets);
+  final icon = findEmbeddedCharacterImageIcon(assets);
+  if (icon == null || icon.format != 'png') return null;
+  return (index: icon.index, path: icon.path);
 }
 
 String _availablePortraitPath(Set<String> used) {

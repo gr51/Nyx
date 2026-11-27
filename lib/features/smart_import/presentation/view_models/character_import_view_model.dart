@@ -59,7 +59,7 @@ class CharacterImportViewModel extends ChangeNotifier {
         CharacterImportIssue.missingCardMetadata =>
           '这张 PNG 不含角色资料，请选择导出的 PNG 角色卡。',
         CharacterImportIssue.invalidCard => '角色资料不完整或无法读取，请重新导出角色卡。',
-        CharacterImportIssue.invalidPortrait => '图片损坏或不是有效的 PNG，请换一张图片。',
+        CharacterImportIssue.invalidPortrait => '图片损坏或格式不受支持，请换一张图片。',
         CharacterImportIssue.fileTooLarge => '文件或图片尺寸超出限制，请选择较小的文件。',
         CharacterImportIssue.unreadableFile => '无法读取文件，请重新选择。',
       };

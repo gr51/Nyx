@@ -1,6 +1,6 @@
 # Nyx
 
-角色库可导入 JSON、PNG 和 CHARX 角色卡，也可通过 Android 系统保存入口导出这三种格式。PNG 导出需有托管头像；CHARX 无头像也可导出，并打包符合要求的已托管素材。详见 [角色卡导出](docs/character-card-export.md)。
+角色库可导入 JSON、PNG 和 CHARX 角色卡，也可通过 Android 系统保存入口导出这三种格式。CHARX 中明确声明的静态 JPEG/WebP 主图会转成 PNG 头像；符合路径及离线素材配额限制的原图按原路径和格式保留，再次导出 CHARX 时与 PNG 头像一并打包。封面缺失或损坏不影响导入有效的 CHARX。PNG 导出需有托管头像，CHARX 无头像也可导出。详见 [角色卡导出](docs/character-card-export.md)。
 
 **现在只做 Android。** 共享 Dart/Flutter 代码注意未来 iOS、鸿蒙移植，不提前生成其他平台工程。
 
