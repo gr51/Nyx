@@ -1,5 +1,6 @@
 // 组装词条触发、角色筛选、发送位置与进阶匹配字段。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -47,6 +48,7 @@ class WorldbookTriggerFields extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                const NyxFieldLabel('关键词', required: true),
                 TextFormField(
                   key: const Key('worldbook-entry-keys'),
                   controller: draft.keys,
@@ -54,13 +56,13 @@ class WorldbookTriggerFields extends StatelessWidget {
                   maxLines: 6,
                   keyboardType: TextInputType.multiline,
                   decoration: const InputDecoration(
-                    labelText: '关键词',
+                    hintText: '每行一个触发词',
                     helperText: '每行一个，扫描内容中出现任意一个即触发',
-                    alignLabelWithHint: true,
                   ),
                   validator: (value) => _checkKeys(value, required: true),
                 ),
                 const SizedBox(height: 16),
+                const NyxFieldLabel('附加关键词'),
                 TextFormField(
                   key: const Key('worldbook-entry-secondary'),
                   controller: draft.secondaryKeys,
@@ -68,9 +70,8 @@ class WorldbookTriggerFields extends StatelessWidget {
                   maxLines: 6,
                   keyboardType: TextInputType.multiline,
                   decoration: const InputDecoration(
-                    labelText: '附加关键词',
+                    hintText: '可选，每行一个',
                     helperText: '每行一个，留空则不检查',
-                    alignLabelWithHint: true,
                   ),
                   validator: (value) => _checkKeys(value, required: false),
                 ),

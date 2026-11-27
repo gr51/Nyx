@@ -127,12 +127,12 @@ void main() {
         layout == NyxLayoutMode.galgame ? findsOneWidget : findsNothing,
       );
     }
-    expect(appearance.value.showAvatar, isFalse);
+    expect(appearance.value.showAvatar, isTrue);
     final toggle = find.widgetWithText(SwitchListTile, '显示头像');
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(appearance.value.showAvatar, isTrue);
+    expect(appearance.value.showAvatar, isFalse);
     expect(find.text('网页卡片透明接管'), findsNothing);
     expect(tester.takeException(), isNull);
   });

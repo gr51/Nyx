@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/model_settings/presentation/widgets/model_choices.dart';
@@ -58,12 +59,11 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
           !_model.loading && !_model.loadFailed && _model.available(_selected);
       return ModelPickerScaffold(
         title: '会话模型',
-        search: TextField(
-          decoration: const InputDecoration(
-            labelText: '搜索模型或路由组',
-            prefixIcon: Icon(Icons.search_rounded),
-          ),
+        search: NyxSearchCapsule(
+          hintText: '搜索模型或路由组',
+          hasQuery: _query.isNotEmpty,
           onChanged: (value) => setState(() => _query = value),
+          onClear: () => setState(() => _query = ''),
         ),
         selectedCount: _selected == null ? 0 : 1,
         confirmLabel: '使用此选择',

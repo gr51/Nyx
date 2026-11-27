@@ -1,5 +1,6 @@
-// 选择新对话开场白，并预览当前会话中的宏展开结果。
+// 选择新对话开场白，支持一键左右切换并预览当前会话中的宏展开结果。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 class ChatGreetingButton extends StatelessWidget {
   const ChatGreetingButton({
@@ -7,30 +8,80 @@ class ChatGreetingButton extends StatelessWidget {
     required this.index,
     required this.count,
     required this.onPressed,
+    this.onPrevious,
+    this.onNext,
   });
 
   final int index;
   final int count;
   final VoidCallback onPressed;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerRight,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-      child: TextButton.icon(
-        key: const Key('chat-greeting-picker'),
-        onPressed: onPressed,
-        icon: const Icon(Icons.waving_hand_outlined, size: 18),
-        label: Text(index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count'),
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final nyx = context.nyx;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: nyx.border, width: 0.9),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (count > 1)
+                IconButton(
+                  tooltip: '上一条开场白',
+                  onPressed: onPrevious,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 36,
+                    height: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 19),
+                ),
+              Flexible(
+                child: TextButton.icon(
+                  key: const Key('chat-greeting-picker'),
+                  onPressed: onPressed,
+                  icon: const Icon(Icons.waving_hand_outlined, size: 16),
+                  label: Text(
+                    index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
+              if (count > 1)
+                IconButton(
+                  tooltip: '下一条开场白',
+                  onPressed: onNext,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 36,
+                    height: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 19),
+                ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class ChatGreetingPicker extends StatelessWidget {

@@ -1,73 +1,350 @@
-// 展示角色字段、可为空的备选开场白与深度提示角色选择。
+// 展示角色字段、支持左右切换与页签编辑的多开场白编辑器与深度提示角色选择。
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/character_depth_prompt.dart';
 import '../view_models/character_editor_view_model.dart';
 
-class CharacterCardFields extends StatelessWidget {
+class CharacterCardFields extends StatefulWidget {
   const CharacterCardFields({super.key, required this.draft});
   final CharacterEditorViewModel draft;
 
   @override
-  Widget build(BuildContext context) => Column(
+  State<CharacterCardFields> createState() => _CharacterCardFieldsState();
+}
+
+class _CharacterCardFieldsState extends State<CharacterCardFields> {
+  int _activeGreeting = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = widget.draft;
+    final totalGreetings = 1 + draft.greetings.length;
+    final activeIndex = _activeGreeting.clamp(0, totalGreetings - 1);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        for (final field in CharacterField.values) ...[
+          if (field == CharacterField.opening)
+            Text('对话', style: Theme.of(context).textTheme.titleMedium),
+          if (field == CharacterField.notes)
+            Text('创作者', style: Theme.of(context).textTheme.titleMedium),
+          if (field == CharacterField.depth)
+            PromptNumberField(
+              controller: draft.fields[field]!,
+              max: CharacterDepthPrompt.maxDepth,
+              optional: draft.text(CharacterField.depthPrompt).trim().isEmpty,
+            )
+          else if (field == CharacterField.opening)
+            _GreetingCarouselCard(
+              draft: draft,
+              activeIndex: activeIndex,
+              onSelect: (index) => setState(() => _activeGreeting = index),
+              onAdd: draft.greetings.length < 128
+                  ? () {
+                      final nextIndex = 1 + draft.greetings.length;
+                      draft.addGreeting();
+                      setState(() => _activeGreeting = nextIndex);
+                    }
+                  : null,
+              onRemoveCurrent: activeIndex > 0
+                  ? () {
+                      final controller = draft.greetings[activeIndex - 1];
+                      draft.removeGreeting(controller);
+                      setState(() {
+                        _activeGreeting = (activeIndex - 1).clamp(
+                          0,
+                          draft.greetings.length,
+                        );
+                      });
+                    }
+                  : null,
+              fieldBuilder: (controller, label, {bool allowEmpty = false}) =>
+                  _text(
+                    controller,
+                    label,
+                    5,
+                    65536,
+                    allowEmptyGreeting: allowEmpty,
+                    onInvalid: (tabIndex) {
+                      if (_activeGreeting != tabIndex) {
+                        setState(() => _activeGreeting = tabIndex);
+                      }
+                    },
+                    tabIndex: activeIndex,
+                  ),
+            )
+          else
+            _text(
+              draft.fields[field]!,
+              field.label,
+              field.lines,
+              field.limit,
+              requiredName: field == CharacterField.name,
+            ),
+          if (field == CharacterField.depth)
+            PromptRoleSelector(role: draft.role, onChanged: draft.changeRole),
+        ],
+      ],
+    );
+  }
+
+  Widget _text(
+    TextEditingController controller,
+    String label,
+    int lines,
+    int limit, {
+    bool requiredName = false,
+    bool allowEmptyGreeting = false,
+    ValueChanged<int>? onInvalid,
+    int? tabIndex,
+  }) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
-    spacing: 12,
+    mainAxisSize: MainAxisSize.min,
     children: [
-      for (final field in CharacterField.values) ...[
-        if (field == CharacterField.opening) Text('对话', style: Theme.of(context).textTheme.titleMedium),
-        if (field == CharacterField.notes) Text('创作者', style: Theme.of(context).textTheme.titleMedium),
-        if (field == CharacterField.depth)
-          PromptNumberField(
-            controller: draft.fields[field]!,
-            max: CharacterDepthPrompt.maxDepth,
-            optional: draft.text(CharacterField.depthPrompt).trim().isEmpty,
-          )
-        else
-          _text(draft.fields[field]!, field.label, field.lines, field.limit,
-            requiredName: field == CharacterField.name),
-        if (field == CharacterField.depth)
-          PromptRoleSelector(role: draft.role, onChanged: draft.changeRole),
-        if (field == CharacterField.opening) ...[
-          for (var index = 0; index < draft.greetings.length; index++)
-            Column(
-              key: ObjectKey(draft.greetings[index]),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      Padding(
+        padding: const EdgeInsetsDirectional.only(start: 2, bottom: 6),
+        child: Text(
+          requiredName ? '$label *' : label,
+          style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            color: context.nyx.muted,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      Semantics(
+        label: label,
+        child: TextFormField(
+          controller: controller,
+          minLines: lines,
+          maxLines: lines == 1 ? 1 : lines + 4,
+          maxLength: limit,
+          maxLengthEnforcement: MaxLengthEnforcement.none,
+          keyboardType:
+              lines == 1 ? TextInputType.text : TextInputType.multiline,
+          decoration: InputDecoration(hintText: '填写$label…'),
+          validator: (value) {
+            final text = value ?? '';
+            String? error;
+            if (requiredName && text.trim().isEmpty) error = '请填写$label';
+            if (allowEmptyGreeting && text.isNotEmpty && text.trim().isEmpty) {
+              error = '开场白不能仅包含空白';
+            }
+            if (text.length > limit) error = '最多 $limit 个字符';
+            if (error != null && onInvalid != null && tabIndex != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) onInvalid(tabIndex);
+              });
+            }
+            return error;
+          },
+        ),
+      ),
+    ],
+  );
+}
+
+class _GreetingCarouselCard extends StatelessWidget {
+  const _GreetingCarouselCard({
+    required this.draft,
+    required this.activeIndex,
+    required this.onSelect,
+    required this.onAdd,
+    required this.onRemoveCurrent,
+    required this.fieldBuilder,
+  });
+
+  final CharacterEditorViewModel draft;
+  final int activeIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback? onAdd;
+  final VoidCallback? onRemoveCurrent;
+  final Widget Function(
+    TextEditingController controller,
+    String label, {
+    bool allowEmpty,
+  }) fieldBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final total = 1 + draft.greetings.length;
+    final controllers = <TextEditingController>[
+      draft.fields[CharacterField.opening]!,
+      ...draft.greetings,
+    ];
+    final duration = NyxMotion.duration(context, NyxMotion.short);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: nyx.border, width: 0.9),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            Row(
               children: [
-                _text(draft.greetings[index], '其他开场白 ${index + 1}', 4, 65536,
-                  allowEmptyGreeting: true),
-                Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: TextButton(onPressed: () => draft.removeGreeting(draft.greetings[index]),
-                    child: const Text('移除开场白')),
+                Text('开场白', style: theme.textTheme.titleSmall),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${activeIndex + 1} / $total',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: nyx.muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: '上一条开场白',
+                  onPressed: activeIndex > 0
+                      ? () => onSelect(activeIndex - 1)
+                      : null,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 34,
+                    height: 34,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.chevron_left_rounded, size: 20),
+                ),
+                IconButton(
+                  tooltip: '下一条开场白',
+                  onPressed: activeIndex + 1 < total
+                      ? () => onSelect(activeIndex + 1)
+                      : null,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 34,
+                    height: 34,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: const Icon(Icons.chevron_right_rounded, size: 20),
                 ),
               ],
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(onPressed: draft.greetings.length < 128 ? draft.addGreeting : null,
-              icon: const Icon(Icons.add), label: const Text('添加开场白')),
-          ),
-        ],
-      ],
-    ],
-  );
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 6,
+                children: [
+                  for (var i = 0; i < total; i++)
+                    _GreetingTabPill(
+                      label: i == 0 ? '默认' : '备选 $i',
+                      selected: i == activeIndex,
+                      duration: duration,
+                      onTap: () => onSelect(i),
+                    ),
+                  ActionChip(
+                    avatar: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('添加开场白'),
+                    onPressed: onAdd,
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IndexedStack(
+              index: activeIndex,
+              children: [
+                for (var i = 0; i < controllers.length; i++)
+                  KeyedSubtree(
+                    key: ObjectKey(controllers[i]),
+                    child: fieldBuilder(
+                      controllers[i],
+                      i == 0 ? '默认开场白' : '备选开场白 $i',
+                      allowEmpty: i > 0,
+                    ),
+                  ),
+              ],
+            ),
+            if (onRemoveCurrent != null)
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: Semantics(
+                  label: '移除备选开场白 $activeIndex',
+                  child: TextButton.icon(
+                    onPressed: onRemoveCurrent,
+                    icon: const Icon(Icons.delete_outline_rounded, size: 17),
+                    label: const Text('移除此开场白'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-  Widget _text(TextEditingController controller, String label, int lines, int limit, {
-    bool requiredName = false,
-    bool allowEmptyGreeting = false,
-  }) => TextFormField(
-    controller: controller, minLines: lines, maxLines: lines == 1 ? 1 : lines + 4,
-    maxLength: limit, maxLengthEnforcement: MaxLengthEnforcement.none,
-    keyboardType: lines == 1 ? TextInputType.text : TextInputType.multiline,
-    decoration: InputDecoration(labelText: label, alignLabelWithHint: lines > 1),
-    validator: (value) {
-      final text = value ?? '';
-      if (requiredName && text.trim().isEmpty) return '请填写$label';
-      if (allowEmptyGreeting && text.isNotEmpty && text.trim().isEmpty) return '开场白不能仅包含空白';
-      if (text.length > limit) return '最多 $limit 个字符';
-      return null;
-    },
-  );
+class _GreetingTabPill extends StatelessWidget {
+  const _GreetingTabPill({
+    required this.label,
+    required this.selected,
+    required this.duration,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Duration duration;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: NyxMotion.curve,
+        decoration: BoxDecoration(
+          color: selected ? nyx.accent : colors.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(999),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              child: Text(
+                label,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: selected ? nyx.accentText : nyx.text,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

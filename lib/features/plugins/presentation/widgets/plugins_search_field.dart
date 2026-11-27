@@ -1,5 +1,6 @@
 // 提供插件名称或 ID 搜索、输入提交与清空交互，不直接访问文件目录。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 class PluginsSearchField extends StatelessWidget {
   const PluginsSearchField({
@@ -19,23 +20,13 @@ class PluginsSearchField extends StatelessWidget {
   final bool hasQuery;
 
   @override
-  Widget build(BuildContext context) => TextField(
+  Widget build(BuildContext context) => NyxSearchCapsule(
     controller: controller,
     focusNode: focusNode,
-    textInputAction: TextInputAction.search,
+    hintText: '搜索插件名称或 ID',
     onChanged: onChanged,
-    onSubmitted: (_) => onSubmit(),
-    onTapOutside: (_) => onSubmit(),
-    decoration: InputDecoration(
-      labelText: '搜索插件名称或 ID',
-      prefixIcon: const ExcludeSemantics(child: Icon(Icons.search_rounded)),
-      suffixIcon: hasQuery
-          ? IconButton(
-              tooltip: '清空搜索',
-              onPressed: onClear,
-              icon: const Icon(Icons.close_rounded),
-            )
-          : null,
-    ),
+    onSubmitted: onSubmit,
+    onClear: onClear,
+    hasQuery: hasQuery,
   );
 }

@@ -43,75 +43,126 @@ class ChatHistoryTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Tooltip(
-            message: fullText,
-            excludeFromSemantics: true,
-            child: Semantics(
-              container: true,
-              selected: selected,
-              button: true,
-              label: [if (pinned) '已置顶', fullText].join('\n'),
-              excludeSemantics: true,
-              onTap: onOpen,
-              child: InkWell(
-                key: ValueKey('open-session:${session.id}'),
-                onTap: onOpen,
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Tooltip(
+                  message: fullText,
+                  excludeFromSemantics: true,
+                  child: Semantics(
+                    container: true,
+                    selected: selected,
+                    button: true,
+                    label: [if (pinned) '已置顶', fullText].join('\n'),
+                    excludeSemantics: true,
+                    onTap: onOpen,
+                    child: InkWell(
+                      key: ValueKey('open-session:${session.id}'),
+                      onTap: onOpen,
+                      child: Padding(
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          12,
+                          12,
+                          actions != null ? 4 : 12,
+                          12,
+                        ),
+                        child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              session.character.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge,
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              session.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleSmall,
-                            ),
-                            if (session.preview.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                session.preview,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colors.onSurfaceVariant,
+                            ExcludeSemantics(
+                              child: Container(
+                                width: 34,
+                                height: 34,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: selected
+                                      ? colors.primary.withValues(alpha: 0.14)
+                                      : colors.surfaceContainerHigh,
+                                  border: Border.all(
+                                    color: selected
+                                        ? colors.primary.withValues(alpha: 0.35)
+                                        : colors.outlineVariant,
+                                    width: 0.9,
+                                  ),
                                 ),
+                                child: Text(
+                                  session.character.name.trim().characters.firstOrNull ??
+                                      '?',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    color: selected
+                                        ? colors.primary
+                                        : colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    session.character.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelLarge,
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    session.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                  if (session.preview.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      session.preview,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (pinned) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.push_pin,
+                                size: 17,
+                                semanticLabel: '已置顶',
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ],
+                            if (selected) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.check_circle_outline,
+                                color: colors.primary,
+                                semanticLabel: '当前对话',
+                                size: 19,
                               ),
                             ],
                           ],
                         ),
                       ),
-                      if (pinned) ...[
-                        const SizedBox(width: 8),
-                        Icon(Icons.push_pin, size: 18, semanticLabel: '已置顶', color: colors.onSurfaceVariant),
-                      ],
-                      if (selected) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.check_circle_outline,
-                          color: colors.primary,
-                          semanticLabel: '当前对话',
-                          size: 20,
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
+              if (actions != null)
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(top: 6, end: 4),
+                  child: actions!,
+                ),
+            ],
           ),
-          ?actions,
           if (session.saveFailed)
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(12, 0, 12, 8),

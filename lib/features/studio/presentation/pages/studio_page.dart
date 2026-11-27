@@ -41,27 +41,75 @@ class StudioPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final modules = <StudioModuleTile>[
       if (onOpenAppearance case final open?)
-        StudioModuleTile(title: '默认外观', subtitle: '主题、排版与字号', onTap: open),
+        StudioModuleTile(
+          title: '默认外观',
+          subtitle: '主题、排版与字号',
+          icon: Icons.palette_outlined,
+          group: '外观与人设',
+          onTap: open,
+        ),
+      StudioModuleTile(
+        title: '人设',
+        icon: Icons.face_outlined,
+        group: '外观与人设',
+        onTap: onOpenPersonas,
+      ),
       StudioModuleTile(
         title: '世界书',
         subtitle: '词条与触发关键词',
+        icon: Icons.menu_book_outlined,
+        group: '创作资产',
         onTap: onOpenLorebooks,
       ),
       StudioModuleTile(
         title: '预设',
         subtitle: '系统指令与全局默认',
+        icon: Icons.auto_fix_high_outlined,
+        group: '创作资产',
         onTap: onOpenPresets,
       ),
-      StudioModuleTile(title: '正则', subtitle: '消息替换规则', onTap: onOpenRegex),
-      StudioModuleTile(title: '插件', onTap: onOpenPlugins),
+      StudioModuleTile(
+        title: '正则',
+        subtitle: '消息替换规则',
+        icon: Icons.find_replace_rounded,
+        group: '创作资产',
+        onTap: onOpenRegex,
+      ),
       if (onOpenQuickPhrases case final open?)
-        StudioModuleTile(title: '快捷短语', onTap: open),
-      StudioModuleTile(title: '人设', onTap: onOpenPersonas),
+        StudioModuleTile(
+          title: '快捷短语',
+          icon: Icons.bolt_outlined,
+          group: '创作资产',
+          onTap: open,
+        ),
       if (onOpenMemory case final open?)
-        StudioModuleTile(title: '长期记忆', subtitle: '记忆注入策略与摘要模板', onTap: open),
-      StudioModuleTile(title: '本地资源管理器', onTap: onOpenLocalAssets),
+        StudioModuleTile(
+          title: '长期记忆',
+          subtitle: '记忆注入策略与摘要模板',
+          icon: Icons.psychology_outlined,
+          group: '扩展与运维',
+          onTap: open,
+        ),
+      StudioModuleTile(
+        title: '插件',
+        icon: Icons.extension_outlined,
+        group: '扩展与运维',
+        onTap: onOpenPlugins,
+      ),
+      StudioModuleTile(
+        title: '本地资源管理器',
+        icon: Icons.folder_open_outlined,
+        group: '扩展与运维',
+        onTap: onOpenLocalAssets,
+      ),
       if (onOpenResourceBackup case final open?)
-        StudioModuleTile(title: '资源备份', subtitle: '世界书、预设、正则与快捷短语', onTap: open),
+        StudioModuleTile(
+          title: '资源备份',
+          subtitle: '世界书、预设、正则与快捷短语',
+          icon: Icons.cloud_sync_outlined,
+          group: '扩展与运维',
+          onTap: open,
+        ),
     ];
 
     return NyxPageScaffold(

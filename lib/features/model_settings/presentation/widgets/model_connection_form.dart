@@ -1,5 +1,6 @@
 // 组装供应商名称、协议、地址和遮蔽密钥字段。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/model_protocol.dart';
 import '../view_models/model_provider_view_model.dart';
@@ -28,21 +29,23 @@ class ModelConnectionForm extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       ModelProtocolSelector(viewModel: viewModel),
-      const SizedBox(height: 16),
+      const SizedBox(height: 18),
+      const NyxFieldLabel('名称', required: true),
       TextField(
         key: const Key('provider-name'),
         controller: viewModel.name,
         focusNode: nameFocus,
         enabled: !viewModel.saving,
         decoration: InputDecoration(
-          labelText: '名称',
+          hintText: '填写供应商名称，如 DeepSeek / OpenRouter',
           errorText: viewModel.nameError,
           errorMaxLines: 4,
         ),
         textInputAction: TextInputAction.next,
         onSubmitted: (_) => addressFocus.requestFocus(),
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 18),
+      const NyxFieldLabel('接口地址', required: true),
       TextField(
         key: const Key('connection-base-url'),
         controller: viewModel.baseUrl,
@@ -53,14 +56,14 @@ class ModelConnectionForm extends StatelessWidget {
         autocorrect: false,
         enableSuggestions: false,
         decoration: InputDecoration(
-          labelText: '接口地址',
           hintText: _addressHint,
           errorText: viewModel.addressError,
           errorMaxLines: 4,
         ),
         onSubmitted: (_) => keyFocus.requestFocus(),
       ),
-      const SizedBox(height: 20),
+      const SizedBox(height: 18),
+      const NyxFieldLabel('API Key'),
       TextField(
         key: const Key('connection-api-key'),
         controller: viewModel.apiKey,
@@ -74,7 +77,7 @@ class ModelConnectionForm extends StatelessWidget {
         smartDashesType: SmartDashesType.disabled,
         smartQuotesType: SmartQuotesType.disabled,
         decoration: InputDecoration(
-          labelText: 'API Key',
+          hintText: 'sk-...',
           errorText: viewModel.keyError,
           errorMaxLines: 4,
           suffixIcon: IconButton(

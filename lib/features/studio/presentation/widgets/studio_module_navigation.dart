@@ -1,9 +1,10 @@
-// 渲染工作室高级资产模块列表，并将导航交由应用提供的回调处理。
+// 渲染工作室高级资产分组模块列表，并将导航交由应用提供的回调处理。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import 'studio_module_tile.dart';
 
-/// The studio's seven module links. The app owns all destination routing.
+/// The studio's grouped module links. The app owns all destination routing.
 class StudioModuleNavigation extends StatelessWidget {
   const StudioModuleNavigation({super.key, required this.modules});
 
@@ -12,31 +13,57 @@ class StudioModuleNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final nyx = context.nyx;
+    final groups = <({String title, List<StudioModuleTile> items})>[];
+    for (final module in modules) {
+      final heading = module.group ?? '高级资产';
+      final last = groups.lastOrNull;
+      if (last != null && last.title == heading) {
+        last.items.add(module);
+      } else {
+        groups.add((title: heading, items: [module]));
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
-          child: Text('高级资产', style: theme.textTheme.titleSmall),
-        ),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              for (final (index, module) in modules.indexed) ...[
-                if (index > 0) const Divider(height: 1),
-                ListTile(
-                  key: ValueKey<String>(module.title),
-                  title: Text(module.title),
-                  subtitle: Text(module.subtitle),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: module.onTap,
-                ),
-              ],
-            ],
+        for (final (groupIndex, section) in groups.indexed) ...[
+          if (groupIndex > 0) const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Text(
+              section.title,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: nyx.muted,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
-        ),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, module) in section.items.indexed) ...[
+                  if (index > 0) const Divider(height: 1, indent: 52),
+                  ListTile(
+                    key: ValueKey<String>(module.title),
+                    leading: module.icon != null
+                        ? Icon(module.icon, size: 22, color: nyx.muted)
+                        : null,
+                    title: Text(module.title),
+                    subtitle: Text(module.subtitle),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: nyx.muted,
+                    ),
+                    onTap: module.onTap,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }

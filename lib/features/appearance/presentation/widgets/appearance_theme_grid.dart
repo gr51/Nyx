@@ -1,4 +1,4 @@
-// 以自适应色板网格展示四种主题预设，并反馈当前选择。
+// 以视觉双色色卡展示四种主题预设，并用轻柔描边与勾选反馈当前选择。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -11,8 +11,8 @@ class AppearanceThemeGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      const gap = 6.0;
-      final minimum = 39 + 4 * MediaQuery.textScalerOf(context).scale(12);
+      const gap = 8.0;
+      final minimum = 42 + 4 * MediaQuery.textScalerOf(context).scale(12);
       final width = constraints.maxWidth >= 2 * minimum + gap
           ? (constraints.maxWidth - gap) / 2
           : constraints.maxWidth;
@@ -40,6 +40,7 @@ class _ThemeSwatch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final current = context.nyx;
+    final colors = Theme.of(context).colorScheme;
     final selected = current.presetId == preset.presetId;
     return Semantics(
       selected: selected,
@@ -48,30 +49,78 @@ class _ThemeSwatch extends StatelessWidget {
         style: OutlinedButton.styleFrom(
           alignment: AlignmentDirectional.centerStart,
           minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(12),
           ),
           side: BorderSide(
             color: selected ? current.accent : current.border,
-            width: selected ? 2 : 1,
+            width: selected ? 1.5 : 0.9,
           ),
-          backgroundColor: current.surface,
+          backgroundColor: selected
+              ? current.accent.withValues(alpha: 0.08)
+              : colors.surfaceContainerLow,
           foregroundColor: current.text,
           textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
         ),
         child: Row(
-          spacing: 7,
+          spacing: 8,
           children: [
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: preset.bg,
-                shape: BoxShape.circle,
-                border: Border.all(color: preset.accent, width: 2),
+            SizedBox(
+              width: 22,
+              height: 16,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  PositionedDirectional(
+                    start: 0,
+                    top: 1,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: preset.bg,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: preset.border),
+                      ),
+                    ),
+                  ),
+                  PositionedDirectional(
+                    start: 8,
+                    top: 1,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: preset.accent,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: preset.surface,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              child: const SizedBox.square(dimension: 14),
             ),
-            Flexible(child: Text(preset.name)),
+            Expanded(
+              child: Text(
+                preset.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: current.text,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(
+                Icons.check_circle_rounded,
+                size: 15,
+                color: current.accent,
+              ),
           ],
         ),
       ),

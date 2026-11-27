@@ -1,5 +1,6 @@
-// 展示角色库中的单张角色卡、头像与简介，并转发角色选择操作。
+// 以主次分明的紧凑卡片展示角色头像、摘要、标签与常用操作，并保留原图与完整简介查看入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 
 import '../../domain/models/character_card.dart';
@@ -36,9 +37,28 @@ class LibraryCharacterTile extends StatelessWidget {
   final bool exportEnabled;
   final bool exporting;
 
+  void _showDetails(BuildContext context, String description) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(card.name),
+        scrollable: true,
+        content: SelectableText(description),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
     final path = card.portraitPath;
     final sourceLabel = switch (card.source) {
       TestCharacterSource.builtIn => '内置',
@@ -46,22 +66,33 @@ class LibraryCharacterTile extends StatelessWidget {
       TestCharacterSource.test => '测试',
     };
     final description = previewCharacterText(card, card.description);
+    final visibleTags = (tags ?? card.tags).take(3).toList();
+
     return Card(
       semanticContainer: false,
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: nyx.border, width: 0.9),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => onSelect(card),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 10),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CharacterPortrait(
-                name: card.name,
-                width: path == null ? 46 : 68,
-                height: path == null ? 46 : 102,
-                radius: path == null ? 23 : 8,
-                image: path == null ? null : localImageProvider(path),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: CharacterPortrait(
+                  name: card.name,
+                  width: 56,
+                  height: 56,
+                  radius: 14,
+                  showZoomIcon: false,
+                  image: path == null ? null : localImageProvider(path),
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -69,12 +100,64 @@ class LibraryCharacterTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   spacing: 6,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(card.name, style: theme.textTheme.titleMedium),
-                        Text(sourceLabel, style: theme.textTheme.labelSmall),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                card.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontSize: 16,
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerHigh,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  sourceLabel,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: nyx.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip:
+                              '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
+                          isSelected: isFavorite,
+                          onPressed: onFavorite,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 30,
+                            height: 30,
+                          ),
+                          padding: EdgeInsets.zero,
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.star_outline_rounded,
+                            size: 19,
+                            color: nyx.muted,
+                          ),
+                          selectedIcon: Icon(
+                            Icons.star_rounded,
+                            size: 19,
+                            color: colors.primary,
+                          ),
+                        ),
                         if (onExport case final export?)
                           IconButton(
                             tooltip: exporting
@@ -82,50 +165,119 @@ class LibraryCharacterTile extends StatelessWidget {
                                 : chooseExportFormat
                                 ? '导出${card.name}'
                                 : '导出${card.name}为 JSON',
-                            onPressed: exportEnabled
-                                ? () => export(card)
-                                : null,
-                            icon: const Icon(Icons.file_download_outlined),
+                            onPressed:
+                                exportEnabled ? () => export(card) : null,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 30,
+                              height: 30,
+                            ),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.file_download_outlined,
+                              size: 18,
+                              color: nyx.muted,
+                            ),
+                          ),
+                        if (onRemove case final remove?)
+                          IconButton(
+                            tooltip: '移除${card.name}',
+                            onPressed: remove,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 30,
+                              height: 30,
+                            ),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: nyx.muted,
+                            ),
                           ),
                       ],
                     ),
                     if (description.isNotEmpty)
-                      _Description(text: description, name: card.name),
-                    if ((tags ?? card.tags).isNotEmpty)
+                      Text(
+                        description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: nyx.muted,
+                          height: 1.45,
+                        ),
+                      ),
+                    if (visibleTags.isNotEmpty)
                       Wrap(
-                        spacing: 8,
+                        spacing: 6,
                         runSpacing: 4,
                         children: [
-                          for (final tag in (tags ?? card.tags).take(5))
-                            Text(tag, style: theme.textTheme.labelMedium),
+                          for (final tag in visibleTags)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: nyx.border.withValues(alpha: 0.7),
+                                  width: 0.7,
+                                ),
+                              ),
+                              child: Text(
+                                tag,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     Wrap(
+                      alignment: WrapAlignment.end,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       spacing: 4,
+                      runSpacing: 4,
                       children: [
-                        IconButton(
-                          tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
-                          isSelected: isFavorite,
-                          onPressed: onFavorite,
-                          icon: const Icon(Icons.star_outline_rounded),
-                          selectedIcon: Icon(
-                            Icons.star_rounded,
-                            color: theme.colorScheme.primary,
+                        if (description.isNotEmpty)
+                          TextButton(
+                            onPressed: () => _showDetails(context, description),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            child: const Text('简介'),
                           ),
-                        ),
-                        if (onRemove case final remove?)
-                          IconButton(tooltip: '移除${card.name}', onPressed: remove,
-                            icon: const Icon(Icons.delete_outline_rounded)),
                         if (onEdit case final edit?)
                           TextButton.icon(
                             onPressed: exportEnabled ? edit : null,
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            label: Text(card.source == TestCharacterSource.builtIn ? '创建副本' : '编辑'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
+                            label: Text(
+                              card.source == TestCharacterSource.builtIn
+                                  ? '创建副本'
+                                  : '编辑',
+                            ),
                           ),
                         TextButton.icon(
                           onPressed: onEditTags,
-                          icon: const Icon(Icons.label_outline, size: 18),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          icon: const Icon(Icons.label_outline, size: 15),
                           label: const Text('标签'),
                         ),
                       ],
@@ -137,59 +289,6 @@ class LibraryCharacterTile extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Description extends StatelessWidget {
-  const _Description({required this.text, required this.name});
-
-  final String text;
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = Theme.of(context).textTheme.bodyMedium;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 3,
-        )..layout(maxWidth: constraints.maxWidth);
-        final exceeds = painter.didExceedMaxLines;
-        painter.dispose();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              text,
-              style: style,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (exceeds)
-              TextButton(
-                onPressed: () => showDialog<void>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: Text(name),
-                    scrollable: true,
-                    content: SelectableText(text),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('关闭'),
-                      ),
-                    ],
-                  ),
-                ),
-                child: const Text('查看简介'),
-              ),
-          ],
-        );
-      },
     );
   }
 }

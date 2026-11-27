@@ -1,4 +1,4 @@
-// 组装仅属于当前会话的模型、人设、外观与资源入口，不转发全局管理动作。
+// 组装仅属于当前会话的主题、模型、人设与分层资源卡片，把高阶采样默认收起，不转发全局管理动作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_quick_controls.dart';
@@ -35,6 +35,11 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.canUsePlugins = true,
     this.onPreviewPrompt,
     this.canPreviewPrompt = false,
+    this.presetSummary,
+    this.worldbookSummary,
+    this.regexSummary,
+    this.quickPhraseSummary,
+    this.bookmarkSummary,
   });
 
   final ValueChanged<NyxTheme>? onSelectTheme;
@@ -68,6 +73,11 @@ class CurrentSessionDrawer extends StatelessWidget {
   final bool canUsePlugins;
   final VoidCallback? onPreviewPrompt;
   final bool canPreviewPrompt;
+  final String? presetSummary;
+  final String? worldbookSummary;
+  final String? regexSummary;
+  final String? quickPhraseSummary;
+  final String? bookmarkSummary;
 
   void _close(BuildContext context) {
     if (onClose case final close?) {
@@ -86,14 +96,15 @@ class CurrentSessionDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final nyx = context.nyx;
     return Drawer(
       width: (MediaQuery.sizeOf(context).width * 0.84).clamp(0.0, 420.0),
-      backgroundColor: context.nyx.surface,
+      backgroundColor: nyx.bg,
       child: SafeArea(
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 8, 12),
+              padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 8, 10),
               child: Row(
                 children: [
                   Expanded(
@@ -107,130 +118,225 @@ class CurrentSessionDrawer extends StatelessWidget {
                 ],
               ),
             ),
-            Divider(height: 1, color: colors.outlineVariant),
+            Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
                 children: [
-                  ListTile(
-                    key: const Key('current-session-model'),
-                    title: Text(modelLabel),
-                    subtitle: Text(followsGlobalModel ? '沿用全局' : '仅此会话'),
-                    leading: const Icon(Icons.memory_outlined),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: hasSession && canChangeModel
-                        ? _afterClose(context, onOpenModelSettings)
-                        : null,
-                  ),
-                  if (!followsGlobalModel && onUseGlobalModel != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: TextButton(
-                          onPressed: hasSession && canChangeModel
-                              ? onUseGlobalModel
-                              : null,
-                          child: const Text('沿用全局模型'),
-                        ),
-                      ),
-                    ),
-                  if (onOpenPersona case final open?)
-                    ListTile(
-                      key: const Key('current-session-persona'),
-                      title: Text(
-                        personaLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(followsDefaultPersona ? '沿用默认' : '仅此会话'),
-                      leading: const Icon(Icons.person_outline_rounded),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: hasSession && canChangeModel
-                          ? _afterClose(context, open)
-                          : null,
-                    ),
                   if (hasSession)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-                      child: AppearanceQuickControls(
-                        onOpen: _afterClose(context, onOpenAppearance),
-                        onSelectTheme: onSelectTheme,
-                        onLayoutChanged: onLayoutChanged,
-                        onReadingSizeChanged: onReadingSizeChanged,
-                      ),
+                    AppearanceQuickControls(
+                      onOpen: _afterClose(context, onOpenAppearance),
+                      onSelectTheme: onSelectTheme,
+                      onLayoutChanged: onLayoutChanged,
+                      onReadingSizeChanged: onReadingSizeChanged,
                     )
                   else
                     const Padding(
-                      padding: EdgeInsets.all(20),
+                      padding: EdgeInsets.all(8),
                       child: Text('未选择会话'),
                     ),
-                  Padding(
-                    padding: const EdgeInsetsDirectional.fromSTEB(
-                      20,
-                      18,
-                      20,
-                      4,
-                    ),
-                    child: Text('会话资源', style: theme.textTheme.labelMedium),
+                  const SizedBox(height: 16),
+                  _DrawerSectionLabel('当前配置'),
+                  const SizedBox(height: 6),
+                  _DrawerCardGroup(
+                    children: [
+                      _DrawerEntryTile(
+                        tileKey: const Key('current-session-model'),
+                        icon: Icons.memory_outlined,
+                        title: modelLabel,
+                        subtitle: followsGlobalModel ? '沿用全局' : '仅此会话',
+                        onTap: hasSession && canChangeModel
+                            ? _afterClose(context, onOpenModelSettings)
+                            : null,
+                      ),
+                      if (!followsGlobalModel && onUseGlobalModel != null)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            50,
+                            0,
+                            14,
+                            10,
+                          ),
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: ActionChip(
+                              avatar: Icon(
+                                Icons.restart_alt_rounded,
+                                size: 15,
+                                color: nyx.accent,
+                              ),
+                              label: const Text('沿用全局模型'),
+                              labelStyle: theme.textTheme.labelMedium?.copyWith(
+                                color: nyx.text,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide(
+                                color: nyx.border,
+                                width: 0.8,
+                              ),
+                              backgroundColor:
+                                  theme.colorScheme.surfaceContainerLow,
+                              onPressed: hasSession && canChangeModel
+                                  ? onUseGlobalModel
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      if (onOpenPersona != null)
+                        const Divider(height: 1, indent: 50),
+                      if (onOpenPersona case final open?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-persona'),
+                          icon: Icons.face_outlined,
+                          title: personaLabel,
+                          subtitle: followsDefaultPersona ? '沿用默认' : '仅此会话',
+                          onTap: hasSession && canChangeModel
+                              ? _afterClose(context, open)
+                              : null,
+                        ),
+                    ],
                   ),
-                  if (onOpenSampling case final open?)
-                    ListTile(title: const Text('会话采样'), leading: const Icon(Icons.tune),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: hasSession && canChangeModel ? _afterClose(context, open) : null),
-                  if (onOpenCharacterOverrides case final open?)
-                    ListTile(title: const Text('角色提示词'), leading: const Icon(Icons.person_outline),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: hasSession && canChangeModel ? _afterClose(context, open) : null),
-                  if (onOpenBookmarks case final open?)
-                    ListTile(title: const Text('会话书签'), leading: const Icon(Icons.bookmark_outline),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: hasSession ? _afterClose(context, open) : null),
-                  if (onOpenSessionNote case final note?)
-                    ListTile(
-                      key: const Key('current-session-note'),
-                      title: const Text('会话备注'),
-                      subtitle: Text(sessionNoteEnabled ? '仅此会话 · 已启用' : '仅此会话'),
-                      leading: const Icon(Icons.sticky_note_2_outlined),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: hasSession ? _afterClose(context, note) : null,
-                    ),
-                  if (onOpenSessionMemory case final memory?)
-                    ListTile(
-                      key: const Key('current-session-memory'),
-                      title: const Text('长期记忆'),
-                      subtitle: const Text('管理本会话记忆条目与注入'),
-                      leading: const Icon(Icons.psychology_outlined),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: hasSession ? _afterClose(context, memory) : null,
-                    ),
-                  if (onPreviewPrompt case final preview?)
-                    ListTile(
-                      title: const Text('提示词预览'),
-                      leading: const Icon(Icons.article_outlined),
-                      onTap: hasSession && canPreviewPrompt
-                          ? _afterClose(context, preview)
-                          : null,
-                    ),
-                  for (final (title, icon, open) in [
-                    ('预设', Icons.tune_rounded, onOpenPresets),
-                    ('世界书', Icons.menu_book_outlined, onOpenLorebooks),
-                    ('正则', Icons.code_rounded, onOpenRegex),
-                    if (canUsePlugins)
-                      ('插件', Icons.extension_outlined, onOpenPlugins),
-                    if (onOpenQuickPhrases case final open?)
-                      ('快捷短语', Icons.add_comment_outlined, open),
-                  ])
-                    ListTile(
-                      title: Text(title),
-                      leading: Icon(icon),
-                      trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: hasSession ? _afterClose(context, open) : null,
-                    ),
+                  const SizedBox(height: 16),
+                  _DrawerSectionLabel('常用资源'),
+                  const SizedBox(height: 6),
+                  _DrawerCardGroup(
+                    children: [
+                      _DrawerEntryTile(
+                        icon: Icons.auto_fix_high_outlined,
+                        title: '预设',
+                        trailingValue: presetSummary,
+                        onTap: hasSession
+                            ? _afterClose(context, onOpenPresets)
+                            : null,
+                      ),
+                      _DrawerEntryTile(
+                        icon: Icons.menu_book_outlined,
+                        title: '世界书',
+                        trailingValue: worldbookSummary,
+                        onTap: hasSession
+                            ? _afterClose(context, onOpenLorebooks)
+                            : null,
+                      ),
+                      if (onOpenSessionMemory case final memory?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-memory'),
+                          icon: Icons.psychology_outlined,
+                          title: '长期记忆',
+                          subtitle: '管理本会话记忆条目与注入',
+                          onTap: hasSession
+                              ? _afterClose(context, memory)
+                              : null,
+                        ),
+                      if (onOpenSessionNote case final note?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-note'),
+                          icon: Icons.sticky_note_2_outlined,
+                          title: '会话备注',
+                          subtitle:
+                              sessionNoteEnabled ? '仅此会话 · 已启用' : '仅此会话',
+                          onTap: hasSession ? _afterClose(context, note) : null,
+                        ),
+                      if (onOpenBookmarks case final open?)
+                        _DrawerEntryTile(
+                          icon: Icons.bookmark_border_rounded,
+                          title: '会话书签',
+                          trailingValue: bookmarkSummary,
+                          onTap: hasSession ? _afterClose(context, open) : null,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _DrawerCardGroup(
+                    children: [
+                      Theme(
+                        data: theme.copyWith(dividerColor: Colors.transparent),
+                        child: ExpansionTile(
+                          key: const Key('current-session-more-resources'),
+                          tilePadding: const EdgeInsetsDirectional.fromSTEB(
+                            12,
+                            2,
+                            12,
+                            2,
+                          ),
+                          leading: Icon(
+                            Icons.tune_rounded,
+                            size: 20,
+                            color: nyx.muted,
+                          ),
+                          title: Text(
+                            '更多资源',
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          subtitle: Text(
+                            '提示词、正则、扩展与高级参数',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          children: [
+                            if (onOpenCharacterOverrides case final open?)
+                              _DrawerEntryTile(
+                                icon: Icons.badge_outlined,
+                                title: '角色提示词',
+                                onTap: hasSession && canChangeModel
+                                    ? _afterClose(context, open)
+                                    : null,
+                              ),
+                            if (onPreviewPrompt case final preview?)
+                              _DrawerEntryTile(
+                                icon: Icons.article_outlined,
+                                title: '提示词预览',
+                                onTap: hasSession && canPreviewPrompt
+                                    ? _afterClose(context, preview)
+                                    : null,
+                              ),
+                            _DrawerEntryTile(
+                              icon: Icons.code_rounded,
+                              title: '正则',
+                              trailingValue: regexSummary,
+                              onTap: hasSession
+                                  ? _afterClose(context, onOpenRegex)
+                                  : null,
+                            ),
+                            if (canUsePlugins)
+                              _DrawerEntryTile(
+                                icon: Icons.extension_outlined,
+                                title: '插件',
+                                onTap: hasSession
+                                    ? _afterClose(context, onOpenPlugins)
+                                    : null,
+                              ),
+                            if (onOpenQuickPhrases case final open?)
+                              _DrawerEntryTile(
+                                icon: Icons.bolt_outlined,
+                                title: '快捷短语',
+                                trailingValue: quickPhraseSummary,
+                                onTap: hasSession
+                                    ? _afterClose(context, open)
+                                    : null,
+                              ),
+                            if (onOpenSampling case final open?)
+                              _DrawerEntryTile(
+                                icon: Icons.equalizer_rounded,
+                                title: '会话采样',
+                                subtitle: '温度与高级采样微调',
+                                onTap: hasSession && canChangeModel
+                                    ? _afterClose(context, open)
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
-            Divider(height: 1, color: colors.outlineVariant),
+            Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
             Padding(
               padding: const EdgeInsets.all(12),
               child: SizedBox(
@@ -239,7 +345,13 @@ class CurrentSessionDrawer extends StatelessWidget {
                   onPressed: hasSession
                       ? _afterClose(context, onOpenSearch)
                       : null,
-                  icon: const Icon(Icons.search_rounded),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: colors.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.search_rounded, size: 18),
                   label: const Text('会话内搜索'),
                 ),
               ),
@@ -247,6 +359,116 @@ class CurrentSessionDrawer extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _DrawerSectionLabel extends StatelessWidget {
+  const _DrawerSectionLabel(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    child: Text(
+      title,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: context.nyx.muted,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
+}
+
+class _DrawerCardGroup extends StatelessWidget {
+  const _DrawerCardGroup({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: nyx.border, width: 0.9),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: children,
+      ),
+    );
+  }
+}
+
+class _DrawerEntryTile extends StatelessWidget {
+  const _DrawerEntryTile({
+    this.tileKey,
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.trailingValue,
+    this.onTap,
+  });
+
+  final Key? tileKey;
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? trailingValue;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ListTile(
+      key: tileKey,
+      contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 4, 12, 4),
+      visualDensity: VisualDensity.compact,
+      leading: Icon(icon, size: 20, color: context.nyx.muted),
+      title: Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w500),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: context.nyx.muted,
+              ),
+            ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          if (trailingValue != null)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 96),
+              child: Text(
+                trailingValue!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: context.nyx.muted,
+                ),
+              ),
+            ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: context.nyx.muted,
+          ),
+        ],
+      ),
+      onTap: onTap,
     );
   }
 }

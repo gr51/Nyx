@@ -1,5 +1,6 @@
-// 展示快捷短语、文本格式插入及续写/代写等生成动作，未满足条件时清晰禁用。
+// 以图标宫格与快捷短语列表展示写作插入和续写/代写等动作，未满足条件时清晰禁用。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 
 import 'chat_resource_catalog.dart';
@@ -53,16 +54,78 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
     return SingleChildScrollView(
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('快捷动作', style: Theme.of(context).textTheme.titleMedium),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text('快捷动作', style: theme.textTheme.titleMedium),
+            ),
             const SizedBox(height: 12),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1);
+                final cols =
+                    constraints.maxWidth < 340 || textScale > 1.4 ? 2 : 4;
+                const gap = 8.0;
+                final tileWidth =
+                    (constraints.maxWidth - gap * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    _ActionGridCard(
+                      key: const Key('chat-action-insert-action'),
+                      width: tileWidth,
+                      icon: Icons.format_italic_rounded,
+                      label: '插入动作',
+                      tooltip: '在草稿中插入 *动作* 标记',
+                      onTap: widget.onInsertAction == null
+                          ? null
+                          : () => _runAndClose(widget.onInsertAction!),
+                    ),
+                    _ActionGridCard(
+                      key: const Key('chat-action-insert-dialogue'),
+                      width: tileWidth,
+                      icon: Icons.format_quote_rounded,
+                      label: '插入对话',
+                      tooltip: '在草稿中插入「对话」引号',
+                      onTap: widget.onInsertDialogue == null
+                          ? null
+                          : () => _runAndClose(widget.onInsertDialogue!),
+                    ),
+                    _ActionGridCard(
+                      key: const Key('chat-action-continue'),
+                      width: tileWidth,
+                      icon: Icons.auto_awesome_outlined,
+                      label: '继续生成',
+                      tooltip: '接续最后一条角色回复末尾继续写作',
+                      onTap: widget.onContinue == null
+                          ? null
+                          : () => _runAndClose(widget.onContinue!),
+                    ),
+                    _ActionGridCard(
+                      key: const Key('chat-action-impersonate'),
+                      width: tileWidth,
+                      icon: Icons.edit_note_rounded,
+                      label: '帮我回复',
+                      tooltip: '以当前人设视角起草回复并填入输入框',
+                      onTap: widget.onImpersonate == null
+                          ? null
+                          : () => _runAndClose(widget.onImpersonate!),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 14),
             ChatResourceCatalog(
               repository: widget.repository,
               builder: (context, catalog) {
@@ -73,70 +136,49 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                       if (plugin.id == id) plugin,
                 ];
                 if (actions.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Text('未启用快捷短语，可在会话快捷短语中选择'),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 6,
+                    ),
+                    child: Text(
+                      '未启用快捷短语，可在会话快捷短语中选择',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: nyx.muted,
+                      ),
+                    ),
                   );
                 }
-                return Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final plugin in actions)
-                      ListTile(
-                        key: ValueKey('chat-quick-phrase-action-${plugin.id}'),
-                        leading: const Icon(Icons.add_comment_outlined),
-                        title: Text(plugin.actionName),
-                        subtitle: const Text('插入当前草稿'),
-                        enabled:
-                            !_inserting && widget.onInsertQuickPhrase != null,
-                        onTap: !_inserting && widget.onInsertQuickPhrase != null
-                            ? () => _insert(plugin.id)
-                            : null,
-                      ),
-                  ],
+                return Material(
+                  color: colors.surfaceContainerLow,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: BorderSide(
+                      color: nyx.border.withValues(alpha: 0.8),
+                      width: 0.8,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final plugin in actions)
+                        ListTile(
+                          key: ValueKey('chat-quick-phrase-action-${plugin.id}'),
+                          leading: const Icon(Icons.bolt_outlined, size: 20),
+                          title: Text(plugin.actionName),
+                          subtitle: const Text('插入当前草稿'),
+                          enabled:
+                              !_inserting && widget.onInsertQuickPhrase != null,
+                          onTap: !_inserting &&
+                                  widget.onInsertQuickPhrase != null
+                              ? () => _insert(plugin.id)
+                              : null,
+                        ),
+                    ],
+                  ),
                 );
               },
-            ),
-            _SheetActionTile(
-              key: const Key('chat-action-insert-action'),
-              icon: Icons.format_italic_rounded,
-              label: '插入动作',
-              subtitle: '在草稿中插入 *动作* 标记',
-              colors: colors,
-              onTap: widget.onInsertAction == null
-                  ? null
-                  : () => _runAndClose(widget.onInsertAction!),
-            ),
-            _SheetActionTile(
-              key: const Key('chat-action-insert-dialogue'),
-              icon: Icons.format_quote_rounded,
-              label: '插入对话',
-              subtitle: '在草稿中插入「对话」引号',
-              colors: colors,
-              onTap: widget.onInsertDialogue == null
-                  ? null
-                  : () => _runAndClose(widget.onInsertDialogue!),
-            ),
-            const Divider(height: 16),
-            _SheetActionTile(
-              key: const Key('chat-action-continue'),
-              icon: Icons.auto_awesome_outlined,
-              label: '继续生成',
-              subtitle: '接续最后一条角色回复末尾继续写作',
-              colors: colors,
-              onTap: widget.onContinue == null
-                  ? null
-                  : () => _runAndClose(widget.onContinue!),
-            ),
-            _SheetActionTile(
-              key: const Key('chat-action-impersonate'),
-              icon: Icons.edit_note_rounded,
-              label: '帮我回复',
-              subtitle: '以当前人设视角起草回复并填入输入框',
-              colors: colors,
-              onTap: widget.onImpersonate == null
-                  ? null
-                  : () => _runAndClose(widget.onImpersonate!),
             ),
           ],
         ),
@@ -145,34 +187,82 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
   }
 }
 
-class _SheetActionTile extends StatelessWidget {
-  const _SheetActionTile({
+class _ActionGridCard extends StatelessWidget {
+  const _ActionGridCard({
     super.key,
+    required this.width,
     required this.icon,
     required this.label,
-    required this.subtitle,
-    required this.colors,
+    required this.tooltip,
     required this.onTap,
   });
 
+  final double width;
   final IconData icon;
   final String label;
-  final String subtitle;
-  final ColorScheme colors;
+  final String tooltip;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
     final enabled = onTap != null;
-    return ListTile(
-      enabled: enabled,
-      leading: Icon(
-        icon,
-        color: enabled ? colors.primary : colors.onSurfaceVariant,
+    final fg = enabled ? nyx.text : nyx.muted.withValues(alpha: 0.42);
+
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        button: true,
+        enabled: enabled,
+        child: SizedBox(
+          width: width,
+          child: Material(
+            color: enabled
+                ? colors.surfaceContainerLow
+                : colors.surfaceContainerLow.withValues(alpha: 0.48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: nyx.border.withValues(alpha: enabled ? 0.85 : 0.45),
+                width: 0.8,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 72),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    spacing: 7,
+                    children: [
+                      Icon(icon, size: 22, color: fg),
+                      Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: fg,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      title: Text(label),
-      subtitle: enabled ? Text(subtitle) : null,
-      onTap: onTap,
     );
   }
 }

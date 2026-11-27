@@ -1,6 +1,7 @@
 // 组合插件工坊标题、安装操作、搜索栏与列表，忙碌时阻止重复导入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 class PluginRegistryScaffold extends StatelessWidget {
   const PluginRegistryScaffold({
@@ -47,27 +48,18 @@ class PluginRegistryScaffold extends StatelessWidget {
         if (error != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Semantics(
-              liveRegion: true,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(error!),
-                  Wrap(
-                    alignment: WrapAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: busy ? null : onRetry,
-                        child: const Text('重试'),
-                      ),
-                      TextButton(
-                        onPressed: onDismissError,
-                        child: const Text('关闭提示'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+            child: NyxNoticeBanner(
+              message: error!,
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : onRetry,
+                  child: const Text('重试'),
+                ),
+                TextButton(
+                  onPressed: onDismissError,
+                  child: const Text('关闭提示'),
+                ),
+              ],
             ),
           ),
         Expanded(child: body),

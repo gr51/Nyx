@@ -9,6 +9,7 @@ import 'galgame_dialogue_box.dart';
 import 'galgame_replies.dart';
 import 'galgame_reply_input.dart';
 import 'galgame_scene.dart';
+import 'nyx_streaming_indicator.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
 
@@ -138,11 +139,17 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final buttonStyle = TextButton.styleFrom(
-      backgroundColor: nyx.surface.withValues(alpha: 0.78),
+      backgroundColor: nyx.surface.withValues(alpha: 0.84),
       foregroundColor: nyx.text,
       minimumSize: const Size(44, 44),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      side: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
       textStyle: Theme.of(context).textTheme.labelMedium,
+    );
+    final iconButtonStyle = IconButton.styleFrom(
+      backgroundColor: nyx.surface.withValues(alpha: 0.84),
+      foregroundColor: nyx.text,
+      side: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
     );
     return Stack(
       fit: StackFit.expand,
@@ -165,20 +172,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             ),
           ),
         ),
-        if (_hidden)
-          PositionedDirectional(
-            end: 16,
-            bottom: 16,
-            child: SafeArea(
-              top: false,
-              child: TextButton(
-                style: buttonStyle,
-                onPressed: _toggleChrome,
-                child: const Text('轻点恢复对话'),
-              ),
-            ),
-          )
-        else ...[
+        if (!_hidden) ...[
           Positioned(
             left: 0,
             right: 0,
@@ -224,17 +218,20 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                               actions: [
                                 if (widget.onMessageActions != null)
                                   IconButton(
+                                    style: iconButtonStyle,
                                     tooltip: '消息操作',
                                     onPressed: widget.onMessageActions,
                                     icon: const Icon(Icons.more_horiz_rounded),
                                   ),
                                 if (widget.onReveal != null)
                                   TextButton(
+                                    style: buttonStyle,
                                     onPressed: widget.onReveal,
                                     child: const Text('展开消息'),
                                   ),
                                 if (widget.onEdit != null)
                                   IconButton(
+                                    style: iconButtonStyle,
                                     tooltip: '编辑消息',
                                     onPressed: widget.onEdit,
                                     icon: const Icon(Icons.edit_outlined),
@@ -328,6 +325,18 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                 ],
                               ),
                             ),
+                            if (widget.onStop != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: NyxStreamingIndicator(
+                                  compact: widget.text.isNotEmpty,
+                                  label: (widget.reasoning != null &&
+                                          widget.reasoning!.isNotEmpty &&
+                                          widget.text.isEmpty)
+                                      ? '正在深度思考'
+                                      : '正在组织回复',
+                                ),
+                              ),
                             if (widget.statusLabel != null)
                               Text(
                                 widget.statusLabel!,

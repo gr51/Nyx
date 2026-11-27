@@ -54,14 +54,19 @@ void main() {
     Future<void> openQuickPhrases() async {
       await tester.tap(find.byTooltip('打开当前会话侧栏'));
       await tester.pumpAndSettle();
+      final drawerScrollable = find.descendant(
+        of: find.byType(CurrentSessionDrawer),
+        matching: find.byType(Scrollable),
+      );
+      final more = find.byKey(const Key('current-session-more-resources'));
+      await tester.scrollUntilVisible(more, 170, scrollable: drawerScrollable);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
       final tile = find.widgetWithText(ListTile, '快捷短语');
       await tester.scrollUntilVisible(
         tile,
         170,
-        scrollable: find.descendant(
-          of: find.byType(CurrentSessionDrawer),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: drawerScrollable,
       );
       await tester.ensureVisible(tile);
       await tester.pumpAndSettle();

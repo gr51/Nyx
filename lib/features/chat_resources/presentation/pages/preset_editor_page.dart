@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/context_token_field.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/preset_prompt.dart';
@@ -188,11 +189,12 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
             SliverFormFields(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               children: [
+                const NyxFieldLabel('名称', required: true),
                 TextFormField(
                   key: const Key('preset-name'),
                   controller: _name,
                   maxLength: ResourceCatalogLimits.name,
-                  decoration: const InputDecoration(labelText: '名称'),
+                  decoration: const InputDecoration(hintText: '为这套预设命名'),
                   validator: checkResourceName,
                 ),
                 if (_source.stSource != null)
@@ -219,13 +221,10 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
             ),
             SliverFormFields(
               children: [
-                TextField(
+                NyxSearchCapsule(
                   controller: _search,
                   onChanged: _prompts.search,
-                  decoration: const InputDecoration(
-                    hintText: '搜索提示词名称或正文',
-                    prefixIcon: Icon(Icons.search),
-                  ),
+                  hintText: '搜索提示词名称或正文',
                 ),
                 if (_prompts.missingSlots.isNotEmpty)
                   PopupMenuButton<PresetSlot>(
@@ -300,23 +299,25 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
             SliverFormFields(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
               children: [
+                const NyxFieldLabel('对话开始标记'),
                 TextFormField(
                   key: const Key('preset-new-chat'),
                   controller: _newChat,
                   maxLength: ResourceCatalogLimits.presetHeading,
                   decoration: const InputDecoration(
-                    labelText: '对话开始标记',
+                    hintText: '可选',
                     helperText: '作为系统消息放在对话记录之前，留空不发送',
                   ),
                   validator: _checkHeading,
                 ),
                 const SizedBox(height: 12),
+                const NyxFieldLabel('示例对话标记'),
                 TextFormField(
                   key: const Key('preset-new-example'),
                   controller: _newExample,
                   maxLength: ResourceCatalogLimits.presetHeading,
                   decoration: const InputDecoration(
-                    labelText: '示例对话标记',
+                    hintText: '可选',
                     helperText: '放在每段示例对话之前，留空不添加',
                   ),
                   validator: _checkHeading,

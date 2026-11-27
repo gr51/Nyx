@@ -1,5 +1,6 @@
 // 展示真实已安装包列表与搜索空态，仅提供按版本卸载而不暴露启用或执行控件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/plugin_package.dart';
 
@@ -29,17 +30,14 @@ class PluginRegistryList extends StatelessWidget {
             child: LinearProgressIndicator(),
           ),
         if (installations.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 16),
-              child: Text(
-                hasQuery ? '未找到匹配插件' : '暂无插件',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
+          NyxEmptyStateCard(
+            icon: hasQuery
+                ? Icons.search_off_rounded
+                : Icons.extension_outlined,
+            title: hasQuery ? '未找到匹配插件' : '暂无插件',
+            description: hasQuery
+                ? '试试更换插件名称或 ID 关键词'
+                : '可点击右上角安装 .tpg 插件扩展包',
           ),
         for (final installation in installations)
           Card(

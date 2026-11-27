@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -79,15 +80,17 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
       autovalidateMode: AutovalidateMode.onUserInteraction,
       child: FormScrollView(
         children: [
+          const NyxFieldLabel('名字', required: true),
           TextFormField(
             key: const Key('persona-name'),
             controller: _name,
             maxLength: PersonaLimits.name,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(labelText: '名字'),
+            decoration: const InputDecoration(hintText: '如 旅人 / 侦探 / 自己'),
             validator: _checkName,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          const NyxFieldLabel('描述'),
           TextFormField(
             key: const Key('persona-description'),
             controller: _description,
@@ -96,8 +99,7 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
             maxLength: PersonaLimits.description,
             keyboardType: TextInputType.multiline,
             decoration: const InputDecoration(
-              labelText: '描述',
-              alignLabelWithHint: true,
+              hintText: '描述角色外貌、性格、身份与和角色的关系…',
             ),
             validator: _checkDescription,
           ),

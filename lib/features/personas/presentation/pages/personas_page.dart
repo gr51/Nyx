@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 import '../../domain/models/persona.dart';
@@ -145,24 +146,12 @@ class _PersonasPageState extends State<PersonasPage> {
             if (_model.failure case final issue?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        personaIssueMessage(issue),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton(
-                        onPressed: _model.busy ? null : _model.load,
-                        child: const Text('重新读取'),
-                      ),
+                child: NyxNoticeBanner(
+                  message: personaIssueMessage(issue),
+                  actions: [
+                    TextButton(
+                      onPressed: _model.busy ? null : _model.load,
+                      child: const Text('重新读取'),
                     ),
                   ],
                 ),
@@ -179,25 +168,15 @@ class _PersonasPageState extends State<PersonasPage> {
                             )
                           : const SizedBox.expand(key: ValueKey('unread'))
                     : personas.isEmpty
-                    ? Center(
+                    ? NyxEmptyStateCard(
                         key: const ValueKey('empty'),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '还没有人设',
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 16),
-                              FilledButton.icon(
-                                onPressed: _model.canAdd ? _edit : null,
-                                icon: const Icon(Icons.add),
-                                label: const Text('新建'),
-                              ),
-                            ],
-                          ),
+                        icon: Icons.face_outlined,
+                        title: '还没有人设',
+                        description: '创建用于不同剧情的身份设定，可设为全局默认或在会话内切换。',
+                        primaryAction: FilledButton.icon(
+                          onPressed: _model.canAdd ? _edit : null,
+                          icon: const Icon(Icons.add),
+                          label: const Text('新建'),
                         ),
                       )
                     : ListView.separated(

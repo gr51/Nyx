@@ -1,5 +1,6 @@
 // 资源编辑共用的称呼、名称校验、弹窗与文字字段，保持工坊表单一致。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -142,24 +143,31 @@ class ResourceTextField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(bottom: 16),
-    child: TextFormField(
-      controller: controller,
-      focusNode: focusNode,
-      minLines: lines,
-      maxLines: lines == 1 ? 1 : lines + 4,
-      maxLength: max,
-      keyboardType: lines > 1 ? TextInputType.multiline : TextInputType.text,
-      decoration: InputDecoration(labelText: label),
-      validator: (value) {
-        final text = value ?? '';
-        if (text.trim().isEmpty) return '请填写$label';
-        if (text.length > max) return '最多 $max 个字符';
-        if (text.contains('\u0000') ||
-            (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
-          return '$label包含无效字符';
-        }
-        return null;
-      },
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NyxFieldLabel(label),
+        TextFormField(
+          controller: controller,
+          focusNode: focusNode,
+          minLines: lines,
+          maxLines: lines == 1 ? 1 : lines + 4,
+          maxLength: max,
+          keyboardType:
+              lines > 1 ? TextInputType.multiline : TextInputType.text,
+          decoration: InputDecoration(hintText: '填写$label'),
+          validator: (value) {
+            final text = value ?? '';
+            if (text.trim().isEmpty) return '请填写$label';
+            if (text.length > max) return '最多 $max 个字符';
+            if (text.contains('\u0000') ||
+                (labelOnly && !ResourceCatalogLimits.validLabel(text, max))) {
+              return '$label包含无效字符';
+            }
+            return null;
+          },
+        ),
+      ],
     ),
   );
 }

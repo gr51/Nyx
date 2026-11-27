@@ -25,6 +25,21 @@ class StudioModelSummary extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainer,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Icon(
+                          Icons.memory_outlined,
+                          size: 22,
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -40,7 +55,7 @@ class StudioModelSummary extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const Icon(Icons.chevron_right),
+                    const Icon(Icons.chevron_right_rounded),
                   ],
                 ),
               ],

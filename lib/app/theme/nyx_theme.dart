@@ -43,7 +43,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.bubbleMaxWidth = 310.0,
     this.messageSpacing = 12.0,
     this.bubbleAlignment = BubbleAlignment.bySpeaker,
-    this.showAvatar = false,
+    this.showAvatar = true,
     this.showName = true,
     this.lineHeight,
     this.readingFont = ReadingFont.system,

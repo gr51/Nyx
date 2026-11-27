@@ -1,5 +1,6 @@
 // 正则规则编辑页的字段：查找与替换、作用的文本与改写范围、进阶的深度、剔除与宏选项。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/regex_rule_options.dart';
@@ -32,6 +33,7 @@ class RegexReplaceFields extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      const NyxFieldLabel('查找', required: true),
       TextFormField(
         key: const Key('regex-pattern'),
         controller: draft.pattern,
@@ -46,7 +48,6 @@ class RegexReplaceFields extends StatelessWidget {
             ? AutovalidateMode.always
             : AutovalidateMode.disabled,
         decoration: const InputDecoration(
-          labelText: '查找',
           hintText: '/表达式/g',
           helperText: '斜杠后可写 g、i、m、s、u；不加 g 只替换第一处',
           helperMaxLines: 2,
@@ -54,7 +55,8 @@ class RegexReplaceFields extends StatelessWidget {
         ),
         validator: _checkPattern,
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 14),
+      const NyxFieldLabel('替换为'),
       TextFormField(
         key: const Key('regex-replacement'),
         controller: draft.replacement,
@@ -66,10 +68,9 @@ class RegexReplaceFields extends StatelessWidget {
         autocorrect: false,
         enableSuggestions: false,
         decoration: const InputDecoration(
-          labelText: '替换为',
+          hintText: r'例：$1 或留空删除匹配内容',
           helperText: r'$1、$<名称> 代入分组，{{match}} 代入整段；留空即删除',
           helperMaxLines: 2,
-          alignLabelWithHint: true,
         ),
         validator: (value) =>
             (value ?? '').contains('\u0000') ? '替换文本包含无效字符' : null,

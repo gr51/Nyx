@@ -9,27 +9,102 @@ class ChatTransferActions extends StatelessWidget {
   final VoidCallback? onExportMarkdown;
   final String? error;
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      PopupMenuButton<String>(tooltip: '聊天文件',
-        enabled: onImport != null || onExportJsonl != null || onExportText != null || onExportMarkdown != null,
-        onSelected: (value) {
-          if (value == 'import') onImport?.call();
-          if (value == 'export') onExportJsonl?.call();
-          if (value == 'txt') onExportText?.call();
-          if (value == 'md') onExportMarkdown?.call();
-        },
-        itemBuilder: (_) => [
-          PopupMenuItem(value: 'import', enabled: onImport != null, child: const Text('导入聊天 JSONL')),
-          PopupMenuItem(value: 'export', enabled: onExportJsonl != null, child: const Text('导出聊天 JSONL')),
-          PopupMenuItem(value: 'txt', enabled: onExportText != null, child: const Text('导出原文 TXT')),
-          PopupMenuItem(value: 'md', enabled: onExportMarkdown != null, child: const Text('导出原文 Markdown')),
-        ],
-        child: const Padding(padding: EdgeInsets.all(12), child: Row(mainAxisAlignment: MainAxisAlignment.center,
-          children: [Icon(Icons.import_export), SizedBox(width: 8), Text('聊天文件')]))),
-      if (error != null) Semantics(liveRegion: true, child: Text(error!,
-        style: TextStyle(color: Theme.of(context).colorScheme.error))),
-    ]);
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final enabled = onImport != null ||
+        onExportJsonl != null ||
+        onExportText != null ||
+        onExportMarkdown != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: 0.7),
+              width: 0.8,
+            ),
+          ),
+          child: PopupMenuButton<String>(
+            tooltip: '聊天文件',
+            enabled: enabled,
+            borderRadius: BorderRadius.circular(12),
+            onSelected: (value) {
+              if (value == 'import') onImport?.call();
+              if (value == 'export') onExportJsonl?.call();
+              if (value == 'txt') onExportText?.call();
+              if (value == 'md') onExportMarkdown?.call();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'import',
+                enabled: onImport != null,
+                child: const Text('导入聊天 JSONL'),
+              ),
+              PopupMenuItem(
+                value: 'export',
+                enabled: onExportJsonl != null,
+                child: const Text('导出聊天 JSONL'),
+              ),
+              PopupMenuItem(
+                value: 'txt',
+                enabled: onExportText != null,
+                child: const Text('导出原文 TXT'),
+              ),
+              PopupMenuItem(
+                value: 'md',
+                enabled: onExportMarkdown != null,
+                child: const Text('导出原文 Markdown'),
+              ),
+            ],
+            child: SizedBox(
+              height: 40,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.folder_zip_outlined,
+                      size: 18,
+                      color: enabled
+                          ? colors.onSurfaceVariant
+                          : colors.onSurface.withValues(alpha: 0.38),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '聊天文件',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: enabled
+                              ? colors.onSurface
+                              : colors.onSurface.withValues(alpha: 0.38),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(error!, style: TextStyle(color: colors.error)),
+            ),
+          ),
+      ],
+    );
+  }
 }
 
 Future<bool> confirmReadableExport(BuildContext context) async => await showDialog<bool>(

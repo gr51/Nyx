@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import '../widgets/model_context_budget_dialog.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -377,20 +378,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          child: TextField(
-            key: const Key('model-settings-search'),
+          child: NyxSearchCapsule(
+            fieldKey: const Key('model-settings-search'),
             controller: _search,
-            decoration: InputDecoration(
-              labelText: '搜索模型或路由',
-              prefixIcon: const Icon(Icons.search_rounded),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: '清空搜索',
-                      onPressed: () => setState(_search.clear),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-            ),
+            hintText: '搜索模型或路由',
+            hasQuery: _search.text.isNotEmpty,
+            onClear: () => setState(_search.clear),
             onChanged: (_) => setState(() {}),
           ),
         ),
@@ -486,6 +479,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
           if (widget.exchange != null)
             PopupMenuButton<bool>(
               tooltip: '交换模型配置',
+              icon: const Icon(Icons.swap_horiz_rounded),
               enabled: !_model.busy && _model.loaded,
               onSelected: (importing) => importing
                   ? _importConfiguration()
@@ -499,6 +493,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             PopupMenuButton<String>(
               key: const Key('model-settings-actions'),
               tooltip: '模型操作',
+              icon: const Icon(Icons.more_vert_rounded),
               enabled: !_model.busy,
               popUpAnimationStyle: AnimationStyle.noAnimation,
               onSelected: (_) => _clearCurrent(),

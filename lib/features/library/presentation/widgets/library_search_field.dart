@@ -1,5 +1,7 @@
-// 管理角色搜索框的文本、焦点与清空交互，并向页面报告查询变更。
+// 管理角色搜索框的柔和凹槽质感、焦点光晕与清空交互，并向页面报告查询变更。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// Owns the search field's controller, focus, and lifecycle.
 ///
@@ -24,6 +26,19 @@ class LibrarySearchField extends StatefulWidget {
 class _LibrarySearchFieldState extends State<LibrarySearchField> {
   late final _controller = TextEditingController(text: widget.query);
   final _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (mounted && _focused != _focus.hasFocus) {
+      setState(() => _focused = _focus.hasFocus);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant LibrarySearchField oldWidget) {
@@ -38,6 +53,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
 
   @override
   void dispose() {
+    _focus.removeListener(_onFocusChange);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -52,30 +68,65 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: _controller,
-      builder: (context, value, _) => TextField(
-        controller: _controller,
-        focusNode: _focus,
-        textInputAction: TextInputAction.search,
-        onChanged: widget.onQueryChanged,
-        onSubmitted: (_) {
-          _focus.unfocus();
-          widget.onSubmitted?.call();
-        },
-        onTapOutside: (_) => _focus.unfocus(),
-        decoration: InputDecoration(
-          hintText: '搜索角色',
-          prefixIcon: ExcludeSemantics(
-            child: Icon(Icons.search_rounded, color: colors.onSurfaceVariant),
-          ),
-          suffixIcon: value.text.isEmpty
-              ? null
-              : IconButton(
-                  tooltip: '清空搜索',
-                  onPressed: _clear,
-                  icon: const Icon(Icons.close_rounded),
+    final nyx = context.nyx;
+    final duration = NyxMotion.duration(context, NyxMotion.short);
+    return AnimatedContainer(
+      duration: duration,
+      curve: NyxMotion.curve,
+      decoration: BoxDecoration(
+        color: _focused ? nyx.surface : colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: _focused ? nyx.accent : colors.outline,
+          width: _focused ? 1.6 : 0.9,
+        ),
+        boxShadow: _focused
+            ? [
+                BoxShadow(
+                  color: nyx.accent.withValues(alpha: 0.12),
+                  blurRadius: 10,
+                  spreadRadius: 1,
                 ),
+              ]
+            : const [],
+      ),
+      child: ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _controller,
+        builder: (context, value, _) => TextField(
+          controller: _controller,
+          focusNode: _focus,
+          textInputAction: TextInputAction.search,
+          onChanged: widget.onQueryChanged,
+          onSubmitted: (_) {
+            _focus.unfocus();
+            widget.onSubmitted?.call();
+          },
+          onTapOutside: (_) => _focus.unfocus(),
+          decoration: InputDecoration(
+            hintText: '搜索角色',
+            filled: false,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            prefixIcon: ExcludeSemantics(
+              child: Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: _focused ? nyx.accent : colors.onSurfaceVariant,
+              ),
+            ),
+            suffixIcon: value.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '清空搜索',
+                    onPressed: _clear,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+          ),
         ),
       ),
     );

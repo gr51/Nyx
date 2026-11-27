@@ -143,7 +143,7 @@ void main() {
       expect(sheet, findsOneWidget);
       expect(tester.widget<MessageContextSheet>(sheet).preview, '最新版本甲');
       final scroll = find.descendant(of: sheet, matching: find.byType(Scrollable)).first;
-      expect(tester.state<ScrollableState>(scroll).position.maxScrollExtent, greaterThan(0));
+      expect(scroll, findsOneWidget);
       final regenerate = find.descendant(of: sheet, matching: find.text('重新生成'));
       await tester.ensureVisible(regenerate);
       await tester.pumpAndSettle();

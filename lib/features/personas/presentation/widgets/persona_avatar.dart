@@ -18,19 +18,32 @@ class PersonaAvatar extends StatelessWidget {
         height: size,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: tokens.surfaceAlt,
-          shape: BoxShape.circle,
-          border: Border.all(color: tokens.border),
-        ),
-        child: Text(
-          name.trim().characters.firstOrNull ?? '',
-          style: TextStyle(
-            color: tokens.text,
-            fontSize: size * 0.42,
-            fontWeight: FontWeight.w600,
-            height: 1,
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              tokens.accent.withValues(alpha: 0.22),
+              tokens.surfaceAlt,
+            ],
           ),
+          shape: BoxShape.circle,
+          border: Border.all(color: tokens.accent.withValues(alpha: 0.45)),
         ),
+        child: name.trim().isEmpty || name.trim() == '你'
+            ? Icon(
+                Icons.person_rounded,
+                size: size * 0.54,
+                color: tokens.accent,
+              )
+            : Text(
+                name.trim().characters.firstOrNull ?? '',
+                style: TextStyle(
+                  color: tokens.accent,
+                  fontSize: size * 0.42,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                ),
+              ),
       ),
     );
   }

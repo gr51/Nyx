@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -307,24 +308,12 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             if (_controller.failure case final issue?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        resourceCatalogIssueMessage(issue),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: _controller.busy ? null : _controller.load,
-                        child: const Text('重新读取'),
-                      ),
+                child: NyxNoticeBanner(
+                  message: resourceCatalogIssueMessage(issue),
+                  actions: [
+                    TextButton(
+                      onPressed: _controller.busy ? null : _controller.load,
+                      child: const Text('重新读取'),
                     ),
                   ],
                 ),
@@ -332,22 +321,11 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             if (catalog != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                child: TextField(
-                  key: const Key('workshop-resource-search'),
+                child: NyxSearchCapsule(
+                  fieldKey: const Key('workshop-resource-search'),
                   controller: _controller.search,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: '搜索名称或内容',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _controller.search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: '清除搜索',
-                            onPressed: _controller.search.clear,
-                            icon: const Icon(Icons.clear),
-                          ),
-                    isDense: true,
-                  ),
+                  hintText: '搜索名称或内容',
+                  clearTooltip: '清除搜索',
                 ),
               ),
             if (catalog == null && _controller.busy)
@@ -356,46 +334,42 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
               const Spacer()
             else if (values.isEmpty)
               Expanded(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '还没有${resourceKindTitle(widget.kind)}',
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.icon(
-                          onPressed: canAdd ? () => _edit() : null,
-                          icon: const Icon(Icons.add),
-                          label: const Text('新建'),
-                        ),
-                        if (canImport) ...[
-                          const SizedBox(height: 8),
-                          TextButton(
-                            onPressed: canAdd ? _import : null,
-                            child: Text(importLabel),
-                          ),
-                        ],
-                      ],
-                    ),
+                child: NyxEmptyStateCard(
+                  icon: switch (widget.kind) {
+                    ResourceKind.preset => Icons.auto_fix_high_outlined,
+                    ResourceKind.worldbook => Icons.menu_book_outlined,
+                    ResourceKind.regex => Icons.find_replace_rounded,
+                    ResourceKind.quickPhrase => Icons.bolt_outlined,
+                  },
+                  title: '还没有${resourceKindTitle(widget.kind)}',
+                  description: switch (widget.kind) {
+                    ResourceKind.preset => '用于编排系统提示词、采样温度与全局默认对话指令',
+                    ResourceKind.worldbook => '按关键词动态注入设定词条与世界观背景',
+                    ResourceKind.regex => '用于清洗或美化消息展示与模型输入输出文本',
+                    ResourceKind.quickPhrase => '把常用剧情指令保存为快捷动作，随点随插',
+                  },
+                  primaryAction: FilledButton.icon(
+                    onPressed: canAdd ? () => _edit() : null,
+                    icon: const Icon(Icons.add),
+                    label: const Text('新建'),
                   ),
+                  secondaryAction: canImport
+                      ? TextButton(
+                          onPressed: canAdd ? _import : null,
+                          child: Text(importLabel),
+                        )
+                      : null,
                 ),
               )
             else if (shown.isEmpty)
               Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('没有匹配的资源'),
-                      TextButton(
-                        onPressed: _controller.search.clear,
-                        child: const Text('清除搜索'),
-                      ),
-                    ],
+                child: NyxEmptyStateCard(
+                  icon: Icons.search_off_rounded,
+                  title: '没有匹配的资源',
+                  description: '试试缩短或更换搜索关键词',
+                  primaryAction: OutlinedButton(
+                    onPressed: _controller.search.clear,
+                    child: const Text('清除搜索'),
                   ),
                 ),
               )

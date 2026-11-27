@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
@@ -181,16 +182,18 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: FormScrollView(
           children: [
+            const NyxFieldLabel('名称', required: true),
             TextFormField(
               key: const Key('preset-prompt-name'),
               controller: _name,
               maxLength: ResourceCatalogLimits.name,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(labelText: '名称'),
+              decoration: const InputDecoration(hintText: '为这条提示词命名'),
               validator: checkResourceName,
             ),
-            const SizedBox(height: 12),
-            if (_initial.hasContent)
+            const SizedBox(height: 14),
+            if (_initial.hasContent) ...[
+              const NyxFieldLabel('正文'),
               TextFormField(
                 key: const Key('preset-prompt-content'),
                 controller: _content,
@@ -199,13 +202,11 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
                 maxLines: 16,
                 maxLength: ResourceCatalogLimits.promptContent,
                 keyboardType: TextInputType.multiline,
-                decoration: const InputDecoration(
-                  labelText: '正文',
-                  alignLabelWithHint: true,
-                ),
+                decoration: const InputDecoration(hintText: '编写系统或上下文提示词…'),
                 validator: (value) =>
                     (value ?? '').contains('\u0000') ? '正文包含无效字符' : null,
               ),
+            ],
             if (_initial.hasContent)
               MacroInsertionButton(
                 controller: _content,

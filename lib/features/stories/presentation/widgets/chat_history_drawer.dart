@@ -125,17 +125,46 @@ class ChatHistoryDrawer extends StatelessWidget {
                       final vertical =
                           MediaQuery.textScalerOf(context).scale(14) > 20 ||
                           constraints.maxWidth < 250;
+                      final buttonShape = RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      );
                       final characters = OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          shape: buttonShape,
+                          minimumSize: const Size.fromHeight(40),
+                        ),
                         onPressed: ready ? onOpenCharacters : null,
-                        icon: const Icon(Icons.people_outline),
+                        icon: const Icon(Icons.people_outline, size: 18),
                         label: const Text('角色', textAlign: TextAlign.center),
                       );
                       final studio = OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          shape: buttonShape,
+                          minimumSize: const Size.fromHeight(40),
+                        ),
                         onPressed: onOpenStudio,
-                        icon: const Icon(Icons.auto_awesome_outlined),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 18),
                         label: const Text('工坊', textAlign: TextAlign.center),
                       );
-                      return vertical
+                      final smartImport = Tooltip(
+                        message: '智能导入',
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            shape: buttonShape,
+                            minimumSize: const Size.fromHeight(40),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: onImport,
+                          icon:
+                              const Icon(Icons.file_upload_outlined, size: 18),
+                          label: const Text(
+                            '智能导入',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      );
+                      final primaryRow = vertical
                           ? Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -151,17 +180,35 @@ class ChatHistoryDrawer extends StatelessWidget {
                                 Expanded(child: studio),
                               ],
                             );
+                      final secondaryRow = transferActions == null
+                          ? smartImport
+                          : vertical
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    transferActions!,
+                                    const SizedBox(height: 8),
+                                    smartImport,
+                                  ],
+                                )
+                              : Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(child: transferActions!),
+                                    const SizedBox(width: 8),
+                                    Expanded(child: smartImport),
+                                  ],
+                                );
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          primaryRow,
+                          const SizedBox(height: 8),
+                          secondaryRow,
+                        ],
+                      );
                     },
-                  ),
-                  ?transferActions,
-                  const SizedBox(height: 8),
-                  Tooltip(
-                    message: '智能导入',
-                    child: TextButton.icon(
-                      onPressed: onImport,
-                      icon: const Icon(Icons.file_upload_outlined),
-                      label: const Text('智能导入'),
-                    ),
                   ),
                 ],
               ),

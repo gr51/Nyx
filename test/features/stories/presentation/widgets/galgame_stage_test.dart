@@ -91,7 +91,7 @@ void main() {
     expect(find.byType(GalgameDialogueBox), findsNothing);
     expect(find.text('测试页头'), findsNothing);
     expect(scene, findsOneWidget);
-    await _tap(tester, find.text('轻点恢复对话'));
+    await _tap(tester, find.bySemanticsLabel('恢复对话界面'));
     expect(find.text('测试页头'), findsOneWidget);
     expect(find.byType(GalgameDialogueBox), findsOneWidget);
     expect(

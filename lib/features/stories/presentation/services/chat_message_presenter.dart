@@ -224,7 +224,7 @@ List<Widget> presentChatMessages({
               turn.status != ChatTurnStatus.generating &&
               turn.assistantText.trim().isNotEmpty,
           statusLabel: switch (turn.status) {
-            ChatTurnStatus.generating => '正在回复…',
+            ChatTurnStatus.generating => null,
             ChatTurnStatus.stopped => '已停止，回复未完成',
             ChatTurnStatus.failed => '回复失败，可重试',
             ChatTurnStatus.truncated => '回复未完成',

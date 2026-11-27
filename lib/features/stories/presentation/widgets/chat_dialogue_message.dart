@@ -17,6 +17,7 @@ import 'chat_reasoning_panel.dart';
 import 'chat_search_text.dart';
 import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
+import 'nyx_streaming_indicator.dart';
 
 typedef ChatReplyControls = ({
   int index,
@@ -265,8 +266,33 @@ class ChatDialogueMessage extends StatelessWidget {
                       fontFamily: nyx.readingFontFamily,
                     ),
                   ),
+                if (isStreaming && !isHidden && !isFolded && !searching)
+                  Padding(
+                    padding: EdgeInsets.only(top: body.isNotEmpty ? 4 : 0),
+                    child: NyxStreamingIndicator(
+                      compact: body.isNotEmpty,
+                      label: (reasoning != null && reasoning!.isNotEmpty && body.isEmpty)
+                          ? '正在深度思考'
+                          : '正在组织回复',
+                    ),
+                  ),
                 if (statusLabel != null)
-                  Text(statusLabel!, style: theme.textTheme.bodySmall),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: nyx.surfaceAlt,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      statusLabel!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: nyx.text,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -283,6 +309,19 @@ class ChatDialogueMessage extends StatelessWidget {
             onPrevious: controls.previous,
             onNext: controls.next,
           );
+    final quickActions = (!searching &&
+            !isUser &&
+            !isHidden &&
+            !isFolded &&
+            !isStreaming &&
+            (onRegenerate != null || onContinue != null))
+        ? _ReplyQuickBar(
+            onRegenerate: onRegenerate,
+            onContinue: onContinue,
+            onCopy: onCopy,
+            onMore: () => showContextSheet(context),
+          )
+        : null;
     final interactiveContent = controls == null
         ? content
         : GalgameReplySwipe(
@@ -337,7 +376,13 @@ class ChatDialogueMessage extends StatelessWidget {
                       ],
                     ),
                     interactiveContent,
-                    ?pager,
+                    if (pager != null || quickActions != null)
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [?pager, ?quickActions],
+                      ),
                   ],
                 ),
         ),
@@ -349,18 +394,39 @@ class ChatDialogueMessage extends StatelessWidget {
       BubbleAlignment.start => false,
       BubbleAlignment.end => true,
     };
-    final avatar = isUser
-        ? PersonaAvatar(name: speakerLabel, size: 32)
-        : CharacterPortrait(
-            name: speakerLabel,
-            image: portrait,
-            width: 32,
-            height: 32,
-            radius: 16,
-            canOpen: false,
-            showZoomIcon: false,
-          );
-    final bubbleRadius = BorderRadius.circular(customRadius ?? nyx.bubbleRadius);
+    final tailCorner = Radius.circular(math.min(nyx.bubbleRadius, 6.0));
+    final roundCorner = Radius.circular(nyx.bubbleRadius);
+    final BorderRadiusGeometry bubbleRadius = customRadius == null
+        ? BorderRadiusDirectional.only(
+            topStart: atEnd ? roundCorner : tailCorner,
+            topEnd: atEnd ? tailCorner : roundCorner,
+            bottomStart: roundCorner,
+            bottomEnd: roundCorner,
+          )
+        : BorderRadius.circular(customRadius);
+    final avatar = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: (isUser ? nyx.accent : nyx.border).withValues(alpha: 0.45),
+          width: 1,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(1),
+        child: isUser
+            ? PersonaAvatar(name: speakerLabel, size: 34)
+            : CharacterPortrait(
+                name: speakerLabel,
+                image: portrait,
+                width: 34,
+                height: 34,
+                radius: 17,
+                canOpen: false,
+                showZoomIcon: false,
+              ),
+      ),
+    );
     final bubbleBox = DecoratedBox(
       decoration: BoxDecoration(
         color: customFill != null
@@ -371,14 +437,26 @@ class ChatDialogueMessage extends StatelessWidget {
         border: customBorder != null
             ? Border.all(color: Color(customBorder))
             : userBubble
-            ? null
+            ? Border.all(
+                color: nyx.bubbleUser.withValues(alpha: 0.2),
+                width: 0.5,
+              )
             : Border.all(color: nyx.border.withValues(alpha: 0.85), width: 0.8),
         borderRadius: bubbleRadius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: nyx.brightness == Brightness.dark ? 0.18 : 0.04,
+            ),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: 15,
-          vertical: 12,
+          horizontal: 14,
+          vertical: 11,
         ),
         child: interactiveContent,
       ),
@@ -404,16 +482,20 @@ class ChatDialogueMessage extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: math.min(
-                nyx.bubbleMaxWidth + (nyx.showAvatar ? 40 : 0),
-                constraints.maxWidth * 0.88,
+                nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0),
+                constraints.maxWidth * 0.90,
               ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: nyx.showAvatar ? 8 : 0,
+              spacing: nyx.showAvatar ? 10 : 0,
               children: [
-                if (nyx.showAvatar && !atEnd) avatar,
+                if (nyx.showAvatar && !atEnd)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: avatar,
+                  ),
                 Flexible(
                   child: Column(
                     crossAxisAlignment: atEnd
@@ -425,11 +507,21 @@ class ChatDialogueMessage extends StatelessWidget {
                       if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
                         _speaker(theme, nyx),
                       bubbleSurface,
-                      ?pager,
+                      if (pager != null || quickActions != null)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [?pager, ?quickActions],
+                        ),
                     ],
                   ),
                 ),
-                if (nyx.showAvatar && atEnd) avatar,
+                if (nyx.showAvatar && atEnd)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: avatar,
+                  ),
               ],
             ),
           ),
@@ -444,5 +536,87 @@ class ChatDialogueMessage extends StatelessWidget {
       color: nyx.muted,
       fontWeight: FontWeight.w600,
     ),
+  );
+}
+
+class _ReplyQuickBar extends StatelessWidget {
+  const _ReplyQuickBar({
+    this.onRegenerate,
+    this.onContinue,
+    this.onCopy,
+    this.onMore,
+  });
+
+  final VoidCallback? onRegenerate;
+  final VoidCallback? onContinue;
+  final VoidCallback? onCopy;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    return Wrap(
+      spacing: 2,
+      runSpacing: 2,
+      children: [
+        if (onRegenerate != null)
+          _QuickIconAction(
+            tooltip: '重新生成',
+            icon: Icons.refresh_rounded,
+            color: nyx.muted,
+            onPressed: onRegenerate!,
+          ),
+        if (onContinue != null)
+          _QuickIconAction(
+            tooltip: '继续生成',
+            icon: Icons.fast_forward_rounded,
+            color: nyx.muted,
+            onPressed: onContinue!,
+          ),
+        if (onCopy != null)
+          _QuickIconAction(
+            tooltip: '复制内容',
+            icon: Icons.content_copy_rounded,
+            color: nyx.muted,
+            onPressed: onCopy!,
+          ),
+        if (onMore != null)
+          _QuickIconAction(
+            tooltip: '更多消息操作',
+            icon: Icons.more_horiz_rounded,
+            color: nyx.muted,
+            onPressed: onMore!,
+          ),
+      ],
+    );
+  }
+}
+
+class _QuickIconAction extends StatelessWidget {
+  const _QuickIconAction({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onPressed,
+    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+    padding: EdgeInsets.zero,
+    visualDensity: VisualDensity.compact,
+    style: IconButton.styleFrom(
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: color,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    ),
+    icon: Icon(icon, size: 16),
   );
 }

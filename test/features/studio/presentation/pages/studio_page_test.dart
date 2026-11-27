@@ -45,7 +45,9 @@ void main() {
       findsNothing,
     );
     expect(find.text('模型、路由与供应商'), findsOneWidget);
-    expect(find.text('高级资产'), findsOneWidget);
+    expect(find.text('外观与人设'), findsOneWidget);
+    expect(find.text('创作资产'), findsOneWidget);
+    expect(find.text('扩展与运维'), findsOneWidget);
     expect(find.text('7 MODULES'), findsNothing);
     expect(find.text('资源备份'), findsNothing);
     expect(find.text('暂不可用：当前界面不导出、不保存备份。'), findsNothing);

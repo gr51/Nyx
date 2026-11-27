@@ -1,0 +1,319 @@
+// 统一提供无缺口表单外部标签、聚焦光晕搜索栏、语义提示横幅与空态卡片，避免各功能页重复样式。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
+
+/// Crisp external label above a soft-filled field, eliminating floating-label notches.
+class NyxFieldLabel extends StatelessWidget {
+  const NyxFieldLabel(
+    this.label, {
+    super.key,
+    this.required = false,
+  });
+
+  final String label;
+  final bool required;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final style = theme.textTheme.labelMedium?.copyWith(
+      color: context.nyx.muted,
+      fontWeight: FontWeight.w600,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: Text.rich(
+        TextSpan(
+          text: label,
+          style: style,
+          children: [
+            if (required)
+              TextSpan(
+                text: ' *',
+                style: style?.copyWith(color: colors.error),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Recessed focus-reactive search capsule with subtle elevation glow and live clear affordance.
+class NyxSearchCapsule extends StatefulWidget {
+  const NyxSearchCapsule({
+    super.key,
+    this.fieldKey,
+    this.controller,
+    this.focusNode,
+    required this.hintText,
+    this.onChanged,
+    this.onSubmitted,
+    this.onClear,
+    this.hasQuery,
+    this.clearTooltip = '清空搜索',
+  });
+
+  final Key? fieldKey;
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onSubmitted;
+  final VoidCallback? onClear;
+  final bool? hasQuery;
+  final String clearTooltip;
+
+  @override
+  State<NyxSearchCapsule> createState() => _NyxSearchCapsuleState();
+}
+
+class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
+  bool _focused = false;
+
+  void _handleClear() {
+    if (widget.onClear != null) {
+      widget.onClear!();
+    } else {
+      widget.controller?.clear();
+      widget.onChanged?.call('');
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final colors = Theme.of(context).colorScheme;
+    final isDark = nyx.brightness == Brightness.dark;
+    final hasText =
+        widget.hasQuery ?? (widget.controller?.text.isNotEmpty ?? false);
+
+    return Focus(
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: AnimatedContainer(
+        duration: NyxMotion.duration(context),
+        curve: NyxMotion.curve,
+        decoration: BoxDecoration(
+          color: _focused ? colors.surface : colors.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(
+            color: _focused
+                ? nyx.accent
+                : nyx.border.withValues(alpha: isDark ? 0.9 : 0.85),
+            width: _focused ? 1.4 : 1.0,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: _focused
+                  ? nyx.accent.withValues(alpha: isDark ? 0.16 : 0.08)
+                  : Colors.black.withValues(alpha: isDark ? 0.16 : 0.03),
+              blurRadius: _focused ? 12 : 6,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: TextField(
+          key: widget.fieldKey,
+          controller: widget.controller,
+          focusNode: widget.focusNode,
+          textInputAction: TextInputAction.search,
+          onChanged: (value) {
+            widget.onChanged?.call(value);
+            setState(() {});
+          },
+          onSubmitted: widget.onSubmitted == null
+              ? null
+              : (_) => widget.onSubmitted!(),
+          decoration: InputDecoration(
+            hintText: widget.hintText,
+            filled: false,
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 11,
+            ),
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            prefixIcon: ExcludeSemantics(
+              child: Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: _focused ? nyx.accent : nyx.muted,
+              ),
+            ),
+            suffixIcon: hasText
+                ? IconButton(
+                    tooltip: widget.clearTooltip,
+                    onPressed: _handleClear,
+                    icon: Icon(Icons.close_rounded, size: 18, color: nyx.muted),
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centered tonal card for empty workshops, lists, or filtered states.
+class NyxEmptyStateCard extends StatelessWidget {
+  const NyxEmptyStateCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.description,
+    this.primaryAction,
+    this.secondaryAction,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? description;
+  final Widget? primaryAction;
+  final Widget? secondaryAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Material(
+            color: colors.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+              side: BorderSide(
+                color: nyx.border.withValues(alpha: 0.85),
+                width: 0.9,
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Icon(icon, size: 28, color: nyx.muted),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    title,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (description != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      description!,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: nyx.muted,
+                        height: 1.45,
+                      ),
+                    ),
+                  ],
+                  if (primaryAction != null) ...[
+                    const SizedBox(height: 20),
+                    primaryAction!,
+                  ],
+                  if (secondaryAction != null) ...[
+                    const SizedBox(height: 8),
+                    secondaryAction!,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tonal error or warning notice banner with icon and optional trailing actions.
+class NyxNoticeBanner extends StatelessWidget {
+  const NyxNoticeBanner({
+    super.key,
+    required this.message,
+    this.actions = const [],
+  });
+
+  final String message;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Semantics(
+      liveRegion: true,
+      child: Material(
+        color: colors.errorContainer.withValues(alpha: 0.45),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: colors.error.withValues(alpha: 0.4),
+            width: 0.9,
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: colors.error,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (actions.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 4,
+                  children: actions,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -1,4 +1,4 @@
-// 提供主题、阅读布局与字号的快捷调整区及完整外观设置入口。
+// 提供主题、阅读布局与字号的质感快捷卡片及完整外观设置入口。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -24,6 +24,7 @@ class AppearanceQuickControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final nyx = context.nyx;
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -31,18 +32,27 @@ class AppearanceQuickControls extends StatelessWidget {
         const AppearanceSectionHeading('主题'),
         DecoratedBox(
           decoration: BoxDecoration(
-            color: nyx.surfaceAlt,
-            border: Border.all(color: nyx.border),
+            color: colors.surface,
+            border: Border.all(color: nyx.border, width: 0.9),
             borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(
+                  alpha: nyx.brightness == Brightness.dark ? 0.16 : 0.03,
+                ),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 10,
+              spacing: 11,
               children: [
                 AppearanceThemeGrid(onSelect: onSelectTheme),
-                const Divider(height: 1),
+                Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
                 _QuickControlRow(
                   label: '阅读排版',
                   minimumControlWidth: ReadingLayoutSelector.horizontalWidth(
@@ -62,24 +72,39 @@ class AppearanceQuickControls extends StatelessWidget {
                 FilledButton(
                   onPressed: onOpen,
                   style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 40),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
+                      horizontal: 14,
                       vertical: 8,
+                    ),
+                    backgroundColor: colors.surfaceContainerHigh,
+                    foregroundColor: nyx.text,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      side: BorderSide(color: nyx.border, width: 0.8),
                     ),
                   ),
                   child: Row(
-                    spacing: 7,
+                    spacing: 8,
                     children: [
-                      const Icon(Icons.auto_awesome_rounded, size: 16),
+                      Icon(
+                        Icons.palette_outlined,
+                        size: 17,
+                        color: nyx.accent,
+                      ),
                       Expanded(
                         child: Text(
                           '外观',
                           style: theme.textTheme.labelLarge?.copyWith(
-                            color: nyx.accentText,
+                            color: nyx.text,
                           ),
                         ),
                       ),
-                      const Icon(Icons.arrow_forward_rounded, size: 16),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: nyx.muted,
+                      ),
                     ],
                   ),
                 ),
@@ -136,42 +161,61 @@ class _ReadingSizeStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = context.nyx.readingSize;
+    final colors = Theme.of(context).colorScheme;
     final style = IconButton.styleFrom(
-      backgroundColor: context.nyx.surface,
+      backgroundColor: colors.surface,
+      minimumSize: const Size(32, 32),
+      fixedSize: const Size(32, 32),
       padding: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: [
-        IconButton(
-          tooltip: '减小字号',
-          onPressed: onChanged == null || size <= nyxMinReadingSize
-              ? null
-              : () => onChanged!(size - nyxReadingSizeStep),
-          style: style,
-          icon: const Icon(Icons.remove_rounded, size: 17),
-        ),
-        Flexible(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '${(size / nyxDefaultReadingSize * 100).round()}%',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-              textAlign: TextAlign.center,
-            ),
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(
+            color: context.nyx.border.withValues(alpha: 0.85),
+            width: 0.8,
           ),
         ),
-        IconButton(
-          tooltip: '增大字号',
-          onPressed: onChanged == null || size >= nyxMaxReadingSize
-              ? null
-              : () => onChanged!(size + nyxReadingSizeStep),
-          style: style,
-          icon: const Icon(Icons.add_rounded, size: 17),
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: '减小字号',
+                onPressed: onChanged == null || size <= nyxMinReadingSize
+                    ? null
+                    : () => onChanged!(size - nyxReadingSizeStep),
+                style: style,
+                icon: const Icon(Icons.remove_rounded, size: 16),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: Text(
+                  '${(size / nyxDefaultReadingSize * 100).round()}%',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              IconButton(
+                tooltip: '增大字号',
+                onPressed: onChanged == null || size >= nyxMaxReadingSize
+                    ? null
+                    : () => onChanged!(size + nyxReadingSizeStep),
+                style: style,
+                icon: const Icon(Icons.add_rounded, size: 16),
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }

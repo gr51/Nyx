@@ -26,6 +26,7 @@ import '../widgets/chat_plugin_panels.dart';
 
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/variables/global_variable_repository.dart';
 import '../view_models/chat_variable_view.dart';
@@ -969,16 +970,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 KernelFailureNotice(model: diagnostics),
             ],
           );
+    final hasCharacter = name != null && name.isNotEmpty;
     final header = ChatHeader(
-      title: widget.title,
-      subtitle: name == null || name.isEmpty ? '未选择角色' : name,
+      title: hasCharacter ? name : widget.title,
+      subtitle: hasCharacter ? '角色对话' : '未选择角色',
       portrait: portraitPath == null
           ? null
           : CharacterPortrait(
               name: character!.name,
-              width: 40,
-              height: 40,
-              radius: 20,
+              width: 36,
+              height: 36,
+              radius: 18,
               showZoomIcon: false,
               image: localImageProvider(portraitPath),
             ),
@@ -990,17 +992,35 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _scaffoldKey.currentState?.openEndDrawer();
       },
     );
+    final openingIndex = model?.currentSession?.openingIndex ?? -1;
+    final openingCount = model?.currentSession?.openingChoices.length ?? 0;
     final conversationHeader = model?.canChangeOpening == true
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               header,
               ChatGreetingButton(
-                index: model!.currentSession!.openingIndex,
-                count: model.currentSession!.openingChoices.length,
+                index: openingIndex,
+                count: openingCount,
+                onPrevious: openingIndex > 0
+                    ? () {
+                        final token = model!.captureSettings();
+                        if (token != null) {
+                          model.selectOpening(token, openingIndex - 1);
+                        }
+                      }
+                    : null,
+                onNext: openingIndex >= 0 && openingIndex + 1 < openingCount
+                    ? () {
+                        final token = model!.captureSettings();
+                        if (token != null) {
+                          model.selectOpening(token, openingIndex + 1);
+                        }
+                      }
+                    : null,
                 onPressed: () => ChatSessionSettingsRoutes.openGreeting(
                   context: context,
-                  model: model,
+                  model: model!,
                   defaults: _appearanceDefaults,
                 ),
               ),
@@ -1114,6 +1134,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenSearch: () => setState(() => _searchOpen = true),
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         canPreviewPrompt: model?.canPreviewPrompt ?? false,
+        presetSummary: switch (model?.currentSession?.resources.presetMode) {
+          ChatPresetMode.selected => '已指定',
+          ChatPresetMode.none => '已关闭',
+          ChatPresetMode.inherit => '沿用全局',
+          null => null,
+        },
+        worldbookSummary: () {
+          final r = model?.currentSession?.resources;
+          if (r == null) return null;
+          final count =
+              r.worldbookIds.length + (r.characterWorldbookId != null ? 1 : 0);
+          return count > 0 ? '$count 本' : '未启用';
+        }(),
+        regexSummary: () {
+          final r = model?.currentSession?.resources;
+          if (r == null) return null;
+          return r.regexRuleIds.isNotEmpty
+              ? '${r.regexRuleIds.length} 条'
+              : '未启用';
+        }(),
+        quickPhraseSummary: () {
+          final r = model?.currentSession?.resources;
+          if (r == null) return null;
+          return r.quickPhraseIds.isNotEmpty
+              ? '${r.quickPhraseIds.length} 条'
+              : '未启用';
+        }(),
+        bookmarkSummary: _bookmarks == null
+            ? null
+            : (_bookmarks!.bookmarks.isNotEmpty
+                ? '${_bookmarks!.bookmarks.length} 条'
+                : '暂无'),
         onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
       ),
       body: SafeArea(

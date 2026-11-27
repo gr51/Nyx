@@ -15,6 +15,25 @@ const _systemFontFallback = <String>[
 /// Material components mapped directly to the supplied Nyx theme tokens.
 ThemeData buildNyxTheme(NyxTheme nyx) {
   final brightness = nyx.brightness;
+  final isDark = brightness == Brightness.dark;
+  final surfaceLow = Color.lerp(nyx.surface, nyx.surfaceAlt, isDark ? 0.28 : 0.35)!;
+  final surfaceMid = Color.lerp(nyx.surface, nyx.surfaceAlt, isDark ? 0.55 : 0.65)!;
+  final surfaceHigh = nyx.surfaceAlt;
+  final surfaceHighest = Color.lerp(
+    nyx.surfaceAlt,
+    nyx.border,
+    isDark ? 0.55 : 0.45,
+  )!;
+  final inputStroke = Color.lerp(
+    nyx.border,
+    nyx.muted,
+    isDark ? 0.48 : 0.62,
+  )!;
+  final inputFill = Color.lerp(
+    nyx.surface,
+    nyx.surfaceAlt,
+    isDark ? 0.62 : 0.68,
+  )!;
   final scheme = ColorScheme.fromSeed(
     seedColor: nyx.accent,
     brightness: brightness,
@@ -28,12 +47,12 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     onSecondaryContainer: nyx.text,
     surface: nyx.surface,
     onSurface: nyx.text,
-    surfaceContainerLowest: nyx.surface,
-    surfaceContainerLow: nyx.surfaceAlt,
-    surfaceContainer: nyx.surfaceAlt,
-    surfaceContainerHigh: nyx.surfaceAlt,
-    surfaceContainerHighest: nyx.surfaceAlt,
-    outline: nyx.border,
+    surfaceContainerLowest: isDark ? nyx.bg : nyx.surface,
+    surfaceContainerLow: surfaceLow,
+    surfaceContainer: surfaceMid,
+    surfaceContainerHigh: surfaceHigh,
+    surfaceContainerHighest: surfaceHighest,
+    outline: inputStroke,
     outlineVariant: nyx.border,
     surfaceTint: Colors.transparent,
   );
@@ -56,8 +75,8 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     animationDuration: Duration(milliseconds: 140),
   );
   final inputBorder = OutlineInputBorder(
-    borderRadius: const BorderRadius.all(Radius.circular(12)),
-    borderSide: BorderSide(color: nyx.border),
+    borderRadius: const BorderRadius.all(Radius.circular(14)),
+    borderSide: BorderSide(color: inputStroke, width: 1),
   );
 
   return ThemeData(
@@ -114,15 +133,22 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: nyx.surface,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      fillColor: inputFill,
+      hoverColor: nyx.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       hintStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
       labelStyle: textTheme.bodyMedium?.copyWith(color: nyx.muted),
+      floatingLabelStyle: textTheme.labelMedium?.copyWith(
+        color: nyx.accent,
+        fontWeight: FontWeight.w600,
+      ),
       border: inputBorder,
       enabledBorder: inputBorder,
-      disabledBorder: inputBorder,
+      disabledBorder: inputBorder.copyWith(
+        borderSide: BorderSide(color: nyx.border.withValues(alpha: 0.65)),
+      ),
       focusedBorder: inputBorder.copyWith(
-        borderSide: BorderSide(color: nyx.accent, width: 1.5),
+        borderSide: BorderSide(color: nyx.accent, width: 1.7),
       ),
     ),
     textSelectionTheme: TextSelectionThemeData(

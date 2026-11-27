@@ -127,7 +127,7 @@ void main() {
         matching: find.byType(ChatHeader),
       );
       expect(header, findsOneWidget);
-      expect(tester.widget<ChatHeader>(header).subtitle, _currentCharacter.name);
+      expect(tester.widget<ChatHeader>(header).title, _currentCharacter.name);
       expect(find.text(_importedCharacter.name), findsNothing);
       fixture.expectUnchanged();
     });

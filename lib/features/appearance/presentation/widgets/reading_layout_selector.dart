@@ -1,6 +1,7 @@
-// 提供气泡、小说与视觉小说阅读模式的自适应分段选择器。
+// 提供气泡、小说与视觉小说阅读模式的胶囊滑槽分段选择器。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 
 class ReadingLayoutSelector extends StatelessWidget {
   const ReadingLayoutSelector({
@@ -20,48 +21,122 @@ class ReadingLayoutSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
+    final colors = Theme.of(context).colorScheme;
+    final duration = NyxMotion.duration(context, NyxMotion.short);
     return LayoutBuilder(
       builder: (context, constraints) {
         final vertical =
             constraints.maxWidth < horizontalWidth(context, compact: compact);
-        return SegmentedButton<NyxLayoutMode>(
-          direction: vertical ? Axis.vertical : Axis.horizontal,
-          // Vertical segments size to their labels in the scrolling controls.
-          expandedInsets: vertical ? null : EdgeInsets.zero,
-          showSelectedIcon: false,
-          style: SegmentedButton.styleFrom(
-            foregroundColor: nyx.muted,
-            backgroundColor: nyx.surface,
-            selectedForegroundColor: nyx.accentText,
-            selectedBackgroundColor: nyx.accent,
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 6),
-            minimumSize: const Size(0, 44),
-            side: BorderSide(color: nyx.border),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+        final items = [
+          for (final mode in NyxLayoutMode.values)
+            _LayoutOption(
+              label: switch (mode) {
+                NyxLayoutMode.bubble => compact ? '气泡' : '气泡模式',
+                NyxLayoutMode.novel => compact ? '小说' : '小说模式',
+                NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
+              },
+              selected: nyx.layoutMode == mode,
+              duration: duration,
+              onTap: onChanged == null ? null : () => onChanged!(mode),
             ),
-            textStyle: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
+        ];
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(
+              color: nyx.border.withValues(alpha: 0.85),
+              width: 0.8,
             ),
           ),
-          segments: [
-            for (final mode in NyxLayoutMode.values)
-              ButtonSegment(
-                value: mode,
-                label: Text(switch (mode) {
-                  NyxLayoutMode.bubble => compact ? '气泡' : '气泡模式',
-                  NyxLayoutMode.novel => compact ? '小说' : '小说模式',
-                  NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
-                }),
-              ),
-          ],
-          selected: {nyx.layoutMode},
-          onSelectionChanged: onChanged == null
-              ? null
-              : (selection) => onChanged!(selection.single),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: vertical
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 3,
+                    children: items,
+                  )
+                : Row(
+                    spacing: 3,
+                    children: [
+                      for (final item in items) Expanded(child: item),
+                    ],
+                  ),
+          ),
         );
       },
+    );
+  }
+}
+
+class _LayoutOption extends StatelessWidget {
+  const _LayoutOption({
+    required this.label,
+    required this.selected,
+    required this.duration,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Duration duration;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final nyx = context.nyx;
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: AnimatedContainer(
+        duration: duration,
+        curve: NyxMotion.curve,
+        decoration: BoxDecoration(
+          color: selected ? nyx.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          border: selected
+              ? Border.all(
+                  color: nyx.border.withValues(alpha: 0.9),
+                  width: 0.8,
+                )
+              : null,
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: nyx.brightness == Brightness.dark ? 0.25 : 0.06,
+                    ),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontSize: 12,
+                  color: selected ? nyx.text : nyx.muted,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

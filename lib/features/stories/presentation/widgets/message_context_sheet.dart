@@ -1,5 +1,6 @@
-// 展示消息操作底部面板，并明确禁用尚未接入的动作。
+// 以紧凑图标宫格与引文预览卡展示消息操作底部面板，未接入动作明确禁用。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 /// A message action menu. Unwired actions remain visibly disabled.
 class MessageContextSheet extends StatelessWidget {
@@ -40,80 +41,140 @@ class MessageContextSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final items = <({IconData icon, String label, VoidCallback? onTap, bool danger})>[
+      (icon: Icons.copy_rounded, label: '复制', onTap: onCopy, danger: false),
+      (icon: Icons.edit_outlined, label: '编辑', onTap: onEdit, danger: false),
+      (
+        icon: Icons.visibility_off_outlined,
+        label: isHidden ? '恢复显示' : '隐藏',
+        onTap: onHide,
+        danger: false,
+      ),
+      (
+        icon: Icons.unfold_less_rounded,
+        label: isFolded ? '展开' : '折叠',
+        onTap: onFold,
+        danger: false,
+      ),
+      if (onContinue != null)
+        (
+          icon: Icons.auto_awesome_outlined,
+          label: '继续生成',
+          onTap: onContinue,
+          danger: false,
+        ),
+      if (onRegenerate != null)
+        (
+          icon: Icons.refresh_rounded,
+          label: '重新生成',
+          onTap: onRegenerate,
+          danger: false,
+        ),
+      if (onBookmark != null)
+        (
+          icon: bookmarked
+              ? Icons.bookmark_remove_outlined
+              : Icons.bookmark_add_outlined,
+          label: bookmarked ? '移除书签' : '添加书签',
+          onTap: onBookmark,
+          danger: false,
+        ),
+      if (onFork != null)
+        (
+          icon: Icons.call_split,
+          label: '从当前回复创建分支',
+          onTap: onFork,
+          danger: false,
+        ),
+      if (onSelectToHere != null)
+        (
+          icon: Icons.checklist_rounded,
+          label: '批量选中到此楼层',
+          onTap: onSelectToHere,
+          danger: false,
+        ),
+      if (onDeleteReply != null)
+        (
+          icon: Icons.remove_circle_outline_rounded,
+          label: '删除当前版本',
+          onTap: onDeleteReply,
+          danger: true,
+        ),
+      (
+        icon: Icons.delete_outline_rounded,
+        label: '删除',
+        onTap: onDelete,
+        danger: true,
+      ),
+    ];
+
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 20),
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (preview != null && preview!.trim().isNotEmpty) ...[
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 88),
-                  child: SingleChildScrollView(
-                    child: Text(
-                      preview!,
-                      maxLines: 4,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyMedium,
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.75),
+                    width: 0.8,
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 80),
+                    child: SingleChildScrollView(
+                      child: Text(
+                        preview!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: nyx.muted,
+                          height: 1.45,
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-              const Divider(height: 20),
+              const SizedBox(height: 14),
             ],
-            _ContextAction(
-              icon: Icons.copy_rounded,
-              label: '复制',
-              onPressed: onCopy,
-            ),
-            _ContextAction(
-              icon: Icons.edit_outlined,
-              label: '编辑',
-              onPressed: onEdit,
-            ),
-            _ContextAction(
-              icon: Icons.visibility_off_outlined,
-              label: isHidden ? '恢复显示' : '隐藏',
-              onPressed: onHide,
-            ),
-            _ContextAction(
-              icon: Icons.unfold_less_rounded,
-              label: isFolded ? '展开' : '折叠',
-              onPressed: onFold,
-            ),
-            if (onFork != null) _ContextAction(icon: Icons.call_split,
-              label: '从当前回复创建分支', onPressed: onFork),
-            if (onBookmark != null)
-              _ContextAction(icon: bookmarked ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
-                label: bookmarked ? '移除书签' : '添加书签', onPressed: onBookmark),
-            if (onContinue != null)
-              _ContextAction(
-                icon: Icons.auto_awesome_outlined,
-                label: '继续生成',
-                onPressed: onContinue,
-              ),
-            if (onRegenerate != null)
-              _ContextAction(icon: Icons.refresh_rounded,
-                label: '重新生成', onPressed: onRegenerate),
-            if (onSelectToHere != null)
-              _ContextAction(
-                icon: Icons.checklist_rounded,
-                label: '批量选中到此楼层',
-                onPressed: onSelectToHere,
-              ),
-            if (onDeleteReply != null)
-              _ContextAction(icon: Icons.remove_circle_outline_rounded,
-                label: '删除当前版本', onPressed: onDeleteReply,
-                foregroundColor: colors.error),
-            _ContextAction(
-              icon: Icons.delete_outline_rounded,
-              label: '删除',
-              onPressed: onDelete,
-              foregroundColor: colors.error,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1);
+                final cols =
+                    constraints.maxWidth < 340 || textScale > 1.4 ? 2 : 4;
+                const gap = 8.0;
+                final tileWidth =
+                    (constraints.maxWidth - gap * (cols - 1)) / cols;
+                return Wrap(
+                  spacing: gap,
+                  runSpacing: gap,
+                  children: [
+                    for (final item in items)
+                      _ContextGridTile(
+                        width: tileWidth,
+                        icon: item.icon,
+                        label: item.label,
+                        onPressed: item.onTap,
+                        foregroundColor: item.danger ? colors.error : null,
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -122,34 +183,80 @@ class MessageContextSheet extends StatelessWidget {
   }
 }
 
-class _ContextAction extends StatelessWidget {
-  const _ContextAction({
+class _ContextGridTile extends StatelessWidget {
+  const _ContextGridTile({
+    required this.width,
     required this.icon,
     required this.label,
     required this.onPressed,
     this.foregroundColor,
   });
 
+  final double width;
   final IconData icon;
   final String label;
   final VoidCallback? onPressed;
   final Color? foregroundColor;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: TextButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon),
-      label: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: Text(label),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final enabled = onPressed != null;
+    final fg = !enabled
+        ? nyx.muted.withValues(alpha: 0.42)
+        : foregroundColor ?? nyx.text;
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: SizedBox(
+        width: width,
+        child: Material(
+          color: enabled
+              ? colors.surfaceContainerLow
+              : colors.surfaceContainerLow.withValues(alpha: 0.48),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: nyx.border.withValues(alpha: enabled ? 0.85 : 0.45),
+              width: 0.8,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 70),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 11,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  spacing: 6,
+                  children: [
+                    Icon(icon, size: 21, color: fg),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: fg,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
-      style: TextButton.styleFrom(
-        foregroundColor: foregroundColor,
-        alignment: AlignmentDirectional.centerStart,
-        minimumSize: const Size(48, 48),
-      ),
-    ),
-  );
+    );
+  }
 }

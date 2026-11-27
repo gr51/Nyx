@@ -64,6 +64,12 @@ void main() {
     expect(find.byKey(tile), findsNothing);
 
     await tester.pumpWidget(drawer(onOpenPersona: () => calls.add('persona')));
+    await tester.scrollUntilVisible(
+      find.byKey(tile),
+      120,
+      scrollable: find.byType(Scrollable),
+    );
+    await tester.pumpAndSettle();
     expect(
       find.descendant(of: find.byKey(tile), matching: find.text('旅人')),
       findsOneWidget,
@@ -77,6 +83,11 @@ void main() {
     expect(calls, ['close', 'persona']);
 
     await tester.pumpWidget(drawer(onOpenPersona: noop, canChange: false));
+    await tester.scrollUntilVisible(
+      find.byKey(tile),
+      120,
+      scrollable: find.byType(Scrollable),
+    );
     expect(tester.widget<ListTile>(find.byKey(tile)).onTap, isNull);
   });
 

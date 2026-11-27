@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+
 import 'nyx_motion.dart';
 
 /// Chooses who a prompt is sent as.
@@ -58,22 +60,28 @@ class PromptNumberField extends StatelessWidget {
   final String? helper;
 
   @override
-  Widget build(BuildContext context) => TextFormField(
-    controller: controller,
-    keyboardType: TextInputType.number,
-    inputFormatters: [
-      FilteringTextInputFormatter.digitsOnly,
-      LengthLimitingTextInputFormatter('$max'.length),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      NyxFieldLabel(label),
+      TextFormField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter('$max'.length),
+        ],
+        decoration: InputDecoration(hintText: label, helperText: helper),
+        validator: (value) {
+          final text = value ?? '';
+          if (optional && text.isEmpty) return null;
+          final number = int.tryParse(text);
+          return number == null || number < min || number > max
+              ? '填写 $min 到 $max 的整数'
+              : null;
+        },
+      ),
     ],
-    decoration: InputDecoration(labelText: label, helperText: helper),
-    validator: (value) {
-      final text = value ?? '';
-      if (optional && text.isEmpty) return null;
-      final number = int.tryParse(text);
-      return number == null || number < min || number > max
-          ? '填写 $min 到 $max 的整数'
-          : null;
-    },
   );
 }
 

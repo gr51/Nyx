@@ -93,7 +93,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         bubbleMaxWidth: 310.0,
         messageSpacing: 12.0,
         bubbleAlignment: BubbleAlignment.bySpeaker,
-        showAvatar: false,
+        showAvatar: true,
         showName: true,
         lineHeight: null,
         readingFont: ReadingFont.system,

@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -189,11 +190,12 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             SliverFormFields(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               children: [
+                const NyxFieldLabel('名称', required: true),
                 TextFormField(
                   key: const Key('worldbook-name'),
                   controller: _name,
                   maxLength: ResourceCatalogLimits.name,
-                  decoration: const InputDecoration(labelText: '名称'),
+                  decoration: const InputDecoration(hintText: '为这本世界书命名'),
                   validator: checkResourceName,
                 ),
               ],
@@ -224,16 +226,11 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
               SliverFormFields(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 children: [
-                  TextField(
-                    key: const Key('worldbook-search'),
+                  NyxSearchCapsule(
+                    fieldKey: const Key('worldbook-search'),
                     controller: _search,
                     onChanged: _model.search,
-                    textInputAction: TextInputAction.search,
-                    decoration: const InputDecoration(
-                      hintText: '搜索名称、关键词或正文',
-                      prefixIcon: Icon(Icons.search),
-                      isDense: true,
-                    ),
+                    hintText: '搜索名称、关键词或正文',
                   ),
                 ],
               ),

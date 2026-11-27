@@ -44,6 +44,10 @@ class ChatSessionActions extends StatelessWidget {
   Widget build(BuildContext context) => PopupMenuButton<String>(
     key: ValueKey('session-actions:${session.id}'),
     tooltip: '对话操作',
+    icon: const Icon(Icons.more_horiz_rounded, size: 20),
+    iconSize: 20,
+    padding: EdgeInsets.zero,
+    constraints: const BoxConstraints.tightFor(width: 34, height: 34),
     enabled: onRename != null || onDelete != null || onTogglePin != null || onToggleArchive != null,
     onSelected: (action) async {
       if (action == 'rename' || action == 'delete') {

@@ -60,10 +60,13 @@ class ChatHeader extends StatelessWidget {
                 ],
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
-                      spacing: 2,
+                      crossAxisAlignment: portrait != null
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      spacing: 1,
                       children: [
                         Semantics(
                           header: true,
@@ -72,8 +75,8 @@ class ChatHeader extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.titleMedium?.copyWith(
-                              fontSize: 14.5,
-                              height: 1.3,
+                              fontSize: 16,
+                              height: 1.25,
                               color: colors.onSurface,
                             ),
                           ),
@@ -82,8 +85,8 @@ class ChatHeader extends StatelessWidget {
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 10,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontSize: 11.5,
                             color: colors.onSurfaceVariant,
                           ),
                         ),
@@ -93,7 +96,7 @@ class ChatHeader extends StatelessWidget {
                 ),
                 _HeaderButton(
                   tooltip: '打开当前会话侧栏',
-                  icon: Icons.tune_rounded,
+                  icon: Icons.view_sidebar_outlined,
                   onPressed: onOpenSessionContext,
                 ),
               ],

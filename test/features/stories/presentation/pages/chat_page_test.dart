@@ -55,8 +55,10 @@ void main() {
       expect(find.text('你好，我是测试角色。'), findsOneWidget);
       expect(find.byTooltip('查看测试角色的原图'), findsOneWidget);
       expect(
-        tester.widget<CharacterPortrait>(find.byType(CharacterPortrait)).image,
-        isA<FileImage>(),
+        tester
+            .widgetList<CharacterPortrait>(find.byType(CharacterPortrait))
+            .map((widget) => widget.image),
+        everyElement(isA<FileImage>()),
       );
       expect(tester.takeException(), isNull);
     },
@@ -195,16 +197,23 @@ void main() {
       '正则': _regex,
     }.entries) {
       await _tapIcon(tester, '打开当前会话侧栏');
+      final drawerScrollable = find.descendant(
+        of: find.byType(CurrentSessionDrawer),
+        matching: find.byType(Scrollable),
+      );
+      if (entry.key == '插件' || entry.key == '正则') {
+        final more = find.byKey(const Key('current-session-more-resources'));
+        await tester.scrollUntilVisible(more, 170, scrollable: drawerScrollable);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
       final target = entry.key == '外观'
           ? find.widgetWithText(FilledButton, entry.key)
           : find.widgetWithText(ListTile, entry.key);
       await tester.scrollUntilVisible(
         target,
         170,
-        scrollable: find.descendant(
-          of: find.byType(CurrentSessionDrawer),
-          matching: find.byType(Scrollable),
-        ),
+        scrollable: drawerScrollable,
       );
       await tester.pumpAndSettle();
       expect(target.hitTestable(), findsOneWidget);
@@ -229,8 +238,15 @@ void main() {
     expect(find.byType(ChatActionSheet), findsOneWidget);
     for (final action in <String>['插入动作', '插入对话', '继续生成', '帮我回复']) {
       expect(
-        tester.widget<ListTile>(find.widgetWithText(ListTile, action)).enabled,
-        isFalse,
+        tester
+            .widget<InkWell>(
+              find.ancestor(
+                of: find.text(action),
+                matching: find.byType(InkWell),
+              ),
+            )
+            .onTap,
+        isNull,
       );
     }
   });
@@ -269,10 +285,13 @@ void main() {
     expect(find.text('第一条消息'), findsNWidgets(2));
     expect(find.byType(MessageContextSheet), findsOneWidget);
     for (final action in <String>['复制', '编辑', '隐藏', '折叠', '删除']) {
-      final button = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, action),
+      final button = tester.widget<InkWell>(
+        find.ancestor(
+          of: find.text(action),
+          matching: find.byType(InkWell),
+        ),
       );
-      expect(button.onPressed, isNull, reason: '$action must not fake success');
+      expect(button.onTap, isNull, reason: '$action must not fake success');
     }
     expect(calls, isNot(contains('copy')));
   });
