@@ -131,6 +131,7 @@ class LibraryContent extends StatelessWidget {
                   onEdit: card.source == TestCharacterSource.test || onEditCharacter == null
                       ? null : () => onEditCharacter!(card),
                   onRemove: onRemove != null && viewModel.canRemove(card) ? () => onRemove!(card) : null,
+                  chooseExportFormat: viewModel.canChooseExportFormat,
                   exportEnabled: exportingId == null && !viewModel.removalOpen,
                   exporting: exportingId == card.id,
                 );

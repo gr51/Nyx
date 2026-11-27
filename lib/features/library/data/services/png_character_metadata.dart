@@ -1,4 +1,5 @@
-// 校验 PNG 容器与资源限制，并提取角色卡文本元数据。
+// 校验 PNG 容器和资源限制，读写角色卡文本并剥离导出头像的原有元数据。
+import 'dart:convert' show base64Encode;
 import 'dart:io' show ZLibDecoder;
 import 'dart:typed_data';
 
@@ -73,6 +74,73 @@ Uint8List? inspectCharacterPng(Uint8List bytes, {bool readMetadata = true}) {
     if (key == 'chara') legacy ??= (type, separator + 1, end);
   }
   _invalidPng();
+}
+
+/// Retains the default image and basic rendering chunks, not old card text
+/// or opaque metadata. A standalone PNG gets one freshly written
+/// base64 tEXt chunk in the format understood by the card importer.
+Uint8List rewriteCharacterPngForExport(
+  Uint8List portrait, {
+  required int maxBytes,
+  Uint8List? document,
+  bool useV3Keyword = false,
+}) {
+  inspectCharacterPng(portrait, readMetadata: false);
+  final output = BytesBuilder();
+  void add(List<int> bytes) {
+    if (bytes.length > maxBytes - output.length) _tooLarge();
+    output.add(bytes);
+  }
+
+  add(_signature);
+  final data = ByteData.sublistView(portrait);
+  for (var offset = _signature.length; offset < portrait.length;) {
+    final size = data.getUint32(offset);
+    final type = data.getUint32(offset + 4);
+    final next = offset + 12 + size;
+    if (type == _end && document != null) {
+      add(
+        _cardTextChunk(
+          document,
+          useV3Keyword ? 'ccv3' : 'chara',
+          maxBytes - output.length - (next - offset),
+        ),
+      );
+    }
+    if (_keepImageChunk(type, size)) {
+      add(Uint8List.sublistView(portrait, offset, next));
+    } else if ((type & 0x20000000) == 0) {
+      // An unknown or invalid critical chunk cannot be dropped safely.
+      _invalidPng();
+    }
+    offset = next;
+  }
+  return output.takeBytes();
+}
+
+bool _keepImageChunk(int type, int size) => switch (type) {
+  _header || _imageData || _end => true,
+  0x504c5445 => size > 0 && size <= 768 && size % 3 == 0, // PLTE
+  0x74524e53 => size > 0 && size <= 256, // tRNS
+  0x67414d41 => size == 4, // gAMA
+  0x6348524d => size == 32, // cHRM
+  0x73524742 => size == 1, // sRGB
+  0x73424954 => size > 0 && size <= 4, // sBIT
+  _ => false,
+};
+
+Uint8List _cardTextChunk(Uint8List document, String key, int maxBytes) {
+  final encodedLength = 4 * ((document.length + 2) ~/ 3);
+  final size = key.length + 1 + encodedLength;
+  if (encodedLength > maxCardMetadataBytes || size + 12 > maxBytes) _tooLarge();
+  final chunk = Uint8List(size + 12);
+  final data = ByteData.sublistView(chunk);
+  data.setUint32(0, size);
+  data.setUint32(4, _text);
+  chunk.setRange(8, 8 + key.length, key.codeUnits);
+  chunk.setRange(9 + key.length, 8 + size, base64Encode(document).codeUnits);
+  data.setUint32(8 + size, _crc32(chunk, 4, 8 + size));
+  return chunk;
 }
 
 Uint8List _readText(Uint8List bytes, int type, int start, int end) {

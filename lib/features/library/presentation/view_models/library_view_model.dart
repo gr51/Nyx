@@ -149,9 +149,26 @@ class LibraryViewModel extends ChangeNotifier {
   }
 
   bool get canExport => _repository != null;
+  bool get canChooseExportFormat => _repository is CharacterFormatExportRepository;
   String? get exportingId => _exportingId;
 
-  Future<CharacterExportResult?> exportCard(CharacterCard card) async {
+  Future<bool> canExportCharx(CharacterCard card) async {
+    if (card.source != TestCharacterSource.imported) return false;
+    if (card.portraitPath != null) return true;
+    if (_repository case final CharacterOfflineAssetRepository repository) {
+      try {
+        return (await repository.loadOfflineAssets(card.id)).isNotEmpty;
+      } on Exception {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  Future<CharacterExportResult?> exportCard(
+    CharacterCard card, {
+    CharacterExportFormat format = CharacterExportFormat.json,
+  }) async {
     if (_disposed || _exportingId != null || removalOpen) return null;
     final repository = _repository;
     if (repository == null) {
@@ -160,7 +177,13 @@ class LibraryViewModel extends ChangeNotifier {
     _exportingId = card.id;
     notifyListeners();
     try {
-      return await repository.exportCard(card);
+      if (format == CharacterExportFormat.json) {
+        return await repository.exportCard(card);
+      }
+      if (repository case final CharacterFormatExportRepository exporter) {
+        return await exporter.exportCardAs(card, format);
+      }
+      throw const CharacterExportException(CharacterExportIssue.unsupportedFormat);
     } on CharacterExportException {
       rethrow;
     } on Exception {

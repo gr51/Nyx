@@ -18,6 +18,7 @@ class LibraryCharacterTile extends StatelessWidget {
     this.onExport,
     this.onEdit,
     this.onRemove,
+    this.chooseExportFormat = false,
     this.exportEnabled = true,
     this.exporting = false,
   });
@@ -31,6 +32,7 @@ class LibraryCharacterTile extends StatelessWidget {
   final ValueChanged<CharacterCard>? onExport;
   final VoidCallback? onEdit;
   final VoidCallback? onRemove;
+  final bool chooseExportFormat;
   final bool exportEnabled;
   final bool exporting;
 
@@ -77,6 +79,8 @@ class LibraryCharacterTile extends StatelessWidget {
                           IconButton(
                             tooltip: exporting
                                 ? '正在导出${card.name}'
+                                : chooseExportFormat
+                                ? '导出${card.name}'
                                 : '导出${card.name}为 JSON',
                             onPressed: exportEnabled
                                 ? () => export(card)

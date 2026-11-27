@@ -44,7 +44,13 @@ final class CharacterArchiveReader {
   late final SafeZipIndex _index;
 
   /// 只检查预检后的中央目录，不解压条目内容。
-  bool containsFile(String path) => _index.entries[path]?.directory == false;
+  bool containsFile(String path) => fileSize(path) != null;
+
+  /// 提供预检后的解压大小，使可选图片能在读取前应用更小的预算。
+  int? fileSize(String path) {
+    final entry = _index.entries[path];
+    return entry == null || entry.directory ? null : entry.size;
+  }
 
   List<String> get filePaths => List.unmodifiable([
     for (final entry in _index.entries.values)

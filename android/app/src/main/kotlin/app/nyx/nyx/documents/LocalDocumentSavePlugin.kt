@@ -61,6 +61,8 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
             "application/json" -> name?.endsWith(".json") == true || name?.endsWith(".jsonl") == true
             "text/plain" -> name?.endsWith(".txt") == true
             "text/markdown" -> name?.endsWith(".md") == true
+            "image/png" -> name?.endsWith(".png") == true
+            "application/octet-stream" -> name?.endsWith(".charx") == true
             else -> false
         }
         if (name.isNullOrBlank() || name.length > 240 ||

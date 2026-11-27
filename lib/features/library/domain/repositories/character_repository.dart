@@ -1,4 +1,6 @@
-// 定义导入角色与独立整理信息的读写接口，以及保存结果的数据契约。
+// 定义角色存取、可选离线图片及整理信息的数据契约。
+import 'dart:typed_data';
+
 import '../models/character_card.dart';
 import '../models/character_export.dart';
 import '../models/character_import_draft.dart';
@@ -20,6 +22,20 @@ abstract interface class CharacterRepository {
     List<String>? tags,
   });
   Future<CharacterExportResult> exportCard(CharacterCard card);
+}
+
+/// Optional capability; repositories that only export JSON need not implement it.
+abstract interface class CharacterFormatExportRepository {
+  Future<CharacterExportResult> exportCardAs(
+    CharacterCard card,
+    CharacterExportFormat format,
+  );
+}
+
+/// 返回指定角色的托管图与字体；键是相对逻辑名，不是本地文件路径。
+/// 不加 `character/` 前缀；托管头像另外以 `portrait.png` 提供。
+abstract interface class CharacterOfflineAssetRepository {
+  Future<Map<String, Uint8List>> loadOfflineAssets(String characterId);
 }
 
 typedef SavedCharacter = ({CharacterCard card, bool added});

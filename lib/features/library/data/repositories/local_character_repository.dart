@@ -1,4 +1,4 @@
-// 在应用文档目录中保存角色卡、头像和角色原文档变量，统一串行化编辑、导入与删除。
+// 以同一角色锁保存卡片、托管素材和变量，协调编辑、导入、删除与读出。
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -19,20 +19,28 @@ import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../../domain/repositories/character_variable_repository.dart';
 import '../services/character_card_decoder.dart';
-import '../services/character_card_encoder.dart';
 import '../services/character_card_document_editor.dart';
+import '../services/character_card_encoder.dart';
+import '../services/character_card_package_encoder.dart';
+import '../services/character_offline_assets.dart';
+import '../services/character_offline_image.dart';
 import '../services/character_organization_mapper.dart';
 import '../services/character_organization_store.dart';
 import '../services/character_variable_document.dart';
 import '../services/character_variable_document_owner.dart';
 
 final class LocalCharacterRepository
-    implements CharacterRepository, CharacterVariableRepository {
+    implements
+        CharacterRepository,
+        CharacterVariableRepository,
+        CharacterFormatExportRepository,
+        CharacterOfflineAssetRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this._saveDocument = saveLocalDocument,
   });
 
+  static const _portraitFileName = characterOfflinePortraitName;
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   static final _createdId = RegExp(r'^[0-9a-f]{32}$');
   bool _validId(String id) => _importId.stringMatch(id) == id ||
@@ -129,20 +137,44 @@ final class LocalCharacterRepository
   }
 
   @override
-  Future<CharacterExportResult> exportCard(CharacterCard card) async {
+  Future<CharacterExportResult> exportCard(CharacterCard card) =>
+      exportCardAs(card, CharacterExportFormat.json);
+
+  @override
+  Future<CharacterExportResult> exportCardAs(
+    CharacterCard card,
+    CharacterExportFormat format,
+  ) async {
     if (card.source == TestCharacterSource.test) {
       throw const CharacterExportException(
         CharacterExportIssue.unsupportedSource,
       );
     }
-    final source = card.source == TestCharacterSource.imported
-        ? await _readExportSource(card.id)
-        : null;
-    final document = encodeCharacterCardExport(card, sourceDocument: source);
+    final withPortrait = format != CharacterExportFormat.json;
+    final imported = card.source == TestCharacterSource.imported;
+    if (withPortrait && !imported) {
+      throw const CharacterExportException(CharacterExportIssue.missingPortrait);
+    }
+    final (source, portrait, offlineAssets) = imported
+        ? await _readExportSource(card.id, format: format)
+        : (null, null, const <String, Uint8List>{});
+    final document = withPortrait
+        ? await encodeCharacterCardPackageExport(
+            card,
+            sourceDocument: source!,
+            portraitBytes: portrait,
+            format: format,
+            offlineAssets: offlineAssets,
+          )
+        : encodeCharacterCardExport(card, sourceDocument: source);
     try {
       final result = await _saveDocument(
         suggestedName: document.suggestedName,
-        mimeType: 'application/json',
+        mimeType: switch (format) {
+          CharacterExportFormat.json => 'application/json',
+          CharacterExportFormat.png => 'image/png',
+          CharacterExportFormat.charx => 'application/octet-stream',
+        },
         bytes: document.bytes,
       );
       return switch (result) {
@@ -160,7 +192,10 @@ final class LocalCharacterRepository
     }
   }
 
-  Future<Uint8List> _readExportSource(String id) async {
+  Future<(Uint8List, Uint8List?, Map<String, Uint8List>)> _readExportSource(
+    String id, {
+    required CharacterExportFormat format,
+  }) async {
     if (!_validId(id)) {
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
     }
@@ -178,7 +213,13 @@ final class LocalCharacterRepository
             CharacterExportIssue.missingSource,
           );
         }
-        return bytes;
+        final portrait = format == CharacterExportFormat.json
+            ? null
+            : await _readExportPortrait(directory);
+        final offlineAssets = format == CharacterExportFormat.charx
+            ? await _readExportOfflineAssets(directory, bytes)
+            : const <String, Uint8List>{};
+        return (bytes, portrait, offlineAssets);
       });
     } on CharacterExportException {
       rethrow;
@@ -190,6 +231,99 @@ final class LocalCharacterRepository
       );
     }
   }
+
+  Future<Uint8List?> _readExportPortrait(Directory directory) async {
+    // Never open CharacterCard.portraitPath or a path from a card/package.
+    // AtomicDocumentFile refuses non-regular files and bounds the read.
+    try {
+      return await _storage(
+        directory,
+        fileName: _portraitFileName,
+        maxBytes: maxCardFileBytes,
+      ).read();
+    } on DocumentTooLargeException {
+      rethrow;
+    } on Exception {
+      throw const CharacterExportException(CharacterExportIssue.unreadablePortrait);
+    }
+  }
+
+  Future<Map<String, Uint8List>> _readExportOfflineAssets(
+    Directory directory,
+    Uint8List source,
+  ) async {
+    try {
+      final stored = await _offlineAssetStorage(directory).read();
+      return stored == null
+          ? const {}
+          : CharacterOfflineAssetDocument.decode(stored, source);
+    } on FileSystemException {
+      throw const CharacterExportException(CharacterExportIssue.unsupportedResources);
+    } on FormatException {
+      throw const CharacterExportException(CharacterExportIssue.unsupportedResources);
+    }
+  }
+
+  @override
+  Future<Map<String, Uint8List>> loadOfflineAssets(String characterId) async {
+    if (!_validId(characterId)) return const {};
+    try {
+      return await _exclusive<Map<String, Uint8List>>(characterId, (directory) async {
+        if (await _type(directory) == FileSystemEntityType.notFound ||
+            (await _removalState(directory))?.single == 49) {
+          return const {};
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return const {};
+        final selection = CharacterOfflineAssetSelection();
+        final stored = await _readOptionalAssetDocument(_offlineAssetStorage(directory));
+        if (stored != null) {
+          try {
+            final assets = CharacterOfflineAssetDocument.decode(stored, source);
+            for (final entry in assets.entries) {
+              selection.add(entry.key, entry.value);
+            }
+          } on FormatException {
+            // 侧车损坏时仍可显示合规的托管头像。
+          }
+        }
+        // 声明素材优先；额外的头像别名只读固定私有文件，并使用剩余配额。
+        if (!selection.isFull) {
+          final portrait = await _readOptionalAssetDocument(_storage(
+            directory,
+            fileName: _portraitFileName,
+            maxBytes: CharacterOfflineAssetSelection.maxEntryBytes,
+          ));
+          if (portrait != null && isStaticCharacterOfflineImage(_portraitFileName, portrait)) {
+            selection.add(_portraitFileName, portrait);
+          }
+        }
+        return selection.toMap();
+      });
+    } on FileSystemException {
+      return const {};
+    } on DocumentTooLargeException {
+      return const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<Uint8List?> _readOptionalAssetDocument(AtomicDocumentFile storage) async {
+    try {
+      return await storage.read();
+    } on FileSystemException {
+      return null;
+    } on DocumentTooLargeException {
+      return null;
+    }
+  }
+
+  AtomicDocumentFile _offlineAssetStorage(Directory directory) => _storage(
+    directory,
+    fileName: CharacterOfflineAssetDocument.fileName,
+    maxBytes: CharacterOfflineAssetDocument.maxDocumentBytes,
+  );
 
   CharacterOrganizationStore get _organization => CharacterOrganizationStore(
     AtomicDocumentFile(
@@ -213,7 +347,8 @@ final class LocalCharacterRepository
   Future<Directory> _root({bool create = false}) async {
     final documents = await _documentsDirectory();
     await _checkDirectory(documents);
-    final root = Directory.fromUri(documents.uri.resolve('characters-v1/'));
+    // 不把尾分隔符交给 lstat，避免目录链接被当作其目标目录。
+    final root = Directory.fromUri(documents.uri.resolve('characters-v1'));
     if (create && await _type(root) == FileSystemEntityType.notFound) {
       await root.create();
     }
@@ -232,8 +367,13 @@ final class LocalCharacterRepository
     }
   }
 
-  AtomicDocumentFile _storage(Directory directory) => AtomicDocumentFile(
-    fileName: 'card.json', maxBytes: maxCardDocumentBytes,
+  AtomicDocumentFile _storage(
+    Directory directory, {
+    String fileName = 'card.json',
+    int maxBytes = maxCardDocumentBytes,
+  }) => AtomicDocumentFile(
+    fileName: fileName,
+    maxBytes: maxBytes,
     documentsDirectory: () async {
       await _checkDirectory(await _root());
       await _checkDirectory(directory);
@@ -249,7 +389,7 @@ final class LocalCharacterRepository
       documentsDirectory: () async => root,
     ).exclusive(() async {
       await _checkDirectory(root);
-      final directory = Directory.fromUri(root.uri.resolve('$id/'));
+      final directory = Directory.fromUri(root.uri.resolve(id));
       await _checkDirectory(directory, allowMissing: true);
       return action(directory);
     });
@@ -376,7 +516,10 @@ final class LocalCharacterRepository
     final root = await _root();
     if (await destination.exists()) {
       final state = await _removalState(destination);
-      final card = await _readCard(destination, id);
+      final source = await _readRequiredSource(destination);
+      final card = await _withPortrait(decodeCharacterDocument(source, id: id), destination);
+      // 重导同一旧 CHARX 时补齐新支持的素材，不覆盖已编辑卡片或已有素材。
+      await _persistOfflineAssets(destination, source, draft.offlineAssets, backfill: true);
       final removed = state?.single == 49;
       if (removed) {
         await _removalFile(destination).replace(expected: state, next: Uint8List.fromList([48]));
@@ -384,7 +527,7 @@ final class LocalCharacterRepository
       return (card: card, added: removed);
     }
 
-    // Publish a complete directory only after both files have been written.
+    // 先写完整记录，再统一发布角色目录。
     final staging = await root.createTemp('.import-');
     try {
       final source = CharacterVariableDocument.prepareImport(
@@ -394,6 +537,7 @@ final class LocalCharacterRepository
       if (portrait != null) {
         await _portrait(staging).writeAsBytes(portrait, flush: true);
       }
+      await _persistOfflineAssets(staging, source, draft.offlineAssets);
       try {
         await staging.rename(destination.path);
       } on FileSystemException {
@@ -411,11 +555,57 @@ final class LocalCharacterRepository
     }
   }
 
-  Future<CharacterCard> _readCard(Directory directory, String id) async {
+  Future<void> _persistOfflineAssets(
+    Directory directory,
+    Uint8List source,
+    Map<String, Uint8List> assets, {
+    bool backfill = false,
+  }) async {
+    if (assets.isEmpty) return;
+    final storage = _offlineAssetStorage(directory);
+    final expected = backfill ? await storage.read() : null;
+    final Uint8List bytes;
+    try {
+      var next = assets;
+      if (backfill) {
+        final existing = expected == null
+            ? const <String, Uint8List>{}
+            : CharacterOfflineAssetDocument.decode(expected, source);
+        final declared = CharacterOfflineAssetDocument.declaredPaths(source).toSet();
+        final selection = CharacterOfflineAssetSelection();
+        for (final entry in existing.entries) {
+          selection.add(entry.key, entry.value);
+        }
+        for (final entry in assets.entries) {
+          // 保留已有同路径素材；只补现存卡仍声明且放得下的缺项。
+          if (declared.contains(entry.key) &&
+              selection.canAdd(entry.key, entry.value.length) &&
+              isUsableCharacterOfflineAsset(entry.key, entry.value)) {
+            selection.add(entry.key, entry.value);
+          }
+        }
+        next = selection.toMap();
+        if (next.length == existing.length) return;
+      }
+      bytes = CharacterOfflineAssetDocument.encode(next, source);
+    } on FormatException {
+      // 原记录可能不再含导入时的声明；重导不改写现存卡来强行匹配。
+      if (backfill) return;
+      rethrow;
+    }
+    await storage.replace(expected: expected, next: bytes);
+  }
+
+  Future<Uint8List> _readRequiredSource(Directory directory) async {
     final bytes = await _storage(directory).read();
     if (bytes == null) {
       throw const CharacterImportException(CharacterImportIssue.invalidCard);
     }
+    return bytes;
+  }
+
+  Future<CharacterCard> _readCard(Directory directory, String id) async {
+    final bytes = await _readRequiredSource(directory);
     return _withPortrait(decodeCharacterDocument(bytes, id: id), directory);
   }
 
@@ -433,5 +623,5 @@ final class LocalCharacterRepository
       File.fromUri(directory.uri.resolve('card.json'));
 
   File _portrait(Directory directory) =>
-      File.fromUri(directory.uri.resolve('portrait.png'));
+      File.fromUri(directory.uri.resolve(_portraitFileName));
 }

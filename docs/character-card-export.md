@@ -1,4 +1,4 @@
-# Character-card JSON export
+# Character-card JSON, PNG, and CHARX export
 
 ## Behavior and boundaries
 
@@ -6,7 +6,8 @@
 - Imported cards use their preserved original V1/V2/V3 JSON, including embedded lorebooks and unknown public extensions. Missing or invalid originals fail explicitly rather than silently falling back to a lossy display-model projection. Built-in cards use a V2 projection.
 - The data layer removes known private fields and local paths in explicit resource-location fields (`uri`, `url`, `path`, `src`, `href`) from a copy without modifying the source card. Authored prose, regular expressions and opaque extension keys remain intact. Encoding stops as soon as output exceeds 8 MiB, including indentation. The workflow does not read sessions, model configuration or credentials; filtering is not a general-purpose secret detector for arbitrary extension data.
 - Android `ACTION_CREATE_DOCUMENT` lets the user choose the destination. Its path is not returned to Dart. Cancellation and failure have distinct typed results; cancellation is silent, while failures use safe messages and a retry action.
-- This exports JSON only, not portrait images, PNG/CHARX packages or referenced assets. Original metadata is authoritative; later session overrides and workshop worldbook edits are not merged. Temporary-catalog cards must be imported normally first.
+- JSON exports metadata only. PNG embeds that metadata in a cleaned, managed portrait and does not bundle other resources. CHARX exports V3 metadata with the portrait and supported, declared assets already in Nyx storage, including static images and WOFF/WOFF2. Package export rejects unresolved local references rather than emitting a broken package.
+- Original metadata is authoritative; later session overrides and workshop worldbook edits are not merged. Temporary-catalog cards must be imported normally first.
 - Existing favorites, local tags, combination filters and sorting remain available and independent of export. Their sidecar data is neither exported nor changed. Editing, deletion and chat import/export are separate features.
 
 ## Layering

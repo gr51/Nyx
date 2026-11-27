@@ -28,8 +28,7 @@ import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/variables/global_variable_repository.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_snapshot.dart';
+import '../view_models/chat_variable_view.dart';
 import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
@@ -72,10 +71,9 @@ import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// 当前会话变量 owner 提供的快照和消息显示 key 对应的真实 swipe 地址。
 /// 尚未绑定当前会话时返回 null；变量变更由宿主触发页面重建。
-typedef ReadChatCompatibilityVariables = ({
-  VariableSnapshot snapshot,
-  Map<String, VariableAddress> messageVariables,
-})? Function(ChatSession session);
+typedef ReadChatCompatibilityVariables = ChatCompatibilityVariables? Function(
+  ChatSession session,
+);
 
 /// Chat presentation and overlays; the app owns all destination navigation.
 class ChatPage extends StatefulWidget {
@@ -1133,19 +1131,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           wrapTranscript: (transcript, {required active}) {
             final current = model?.currentSession;
             if (model == null || current == null) return transcript;
-            final variables = widget.readCompatibilityVariables?.call(current);
             final showSurface = active &&
+                !_batchSelecting &&
                 !_searchOpen &&
                 _bookmarks?.target == null &&
                 context.nyx.layoutMode != NyxLayoutMode.galgame &&
                 (ModalRoute.isCurrentOf(context) ?? true);
             return ChatCompatibilitySurface(
               chat: model,
+              characters: widget.characterRepository,
               display: _display,
               fallback: transcript,
               active: showSurface,
-              variables: variables?.snapshot,
-              messageVariables: variables?.messageVariables ?? const {},
+              readVariables: (session, keys) =>
+                  widget.readCompatibilityVariables?.call(session) ??
+                  model.readCompatibilityVariables(session, keys),
             );
           },
           messages: presentChatMessages(

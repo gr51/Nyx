@@ -1,4 +1,4 @@
-// 登记应用自有的离线文档样式，不冒充第三方 CDN 库或自动联网获取资源。
+// 登记自有文档样式和本角色托管的离线素材，从不请求第三方资源。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -18,9 +18,13 @@ pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 ''',
 };
 
-CompatibilityAssets compatibilityOfflineAssets() => CompatibilityAssets(
+CompatibilityAssets compatibilityOfflineAssets({
+  Map<String, Uint8List> characterResources = const {},
+}) => CompatibilityAssets(
   files: {
     for (final entry in compatibilityOfflineTextResources.entries)
       entry.key: Uint8List.fromList(utf8.encode(entry.value)),
+    for (final entry in characterResources.entries)
+      'character/${entry.key}': entry.value,
   },
 );

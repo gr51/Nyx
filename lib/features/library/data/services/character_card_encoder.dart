@@ -7,12 +7,36 @@ import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_card_decoder.dart';
+import 'character_card_export_resources.dart';
 
 typedef CharacterExportDocument = ({String suggestedName, Uint8List bytes});
 
 CharacterExportDocument encodeCharacterCardExport(
   CharacterCard card, {
   Uint8List? sourceDocument,
+}) {
+  final metadata = encodeCharacterExportMetadata(
+    card,
+    sourceDocument: sourceDocument,
+    format: CharacterExportFormat.json,
+  );
+  return (suggestedName: metadata.suggestedName, bytes: metadata.bytes);
+}
+
+typedef CharacterExportMetadata = ({
+  String suggestedName,
+  Uint8List bytes,
+  CharacterCardFormat cardFormat,
+  String? charxPortraitPath,
+  Set<String> charxAssetPaths,
+});
+
+CharacterExportMetadata encodeCharacterExportMetadata(
+  CharacterCard card, {
+  Uint8List? sourceDocument,
+  required CharacterExportFormat format,
+  bool hasPortrait = true,
+  Set<String> hostedPaths = const {},
 }) {
   try {
     final Map<String, dynamic> document;
@@ -32,15 +56,31 @@ CharacterExportDocument encodeCharacterCardExport(
     if (document['data'] case final Map<String, dynamic> data) {
       _removePrivateFields(data);
     }
-    final safe = _publicValue(document, 0);
+    final safe = _publicValue(document, 0) as Map<String, Object?>;
+    final isJson = format == CharacterExportFormat.json;
+    final projection = isJson
+        ? null
+        : projectCharacterExportResources(
+            safe,
+            format,
+            hasPortrait: hasPortrait,
+            hostedPaths: hostedPaths,
+          );
     final output = _BoundedExportBytes();
-    final encoder = JsonUtf8Encoder('  ').startChunkedConversion(output);
-    encoder.add(safe);
+    final encoder = JsonUtf8Encoder(isJson ? '  ' : null)
+        .startChunkedConversion(output);
+    encoder.add(projection?.document ?? safe);
     encoder.close();
     output.add(const [10]);
     final bytes = output.bytes.takeBytes();
     final exported = decodeCharacterDocument(bytes, id: card.id);
-    return (suggestedName: _fileName(exported.name), bytes: bytes);
+    return (
+      suggestedName: _fileName(exported.name, format),
+      bytes: bytes,
+      cardFormat: exported.format,
+      charxPortraitPath: projection?.portraitPath,
+      charxAssetPaths: projection?.assetPaths ?? const <String>{},
+    );
   } on CharacterImportException catch (error) {
     throw CharacterExportException(
       error.issue == CharacterImportIssue.fileTooLarge
@@ -139,18 +179,12 @@ Object? _publicValue(Object? value, int depth, {String? field}) {
     };
   }
   if (value is List) {
-    return [for (final item in value) _publicValue(item, depth + 1)];
+    return [for (final item in value) _publicValue(item, depth + 1, field: field)];
   }
   // Author text and regex syntax are not file metadata. Only strip paths from
   // explicit resource-location fields; never erase a whole authored paragraph.
   if (value is String &&
-      const {
-        'uri',
-        'url',
-        'path',
-        'src',
-        'href',
-      }.contains(field?.toLowerCase()) &&
+      characterResourceLocationFields.contains(field?.toLowerCase()) &&
       _localPath(value)) {
     return '';
   }
@@ -181,10 +215,12 @@ bool _privateKey(String key) => const {
   'sourcepath',
   'apikey',
   'apikeys',
+  'xapikey',
   'authorization',
+  'proxyauthorization',
   'accesstoken',
   'refreshtoken',
-}.contains(key.replaceAll('_', '').toLowerCase());
+}.contains(key.replaceAll('_', '').replaceAll('-', '').toLowerCase());
 
 bool _localPath(String value) {
   final text = value.trim();
@@ -196,7 +232,7 @@ bool _localPath(String value) {
       ).hasMatch(text);
 }
 
-String _fileName(String name) {
+String _fileName(String name, CharacterExportFormat format) {
   var stem = name
       .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f\x7f]'), '_')
       .replaceAll(RegExp(r'^[.\s]+|[.\s]+$'), '');
@@ -208,5 +244,5 @@ String _fileName(String name) {
       ).hasMatch(stem)) {
     stem = 'character';
   }
-  return '$stem.json';
+  return '$stem.${format.name}';
 }

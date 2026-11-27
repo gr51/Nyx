@@ -1,10 +1,11 @@
-// 管理单会话兼容面的租约、合并动态投影、只读诊断及安全释放。
+// 管理单会话卡片面的租约、动态投影、点击提案和释放。
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'compatibility_action.dart';
 import 'compatibility_assets.dart';
 import 'compatibility_failure.dart';
 import 'compatibility_projection.dart';
@@ -40,6 +41,7 @@ class CompatibilitySurface {
     required CompatibilityProjection projection,
     required this.assets,
     required this.isCurrent,
+    this.onAction,
   }) : _projection = projection {
     if (!isCompatibilityIdentifier(sessionId) || epoch < 0 || epoch > 9007199254740991) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
@@ -50,6 +52,7 @@ class CompatibilitySurface {
   final int epoch;
   final CompatibilityAssets assets;
   final bool Function() isCurrent;
+  final ValueChanged<CompatibilityAction>? onAction;
   CompatibilityProjection _projection;
   CompatibilityProjection? _sent;
   static final _leases = <String, CompatibilitySurface>{};
@@ -63,6 +66,7 @@ class CompatibilitySurface {
   Future<bool>? _syncing;
   int _generation = 0;
   int _revision = 1;
+  int _sentRevision = 0;
   bool _disposed = false;
   bool _starting = false;
 
@@ -105,9 +109,10 @@ class CompatibilitySurface {
         while (_ready && !(_sent?.sameAs(_projection) ?? false)) {
           final projection = _projection;
           final generation = _generation;
+          final revision = ++_revision;
           final result = await _channel!.invokeMethod<Object?>('syncProjection', {
             ..._scope,
-            'revision': ++_revision,
+            'revision': revision,
             'frames': [for (final frame in projection.frames) frame.toPlatform()],
           });
           if (!_ready || _generation != generation || result != true) {
@@ -115,6 +120,7 @@ class CompatibilitySurface {
             break;
           }
           _sent = projection;
+          _sentRevision = revision;
         }
       } on MissingPluginException {
         accepted = false;
@@ -137,6 +143,7 @@ class CompatibilitySurface {
     final projection = _projection;
     _revision = 1;
     _sent = projection;
+    _sentRevision = _revision;
     failure = null;
     documents = const [];
     _state.value = CompatibilitySurfaceState.loading;
@@ -202,8 +209,34 @@ class CompatibilitySurface {
       } on FormatException {
         // 诊断不携带正文，损坏的非必要报告直接丢弃。
       }
+    } else if (call.method == 'cardAction') {
+      _proposeAction(value);
     }
     return null;
+  }
+
+  void _proposeAction(Map<dynamic, dynamic> value) {
+    final callback = onAction;
+    final sent = _sent;
+    if (callback == null || sent == null || !_ready ||
+        value['revision'] != _sentRevision || _sentRevision != _revision) return;
+    final kind = switch (value['kind']) {
+      'reply' => CompatibilityActionKind.reply,
+      'continue' => CompatibilityActionKind.continueReply,
+      _ => null,
+    };
+    final text = value['text'];
+    if (kind == null ||
+        (kind == CompatibilityActionKind.reply
+            ? text is! String || text.trim().isEmpty ||
+                text.length > compatibilityReplyTextLimit || text.contains('\u0000')
+            : text != null)) return;
+    for (final frame in sent.frames) {
+      if (frame.messageId == value['id']) {
+        callback(CompatibilityAction(frame: frame, kind: kind, text: text as String?));
+        return;
+      }
+    }
   }
 
   bool _knownFrame(String id) => isCompatibilityIdentifier(id) &&
@@ -266,6 +299,7 @@ class CompatibilitySurface {
     _channel = null;
     _generation++;
     _sent = null;
+    _sentRevision = 0;
     documents = const [];
     if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
     if (channel != null) {

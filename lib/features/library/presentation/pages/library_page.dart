@@ -13,6 +13,7 @@ import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
 
+import '../widgets/character_export_format_dialog.dart';
 import 'character_editor_page.dart';
 import '../widgets/character_removal_dialog.dart';
 
@@ -44,6 +45,7 @@ class _LibraryPageState extends State<LibraryPage> {
   );
   bool _returningSelection = false;
   bool _importing = false;
+  bool _exportFlowOpen = false;
 
   @override
   void initState() {
@@ -52,7 +54,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _import() async {
-    if (_importing || _editing || _viewModel.removalOpen) return;
+    if (_importing || _editing || _exportFlowOpen || _viewModel.removalOpen) {
+      return;
+    }
     _importing = true;
     try {
       final saved = await widget.onImport();
@@ -66,8 +70,13 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _editCharacter([CharacterCard? card]) async {
     final repository = widget.repository;
-    if (repository == null || _editing || _importing || _returningSelection || _viewModel.removalOpen ||
-        _viewModel.exportingId != null || card?.source == TestCharacterSource.test) {
+    if (repository == null ||
+        _editing ||
+        _importing ||
+        _returningSelection ||
+        _viewModel.removalOpen ||
+        _exportFlowOpen ||
+        card?.source == TestCharacterSource.test) {
       return;
     }
     _editing = true;
@@ -83,7 +92,13 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _removeCharacter(CharacterCard card) async {
-    if (_editing || _importing || _returningSelection || !_viewModel.beginRemoval(card)) return;
+    if (_editing ||
+        _importing ||
+        _returningSelection ||
+        _exportFlowOpen ||
+        !_viewModel.beginRemoval(card)) {
+      return;
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     try {
       await showDialog<void>(context: context, barrierDismissible: false,
@@ -94,31 +109,61 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   void _selectCharacter(CharacterCard card) {
-    if (_returningSelection || _editing || _viewModel.removalOpen || _viewModel.exportingId != null) return;
+    if (_returningSelection || _editing || _viewModel.removalOpen || _exportFlowOpen) {
+      return;
+    }
     _returningSelection = true;
     FocusManager.instance.primaryFocus?.unfocus();
     widget.onSelect(card);
   }
 
-  Future<void> _exportCharacter(CharacterCard card) async {
+  Future<void> _exportCharacter(
+    CharacterCard card, {
+    CharacterExportFormat? format,
+  }) async {
+    if (_exportFlowOpen || _importing || _editing || _returningSelection ||
+        _viewModel.removalOpen) {
+      return;
+    }
+    _exportFlowOpen = true;
     FocusManager.instance.primaryFocus?.unfocus();
+    var selected = format ?? CharacterExportFormat.json;
     try {
-      final result = await _viewModel.exportCard(card);
+      if (format == null && _viewModel.canChooseExportFormat) {
+        final supportsCharx = await _viewModel.canExportCharx(card);
+        if (!mounted) return;
+        final choice = await chooseCharacterExportFormat(
+          context,
+          supportsManagedPortrait:
+              card.source == TestCharacterSource.imported && card.portraitPath != null,
+          supportsCharx: supportsCharx,
+        );
+        if (!mounted || choice == null) return;
+        selected = choice;
+      }
+      final result = await _viewModel.exportCard(card, format: selected);
       if (!mounted || result != CharacterExportResult.saved) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已导出角色卡')),
       );
     } on CharacterExportException catch (error) {
       if (!mounted) return;
+      final changeFormat = selected != CharacterExportFormat.json &&
+          _viewModel.canChooseExportFormat &&
+          characterExportCanChangeFormat(error.issue);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(characterExportFailureMessage(error.issue)),
           action: SnackBarAction(
-            label: '重试',
-            onPressed: () => unawaited(_exportCharacter(card)),
+            label: changeFormat ? '更换格式' : '重试',
+            onPressed: () => unawaited(
+              _exportCharacter(card, format: changeFormat ? null : selected),
+            ),
           ),
         ),
       );
+    } finally {
+      _exportFlowOpen = false;
     }
   }
 

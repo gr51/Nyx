@@ -1,4 +1,4 @@
-// 校验并备份导入角色卡、头像和整理侧车，排除删除标记与内置角色。
+// 校验并备份导入角色卡、头像、离线素材和整理侧车，排除已删除和内置角色。
 import 'dart:io';
 
 import 'package:nyx/core/storage/file_backup_participant.dart';
@@ -7,6 +7,7 @@ import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_card_decoder.dart';
+import 'character_offline_assets.dart';
 import 'character_organization_mapper.dart';
 import 'png_character_metadata.dart';
 
@@ -25,8 +26,14 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
   @override
   bool accepts(String path) {
     final parts = path.split('/');
-    return path == _organization || (parts.length == 3 && parts[0] == 'characters-v1' &&
-      _id.hasMatch(parts[1]) && const {'card.json', 'portrait.png'}.contains(parts[2]));
+    return path == _organization ||
+        (parts.length == 3 &&
+            parts[0] == 'characters-v1' &&
+            _id.stringMatch(parts[1]) == parts[1] &&
+            (parts[2] == 'card.json' ||
+                parts[2] == characterOfflinePortraitName ||
+                (parts[1].startsWith('import-') &&
+                    parts[2] == CharacterOfflineAssetDocument.fileName)));
   }
   @override
   String recordKey(String path) => path == _organization ? path : path.substring(0, path.lastIndexOf('/'));
@@ -67,9 +74,19 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
     if (card == null) {
       throw const FormatException('Missing character document');
     }
-    decodeCharacterDocument(await readBackupJsonFile(card, maxCardDocumentBytes), id: prefix.split('/').last);
-    if (files['$prefix/portrait.png'] case final portrait?) {
-      inspectCharacterPng(await readBackupFile(portrait, maxCardFileBytes), readMetadata: false);
+    final source = await readBackupJsonFile(card, maxCardDocumentBytes);
+    decodeCharacterDocument(source, id: prefix.split('/').last);
+    if (files['$prefix/$characterOfflinePortraitName'] case final portrait?) {
+      inspectCharacterPng(
+        await readBackupFile(portrait, maxCardFileBytes),
+        readMetadata: false,
+      );
+    }
+    if (files['$prefix/${CharacterOfflineAssetDocument.fileName}'] case final assets?) {
+      CharacterOfflineAssetDocument.decode(
+        await readBackupFile(assets, CharacterOfflineAssetDocument.maxDocumentBytes),
+        source,
+      );
     }
   }
 }

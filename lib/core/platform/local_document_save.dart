@@ -19,6 +19,7 @@ typedef SaveLocalDocument = Future<LocalDocumentSaveResult> Function({
 });
 
 const _channel = MethodChannel('app.nyx/local_documents');
+const maxLocalDocumentSaveBytes = 8 * 1024 * 1024;
 
 Future<LocalDocumentSaveResult> saveLocalDocument({
   required String suggestedName,
@@ -30,6 +31,8 @@ Future<LocalDocumentSaveResult> saveLocalDocument({
       suggestedName.endsWith('.json') || suggestedName.endsWith('.jsonl'),
     'text/plain' => suggestedName.endsWith('.txt'),
     'text/markdown' => suggestedName.endsWith('.md'),
+    'image/png' => suggestedName.endsWith('.png'),
+    'application/octet-stream' => suggestedName.endsWith('.charx'),
     _ => false,
   };
   if (suggestedName.trim().isEmpty ||
@@ -39,7 +42,7 @@ Future<LocalDocumentSaveResult> saveLocalDocument({
       ) ||
       !allowedExtension ||
       bytes.isEmpty ||
-      bytes.length > 8 * 1024 * 1024) {
+      bytes.length > maxLocalDocumentSaveBytes) {
     throw const LocalDocumentSaveException(LocalDocumentSaveIssue.failed);
   }
   try {

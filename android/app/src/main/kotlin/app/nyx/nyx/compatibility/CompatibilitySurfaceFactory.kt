@@ -1,5 +1,4 @@
-// 注册单会话 Android 文档面并管理 WebView 生命周期和固定通道。
-// 注册每会话唯一兼容面，隔离 WebView 生命周期并仅通过固定命令读取宿主结果。
+// 注册每会话唯一的 Android 卡片面，隔离 WebView 生命周期并转交固定宿主命令。
 package app.nyx.nyx.compatibility
 
 import android.annotation.SuppressLint
@@ -353,7 +352,8 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     rejectUnless(decoded is JSONObject)
                     val status = decoded as JSONObject
                     rejectUnless(status.optLong("revision", -1) == current.revision)
-                    val frames = status.optJSONArray("frames") ?: throw CompatibilityRejection("failed")
+                    status.optJSONObject("action")?.let { relayAction(current, it) }
+                    val frames = status.optJSONArray("frames") ?: return@evaluateJavascript
                     rejectUnless(frames.length() <= 16)
                     val reports = JSONArray()
                     for (index in 0 until frames.length()) {
@@ -381,6 +381,22 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 }
             }
         } catch (_: Exception) { sampling = false }
+    }
+
+    private fun relayAction(current: CompatibilityResources, action: JSONObject) {
+        val id = action.opt("id") as? String ?: return
+        val url = action.opt("url") as? String ?: return
+        if (current.frameUrl(id) != url) return
+        val kind = action.opt("kind") as? String ?: return
+        val text = action.opt("text") as? String
+        when (kind) {
+            "reply" -> if (text.isNullOrBlank() || text.length > 2048 || '\u0000' in text) return
+            "continue" -> if (text != null) return
+            else -> return
+        }
+        channel.invokeMethod("cardAction", current.scope + mapOf(
+            "id" to id, "revision" to current.revision, "kind" to kind, "text" to text,
+        ))
     }
 
     private fun fail(reason: String = "failed") {

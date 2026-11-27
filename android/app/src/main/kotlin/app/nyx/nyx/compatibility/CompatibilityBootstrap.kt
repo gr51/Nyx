@@ -1,5 +1,4 @@
-// 执行自有宿主脚本，增量更新不可信静态文档并监测资源与文档尺寸。
-// 自有宿主脚本管理静态文档的增量刷新、只读文本变量、测高和诊断，不执行卡片脚本。
+// 自有宿主脚本管理卡片投影、离线资源、测高和点击提案，不执行卡片脚本。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONObject
@@ -86,8 +85,31 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       restoreScroll(saved);
     });
   };
+  const characterPrefix = '${CompatibilityResources.ASSET_ORIGIN}/assets/character/';
+  const localAsset = raw => {
+    if (!raw) return null;
+    const name = raw.trim().replace(/^(?:embed(?:d)?ed:\/\/|__asset:|\.\/|\/)/i, '');
+    const url = characterPrefix + name;
+    return assets.has(url) ? url : null;
+  };
+  const localImage = raw => {
+    const url = localAsset(raw);
+    return url && /\.(png|jpe?g|webp|gif)$/.test(url) ? url : null;
+  };
+  const mapImage = (element, attr) => {
+    const url = localImage(element.getAttribute(attr));
+    if (!url) return false;
+    if (attr === 'xlink:href') element.setAttributeNS('http://www.w3.org/1999/xlink', attr, url);
+    else element.setAttribute(attr, url);
+    return true;
+  };
+  const mapCssAssets = value => value.replace(
+    /url\(\s*(['"]?)([^)'"\s]+)\1\s*\)/gi, (original, _, ref) => {
+      const url = localAsset(ref);
+      return url ? 'url("' + url + '")' : original;
+    });
   const resource = (slot, raw, base) => {
-    if (!raw || raw.trim().startsWith('#')) return;
+    if (!raw || raw.trim().startsWith('#') || localAsset(raw)) return;
     try {
       if (!assets.has(new URL(raw.trim(), base).href)) issue(slot, 'missing_resource');
     } catch (_) { issue(slot, 'missing_resource'); }
@@ -105,18 +127,16 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       if (rule.style) {
         for (const name of Array.from(rule.style)) {
           const value = rule.style.getPropertyValue(name);
-          cssResources(slot, value, base);
-          // URL 内容保持原样；视口数值只在普通 CSS 声明中改写。
-          if (!/url\(/i.test(value)) {
-            const next = viewportUnits(value);
-            if (next !== value) rule.style.setProperty(name, next, rule.style.getPropertyPriority(name));
-          }
+          const next = /url\(/i.test(value) ? mapCssAssets(value) : viewportUnits(value);
+          cssResources(slot, next, base);
+          if (next !== value) rule.style.setProperty(name, next, rule.style.getPropertyPriority(name));
         }
       }
       if (rule.href) resource(slot, rule.href, base);
       if (rule.cssRules) styleRules(slot, rule.cssRules, base);
     }
   };
+${compatibilityCardActions}
   const prepare = slot => {
     const frame = slot.frame, doc = frame.contentDocument, tables = slot.variables;
     const html = doc.documentElement;
@@ -148,23 +168,36 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       if (element.matches('script:not([type="application/json"]):not([type="application/ld+json"]),iframe,frame,object,embed,form,meta[http-equiv="refresh"]'))
         issue(slot, 'unsupported_document');
       for (const attr of Array.from(element.attributes)) {
-        if (/^on/i.test(attr.name) || /^javascript:/i.test(attr.value.trim()))
-          issue(slot, 'unsupported_document');
+        if ((/^on/i.test(attr.name) && !(attr.name === 'onclick' && legacyReply(attr.value) !== null)) ||
+            /^javascript:/i.test(attr.value.trim())) issue(slot, 'unsupported_document');
       }
+      let mappedImage = false;
       if (element.matches('img,source,script,video,audio,input[type="image"]')) {
+        if (element.matches('img,source,input[type="image"]')) mappedImage = mapImage(element, 'src');
+        if (element.matches('video')) mapImage(element, 'poster');
         resource(slot, element.getAttribute('src'), slot.url);
         resource(slot, element.getAttribute('poster'), slot.url);
         const srcset = element.getAttribute('srcset');
-        if (srcset) srcset.split(',').forEach(value => resource(slot, value.trim().split(/\s+/)[0], slot.url));
+        if (srcset) {
+          const next = srcset.split(',').map(value => {
+            const ref = value.trim().split(/\s+/)[0];
+            const url = element.matches('img,source') ? localImage(ref) : null;
+            if (url) { mappedImage = true; return value.replace(ref, url); }
+            resource(slot, ref, slot.url);
+            return value;
+          }).join(',');
+          if (next !== srcset) element.setAttribute('srcset', next);
+        }
       }
       if (element.matches('link[href]')) resource(slot, element.getAttribute('href'), slot.url);
-      if (element.matches('svg image')) resource(slot, element.getAttribute('href') || element.getAttribute('xlink:href'), slot.url);
-      if (element.matches('style')) cssResources(slot, element.textContent, slot.url);
-      if (element.hasAttribute('style')) {
-        cssResources(slot, element.getAttribute('style'), slot.url);
-        styleRules(slot, [{style: element.style}], slot.url);
+      if (element.matches('svg image')) {
+        const attr = element.hasAttribute('href') ? 'href' : 'xlink:href';
+        mapImage(element, attr);
+        resource(slot, element.getAttribute(attr), slot.url);
       }
-      if (element.matches('img') && element.getAttribute('src') && element.complete && !element.naturalWidth)
+      if (element.matches('style')) cssResources(slot, element.textContent, slot.url);
+      if (element.hasAttribute('style')) styleRules(slot, [{style: element.style}], slot.url);
+      if (!mappedImage && element.matches('img[src]') && element.complete && !element.naturalWidth)
         issue(slot, 'missing_resource');
       if (element.matches('link[rel="stylesheet"]') && !element.sheet)
         issue(slot, 'missing_resource');
@@ -207,10 +240,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     doc.addEventListener('load', slot.onChange, true);
     doc.addEventListener('toggle', slot.onChange, true);
     doc.addEventListener('error', slot.onError, true);
-    slot.onClick = event => {
-      if (event.target.closest && event.target.closest('a[href]')) event.preventDefault();
-    };
-    doc.addEventListener('click', slot.onClick, true);
+    attachCardActions(slot, doc, frame);
     if (doc.fonts) doc.fonts.ready.then(() => {
       if (slot.frame !== frame) return;
       for (const font of doc.fonts) if (font.status === 'error') issue(slot, 'missing_resource');
@@ -228,7 +258,9 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       doc.removeEventListener('toggle', slot.onChange, true);
       doc.removeEventListener('error', slot.onError, true);
       doc.removeEventListener('click', slot.onClick, true);
+      doc.removeEventListener('keydown', slot.onKey, true);
     } catch (_) {}
+    slot.onClick = slot.onKey = null;
     slot.frame.remove(); slot.frame = null; slot.loaded = false;
     slot.variables = null; dirty = true;
     return true;
@@ -293,11 +325,13 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
         viewport = args.height; schedule(); return true;
       }
       if (method === 'readStatus') {
-        if (!dirty) return null;
-        dirty = false;
-        return {revision, frames: Array.from(slots.values()).map(slot => ({
+        const action = takeCardAction();
+        if (!dirty && !action) return null;
+        const frames = dirty ? Array.from(slots.values()).map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues), height: slot.height
-        }))};
+        })) : null;
+        dirty = false;
+        return {revision, frames, action};
       }
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);
