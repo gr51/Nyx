@@ -20,13 +20,13 @@ The inspected `file_selector_android` 0.5.2+11 does not provide the needed save-
 
 ## Archive evidence consulted before implementation
 
-Paths below are relative to `E:/Project/yetan-learning-archive/Tavern-App-Assessment/`. These were targeted behavioral references only; no upstream source or assets were copied.
+Paths below are relative to `E:/Project/yetan-learning-archive/`. These were targeted behavioral references only; no upstream source or assets were copied.
 
-- SillyTavern snapshot `06bde939`: `source/SillyTavern/src/endpoints/characters.js:1646` and `source/SillyTavern/src/endpoints/characters.js:498` demonstrate explicit JSON export and removal of private chat/favorite state.
-- TauriTavern snapshot `85dc9908`: `source/TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:544` and `source/TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:820` use stored card JSON for export and sanitize it.
-- Liyuan snapshot `f7a14154`: `source/Liyuan/skills/card-authoring/references/export.md:1` documents preserving embedded lorebooks and unsupported public extensions while excluding internal state.
-- dsh-tavern snapshot `f480b3c5`: `source/dsh-tavern/tavern-plugin/lib/domain/dsh-card-export.js:1`, `source/dsh-tavern/tavern-plugin/lib/domain/card-export-settings.js:1` and `source/dsh-tavern/tavern-plugin/lib/domain/dsh-card-export-projection.js:1` export a copy and exclude player-local stage choices.
-- For portraitless CHARX, `source/SillyTavern/src/charx.js:66` reads root `card.json` and falls back to the reader's default avatar without an embedded icon. `source/dsh-tavern/tavern-plugin/lib/domain/card-archive.js:97` reads the same root entry, and `source/dsh-tavern/tavern-plugin/lib/domain/card-assets.js:277` writes V3 metadata plus optional files, using `ccdefault:` when no cover is available.
+- SillyTavern snapshot `06bde939`: `SillyTavern/src/endpoints/characters.js:1646` and `SillyTavern/src/endpoints/characters.js:498` demonstrate explicit JSON export and removal of private chat/favorite state.
+- TauriTavern snapshot `85dc9908`: `TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:544` and `TauriTavern/src-tauri/crates/tt-application/src/services/character_service.rs:820` use stored card JSON for export and sanitize it.
+- Liyuan snapshot `f7a14154`: `Liyuan/skills/card-authoring/references/export.md:1` documents preserving embedded lorebooks and unsupported public extensions while excluding internal state.
+- dsh-tavern snapshot `f480b3c5`: `dsh-tavern/tavern-plugin/lib/domain/dsh-card-export.js:1`, `dsh-tavern/tavern-plugin/lib/domain/card-export-settings.js:1` and `dsh-tavern/tavern-plugin/lib/domain/dsh-card-export-projection.js:1` export a copy and exclude player-local stage choices.
+- For portraitless CHARX, `SillyTavern/src/charx.js:66` reads root `card.json` and falls back to the reader's default avatar without an embedded icon. `dsh-tavern/tavern-plugin/lib/domain/card-archive.js:97` reads the same root entry, and `dsh-tavern/tavern-plugin/lib/domain/card-assets.js:277` writes V3 metadata plus optional files, using `ccdefault:` when no cover is available.
 
 ## Changed paths
 

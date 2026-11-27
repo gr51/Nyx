@@ -6,13 +6,9 @@
 
 ## 1. 审查范围
 
-- 应用：Nyx，Flutter Android，工作目录 `E:/Project/yetan`。
+- 应用：Nyx，Flutter Android，工作目录 `E:/Project/Nyx`。
 - 主链路：首次引导 → 角色库/导入 → 模型连接 → 聊天 → 会话侧栏 → 工坊/设置/管理页。
-- 参照：Tavo 1.12 实机笔记与截图，位于 `E:/Project/yetan-learning-archive/`：
-  - `tavo-ui-study-2026-11-22.md`
-  - `tavo-page-map-2026-11-22.md`
-  - `tavo-button-crawl-2026-11-22.md`
-  - `tavo-ui-study-2026-11-22/button-crawl-2026-11-22/139_chat.png`
+- 参照：Tavo 1.12 实机截图，位于 `E:/Project/yetan-learning-archive/tavo-screenshots/`（例如 `139_chat.png`）。
 - 对照原则：仅采用交互、信息结构和可发现性作为行为参照，不复制 Tavo 资产、配色或超出当前授权范围的 feature。
 - 项目约定：`CLAUDE.md`；Android only；聊天页入口属于当前会话，共享配置由工坊/设置管理；正常保存静默，只有失败才提示。
 
@@ -74,7 +70,7 @@
   - 状态文字：`#7A6D5E` on `#EFE8DC` = 4.13:1；换用 `nyx.text` = 12.54:1。
   - Composer 边框：`#F3F3F6` on `#FFFFFF` = 1.11:1。
   - 表单输入边框：`#E5E5EA` on `#FFFFFF` = 1.26:1。
-- Tavo 对照依据：`tavo-ui-study-2026-11-22.md:52-214`、`tavo-page-map-2026-11-22.md:100-142`、`tavo-button-crawl-2026-11-22.md:69-95`、截图 `139_chat.png`。
+- Tavo 对照依据：`E:/Project/yetan-learning-archive/tavo-screenshots/139_chat.png` 等截图。
 - 未验证：TalkBack 焦点顺序、200% 字体缩放、键盘弹出后的布局、真实删除/恢复写入、所有二级编辑页的运行时状态、首启模型链路未在当前 emulator 中完整重放。
 
 ## 6. Verdict

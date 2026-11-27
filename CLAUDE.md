@@ -48,7 +48,7 @@ lib/
 
 ## 功能开发与文件说明
 
-- 每次实现功能前，先对照用户指定的 SillyTavern、TauriTavern、梨园 Liyuan、dsh-tavern 参考项目；现有学习资料在 `E:/Project/yetan-learning-archive/Tavern-App-Assessment/`，移动交互也可对照同归档下的 Tavo 页面笔记。针对当前功能查阅对应行为与关键片段，不重新遍历整套项目；不复制受许可限制的源码或资产。
+- 每次实现功能前，先对照用户指定的 SillyTavern、TauriTavern、梨园 Liyuan、dsh-tavern 参考项目；参考源码在 `E:/Project/yetan-learning-archive/` 根目录，Tavo 截图在 `tavo-screenshots/`，酒馆兼容调研在 `tavern-compat-research/`。针对当前功能查阅对应行为与关键片段，不重新遍历整套项目；不复制受许可限制的源码或资产。
 - 功能文件细分职责：领域模型、存储映射、请求/文件实现、写入调度、ViewModel、页面和组件分别落位；不将复杂功能集中塞进页面或一个大文件。
 - 优先复用已有组件与逻辑。仅一个 feature 使用的能力留在该 feature；两个以上 feature 确实共用的组件或无业务功能按既有分层抽到公共层，避免重复实现和提前泛化。
 - 所有自有源码文件第一行添加中文注释，明确文件的功能与作用；现有源码也统一补齐，新增和修改时继续保持。使用对应语言的注释语法，不改生成文件、第三方源码或二进制；XML 声明必须在首行时，说明紧随声明。JSON 等不允许注释的格式不插入非法注释。

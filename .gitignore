@@ -51,3 +51,4 @@ app.*.map.json
 .ace-tool/
 .claude/
 .test-artifacts/
+.nyx-diag/
