@@ -3,6 +3,7 @@ enum PluginCapability {
   storageLocal('storage.local', '插件独立本地存储'),
   uiRender('ui.render', '呈现界面'),
   chatRead('chat.read', '读取会话'),
+  chatGenerate('chat.generate', '请求模型生成（每次确认）'),
   variablesRead('variables.read', '读取变量'),
   variablesWrite('variables.write', '修改变量');
 
@@ -17,5 +18,6 @@ abstract final class PluginApi {
     PluginCapability.storageLocal,
     PluginCapability.uiRender,
     PluginCapability.chatRead,
+    PluginCapability.chatGenerate,
   };
 }

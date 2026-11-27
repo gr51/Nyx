@@ -14,6 +14,8 @@ import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import org.json.JSONObject
 
+private const val maxGenerationText = 1024 * 1024
+
 class LocalPluginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
         LocalPluginView(context, MethodChannel(messenger, "$TYPE/$viewId"))
@@ -32,7 +34,8 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
     private var web: WebView? = null
     private var resources: PluginResources? = null
     private var ready = false
-    private var pending = mutableSetOf<Int>()
+    private val pending = mutableSetOf<Int>()
+    private var generationId: Int? = null
     private val deadline = Runnable { fail("activation_timeout") }
 
     init {
@@ -52,6 +55,17 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                         require(payload.toString().length <= 262144)
                         if (m.getString("name") == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
                         deliver(m.put("kind", "event"))
+                    }
+                    "generationDelta" -> {
+                        val m = JSONObject(call.arguments as String)
+                        val r = resources ?: error("inactive")
+                        val id = m.opt("id") as? Int
+                        val text = m.getString("text")
+                        if (ready && r.matches(m) && "chat.generate" in r.capabilities &&
+                            id != null && generationId == id && text.length <= maxGenerationText) {
+                            deliver(JSONObject().put("kind", "generationDelta")
+                                .put("id", id).put("text", text))
+                        }
                     }
                     "stop" -> {
                         if (resources?.matches(JSONObject(call.arguments as String)) == true) stop()
@@ -138,9 +152,18 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                 main.removeCallbacks(deadline); ready = true; state(r, "ready")
             }
             "failed" -> if (cap == "ui.render") fail("plugin_failed")
+            "generate", "generateRaw" -> {
+                if (cap == "chat.generate") generate(r, m)
+            }
+            "stopGeneration" -> {
+                val id = m.opt("id") as? Int ?: return
+                if (cap == "chat.generate" && ready && id == generationId) {
+                    channel.invokeMethod("generation", m.toString())
+                }
+            }
             "get", "set" -> {
                 val id = m.opt("id") as? Int ?: return
-                if (cap != "storage.local" || id <= 0 || id in pending) return
+                if (cap != "storage.local" || id <= 0 || id in pending || id == generationId) return
                 val key = m.opt("key") as? String
                 val value = m.opt("value") as? String
                 if (pending.size >= 16 || key == null || !PluginResources.kvKey.matches(key) ||
@@ -163,8 +186,38 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
         }
     }
 
-    private fun reply(id: Int, ok: Boolean, value: String?) = deliver(JSONObject().apply {
+    private fun generate(r: PluginResources, request: JSONObject) {
+        val id = request.opt("id") as? Int ?: return
+        if (id <= 0 || id == generationId || id in pending) return
+        if (!ready || request.optJSONObject("config") == null) {
+            reply(id, false, null, "invalid_parameters")
+            return
+        }
+        if (generationId != null) {
+            reply(id, false, null, "generation_busy")
+            return
+        }
+        generationId = id
+        channel.invokeMethod("generation", request.toString(), object : MethodChannel.Result {
+            override fun success(result: Any?) {
+                if (resources !== r || generationId != id) return
+                generationId = null
+                val text = result as? String
+                val ok = text != null && text.length <= maxGenerationText
+                reply(id, ok, if (ok) text else null)
+            }
+            override fun error(code: String, message: String?, details: Any?) {
+                if (resources !== r || generationId != id) return
+                generationId = null
+                reply(id, false, null, code)
+            }
+            override fun notImplemented() = error("generation_unavailable", null, null)
+        })
+    }
+
+    private fun reply(id: Int, ok: Boolean, value: String?, error: String? = null) = deliver(JSONObject().apply {
         put("kind", "reply"); put("id", id); put("ok", ok); put("value", value ?: JSONObject.NULL)
+        if (error != null) put("error", error)
     })
     private fun deliver(m: JSONObject) {
         web?.evaluateJavascript("window.__nyxReceive(JSON.parse(${jsString(m.toString())}))", null)
@@ -179,7 +232,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
     private fun stop() {
         main.removeCallbacks(deadline)
         val view = web
-        resources = null; web = null; ready = false; pending.clear()
+        resources = null; web = null; ready = false; pending.clear(); generationId = null
         if (view != null) {
             frame.removeView(view)
             view.removeJavascriptInterface("NyxBridge")

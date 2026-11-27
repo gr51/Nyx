@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_host.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -63,6 +65,8 @@ import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
+import 'chat_plugin_generation.dart';
+import '../../domain/services/chat_request_byte_estimator.dart';
 import 'chat_message_edit.dart';
 import 'chat_message_target.dart';
 import 'chat_persona_binding.dart';
@@ -132,6 +136,7 @@ final class ChatViewModel extends ChangeNotifier
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
   ChatGenerationAttempt? _attempt;
+  ChatPluginGeneration? _pluginGeneration;
   ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
@@ -629,6 +634,80 @@ final class ChatViewModel extends ChangeNotifier
       !_pluginGrantSaves.containsKey(token.sessionId) &&
       currentSession!.pluginGrants.contains(grant);
 
+  bool canStartPluginGeneration(ChatSessionSettingsToken token, ChatPluginGrant grant) =>
+      grant.capabilities.contains('chat.generate') &&
+      isPluginGrantActive(token, grant) &&
+      canChangeModel && _memorySummary == null;
+
+  ChatPluginGenerationOperation? startPluginGeneration({
+    required ChatSessionSettingsToken token,
+    required ChatPluginGrant grant,
+    required String instanceId,
+    required int expectedRevision,
+    required String input,
+    List<ChatMessage>? rawMessages,
+    required bool Function() isRendererCurrent,
+    void Function(String)? onDelta,
+  }) {
+    final session = currentSession;
+    if (session == null || session.revision != expectedRevision ||
+        !canStartPluginGeneration(token, grant) || !isRendererCurrent()) {
+      return null;
+    }
+    final raw = rawMessages == null ? null : List<ChatMessage>.unmodifiable(rawMessages);
+    late final ChatPluginGeneration job;
+    bool current() => identical(_pluginGeneration, job) &&
+        identical(currentSession, session) && session.revision == expectedRevision &&
+        isPluginGrantActive(token, grant) && isRendererCurrent();
+    job = ChatPluginGeneration(
+      scope: KernelGenerationScope(
+        sessionId: session.id,
+        frameId: instanceId,
+        epoch: token.epoch,
+        capability: grant,
+        targetTurnId: session.turns.lastOrNull?.id ?? 'opening',
+      ),
+      revision: expectedRevision,
+      repository: _runner.repository,
+      current: current,
+      flush: () async => session.dirty ? await _saveStable(session) : !session.saveFailed,
+      prepare: (includeHistory) => _preparePluginGeneration(
+        session,
+        revision: expectedRevision,
+        input: input,
+        raw: includeHistory ? null : raw,
+        isCurrent: current,
+      ),
+    );
+    _pluginGeneration = job;
+    _generationEpoch++;
+    _notify();
+    final result = job.run(rawMessages: raw, onDelta: onDelta).whenComplete(() {
+      if (identical(_pluginGeneration, job)) {
+        _pluginGeneration = null;
+        _notify();
+      }
+    });
+    late final Future<void> tracked;
+    tracked = result.then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _generationTasks.remove(tracked));
+    _generationTasks.add(tracked);
+    return ChatPluginGenerationOperation(
+      result: result,
+      cancel: () {
+        if (identical(_pluginGeneration, job) && _cancelPluginGeneration()) _notify();
+      },
+    );
+  }
+
+  bool _cancelPluginGeneration() {
+    final job = _pluginGeneration;
+    if (job == null) return false;
+    _pluginGeneration = null;
+    job.cancel();
+    return true;
+  }
+
   Future<bool> setPluginGrants(
     ChatSessionSettingsToken token,
     Iterable<ChatPluginGrant> values,
@@ -738,7 +817,7 @@ final class ChatViewModel extends ChangeNotifier
   bool get loading => _catalog.loading;
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
-  bool get busy => _attempt != null;
+  bool get busy => _attempt != null || _pluginGeneration != null;
   bool get impersonating => _attempt?.isImpersonation == true;
 
   /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
@@ -800,7 +879,8 @@ final class ChatViewModel extends ChangeNotifier
     }
     final selectionAtLoad = ++_selectionEpoch;
     _settingsEpoch++;
-    if (_cancelMemorySummary()) _notify();
+    final pluginStopped = _cancelPluginGeneration();
+    if (_cancelMemorySummary() || pluginStopped) _notify();
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);
@@ -1054,6 +1134,8 @@ final class ChatViewModel extends ChangeNotifier
     if (_disposed) return;
     final summary = _memorySummary;
     if (summary != null && !summary.isCurrent()) _cancelMemorySummary();
+    final plugin = _pluginGeneration;
+    if (plugin != null && !plugin.isCurrent(plugin.scope)) _cancelPluginGeneration();
     final session = currentSession;
     if (!identical(session, _variableSession)) {
       _variableSession = session;
@@ -1796,23 +1878,113 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
+  Future<KernelGenerationInput> _preparePluginGeneration(
+    ChatSession session, {
+    required int revision,
+    required String input,
+    required List<ChatMessage>? raw,
+    required bool Function() isCurrent,
+  }) async {
+    void checkCurrent() {
+      if (!isCurrent()) throw const ChatFailure(ChatFailureKind.interrupted);
+    }
+
+    try {
+      checkCurrent();
+      final configuration = await _connections.loadConfiguration();
+      checkCurrent();
+      final allocation = ChatRouteAllocation.prepare(
+        configuration: configuration.select(
+          session.modelTarget ?? configuration.currentTarget,
+        ),
+        cursors: session.routingCursors,
+      );
+      if (allocation == null) throw const ChatFailure(ChatFailureKind.notConfigured);
+      if (raw != null) {
+        // 显式顺序不读取角色提示词、历史、记忆或世界书。路由始终由宿主选择。
+        final sampling = session.samplingOverrides.apply(_resolveSampling(null));
+        final budget = ChatRequestBudget(
+          contextTokens: configuration.contextTokens,
+          replyTokens: sampling.omitMaxTokens ? 0 : sampling.maxTokens ?? _defaultMaxTokens,
+          maxRequestBytes: _maxRequestBytes,
+        );
+        final tokens = budget.promptTokens;
+        final bytes = budget.maxRequestBytes;
+        if ((tokens != null && estimateRequestTokens(raw.map((m) => m.content)) > tokens) ||
+            (bytes != null && estimateChatRequestBytes(raw) > bytes)) {
+          throw const ChatFailure(ChatFailureKind.requestTooLarge);
+        }
+        return KernelGenerationInput(
+          revision: revision, plan: allocation.plan, messages: const [], sampling: sampling,
+        );
+      }
+      final personasRead = await _personas.refresh();
+      checkCurrent();
+      if (!personasRead) throw const ChatFailure(ChatFailureKind.personaUnavailable);
+      final snapshot = ChatSession.fromSnapshot(session.snapshot());
+      _personas.apply([snapshot]);
+      final attempt = ChatGenerationAttempt(session: snapshot, text: input, retryId: null);
+      final inputs = await _loadPromptInputs(snapshot, attempt);
+      checkCurrent();
+      final compiled = await _compileResources(
+        snapshot, attempt, null,
+        promptVariables: inputs.variables,
+        includeUserInput: input.isNotEmpty,
+      );
+      checkCurrent();
+      final sampling = snapshot.samplingOverrides.apply(_resolveSampling(compiled.preset?.sampling));
+      return KernelGenerationInput(
+        revision: revision,
+        plan: allocation.plan,
+        sampling: sampling,
+        messages: assembleChatTurnRequest(
+          session: snapshot,
+          compiled: compiled,
+          promptVariables: inputs.variables,
+          memoryNote: inputs.memoryNote,
+          modelContextTokens: configuration.contextTokens,
+          sampling: sampling,
+          defaultReplyTokens: _defaultMaxTokens,
+          maxRequestBytes: _maxRequestBytes,
+        ),
+      );
+    } on ChatRequestBudgetExceeded {
+      throw const ChatFailure(ChatFailureKind.requestTooLarge);
+    } on ChatResourceCompileException catch (failure) {
+      throw ChatFailure(switch (failure.kind) {
+        ChatResourceCompileFailureKind.missing => ChatFailureKind.resourcesUnavailable,
+        ChatResourceCompileFailureKind.changed => ChatFailureKind.resourcesChanged,
+        _ => ChatFailureKind.resourceProcessing,
+      });
+    } on ModelConfigurationFailure catch (failure) {
+      throw ChatFailure(switch (failure.kind) {
+        ModelConfigurationFailureKind.referenced ||
+        ModelConfigurationFailureKind.invalid => ChatFailureKind.notConfigured,
+        _ => ChatFailureKind.connectionLoad,
+      });
+    }
+  }
+
   Future<ChatTurnPlan> _compileResources(
     ChatSession session,
     ChatGenerationAttempt attempt,
     ChatTurn? previous, {
     ChatPromptDryRun? dryRun,
     required ChatPromptVariables promptVariables,
+    bool includeUserInput = true,
   }) async {
     final messageBoundary = ChatTurn(
       id: previous?.id ?? '__pending-resources__',
       userText: attempt.text,
     );
-    final messages = session.historyFor(
+    final history = session.historyFor(
       messageBoundary,
       variables: promptVariables.macros,
       templateVariables: promptVariables.template,
     );
-    final messageCount = session.worldbookMessageCountFor(messageBoundary);
+    final messages = includeUserInput ? history : history.sublist(0, history.length - 1);
+    final messageCount = session.worldbookMessageCountFor(messageBoundary) -
+        (includeUserInput ? 0 : 1);
     var seed = messageCount;
     for (final unit in session.id.codeUnits) {
       seed = (seed * 31 + unit) & 0x7fffffff;
@@ -1866,6 +2038,7 @@ final class ChatViewModel extends ChangeNotifier
       retryPins: pins,
       generationMode: attempt.promptMode,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
+      hasCurrentUserMessage: includeUserInput,
       character: session.character,
       timing: attempt.isContinuation
           ? session.worldbookTiming?.forTurn(null) ??
@@ -1978,8 +2151,12 @@ final class ChatViewModel extends ChangeNotifier
   void stop() => _stop(notify: true, persist: !_writesFrozen);
 
   void _stop({required bool notify, bool persist = true}) {
+    final stoppedPlugin = _cancelPluginGeneration();
     final attempt = _attempt;
-    if (attempt == null) return;
+    if (attempt == null) {
+      if (stoppedPlugin && notify) _notify();
+      return;
+    }
     _attempt = null;
     if (attempt.isImpersonation) {
       attempt.operation?.cancel();

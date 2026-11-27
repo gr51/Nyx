@@ -4,16 +4,22 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
+import 'package:nyx/core/platform/plugin_generation_request.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
 
+import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
+import '../view_models/chat_plugin_generation.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
+import 'chat_plugin_generation_confirmation.dart';
 
 class ChatPluginPanels extends StatefulWidget {
   const ChatPluginPanels({
@@ -42,6 +48,19 @@ class _PluginEntry {
   final LocalPluginRuntime? runtime;
 }
 
+final class _PluginGenerationConsent {
+  _PluginGenerationConsent(this.name, this.request, this.isCurrent);
+
+  final String name;
+  final PluginGenerationRequest request;
+  final bool Function() isCurrent;
+  final decision = Completer<bool>();
+
+  void resolve(bool approve) {
+    if (!decision.isCompleted) decision.complete(approve);
+  }
+}
+
 class _ChatPluginPanelsState extends State<ChatPluginPanels>
     with WidgetsBindingObserver {
   static const _maxText = 2000;
@@ -50,6 +69,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   ChatSessionSettingsToken? _token;
   List<ChatPluginGrant> _grants = const [];
   List<_PluginEntry> _entries = const [];
+  _PluginGenerationConsent? _consent;
   ModalRoute<dynamic>? _route;
   int _generation = 0;
   int _selected = 0;
@@ -111,6 +131,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     _route?.animation?.removeStatusListener(_onRouteAnimation);
     widget.model.removeListener(_onModel);
     widget.draft.removeListener(_onDraft);
+    _consent?.resolve(false);
     _generation++;
     _release(_entries);
     super.dispose();
@@ -142,6 +163,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         listEquals(grants, _grants)) {
       return;
     }
+    _consent?.resolve(false);
     _release(_entries);
     _token = token;
     _grants = grants;
@@ -173,7 +195,13 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               value.manifest.id == grant.id && value.digest == grant.digest,
         );
         if (matches.isEmpty) continue;
-        final manifest = matches.first.manifest;
+        final installation = matches.first;
+        final manifest = installation.manifest;
+        final approved = {
+          for (final capability in installation.grantedCapabilities)
+            if (manifest.capabilities.contains(capability)) capability.id,
+        };
+        if (!approved.containsAll(grant.capabilities)) continue;
         name = manifest.name;
         final files = await widget.packages.readRuntimeFiles(
           grant.id,
@@ -208,6 +236,13 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               _valid(generation) &&
               widget.model.isPluginGrantActive(token, grant),
           onStorage: (request) => _storage(scope, request),
+          onGeneration: (request) => _generate(
+            request,
+            generation: generation,
+            token: token,
+            grant: grant,
+            name: manifest.name,
+          ),
         );
         created.state.addListener(() {
           if (created.state.value == PluginRuntimeState.ready) {
@@ -225,6 +260,72 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       return;
     }
     setState(() => _entries = entries);
+  }
+
+  Future<String> _generate(
+    PluginGenerationRequest request, {
+    required int generation,
+    required ChatSessionSettingsToken token,
+    required ChatPluginGrant grant,
+    required String name,
+  }) async {
+    final model = widget.model;
+    final revision = model.currentSession?.revision;
+    bool current() => _valid(generation) && _foreground &&
+        (_route?.isCurrent ?? true) && request.isCurrent() &&
+        _selected < _entries.length && _entries[_selected].grant == grant &&
+        model.currentSession?.revision == revision &&
+        model.isPluginGrantActive(token, grant);
+    if (revision == null || !current() || _consent != null ||
+        !model.canStartPluginGeneration(token, grant)) {
+      throw PlatformException(code: 'generation_unavailable');
+    }
+    final consent = _PluginGenerationConsent(name, request, current);
+    ChatPluginGenerationOperation? operation;
+    unawaited(request.cancelled.then((_) {
+      consent.resolve(false);
+      operation?.cancel();
+    }));
+    setState(() => _consent = consent);
+    final approved = await consent.decision.future;
+    if (mounted && identical(_consent, consent)) setState(() => _consent = null);
+    if (!current()) throw PlatformException(code: 'generation_cancelled');
+    if (!approved) throw PlatformException(code: 'generation_denied');
+
+    final raw = request.spec.rawPrompts;
+    operation = model.startPluginGeneration(
+      token: token,
+      grant: grant,
+      instanceId: '${grant.id}:$generation',
+      expectedRevision: revision,
+      input: request.spec.userInput,
+      rawMessages: raw?.map((prompt) => ChatMessage(
+        role: ChatMessageRole.values.byName(prompt.role), content: prompt.content,
+      )).toList(growable: false),
+      isRendererCurrent: current,
+      onDelta: request.spec.stream ? request.publishDelta : null,
+    );
+    final running = operation;
+    if (running == null) throw PlatformException(code: 'generation_unavailable');
+    try {
+      return await running.result;
+    } on ChatFailure catch (failure) {
+      if (failure.kind == ChatFailureKind.interrupted || !current()) {
+        throw PlatformException(code: 'generation_cancelled');
+      }
+      final text = switch (failure.kind) {
+        ChatFailureKind.notConfigured => '请先为当前会话选择模型。',
+        ChatFailureKind.requestTooLarge => '提示词超过模型上下文限制，请缩短后重试。',
+        ChatFailureKind.resourcesUnavailable ||
+        ChatFailureKind.resourcesChanged ||
+        ChatFailureKind.resourceProcessing => '无法使用会话资源，请检查右栏设置后重试。',
+        _ => '插件生成失败，请检查模型连接后重试。',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      throw PlatformException(code: failure.kind.name);
+    } finally {
+      operation = null;
+    }
   }
 
   Future<String?> _storage(
@@ -287,6 +388,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   void _onModel() {
     _sync();
     final model = widget.model;
+    final consent = _consent;
+    if (consent != null && (!consent.isCurrent() || model.busy)) {
+      consent.resolve(false);
+    }
     if (_eventSessionId != model.sessionId) {
       _eventSessionId = model.sessionId;
       _acceptedSerial = model.acceptedTurnSerial;
@@ -331,6 +436,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     final index = _selected.clamp(0, entries.length - 1);
     final entry = entries[index];
     final runtime = entry.runtime;
+    final consent = _consent;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
@@ -351,10 +457,22 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                   child: ChoiceChip(
                     label: Text(entries[i].name),
                     selected: i == index,
-                    onSelected: (_) => setState(() => _selected = i),
+                    onSelected: (_) {
+                      if (i == index) return;
+                      _consent?.resolve(false);
+                      runtime?.detach();
+                      setState(() => _selected = i);
+                    },
                   ),
                 ),
               ),
+            ),
+          if (consent != null && consent.isCurrent())
+            ChatPluginGenerationConfirmation(
+              name: consent.name,
+              spec: consent.request.spec,
+              onApprove: () => consent.resolve(true),
+              onDecline: () => consent.resolve(false),
             ),
           if (runtime == null)
             SizedBox(

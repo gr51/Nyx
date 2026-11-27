@@ -23,6 +23,7 @@ final class ChatPluginGrant {
     'storage.local',
     'ui.render',
     'chat.read',
+    'chat.generate',
   };
   static bool validId(String value) =>
       _idPattern.stringMatch(value) == value &&

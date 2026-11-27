@@ -49,6 +49,7 @@ internal class PluginResources(config: Map<*, *>) {
             put("entry", "/pkg/$entry")
             put("chat", "chat.read" in capabilities)
             put("storage", "storage.local" in capabilities)
+            put("generation", "chat.generate" in capabilities)
             // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
             if ("chat.read" in capabilities) {
                 put("context", JSONObject((config["contextJson"] as String).also { require(it.length <= 262144) }))
@@ -101,7 +102,7 @@ internal class PluginResources(config: Map<*, *>) {
     companion object {
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
-        private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read")
+        private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read", "chat.generate")
         private val mime = mapOf("js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",
             "png" to "image/png", "jpg" to "image/jpeg", "jpeg" to "image/jpeg", "webp" to "image/webp",
             "gif" to "image/gif", "woff" to "font/woff", "woff2" to "font/woff2")

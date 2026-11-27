@@ -265,8 +265,8 @@ final class KernelGenerationDispatcher {
       };
       lease.settle(value);
       return;
-    } on ChatFailure {
-      _settleFailure(lease);
+    } on ChatFailure catch (failure) {
+      _settleFailure(lease, failure.kind);
       return;
     } catch (_) {
       if (lease.cancelled || !_scopeCurrent(lease)) {
@@ -292,14 +292,17 @@ final class KernelGenerationDispatcher {
     }
   }
 
-  void _settleFailure(_GenerationLease lease) {
+  void _settleFailure(
+    _GenerationLease lease, [
+    ChatFailureKind failure = ChatFailureKind.request,
+  ]) {
     if (!_scopeCurrent(lease) || lease.cancelled) {
       lease.settle(null);
       return;
     }
     if (!lease.terminalNotified && !_notify(lease, 'failed', <String, Object?>{
         'event': null,
-        'failure': 'request',
+        'failure': failure.name,
       })) {
       _cancelLease(lease);
       return;

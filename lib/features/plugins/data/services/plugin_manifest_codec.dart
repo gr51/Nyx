@@ -137,6 +137,10 @@ abstract final class PluginManifestCodec {
         }
         capabilities.add(matches.single);
       }
+      if (capabilities.contains(PluginCapability.chatGenerate) &&
+          !capabilities.contains(PluginCapability.uiRender)) {
+        _fail('capability', '请求生成的插件必须提供可见界面');
+      }
       return PluginManifest(
         schemaVersion: 1,
         abiVersion: PluginApi.abiVersion,

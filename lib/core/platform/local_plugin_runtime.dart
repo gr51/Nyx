@@ -1,12 +1,16 @@
-// 定义局部插件的只读启动配置、会话租约和按视图隔离的 Android 平台协议。
+// 管理局部插件的会话租约、隔离存储和逐次授权的模型生成协议。
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'plugin_generation_request.dart';
+
 const localPluginViewType = 'app.nyx/local_plugin';
-const localPluginCapabilities = {'ui.render', 'storage.local', 'chat.read'};
+const localPluginCapabilities = {
+  'ui.render', 'storage.local', 'chat.read', localPluginGenerationCapability,
+};
 final localPluginAssetPath = RegExp(
   r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
 );
@@ -94,10 +98,13 @@ class LocalPluginRuntime {
     required this.configuration,
     required this.isCurrent,
     required this.onStorage,
+    this.onGeneration,
   });
   final PluginRuntimeConfiguration configuration;
   final bool Function() isCurrent;
   final Future<String?> Function(PluginStorageRequest) onStorage;
+  final Future<String> Function(PluginGenerationRequest)? onGeneration;
+  _PluginGenerationRun? _generation;
   final _state = ValueNotifier(PluginRuntimeState.detached);
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
@@ -135,6 +142,7 @@ class LocalPluginRuntime {
   Future<void> reload() async {
     final channel = _channel;
     if (channel == null || _disposed || !isCurrent()) return;
+    _cancelGeneration();
     final run = ++_run;
     failure = null;
     _state.value = PluginRuntimeState.loading;
@@ -170,6 +178,7 @@ class LocalPluginRuntime {
       if (status == 'ready') {
         _state.value = PluginRuntimeState.ready;
       } else {
+        _cancelGeneration();
         failure =
             const {
               'activation_timeout',
@@ -182,6 +191,9 @@ class LocalPluginRuntime {
         _state.value = PluginRuntimeState.failed;
       }
       return null;
+    }
+    if (call.method == 'generation' && cap == localPluginGenerationCapability) {
+      return _receiveGeneration(m, run);
     }
     final op = m['method'], key = m['key'], value = m['value'];
     if (call.method != 'storage' ||
@@ -209,6 +221,63 @@ class LocalPluginRuntime {
     } catch (_) {
       throw PlatformException(code: 'storage_unavailable');
     }
+  }
+
+  Future<Object?> _receiveGeneration(Map<String, Object?> message, int run) async {
+    final method = message['method'];
+    final id = message['id'];
+    if (id is! int || id <= 0 || _state.value != PluginRuntimeState.ready) {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    if (method == 'stopGeneration') {
+      if (_generation?.id == id) _generation?.cancel();
+      return null;
+    }
+    final handle = onGeneration;
+    if (handle == null || (method != 'generate' && method != 'generateRaw')) {
+      throw PlatformException(code: 'generation_unavailable');
+    }
+    if (_generation != null) throw PlatformException(code: 'generation_busy');
+    final PluginGenerationSpec spec;
+    try {
+      spec = PluginGenerationSpec.decode(message['config'], raw: method == 'generateRaw');
+    } on FormatException {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    final job = _PluginGenerationRun(id);
+    Future<void>? lastDelta;
+    _generation = job;
+    bool current() => _live(run) &&
+        _state.value == PluginRuntimeState.ready &&
+        identical(_generation, job) && !job.ended.isCompleted;
+    try {
+      final text = await handle(PluginGenerationRequest(
+        spec: spec,
+        isCurrent: current,
+        cancelled: job.ended.future,
+        publishDelta: (text) {
+          if (!spec.stream || !current()) return;
+          lastDelta = _channel!.invokeMethod<void>('generationDelta', jsonEncode({
+            ...configuration._scope(run), 'id': id, 'text': text,
+          })).catchError((Object _) {});
+        },
+      ));
+      await lastDelta;
+      if (!current()) throw PlatformException(code: 'generation_cancelled');
+      if (text.length > localPluginGenerationOutputLimit) {
+        throw PlatformException(code: 'response_too_large');
+      }
+      return text;
+    } finally {
+      if (identical(_generation, job)) _generation = null;
+      job.cancel();
+    }
+  }
+
+  void _cancelGeneration() {
+    final job = _generation;
+    _generation = null;
+    job?.cancel();
   }
 
   /// ready 前不投递；调用方可在 ready 时重发当前草稿。
@@ -244,6 +313,7 @@ class LocalPluginRuntime {
     final channel = _channel;
     if (channel == null) return;
     final scope = configuration._scope(_run++);
+    _cancelGeneration();
     _channel = null;
     channel.setMethodCallHandler(null);
     // 平台视图若已先销毁，原生 dispose 已撤桥。
@@ -261,5 +331,16 @@ class LocalPluginRuntime {
     detach();
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
+  }
+}
+
+final class _PluginGenerationRun {
+  _PluginGenerationRun(this.id);
+
+  final int id;
+  final ended = Completer<void>();
+
+  void cancel() {
+    if (!ended.isCompleted) ended.complete();
   }
 }

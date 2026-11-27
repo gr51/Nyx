@@ -11,17 +11,40 @@ internal fun pluginBootstrap(config: JSONObject) = """
   'use strict';
   if (window !== window.top || window.__nyxReceive) return;
   const cfg = JSON.parse(${jsString(config.toString())});
-  const send = (method, capability, fields = {}) => NyxBridge.post(JSON.stringify({
-    sessionId: cfg.sessionId, instanceId: cfg.instanceId, sessionEpoch: cfg.sessionEpoch, run: cfg.run,
-    method, capability, ...fields
-  }));
+  const send = (method, capability, fields = {}) => {
+    const packet = JSON.stringify({
+      sessionId: cfg.sessionId, instanceId: cfg.instanceId, sessionEpoch: cfg.sessionEpoch, run: cfg.run,
+      method, capability, ...fields
+    });
+    if (packet.length > 65536) throw new Error('request_too_large');
+    NyxBridge.post(packet);
+  };
   // 不依赖资源请求回调去拦截实时通信或弹窗。CSP 同时禁用子文档与 worker。
   for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCIceGatherer',
                      'WebTransport','WebSocket','open','PaymentRequest','PresentationRequest']) {
     Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false});
   }
-  const pending = new Map(), listeners = new Map();
+  const pending = new Map(), listeners = new Map(), deltaListeners = new Set();
   let sequence = 0;
+  let generation = null;
+  const generate = (method, config = {}) => new Promise((resolve, reject) => {
+    if (generation) { reject(new Error('generation_busy')); return; }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      reject(new Error('invalid_parameters')); return;
+    }
+    const {generation_id: label, ...params} = config;
+    if (label !== undefined && (typeof label !== 'string' || !label.length || label.length > 128)) {
+      reject(new Error('invalid_parameters')); return;
+    }
+    const id = ++sequence;
+    send(method, 'chat.generate', {id, config: params});
+    generation = {id, label, resolve, reject};
+  });
+  const stopGeneration = (matchLabel, label) => {
+    if (!generation || (matchLabel && generation.label !== label)) return false;
+    send('stopGeneration', 'chat.generate', {id: generation.id});
+    return true;
+  };
   const storage = (operation, key, value) => new Promise((resolve, reject) => {
     if (pending.size >= 16 || typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
         (operation === 'set' && (typeof value !== 'string' || value.length > 8192))) {
@@ -32,7 +55,19 @@ internal fun pluginBootstrap(config: JSONObject) = """
     send(operation, 'storage.local', {id, key, value});
   });
   Object.defineProperty(window, '__nyxReceive', {value: msg => {
-    if (msg.kind === 'reply') {
+    if (msg.kind === 'generationDelta' && generation && msg.id === generation.id) {
+      const label = generation.label;
+      for (const fn of [...deltaListeners]) {
+        Promise.resolve().then(() => fn(msg.text, label)).catch(() => {});
+      }
+    } else if (msg.kind === 'reply') {
+      if (generation && msg.id === generation.id) {
+        const task = generation;
+        generation = null;
+        if (msg.ok) task.resolve(msg.value);
+        else task.reject(new Error(msg.error || 'generation_failed'));
+        return;
+      }
       const task = pending.get(msg.id); if (!task) return;
       pending.delete(msg.id);
       if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
@@ -56,6 +91,20 @@ internal fun pluginBootstrap(config: JSONObject) = """
     initialState: Object.freeze(cfg.initialState), get: key => storage('get', key),
     set: (key,value) => storage('set',key,value)
   });
+  if (cfg.generation) {
+    ctx.generation = Object.freeze({
+      generate: config => generate('generate', config),
+      generateRaw: config => generate('generateRaw', config),
+      stopGenerationById: async label => stopGeneration(true, label),
+      stopAllGeneration: () => stopGeneration(false),
+      onDelta(fn) {
+        if (typeof fn !== 'function') throw new Error('invalid_listener');
+        deltaListeners.add(fn);
+        return () => deltaListeners.delete(fn);
+      }
+    });
+    Object.defineProperty(window, 'TavernHelper', {value: ctx.generation});
+  }
   (async () => {
     const module = await import(cfg.entry);
     await module.activate(Object.freeze(ctx));
