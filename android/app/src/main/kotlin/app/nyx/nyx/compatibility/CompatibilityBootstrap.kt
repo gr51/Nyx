@@ -1,4 +1,4 @@
-// 自有宿主脚本管理卡片投影、离线资源、测高和点击提案，不执行卡片脚本。
+// 自有宿主管理卡片投影；默认静态，显式授权后仅允许不透明沙箱内本地脚本。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONObject
@@ -14,7 +14,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const root = document.getElementById('frames'), slots = new Map();
   const assets = new Set(initial.assets), stylesheet = initial.stylesheet;
   let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1));
-  let queued = 0, dirty = true, stopped = false, following = true;
+  let queued = 0, dirty = true, stopped = false, following = false;
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
                      'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
     Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false});
@@ -65,12 +65,14 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const issue = (slot, code) => {
     if (!slot.issues.has(code)) { slot.issues.add(code); dirty = true; }
   };
+${compatibilityScriptHost}
   const scrollState = () => {
     const top = window.scrollY;
     let anchor = null, offset = 0;
     for (const slot of slots.values()) {
       const rect = slot.anchor.getBoundingClientRect();
-      if (rect.bottom > 0) { anchor = slot.anchor; offset = rect.top; break; }
+      // CSS order 可与 Map 插入次序不同；按真实视觉位置选择仍可见的最上方锚点。
+      if (rect.bottom > 0 && (!anchor || rect.top < offset)) { anchor = slot.anchor; offset = rect.top; }
     }
     return {top, anchor, offset, following};
   };
@@ -86,19 +88,52 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   window.addEventListener('scroll', onScroll, {passive: true});
   const measure = slot => {
     if (!slot.loaded || !slot.frame) return null;
+    if (scriptsEnabled) {
+      scriptPost(slot, {kind: 'viewport', height: viewport});
+      return {height: slot.height, viewportHeight: viewport};
+    }
     try {
-      const doc = slot.frame.contentDocument;
+      const doc = slot.frame.contentDocument, win = slot.frame.contentWindow;
       const html = doc.documentElement, body = doc.body;
-      html.style.setProperty('--TH-viewport-height', (viewport / 100) + 'px');
-      html.style.setProperty('--nyx-viewport-height', viewport + 'px');
-      // 从最小高度量自然内容，避免旧 iframe 高度成为 scrollHeight 的下限。
-      slot.frame.style.height = '1px';
-      const natural = Math.ceil(Math.max(html.scrollHeight, body ? body.scrollHeight : 0));
-      const height = Math.max(1, Math.min(32768, natural));
-      slot.frame.style.height = height + 'px';
+      if (!body) return null;
+      if (slot.viewport !== viewport) {
+        html.style.setProperty('--TH-viewport-height', (viewport / 100) + 'px');
+        html.style.setProperty('--nyx-viewport-height', viewport + 'px');
+        slot.viewport = viewport;
+      }
+      const rect = body.getBoundingClientRect(), style = win.getComputedStyle(body);
+      const pixel = value => Math.max(0, parseFloat(value) || 0);
+      const natural = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight, rect.height) +
+        rect.top + win.scrollY + pixel(style.marginBottom));
+      const flowHeight = Math.max(body.offsetHeight, rect.height) - pixel(style.paddingTop) -
+        pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
+      let positionedRoot = false;
+      if (flowHeight <= 1 && doc.createTreeWalker) {
+        // 只在正文没有流式高度时检查定位壳；限制访问数，不扫描正文文本。
+        const walker = doc.createTreeWalker(body, 1); let element, visited = 0;
+        while ((element = walker.nextNode())) {
+          if (++visited > 256) { positionedRoot = true; break; }
+          const computed = win.getComputedStyle(element), bounds = element.getBoundingClientRect();
+          if (/^(fixed|absolute)$/.test(computed.position) && computed.display !== 'none' &&
+              computed.visibility !== 'hidden' && bounds.width > 0 && bounds.height > 0) {
+            positionedRoot = true; break;
+          }
+        }
+      }
+      if (!Number.isFinite(natural)) return null;
+      // 定位壳使用稳定的宿主视口，不把它随 iframe 变化的 bottom/vh 再反馈成帧高。
+      const height = positionedRoot ? viewport : Math.max(1, Math.min(32768, natural));
+      const rootScroll = positionedRoot || natural > 32768;
+      if (slot.rootScroll !== rootScroll) {
+        html.style.setProperty('overflow-y', rootScroll ? 'auto' : 'hidden', 'important');
+        body.style.setProperty('overflow', rootScroll ? 'visible' : 'hidden', 'important');
+        slot.rootScroll = rootScroll;
+      }
       if (natural > 32768 || html.scrollWidth > slot.frame.clientWidth + 2)
         issue(slot, 'layout_overflow');
-      if (height !== slot.height) { slot.height = height; dirty = true; }
+      if (height !== slot.height) {
+        slot.frame.style.height = height + 'px'; slot.height = height; dirty = true;
+      }
       return {height, viewportHeight: viewport};
     } catch (_) { issue(slot, 'load_failed'); return null; }
   };
@@ -136,6 +171,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     });
   const resource = (slot, raw, base) => {
     if (!raw || raw.trim().startsWith('#') || localAsset(raw)) return;
+    if (initial.externalResourcesEnabled && /^https:\/\//i.test(raw.trim())) return;
     try {
       if (!assets.has(new URL(raw.trim(), base).href)) issue(slot, 'missing_resource');
     } catch (_) { issue(slot, 'missing_resource'); }
@@ -176,21 +212,10 @@ ${compatibilityCardActions}
     html.style.setProperty('width', '100%', 'important');
     html.style.setProperty('--TH-viewport-height', (viewport / 100) + 'px');
     if (doc.body) doc.body.style.setProperty('overflow', 'hidden', 'important');
-    if (stylesheet) {
-      const link = doc.createElement('link'); link.rel = 'stylesheet'; link.href = stylesheet;
-      link.addEventListener('load', schedule, {once: true});
-      link.addEventListener('error', () => issue(slot, 'missing_resource'), {once: true});
-      (doc.head || html).appendChild(link);
-    }
     const elements = doc.querySelectorAll('*');
     if (elements.length > 12000) { issue(slot, 'unsupported_document'); return; }
     for (const element of elements) {
-      const computed = frame.contentWindow.getComputedStyle(element);
-      if (element.style && /^(auto|scroll)$/.test(computed.overflowY)) {
-        element.style.setProperty('overflow-y', 'visible', 'important');
-        element.style.setProperty('height', 'auto', 'important');
-        element.style.setProperty('max-height', 'none', 'important');
-      }
+      // 保留作者的内部滚动、textarea 和面板尺寸；只由文档根承担兜底滚动。
       if (element.matches('script:not([type="application/json"]):not([type="application/ld+json"]),iframe,frame,object,embed,form,meta[http-equiv="refresh"]'))
         issue(slot, 'unsupported_document');
       for (const attr of Array.from(element.attributes)) {
@@ -227,6 +252,13 @@ ${compatibilityCardActions}
         issue(slot, 'missing_resource');
       if (element.matches('link[rel="stylesheet"]') && !element.sheet)
         issue(slot, 'missing_resource');
+    }
+    // App stylesheet starts loading only after all author resources were checked.
+    if (stylesheet) {
+      const link = doc.createElement('link'); link.rel = 'stylesheet'; link.href = stylesheet;
+      link.addEventListener('load', schedule, {once: true});
+      link.addEventListener('error', () => issue(slot, 'missing_resource'), {once: true});
+      (doc.head || html).appendChild(link);
     }
     for (const sheet of Array.from(doc.styleSheets)) {
       try { styleRules(slot, sheet.cssRules, sheet.href || slot.url); }
@@ -283,6 +315,7 @@ ${compatibilityCardActions}
   const destroy = id => {
     const slot = slots.get(id);
     if (!slot || !slot.frame) return false;
+    if (scriptsEnabled) { scriptReject(slot, 'unavailable'); scriptPost(slot, {kind: 'revoke'}); }
     slot.observer && slot.observer.disconnect(); slot.observer = null;
     clearTimeout(slot.deadline);
     try {
@@ -306,15 +339,19 @@ ${compatibilityCardActions}
     }
     destroy(entry.id);
     slot.url = entry.url; slot.variables = deepFreeze(entry.variables);
-    slot.issues = new Set(); slot.height = 1;
+    slot.issues = new Set(); slot.height = 1; slot.viewport = null; slot.rootScroll = false;
     const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-same-origin');
+    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts' : 'allow-same-origin');
     frame.setAttribute('referrerpolicy', 'no-referrer');
-    frame.setAttribute('scrolling', 'no');
+    frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');
+    slot.height = Math.max(1, Math.min(32768, viewport));
+    frame.style.height = slot.height + 'px';
     slot.frame = frame; slot.loaded = false;
     frame.addEventListener('load', () => {
       if (slot.frame !== frame || stopped) return;
+      // 脚本帧的 load 也可能是浏览器错误页；只由子帧的 ready 握手解除期限。
+      if (scriptsEnabled) { scriptPost(slot, {kind: 'viewport', height: viewport}); return; }
       clearTimeout(slot.deadline);
       try {
         if (frame.contentWindow.location.href !== entry.url) throw new Error();
@@ -328,14 +365,16 @@ ${compatibilityCardActions}
     return true;
   };
   const sync = config => {
+    if (config.revision !== revision) scriptReject(null, 'stale');
     const saved = scrollState(), ids = new Set(config.frames.map(frame => frame.id));
     for (const [id, slot] of slots) if (!ids.has(id)) {
       destroy(id); slot.anchor.remove(); slots.delete(id);
     }
-    for (const entry of config.frames) {
+    config.frames.forEach((entry, order) => {
       if (!slots.has(entry.id) || slots.get(entry.id).url !== entry.url || !slots.get(entry.id).frame) create(entry);
-      root.appendChild(slots.get(entry.id).anchor);
-    }
+      // DOM 重新挂载会重启 iframe 导航，已消费的一次性文档票据会拒绝第二次请求。
+      slots.get(entry.id).anchor.style.order = String(order);
+    });
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();
     return true;
   };
@@ -346,6 +385,8 @@ ${compatibilityCardActions}
   Object.defineProperty(window, '__nyxCompatibility', {value: Object.freeze({
     dispatch(method, args) {
       if (stopped) return null;
+      if (method === 'scriptResult') return scriptResult(args);
+      if (method === 'syncScriptState') return syncScriptState(args);
       if (method === 'syncProjection') return sync(args);
       if (method === 'destroyFrame') return destroy(args.id);
       if (method === 'rebuildFrame') { const saved = scrollState(); create(args); restoreScroll(saved); return true; }
@@ -358,7 +399,7 @@ ${compatibilityCardActions}
         viewport = args.height; schedule(); return true;
       }
       if (method === 'readStatus') {
-        const action = takeCardAction();
+        const action = scriptsEnabled ? null : takeCardAction();
         if (!dirty && !action) return null;
         const frames = dirty ? Array.from(slots.values()).map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues), height: slot.height
@@ -371,6 +412,7 @@ ${compatibilityCardActions}
         for (const id of slots.keys()) destroy(id);
         slots.clear(); root.replaceChildren();
         window.removeEventListener('resize', resize); window.removeEventListener('scroll', onScroll);
+        window.removeEventListener('message', scriptMessage);
         return true;
       }
       return null;

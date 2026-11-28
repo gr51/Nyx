@@ -1,12 +1,15 @@
-// 提供单会话文档、已登记离线资源和一次性 iframe 票据的安全映射。
-// 为单会话兼容面提供可撤销文档票据和精确离线资源映射，任何未登记请求均拒绝。
+// 为会话文档提供可撤销票据，分隔静态素材与校验过摘要的离线脚本。
 package app.nyx.nyx.compatibility
 
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.URI
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -23,9 +26,18 @@ internal class CompatibilityResources(input: Map<*, *>) {
     val epoch: Long
     val generation: Long
     val scope: Map<String, Any>
+    val scriptsEnabled: Boolean
+    val externalResourcesEnabled: Boolean
+    val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
+    private val backgroundScripts: List<String>
+    private var bridgeScript: String
     private var documents: List<CompatibilityDocument>
     private var files: Map<String, ByteArray>
     private var aliases: Map<String, String>
+    private var scripts: Map<String, RegisteredScript>
+    private var scriptReadPermit = AtomicBoolean(true)
+    private class RegisteredScript(val mime: String, val bytes: ByteArray)
+
     private class Ticket(val url: String, val document: CompatibilityDocument) {
         val unused = AtomicBoolean(true)
     }
@@ -37,7 +49,32 @@ internal class CompatibilityResources(input: Map<*, *>) {
     private val firstPage = AtomicBoolean(true)
 
     init {
-        rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "frames", "files", "aliases"))
+        val required = setOf("sessionId", "epoch", "generation", "frames", "files", "aliases")
+        rejectUnless(input.keys.containsAll(required) && input.keys.all {
+            it in required || it in setOf(
+                "scriptsEnabled", "externalResourcesEnabled",
+                "bridgeScript", "initialState", "scriptAssets", "backgroundScripts",
+            )
+        })
+        rejectUnless(!input.containsKey("scriptsEnabled") || input["scriptsEnabled"] is Boolean)
+        scriptsEnabled = input["scriptsEnabled"] == true
+        rejectUnless(!input.containsKey("externalResourcesEnabled") || input["externalResourcesEnabled"] is Boolean)
+        externalResourcesEnabled = input["externalResourcesEnabled"] == true
+        rejectUnless(scriptsEnabled || (!input.containsKey("scriptAssets") && !input.containsKey("backgroundScripts")))
+        val rawBackground = input["backgroundScripts"]
+        backgroundScripts = if (rawBackground == null) emptyList() else {
+            rejectUnless(rawBackground is List<*> && rawBackground.size <= 8, "input_too_large")
+            (rawBackground as List<*>).map { item ->
+                rejectUnless(item is String && item.length <= 262144, "input_too_large")
+                item as String
+            }
+        }
+        bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"] ?: "")
+        if (input.containsKey("initialState")) {
+            rejectUnless(input["initialState"] is Map<*, *>)
+            CompatibilityScriptProtocol.json(input["initialState"])
+        }
+        rejectUnless(!scriptsEnabled || bridgeScript.isNotBlank())
         sessionId = (input["sessionId"] as? String)?.also { rejectUnless(identifier.matches(it)) }
             ?: throw CompatibilityRejection("invalid_input")
         epoch = compatibilityInteger(input["epoch"], 0)
@@ -63,6 +100,47 @@ internal class CompatibilityResources(input: Map<*, *>) {
             rejectUnless(url is String && validAlias(url) && name is String && name in files)
             (url as String) to (name as String)
         }
+        scripts = if (input.containsKey("scriptAssets")) {
+            registeredScripts(input["scriptAssets"], aliases.keys, assetBytes)
+        } else emptyMap()
+    }
+
+    private fun registeredScripts(raw: Any?, mediaAliases: Set<String>, mediaBytes: Long): Map<String, RegisteredScript> {
+        val entries = raw as? List<*> ?: throw CompatibilityRejection("invalid_input")
+        rejectUnless(entries.size <= 16, "input_too_large")
+        val result = mutableMapOf<String, RegisteredScript>()
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        var totalBytes = 0L
+        var totalAliases = 0
+        for (rawEntry in entries) {
+            val entry = rawEntry as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+            rejectUnless(entry.keys == scriptKeys)
+            val name = entry["name"] as? String ?: throw CompatibilityRejection("invalid_input")
+            val type = entry["mime"] as? String ?: throw CompatibilityRejection("invalid_input")
+            val version = entry["version"] as? String ?: throw CompatibilityRejection("invalid_input")
+            val license = entry["licenseId"] as? String ?: throw CompatibilityRejection("invalid_input")
+            val hash = entry["sha256"] as? String ?: throw CompatibilityRejection("invalid_input")
+            val rawBytes = entry["bytes"] as? ByteArray ?: throw CompatibilityRejection("invalid_input")
+            val urls = entry["aliases"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
+            rejectUnless(name.length <= 240 && path.matches(name) && name.endsWith(".js") &&
+                type == SCRIPT_MIME && version.length <= 128 && scriptIdentifier.matches(version) &&
+                license.length <= 128 && scriptIdentifier.matches(license) &&
+                hash.length == 64 && scriptHash.matches(hash) && rawBytes.isNotEmpty())
+            totalBytes += rawBytes.size
+            rejectUnless(rawBytes.size <= 524288 && totalBytes <= 2097152 &&
+                mediaBytes + totalBytes <= 4194304 && urls.size <= 32 - totalAliases, "input_too_large")
+            totalAliases += urls.size
+            val bytes = rawBytes.copyOf()
+            val expected = ByteArray(32) { hash.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+            rejectUnless(MessageDigest.isEqual(expected, sha256.digest(bytes)))
+            val script = RegisteredScript(type, bytes)
+            rejectUnless(result.put("$SCRIPT_ORIGIN/assets/$name", script) == null)
+            for (rawUrl in urls) {
+                val url = rawUrl as? String ?: throw CompatibilityRejection("invalid_input")
+                rejectUnless(validScriptAlias(url) && url !in mediaAliases && result.put(url, script) == null)
+            }
+        }
+        return result
     }
 
     fun matches(input: Map<*, *>): Boolean = input["sessionId"] == sessionId &&
@@ -71,14 +149,27 @@ internal class CompatibilityResources(input: Map<*, *>) {
     @Synchronized fun hasDocument(id: String) = documents.any { it.id == id }
     @Synchronized fun frameToken(id: String): Any? = tickets[id]
     @Synchronized fun frameUrl(id: String): String? = tickets[id]?.url
-    @Synchronized fun revokeFrame(id: String) { tickets.remove(id) }
+    @Synchronized fun frameDocument(id: String): CompatibilityDocument? = tickets[id]?.document
+    @Synchronized fun updateBridgeScript(raw: Any?) {
+        val next = CompatibilityScriptProtocol.bridgeScript(raw)
+        rejectUnless(!scriptsEnabled || next.isNotBlank())
+        bridgeScript = next
+    }
+    @Synchronized fun revokeFrame(id: String) {
+        if (tickets.remove(id) != null) revokeScriptReads()
+    }
+
+    private fun revokeScriptReads() {
+        scriptReadPermit.set(false)
+        scriptReadPermit = AtomicBoolean(true)
+    }
 
     private fun nextUrl(id: String) = "$origin/frame/$id/${++ticketSerial}"
 
     @Synchronized fun rebuildFrame(id: String): JSONObject {
         val document = documents.firstOrNull { it.id == id } ?: throw CompatibilityRejection("invalid_input")
         val ticket = Ticket(nextUrl(id), document)
-        tickets[id] = ticket
+        if (tickets.put(id, ticket) != null) revokeScriptReads()
         return document.descriptor(ticket.url)
     }
 
@@ -86,6 +177,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
     @Synchronized fun replace(raw: Any?, nextRevision: Long): JSONObject {
         rejectUnless(!closed && nextRevision > revision)
         val next = compatibilityDocuments(raw)
+        revokeScriptReads()
         val retained = next.map { it.id }.toSet()
         tickets.keys.retainAll(retained)
         for (document in next) {
@@ -99,7 +191,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
     }
 
     @Synchronized fun configuration(): JSONObject = JSONObject()
-        .put("revision", revision)
+        .put("revision", revision).put("scriptsEnabled", scriptsEnabled)
+        .put("externalResourcesEnabled", externalResourcesEnabled)
+        .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")
         .put("frames", JSONArray().apply {
             for (document in documents) {
                 tickets[document.id]?.let { put(document.descriptor(it.url)) }
@@ -145,10 +239,91 @@ internal class CompatibilityResources(input: Map<*, *>) {
         }
         val ticket = tickets.values.firstOrNull { it.url == url }
         if (ticket != null && ticket.unused.compareAndSet(true, false)) {
-            return response("text/html", ticket.document.html.toByteArray(Charsets.UTF_8), documentPolicy)
+            val html = if (scriptsEnabled) compatibilityScriptDocument(
+                ticket.document, ticket.url, bridgeScript,
+                if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
+                backgroundScripts,
+            ) else ticket.document.html
+            return response("text/html", html.toByteArray(Charsets.UTF_8), documentPolicy)
         }
-        val name = resolve(url) ?: return denied()
-        return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
+        val script = scripts[url]
+        if (script != null) {
+            val destination = request.requestHeaders.entries
+                .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+            if (!scriptsEnabled || request.isRedirect || tickets.values.none { !it.unused.get() } ||
+                (destination != null && destination != "script")) return denied()
+            return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy)
+        }
+        val name = resolve(url)
+        if (name != null) {
+            return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
+        }
+        if (externalResourcesEnabled && !request.isForMainFrame && !request.isRedirect &&
+            url.startsWith("https://") && isAllowedExternalUrl(url, request.requestHeaders)) {
+            return fetchExternal(url) ?: denied()
+        }
+        return denied()
+    }
+
+    private fun isAllowedExternalUrl(url: String, headers: Map<String, String>?): Boolean {
+        if (url.length > 2048) return false
+        if (headers != null && headers.keys.any {
+                it.equals("Cookie", ignoreCase = true) || it.equals("Authorization", ignoreCase = true)
+            }) return false
+        return try {
+            val uri = URI(url)
+            val host = uri.host?.lowercase() ?: return false
+            uri.scheme == "https" &&
+                uri.rawUserInfo == null &&
+                !host.endsWith(".invalid") &&
+                host != "localhost" &&
+                !origin.endsWith("://$host", ignoreCase = true) &&
+                !ASSET_ORIGIN.endsWith("://$host", ignoreCase = true) &&
+                !SCRIPT_ORIGIN.endsWith("://$host", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun fetchExternal(url: String): WebResourceResponse? {
+        var conn: java.net.HttpURLConnection? = null
+        return try {
+            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 15000
+                instanceFollowRedirects = false
+                useCaches = true
+            }
+            val code = conn.responseCode
+            if (code != 200) return null
+            val rawType = conn.contentType?.substringBefore(';')?.trim()?.lowercase() ?: "application/octet-stream"
+            val allowed = rawType == "text/css" ||
+                rawType == "text/javascript" ||
+                rawType == "application/javascript" ||
+                rawType == "application/x-javascript" ||
+                rawType.startsWith("image/") ||
+                rawType.startsWith("font/") ||
+                rawType.startsWith("application/font-") ||
+                rawType == "application/octet-stream"
+            if (!allowed) return null
+            val maxBytes = 4 * 1024 * 1024
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            conn.inputStream.use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    if (out.size() + n > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+            }
+            response(rawType, out.toByteArray(), documentPolicy)
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
     }
 
     @Synchronized fun close() {
@@ -157,6 +332,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
         documents = emptyList()
         files = emptyMap()
         aliases = emptyMap()
+        scripts = emptyMap()
+        scriptReadPermit.set(false)
+        bridgeScript = ""
     }
 
     private val commonPolicy = "default-src 'none'; connect-src 'none'; worker-src 'none'; " +
@@ -164,15 +342,52 @@ internal class CompatibilityResources(input: Map<*, *>) {
         "manifest-src 'none'; webrtc 'block'; "
     private val hostPolicy get() = commonPolicy + "script-src 'self'; style-src 'self'; " +
         "frame-src 'self'; frame-ancestors 'none'"
-    // 双重隔离：没有 allow-scripts；即使文档写自己的 CSP，也只能进一步收紧响应策略。
+    // 只放行内联脚本和清单中的路径；响应拦截仍执行精确匹配，不按 CSP 的路径规则归一化。
     private val documentPolicy get(): String {
-        val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ")
-        return commonPolicy + "script-src 'none'; style-src 'unsafe-inline' $sources; " +
-            "img-src $sources; font-src $sources; frame-src 'none'; frame-ancestors 'self'; " +
-            "sandbox allow-same-origin"
+        val net = if (externalResourcesEnabled) " https:" else ""
+        val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") + net
+        val inline = if (scriptsEnabled) "'unsafe-inline'" else "'none'"
+        val script = (if (scripts.isEmpty()) inline else "$inline ${scripts.keys.joinToString(" ")}") + net
+        val sandbox = if (scriptsEnabled) "allow-scripts" else "allow-same-origin"
+        val connect = if (externalResourcesEnabled) "https:" else "'none'"
+        return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
+            "object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'; " +
+            "manifest-src 'none'; webrtc 'block'; " +
+            "script-src $script; script-src-elem $script; style-src 'unsafe-inline' $sources; " +
+            "img-src $sources data: blob:; font-src $sources data:; frame-src 'none'; child-src 'none'; frame-ancestors 'self'; " +
+            "navigate-to 'none'; sandbox $sandbox"
     }
 
-    private fun response(type: String, data: ByteArray, policy: String, code: Int = 200) = WebResourceResponse(
+    // WebResourceRequest 没有发起 iframe 的身份；任一文档被撤销时，保守地中止全部未读完的脚本响应。
+    private fun revocableScriptStream(bytes: ByteArray, permit: AtomicBoolean): InputStream =
+        object : FilterInputStream(bytes.inputStream()) {
+            private fun checkPermit() {
+                if (!permit.get()) throw IOException("Compatibility script response revoked")
+            }
+
+            override fun read(): Int {
+                checkPermit()
+                return super.read().also { checkPermit() }
+            }
+            override fun read(buffer: ByteArray): Int = read(buffer, 0, buffer.size)
+            override fun read(buffer: ByteArray, offset: Int, count: Int): Int {
+                checkPermit()
+                return super.read(buffer, offset, count).also { checkPermit() }
+            }
+            override fun skip(count: Long): Long {
+                checkPermit()
+                return super.skip(count).also { checkPermit() }
+            }
+            override fun available(): Int {
+                checkPermit()
+                return super.available().also { checkPermit() }
+            }
+        }
+
+    private fun response(type: String, data: ByteArray, policy: String, code: Int = 200) =
+        response(type, data.inputStream(), policy, code)
+
+    private fun response(type: String, data: InputStream, policy: String, code: Int = 200) = WebResourceResponse(
         type, if (type.startsWith("text/")) "utf-8" else null, code,
         if (code == 200) "OK" else "Forbidden",
         mapOf(
@@ -180,16 +395,26 @@ internal class CompatibilityResources(input: Map<*, *>) {
             "Referrer-Policy" to "no-referrer", "X-Content-Type-Options" to "nosniff",
             "X-DNS-Prefetch-Control" to "off", "Access-Control-Allow-Origin" to origin,
             "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), usb=(), payment=(), display-capture=()",
-        ), data.inputStream(),
+        ), data,
     )
 
     private fun denied() = response("text/plain", byteArrayOf(), commonPolicy + "script-src 'none'", 403)
 
     companion object {
         const val ASSET_ORIGIN = "https://nyx-compat-assets.invalid"
+        const val SCRIPT_ORIGIN = "https://nyx-compat-scripts.invalid"
+        private const val SCRIPT_MIME = "text/javascript"
         val identifier = Regex("[A-Za-z0-9_-]{1,128}")
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
         private val aliasPattern = Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*")
+        private val scriptKeys = setOf("name", "mime", "version", "licenseId", "sha256", "bytes", "aliases")
+        private val scriptIdentifier = Regex("[A-Za-z0-9][A-Za-z0-9.+_-]{0,127}")
+        private val scriptHash = Regex("[0-9a-f]{64}")
+        private val scriptAlias = Regex(
+            "https://([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?" +
+                "(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*" +
+                "\\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)/([A-Za-z0-9_@+.-]+(?:/[A-Za-z0-9_@+.-]+)*)"
+        )
         private val mime = mapOf("css" to "text/css", "png" to "image/png", "jpg" to "image/jpeg",
             "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp",
             "woff" to "font/woff", "woff2" to "font/woff2")
@@ -197,16 +422,29 @@ internal class CompatibilityResources(input: Map<*, *>) {
             "content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/host.css'>" +
             "</head><body><main id='frames'></main><script src='/host.js'></script></body></html>"
         private val surfaceCss = "html,body{margin:0;background:transparent;width:100%;overflow-x:hidden;overflow-anchor:none}" +
-            "main,section{width:100%;min-width:0}iframe{display:block;width:100%;border:0;height:1px;overflow:hidden}"
+            "main,section{width:100%;min-width:0}main{display:flex;flex-direction:column}" +
+            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:#fff}"
 
         private fun validAlias(url: String): Boolean {
-            if (url.length > 512 || !aliasPattern.matches(url) || url.startsWith("$ASSET_ORIGIN/")) return false
+            if (url.length > 512 || !aliasPattern.matches(url)) return false
             return try {
                 val uri = URI(url)
-                !uri.host.isNullOrEmpty() && uri.rawUserInfo == null && uri.port == -1 &&
+                val host = uri.host ?: return false
+                host.isNotEmpty() &&
+                    !ASSET_ORIGIN.endsWith("://$host", ignoreCase = true) &&
+                    !SCRIPT_ORIGIN.endsWith("://$host", ignoreCase = true) &&
+                    uri.rawUserInfo == null && uri.port == -1 &&
                     uri.rawQuery == null && uri.rawFragment == null &&
                     uri.path.split('/').none { it == "." || it == ".." }
             } catch (_: Exception) { false }
+        }
+
+        private fun validScriptAlias(url: String): Boolean {
+            if (url.length > 512) return false
+            val match = scriptAlias.matchEntire(url) ?: return false
+            val host = match.groupValues[1]
+            return host.length <= 253 && "https://$host" != ASSET_ORIGIN && "https://$host" != SCRIPT_ORIGIN &&
+                match.groupValues[2].split('/').none { it == "." || it == ".." }
         }
 
         private fun validInteger(value: Any?, expected: Long): Boolean =
