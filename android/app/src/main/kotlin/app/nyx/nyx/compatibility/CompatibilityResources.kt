@@ -223,44 +223,50 @@ internal class CompatibilityResources(input: Map<*, *>) {
         return name?.takeIf { it in files }
     }
 
-    @Synchronized fun serve(request: WebResourceRequest): WebResourceResponse {
-        if (closed || request.method != "GET") return denied()
+    fun serve(request: WebResourceRequest): WebResourceResponse {
+        if (request.method != "GET") return denied()
         val url = request.url.toString()
-        if (request.isForMainFrame) {
-            return if (url == page && firstPage.compareAndSet(true, false)) {
-                response("text/html", surfaceHtml.toByteArray(Charsets.UTF_8), hostPolicy)
-            } else denied()
+        val externalPolicy: String? = synchronized(this) {
+            if (closed) return denied()
+            if (request.isForMainFrame) {
+                return if (url == page && firstPage.compareAndSet(true, false)) {
+                    response("text/html", surfaceHtml.toByteArray(Charsets.UTF_8), hostPolicy)
+                } else denied()
+            }
+            if (url == "$origin/host.js") {
+                return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
+            }
+            if (url == "$origin/host.css") {
+                return response("text/css", surfaceCss.toByteArray(Charsets.UTF_8), hostPolicy)
+            }
+            val ticket = tickets.values.firstOrNull { it.url == url }
+            if (ticket != null && ticket.unused.compareAndSet(true, false)) {
+                val html = if (scriptsEnabled) compatibilityScriptDocument(
+                    ticket.document, ticket.url, bridgeScript,
+                    if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
+                    backgroundScripts,
+                ) else ticket.document.html
+                return response("text/html", html.toByteArray(Charsets.UTF_8), documentPolicy)
+            }
+            val script = scripts[url]
+            if (script != null) {
+                val destination = request.requestHeaders.entries
+                    .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+                if (!scriptsEnabled || request.isRedirect || tickets.values.none { !it.unused.get() } ||
+                    (destination != null && destination != "script")) return denied()
+                return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy)
+            }
+            val name = resolve(url)
+            if (name != null) {
+                return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
+            }
+            if (externalResourcesEnabled && !request.isForMainFrame && !request.isRedirect &&
+                url.startsWith("https://") && isAllowedExternalUrl(url, request.requestHeaders)) {
+                documentPolicy
+            } else null
         }
-        if (url == "$origin/host.js") {
-            return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
-        }
-        if (url == "$origin/host.css") {
-            return response("text/css", surfaceCss.toByteArray(Charsets.UTF_8), hostPolicy)
-        }
-        val ticket = tickets.values.firstOrNull { it.url == url }
-        if (ticket != null && ticket.unused.compareAndSet(true, false)) {
-            val html = if (scriptsEnabled) compatibilityScriptDocument(
-                ticket.document, ticket.url, bridgeScript,
-                if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
-                backgroundScripts,
-            ) else ticket.document.html
-            return response("text/html", html.toByteArray(Charsets.UTF_8), documentPolicy)
-        }
-        val script = scripts[url]
-        if (script != null) {
-            val destination = request.requestHeaders.entries
-                .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
-            if (!scriptsEnabled || request.isRedirect || tickets.values.none { !it.unused.get() } ||
-                (destination != null && destination != "script")) return denied()
-            return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy)
-        }
-        val name = resolve(url)
-        if (name != null) {
-            return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
-        }
-        if (externalResourcesEnabled && !request.isForMainFrame && !request.isRedirect &&
-            url.startsWith("https://") && isAllowedExternalUrl(url, request.requestHeaders)) {
-            return fetchExternal(url) ?: denied()
+        if (externalPolicy != null) {
+            return fetchExternal(url, externalPolicy) ?: denied()
         }
         return denied()
     }
@@ -285,7 +291,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
         }
     }
 
-    private fun fetchExternal(url: String): WebResourceResponse? {
+    private fun fetchExternal(url: String, policy: String): WebResourceResponse? {
         var conn: java.net.HttpURLConnection? = null
         return try {
             conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
@@ -318,7 +324,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
                     out.write(buf, 0, n)
                 }
             }
-            response(rawType, out.toByteArray(), documentPolicy)
+            response(rawType, out.toByteArray(), policy)
         } catch (_: Exception) {
             null
         } finally {
