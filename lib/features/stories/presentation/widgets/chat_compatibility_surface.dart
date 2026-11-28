@@ -951,12 +951,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         Expanded(
           child: !_enabled || issue != null
               ? widget.fallback
-              : Column(
-                  children: [
-                    Expanded(child: widget.fallback),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: LayoutBuilder(
+              : LayoutBuilder(
                   builder: (context, constraints) {
                     final activation = _activation;
                     final height = constraints.maxHeight
@@ -981,9 +976,6 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
                       },
                     );
                   },
-                      ),
-                    ),
-                  ],
                 ),
         ),
       ],
