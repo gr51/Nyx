@@ -8,6 +8,7 @@ import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'chat_markdown_document.dart';
 import 'chat_search_text.dart';
 import '../services/chat_readable_preview.dart';
+import 'chat_compatibility_surface.dart';
 
 /// 匹配角色扮演正文中的中英文引号对白，不跨越换行，避免失配污染整段。
 final _dialogueQuotePattern = RegExp(
@@ -74,7 +75,24 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         match == null &&
         !widget.isStreaming &&
         widget.collapseHtmlCard) {
+      final inlineScope = ChatInlineCompatibilityScope.maybeOf(context);
       final readable = readableCharacterCardText(widget.text);
+      if (inlineScope != null && inlineScope.isActive) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (readable.trim().isNotEmpty)
+              ChatMarkdownBody._section(
+                readable,
+                style: widget.style,
+                useSemanticTones: widget.useSemanticTones,
+                detailsDepth: 0,
+              ),
+            inlineScope.buildInlineCard(),
+          ],
+        );
+      }
       if (readable != widget.text) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

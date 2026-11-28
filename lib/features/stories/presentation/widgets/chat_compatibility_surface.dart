@@ -28,6 +28,26 @@ import '../view_models/chat_view_model.dart';
 import 'chat_card_action_dialog.dart';
 
 /// 只能放入有界的会话消息区，不能为每条消息创建实例。
+class ChatInlineCompatibilityScope extends InheritedWidget {
+  const ChatInlineCompatibilityScope({
+    super.key,
+    required this.isActive,
+    required this.buildInlineCard,
+    required super.child,
+  });
+
+  final bool isActive;
+  final Widget Function() buildInlineCard;
+
+  static ChatInlineCompatibilityScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatInlineCompatibilityScope>();
+
+  @override
+  bool updateShouldNotify(ChatInlineCompatibilityScope oldWidget) =>
+      isActive != oldWidget.isActive ||
+      buildInlineCard != oldWidget.buildInlineCard;
+}
+
 /// variables 和 messageVariables 必须由真实宿主传入；本组件不构造变量 owner。
 class ChatCompatibilitySurface extends StatefulWidget {
   const ChatCompatibilitySurface({
@@ -757,228 +777,42 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     super.dispose();
   }
 
+  Widget _buildInlineAndroidView() => SizedBox(
+    height: 460,
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final activation = _activation;
+        final height = constraints.maxHeight.clamp(1.0, 8192.0).toDouble();
+        if (_viewport != height) {
+          _viewport = height;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _enabled && activation == _activation) {
+              unawaited(_surface?.setViewportHeight(height));
+            }
+          });
+        }
+        return AndroidView(
+          key: ValueKey(activation),
+          viewType: compatibilitySurfaceViewType,
+          onPlatformViewCreated: (id) => _attach(id, activation),
+          gestureRecognizers: {
+            Factory<OneSequenceGestureRecognizer>(
+              () => EagerGestureRecognizer(),
+            ),
+          },
+        );
+      },
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (!widget.active || (!_hasCandidates && !_cards)) return widget.fallback;
     final issue = _failure;
-    final report = _dependencies;
-    final diagnostics =
-        _surface?.documents
-            .expand(
-              (document) => document.issues.map(
-                (issue) => CompatibilityDiagnostic(
-                  messageId: document.messageId,
-                  issue: issue,
-                ),
-              ),
-            )
-            .toList() ??
-        const <CompatibilityDiagnostic>[];
-    final scriptsPaused =
-        !_scripts &&
-        diagnostics.any(
-          (diagnostic) =>
-              diagnostic.issue ==
-              CompatibilityDocumentIssue.unsupportedDocument,
-        ) &&
-        (_projection?.frames.any(
-              (frame) => RegExp(
-                r'<script\b',
-                caseSensitive: false,
-              ).hasMatch(frame.document),
-            ) ??
-            false);
-    final visibleDiagnostics = scriptsPaused
-        ? diagnostics
-              .where(
-                (diagnostic) =>
-                    diagnostic.issue !=
-                    CompatibilityDocumentIssue.unsupportedDocument,
-              )
-              .toList(growable: false)
-        : diagnostics;
-    return Column(
-      children: [
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            children: [
-              if (_cards &&
-                  !_scripts &&
-                  _projection?.frames.any(
-                        (frame) =>
-                            frame.messageIndex != null &&
-                            _scriptTag.hasMatch(frame.document),
-                      ) ==
-                      true &&
-                  defaultTargetPlatform == TargetPlatform.android)
-                TextButton(
-                  onPressed: _toggleScripts,
-                  child: const Text('开启卡片脚本'),
-                ),
-              TextButton(
-                onPressed: _toggle,
-                child: Text(_cards ? (_scripts ? '返回原生' : '返回正文') : '卡片'),
-              ),
-            ],
-          ),
-        ),
-        if (!_cards && _hasCandidates)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-            child: Card(
-              margin: EdgeInsets.zero,
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Theme.of(context).dividerColor),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.web_asset_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '发现 HTML 卡片',
-                            style: Theme.of(context).textTheme.titleSmall,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '可在聊天内展开离线卡片预览，或保持原生正文阅读。',
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: 10),
-                          FilledButton.icon(
-                            onPressed: _toggle,
-                            icon: const Icon(Icons.open_in_full_rounded),
-                            label: const Text('展开卡片视图'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        if (_cards && scriptsPaused)
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-            child: Card(
-              margin: EdgeInsets.zero,
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Theme.of(context).dividerColor),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        '当前为离线预览，未运行卡片脚本。',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        if (_cards && !_scripts && report != null)
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: TextButton.icon(
-              key: const Key('card-dependency-details'),
-              onPressed: () => _showDependencyDetails(report),
-              icon: Icon(
-                report.hasUnavailableDependencies ||
-                        report.backgroundScriptCount > 0
-                    ? Icons.warning_amber_rounded
-                    : Icons.info_outline_rounded,
-                size: 18,
-              ),
-              label: Text(
-                report.hasUnavailableDependencies
-                    ? '查看缺失依赖'
-                    : report.backgroundScriptCount > 0
-                    ? '查看后台脚本'
-                    : '依赖检查',
-              ),
-            ),
-          ),
-        if (_cards && (issue != null || (!_scripts && visibleDiagnostics.isNotEmpty)))
-          Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    issue != null
-                        ? switch (issue) {
-                            CompatibilityIssue.inputTooLarge =>
-                              '卡片超出预览预算（单文档 ${compatibilityMaxMessageBytes ~/ 1024} KiB，最多 16 个文档、合计 1 MiB），请返回正文阅读。',
-                            CompatibilityIssue.unavailable => '当前设备无法显示卡片',
-                            CompatibilityIssue.rendererGone => '卡片渲染已中断',
-                            _ => '卡片暂时无法显示',
-                          }
-                        : visibleDiagnostics.first.label,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                if (issue != CompatibilityIssue.inputTooLarge)
-                  TextButton(onPressed: _retry, child: const Text('重试')),
-              ],
-            ),
-          ),
-        Expanded(
-          child: !_enabled || issue != null
-              ? widget.fallback
-              : LayoutBuilder(
-                  builder: (context, constraints) {
-                    final activation = _activation;
-                    final height = constraints.maxHeight
-                        .clamp(1.0, 8192.0)
-                        .toDouble();
-                    if (_viewport != height) {
-                      _viewport = height;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _enabled && activation == _activation) {
-                          unawaited(_surface?.setViewportHeight(height));
-                        }
-                      });
-                    }
-                    return AndroidView(
-                      key: ValueKey(activation),
-                      viewType: compatibilitySurfaceViewType,
-                      onPlatformViewCreated: (id) => _attach(id, activation),
-                      gestureRecognizers: {
-                        Factory<OneSequenceGestureRecognizer>(
-                          () => EagerGestureRecognizer(),
-                        ),
-                      },
-                    );
-                  },
-                ),
-        ),
-      ],
+    return ChatInlineCompatibilityScope(
+      isActive: _enabled && issue == null,
+      buildInlineCard: _buildInlineAndroidView,
+      child: widget.fallback,
     );
   }
 }
