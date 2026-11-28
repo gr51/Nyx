@@ -73,10 +73,12 @@ abstract final class NativeChatProtocolCodec {
           maxTokens,
           maxField: 'max_tokens',
         );
-        if (connection.reasoningEffort != ReasoningEffort.auto)
+        if (connection.reasoningEffort != ReasoningEffort.auto) {
           body['reasoning_effort'] = connection.reasoningEffort.name;
-        if (connection.thinkingMode != ThinkingMode.auto)
+        }
+        if (connection.thinkingMode != ThinkingMode.auto) {
           body['thinking'] = {'type': connection.thinkingMode.name};
+        }
       case ModelProtocol.anthropicMessages:
         body.addAll({
           'model': connection.modelId,
@@ -121,18 +123,23 @@ abstract final class NativeChatProtocolCodec {
               },
           ],
         });
-        if (system.isNotEmpty)
+        if (system.isNotEmpty) {
           body['systemInstruction'] = {
             'parts': [
               {'text': system},
             ],
           };
+        }
         final generation = <String, Object?>{};
-        if (sampling.temperature != null)
+        if (sampling.temperature != null) {
           generation['temperature'] = sampling.temperature;
-        if (sampling.topP != null) generation['topP'] = sampling.topP;
-        if (!sampling.omitMaxTokens)
+        }
+        if (sampling.topP != null && sampling.topP! > 0) {
+          generation['topP'] = sampling.topP;
+        }
+        if (!sampling.omitMaxTokens) {
           generation['maxOutputTokens'] = sampling.maxTokens ?? maxTokens;
+        }
         final thinking = connection.thinkingMode == ThinkingMode.disabled
             ? 'MINIMAL'
             : switch (connection.reasoningEffort) {
@@ -142,11 +149,12 @@ abstract final class NativeChatProtocolCodec {
                 ReasoningEffort.high || ReasoningEffort.max => 'HIGH',
               };
         if (thinking != null ||
-            connection.thinkingMode == ThinkingMode.disabled)
+            connection.thinkingMode == ThinkingMode.disabled) {
           generation['thinkingConfig'] = {
             'thinkingLevel': thinking ?? 'HIGH',
             'includeThoughts': connection.thinkingMode != ThinkingMode.disabled,
           };
+        }
         if (generation.isNotEmpty) body['generationConfig'] = generation;
     }
     body.addAll(connection.extraBody);
@@ -160,12 +168,15 @@ abstract final class NativeChatProtocolCodec {
     int max, {
     required String maxField,
   }) {
-    if (!s.omitMaxTokens && !c.extraBody.containsKey(maxField))
+    if (!s.omitMaxTokens && !c.extraBody.containsKey(maxField)) {
       body[maxField] = s.maxTokens ?? max;
+    }
     if (s.temperature != null) body['temperature'] = s.temperature;
-    if (s.topP != null) body['top_p'] = s.topP;
-    if (s.frequencyPenalty != null)
+    // 0 表示关闭核采样，但多数兼容接口要求 (0, 1]，因此留空交给服务端默认。
+    if (s.topP != null && s.topP! > 0) body['top_p'] = s.topP;
+    if (s.frequencyPenalty != null) {
       body['frequency_penalty'] = s.frequencyPenalty;
+    }
     if (s.presencePenalty != null) body['presence_penalty'] = s.presencePenalty;
   }
 

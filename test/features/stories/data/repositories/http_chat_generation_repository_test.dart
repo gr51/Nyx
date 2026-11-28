@@ -621,6 +621,11 @@ void main() {
       'max_tokens': 1024,
       'top_p': 0.9,
     });
+    // 预设中的 0 表示关闭核采样；OpenAI 兼容接口要求 (0, 1]，因此不发送。
+    expect(await body(const SamplingParameters(topP: 0)), {
+      'stream': true,
+      'max_tokens': 1024,
+    });
     // A value that is not a number never reaches the wire.
     expect(await body(const SamplingParameters(temperature: double.nan)), {
       'stream': true,

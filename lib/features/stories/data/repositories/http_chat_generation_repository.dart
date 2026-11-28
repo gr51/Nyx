@@ -288,8 +288,9 @@ final class _HttpChatGeneration implements ChatGeneration {
         sampling: _sampling,
         maxTokens: _settings.maxTokens,
       );
-      if (encoded.length > _settings.maxRequestBytes)
+      if (encoded.length > _settings.maxRequestBytes) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
+      }
       return Uint8List.fromList(encoded);
     }
     final sink = _BoundedBytes(_settings.maxRequestBytes);
@@ -327,6 +328,8 @@ final class _HttpChatGeneration implements ChatGeneration {
     }.entries) {
       if (value == null ||
           !value.isFinite ||
+          // 0 是采样关闭的写法，不是合法的核采样概率值。
+          key == 'top_p' && value <= 0 ||
           connection.extraBody.containsKey(key)) {
         continue;
       }
