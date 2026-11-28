@@ -16,6 +16,7 @@ import 'package:nyx/features/library/domain/services/character_script_inventory.
 import 'package:nyx/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart';
 
 import '../../domain/models/chat_message_visibility.dart';
+import '../../data/services/card_view_authorization_store.dart';
 import '../services/chat_card_script_host.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/variables/variable_address.dart';

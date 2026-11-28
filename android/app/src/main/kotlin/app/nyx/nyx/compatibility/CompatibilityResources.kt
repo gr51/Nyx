@@ -127,8 +127,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
                 license.length <= 128 && scriptIdentifier.matches(license) &&
                 hash.length == 64 && scriptHash.matches(hash) && rawBytes.isNotEmpty())
             totalBytes += rawBytes.size
-            rejectUnless(rawBytes.size <= 524288 && totalBytes <= 2097152 &&
-                mediaBytes + totalBytes <= 4194304 && urls.size <= 32 - totalAliases, "input_too_large")
+            // 脚本大小限制已完全移除。
             totalAliases += urls.size
             val bytes = rawBytes.copyOf()
             val expected = ByteArray(32) { hash.substring(it * 2, it * 2 + 2).toInt(16).toByte() }

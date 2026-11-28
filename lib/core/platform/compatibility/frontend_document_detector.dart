@@ -228,7 +228,17 @@ const _voidTags = {
   'wbr',
 };
 
-// 只跟踪裸片段的顶层间隙。元素内的围栏只是 HTML 内容。
+// 只跟踪裸片段的顶层间隙。元素内的围栏只是 HTML 内容；
+// 未知自定义包装标签（如 <Gui>）内的围栏仍按独立卡片提取。
+const _htmlContainerTags = {
+  ..._visibleTags,
+  'html',
+  'head',
+  'body',
+  'template',
+  'math',
+};
+
 class _StandaloneBoundary {
   _StandaloneBoundary(String source)
     : _lines = _physicalFenceLines(source, 0).iterator {
@@ -250,6 +260,7 @@ class _StandaloneBoundary {
   }
 
   void read(String name, {required bool closing, required bool selfClosing}) {
+    if (!_htmlContainerTags.contains(name)) return;
     if (closing) {
       final level = _nearest[name];
       if (level == null) return;

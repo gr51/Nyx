@@ -322,10 +322,11 @@ class _ChatConversationState extends State<ChatConversation> {
   }
 
   Widget _buildConversation(Widget editor) {
-    final turn =
-        !widget.searchOpen &&
-            widget.bookmarkTarget == null &&
-            context.nyx.layoutMode == NyxLayoutMode.galgame
+    final turn = !widget.searchOpen &&
+        widget.bookmarkTarget == null &&
+        context.nyx.layoutMode == NyxLayoutMode.galgame &&
+        widget.messages.isNotEmpty &&
+        widget.messages.last is ChatDialogueMessage
         ? _latestDialogue()
         : null;
     if (turn != null) {

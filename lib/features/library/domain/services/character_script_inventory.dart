@@ -116,7 +116,7 @@ final class CharacterScriptInventory {
 
   /// Maximum depth measured from the `scripts` array at depth zero.
   static const maxDepth = 16;
-  static const maxStringBytes = 512 * 1024;
+  static const maxStringBytes = 100 * 1024 * 1024;
 
   /// Total UTF-8 text budget for all keys and string values in `scripts`.
   /// Collection sizes and node count bound data that does not consume text.

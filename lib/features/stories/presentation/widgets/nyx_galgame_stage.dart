@@ -405,13 +405,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                 onExpand: widget.onExpandDraft,
                                 inputEnabled: widget.inputEnabled,
                                 focusNode: _replyFocus,
-                                onSubmit: widget.onSubmit == null
-                                    ? null
-                                    : _submitReply,
-                                onSend: widget.onSend == null
-                                    ? null
-                                    : _sendReply,
-                              ),
+                              onSubmit: widget.onSubmit == null ? null : _submitReply,
+                              onSend: widget.onSend == null ? null : _sendReply,
+                            ),
                           ],
                         ),
                       ),
@@ -422,7 +418,6 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ?widget.bottomOverlay,
             ],
           ),
-        ],
       ],
     );
   }

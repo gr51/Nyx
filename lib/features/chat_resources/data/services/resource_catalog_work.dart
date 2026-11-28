@@ -32,6 +32,41 @@ Future<ResourceCatalogSnapshot> loadResourceCatalog(
       ? ResourceCatalogSnapshot()
       : ResourceCatalogMapper.decode(bytes);
   if (!projectStPreset) return snapshot;
+Future<ResourceCatalogSnapshot> projectResourceCatalog(
+  ResourceCatalogSnapshot snapshot, {
+  String? characterId,
+  String? presetId,
+  bool useDefaultPreset = true,
+  PromptGenerationMode? generationMode,
+}) async {
+  final targetPresetId = useDefaultPreset ? snapshot.defaultPresetId : presetId;
+  if (targetPresetId == null) return snapshot;
+  final targetIndex = snapshot.presets.indexWhere((p) => p.id == targetPresetId);
+  if (targetIndex < 0) return snapshot;
+  final target = snapshot.presets[targetIndex];
+  final workSize = target.stSource?.document.length ?? 0;
+  final projected = await runResourceCatalogWork(
+    workSize,
+    () => selectStPresetCharacter(
+      target,
+      characterId: characterId,
+      generationMode: generationMode,
+    ),
+  );
+  if (identical(projected, target)) return snapshot;
+  return ResourceCatalogSnapshot(
+    revision: snapshot.revision,
+    defaultPresetId: snapshot.defaultPresetId,
+    presets: [
+      for (var i = 0; i < snapshot.presets.length; i++)
+        i == targetIndex ? projected : snapshot.presets[i],
+    ],
+    worldbooks: snapshot.worldbooks,
+    regexRules: snapshot.regexRules,
+    quickPhrases: snapshot.quickPhrases,
+  );
+}
+
   final targetPresetId = useDefaultPreset ? snapshot.defaultPresetId : presetId;
   if (targetPresetId == null) return snapshot;
   return ResourceCatalogSnapshot(

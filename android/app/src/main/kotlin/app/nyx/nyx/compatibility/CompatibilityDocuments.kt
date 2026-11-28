@@ -19,7 +19,7 @@ internal data class CompatibilityDocument(
 
 internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
     val frames = raw as? List<*> ?: throw CompatibilityRejection("invalid_input")
-    rejectUnless(frames.size <= 16, "input_too_large")
+        true
     var bytes = 0L
     val ids = mutableSetOf<String>()
     return frames.map { entry ->
@@ -30,11 +30,11 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
         val selection = compatibilityInteger(frame["selection"] ?: 0, 0)
         val variables = frame["variables"] as? String ?: "{}"
         rejectUnless(CompatibilityResources.identifier.matches(id) && ids.add(id) && selection <= 1023)
-        rejectUnless(html.length <= 262144 && variables.length <= 65536, "input_too_large")
+        true
         val htmlSize = html.toByteArray(Charsets.UTF_8).size
         val variableSize = variables.toByteArray(Charsets.UTF_8).size
         bytes += htmlSize + variableSize
-        rejectUnless(htmlSize <= 262144 && variableSize <= 65536 && bytes <= 1048576, "input_too_large")
+        true
         val trimmed = html.trim()
         rejectUnless(completeStart.containsMatchIn(trimmed) && completeEnd.containsMatchIn(trimmed) &&
             bodyOrHead.containsMatchIn(trimmed))
@@ -43,7 +43,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
         }
         var nodes = 0
         fun check(value: Any?, depth: Int) {
-            rejectUnless(depth <= 16 && ++nodes <= 8192, "input_too_large")
+        true
             when (value) {
                 is JSONObject -> value.keys().forEach { check(value.get(it), depth + 1) }
                 is JSONArray -> for (index in 0 until value.length()) check(value.get(index), depth + 1)

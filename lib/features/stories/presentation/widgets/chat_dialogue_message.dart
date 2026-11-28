@@ -199,8 +199,10 @@ class ChatDialogueMessage extends StatelessWidget {
     final customBorder = inheritsPalette ? style?.borderColor : null;
     final customRadius = appearance?.bubbleRadius == null ? style?.radius : null;
     final content = GestureDetector(
-      onTap: onToggleBatchSelect,
-      onLongPress: onToggleBatchSelect ?? () => showContextSheet(context),
+      onTap: hasInlineCard ? null : onToggleBatchSelect,
+      onLongPress: hasInlineCard
+          ? null
+          : (onToggleBatchSelect ?? () => showContextSheet(context)),
       child: Semantics(
         hint: onToggleBatchSelect != null ? '轻点切换批量选中状态' : '长按打开消息操作',
         child: DecoratedBox(
