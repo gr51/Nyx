@@ -2,9 +2,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/chat_resources/data/services/st_preset_context.dart';
 import 'package:nyx/features/chat_resources/data/services/st_preset_exporter.dart';
 import 'package:nyx/features/chat_resources/data/services/st_preset_importer.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
+import 'package:nyx/features/chat_resources/domain/models/prompt_generation_mode.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/services/preset_rules.dart';
@@ -23,13 +25,13 @@ void main() {
     final absent = importSyntheticStPreset(characterId: 'role-c');
 
     expect(_switches(a), [
-      ('自定义', true), ('主提示', false), ('历史', true), ('普通自定义', false),
+      ('自定义', true), ('主提示', false), ('历史', true), ('continue-only', true), ('普通自定义', false),
     ]);
     expect(_switches(b), [
-      ('主提示', true), ('自定义', false), ('历史', true), ('普通自定义', false),
+      ('主提示', true), ('自定义', false), ('历史', true), ('continue-only', false), ('普通自定义', false),
     ]);
     expect(_switches(shared), [
-      ('主提示', true), ('历史', true), ('自定义', false), ('普通自定义', false),
+      ('主提示', true), ('历史', true), ('自定义', false), ('continue-only', false), ('普通自定义', false),
     ]);
     expect(_switches(absent), _switches(shared));
     expect(a.stSource!.characterId, 'role-a');
@@ -72,9 +74,9 @@ void main() {
     expect(preset.prompts.any((p) => p.id == 'unknown-text'), isTrue);
     expect(preset.prompts.any((p) => p.id == 'unknown-marker'), isFalse);
     expect(preset.prompts.any((p) => p.id == 'unknown-position'), isFalse);
-    expect(preset.prompts.any((p) => p.id == 'continue-only'), isFalse);
+    expect(preset.prompts.singleWhere((p) => p.id == 'continue-only').enabled, isTrue);
     expect(diagnoseStPreset(preset).map((i) => i.field), containsAll([
-      'unknown_marker', 'injection_position', 'injection_trigger',
+      'unknown_marker', 'injection_position',
       'unknown_document_field', 'unknown_prompt_field',
       'unknown_order_owner_field', 'unknown_order_entry_field',
     ]));
@@ -113,7 +115,7 @@ void main() {
     expect(jsonDecode(utf8.decode(StPresetExporter.encode(preset))), document);
   });
 
-  test('normal trigger is explicit; other modes are preserved and diagnosed', () {
+  test('supported triggers stay editable and filter only the request projection', () {
     final document = <String, dynamic>{
       'prompts': [
         {'identifier': 'normal', 'content': '普通', 'injection_trigger': ['normal', 'continue']},
@@ -128,8 +130,18 @@ void main() {
     };
     final preset = importSyntheticStPreset(document: document);
     expect(preset.prompts.take(2).every((p) => p.enabled), isTrue);
-    expect(preset.prompts.any((p) => p.id == 'only-other'), isFalse);
-    expect(diagnoseStPreset(preset).map((i) => i.field), contains('injection_trigger'));
+    expect(preset.prompts.singleWhere((p) => p.id == 'only-other').enabled, isTrue);
+    expect(preset.prompts.singleWhere((p) => p.id == 'only-other').generationTriggers.modes, hasLength(1));
+    expect(diagnoseStPreset(preset).map((i) => i.field), isNot(contains('injection_trigger')));
+    for (final mode in PromptGenerationMode.values) {
+      final request = selectStPresetCharacter(preset, characterId: null, generationMode: mode);
+      expect(request.prompts.any((p) => p.id == 'normal'),
+          mode == PromptGenerationMode.normal || mode == PromptGenerationMode.continueReply);
+      expect(request.prompts.any((p) => p.id == 'only-other'),
+          mode == PromptGenerationMode.continueReply);
+      expect(request.prompts.any((p) => p.id == 'any'), isTrue);
+      expect(request.prompts.singleWhere((p) => p.slot == PresetSlot.history).enabled, isTrue);
+    }
     expect(jsonDecode(utf8.decode(StPresetExporter.encode(preset))), document);
   });
 

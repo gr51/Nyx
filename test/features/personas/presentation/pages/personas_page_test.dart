@@ -21,6 +21,7 @@ Future<void> _pump(
   MemoryPersonaRepository repository, {
   double width = 360,
   bool reduceMotion = false,
+  double textScale = 1,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = Size(width, 800);
@@ -34,6 +35,10 @@ Future<void> _pump(
   await tester.pumpWidget(
     MaterialApp(
       theme: buildNyxTheme(NyxTheme.paperInk),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       home: PersonasPage(repository: repository),
     ),
   );
@@ -294,13 +299,14 @@ void main() {
         defaultPersonaId: 'long',
       ),
     );
-    await _pump(tester, repository, width: 320, reduceMotion: true);
+    await _pump(tester, repository, width: 320, reduceMotion: true, textScale: 2);
     expect(tester.takeException(), isNull);
     expect(find.text('默认'), findsOneWidget);
     expect(tester.getRect(find.text('默认')).right, lessThanOrEqualTo(320));
 
     await tester.tap(find.byType(ListTile));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('插入对话'));
     await tester.tap(find.text('插入对话'));
     // With reduced motion the extra fields are there on the next frame.
     await tester.pump();

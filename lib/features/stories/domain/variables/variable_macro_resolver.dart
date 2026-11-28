@@ -13,28 +13,25 @@ import 'variable_values.dart';
 /// This never implicitly chooses the newest message or another swipe.
 final class VariableMacroResolver implements MacroVariableResolver {
   VariableMacroResolver({
-    required VariableStore store,
+    required this._store,
     required String chatId,
     String? characterId,
     VariableAddress? message,
-    bool allowWrites = false,
-  }) : _store = store,
-       _snapshot = null,
+    this.allowWrites = false,
+  }) : _snapshot = null,
        chat = VariableAddress.chat(chatId),
        character = characterId == null
            ? null
            : VariableAddress.character(characterId),
-       message = _checkedMessage(chatId, message),
-       allowWrites = allowWrites;
+       message = _checkedMessage(chatId, message);
 
   /// Prompt and trusted read surfaces have no writer or optimistic state.
   VariableMacroResolver.readOnly({
-    required VariableSnapshot snapshot,
+    required this._snapshot,
     required String chatId,
     String? characterId,
     VariableAddress? message,
   }) : _store = null,
-       _snapshot = snapshot,
        chat = VariableAddress.chat(chatId),
        character = characterId == null
            ? null

@@ -32,8 +32,14 @@ void main() {
         ((document['presets'] as List).single as Map)
           ..remove('stSource')
           ..remove('contextTokens');
+        for (final prompt in ((document['presets'] as List).single as Map)['prompts'] as List) {
+          (prompt as Map).remove('generationTriggers');
+        }
       } else {
         ((document['presets'] as List).single as Map).remove('contextTokens');
+        for (final prompt in ((document['presets'] as List).single as Map)['prompts'] as List) {
+          (prompt as Map).remove('generationTriggers');
+        }
       }
       if (version == 1) {
         document['plugins'] = document.remove('quickPhrases');
@@ -54,6 +60,10 @@ void main() {
     final old = _stored(preset)
       ..remove('stSource')
       ..remove('contextTokens');
+    expect(() => PresetMapper.decodeV7(old), throwsFormatException);
+    for (final prompt in old['prompts'] as List) {
+      (prompt as Map).remove('generationTriggers');
+    }
     expect(PresetMapper.decodeV7(old).stSource, isNull);
     expect(() => PresetMapper.decode(old), throwsFormatException);
     expect(() => PresetMapper.decodeV7(_stored(preset)), throwsFormatException);
@@ -68,7 +78,7 @@ void main() {
 
   test('source exact keys and primitive types are enforced', () {
     final preset = importSyntheticStPreset(characterId: 'role-a');
-    expect((_stored(preset)['stSource'] as Map).keys.toSet(), {'document', 'promptIds', 'characterId'});
+    expect((_stored(preset)['stSource'] as Map).keys.toSet(), {'document', 'promptIds', 'characterId', 'bindingVersion'});
     final changes = <void Function(Map<String, dynamic>)>[
       (source) => source['extra'] = true,
       (source) => source.remove('characterId'),

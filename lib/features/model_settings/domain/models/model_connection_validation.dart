@@ -35,6 +35,11 @@ abstract final class ModelConnectionValidation {
     final address = value.trim();
     if (address.isEmpty || RegExp(r'\s|\\').hasMatch(address)) throw invalid;
     try {
+      // Uri canonicalizes dot segments; check the original path first.
+      final pathStart = address.indexOf('/', address.indexOf('://') + 3);
+      if (pathStart >= 0 && !_validPath(address.substring(pathStart))) {
+        throw invalid;
+      }
       final uri = Uri.tryParse(address);
       if (uri == null ||
           !uri.hasAuthority ||
@@ -47,7 +52,8 @@ abstract final class ModelConnectionValidation {
           uri.port < 1 ||
           uri.port > 65535 ||
           !_validHost(uri.host) ||
-          _controls.hasMatch(Uri.decodeComponent(uri.path))) {
+          _unsafeHost(uri.host) ||
+          !_validPath(uri.path)) {
         throw invalid;
       }
       // Never send an Authorization header over public cleartext HTTP. Private
@@ -71,6 +77,70 @@ abstract final class ModelConnectionValidation {
     final normalized = normalizeBaseUrl(baseUrl);
     return Uri.parse('$normalized/models');
   }
+
+  /// Untrusted portable configurations cannot opt into local network access.
+  /// Explicit local connections and same-device backups use normalizeBaseUrl.
+  static String normalizePublicBaseUrl(String value) {
+    final normalized = normalizeBaseUrl(value);
+    final host = _unbracket(Uri.parse(normalized).host)
+        .toLowerCase()
+        .replaceFirst(RegExp(r'\.$'), '');
+    if (_privateHost(host) ||
+        !host.contains('.') && !host.contains(':') ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal')) {
+      throw const ModelConnectionFailure(
+        ModelConnectionFailureKind.invalidAddress,
+      );
+    }
+    return normalized;
+  }
+
+  static bool _validPath(String path) {
+    final decoded = Uri.decodeComponent(path);
+    return !_controls.hasMatch(decoded) &&
+        !decoded.contains('\\') &&
+        !decoded.split('/').any((part) => part == '.' || part == '..');
+  }
+
+  static bool _unsafeHost(String value) {
+    final host = _unbracket(value)
+        .toLowerCase()
+        .replaceFirst(RegExp(r'\.$'), '');
+    if (host == 'metadata.google.internal' || host == 'instance-data') {
+      return true;
+    }
+    final ipv4 = _ipv4(host);
+    if (ipv4 != null) return _unsafeIpv4(ipv4);
+    if (!host.contains(':')) {
+      // Reject numeric aliases interpreted as IPs by some HTTP/DNS stacks.
+      return host
+          .split('.')
+          .any((label) => RegExp(r'^0x[0-9a-f]+$').hasMatch(label));
+    }
+    final bytes = Uri.parseIPv6Address(host);
+    if (bytes.every((byte) => byte == 0) ||
+        bytes[0] == 0xff ||
+        bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80) {
+      return true;
+    }
+    if (bytes.take(10).every((byte) => byte == 0) &&
+        bytes[10] == 0xff &&
+        bytes[11] == 0xff) {
+      return _unsafeIpv4(bytes.sublist(12));
+    }
+    // Deprecated IPv4-compatible IPv6 addresses have inconsistent routing.
+    return bytes.take(12).every((byte) => byte == 0) &&
+        !(bytes.take(15).every((byte) => byte == 0) && bytes[15] == 1);
+  }
+
+  static bool _unsafeIpv4(List<int> bytes) =>
+      bytes[0] == 0 ||
+      bytes[0] >= 224 ||
+      bytes[0] == 169 && bytes[1] == 254 ||
+      bytes[0] == 100 && bytes[1] >= 64 && bytes[1] <= 127 ||
+      bytes[0] == 198 && (bytes[1] == 18 || bytes[1] == 19);
 
   static String normalizeApiKey(String value) {
     const invalid = ModelConnectionFailure(

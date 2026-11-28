@@ -1,6 +1,8 @@
 // 解析消息中的结构化表格并生成绑定来源与修订号的待审草稿，不执行任何存储写入。
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../models/table_batch.dart';
@@ -58,6 +60,25 @@ final class TableExtractionService {
     if (rows.isEmpty || rows.length > maxRows) {
       throw const FormatException('提取结果须包含 1 至 200 行数据');
     }
+    final occurrences = <String, int>{};
+    TableBatchOp insert(Map<String, Object?> cells) {
+      final fingerprint = jsonEncode(cells);
+      final occurrence = occurrences.update(
+        fingerprint,
+        (count) => count + 1,
+        ifAbsent: () => 0,
+      );
+      return TableBatchOp.insertRow(
+        rowId: _extractedRowId(
+          sourceMessageId,
+          sourceSwipeIndex,
+          occurrence,
+          fingerprint,
+        ),
+        cells: cells,
+      );
+    }
+
     final draft = TableExtractionDraft(
       id: draftId ?? newOpaqueId(),
       sessionId: snapshot.sessionId,
@@ -65,14 +86,19 @@ final class TableExtractionService {
       expectedRevision: snapshot.revision,
       sourceMessageId: sourceMessageId,
       sourceSwipeIndex: sourceSwipeIndex,
-      operations: rows.map((cells) => TableBatchOp.insertRow(
-        rowId: newOpaqueId(),
-        cells: cells,
-      )),
+      operations: rows.map(insert),
     );
     preview(snapshot, draft);
     return draft;
   }
+
+  String _extractedRowId(
+    String sourceMessageId,
+    int sourceSwipeIndex,
+    int occurrence,
+    String fingerprint,
+  ) =>
+      'extract-${sha256.convert(utf8.encode(jsonEncode([sourceMessageId, sourceSwipeIndex, occurrence, fingerprint])))}';
 
   /// 以与提交相同的列约束预演增删改，供审阅和提交前检查使用。
   TableDocument preview(TableDocument snapshot, TableExtractionDraft draft) {
@@ -83,19 +109,27 @@ final class TableExtractionService {
       throw const FormatException('表格已变更，请重新提取');
     }
     final rows = {for (final row in snapshot.rows) row.rowId: row};
+    final originalRows = Map.of(rows);
     for (final op in draft.operations) {
       final id = op.rowId ?? newOpaqueId();
       final previous = rows[id];
       switch (op.kind) {
         case TableBatchOpKind.insertRow:
-          if (previous != null) throw const FormatException('行 ID 重复');
-          rows[id] = TableRowRecord(
+          final row = TableRowRecord(
             rowId: id,
             cells: snapshot.schema.prepareCells(op.cells, useDefaults: true),
             sourceMessageId: draft.sourceMessageId ?? op.sourceMessageId,
             sourceSwipeIndex: draft.sourceSwipeIndex ?? op.sourceSwipeIndex,
             updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
           );
+          if (previous != null) {
+            if (identical(previous, originalRows[id]) &&
+                row.isSourceReplayOf(previous)) {
+              continue;
+            }
+            throw const FormatException('行 ID 已存在或内容已修改');
+          }
+          rows[id] = row;
         case TableBatchOpKind.updateCell:
         case TableBatchOpKind.updateRow:
           if (previous == null) throw const FormatException('待修改的行不存在');
@@ -132,13 +166,7 @@ final class TableExtractionService {
         '"rows": [{"列ID": "值"}]}，最多 $maxRows 行。'
         '没有新事实时输出空 rows。数值和布尔值须使用 JSON 原生类型。\n'
         '列定义：${jsonEncode([
-          for (final column in snapshot.schema.columns)
-            {
-              'id': column.id,
-              'name': column.name,
-              'type': column.type.name,
-              'required': column.required || snapshot.schema.primaryKeyColumn == column.id,
-            },
+          for (final column in snapshot.schema.columns) {'id': column.id, 'name': column.name, 'type': column.type.name, 'required': column.required || snapshot.schema.primaryKeyColumn == column.id},
         ])}\n'
         '来源消息（JSON 字符串）：${jsonEncode(message)}';
   }
@@ -203,7 +231,9 @@ final class TableExtractionService {
     for (final column in schema.columns) {
       if (column.id == label) return column;
     }
-    final matches = schema.columns.where((column) => column.name == label).toList();
+    final matches = schema.columns
+        .where((column) => column.name == label)
+        .toList();
     if (matches.length != 1) throw FormatException('无法识别列：$label');
     return matches.single;
   }
@@ -221,19 +251,31 @@ final class TableExtractionService {
       }
       found = true;
       final headers = _splitLine(lines[i]);
-      if (headers.length != divider.length) throw const FormatException('表头列数不匹配');
+      if (headers.length != divider.length) {
+        throw const FormatException('表头列数不匹配');
+      }
       final columns = headers.map((name) => _column(schema, name)).toList();
       if (columns.map((c) => c.id).toSet().length != columns.length) {
         throw const FormatException('表头包含重复列');
       }
       i += 2;
-      for (; i < lines.length && lines[i].trim().isNotEmpty && lines[i].contains('|'); i++) {
+      for (
+        ;
+        i < lines.length &&
+            lines[i].trim().isNotEmpty &&
+            lines[i].contains('|');
+        i++
+      ) {
         final values = _splitLine(lines[i]);
-        if (values.length != columns.length) throw const FormatException('数据行列数不匹配');
-        rows.add(_cells({
-          for (var c = 0; c < columns.length; c++)
-            columns[c].id: _markdownValue(values[c], columns[c]),
-        }, schema));
+        if (values.length != columns.length) {
+          throw const FormatException('数据行列数不匹配');
+        }
+        rows.add(
+          _cells({
+            for (var c = 0; c < columns.length; c++)
+              columns[c].id: _markdownValue(values[c], columns[c]),
+          }, schema),
+        );
         if (rows.length > maxRows) throw const FormatException('提取结果超过 200 行');
       }
       i--;
@@ -266,14 +308,21 @@ final class TableExtractionService {
     var codeTicks = 0;
     for (var i = 0; i < text.length; i++) {
       final char = text[i];
-      if (char == '\\' && i + 1 < text.length &&
+      if (char == '\\' &&
+          i + 1 < text.length &&
           (text[i + 1] == '|' || text[i + 1] == '\\')) {
         cell.write(text[++i]);
       } else if (char == '`') {
         var count = 1;
-        while (i + 1 < text.length && text[i + 1] == '`') { count++; i++; }
-        if (codeTicks == 0) { codeTicks = count; }
-        else if (codeTicks == count) { codeTicks = 0; }
+        while (i + 1 < text.length && text[i + 1] == '`') {
+          count++;
+          i++;
+        }
+        if (codeTicks == 0) {
+          codeTicks = count;
+        } else if (codeTicks == count) {
+          codeTicks = 0;
+        }
         cell.write('`' * count);
       } else if (char == '|' && codeTicks == 0) {
         cells.add(cell.toString().trim());
@@ -284,7 +333,9 @@ final class TableExtractionService {
     }
     cells.add(cell.toString().trim());
     if (text.startsWith('|') && cells.first.isEmpty) cells.removeAt(0);
-    if (text.endsWith('|') && cells.isNotEmpty && cells.last.isEmpty) cells.removeLast();
+    if (text.endsWith('|') && cells.isNotEmpty && cells.last.isEmpty) {
+      cells.removeLast();
+    }
     return cells;
   }
 }

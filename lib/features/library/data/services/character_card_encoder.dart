@@ -179,7 +179,9 @@ Object? _publicValue(Object? value, int depth, {String? field}) {
     };
   }
   if (value is List) {
-    return [for (final item in value) _publicValue(item, depth + 1, field: field)];
+    return [
+      for (final item in value) _publicValue(item, depth + 1, field: field),
+    ];
   }
   // Author text and regex syntax are not file metadata. Only strip paths from
   // explicit resource-location fields; never erase a whole authored paragraph.
@@ -206,21 +208,34 @@ final class _BoundedExportBytes extends ByteConversionSinkBase {
   void close() {}
 }
 
-bool _privateKey(String key) => const {
-  'portraitpath',
-  'localpath',
-  'filepath',
-  'diskpath',
-  'documentpath',
-  'sourcepath',
-  'apikey',
-  'apikeys',
-  'xapikey',
-  'authorization',
-  'proxyauthorization',
-  'accesstoken',
-  'refreshtoken',
-}.contains(key.replaceAll('_', '').replaceAll('-', '').toLowerCase());
+bool _privateKey(String key) {
+  final normalized = key.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+  return const {
+        'portraitpath',
+        'localpath',
+        'filepath',
+        'diskpath',
+        'documentpath',
+        'sourcepath',
+        'apikey',
+        'apikeys',
+        'xapikey',
+        'authorization',
+        'proxyauthorization',
+        'accesstoken',
+        'refreshtoken',
+      }.contains(normalized) ||
+      normalized.contains('apikey') ||
+      normalized.contains('secret') ||
+      normalized == 'token' ||
+      normalized.endsWith('token') ||
+      normalized.contains('password') ||
+      normalized.contains('credential') ||
+      normalized == 'cookie' ||
+      normalized == 'apiserver' ||
+      normalized == 'proxyurl' ||
+      normalized.contains('baseurl');
+}
 
 bool _localPath(String value) {
   final text = value.trim();

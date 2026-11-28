@@ -6,6 +6,25 @@ import 'package:nyx/features/model_settings/domain/models/model_connection_failu
 import 'package:nyx/features/model_settings/domain/models/model_request_parameters_validation.dart';
 
 void main() {
+  test('目录拒绝凭据回显与重复字段，不能把凭据发布为模型名称', () async {
+    for (final body in [
+      '{"data":[{"id":"private-key"}]}',
+      '{"data":[{"id":"model/private-header"}]}',
+      '{"data":[{"id":"model/bearer-secret"}]}',
+      '{"data":[],"data":[{"id":"m"}]}',
+      '{"data":[{"id":"private-key","id":"m"}]}',
+    ]) {
+      final client = _ProbeClient()..body = body;
+      await expectLater(ModelCatalogClient(clientFactory: () => client).fetch(
+        baseUrl: 'https://example.invalid/v1', apiKey: 'private-key',
+        headers: {'X-Key': 'private-header', 'Authorization': 'Bearer bearer-secret'},
+      ), throwsA(isA<ModelConnectionFailure>()
+        .having((error) => error.kind, 'kind', ModelConnectionFailureKind.invalidResponse)
+        .having((error) => error.toString(), 'redacted', isNot(contains('private')))));
+      expect(client.closed, isTrue);
+    }
+  });
+
   test('目录 GET 覆盖默认 Bearer 且不携带请求体', () async {
     for (final name in ['Authorization', 'authorization', 'AUTHORIZATION']) {
       final client = _ProbeClient();
@@ -101,6 +120,7 @@ final class _ProbeClient extends http.BaseClient {
   bool closed = false;
   bool fail = false;
   bool failClose = false;
+  String body = '{"data":[{"id":"m"}]}';
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest value) async {
@@ -108,7 +128,7 @@ final class _ProbeClient extends http.BaseClient {
     if (fail) {
       throw StateError('private-header');
     }
-    return http.StreamedResponse(Stream.value('{"data":[{"id":"m"}]}'.codeUnits), 200);
+    return http.StreamedResponse(Stream.value(body.codeUnits), 200);
   }
 
   @override

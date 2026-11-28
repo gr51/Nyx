@@ -136,7 +136,8 @@ function configSubset(config) {
  *   injectPrompts([{id, role, content, position:'in_chat', depth}], {once}?)
  *     -> {uninject():void}; uninjectPrompts(ids:string[]) -> void
  *   stopGenerationById(hostId:string) -> boolean; dispose() -> void
- * generate.injects omits IDs; this adapter maps public prompt IDs to isolated IDs.
+ * generate.injects omits IDs; the Dart adapter maps stable public prompt IDs to isolated IDs.
+ * Re-registering a public ID atomically replaces it; an older handle cannot remove the replacement.
  * ordered_prompts accepts {role,content} and
  * 'user_input' (requires user_input). Adapter generates all private prompt IDs.
  * Raw never loads history in this restricted implementation. chat_history,
@@ -282,16 +283,17 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
     try { writesReady = Promise.resolve(beforeGenerate()); }
     catch (error) { return Promise.reject(failure(errorCode(error))); }
     void writesReady.catch(() => {});
-    let resolve, reject, finishWait, receiveEnd;
-    const result = new Promise((done, failed) => { resolve = done; reject = failed; });
+    let resolve, finishWait, receiveEnd;
+    const result = new Promise(done => { resolve = done; });
     const operation = {
       id: null, eventId: null, done: false, stopSent: false, timer: null, sealing: false,
       sequence: 0, eventCount: 0, receivedStarted: false, receivedEnded: false,
       stopping: false, terminal: null, failureCode: null,
       queue: [], pump: null, text: '', textBytes: 0, endedText: null,
       finished: new Promise(done => { finishWait = done; }),
-      endReceived: new Promise(done => { operation.receiveEnd = done; }),
+      endReceived: new Promise(done => { receiveEnd = done; }),
     };
+    operation.receiveEnd = receiveEnd;
     const live = () => !closed && !operation.done;
     const release = entry => { queuedEvents--; queuedBytes -= entry.bytes; };
     operation.finish = (value, code) => {
@@ -303,7 +305,11 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
       if (active.get(operation.id) === operation) { active.delete(operation.id); }
       operations.delete(operation);
       finishWait();
-      if (code) { reject(failure(code)); } else { resolve(value); }
+      // Invalid input/admission rejects before an operation exists. Once admitted,
+      // host failed/stopped results and revoked work settle null. Malformed internal
+      // transport also fails closed as null, never successful text or a public ended
+      // event; its code remains internal and cleanup still revokes the host lease.
+      resolve(code ? null : value);
     };
     const cancel = (code = 'unavailable') => { operation.finish(null, code); stopBestEffort(operation); };
     operation.cancel = cancel;
@@ -429,7 +435,9 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
       if (!live()) { return; }
       if (value !== null && (typeof value !== 'string' || value.length > MAX_TEXT_BYTES ||
           encoder.encode(value).length > MAX_TEXT_BYTES)) { cancel('unavailable'); return; }
-      await Promise.race([operation.endReceived, operation.finished]);
+      // The owned adapter settles result only after its terminal packet. A
+      // result without that lifecycle is malformed, not a second wait channel.
+      if (!operation.receivedEnded) { cancel('unavailable'); return; }
       while (live() && operation.pump) { await Promise.race([operation.pump, operation.finished]); }
       if (!live()) { return; }
       if (!operation.terminal || !operation.receivedEnded ||
@@ -442,7 +450,7 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
           value !== (operation.endedText ?? operation.text))) { cancel('unavailable'); return; }
       operation.sealing = true;
       const text = operation.endedText ?? value ?? operation.text;
-      if (operation.terminal === 'stopped' &&
+      if (operation.terminal === 'stopped' && operation.receivedStarted &&
           !(await publish({name: 'js_generation_stopped', generation_id: id}))) { return; }
       if (!(await publish({name: 'js_generation_ended', text, generation_id: id}))) { return; }
       operation.finish(value === '' ? null : value, operation.failureCode);
@@ -462,7 +470,7 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
       for (const entry of owned) {
         if (registered.get(entry.id) !== entry) { continue; }
         const removed = await invoke('tavern.generation.uninjectPrompts', {id: entry.id});
-        if (typeof removed !== 'boolean') { throw failure('unavailable'); }
+        if (removed !== true) { throw failure('unavailable'); }
         registered.delete(entry.id);
       }
     });
@@ -487,22 +495,23 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
     safe.prompts.forEach(value => prompt(value, true));
     const publicIds = safe.prompts.map(value => value.id);
     if (new Set(publicIds).size !== publicIds.length) { throw failure('invalid'); }
-    if (safe.prompts.some(value => injectionIds.has(value.id))) { throw failure('invalid'); }
-    const newIds = publicIds.length;
+    const newIds = publicIds.filter(id => !injectionIds.has(id)).length;
     if (newIds + injectionIds.size > MAX_PUBLIC_INJECTIONS) { throw failure('limit'); }
     const once = safe.options.once === true;
     const entries = publicIds.map(id => ({id, once}));
-    for (const entry of entries) {
-      injectionIds.set(entry.id, entry);
-      registered.set(entry.id, entry);
-    }
-    enqueueMutation(encoder.encode(JSON.stringify(safe)).length, async () => {
+    const mutation = enqueueMutation(encoder.encode(JSON.stringify(safe)).length, async () => {
+      // The Dart adapter atomically replaces each stable public ID. Only an
+      // acknowledged registration belongs to a subsequently admitted start.
       if (await invoke('tavern.generation.injectPrompts', {prompts: safe.prompts, once}) !== true) {
-        for (const entry of entries) {
-          if (registered.get(entry.id) === entry) { registered.delete(entry.id); }
-          if (injectionIds.get(entry.id) === entry) { injectionIds.delete(entry.id); }
-        }
         throw failure('unavailable');
+      }
+      ensureOpen();
+      for (const entry of entries) { registered.set(entry.id, entry); }
+    });
+    for (const entry of entries) { injectionIds.set(entry.id, entry); }
+    void mutation.catch(() => {
+      for (const entry of entries) {
+        if (injectionIds.get(entry.id) === entry) { injectionIds.delete(entry.id); }
       }
     });
     return Object.freeze({uninject: () => uninjectOwned(entries)});
@@ -512,10 +521,8 @@ export function installKernelGenerationApi({host, emit, timers = globalThis, bef
     const operation = active.get(id);
     if (!operation || operation.done || operation.stopping || operation.terminal) { return false; }
     operation.stopping = true;
-    if (!stopBestEffort(operation)) {
-      operation.stopping = false;
-      return false;
-    }
+    // Revoke locally before awaiting any untrusted host acknowledgement.
+    operation.cancel();
     return true;
   };
   const dispose = () => {

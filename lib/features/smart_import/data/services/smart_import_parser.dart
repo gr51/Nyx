@@ -13,6 +13,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rules.dart';
+import 'package:nyx/features/chat_resources/domain/services/resource_compatibility_signals.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/charx_character_decoder.dart';
 
@@ -38,6 +39,9 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
     case SmartImportKind.plugin:
     case SmartImportKind.modelConfiguration:
       return SmartImportPreview(kind: kind, fileName: displayName);
+    case SmartImportKind.tavernHelperScript:
+      return SmartImportPreview(kind: kind, fileName: displayName,
+          requiresCompatibilityMode: true);
     case SmartImportKind.character:
       final draft = isCharacterArchive(bytes)
           ? decodeCharacterArchive(bytes) : decodeCharacterFile(bytes);
@@ -55,9 +59,14 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
         characterDraft: draft,
         embeddedWorldbookEntries: entries is List ? entries.length : 0,
         embeddedRegexCount: scripts is List ? scripts.length : 0,
+        requiresCompatibilityMode: draft.card.hasEmbeddedScripts,
       );
     case SmartImportKind.preset:
-      return _resources(kind, displayName, [importStPreset(clean, name: name)]);
+      // 预设归档保留原始字节标记；仅解析兼容信号时解码 JSON。
+      final preset = importStPreset(bytes, name: name);
+      final source = importJsonObject(bytes);
+      return _resources(kind, displayName, [preset],
+          requiresCompatibilityMode: hasCompatibilityExtensions(source['extensions']));
     case SmartImportKind.worldbook:
       return _resources(kind, displayName, [importStWorldbook(clean, name: name)]);
     case SmartImportKind.regex:
@@ -88,8 +97,10 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
 }
 
 SmartImportPreview _resources(SmartImportKind kind, String fileName,
-    List<CatalogResource> resources) => SmartImportPreview(
-      kind: kind, fileName: fileName, items: _items(resources), resources: resources);
+    List<CatalogResource> resources, {bool requiresCompatibilityMode = false}) => SmartImportPreview(
+      kind: kind, fileName: fileName, items: _items(resources), resources: resources,
+      requiresCompatibilityMode: requiresCompatibilityMode || resources.whereType<RegexRule>()
+          .any((rule) => hasFrontendMarkup(rule.replacement)));
 
 List<SmartImportItem> _items(List<CatalogResource> resources) => [
   for (final resource in resources)

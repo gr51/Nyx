@@ -7,8 +7,7 @@ import '../../domain/repositories/custom_style_repository.dart';
 enum CustomStyleLoadState { idle, loading, ready, failed }
 
 final class CustomStyleViewModel extends ChangeNotifier {
-  CustomStyleViewModel({required CustomStyleRepository repository})
-    : _repository = repository;
+  CustomStyleViewModel({required this._repository});
 
   final CustomStyleRepository _repository;
   CustomStyleDocument _document = CustomStyleDocument.empty;

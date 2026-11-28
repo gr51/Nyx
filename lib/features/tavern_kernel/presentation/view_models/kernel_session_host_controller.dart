@@ -14,13 +14,12 @@ final class KernelSessionHostController {
   KernelSessionHostController({
     required this.sessionId,
     required int epoch,
-    required KernelSessionDataSource Function(int epoch) sourceFactory,
+    required this._sourceFactory,
     Set<String> requestedFeatures = const {'state.v1'},
     Set<String> grantedFeatures = const {'state.v1'},
     KernelHostTransport Function()? platformFactory,
     this.onStateChanged,
   }) : _epoch = epoch,
-       _sourceFactory = sourceFactory,
        _requested = Set.unmodifiable(requestedFeatures),
        _granted = Set.unmodifiable(grantedFeatures),
        _platformFactory = platformFactory ?? KernelHostPlatform.new {
@@ -149,7 +148,9 @@ final class KernelSessionHostController {
   Future<bool> recreate({required int viewId, required int epoch}) async {
     if (isClosed || (_state != KernelSessionHostState.suspended &&
         _state != KernelSessionHostState.failed) || viewId < 0 || epoch <= _epoch ||
-        epoch > 9007199254740991) return false;
+        epoch > 9007199254740991) {
+      return false;
+    }
     final generation = ++_generation;
     _epoch = epoch;
     _setState(KernelSessionHostState.starting);

@@ -11,7 +11,7 @@ class LocalAssetsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return NyxPageScaffold(
-      title: '本地资源管理器',
+      title: '本地背景图库',
       body: LocalAssetList(onImport: onImport),
       actions: [
         IconButton(

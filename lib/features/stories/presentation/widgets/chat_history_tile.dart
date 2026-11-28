@@ -5,6 +5,7 @@ import 'package:nyx/features/library/presentation/widgets/character_portrait.dar
 
 import '../../domain/models/chat_session.dart';
 import 'chat_session_save_status.dart';
+import '../services/chat_readable_preview.dart';
 
 class ChatHistoryTile extends StatelessWidget {
   const ChatHistoryTile({
@@ -28,10 +29,11 @@ class ChatHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final preview = readableChatHistoryPreview(session.preview);
     final fullText = [
       session.character.name,
       session.title,
-      if (session.preview.isNotEmpty) session.preview,
+      if (preview.isNotEmpty) preview,
     ].join('\n');
     return Material(
       color: selected ? colors.secondaryContainer : colors.surface,
@@ -110,11 +112,11 @@ class ChatHistoryTile extends StatelessWidget {
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.titleSmall,
                                     ),
-                                    if (session.preview.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
+                                    if (preview.isNotEmpty) ...[
+                                      const SizedBox(height: 3),
                                       Text(
-                                        session.preview,
-                                        maxLines: 2,
+                                        preview,
+                                        maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(

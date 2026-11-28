@@ -21,12 +21,16 @@ class TablesPage extends StatefulWidget {
     required this.sessionId,
     this.extractor,
     this.onJumpToMessageId,
+    this.sourceChanges,
+    this.embedded = false,
   });
 
   final TableRepository repository;
   final String sessionId;
   final TableExtractor? extractor;
   final ValueChanged<String>? onJumpToMessageId;
+  final Stream<TableSourceChange>? sourceChanges;
+  final bool embedded;
 
   @override
   State<TablesPage> createState() => _TablesPageState();
@@ -47,7 +51,8 @@ class _TablesPageState extends State<TablesPage> {
   void didUpdateWidget(covariant TablesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sessionId != widget.sessionId ||
-        !identical(oldWidget.repository, widget.repository)) {
+        !identical(oldWidget.repository, widget.repository) ||
+        !identical(oldWidget.sourceChanges, widget.sourceChanges)) {
       _model.dispose();
       _bindModel();
     }
@@ -57,6 +62,7 @@ class _TablesPageState extends State<TablesPage> {
     _model = TablesViewModel(
       widget.repository,
       sessionId: widget.sessionId,
+      sourceChanges: widget.sourceChanges,
       extractor: (table) async {
         final extract = widget.extractor;
         return extract == null ? null : await extract(table);
@@ -80,6 +86,57 @@ class _TablesPageState extends State<TablesPage> {
     }
   }
 
+  List<Widget> _actions(
+    BuildContext context,
+    TablesViewModel model,
+    TableDocument? selected,
+    bool locked,
+  ) => [
+    IconButton(
+      tooltip: '新建表格',
+      onPressed: locked ? null : () => showCreateTableDialog(context, model),
+      icon: const Icon(Icons.add),
+    ),
+    PopupMenuButton<_ExchangeAction>(
+      tooltip: '导入与导出',
+      enabled: !locked,
+      onSelected: (action) {
+        if (!mounted || !identical(model, _model)) return;
+        showTableExchangeDialog(
+          context,
+          model,
+          importing:
+              action == _ExchangeAction.importJson ||
+              action == _ExchangeAction.importCsv,
+          csv:
+              action == _ExchangeAction.importCsv ||
+              action == _ExchangeAction.exportCsv,
+          table: selected,
+        );
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: _ExchangeAction.importJson,
+          child: Text('导入 JSON'),
+        ),
+        PopupMenuItem(
+          value: _ExchangeAction.exportJson,
+          enabled: model.tables.isNotEmpty,
+          child: const Text('导出会话 JSON'),
+        ),
+        const PopupMenuItem(
+          value: _ExchangeAction.importCsv,
+          child: Text('导入 CSV'),
+        ),
+        PopupMenuItem(
+          value: _ExchangeAction.exportCsv,
+          enabled: selected != null,
+          child: const Text('导出当前表 CSV'),
+        ),
+      ],
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
@@ -87,66 +144,46 @@ class _TablesPageState extends State<TablesPage> {
       final model = _model;
       final selected = model.selectedTable;
       final locked = model.writing || model.loading;
-      return NyxPageScaffold(
-        title: '会话表格',
-        actions: [
-          IconButton(
-            tooltip: '新建表格',
-            onPressed: locked
-                ? null
-                : () => showCreateTableDialog(context, model),
-            icon: const Icon(Icons.add),
-          ),
-          PopupMenuButton<_ExchangeAction>(
-            tooltip: '导入与导出',
-            enabled: !locked,
-            onSelected: (action) {
-              if (!mounted || !identical(model, _model)) return;
-              showTableExchangeDialog(
+      final body = model.loading
+          ? const Center(child: CircularProgressIndicator())
+          : LayoutBuilder(
+              builder: (context, constraints) => _buildContent(
                 context,
                 model,
-                importing:
-                    action == _ExchangeAction.importJson ||
-                    action == _ExchangeAction.importCsv,
-                csv:
-                    action == _ExchangeAction.importCsv ||
-                    action == _ExchangeAction.exportCsv,
-                table: selected,
-              );
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(
-                value: _ExchangeAction.importJson,
-                child: Text('导入 JSON'),
+                selected,
+                grid: constraints.maxWidth >= 680,
               ),
-              PopupMenuItem(
-                value: _ExchangeAction.exportJson,
-                enabled: model.tables.isNotEmpty,
-                child: const Text('导出会话 JSON'),
+            );
+      final actions = _actions(context, model, selected, locked);
+      if (widget.embedded) {
+        final theme = Theme.of(context);
+        return Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '结构化记忆表格 · 随本会话保存并按需注入',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  ...actions,
+                ],
               ),
-              PopupMenuItem(
-                value: _ExchangeAction.importCsv,
-                enabled: selected != null,
-                child: const Text('导入 CSV'),
-              ),
-              PopupMenuItem(
-                value: _ExchangeAction.exportCsv,
-                enabled: selected != null,
-                child: const Text('导出当前表 CSV'),
-              ),
-            ],
-          ),
-        ],
-        body: model.loading
-            ? const Center(child: CircularProgressIndicator())
-            : LayoutBuilder(
-                builder: (context, constraints) => _buildContent(
-                  context,
-                  model,
-                  selected,
-                  grid: constraints.maxWidth >= 680,
-                ),
-              ),
+            ),
+            const Divider(height: 1),
+            Expanded(child: body),
+          ],
+        );
+      }
+      return NyxPageScaffold(
+        title: '记忆表格',
+        actions: actions,
+        body: body,
       );
     },
   );
@@ -247,6 +284,14 @@ class _TablesPageState extends State<TablesPage> {
                         icon: const Icon(Icons.add),
                         label: const Text('添加行'),
                       ),
+                      if (model.canUndoLastCommit)
+                        IconButton.filledTonal(
+                          tooltip: '撤销最近一次表格提交',
+                          onPressed: model.writing
+                              ? null
+                              : model.undoLastCommit,
+                          icon: const Icon(Icons.undo),
+                        ),
                       if (widget.extractor != null && model.canExtract)
                         OutlinedButton.icon(
                           onPressed: model.writing || model.extracting

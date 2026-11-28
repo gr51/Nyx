@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
+import 'package:nyx/features/library/data/services/character_card_document_editor.dart';
 import 'package:nyx/features/library/data/services/character_organization_mapper.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
 import '../../../../support/character_card_fixture.dart';
 
@@ -24,6 +27,150 @@ void main() {
   });
 
   tearDown(() async => organizationDirectory.delete(recursive: true));
+
+  test('created card reactivation preserves every field, original bytes and portrait', () async {
+    final card = _createdCard();
+    await organizationRepository.saveCard(card);
+    final directory = Directory.fromUri(
+      organizationDirectory.uri.resolve('characters-v1/${card.id}/'),
+    );
+    final document = File.fromUri(directory.uri.resolve('card.json'));
+    final raw = jsonDecode(await document.readAsString()) as Map<String, dynamic>;
+    raw['data']['extensions'] = {
+      ...raw['data']['extensions'] as Map<String, dynamic>,
+      'custom': {'nested': [1, '保留', true]},
+      'tavern_helper': {'variables': {'score': 42}},
+    };
+    final snapshot = jsonBytes(raw);
+    await document.writeAsBytes(snapshot);
+    final portrait = File.fromUri(directory.uri.resolve('portrait.png'));
+    await portrait.writeAsBytes(testPng());
+    await organizationRepository.updateOrganization(card.id, isFavorite: true, tags: ['自建']);
+    await organizationRepository.deleteImported(card.id);
+    expect(await organizationRepository.loadImported(), isEmpty);
+    final deletedDocument = await document.readAsBytes();
+    final marker = File.fromUri(directory.uri.resolve('library-removal.json'));
+    expect(await marker.readAsString(), '1');
+    await expectLater(
+      organizationRepository.saveCard(card),
+      throwsA(isA<CharacterSaveException>().having((e) => e.issue, 'issue', CharacterSaveIssue.conflict)),
+    );
+
+    final reopened = LocalCharacterRepository(documentsDirectory: () async => organizationDirectory);
+    final restored = await reopened.restoreCard(card.id, snapshot);
+    expect(restored.added, isTrue);
+    expect(restored.card.id, card.id);
+    expect(sameEditableCharacter(restored.card, card), isTrue);
+    expect((await reopened.loadImported()).single.id, card.id);
+    expect(await document.readAsBytes(), deletedDocument);
+    expect(await portrait.readAsBytes(), testPng());
+    expect(restored.card.portraitPath, portrait.path);
+    expect(await marker.readAsString(), '0');
+    expect((await reopened.loadOrganization())[card.id]!.tags, ['自建']);
+    expect((await reopened.loadOrganization())[card.id]!.isFavorite, isTrue);
+
+    final retry = await reopened.restoreCard(card.id, snapshot);
+    expect(retry.added, isFalse);
+    expect(sameEditableCharacter(retry.card, card), isTrue);
+    expect(await document.readAsBytes(), deletedDocument);
+    expect(await marker.readAsString(), '0');
+    expect(await portrait.readAsBytes(), testPng());
+  });
+
+  test('concurrent restorations across repositories reactivate exactly once', () async {
+    final card = _createdCard();
+    await organizationRepository.saveCard(card);
+    final snapshot = editCharacterDocument(card);
+    await organizationRepository.deleteImported(card.id);
+    final other = LocalCharacterRepository(documentsDirectory: () async => organizationDirectory);
+    final results = await Future.wait([
+      organizationRepository.restoreCard(card.id, snapshot),
+      other.restoreCard(card.id, snapshot),
+      organizationRepository.restoreCard(card.id, snapshot),
+    ]);
+    expect(results.where((result) => result.added), hasLength(1));
+    expect((await other.loadImported()).single.id, card.id);
+  });
+
+  for (final removed in [false, true]) {
+    for (final conflict in ['field', 'extension', 'variable']) {
+      test('restore rejects $conflict conflict with ${removed ? 'deleted' : 'active'} record', () async {
+        final card = _createdCard();
+        await organizationRepository.saveCard(card);
+        if (removed) await organizationRepository.deleteImported(card.id);
+        final directory = Directory.fromUri(
+          organizationDirectory.uri.resolve('characters-v1/${card.id}/'),
+        );
+        final document = File.fromUri(directory.uri.resolve('card.json'));
+        final before = await document.readAsBytes();
+        final raw = jsonDecode(utf8.decode(editCharacterDocument(card))) as Map<String, dynamic>;
+        switch (conflict) {
+          case 'field': raw['data']['name'] = '另一个角色';
+          case 'extension': raw['data']['extensions']['custom'] = '不能丢失';
+          case 'variable': raw['data']['extensions']['tavern_helper'] = {'variables': {'score': 99}};
+        }
+        await expectLater(
+          organizationRepository.restoreCard(card.id, jsonBytes(raw)),
+          throwsA(isA<CharacterSaveException>().having((e) => e.issue, 'issue', CharacterSaveIssue.conflict)),
+        );
+        expect(await document.readAsBytes(), before);
+        final marker = File.fromUri(directory.uri.resolve('library-removal.json'));
+        expect(await marker.exists(), removed);
+        if (removed) expect(await marker.readAsString(), '1');
+        expect(await organizationRepository.loadImported(), hasLength(removed ? 0 : 1));
+      });
+    }
+  }
+
+  for (final corruptMarker in [false, true]) {
+    test('unreadable ${corruptMarker ? 'removal marker' : 'document'} cannot reactivate', () async {
+      final card = _createdCard();
+      await organizationRepository.saveCard(card);
+      await organizationRepository.deleteImported(card.id);
+      final directory = Directory.fromUri(
+        organizationDirectory.uri.resolve('characters-v1/${card.id}/'),
+      );
+      final document = File.fromUri(directory.uri.resolve('card.json'));
+      final marker = File.fromUri(directory.uri.resolve('library-removal.json'));
+      await (corruptMarker ? marker : document).writeAsString('!');
+      final before = await document.readAsBytes();
+      await expectLater(
+        organizationRepository.restoreCard(card.id, editCharacterDocument(card)),
+        throwsA(isA<Exception>()),
+      );
+      expect(await marker.readAsString(), corruptMarker ? '!' : '1');
+      expect(await document.readAsBytes(), before);
+    });
+  }
+
+  test('missing created record is published from the full snapshot and retries safely', () async {
+    final card = _createdCard();
+    final snapshot = editCharacterDocument(card);
+    expect((await organizationRepository.restoreCard(card.id, snapshot)).added, isTrue);
+    expect((await organizationRepository.restoreCard(card.id, snapshot)).added, isFalse);
+    expect(sameEditableCharacter((await organizationRepository.loadImported()).single, card), isTrue);
+  });
+
+  test('invalid identity or snapshot leaves a deleted card hidden', () async {
+    final card = _createdCard();
+    await organizationRepository.saveCard(card);
+    await organizationRepository.deleteImported(card.id);
+    await expectLater(
+      organizationRepository.restoreCard('../outside', editCharacterDocument(card)),
+      throwsA(isA<CharacterSaveException>()),
+    );
+    await expectLater(
+      organizationRepository.restoreCard(card.id, jsonBytes({'invalid': true})),
+      throwsA(isA<Exception>()),
+    );
+    final raw = jsonDecode(utf8.decode(editCharacterDocument(card))) as Map<String, dynamic>;
+    raw['id'] = 'different-id';
+    await expectLater(
+      organizationRepository.restoreCard(card.id, jsonBytes(raw)),
+      throwsA(isA<CharacterSaveException>()),
+    );
+    expect(await organizationRepository.loadImported(), isEmpty);
+  });
 
   test('old libraries need no migration and organizing preserves original import bytes', () async {
     expect(await organizationRepository.loadOrganization(), isEmpty);
@@ -231,3 +378,15 @@ void main() {
     },
   );
 }
+
+CharacterCard _createdCard() => decodeCharacterDocument(jsonBytes({
+  'spec': 'chara_card_v3', 'spec_version': '3.0',
+  'data': {
+    'name': '本地创建', 'description': '完整描述', 'personality': '沉稳',
+    'scenario': '雨夜', 'first_mes': '初次见面', 'mes_example': '<START>\n示例',
+    'system_prompt': '系统提示', 'post_history_instructions': '末尾提示',
+    'alternate_greetings': ['开场二', '开场三'], 'tags': ['本地', '测试'],
+    'creator_notes': '作者备注', 'creator': '测试作者', 'character_version': '1.2',
+    'extensions': {'depth_prompt': {'prompt': '深度提示', 'depth': 3, 'role': 'system'}},
+  },
+}), id: '0123456789abcdef0123456789abcdef');

@@ -27,7 +27,11 @@ class TableReviewCard extends StatelessWidget {
       child: ListTile(
         leading: const Icon(Icons.rate_review_outlined),
         title: Text(name),
-        subtitle: Text('${draft.operations.length} 项待审阅'),
+        subtitle: Text(
+          model.isDraftStale(draft.id)
+              ? '${draft.operations.length} 项待复核'
+              : '${draft.operations.length} 项待审阅',
+        ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => showDialog<void>(
           context: context,
@@ -85,9 +89,15 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
       final draft = widget.draft;
       final source = draft.sourceMessageId;
       final table = model.tableFor(draft.tableId);
-      final stale = table?.revision != draft.expectedRevision;
+      final sourceStale = model.isDraftStale(draft.id);
+      final revisionStale = table?.revision != draft.expectedRevision;
+      final stale = sourceStale || revisionStale;
       final steps = _preview(draft, table, stale: stale);
-      final error = stale ? '表格已变更，请丢弃草稿后重新提取。' : _error;
+      final error = sourceStale
+          ? '来源已变更，请丢弃草稿后重新提取。'
+          : revisionStale
+          ? '表格已变更，请丢弃草稿后重新提取。'
+          : _error;
       return PopScope(
         canPop: !_submitting,
         child: AlertDialog(

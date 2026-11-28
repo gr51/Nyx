@@ -73,21 +73,22 @@ final class TableExchangeCodec {
     }
     final ids = <String>{};
     final result = <TableDocument>[];
+    var rowCount = 0;
     for (final entry in _read<List<Object?>>(root, 'tables')) {
       final data = _object(entry, {'id', 'revision', 'schema', 'rows'}, '表格');
       final id = _read<String>(data, 'id');
       if (!ids.add(id)) throw const FormatException('表 ID 重复');
       final schema = _decodeSchema(data['schema']);
       final keys = {for (final column in schema.columns) column.id};
+      final rows = _read<List<Object?>>(data, 'rows');
+      rowCount += rows.length;
+      if (rowCount > _maxRows) throw const FormatException('表格行数过多');
       final table = TableDocument(
         sessionId: sessionId,
         tableId: id,
         schema: schema,
         revision: _read<int>(data, 'revision'),
-        rows: [
-          for (final row in _read<List<Object?>>(data, 'rows'))
-            _decodeRow(row, keys),
-        ],
+        rows: [for (final row in rows) _decodeRow(row, keys)],
       );
       table.validate();
       result.add(table);
@@ -222,13 +223,74 @@ final class TableExchangeCodec {
   List<Map<String, Object?>> decodeCsv(String text, TableSchema schema) {
     _checkSize(text);
     schema.validate();
-    final records = _csvRecords(text, schema.columns.length).iterator;
-    if (!records.moveNext()) throw const FormatException('CSV 没有表头');
-    final header = records.current.map((field) => field.text).toList();
-    if (header.length != schema.columns.length ||
-        header.toSet().length != header.length) {
-      throw const FormatException('CSV 表头与表格列不匹配');
+    final records = _csvRecords(text, 64).iterator;
+    final header = _readCsvHeader(records);
+    final known = schema.columns.map((column) => column.id).toSet();
+    final unknown = header.where((id) => !known.contains(id)).toList();
+    final missing = known.difference(header.toSet());
+    if (unknown.isNotEmpty || missing.isNotEmpty) {
+      throw FormatException(
+        [
+          if (unknown.isNotEmpty) 'CSV 未知列：${unknown.join('、')}',
+          if (missing.isNotEmpty) 'CSV 缺少列：${missing.join('、')}',
+        ].join('；'),
+      );
     }
+    return _decodeCsvRows(records, header, schema);
+  }
+
+  /// 用 CSV 表头创建文本列；交换完整列类型与约束请使用 JSON。
+  TableDocument decodeCsvAsNewTable(
+    String text, {
+    required String sessionId,
+    required String tableId,
+    required String name,
+    required String Function() newRowId,
+    required DateTime updatedAt,
+  }) {
+    _checkSize(text);
+    final records = _csvRecords(text, 64).iterator;
+    final header = _readCsvHeader(records);
+    final schema = TableSchema(
+      id: tableId,
+      name: name,
+      columns: [
+        for (final id in header)
+          TableColumn(id: id, name: id, type: TableColumnType.text),
+      ],
+    )..validate();
+    final cells = _decodeCsvRows(records, header, schema);
+    return TableDocument(
+      sessionId: sessionId,
+      tableId: tableId,
+      schema: schema,
+      revision: 1,
+      rows: [
+        for (final row in cells)
+          TableRowRecord(rowId: newRowId(), cells: row, updatedAt: updatedAt),
+      ],
+    )..validate();
+  }
+
+  List<String> _readCsvHeader(Iterator<List<_CsvField>> records) {
+    if (!records.moveNext()) throw const FormatException('CSV 没有表头');
+    final seen = <String>{};
+    return [
+      for (final field in records.current)
+        if (field.text.trim().isEmpty)
+          throw const FormatException('CSV 表头包含空列名')
+        else if (!seen.add(field.text))
+          throw FormatException('CSV 表头列重复：${field.text}')
+        else
+          field.text,
+    ];
+  }
+
+  List<Map<String, Object?>> _decodeCsvRows(
+    Iterator<List<_CsvField>> records,
+    List<String> header,
+    TableSchema schema,
+  ) {
     final columns = header.map(schema.column).toList();
     final rows = <Map<String, Object?>>[];
     var record = 1;
@@ -252,7 +314,11 @@ final class TableExchangeCodec {
         throw FormatException('CSV 第 $record 条记录：${error.message}');
       }
     }
-    schema.validateUniqueCells(rows);
+    try {
+      schema.validateUniqueCells(rows);
+    } on FormatException catch (error) {
+      throw FormatException('CSV 行冲突：${error.message}');
+    }
     return List.unmodifiable(rows);
   }
 

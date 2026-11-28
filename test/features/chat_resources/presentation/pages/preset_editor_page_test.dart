@@ -285,7 +285,9 @@ void main() {
     await tester.enterText(find.byKey(const Key('preset-new-chat')), '');
     await tester.enterText(find.byKey(const Key('preset-new-example')), '[范例]');
     await tester.ensureVisible(find.byKey(const Key('preset-squash')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('preset-squash')));
+    await tester.pump();
     await _save(tester);
 
     final preset = saved.single;

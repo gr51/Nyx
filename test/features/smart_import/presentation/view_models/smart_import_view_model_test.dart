@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/smart_import/data/services/smart_import_parser.dart';
@@ -207,6 +208,26 @@ void main() {
     });
   }
 
+  test('预设确认后收编正则，保留兼容提示且不设为全局默认', () async {
+    selected = (name: '预设.json', bytes: jsonBytes({
+      'prompts': [],
+      'extensions': {
+        'regex_scripts': [
+          {'findRegex': '/x/g', 'replaceString': '<div>合成</div>', 'placement': [2]},
+        ],
+      },
+    }));
+    final model = create();
+    addTearDown(model.dispose);
+    await model.pick();
+    expect(model.preview?.requiresCompatibilityMode, isTrue);
+    expect(catalog.catalog.regexRules, isEmpty);
+    expect(await model.confirm(), isTrue);
+    expect(catalog.catalog.presets, hasLength(1));
+    expect(catalog.catalog.regexRules.single.scriptType, RegexScriptType.preset);
+    expect(catalog.catalog.defaultPresetId, isNull);
+  });
+
   test('资源包一次追加两类资源，目录冲突时整个批次失败', () async {
     selected = (name: '包.json', bytes: ResourceBundleMapper.encode(ResourceCatalogSnapshot(
       revision: 1,
@@ -243,7 +264,7 @@ void main() {
     expect(model.error, '无法读取资源目录，请重试。');
     catalog.failLoad = false;
     catalog.catalog = ResourceCatalogSnapshot(revision: 1, presets: [
-      for (var i = 0; i < 32; i++)
+      for (var i = 0; i < 128; i++)
         (parseSmartImport(jsonBytes({'prompts': []}), fileName: '预设.json')
             .resources.single as Preset).withRevision(1),
     ]);

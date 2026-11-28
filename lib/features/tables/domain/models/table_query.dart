@@ -67,6 +67,7 @@ enum TableChangeKind {
   rowDeleted,
   batch,
   imported,
+  undone,
 }
 
 final class TableChangeEvent {

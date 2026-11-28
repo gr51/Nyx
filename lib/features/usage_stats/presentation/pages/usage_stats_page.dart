@@ -21,6 +21,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
   UsageSummary? _summary;
   bool _loading = true;
   String? _error;
+  int _loadRevision = 0;
 
   @override
   void initState() {
@@ -29,22 +30,23 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
   }
 
   Future<void> _load() async {
+    final revision = ++_loadRevision;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final summary = await widget.repository.summarize(period: _period);
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _summary = summary;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _loading = false;
-        _error = '读取用量统计失败，请重试。';
+        _error = '读取失败，请重试';
       });
     }
   }
@@ -57,6 +59,12 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
   };
 
   String _formatCount(int value) {
+    if (value >= 1000000000000) {
+      return '${(value / 1000000000000).toStringAsFixed(1)}T';
+    }
+    if (value >= 1000000000) {
+      return '${(value / 1000000000).toStringAsFixed(1)}B';
+    }
     if (value >= 1000000) return '${(value / 1000000).toStringAsFixed(1)}M';
     if (value >= 1000) return '${(value / 1000).toStringAsFixed(1)}K';
     return '$value';
@@ -72,21 +80,24 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          SegmentedButton<UsagePeriod>(
-            key: const Key('usage-period-selector'),
-            showSelectedIcon: false,
-            segments: [
-              for (final period in UsagePeriod.values)
-                ButtonSegment<UsagePeriod>(
-                  value: period,
-                  label: Text(_periodLabel(period)),
-                ),
-            ],
-            selected: {_period},
-            onSelectionChanged: (selection) {
-              setState(() => _period = selection.first);
-              unawaited(_load());
-            },
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: SegmentedButton<UsagePeriod>(
+              key: const Key('usage-period-selector'),
+              showSelectedIcon: false,
+              segments: [
+                for (final period in UsagePeriod.values)
+                  ButtonSegment<UsagePeriod>(
+                    value: period,
+                    label: Text(_periodLabel(period)),
+                  ),
+              ],
+              selected: {_period},
+              onSelectionChanged: (selection) {
+                setState(() => _period = selection.first);
+                unawaited(_load());
+              },
+            ),
           ),
           const SizedBox(height: 16),
           if (_loading)
@@ -115,19 +126,16 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
               ),
             )
           else if (summary != null) ...[
-            Row(
-              children: [
-                Expanded(
-                  child: _MetricCard(
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final cards = [
+                  _MetricCard(
                     title: '请求次数',
-                    value: '${summary.requestCount}',
+                    value: _formatCount(summary.requestCount),
                     subtitle:
                         '成功率 ${(summary.successRate * 100).toStringAsFixed(0)}%',
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _MetricCard(
+                  _MetricCard(
                     title: '估算 Token',
                     value: _formatCount(
                       summary.inputTokens + summary.outputTokens,
@@ -135,8 +143,26 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                     subtitle:
                         '入 ${_formatCount(summary.inputTokens)} · 出 ${_formatCount(summary.outputTokens)}',
                   ),
-                ),
-              ],
+                ];
+                if (constraints.maxWidth < 400 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 21) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      cards.first,
+                      const SizedBox(height: 12),
+                      cards.last,
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: cards.first),
+                    const SizedBox(width: 12),
+                    Expanded(child: cards.last),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 16),
             Card(
@@ -151,7 +177,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 28),
                         child: Text(
-                          '当前时间窗内暂无请求记录。',
+                          '暂无请求记录',
                           textAlign: TextAlign.center,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: colors.onSurfaceVariant,
@@ -161,18 +187,18 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                     else
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          final width = summary.daily.length > 14
-                              ? math.max(
-                                  constraints.maxWidth,
-                                  summary.daily.length * 36.0,
-                                )
-                              : constraints.maxWidth;
+                          final textScaler = MediaQuery.textScalerOf(context);
+                          final width = math.max(
+                            constraints.maxWidth,
+                            summary.daily.length * textScaler.scale(36),
+                          );
                           final chart = SizedBox(
                             width: width,
-                            height: 150,
+                            height: 130 + textScaler.scale(20),
                             child: CustomPaint(
                               painter: _DailyUsageBarPainter(
                                 daily: summary.daily,
+                                textScaler: textScaler,
                                 inputColor:
                                     colors.primary.withValues(alpha: 0.45),
                                 outputColor: colors.primary,
@@ -185,7 +211,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                               ),
                             ),
                           );
-                          return summary.daily.length > 14
+                          return width > constraints.maxWidth
                               ? SingleChildScrollView(
                                   scrollDirection: Axis.horizontal,
                                   reverse: true,
@@ -200,7 +226,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
             ),
             const SizedBox(height: 12),
             Text(
-              '仅统计本机请求次数、耗时与估算 Token，绝不记录对话正文、提示词或 API Key。',
+              'Token 为估算值',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -262,6 +288,7 @@ class _DailyUsageBarPainter extends CustomPainter {
     required this.outputColor,
     required this.axisColor,
     required this.labelStyle,
+    required this.textScaler,
   });
 
   final List<DailyUsage> daily;
@@ -269,12 +296,13 @@ class _DailyUsageBarPainter extends CustomPainter {
   final Color outputColor;
   final Color axisColor;
   final TextStyle? labelStyle;
+  final TextScaler textScaler;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (daily.isEmpty) return;
     final items = daily;
-    const labelHeight = 20.0;
+    final labelHeight = textScaler.scale(20);
     final chartHeight = math.max(16.0, size.height - labelHeight - 6);
     final baselineY = chartHeight;
 
@@ -341,6 +369,7 @@ class _DailyUsageBarPainter extends CustomPainter {
         final painter = TextPainter(
           text: TextSpan(text: text, style: labelStyle),
           textDirection: TextDirection.ltr,
+          textScaler: textScaler,
         )..layout(maxWidth: slotWidth + 12);
         painter.paint(
           canvas,
@@ -352,6 +381,7 @@ class _DailyUsageBarPainter extends CustomPainter {
             baselineY + 4,
           ),
         );
+        painter.dispose();
       }
     }
   }
@@ -360,5 +390,8 @@ class _DailyUsageBarPainter extends CustomPainter {
   bool shouldRepaint(_DailyUsageBarPainter oldDelegate) =>
       oldDelegate.daily != daily ||
       oldDelegate.inputColor != inputColor ||
-      oldDelegate.outputColor != outputColor;
+      oldDelegate.outputColor != outputColor ||
+      oldDelegate.axisColor != axisColor ||
+      oldDelegate.labelStyle != labelStyle ||
+      oldDelegate.textScaler != textScaler;
 }

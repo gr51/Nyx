@@ -9,8 +9,6 @@ import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
-import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/character_import_limits.dart';
 import 'package:nyx/features/smart_import/data/services/smart_import_detector.dart';
@@ -190,11 +188,11 @@ void main() {
     expect(() => detectSmartImport(Uint8List(maxCardFileBytes + 1)),
         throwsA(isA<SmartImportException>().having((e) => e.issue, 'issue', SmartImportIssue.tooLarge)));
     expect(() => detectSmartImport(_pad(jsonBytes({'prompts': []}), ResourceImportFiles.maxFileBytes + 1)),
-        throwsA(isA<ResourceImportException>().having((e) => e.issue, 'issue', ResourceImportIssue.tooLarge)));
+        throwsA(isA<SmartImportException>().having((e) => e.issue, 'issue', SmartImportIssue.tooLarge)));
     expect(() => detectSmartImport(_pad(jsonBytes({'format': QuickPhraseCodec.format}), QuickPhraseCodec.maxBytes + 1)),
         throwsA(isA<QuickPhraseExchangeException>().having((e) => e.issue, 'issue', QuickPhraseExchangeIssue.tooLarge)));
     expect(() => detectSmartImport(_pad(jsonBytes({'format': ResourceBundleMapper.format}), ResourceBundleMapper.maxBytes + 1)),
-        throwsA(isA<ResourceCatalogException>().having((e) => e.issue, 'issue', ResourceCatalogIssue.tooLarge)));
+        throwsA(isA<SmartImportException>().having((e) => e.issue, 'issue', SmartImportIssue.tooLarge)));
     expect(() => detectSmartImport(_pad(jsonBytes({'format': 'nyx-model-configuration'}), 1024 * 1024 + 1)),
         throwsA(isA<SmartImportException>().having((e) => e.issue, 'issue', SmartImportIssue.tooLarge)));
     expect(() => detectSmartImport(_pad(cardDocument(), maxCardDocumentBytes + 1)),

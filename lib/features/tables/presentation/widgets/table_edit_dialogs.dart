@@ -5,6 +5,7 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/table_row.dart';
 import '../../domain/models/table_schema.dart';
 import '../../domain/services/table_exchange_codec.dart';
+import '../../domain/services/table_preset_schemas.dart';
 import '../view_models/tables_view_model.dart';
 
 Future<void> showCreateTableDialog(
@@ -50,32 +51,82 @@ class _CreateTableDialog extends StatefulWidget {
 }
 
 class _CreateTableDialogState extends State<_CreateTableDialog> {
+  final _id = TextEditingController(text: newOpaqueId());
   final _name = TextEditingController();
+  final _promptTemplate = TextEditingController(
+    text: '{{tableName}}\n{{rows}}',
+  );
   final _columns = [_NewColumn(name: '内容')];
   String? _primaryKey;
   String? _error;
+  bool _showSettings = false;
   bool _saving = false;
 
   @override
   void dispose() {
+    _id.dispose();
     _name.dispose();
+    _promptTemplate.dispose();
     for (final column in _columns) {
       column.name.dispose();
     }
     super.dispose();
   }
 
+  void _applyPreset(TableSchema preset) {
+    if (_saving) return;
+    final previousColumns = List<_NewColumn>.of(_columns);
+    final existingIds = {
+      for (final table in widget.model.tables) table.tableId,
+    };
+    var id = preset.id;
+    for (var suffix = 2; existingIds.contains(id); suffix++) {
+      id = '${preset.id}_$suffix';
+    }
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _id.text = id;
+      _name.text = preset.name;
+      _promptTemplate.text = preset.promptTemplate;
+      _primaryKey = preset.primaryKeyColumn;
+      _columns
+        ..clear()
+        ..addAll([
+          for (final column in preset.columns)
+            _NewColumn(
+              id: column.id,
+              name: column.name,
+              type: column.type,
+              defaultValue: column.defaultValue,
+              required: column.required,
+              unique: column.unique,
+            ),
+        ]);
+      _showSettings = true;
+      _error = null;
+    });
+    // 旧输入框卸载后再释放控制器，重复套用也不复用旧列的编辑状态。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final column in previousColumns) {
+        column.name.dispose();
+      }
+    });
+  }
+
   Future<void> _save() async {
+    if (_saving) return;
     final schema = TableSchema(
-      id: newOpaqueId(),
+      id: _id.text.trim(),
       name: _name.text.trim(),
       primaryKeyColumn: _primaryKey,
+      promptTemplate: _promptTemplate.text,
       columns: [
         for (final column in _columns)
           TableColumn(
             id: column.id,
             name: column.name.text.trim(),
             type: column.type,
+            defaultValue: column.defaultValue,
             required: column.required,
             unique: column.unique,
           ),
@@ -115,6 +166,21 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Text('快速套用预设', style: Theme.of(context).textTheme.labelMedium),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final preset in TablePresetSchemas.all)
+                  ActionChip(
+                    label: Text(preset.name),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _saving ? null : () => _applyPreset(preset),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
             TextField(
               controller: _name,
               autofocus: true,
@@ -123,7 +189,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
             ),
             for (final column in _columns)
               Padding(
-                key: ValueKey(column.id),
+                key: ObjectKey(column),
                 padding: const EdgeInsets.only(top: 16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -170,7 +236,12 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                           ? null
                           : (value) {
                               if (value != null) {
-                                setState(() => column.type = value);
+                                setState(() {
+                                  if (column.type != value) {
+                                    column.type = value;
+                                    column.defaultValue = null;
+                                  }
+                                });
                               }
                             },
                     ),
@@ -214,6 +285,33 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
               icon: const Icon(Icons.add),
               label: const Text('添加列'),
             ),
+            TextButton.icon(
+              onPressed: _saving
+                  ? null
+                  : () => setState(() => _showSettings = !_showSettings),
+              icon: Icon(_showSettings ? Icons.expand_less : Icons.expand_more),
+              label: const Text('表 ID 与提示词'),
+            ),
+            if (_showSettings) ...[
+              TextField(
+                controller: _id,
+                enabled: !_saving,
+                decoration: const InputDecoration(labelText: '表 ID'),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _promptTemplate,
+                enabled: !_saving,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  labelText: '提示词模板',
+                  helperText:
+                      '可用：{{tableId}}、{{tableName}}、{{columns}}、{{rows}}',
+                  helperMaxLines: 2,
+                ),
+              ),
+            ],
             if (_error case final error?) _DialogError(error),
           ],
         ),
@@ -233,13 +331,22 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
 }
 
 final class _NewColumn {
-  _NewColumn({String? name}) : name = TextEditingController(text: name);
+  _NewColumn({
+    String? id,
+    String? name,
+    this.type = TableColumnType.text,
+    this.defaultValue,
+    this.required = false,
+    this.unique = false,
+  }) : id = id ?? newOpaqueId(),
+       name = TextEditingController(text: name);
 
-  final String id = newOpaqueId();
+  final String id;
   final TextEditingController name;
-  TableColumnType type = TableColumnType.text;
-  bool required = false;
-  bool unique = false;
+  TableColumnType type;
+  Object? defaultValue;
+  bool required;
+  bool unique;
 }
 
 class _TableRowEditor extends StatefulWidget {

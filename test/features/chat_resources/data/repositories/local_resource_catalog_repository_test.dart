@@ -9,7 +9,9 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_file_store.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_importer.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -374,6 +376,46 @@ void main() {
     final after = await open().load();
     expect(after.defaultPresetId, defaults.first == null ? 'p' : 'p2');
     expect(after.revision, before.revision + 1);
+  });
+
+  test('导入并冷读超过旧文件上限的社区大型世界书', () async {
+    final content = ''.padRight(4000, '界');
+    final source = utf8.encode(
+      jsonEncode({
+        'name': '大世界书',
+        'entries': [
+          for (var index = 0; index < 542; index++)
+            {
+              'key': ['词条$index'],
+              'content': content,
+            },
+        ],
+      }),
+    );
+    expect(source.length, lessThan(ResourceCatalogLimits.worldbookSource));
+    final worldbook = importStWorldbook(
+      source,
+      name: '大世界书',
+      id: 'large-world',
+    );
+    expect(
+      worldbook.entries.fold<int>(
+        0,
+        (sum, entry) => sum + entry.content.length,
+      ),
+      542 * content.length,
+    );
+
+    await open().append([worldbook], expectedRevision: 0);
+
+    final file = File.fromUri(
+      directory.uri.resolve(ResourceCatalogFileStore.fileName),
+    );
+    expect(await file.length(), greaterThan(8 * 1024 * 1024));
+    final restored = (await open().load()).worldbooks.single;
+    expect(restored.entries, hasLength(542));
+    expect(restored.entries.last.content, content);
+    expect(restored.source?.document, worldbook.source?.document);
   });
 
   for (final (issue, bytes) in <(ResourceCatalogIssue, List<int> Function())>[

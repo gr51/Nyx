@@ -1,9 +1,20 @@
-// 验证宏展开的名字、角色字段、嵌套、旧写法、随机与时间，以及对未知宏和恶意输入的处理。
+// 验证宏展开的角色、请求上下文、词元上限、变量与安全条件分支，以及未知宏和恶意输入边界。
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/macro_variable_resolver.dart';
+
+final class _RecordingVariables implements MacroVariableResolver {
+  final calls = <(String, List<String>)>[];
+
+  @override
+  String? resolve(String name, List<String> arguments) {
+    calls.add((name, arguments));
+    return name == 'getvar' && arguments.single == 'name' ? '旅人' : null;
+  }
+}
 
 /// Returns scripted values, reduced into the requested range.
 final class _ScriptedRandom implements Random {
@@ -156,6 +167,320 @@ void main() {
         () => context.values[MacroValue.original] = 'x',
         throwsUnsupportedError,
       );
+    });
+  });
+
+  group('request context', () {
+    test('known request macros without context resolve to empty', () {
+      expect(
+        _expand('[{{model}}|{{input}}|{{maxPrompt}}|{{maxResponse}}]'),
+        '[|||]',
+      );
+      expect(_expand('{{maxPromptTokens}}{{maxResponseTokens}}'), '');
+    });
+
+    test('model identifier or display text is supplied by the caller', () {
+      for (final model in ['provider/model-v2', '模型显示名', '']) {
+        final context = _context(values: {MacroValue.model: model});
+        expect(_expand('{{model}}|{{ MODEL }}', context), '$model|$model');
+      }
+    });
+
+    test('input prefers an explicit draft, including empty or whitespace', () {
+      final context = _context(values: {MacroValue.lastUserMessage: '上一条'});
+      expect(_expand('{{input}}', context), '上一条');
+      for (final draft in ['当前输入', '', ' \n  ']) {
+        final withDraft = context.withValues({MacroValue.input: draft});
+        expect(_expand('[{{ INPUT }}]', withDraft), '[$draft]');
+        expect(_expand('{{lastUserMessage}}', withDraft), '上一条');
+      }
+      expect(_expand('{{input}}', context), '上一条');
+    });
+
+    test('input does not substitute the latest assistant message', () {
+      expect(
+        _expand(
+          '{{input}}',
+          _context(
+            values: {
+              MacroValue.lastMessage: '最新回复',
+              MacroValue.lastCharMessage: '最新回复',
+            },
+          ),
+        ),
+        '',
+      );
+    });
+
+    test('token limits support case-insensitive macros and ST aliases', () {
+      final context = _context(
+        values: {MacroValue.maxPrompt: '8192', MacroValue.maxResponse: '2048'},
+      );
+      expect(
+        _expand(
+          '{{maxPrompt}}|{{MAXPROMPT}}|{{ maxPromptTokens }}|'
+          '{{maxResponse}}|{{MAXRESPONSE}}|{{maxResponseTokens}}',
+          context,
+        ),
+        '8192|8192|8192|2048|2048|2048',
+      );
+      expect(
+        _expand(
+          '{{maxPrompt}}/{{maxResponse}}',
+          _context(values: {'maxPrompt': ' 4096 ', 'maxResponse': '0'}),
+        ),
+        '4096/0',
+      );
+    });
+
+    test('invalid limits are empty and never interpreted as code', () {
+      for (final field in [MacroValue.maxPrompt, MacroValue.maxResponse]) {
+        for (final invalid in [
+          '',
+          ' ',
+          '-1',
+          '+1',
+          '1.5',
+          '1e6',
+          'NaN',
+          'Infinity',
+          '0x100',
+          '01',
+          '１２',
+          '10000000000000000',
+          '{{roll::6}}',
+          '<%= 42 %>',
+          '42; run()',
+        ]) {
+          expect(
+            _expand('{{$field}}', _context(values: {field: invalid})),
+            '',
+            reason: '$field=$invalid',
+          );
+        }
+        for (final valid in ['0', '1', '9999999999999999']) {
+          expect(
+            _expand('{{$field}}', _context(values: {field: valid})),
+            valid,
+          );
+        }
+      }
+    });
+
+    test(
+      'canonical limits take precedence and an absent limit is not inferred',
+      () {
+        expect(
+          _expand(
+            '{{maxPrompt}}/{{maxResponse}}',
+            _context(
+              values: {
+                MacroValue.maxPrompt: '',
+                'maxPrompt': '99',
+                MacroValue.maxResponse: '16',
+                'maxResponse': '32',
+              },
+            ),
+          ),
+          '/16',
+        );
+        expect(
+          _expand(
+            '{{maxPrompt}}/{{maxResponse}}',
+            _context(
+              values: {'contextTokens': '8192', MacroValue.maxResponse: '100'},
+            ),
+          ),
+          '/100',
+        );
+      },
+    );
+
+    test(
+      'request macros reject arguments instead of silently consuming them',
+      () {
+        for (final name in [
+          'model',
+          'input',
+          'maxPrompt',
+          'maxResponse',
+          'maxPromptTokens',
+          'maxResponseTokens',
+        ]) {
+          for (final suffix in ['::x', ':x', ' x', '.value']) {
+            final source = '{{$name$suffix}}';
+            expect(_expand(source), source);
+          }
+        }
+      },
+    );
+
+    test('model and input remain literal and never invoke nested macros', () {
+      const payload = ' {{char}}{{setvar::key::value}}{{roll::6}}<%= 42 %> ';
+      final resolver = _RecordingVariables();
+      for (final field in [
+        MacroValue.model,
+        MacroValue.input,
+        MacroValue.lastUserMessage,
+      ]) {
+        final macro = field == MacroValue.lastUserMessage ? 'input' : field;
+        expect(
+          expandMacros(
+            '{{$macro}}',
+            _context(values: {field: payload}),
+            variables: resolver,
+            templateVariables: const {},
+          ),
+          payload,
+        );
+      }
+      expect(resolver.calls, isEmpty);
+    });
+
+    test('request values compose with nesting and are rewritten once', () {
+      final context = _context(
+        values: {
+          MacroValue.input: '草稿',
+          MacroValue.model: 'model-id',
+          MacroValue.maxPrompt: '8000',
+          MacroValue.description: '{{model}}: {{input}} ({{maxPrompt}})',
+        },
+      );
+      final rewritten = <String>[];
+      expect(
+        expandMacros(
+          '{{description}}',
+          context,
+          onValue: (value) {
+            rewritten.add(value);
+            return '[$value]';
+          },
+        ),
+        '[model-id: 草稿 (8000)]',
+      );
+      expect(rewritten, ['model-id: 草稿 (8000)']);
+      expect(_expand('{{random::{{input}}::unused}}', context), '草稿');
+    });
+
+    test(
+      'request values are deterministic and bounded by the output limit',
+      () {
+        final context = MacroContext(
+          charName: 'A',
+          values: {
+            MacroValue.model: 'model',
+            MacroValue.input: 'text',
+            MacroValue.maxPrompt: '100',
+            MacroValue.maxResponse: '20',
+          },
+          now: () => throw StateError('must not read the clock'),
+          random: _ScriptedRandom(const []),
+        );
+        const source = '{{model}}/{{input}}/{{maxPrompt}}/{{maxResponse}}';
+        for (var attempt = 0; attempt < 3; attempt++) {
+          expect(expandMacros(source, context), 'model/text/100/20');
+        }
+        for (final field in [MacroValue.model, MacroValue.input]) {
+          expect(
+            _expand(
+              '{{$field}}',
+              context.withValues({field: 'a' * (1024 * 1024 + 1)}),
+            ),
+            '{{$field}}',
+          );
+        }
+      },
+    );
+  });
+
+  group('existing safe conditions and variable macros', () {
+    test(
+      'EJS chooses a branch before expanding request or variable macros',
+      () {
+        const source =
+            '<% if (enabled) { %>{{model}}: {{input}} {{getvar::name}}'
+            '<% } else { %>{{setvar::ignored::value}}{{roll::6}}<% } %>';
+        final resolver = _RecordingVariables();
+        expect(
+          expandMacros(
+            source,
+            _context(
+              values: {MacroValue.model: 'model', MacroValue.input: '输入'},
+            ),
+            variables: resolver,
+            templateVariables: const {'enabled': true},
+          ),
+          'model: 输入 旅人',
+        );
+        expect(resolver.calls.single.$1, 'getvar');
+        expect(resolver.calls.single.$2, ['name']);
+      },
+    );
+
+    test('EJS false branches, comparisons and getvar are deterministic', () {
+      const source =
+          '<% if (getvar("limit") >= 2 && enabled) { %>'
+          '{{maxPrompt}}<% } else { %>{{maxResponse}}<% } %>';
+      final context = _context(
+        values: {MacroValue.maxPrompt: '100', MacroValue.maxResponse: '20'},
+      );
+      expect(
+        expandMacros(
+          source,
+          context,
+          templateVariables: const {'limit': 2, 'enabled': true},
+        ),
+        '100',
+      );
+      expect(
+        expandMacros(
+          source,
+          context,
+          templateVariables: const {'limit': 1, 'enabled': true},
+        ),
+        '20',
+      );
+      expect(
+        expandMacros(
+          source,
+          context,
+          templateVariables: const {'limit': 2, 'enabled': false},
+        ),
+        '20',
+      );
+    });
+
+    test(
+      'variable macro arguments may use the supplied input without mutation',
+      () {
+        final resolver = _RecordingVariables();
+        expect(
+          expandMacros(
+            '{{getvar::{{input}}}}',
+            _context(values: {MacroValue.input: 'name'}),
+            variables: resolver,
+          ),
+          '旅人',
+        );
+        expect(resolver.calls.single.$1, 'getvar');
+        expect(resolver.calls.single.$2, ['name']);
+        expect(_expand('{{getvar::name}}'), '{{getvar::name}}');
+      },
+    );
+
+    test('unsupported code and conditional syntax remain text', () {
+      for (final source in [
+        '<%= (() => 1)() %>',
+        '<% while (true) { %>loop<% } %>',
+        '<% if (true) { %>unclosed',
+        "<%= getvar('__proto__') %>",
+        '{{if true}}yes{{else}}no{{/if}}',
+      ]) {
+        expect(
+          expandMacros(source, _context(), templateVariables: const {}),
+          source,
+        );
+      }
     });
   });
 

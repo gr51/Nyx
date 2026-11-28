@@ -7,7 +7,7 @@ class StudioModuleTile {
   const StudioModuleTile({
     required this.title,
     required this.onTap,
-    this.subtitle = '尚未配置',
+    this.subtitle = '',
     this.icon,
     this.group,
   });

@@ -126,8 +126,9 @@ void main() {
   test('custom sampling merges with frozen host defaults without changing route', () async {
     final transport = MemoryChatGenerationRepository();
     final service = ChatGenerationService(transport);
+    final plan = _plan();
     final generation = service.start(
-      targetTurnId: 'turn', plan: _plan(), messages: _messages,
+      targetTurnId: 'turn', plan: plan, messages: _messages,
       isCurrent: () => true, onAttempts: (_) {},
       sampling: const SamplingParameters(temperature: 0.7, topP: 0.8, maxTokens: 100),
       request: ChatGenerationRequest(customApi: const ChatCustomApiOptions(
@@ -137,7 +138,18 @@ void main() {
     final done = generation.signals.toList();
     await _tick();
     final call = transport.calls.single;
-    expect(call.connection, same(_connection));
+    // 执行计划冻结连接副本；传输必须使用该候选并保留原始路由字段。
+    expect(plan.candidates.single.reference, _reference);
+    expect(call.connection, same(plan.candidates.single.connection));
+    expect(call.connection, isNot(same(_connection)));
+    expect(call.connection.baseUrl, _connection.baseUrl);
+    expect(call.connection.apiKey, _connection.apiKey);
+    expect(call.connection.modelId, _connection.modelId);
+    expect(call.connection.headers, _connection.headers);
+    expect(call.connection.extraBody, _connection.extraBody);
+    expect(call.connection.protocol, _connection.protocol);
+    expect(call.connection.reasoningEffort, _connection.reasoningEffort);
+    expect(call.connection.thinkingMode, _connection.thinkingMode);
     expect(call.sampling.temperature, 0.2);
     expect(call.sampling.topP, 0.8);
     expect(call.sampling.maxTokens, isNull);

@@ -685,15 +685,15 @@ void main() {
       final prompt = const TablePromptFormatter().format(exportedTables);
       expect(
         prompt.systemText,
-        '物品清单\nitems/物品\n${jsonEncode(editedFirst)}\n${jsonEncode(second)}',
+        'items/物品\n${jsonEncode(editedFirst)}\n${jsonEncode(second)}',
       );
       final note = prompt.depthNotes.single;
       expect(
         (note.depth, note.order, note.role, note.text),
-        (4, 25, PromptRole.system, '{"v":"甲🙂'),
+        (4, 25, PromptRole.system, '[截断]'),
       );
       final noteBytes = utf8.encode(note.text);
-      expect(noteBytes, hasLength(13));
+      expect(noteBytes, hasLength(8));
 
       final json = _codec.encodeJson(_session, exportedTables);
       expect(jsonDecode(json), containsPair('format', 'tables@1'));

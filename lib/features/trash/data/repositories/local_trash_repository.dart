@@ -7,7 +7,7 @@ import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
-final class LocalTrashRepository implements TrashRepository {
+final class LocalTrashRepository implements RecoverableTrashRepository {
   LocalTrashRepository({
     AtomicDocumentFile? document,
     this._clock = DateTime.now,
@@ -25,6 +25,34 @@ final class LocalTrashRepository implements TrashRepository {
 
   final AtomicDocumentFile _document;
   final DateTime Function() _clock;
+
+  // 恢复回调会进入目标仓储；不能持有删除流程需要的回收站文档锁。
+  // 独立路径队列只串行恢复重试，不生成额外的磁盘文件。
+  AtomicDocumentFile get _restoreQueue => AtomicDocumentFile(
+    fileName: '${_document.fileName}.restore-lock',
+    maxBytes: 1,
+    documentsDirectory: _document.documentsDirectory,
+  );
+
+  @override
+  Future<bool> restore(
+    String id,
+    Future<bool> Function(TrashItem item) restoreItem,
+  ) => _restoreQueue.exclusive(() async {
+    final item = await _document.exclusive(() async {
+      final state = await _read();
+      final live = _withoutExpired(state.items, _clock().toUtc());
+      final item = live.where((entry) => entry.id == id).firstOrNull;
+      if (item == null) {
+        await _writeChanged(state, before: state.items, after: live);
+      }
+      return item;
+    });
+    if (item == null || !await restoreItem(item)) return false;
+    // 重新读取后只移除本条，保留回调期间其他删除写入的快照。
+    await permanentlyDelete(id);
+    return true;
+  });
 
   @override
   Future<TrashItem> moveToTrash(TrashItem item) =>

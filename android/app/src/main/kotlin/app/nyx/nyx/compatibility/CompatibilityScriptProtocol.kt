@@ -1,0 +1,70 @@
+// 校验脚本桥的有限 JSON、方法白名单和可撤销的帧请求身份，不记录用户内容。
+package app.nyx.nyx.compatibility
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal object CompatibilityScriptProtocol {
+    const val MAX_BYTES = 1048576
+    const val MAX_PENDING = 16
+    const val TIMEOUT_MS = 30000L
+    const val REVOKED_EVENT = "scriptRequestRevoked"
+    val revocationReasons = setOf("cancelled", "timeout", "stale", "unavailable", "closed")
+    fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
+    // 固定词表只是传输上限；业务授权仍由 Dart 每个表面的可信构造参数控制。
+    val methods = setOf("state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel", "slash.trigger",
+        "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get")
+    fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
+    private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
+        "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied")
+
+    fun errorCode(code: String?): String = code?.takeIf { it in errors } ?: "host_failure"
+
+    fun bridgeScript(value: Any?): String {
+        val script = value as? String ?: throw CompatibilityRejection("invalid_input")
+        rejectUnless(script.length <= 262144 && script.toByteArray(Charsets.UTF_8).size <= 262144, "input_too_large")
+        return script
+    }
+
+    // 两侧先约束节点/深度再编码，拒绝循环、非有限数及非字符串 map 键。
+    fun json(value: Any?): Any {
+        var nodes = 0
+        fun convert(item: Any?, depth: Int): Any {
+            rejectUnless(depth <= 24 && ++nodes <= 65536, "input_too_large")
+            return when (item) {
+                null, JSONObject.NULL -> JSONObject.NULL
+                is String -> item.also { rejectUnless(it.length <= MAX_BYTES, "input_too_large") }
+                is Boolean -> item
+                is Number -> item.also { rejectUnless(it.toDouble().isFinite()) }
+                is Map<*, *> -> JSONObject().apply {
+                    for ((key, child) in item) {
+                        rejectUnless(key is String && key.length <= 4096)
+                        put(key as String, convert(child, depth + 1))
+                    }
+                }
+                is List<*> -> JSONArray().apply { item.forEach { put(convert(it, depth + 1)) } }
+                is JSONObject -> JSONObject().apply {
+                    item.keys().forEach { key ->
+                        rejectUnless(key.length <= 4096)
+                        put(key, convert(item.get(key), depth + 1))
+                    }
+                }
+                is JSONArray -> JSONArray().apply {
+                    for (index in 0 until item.length()) put(convert(item.get(index), depth + 1))
+                }
+                else -> throw CompatibilityRejection("invalid_input")
+            }
+        }
+        return convert(value, 0).also {
+            val encoded = if (it is String) JSONObject.quote(it) else it.toString()
+            rejectUnless(encoded.toByteArray(Charsets.UTF_8).size <= MAX_BYTES, "input_too_large")
+        }
+    }
+
+    fun platform(value: Any?): Any? = when (value) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> value.keys().asSequence().associateWith { platform(value.get(it)) }
+        is JSONArray -> (0 until value.length()).map { platform(value.get(it)) }
+        else -> value
+    }
+}

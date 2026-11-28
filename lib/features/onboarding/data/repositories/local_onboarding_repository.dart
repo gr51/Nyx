@@ -28,7 +28,13 @@ final class LocalOnboardingRepository implements OnboardingRepository {
   Future<bool> _isComplete(File marker) async {
     if (!await marker.exists()) return false;
     if (await marker.length() != _contents.length) return false;
-    return await marker.readAsString() == _contents;
+    final bytes = await marker.readAsBytes();
+    final expected = _contents.codeUnits;
+    if (bytes.length != expected.length) return false;
+    for (var index = 0; index < bytes.length; index++) {
+      if (bytes[index] != expected[index]) return false;
+    }
+    return true;
   }
 
   @override

@@ -1,4 +1,6 @@
-// 实现确定性原生规则引擎：按优先级求值触发事件、条件与动作，并按预算整理提示词贡献。
+// 实现确定性原生规则引擎：安全求值规则、事件幂等、变量钳制及提示词贡献。
+import 'dart:convert';
+
 import '../models/rule_definition.dart';
 import '../models/rule_prompt_contribution.dart';
 import '../models/variable_schema.dart';
@@ -12,6 +14,9 @@ final class RuleExecutionContext {
     this.eventPayload = const {},
     this.totalPromptBudget,
     this.emittedOnceIds = const {},
+    this.messageId,
+    this.eventId,
+    this.processedEventKeys = const {},
   });
 
   final Map<String, Object?> variables;
@@ -20,6 +25,24 @@ final class RuleExecutionContext {
   final Map<String, Object?> eventPayload;
   final int? totalPromptBudget;
   final Set<String> emittedOnceIds;
+  final String? messageId;
+  final String? eventId;
+  final Set<String> processedEventKeys;
+}
+
+/// 规则动作的拒绝原因，适合展示、日志和工作流验收。
+final class RuleDiagnostic {
+  const RuleDiagnostic({
+    required this.code,
+    required this.ruleId,
+    required this.target,
+    required this.message,
+  });
+
+  final String code;
+  final String ruleId;
+  final String? target;
+  final String message;
 }
 
 /// 规则触发的生成意图，由调用方决定是否和如何发出实际请求。
@@ -50,6 +73,10 @@ final class RuleExecutionResult {
     required this.generationRequests,
     required this.matchedRuleIds,
     required this.newlyEmittedOnceIds,
+    this.diagnostics = const [],
+    this.eventKey,
+    this.duplicateEvent = false,
+    this.processedEventKeys = const {},
   });
 
   final Map<String, Object?> variables;
@@ -58,6 +85,10 @@ final class RuleExecutionResult {
   final List<RuleGenerationRequest> generationRequests;
   final List<String> matchedRuleIds;
   final Set<String> newlyEmittedOnceIds;
+  final List<RuleDiagnostic> diagnostics;
+  final String? eventKey;
+  final bool duplicateEvent;
+  final Set<String> processedEventKeys;
 }
 
 /// 确定性原生规则求值器。
@@ -70,6 +101,23 @@ final class RuleEngine {
     required RuleTriggerEvent event,
     required RuleExecutionContext context,
   }) {
+    final eventKey = _eventKey(event, context);
+    final processed = Set<String>.from(context.processedEventKeys);
+    final previouslyEmitted = context.emittedOnceIds.contains(eventKey);
+    if (eventKey != null && (previouslyEmitted || !processed.add(eventKey))) {
+      processed.add(eventKey);
+      return RuleExecutionResult(
+        variables: pack.variableSchema.applyDefaultsAndClamp(context.variables),
+        promptContributions: const [],
+        notices: const [],
+        generationRequests: const [],
+        matchedRuleIds: const [],
+        newlyEmittedOnceIds: const {},
+        eventKey: eventKey,
+        duplicateEvent: true,
+        processedEventKeys: Set.unmodifiable(processed),
+      );
+    }
     final workingVars = Map<String, Object?>.from(
       pack.variableSchema.applyDefaultsAndClamp(context.variables),
     );
@@ -77,7 +125,9 @@ final class RuleEngine {
     final notices = <String>[];
     final generationRequests = <RuleGenerationRequest>[];
     final matchedRuleIds = <String>[];
+    final diagnostics = <RuleDiagnostic>[];
     final seenOnceIds = Set<String>.from(context.emittedOnceIds);
+    if (eventKey != null) seenOnceIds.add(eventKey);
 
     final candidates =
         pack.rules
@@ -101,7 +151,17 @@ final class RuleEngine {
 
       for (final action in rule.actions) {
         if (action.writesVariable) {
-          _applyVariableAction(pack, workingVars, action);
+          final issue = _applyVariableAction(pack, workingVars, action);
+          if (issue != null) {
+            diagnostics.add(
+              RuleDiagnostic(
+                code: issue.$1,
+                ruleId: rule.id,
+                target: action.target,
+                message: issue.$2,
+              ),
+            );
+          }
           continue;
         }
         switch (action.type) {
@@ -167,16 +227,33 @@ final class RuleEngine {
       newlyEmittedOnceIds: Set<String>.unmodifiable(
         seenOnceIds.difference(context.emittedOnceIds),
       ),
+      diagnostics: List.unmodifiable(diagnostics),
+      eventKey: eventKey,
+      processedEventKeys: Set.unmodifiable(processed),
     );
   }
 
-  void _applyVariableAction(
+  String? _eventKey(RuleTriggerEvent event, RuleExecutionContext context) {
+    final payloadMessageId = context.eventPayload['turnId'];
+    final messageId =
+        context.messageId ??
+        (payloadMessageId is String ? payloadMessageId : null);
+    final eventId = context.eventId ?? event.name;
+    if (messageId == null || messageId.isEmpty || eventId.isEmpty) {
+      return null;
+    }
+    return jsonEncode([messageId, context.swipeIndex, eventId]);
+  }
+
+  (String, String)? _applyVariableAction(
     RulePack pack,
     Map<String, Object?> workingVars,
     RuleAction action,
   ) {
     final key = action.target;
-    if (key == null || key.trim().isEmpty) return;
+    if (key == null || key.trim().isEmpty) {
+      return ('invalid_target', '变量目标为空');
+    }
     final exact = pack.variableSchema.fieldByKey(key);
     final parts = key.split('.');
     final root = parts.first;
@@ -189,16 +266,23 @@ final class RuleEngine {
                 VariableValueType.object);
     if (nested) {
       final rootField = pack.variableSchema.fieldByKey(root);
-      if (rootField?.readOnly == true || rootField?.isDerived == true) return;
+      if (rootField?.readOnly == true || rootField?.isDerived == true) {
+        return ('read_only', '不能修改只读或派生变量：$root');
+      }
       final updated = _nestedWrite(workingVars[root], parts, 1, action);
-      if (updated != null) _writeVariable(pack, workingVars, root, updated);
-      return;
+      if (updated == null) return ('invalid_nested_write', '嵌套变量值无效：$key');
+      _writeVariable(pack, workingVars, root, updated);
+      return null;
     }
     final field = exact;
-    if (field != null && (field.readOnly || field.isDerived)) return;
+    if (field != null && (field.readOnly || field.isDerived)) {
+      return ('read_only', '不能修改只读或派生变量：$key');
+    }
     final old = workingVars[key];
     final (valid, value) = _actionValue(action, old, field);
-    if (valid) _writeVariable(pack, workingVars, key, value);
+    if (!valid) return ('invalid_value', '变量值与声明的类型或动作约束不符：$key');
+    _writeVariable(pack, workingVars, key, value);
+    return null;
   }
 
   Map<String, Object?>? _nestedWrite(

@@ -1,15 +1,106 @@
 // 验证首次引导的可访问操作、简洁文案与失败恢复。
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
 
 import '../../../../support/memory_onboarding_repository.dart';
 
 void main() {
+  testWidgets('慢速读取不闪现引导操作或未配置摘要', (tester) async {
+    final completion = Completer<bool>();
+    final configured = Completer<String?>();
+    final model = OnboardingViewModel(
+      repository: _SlowRepository(completion.future),
+      loadConfiguredModel: () => configured.future,
+    );
+    addTearDown(model.dispose);
+    final loading = model.load();
+    await _pumpPage(tester, model: model);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('欢迎来到 Nyx'), findsNothing);
+    expect(find.byKey(OnboardingPage.skipKey), findsNothing);
+    completion.complete(false);
+    await loading;
+    await tester.pumpAndSettle();
+    expect(find.text('欢迎来到 Nyx'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(OnboardingPage.modelKey));
+    await tester.pumpAndSettle();
+    expect(find.text('正在读取模型配置…'), findsOneWidget);
+    expect(find.textContaining('填写连接地址'), findsNothing);
+    configured.complete('离线已配置模型');
+    await tester.pumpAndSettle();
+    expect(find.text('已配置 离线已配置模型'), findsOneWidget);
+  });
+
+  testWidgets('长模型摘要在窄屏两倍字号可达，读取失败后恢复并清空目标', (tester) async {
+    var label = '离线模型' * 30;
+    var fail = false;
+    final model = OnboardingViewModel(
+      repository: MemoryOnboardingRepository(),
+      loadConfiguredModel: () async {
+        if (fail) throw const FormatException('offline');
+        return label.isEmpty ? null : label;
+      },
+    );
+    addTearDown(model.dispose);
+    await model.load();
+    await _pumpPage(
+      tester,
+      model: model,
+      size: const Size(320, 640),
+      textScale: 2,
+    );
+    await tester.scrollUntilVisible(find.byKey(OnboardingPage.modelKey), 120);
+    await tester.pumpAndSettle();
+    expect(find.text('已配置 $label'), findsOneWidget);
+    expect(find.text('修改模型配置').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    fail = true;
+    await model.refreshModel();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(OnboardingPage.modelKey));
+    await tester.pumpAndSettle();
+    expect(find.text('无法读取模型配置，打开配置页重试。'), findsOneWidget);
+    expect(find.text('修改模型配置'), findsNothing);
+    fail = false;
+    label = '';
+    await model.refreshModel();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('填写连接地址'), findsOneWidget);
+    expect(find.text('配置模型'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final key in [OnboardingPage.skipKey, OnboardingPage.continueKey]) {
+    testWidgets('$key 双击只持久化一次，完成后重建不显示引导', (tester) async {
+      final repository = MemoryOnboardingRepository();
+      final model = _model(repository);
+      addTearDown(model.dispose);
+      await model.load();
+      await _pumpPage(tester, model: model);
+      await tester.ensureVisible(find.byKey(key));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(key));
+      await tester.tap(find.byKey(key));
+      await tester.pumpAndSettle();
+      expect(repository.saveAttempts, 1);
+      expect(model.phase, OnboardingPhase.complete);
+      final reopened = _model(repository);
+      addTearDown(reopened.dispose);
+      await reopened.load();
+      await _pumpPage(tester, model: reopened);
+      expect(find.text('欢迎来到 Nyx'), findsNothing);
+      expect(repository.saveAttempts, 1);
+    });
+  }
+
   for (final preset in NyxTheme.allPresets) {
     testWidgets('${preset.name} 在 320dp 两倍字号下所有引导操作可达', (tester) async {
       final repository = MemoryOnboardingRepository();
@@ -116,6 +207,15 @@ void main() {
     expect(model.phase, OnboardingPhase.complete);
     expect(find.textContaining('无法保存引导状态'), findsNothing);
   });
+}
+
+final class _SlowRepository implements OnboardingRepository {
+  _SlowRepository(this.completion);
+  final Future<bool> completion;
+  @override
+  Future<bool> hasCompleted() => completion;
+  @override
+  Future<void> markCompleted() async {}
 }
 
 OnboardingViewModel _model(MemoryOnboardingRepository repository) =>

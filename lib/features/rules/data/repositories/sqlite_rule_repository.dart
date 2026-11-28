@@ -9,7 +9,7 @@ import '../mappers/rule_pack_codec.dart';
 
 /// 使用 `rules_v1` 命名空间持久化会话规则包的仓库实现。
 final class SqliteRuleRepository implements RuleRepository {
-  SqliteRuleRepository({required SqliteDocumentStore store}) : _store = store;
+  SqliteRuleRepository({required this._store});
 
   static const String namespace = 'rules_v1';
 

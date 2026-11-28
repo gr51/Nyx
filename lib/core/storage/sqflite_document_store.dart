@@ -21,6 +21,7 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
 
   Future<Database>? _opening;
   Database? _database;
+  Future<void>? _closing;
   bool _closed = false;
 
   Future<Database> _open() async {
@@ -66,9 +67,16 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     final existing = _database;
     if (existing != null) return existing;
     final opening = _opening ??= _open();
-    final database = await opening;
+    final Database database;
+    try {
+      database = await opening;
+    } catch (_) {
+      // 暂时不可用的目录或连接不能永久毒化这个存储实例。
+      if (identical(_opening, opening)) _opening = null;
+      rethrow;
+    }
     if (_closed) {
-      await database.close();
+      // close 拥有连接清理职责，所有等待打开的调用方只拒绝继续操作。
       throw const SqliteStoreException(
         SqliteStoreIssue.unavailable,
         'SQLite store is closed',
@@ -267,11 +275,17 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     required List<SqliteRecord> expectedRecords,
   }) async {
     checkSqliteNamespace(namespace);
-    if (records.isEmpty &&
-        expectedRecords.isEmpty &&
-        (await readNamespace(namespace)).isEmpty) {
-      return;
-    }
+    // 在第一次等待之前冻结比较基线，避免调用方改动 CAS 的期望快照。
+    final expected = {
+      for (final record in expectedRecords)
+        record.key: (
+          namespace: record.namespace,
+          revision: record.revision,
+          stamp: record.updatedAt.microsecondsSinceEpoch,
+          document: jsonEncode(record.document),
+        ),
+    };
+    final expectedCount = expectedRecords.length;
     final keys = <String>{};
     final encoded = <Map<String, Object?>>[];
     if (records.length > 30000) {
@@ -299,22 +313,23 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
         'updated_at': record.updatedAt.microsecondsSinceEpoch,
       });
     }
+    if (encoded.isEmpty && expectedCount == 0 &&
+        (await readNamespace(namespace)).isEmpty) {
+      return;
+    }
     final database = await _db();
     await database.transaction<void>((txn) async {
       final current = await _readNamespace(txn, namespace);
-      final expected = {
-        for (final record in expectedRecords) record.key: record,
-      };
-      if (current.length != expectedRecords.length ||
-          expected.length != expectedRecords.length ||
+      if (current.length != expectedCount ||
+          expected.length != expectedCount ||
           current.any((record) {
             final old = expected[record.key];
             return old == null ||
                 old.namespace != namespace ||
                 old.revision != record.revision ||
-                old.updatedAt.microsecondsSinceEpoch !=
+                old.stamp !=
                     record.updatedAt.microsecondsSinceEpoch ||
-                jsonEncode(old.document) != jsonEncode(record.document);
+                old.document != jsonEncode(record.document);
           })) {
         throw const SqliteStoreException(
           SqliteStoreIssue.conflict,
@@ -349,11 +364,21 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
   }
 
   @override
-  Future<void> close() async {
+  Future<void> close() {
     _closed = true;
-    final database = _database ?? await _opening;
-    _database = null;
-    _opening = null;
+    return _closing ??= _close();
+  }
+
+  Future<void> _close() async {
+    Database? database = _database;
+    try {
+      database ??= await _opening;
+    } catch (_) {
+      // 打开失败没有可关闭的连接；close 仍然是可重复完成的清理操作。
+    } finally {
+      _database = null;
+      _opening = null;
+    }
     await database?.close();
   }
 

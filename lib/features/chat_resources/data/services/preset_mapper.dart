@@ -70,20 +70,36 @@ abstract final class PresetMapper {
   }
 
   static Preset decode(Object? value) =>
-      _decode(value, hasSource: true, hasContextTokens: true);
+      _decode(
+        value,
+        hasSource: true,
+        hasContextTokens: true,
+        allowGenerationFields: true,
+      );
 
   /// Catalog versions 3 through 8 have exactly the old projection keys.
   static Preset decodeV7(Object? value) =>
-      _decode(value, hasSource: false, hasContextTokens: false);
+      _decode(
+        value,
+        hasSource: false,
+        hasContextTokens: false,
+        allowGenerationFields: false,
+      );
 
   /// Catalog versions 9 and 10 have source archives but no context budget.
   static Preset decodeV10(Object? value) =>
-      _decode(value, hasSource: true, hasContextTokens: false);
+      _decode(
+        value,
+        hasSource: true,
+        hasContextTokens: false,
+        allowGenerationFields: false,
+      );
 
   static Preset _decode(
     Object? value, {
     required bool hasSource,
     required bool hasContextTokens,
+    required bool allowGenerationFields,
   }) {
     final map = jsonObject(value, {
       ..._keys,
@@ -108,7 +124,7 @@ abstract final class PresetMapper {
         map,
         'prompts',
         max: ResourceCatalogLimits.prompts,
-      ).map((value) => _prompt(value, allowGenerationFields: hasContextTokens))
+        ).map((value) => _prompt(value, allowGenerationFields: allowGenerationFields))
           .toList(),
       sampling: SamplingParameters(
         temperature: _number(sampling, 'temperature'),
@@ -121,7 +137,7 @@ abstract final class PresetMapper {
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
       squashSystemMessages: jsonBool(map, 'squashSystemMessages'),
       stSource: hasSource
-          ? _source(map['stSource'], allowGenerationFields: hasContextTokens)
+          ? _source(map['stSource'], allowGenerationFields: allowGenerationFields)
           : null,
     );
   }

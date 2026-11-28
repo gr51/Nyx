@@ -27,8 +27,8 @@ typedef CharacterVariableTransaction = Future<T> Function<T>(
 final class CharacterVariableDocumentOwner implements VariableDocumentOwner {
   CharacterVariableDocumentOwner({
     required this.characterId,
-    required CharacterVariableTransaction transaction,
-  }) : _transaction = transaction {
+    required this._transaction,
+  }) {
     VariableAddress.validateId(characterId);
   }
 

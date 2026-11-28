@@ -12,10 +12,10 @@ enum StChatObjectState { absent, nullValue, object }
 /// Only these fields may be handed to the public message mapper. Never expose
 /// ChatMessageRecord.extra directly. All values are immutable JSON data.
 final class StChatMessageData {
-  StChatMessageData._({required this.envelopeExtra, required this.hasEnvelopeExtra,
+  StChatMessageData._(this._recordRole, {required this.envelopeExtra, required this.hasEnvelopeExtra,
     required this.selectedSwipeInfo, required this.selectedSwipeInfoState,
     required this.unknownFields,
-    required this.window, required ChatMessageRole recordRole}) : _recordRole = recordRole;
+    required this.window});
 
   final Map<String, Object?>? envelopeExtra;
   final bool hasEnvelopeExtra;
@@ -44,14 +44,13 @@ final class StChatMessageData {
   static StChatMessageData read(ChatMessageRecord message) {
     final archive = StChatArchive.message(message.id, message.extra);
     if (archive == null) {
-      return StChatMessageData._(envelopeExtra: message.extra, hasEnvelopeExtra: true,
+      return StChatMessageData._(message.role, envelopeExtra: message.extra, hasEnvelopeExtra: true,
         // Native records have no wire presence metadata: an aligned empty
         // slot is their default. An imported explicit {} is handled below.
         selectedSwipeInfo: message.selectedInfo.isEmpty ? null : message.selectedInfo,
         selectedSwipeInfoState: message.selectedInfo.isEmpty
             ? StChatObjectState.absent : StChatObjectState.object,
-        unknownFields: const {}, window: null,
-        recordRole: message.role);
+        unknownFields: const {}, window: null);
     }
     final row = StChatMessage.fromJson(archive['fields']! as Map<String, Object?>);
     final window = StChatCandidateWindow.fromRow(row);
@@ -62,7 +61,7 @@ final class StChatMessageData {
     final selected = hasSelected ? info[source] as Map<String, Object?>? : null;
     final changed = !StChatWireValue.same(envelope, row.extra ?? const <String, Object?>{});
     final state = archive['extraState'];
-    return StChatMessageData._(
+    return StChatMessageData._(message.role,
       envelopeExtra: state == 'null' || state == 'absent' ? null :
           state == 'object' || changed || row.extra != null
               ? StChatWireValue.object(envelope) : null,
@@ -74,7 +73,7 @@ final class StChatMessageData {
       unknownFields: StChatWireValue.object({
         for (final entry in row.fields.entries)
           if (!_known.contains(entry.key)) entry.key: entry.value,
-      }), window: window, recordRole: message.role,
+      }), window: window,
     );
   }
 

@@ -17,6 +17,19 @@ final class TableRowRecord {
   final int? sourceSwipeIndex;
   final DateTime updatedAt;
 
+  /// 只对有来源的新增行认定重放，普通手工行的重复 ID 仍是冲突。
+  bool isSourceReplayOf(TableRowRecord previous) =>
+      rowId == previous.rowId &&
+      sourceMessageId != null &&
+      sourceMessageId == previous.sourceMessageId &&
+      sourceSwipeIndex == previous.sourceSwipeIndex &&
+      cells.length == previous.cells.length &&
+      cells.entries.every(
+        (cell) =>
+            previous.cells.containsKey(cell.key) &&
+            previous.cells[cell.key] == cell.value,
+      );
+
   void validate(TableSchema schema) {
     validateTableId(rowId, '行 ID');
     validateTableSource(sourceMessageId, sourceSwipeIndex);

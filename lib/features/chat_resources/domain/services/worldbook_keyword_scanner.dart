@@ -10,8 +10,8 @@ final class WorldbookKeywordScanner {
     this._messages,
     this._settings,
     this._expand, {
-    Map<WorldbookMatchSource, String> sources = const {},
-  }) : _sources = sources;
+    this._sources = const {},
+  });
   final List<String> _messages;
   final Map<WorldbookMatchSource, String> _sources;
   final _expandedSources = <WorldbookMatchSource, String>{};

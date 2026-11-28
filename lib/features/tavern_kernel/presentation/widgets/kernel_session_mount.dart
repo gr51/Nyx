@@ -186,7 +186,9 @@ final class KernelSessionMountState extends State<KernelSessionMount>
   void _onPlatformViewCreated(int viewId, int generation) {
     final host = _host;
     if (_disposed || !_enabled || generation != _generation || host == null ||
-        host.state != KernelSessionHostState.detached) return;
+        host.state != KernelSessionHostState.detached) {
+      return;
+    }
     _viewId = viewId;
     unawaited(host.attach(viewId));
   }
@@ -197,7 +199,9 @@ final class KernelSessionMountState extends State<KernelSessionMount>
     final viewId = _viewId;
     final generation = _generation;
     if (!_enabled || host == null || viewId == null ||
-        host.state != KernelSessionHostState.failed) return false;
+        host.state != KernelSessionHostState.failed) {
+      return false;
+    }
     final success = await host.retry(viewId: viewId);
     if (host.epoch > _epoch) _epoch = host.epoch;
     return success && !_disposed && generation == _generation && identical(_host, host);

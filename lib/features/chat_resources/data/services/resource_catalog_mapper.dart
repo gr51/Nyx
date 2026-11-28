@@ -15,7 +15,8 @@ import 'regex_rule_mapper.dart';
 import 'worldbook_mapper.dart';
 
 abstract final class ResourceCatalogMapper {
-  static const maxBytes = 8 * 1024 * 1024;
+  // 世界书会同时保存原始文档、词条兼容源与可编辑正文；目录与备份共用总预算。
+  static const maxBytes = 64 * 1024 * 1024;
   // v8 adds regex script targets, source type and an opaque original document.
   // v9 adds bounded ST source archives alongside the editable preset projection.
   // v10 adds worldbook source documents and entry compatibility projections.

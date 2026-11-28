@@ -29,6 +29,8 @@ class _TrashPageState extends State<TrashPage> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
+  int _loadRevision = 0;
+  TrashItem? _pendingReturn;
 
   @override
   void initState() {
@@ -36,65 +38,104 @@ class _TrashPageState extends State<TrashPage> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({String? message}) async {
+    final revision = ++_loadRevision;
     setState(() {
       _loading = true;
-      _error = null;
+      _error = message;
     });
     try {
       await widget.repository.cleanExpired();
       final items = await widget.repository.list(category: _filter);
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _items = items;
         _loading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || revision != _loadRevision) return;
       setState(() {
         _loading = false;
-        _error = '读取回收站失败，请重试。';
+        _error = '读取失败，请重试';
       });
     }
   }
 
   Future<void> _restore(TrashItem item) async {
-    if (_busy) return;
+    if (_busy || _pendingReturn != null || widget.onRestoreItem == null) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      if (widget.repository case final RecoverableTrashRepository repository) {
+        final restored = await repository.restore(
+          item.id,
+          widget.onRestoreItem!,
+        );
+        if (mounted) {
+          await _load(message: restored ? null : '未能恢复，请重试');
+        }
+        return;
+      }
       final taken = await widget.repository.takeForRestore(item.id);
       if (taken == null) {
         if (mounted) await _load();
         return;
       }
-      if (widget.onRestoreItem != null) {
-        final ok = await widget.onRestoreItem!(taken);
-        if (!ok) {
-          await widget.repository.moveToTrash(taken);
-          if (!mounted) return;
-          setState(() => _error = '恢复「${taken.title}」失败，已保留在回收站中。');
-          await _load();
-          return;
-        }
+      bool restored;
+      try {
+        restored = await widget.onRestoreItem!(taken);
+      } catch (_) {
+        restored = false;
+      }
+      if (!restored) {
+        _pendingReturn = taken;
+        await _returnPending();
+        return;
       }
       if (!mounted) return;
       await _load();
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '恢复失败，请重试。');
+      setState(
+        () => _error = _pendingReturn == null
+            ? '恢复失败，请重试'
+            : '恢复失败，点击重试保留条目',
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _returnPending() async {
+    final item = _pendingReturn;
+    if (item == null) return;
+    await widget.repository.moveToTrash(item);
+    _pendingReturn = null;
+    if (mounted) await _load(message: '恢复失败，条目仍在回收站');
+  }
+
+  Future<void> _retry() async {
+    if (_busy) return;
+    if (_pendingReturn == null) return _load();
+    setState(() => _busy = true);
+    try {
+      await _returnPending();
+    } catch (_) {
+      if (mounted) setState(() => _error = '保留条目失败，请重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _permanentDelete(TrashItem item) async {
-    if (_busy) return;
+    if (_busy || _pendingReturn != null) return;
+    setState(() => _busy = true);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('永久删除？'),
         content: Text('将永久移除「${item.title}」，此操作无法恢复。'),
         actions: [
@@ -109,7 +150,11 @@ class _TrashPageState extends State<TrashPage> {
         ],
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (!mounted) return;
+    if (confirmed != true) {
+      setState(() => _busy = false);
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -120,7 +165,7 @@ class _TrashPageState extends State<TrashPage> {
       await _load();
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '永久删除失败，请重试。');
+      setState(() => _error = '删除失败，请重试');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -175,7 +220,7 @@ class _TrashPageState extends State<TrashPage> {
                     label: Text(_categoryLabel(category)),
                     selected: _filter == category,
                     showCheckmark: false,
-                    onSelected: _busy
+                    onSelected: _busy || _pendingReturn != null
                         ? null
                         : (_) {
                             setState(() => _filter = category);
@@ -197,7 +242,7 @@ class _TrashPageState extends State<TrashPage> {
                         const NyxNoticeBanner(
                           informational: true,
                           icon: Icons.info_outline_rounded,
-                          message: '当前版本尚未接入自动恢复通道，仅可查看或永久清理。',
+                          message: '暂不支持恢复，可永久删除',
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -217,7 +262,7 @@ class _TrashPageState extends State<TrashPage> {
                                   ),
                                 ),
                                 TextButton(
-                                  onPressed: _load,
+                                  onPressed: _busy ? null : _retry,
                                   child: const Text('重试'),
                                 ),
                               ],
@@ -244,9 +289,7 @@ class _TrashPageState extends State<TrashPage> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  canRestore
-                                      ? '软删除的对话、角色与资源会在此保留 30 天，随时可恢复。'
-                                      : '当前版本暂无可清理的回收站条目。',
+                                  canRestore ? '删除的条目保留 30 天' : '暂无条目',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.onSurfaceVariant,
@@ -276,13 +319,25 @@ class _TrashPageState extends State<TrashPage> {
                                   subtitle: Text(
                                     '${_categoryLabel(item.category)} · ${_remainingLabel(item)}',
                                   ),
-                                  trailing: Row(
+                                  minLeadingWidth: 0,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
                                         key: Key('trash-restore-${item.id}'),
                                         tooltip: canRestore ? '恢复' : '暂不支持恢复',
-                                        onPressed: _busy || !canRestore
+                                        onPressed: _busy ||
+                                                !canRestore ||
+                                                _pendingReturn != null
                                             ? null
                                             : () => _restore(item),
                                         icon: Icon(
@@ -297,7 +352,8 @@ class _TrashPageState extends State<TrashPage> {
                                       IconButton(
                                         key: Key('trash-delete-${item.id}'),
                                         tooltip: '永久删除',
-                                        onPressed: _busy
+                                        onPressed:
+                                            _busy || _pendingReturn != null
                                             ? null
                                             : () => _permanentDelete(item),
                                         icon: Icon(

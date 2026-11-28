@@ -1,10 +1,11 @@
-// 展示并管理当前会话的规则变量模式、规则 DSL 和静态导入草稿。
+// 展示并管理当前会话的规则变量模式、内置模板、规则 DSL 和静态导入草稿。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
 import '../../domain/models/rule_definition.dart';
 import '../../domain/models/variable_schema.dart';
 import '../../domain/repositories/rule_repository.dart';
+import '../../domain/services/rule_preset_templates.dart';
 import '../view_models/rules_view_model.dart';
 import '../widgets/rule_definition_dialog.dart';
 import '../widgets/rule_form_fields.dart';
@@ -31,6 +32,9 @@ class _RulesPageState extends State<RulesPage> {
   late final RulesViewModel _viewModel;
   final _dryRunController = TextEditingController();
   var _dryRunEvent = RuleTriggerEvent.beforeSend;
+  var _applyingTemplate = false;
+
+  bool get _canEdit => _viewModel.canEdit && !_applyingTemplate;
 
   @override
   void initState() {
@@ -50,24 +54,31 @@ class _RulesPageState extends State<RulesPage> {
   }
 
   Future<void> _addField() async {
+    if (!_canEdit) return;
     final field = await showDialog<VariableFieldSchema>(
       context: context,
       builder: (_) => VariableFieldDialog(
         existingKeys: _viewModel.schemaFields.map((field) => field.key).toSet(),
       ),
     );
-    if (field != null && mounted) await _viewModel.addSchemaField(field);
+    if (field != null && mounted && _canEdit) {
+      await _viewModel.addSchemaField(field);
+    }
   }
 
   Future<void> _editField(VariableFieldSchema field) async {
+    if (!_canEdit) return;
     final next = await showDialog<VariableFieldSchema>(
       context: context,
       builder: (_) => VariableFieldDialog(field: field),
     );
-    if (next != null && mounted) await _viewModel.addSchemaField(next);
+    if (next != null && mounted && _canEdit) {
+      await _viewModel.addSchemaField(next);
+    }
   }
 
   Future<void> _editRule([RuleDefinition? rule]) async {
+    if (!_canEdit) return;
     final next = await showDialog<RuleDefinition>(
       context: context,
       builder: (_) => RuleDefinitionDialog(
@@ -75,7 +86,7 @@ class _RulesPageState extends State<RulesPage> {
         existingIds: _viewModel.rules.map((item) => item.id).toSet(),
       ),
     );
-    if (next == null || !mounted) return;
+    if (next == null || !mounted || !_canEdit) return;
     if (rule == null) {
       await _viewModel.addRule(next);
     } else {
@@ -84,15 +95,45 @@ class _RulesPageState extends State<RulesPage> {
   }
 
   Future<void> _import() async {
+    if (!_canEdit) return;
     final raw = await showDialog<String>(
       context: context,
       builder: (_) => const _RuleStaticImportDialog(),
     );
-    if (raw == null || !mounted) return;
+    if (raw == null || !mounted || !_canEdit) return;
     final preview = _viewModel.detectDraft(raw);
     if (!mounted) return;
     final apply = await showRuleImportPreviewDialog(context, preview);
-    if (apply && mounted) await _viewModel.applyImportPreview();
+    if (apply && mounted && _canEdit) await _viewModel.applyImportPreview();
+  }
+
+  Future<void> _selectTemplate() async {
+    if (!_canEdit) return;
+    final template = await showDialog<RulePresetTemplate>(
+      context: context,
+      builder: (_) => const _RuleTemplateDialog(),
+    );
+    if (template == null || !mounted || !_canEdit) return;
+    setState(() => _applyingTemplate = true);
+    try {
+      // 复用会话保存入口；失败即停止，再次选择时跳过已成功加入的项。
+      for (final field in template.pack.variableSchema.fields) {
+        if (!mounted || !_viewModel.canEdit) return;
+        if (_viewModel.pack.variableSchema.fieldByKey(field.key) != null) {
+          continue;
+        }
+        if (!await _viewModel.addSchemaField(field)) return;
+      }
+      for (final rule in template.pack.rules) {
+        if (!mounted || !_viewModel.canEdit) return;
+        if (_viewModel.rules.any((existing) => existing.id == rule.id)) {
+          continue;
+        }
+        if (!await _viewModel.addRule(rule)) return;
+      }
+    } finally {
+      if (mounted) setState(() => _applyingTemplate = false);
+    }
   }
 
   @override
@@ -102,21 +143,27 @@ class _RulesPageState extends State<RulesPage> {
       title: '原生规则与变量',
       actions: [
         IconButton(
+          key: const Key('rules_template_button'),
+          tooltip: '模板',
+          onPressed: _canEdit ? _selectTemplate : null,
+          icon: const Icon(Icons.auto_awesome_outlined),
+        ),
+        IconButton(
           key: const Key('rules_import_button'),
           tooltip: '静态导入草稿',
-          onPressed: _viewModel.canEdit ? _import : null,
+          onPressed: _canEdit ? _import : null,
           icon: const Icon(Icons.file_upload_outlined),
         ),
         IconButton(
           key: const Key('rules_add_field_button'),
           tooltip: '新增变量',
-          onPressed: _viewModel.canEdit ? _addField : null,
+          onPressed: _canEdit ? _addField : null,
           icon: const Icon(Icons.data_object),
         ),
         IconButton(
           key: const Key('rules_add_button'),
           tooltip: '新增规则',
-          onPressed: _viewModel.canEdit ? () => _editRule() : null,
+          onPressed: _canEdit ? () => _editRule() : null,
           icon: const Icon(Icons.add),
         ),
       ],
@@ -143,7 +190,9 @@ class _RulesPageState extends State<RulesPage> {
                 ),
                 if (widget.repository != null)
                   TextButton(
-                    onPressed: _viewModel.busy ? null : _viewModel.load,
+                    onPressed: _viewModel.busy || _applyingTemplate
+                        ? null
+                        : _viewModel.load,
                     child: const Text('重新加载'),
                   ),
               ],
@@ -154,7 +203,7 @@ class _RulesPageState extends State<RulesPage> {
             Expanded(child: Text('变量模式', style: theme.textTheme.titleMedium)),
             IconButton(
               tooltip: '新增变量',
-              onPressed: _viewModel.canEdit ? _addField : null,
+              onPressed: _canEdit ? _addField : null,
               icon: const Icon(Icons.add),
             ),
           ],
@@ -175,7 +224,7 @@ class _RulesPageState extends State<RulesPage> {
                   if (field.readOnly) '只读',
                 ].join(' · '),
               ),
-              onTap: _viewModel.canEdit ? () => _editField(field) : null,
+              onTap: _canEdit ? () => _editField(field) : null,
             ),
         const SizedBox(height: 18),
         Row(
@@ -183,7 +232,7 @@ class _RulesPageState extends State<RulesPage> {
             Expanded(child: Text('规则列表', style: theme.textTheme.titleMedium)),
             IconButton(
               tooltip: '新增规则',
-              onPressed: _viewModel.canEdit ? () => _editRule() : null,
+              onPressed: _canEdit ? () => _editRule() : null,
               icon: const Icon(Icons.add),
             ),
           ],
@@ -198,21 +247,21 @@ class _RulesPageState extends State<RulesPage> {
               subtitle: Text(
                 '${_eventName(rule.trigger)} · ${rule.conditions.length} 条件 · ${rule.actions.length} 动作 · ${rule.priority}',
               ),
-              onTap: _viewModel.canEdit ? () => _editRule(rule) : null,
+              onTap: _canEdit ? () => _editRule(rule) : null,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Switch(
                     key: Key('rule_switch_${rule.id}'),
                     value: rule.enabled,
-                    onChanged: _viewModel.canEdit
+                    onChanged: _canEdit
                         ? (value) => _viewModel.toggleRule(rule.id, value)
                         : null,
                   ),
                   IconButton(
                     tooltip: '删除规则',
                     icon: const Icon(Icons.delete_outline),
-                    onPressed: _viewModel.canEdit
+                    onPressed: _canEdit
                         ? () => _viewModel.deleteRule(rule.id)
                         : null,
                   ),
@@ -244,10 +293,12 @@ class _RulesPageState extends State<RulesPage> {
           alignment: Alignment.centerRight,
           child: FilledButton.icon(
             key: const Key('rules_dry_run_button'),
-            onPressed: () => _viewModel.runDryTest(
-              event: _dryRunEvent,
-              messageText: _dryRunController.text,
-            ),
+            onPressed: _applyingTemplate
+                ? null
+                : () => _viewModel.runDryTest(
+                    event: _dryRunEvent,
+                    messageText: _dryRunController.text,
+                  ),
             icon: const Icon(Icons.play_arrow),
             label: const Text('空跑'),
           ),
@@ -281,6 +332,43 @@ class _RulesPageState extends State<RulesPage> {
     RuleTriggerEvent.swipeChanged => 'swipeChanged · Swipe 切换',
     RuleTriggerEvent.variableChanged => 'variableChanged · 变量变化',
   };
+}
+
+class _RuleTemplateDialog extends StatelessWidget {
+  const _RuleTemplateDialog();
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    key: const Key('rules_template_dialog'),
+    scrollable: true,
+    title: const Text('选择模板'),
+    content: SizedBox(
+      width: 420,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('加入当前会话，保留已有同名变量和相同标识的规则。'),
+          const SizedBox(height: 8),
+          for (final template in RulePresetTemplates.all)
+            ListTile(
+              key: Key('rules_template_${template.id}'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(template.name),
+              subtitle: Text(template.description),
+              trailing: const Icon(Icons.add),
+              onTap: () => Navigator.pop(context, template),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+    ],
+  );
 }
 
 class _RuleStaticImportDialog extends StatefulWidget {

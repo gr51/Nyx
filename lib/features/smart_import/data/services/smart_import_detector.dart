@@ -20,7 +20,7 @@ import '../../domain/models/smart_import_detection.dart';
 import 'smart_import_json_probe.dart';
 
 /// 优先级：PNG/ZIP → 原生 format → 角色 spec → JSONL 首行 →
-/// 旧角色卡 → prompts 预设 → entries 世界书 → findRegex 正则。
+/// 酒馆助手单文件脚本 → 旧角色卡 → prompts 预设 → entries 世界书 → findRegex 正则。
 /// format 未知时不降级猜测；ZIP 同时有 card.json 和 manifest.json 时角色优先。
 SmartImportDetection detectSmartImport(Uint8List bytes) {
   if (bytes.length > maxCardFileBytes) {
@@ -114,6 +114,7 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       // A pretty-printed JSON document is not a JSONL header.
     }
   }
+  // 原生格式和 JSONL 有各自的预算；普通 JSON 不在扫描范围之外解码。
   if (bytes.length > maxCardDocumentBytes) {
     throw const SmartImportException(SmartImportIssue.tooLarge);
   }
@@ -126,7 +127,10 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   final SmartImportKind kind;
   if (root is Map) {
     final data = root['data'];
-    if (root['name'] is String && root['description'] is String &&
+    if (!root.containsKey('format') && root['type'] == 'script' &&
+        root['name'] is String && root['content'] is String) {
+      kind = SmartImportKind.tavernHelperScript;
+    } else if (root['name'] is String && root['description'] is String &&
         root['first_mes'] is String) {
       kind = SmartImportKind.character;
     } else if (root['prompts'] is List) {

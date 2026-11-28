@@ -1,13 +1,17 @@
-// 验证世界书词条的激活：关键词与附加条件、扫描范围、递归、互斥分组、概率、长度预算与位置排序。
+// 验证世界书激活、确定性词元预算及旧字符预算兼容、递归、计时与位置排序。
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/domain/models/macro_context.dart';
+import 'package:nyx/domain/services/macro_expander.dart';
+import 'package:nyx/domain/services/token_estimator.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
+import 'package:nyx/features/stories/domain/models/chat_worldbook_settings.dart';
 
 /// Hands out the given rolls in turn, each a fraction of one.
 final class _Dice implements Random {
@@ -298,12 +302,16 @@ void main() {
       expect(_sent([unsupported, _constant('常驻')]), ['常驻']);
 
       final start = _keyed('start', ['起点'], content: '中继');
-      final firstTier = _keyed('tier-1', ['中继'], content: '一级')
-          .copyWith(delayUntilRecursion: true);
-      final secondTier = _keyed('tier-2', ['一级'], content: '二级')
-          .copyWith(delayUntilRecursion: true);
+      final firstTier = _keyed('tier-1', [
+        '中继',
+      ], content: '一级').copyWith(delayUntilRecursion: true);
+      final secondTier = _keyed('tier-2', [
+        '一级',
+      ], content: '二级').copyWith(delayUntilRecursion: true);
       expect(_sent([start, firstTier, secondTier], messages: ['起点']), [
-        '中继', '一级', '二级',
+        '中继',
+        '一级',
+        '二级',
       ]);
       expect(_sent([secondTier], messages: ['一级']), isEmpty);
     });
@@ -410,8 +418,11 @@ void main() {
       expect(always.used, 0);
     });
 
-    test('超出长度预算后只加入不受限制的词条，并停止递归', () {
-      const settings = WorldbookScanSettings(budget: 10);
+    test('显式旧字符预算超出后只加入不受限制的词条，并停止递归', () {
+      const settings = WorldbookScanSettings(
+        budget: 10,
+        tokenEstimator: worldbookCharacterBudgetCost,
+      );
       // Each text counts with the line break that joins it.
       expect(
         _sent([
@@ -438,6 +449,233 @@ void main() {
         ], settings: settings),
         ['钟楼钟楼钟楼'],
       );
+    });
+
+    test('默认按词元估算而非 UTF-16 长度，并允许正好填满预算', () {
+      expect(
+        _sent([
+          _constant('aaaa', order: 30),
+          _constant('bbbb', order: 20),
+          _constant('c', order: 10),
+        ], settings: const WorldbookScanSettings(budget: 2)),
+        ['bbbb', 'aaaa'],
+      );
+      expect(
+        _sent([
+          _constant('aaaa'),
+          _constant('bbbb'),
+          _constant('c'),
+        ], settings: const WorldbookScanSettings(budget: 10)),
+        ['aaaa', 'bbbb', 'c'],
+      );
+    });
+
+    test('英文、中文、补充平面字符、标点和混合文本使用共同估算器', () {
+      const cases = {
+        'abcdefgh': 2,
+        '钟楼': 2,
+        '😀': 2,
+        '𠀀': 1,
+        'ééé': 2,
+        'a,b!': 4,
+        'abcd 钟😀!': 5,
+        'abcd\r\n\t efgh': 2,
+      };
+      for (final MapEntry(key: text, value: tokens) in cases.entries) {
+        final entry = _constant('entry').copyWith(content: text);
+        expect(
+          _sent([entry], settings: WorldbookScanSettings(budget: tokens)),
+          [text],
+          reason: text,
+        );
+        expect(
+          _sent([entry], settings: WorldbookScanSettings(budget: tokens - 1)),
+          isEmpty,
+          reason: text,
+        );
+      }
+    });
+
+    test('先展开宏再按最终正文估算，不重复展开已接受词条', () {
+      final context = MacroContext(charName: 'abcdefgh');
+      var expansions = 0;
+      String expand(String text) {
+        expansions++;
+        return expandMacros(text, context);
+      }
+
+      final entries = [_constant('entry').copyWith(content: '{{char}}')];
+      expect(
+        _sent(
+          entries,
+          settings: const WorldbookScanSettings(budget: 2),
+          expand: expand,
+        ),
+        ['abcdefgh'],
+      );
+      expect(expansions, 1);
+      expect(
+        _sent(
+          entries,
+          settings: const WorldbookScanSettings(budget: 1),
+          expand: expand,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('零预算仍允许 ignoreBudget，且忽略预算词条计入后续累计开销', () {
+      final ignored = _constant(
+        'abcdefgh',
+        order: 30,
+      ).copyWith(ignoreBudget: true);
+      expect(
+        _sent([
+          _constant('normal', order: 40),
+          ignored,
+          _constant('later', order: 20),
+        ], settings: const WorldbookScanSettings(budget: 0)),
+        ['abcdefgh'],
+      );
+      expect(
+        _sent([
+          ignored,
+          _constant('a', order: 20),
+        ], settings: const WorldbookScanSettings(budget: 2)),
+        ['abcdefgh'],
+      );
+    });
+
+    test('词元溢出后不尝试较小的后续词条，也不继续递归或最低激活补扫', () {
+      expect(
+        _sent(
+          [
+            _constant('seed', order: 50),
+            _constant('abcdefgh', order: 40),
+            _constant('a', order: 30),
+            _keyed('recursive', ['seed'], content: '递归', order: 20),
+            _keyed('old', ['old'], content: '补扫', order: 10),
+          ],
+          messages: ['old', 'now'],
+          settings: const WorldbookScanSettings(
+            budget: 2,
+            scanDepth: 1,
+            minimumActivations: 5,
+          ),
+        ),
+        ['seed'],
+      );
+    });
+
+    test('递归轮次和多本世界书共享同一词元预算', () {
+      final lore = activateWorldbooks(
+        books: [
+          _book([_constant('seed')], id: 'first'),
+          _book([
+            _keyed('next', ['seed'], content: 'abcd'),
+            _keyed('overflow', ['abcd'], content: 'later'),
+          ], id: 'second'),
+        ],
+        messages: const [],
+        settings: const WorldbookScanSettings(budget: 2),
+      );
+      expect(lore.before, ['seed', 'abcd']);
+    });
+
+    test('同步和异步扫描均支持注入估算器，包含换行且每次只估算一次', () async {
+      final books = [
+        _book([
+          _constant('first', order: 20).copyWith(sticky: () => 2),
+          _constant('second', order: 10).copyWith(sticky: () => 2),
+        ]),
+      ];
+      final measured = <String>[];
+      final accepted = <String>[];
+      final settings = WorldbookScanSettings(
+        budget: 7,
+        tokenEstimator: (text) {
+          measured.add(text);
+          return 7;
+        },
+      );
+      final sync = evaluateWorldbooks(
+        books: books,
+        messages: const [],
+        settings: settings,
+        onActivated: (_, text) => accepted.add(text),
+      );
+      expect(measured, ['first\n', 'second\n']);
+      expect(accepted, ['first']);
+      expect(sync.lore.before, ['first']);
+      expect(sync.timing.effects.map((effect) => effect.entryId), ['first']);
+      measured.clear();
+      accepted.clear();
+      final async = await evaluateWorldbooksAsync(
+        books: books,
+        messages: const [],
+        settings: settings,
+        onActivated: (_, text) => accepted.add(text),
+      );
+      expect(measured, ['first\n', 'second\n']);
+      expect(accepted, ['first']);
+      expect(async.lore.before, sync.lore.before);
+      expect(async.timing.effects.map((effect) => effect.entryId), ['first']);
+    });
+
+    test('默认词元估算在同步和异步路径一致', () async {
+      final books = [
+        _book([_constant('abcdefgh'), _constant('钟楼')]),
+      ];
+      const settings = WorldbookScanSettings(budget: 2);
+      final sync = evaluateWorldbooks(
+        books: books,
+        messages: const [],
+        settings: settings,
+      );
+      final async = await evaluateWorldbooksAsync(
+        books: books,
+        messages: const [],
+        settings: settings,
+      );
+      expect(sync.lore.before, ['abcdefgh']);
+      expect(async.lore.before, sync.lore.before);
+    });
+
+    test('估算器不能返回负开销绕过预算', () async {
+      final settings = WorldbookScanSettings(tokenEstimator: (_) => -1);
+      expect(
+        () => _sent([_constant('a')], settings: settings),
+        throwsArgumentError,
+      );
+      await expectLater(
+        evaluateWorldbooksAsync(
+          books: [
+            _book([_constant('a')]),
+          ],
+          messages: const [],
+          settings: settings,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('会话默认和已保存字符预算保持 UTF-16 契约', () {
+      const defaults = ChatWorldbookSettings.defaults();
+      expect(defaults.effective.tokenEstimator('aaaa\n'), 5);
+      expect(estimateTokens('aaaa\n'), 1);
+      expect(
+        _sent([
+          _constant('aaaa'),
+        ], settings: ChatWorldbookSettings(characterBudget: 4).effective),
+        isEmpty,
+      );
+      expect(
+        _sent([
+          _constant('aaaa'),
+        ], settings: ChatWorldbookSettings(characterBudget: 5).effective),
+        ['aaaa'],
+      );
+      expect(defaults.effective.tokenEstimator('😀\n'), 3);
     });
   });
 

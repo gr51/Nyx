@@ -1,7 +1,33 @@
 // 定义可恢复回收站条目、资源分类和不可变的本地快照。
+import 'package:nyx/domain/services/opaque_id.dart';
+
 enum TrashItemCategory { session, character, worldbook, regex, preset }
 
 final class TrashItem {
+  /// 列表标题有界；完整名称和正文仍保存在 payload 中。
+  factory TrashItem.forDeletion({
+    required TrashItemCategory category,
+    required String originalId,
+    required String title,
+    required Map<String, Object?> payload,
+  }) {
+    var label = title.trim().isEmpty ? originalId : title;
+    if (label.length > maxTitleLength) {
+      final last = label.codeUnitAt(maxTitleLength - 1);
+      label = label.substring(
+        0, last >= 0xd800 && last <= 0xdbff ? maxTitleLength - 1 : maxTitleLength,
+      );
+    }
+    return TrashItem(
+      id: 'trash-${newOpaqueId()}',
+      category: category,
+      originalId: originalId,
+      title: label,
+      deletedAt: DateTime.now(),
+      payload: payload,
+    );
+  }
+
   TrashItem({
     required this.id,
     required this.category,

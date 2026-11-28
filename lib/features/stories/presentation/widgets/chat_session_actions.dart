@@ -22,7 +22,7 @@ class ChatSessionActions extends StatelessWidget {
     if (delete) {
       final callback = onDelete;
       if (callback == null || !await confirmDelete(context, session.title,
-          message: '将删除此对话的消息和草稿，无法撤销。角色和共享资源不受影响。') || !context.mounted) {
+          message: '此对话及草稿将从列表移除，角色和共享资源不受影响。') || !context.mounted) {
         return;
       }
       saved = await callback();

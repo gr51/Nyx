@@ -36,7 +36,7 @@ final class TemplateEvaluator {
       final parser = _TemplateParser(
         source: source,
         maxNodes: maxNodes,
-        maxNesting: maxNesting,
+        maxNesting: maxNesting.clamp(1, 64),
       );
       final nodes = parser.parse();
       final output = _BoundedOutput(maxOutputBytes);
@@ -50,6 +50,10 @@ final class TemplateEvaluator {
   }
 
   static void _validateVariables(Map<String, Object?> variables) {
+    if (variables.length > 4096) {
+      throw const FormatException('Variable count limit');
+    }
+    var bytes = 0;
     for (final entry in variables.entries) {
       _checkVariableKey(entry.key);
       final value = entry.value;
@@ -62,6 +66,11 @@ final class TemplateEvaluator {
       }
       if (value is String && value.length > 512 * 1024) {
         throw const FormatException('Variable value too large');
+      }
+      bytes += utf8.encode(entry.key).length;
+      if (value is String) bytes += utf8.encode(value).length;
+      if (bytes > 512 * 1024) {
+        throw const FormatException('Variable byte limit');
       }
     }
   }

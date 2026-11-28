@@ -4,7 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/chat_resources/data/services/quick_phrase_codec.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_bundle_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/st_preset_exporter.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
@@ -74,7 +76,7 @@ void main() {
     expect(() => parseSmartImport(jsonBytes({'findRegex': ''}), fileName: '正则.json'),
         throwsA(isA<ResourceImportException>().having(
             (e) => e.issue, 'issue', ResourceImportIssue.unrecognized)));
-    expect(() => parseSmartImport(jsonBytes(List.generate(33,
+    expect(() => parseSmartImport(jsonBytes(List.generate(ResourceCatalogLimits.resourcesPerKind + 1,
         (_) => {'findRegex': 'x'})), fileName: '正则.json'),
         throwsA(isA<ResourceImportException>().having(
             (e) => e.issue, 'issue', ResourceImportIssue.tooLarge)));
@@ -86,9 +88,11 @@ void main() {
   });
 
   test('BOM 资源可解析，显示文件名有界且不会出现在调试输出', () {
-    final preview = parseSmartImport(Uint8List.fromList([
+    final bytes = Uint8List.fromList([
       0xef, 0xbb, 0xbf, ...jsonBytes({'prompts': []}),
-    ]), fileName: '${List.filled(200, '文').join()}\n.json');
+    ]);
+    final preview = parseSmartImport(bytes, fileName: '${List.filled(200, '文').join()}\n.json');
+    expect(StPresetExporter.encode(preview.resources.single as Preset), bytes);
     expect(preview.fileName.length, lessThanOrEqualTo(96));
     expect(preview.toString(), contains('<redacted>'));
     expect(preview.toString(), isNot(contains('文')));

@@ -32,12 +32,18 @@ class ChatSearchTranscript extends StatefulWidget {
 class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
   final _search = ChatSearchViewModel();
   final _query = TextEditingController();
+  final _focus = FocusNode(debugLabel: '会话搜索');
   final _center = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     _sync();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (ModalRoute.isCurrentOf(context) ?? true)) {
+        _focus.requestFocus();
+      }
+    });
   }
 
   @override
@@ -49,11 +55,13 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
   void _sync() => _search.replaceMessages([
     for (final message in widget.messages)
       message is ChatDialogueMessage && !message.isHidden && !message.isFolded
-          ? message.body : '',
+          ? message.body
+          : '',
   ]);
 
   @override
   void dispose() {
+    _focus.dispose();
     _query.dispose();
     _search.dispose();
     super.dispose();
@@ -70,7 +78,7 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
           widget.header,
           InChatSearchBar(
             controller: _query,
-            autofocus: true,
+            focusNode: _focus,
             onQueryChanged: (value) {
               _search.setQuery(value);
               widget.onQueryChanged?.call(value);

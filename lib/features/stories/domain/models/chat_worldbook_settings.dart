@@ -3,7 +3,9 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
 final class ChatWorldbookSettings {
-  const ChatWorldbookSettings.defaults() : scanDepth = null, characterBudget = null;
+  const ChatWorldbookSettings.defaults()
+    : scanDepth = null,
+      characterBudget = null;
 
   factory ChatWorldbookSettings({int? scanDepth, int? characterBudget}) {
     if (scanDepth != null && (scanDepth < 0 || scanDepth > maxScanDepth)) {
@@ -11,7 +13,12 @@ final class ChatWorldbookSettings {
     }
     if (characterBudget != null &&
         (characterBudget < 0 || characterBudget > maxCharacterBudget)) {
-      throw RangeError.range(characterBudget, 0, maxCharacterBudget, 'characterBudget');
+      throw RangeError.range(
+        characterBudget,
+        0,
+        maxCharacterBudget,
+        'characterBudget',
+      );
     }
     return ChatWorldbookSettings._(
       scanDepth == activationDefaults.scanDepth ? null : scanDepth,
@@ -21,7 +28,10 @@ final class ChatWorldbookSettings {
 
   const ChatWorldbookSettings._(this.scanDepth, this.characterBudget);
 
-  static const activationDefaults = WorldbookScanSettings();
+  // Stored/UI budgets are explicitly UTF-16, including the inherited default.
+  static const activationDefaults = WorldbookScanSettings(
+    tokenEstimator: worldbookCharacterBudgetCost,
+  );
   static const maxScanDepth = WorldbookEntry.maxScanDepth;
   static const maxCharacterBudget = 1000000;
 
@@ -31,11 +41,14 @@ final class ChatWorldbookSettings {
   WorldbookScanSettings get effective => WorldbookScanSettings(
     scanDepth: scanDepth ?? activationDefaults.scanDepth,
     budget: characterBudget ?? activationDefaults.budget,
+    tokenEstimator: worldbookCharacterBudgetCost,
   );
 
   @override
-  bool operator ==(Object other) => other is ChatWorldbookSettings &&
-      other.scanDepth == scanDepth && other.characterBudget == characterBudget;
+  bool operator ==(Object other) =>
+      other is ChatWorldbookSettings &&
+      other.scanDepth == scanDepth &&
+      other.characterBudget == characterBudget;
 
   @override
   int get hashCode => Object.hash(scanDepth, characterBudget);

@@ -1,5 +1,4 @@
-// 验证原生插件事件游标、ABI 清单、版本快照回退及兼容模式下的启停意图。
-import 'dart:async';
+// 验证原生插件事件游标、ABI 清单、版本快照回退及启停意图。
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,7 +8,6 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_re
 import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/domain/services/plugin_lifecycle_manager.dart';
-import 'package:nyx/features/stories/domain/models/chat_runtime_mode.dart';
 
 const _session = 'session-abi-v2';
 
@@ -148,6 +146,27 @@ void main() {
         restored.contributions.settingsSchema.map((field) => field.type),
         PluginSettingFieldType.values,
       );
+    });
+
+    test('新原生 API 权限 ID 可写入并通过 ABI v2 清单校验', () {
+      final permissions = {
+        'variables.read',
+        'variables.write',
+        'chat.write',
+        'prompt.read',
+        'prompt.write',
+        'resources.read',
+        'resources.write',
+        'commands.register',
+      };
+      final restored = PluginManifestV2.parseJson(
+        jsonEncode(
+          _manifest(
+            contributions: PluginContributionManifest(permissions: permissions),
+          ).toJson(),
+        ),
+      );
+      expect(restored.contributions.permissions, permissions);
     });
 
     for (final entry in <String, Object?>{
@@ -385,66 +404,12 @@ void main() {
       expect(restored.manager.snapshot.sessionId, _session);
     });
 
-    test('兼容模式暂停运行但保留启用意图，返回原生模式恢复槽位', () async {
-      await fixture.manager.install(_release());
-      final host = fixture.hosts.last;
-      final button = fixture.runtime
-          .contributionsFor(PluginSlotId.composerToolbar)
-          .single;
-      var revoked = false;
-      unawaited(host.revoked.then((_) => revoked = true));
-      await fixture.manager.switchMode(ChatRuntimeMode.compatibility);
-      final paused = fixture.manager.snapshot;
-      final pausedStatus = fixture.manager.statusOf('test_plugin');
-      final pausedIds = fixture.runtime.activePluginIds;
-      final pausedSlots = fixture.runtime.contributionsFor(
-        PluginSlotId.composerToolbar,
-      );
-      final oldButtonActive = fixture.runtime.isCurrent(button);
-      await fixture.manager.switchMode(ChatRuntimeMode.native);
-
-      expect(paused.mode, ChatRuntimeMode.compatibility);
-      expect(paused.enabledPluginIds, {'test_plugin'});
-      expect(fixture.manager.snapshot.enabledPluginIds, {'test_plugin'});
-      expect(
-        fixture.manager.statusOf('test_plugin'),
-        PluginLifecycleStatus.active,
-      );
-      expect(fixture.runtime.activePluginIds, {'test_plugin'});
-      expect(
-        fixture.runtime.contributionsFor(PluginSlotId.composerToolbar),
-        hasLength(1),
-      );
-      // 保留验收断言：当前实现仅切换 mode，尚未实际暂停原生插件。
-      expect(
-        {
-          'status': pausedStatus,
-          'activeIds': pausedIds,
-          'slots': pausedSlots.length,
-          'oldButtonActive': oldButtonActive,
-          'revoked': revoked,
-          'starts': fixture.starts.length,
-        },
-        {
-          'status': PluginLifecycleStatus.pausedByMode,
-          'activeIds': <String>{},
-          'slots': 0,
-          'oldButtonActive': false,
-          'revoked': true,
-          'starts': 2,
-        },
-        reason: '兼容模式应撤销旧租约并暂停槽位，返回原生模式后重新启动',
-      );
-    });
-
-    test('手动关闭的插件切换模式后不被擅自恢复，关闭状态升级回退仍保留', () async {
+    test('手动关闭的插件在升级回退后仍保持关闭意图', () async {
       await fixture.manager.install(_release(), enabled: false);
-      await fixture.manager.switchMode(ChatRuntimeMode.compatibility);
       await fixture.manager.upgrade(
         _release(version: '1.1.0', digest: 'b' * 64),
       );
       await fixture.manager.rollback('test_plugin');
-      await fixture.manager.switchMode(ChatRuntimeMode.native);
       expect(
         fixture.manager.statusOf('test_plugin'),
         PluginLifecycleStatus.disabled,

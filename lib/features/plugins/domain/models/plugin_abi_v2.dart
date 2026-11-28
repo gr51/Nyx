@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../../../stories/domain/variables/variable_values.dart';
 import 'plugin_package.dart';
 
 /// Stage 5 原生插件可注册的 Flutter UI 宿主槽位。
@@ -134,15 +135,15 @@ final class PluginSettingField {
   }
 
   Map<String, Object?> toJson() => {
-        'key': key,
-        'label': label,
-        if (description != null) 'description': description,
-        'type': type.id,
-        if (defaultValue != null) 'defaultValue': defaultValue,
-        if (options.isNotEmpty) 'options': options,
-        if (min != null) 'min': min,
-        if (max != null) 'max': max,
-      };
+    'key': key,
+    'label': label,
+    if (description != null) 'description': description,
+    'type': type.id,
+    if (defaultValue != null) 'defaultValue': defaultValue,
+    if (options.isNotEmpty) 'options': options,
+    if (min != null) 'min': min,
+    if (max != null) 'max': max,
+  };
 
   static PluginSettingField fromJson(Map<String, Object?> json) {
     final key = json['key'];
@@ -153,7 +154,10 @@ final class PluginSettingField {
       throw const PluginPackageException('manifest_v2', '设置字段缺少必填属性');
     }
     if (description != null && description is! String) {
-      throw const PluginPackageException('manifest_v2', '设置字段 description 类型无效');
+      throw const PluginPackageException(
+        'manifest_v2',
+        '设置字段 description 类型无效',
+      );
     }
     final type = PluginSettingFieldType.tryParse(rawType);
     if (type == null) {
@@ -163,7 +167,10 @@ final class PluginSettingField {
     final options = <String>[];
     if (rawOptions != null) {
       if (rawOptions is! List || rawOptions.any((item) => item is! String)) {
-        throw PluginPackageException('manifest_v2', '字段 $key 的 options 必须是字符串列表');
+        throw PluginPackageException(
+          'manifest_v2',
+          '字段 $key 的 options 必须是字符串列表',
+        );
       }
       options.addAll(rawOptions.cast<String>());
     }
@@ -197,10 +204,10 @@ final class PluginContributionManifest {
     Iterable<PluginSettingField> settingsSchema = const [],
     Iterable<String> permissions = const {},
     Map<String, String> dependencies = const {},
-  })  : slots = Set.unmodifiable(slots),
-        settingsSchema = List.unmodifiable(settingsSchema),
-        permissions = Set.unmodifiable(permissions),
-        dependencies = Map.unmodifiable(Map<String, String>.from(dependencies));
+  }) : slots = Set.unmodifiable(slots),
+       settingsSchema = List.unmodifiable(settingsSchema),
+       permissions = Set.unmodifiable(permissions),
+       dependencies = Map.unmodifiable(Map<String, String>.from(dependencies));
 
   final Set<PluginSlotId> slots;
   final List<PluginSettingField> settingsSchema;
@@ -232,17 +239,21 @@ final class PluginContributionManifest {
   }
 
   Map<String, Object?> toJson() => {
-        'slots': slots.map((slot) => slot.id).toList(growable: false),
-        'settingsSchema':
-            settingsSchema.map((field) => field.toJson()).toList(growable: false),
-        'permissions': permissions.toList(growable: false),
-        'dependencies': dependencies,
-      };
+    'slots': slots.map((slot) => slot.id).toList(growable: false),
+    'settingsSchema': settingsSchema
+        .map((field) => field.toJson())
+        .toList(growable: false),
+    'permissions': permissions.toList(growable: false),
+    'dependencies': dependencies,
+  };
 
   static PluginContributionManifest fromJson(Map<String, Object?> json) {
     final rawSlots = json['slots'] ?? const <Object?>[];
     if (rawSlots is! List || rawSlots.any((item) => item is! String)) {
-      throw const PluginPackageException('manifest_v2', 'contributions.slots 必须是字符串列表');
+      throw const PluginPackageException(
+        'manifest_v2',
+        'contributions.slots 必须是字符串列表',
+      );
     }
     final slots = <PluginSlotId>{};
     for (final raw in rawSlots.cast<String>()) {
@@ -355,10 +366,7 @@ final class PluginManifestV2 {
       );
     }
     if (abiVersion != currentAbiVersion) {
-      throw PluginPackageException(
-        'abi_v2',
-        '不支持的插件 ABI 版本: $abiVersion',
-      );
+      throw PluginPackageException('abi_v2', '不支持的插件 ABI 版本: $abiVersion');
     }
     if (!isValidPluginId(id)) {
       throw PluginPackageException('manifest_v2', '插件 ID 无效: $id');
@@ -372,23 +380,20 @@ final class PluginManifestV2 {
       throw PluginPackageException('manifest_v2', '插件版本号无效: $version');
     }
     if (!isValidVersion(minAppVersion)) {
-      throw PluginPackageException(
-        'manifest_v2',
-        '最低应用版本号无效: $minAppVersion',
-      );
+      throw PluginPackageException('manifest_v2', '最低应用版本号无效: $minAppVersion');
     }
     contributions.validate();
   }
 
   Map<String, Object?> toJson() => {
-        'schemaVersion': schemaVersion,
-        'abiVersion': abiVersion,
-        'id': id,
-        'name': name,
-        'version': version,
-        'minAppVersion': minAppVersion,
-        'contributions': contributions.toJson(),
-      };
+    'schemaVersion': schemaVersion,
+    'abiVersion': abiVersion,
+    'id': id,
+    'name': name,
+    'version': version,
+    'minAppVersion': minAppVersion,
+    'contributions': contributions.toJson(),
+  };
 
   static PluginManifestV2 fromJson(Map<String, Object?> json) {
     final schemaVersion = json['schemaVersion'];
@@ -409,13 +414,13 @@ final class PluginManifestV2 {
     final contributions = rawContributions == null
         ? PluginContributionManifest()
         : rawContributions is Map<Object?, Object?>
-            ? PluginContributionManifest.fromJson(
-                rawContributions.map((k, v) => MapEntry(k.toString(), v)),
-              )
-            : throw const PluginPackageException(
-                'manifest_v2',
-                'contributions 必须是 JSON 对象',
-              );
+        ? PluginContributionManifest.fromJson(
+            rawContributions.map((k, v) => MapEntry(k.toString(), v)),
+          )
+        : throw const PluginPackageException(
+            'manifest_v2',
+            'contributions 必须是 JSON 对象',
+          );
 
     final manifest = PluginManifestV2(
       schemaVersion: schemaVersion,
@@ -460,7 +465,7 @@ final class PluginSlotContribution {
     this.selected = false,
     Map<String, Object?> metadata = const {},
     this.onAction,
-  }) : metadata = Map.unmodifiable(Map<String, Object?>.from(metadata));
+  }) : metadata = VariableValues(metadata).entries;
 
   final String contributionId;
   final String pluginId;
@@ -490,20 +495,19 @@ final class PluginSlotContribution {
     bool? selected,
     Map<String, Object?>? metadata,
     FutureOr<void> Function(Map<String, Object?> contextData)? onAction,
-  }) =>
-      PluginSlotContribution(
-        contributionId: contributionId,
-        pluginId: pluginId,
-        slot: slot,
-        label: label ?? this.label,
-        subtitle: clearSubtitle ? null : (subtitle ?? this.subtitle),
-        iconName: clearIconName ? null : (iconName ?? this.iconName),
-        badge: clearBadge ? null : (badge ?? this.badge),
-        priority: priority ?? this.priority,
-        enabled: enabled ?? this.enabled,
-        visible: visible ?? this.visible,
-        selected: selected ?? this.selected,
-        metadata: metadata ?? this.metadata,
-        onAction: onAction ?? this.onAction,
-      );
+  }) => PluginSlotContribution(
+    contributionId: contributionId,
+    pluginId: pluginId,
+    slot: slot,
+    label: label ?? this.label,
+    subtitle: clearSubtitle ? null : (subtitle ?? this.subtitle),
+    iconName: clearIconName ? null : (iconName ?? this.iconName),
+    badge: clearBadge ? null : (badge ?? this.badge),
+    priority: priority ?? this.priority,
+    enabled: enabled ?? this.enabled,
+    visible: visible ?? this.visible,
+    selected: selected ?? this.selected,
+    metadata: metadata ?? this.metadata,
+    onAction: onAction ?? this.onAction,
+  );
 }

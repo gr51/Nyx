@@ -227,11 +227,17 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
     CatalogResource resource,
     ResourceCatalogSnapshot catalog,
   ) => switch (resource) {
-    Preset() =>
-      '${catalog.defaultPresetId == resource.id ? '全局默认 · ' : ''}${presetSummary(resource)}',
+    Preset() => presetSummary(resource),
     Worldbook() => worldbookSummary(resource),
-    RegexRule() => '${regexRuleSummary(resource)}\n${resource.pattern}',
-    QuickPhrase() => '${resource.actionName}\n${resource.text}',
+    RegexRule() => regexRuleSummary(resource),
+    QuickPhrase() => '${resource.actionName} · ${resource.text}',
+  };
+
+  IconData _kindIcon(ResourceKind kind) => switch (kind) {
+    ResourceKind.preset => Icons.auto_fix_high_outlined,
+    ResourceKind.worldbook => Icons.menu_book_outlined,
+    ResourceKind.regex => Icons.find_replace_rounded,
+    ResourceKind.quickPhrase => Icons.bolt_outlined,
   };
 
   Future<void> _action(CatalogResource resource, String action) async {
@@ -376,59 +382,157 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             else
               Expanded(
                 child: ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 32),
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
                   keyboardDismissBehavior:
                       ScrollViewKeyboardDismissBehavior.onDrag,
                   itemCount: shown.length,
-                  separatorBuilder: (_, _) =>
-                      const Divider(height: 1, indent: 12, endIndent: 12),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final resource = shown[index];
-                    return ListTile(
+                    final theme = Theme.of(context);
+                    final colors = theme.colorScheme;
+                    final isDefaultPreset =
+                        resource is Preset &&
+                        catalog.defaultPresetId == resource.id;
+                    return Card(
                       key: ValueKey(resource.id),
-                      title: Text(
-                        resource.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        _summary(resource, catalog),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: usable ? () => _edit(resource: resource) : null,
-                      trailing: PopupMenuButton<String>(
-                        enabled: usable,
-                        tooltip: '${resource.name}操作',
-                        onSelected: (value) => _action(resource, value),
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(value: 'edit', child: Text('编辑')),
-                          if (widget.exportRepository != null)
-                            const PopupMenuItem(
-                              value: 'export',
-                              child: Text('导出 JSON'),
-                            ),
-                          PopupMenuItem(
-                            value: 'duplicate',
-                            enabled: canAdd,
-                            child: const Text('复制为新资源'),
-                          ),
-                          if (resource is Preset)
-                            PopupMenuItem(
-                              value: catalog.defaultPresetId == resource.id
-                                  ? 'clearDefault'
-                                  : 'default',
-                              child: Text(
-                                catalog.defaultPresetId == resource.id
-                                    ? '取消全局默认'
-                                    : '设为全局默认',
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: usable ? () => _edit(resource: resource) : null,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: isDefaultPreset
+                                      ? colors.primaryContainer
+                                      : colors.surfaceContainerHigh,
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                alignment: Alignment.center,
+                                child: Icon(
+                                  _kindIcon(widget.kind),
+                                  size: 20,
+                                  color: isDefaultPreset
+                                      ? colors.onPrimaryContainer
+                                      : colors.onSurfaceVariant,
+                                ),
                               ),
-                            ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('删除'),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            resource.name,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                        ),
+                                        if (isDefaultPreset) ...[
+                                          const SizedBox(width: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: colors.primaryContainer,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                            ),
+                                            child: Text(
+                                              '全局默认',
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: colors
+                                                        .onPrimaryContainer,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      _summary(resource, catalog),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: colors.onSurfaceVariant,
+                                          ),
+                                    ),
+                                    if (resource is RegexRule) ...[
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        resource.pattern,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                              color: colors.onSurfaceVariant
+                                                  .withValues(alpha: 0.78),
+                                            ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              PopupMenuButton<String>(
+                                enabled: usable,
+                                tooltip: '${resource.name}操作',
+                                onSelected: (value) => _action(resource, value),
+                                itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text('编辑'),
+                                  ),
+                                  if (widget.exportRepository != null)
+                                    const PopupMenuItem(
+                                      value: 'export',
+                                      child: Text('导出 JSON'),
+                                    ),
+                                  PopupMenuItem(
+                                    value: 'duplicate',
+                                    enabled: canAdd,
+                                    child: const Text('复制为新资源'),
+                                  ),
+                                  if (resource is Preset)
+                                    PopupMenuItem(
+                                      value:
+                                          catalog.defaultPresetId == resource.id
+                                          ? 'clearDefault'
+                                          : 'default',
+                                      child: Text(
+                                        catalog.defaultPresetId == resource.id
+                                            ? '取消全局默认'
+                                            : '设为全局默认',
+                                      ),
+                                    ),
+                                  const PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text('删除'),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     );
                   },

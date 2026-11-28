@@ -14,26 +14,138 @@ import '../../domain/repositories/table_repository.dart';
 import '../../domain/services/table_exchange_codec.dart';
 
 typedef _SessionTables = ({int? revision, List<TableDocument> tables});
+typedef _UndoReceipt = ({TableDocument before, int afterRevision});
 
-final class SqliteTableRepository implements TableRepository {
+final class SqliteTableRepository
+    implements TableRepository, TableUndoRepository {
   SqliteTableRepository({
-    required SqliteDocumentStore store,
+    required this._store,
     DateTime Function()? now,
     String Function()? newRowId,
-  }) : _store = store,
-       _now = now ?? DateTime.now,
+  }) : _now = now ?? DateTime.now,
        _newRowId = newRowId ?? newOpaqueId;
 
   static const namespace = 'tables_v1';
+  static const _undoNamespace = 'tables_undo_v1';
   static const _codec = TableExchangeCodec();
   final SqliteDocumentStore _store;
   final DateTime Function() _now;
   final String Function() _newRowId;
   final _events = StreamController<TableChangeEvent>.broadcast();
+  final _undo = <(String, String), _UndoReceipt>{};
 
   String _key(String sessionId) {
     validateTableId(sessionId, '会话 ID');
     return 'session:${sha256.convert(utf8.encode(sessionId))}';
+  }
+
+  String _undoKey(String sessionId, String tableId) {
+    validateTableId(tableId, '表 ID');
+    return '${_key(sessionId)}:${sha256.convert(utf8.encode(tableId))}';
+  }
+
+  _UndoReceipt _decodeUndo(SqliteRecord record, String sessionId) {
+    final document = record.document;
+    final before = _codec.decodeDocument(
+      document['before'],
+      expectedSessionId: sessionId,
+    );
+    if (record.revision < 1 ||
+        document.length != 3 ||
+        document['format'] != 'tables-undo@1' ||
+        before.length != 1 ||
+        document['afterRevision'] is! int ||
+        document['afterRevision'] != before.single.revision + 1 ||
+        record.key != _undoKey(sessionId, before.single.tableId)) {
+      throw const FormatException('表格撤销回执无效');
+    }
+    return (
+      before: before.single,
+      afterRevision: before.single.revision + 1,
+    );
+  }
+
+  Future<SqliteRecord?> _readUndo(String sessionId, String tableId) async {
+    try {
+      return await _store.read(_undoNamespace, _undoKey(sessionId, tableId));
+    } on SqliteStoreException {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.unavailable,
+        '无法读取表格撤销回执',
+      );
+    }
+  }
+
+  // 分区存储用完整 CAS 快照更新辅助回执，普通文档存储仍支持逐键 CAS。
+  Future<SqliteRecord?> _replaceUndo(
+    String key,
+    SqliteRecord? previous,
+    Map<String, Object?>? document,
+  ) async {
+    try {
+      final store = _store;
+      if (store is SqliteNamespaceStore) {
+        final records = await store.readNamespace(_undoNamespace);
+        final matching = records.where((record) => record.key == key);
+        final current = matching.isEmpty ? null : matching.single;
+        if (current?.revision != previous?.revision ||
+            jsonEncode(current?.document) != jsonEncode(previous?.document)) {
+          throw const SqliteStoreException(
+            SqliteStoreIssue.conflict,
+            '撤销回执已变更',
+          );
+        }
+        final next = document == null
+            ? null
+            : SqliteRecord(
+                namespace: _undoNamespace,
+                key: key,
+                document: document,
+                revision: (previous?.revision ?? 0) + 1,
+                updatedAt: _now().toUtc(),
+              );
+        await store.replaceNamespace(
+          _undoNamespace,
+          [
+            for (final record in records)
+              if (record.key != key) record,
+            ?next,
+          ],
+          expectedRecords: records,
+        );
+        return next;
+      }
+      if (document == null) {
+        if (previous != null) {
+          await store.delete(
+            namespace: _undoNamespace,
+            key: key,
+            expectedRevision: previous.revision,
+          );
+        }
+        return null;
+      }
+      final revision = await store.write(
+        namespace: _undoNamespace,
+        key: key,
+        document: document,
+        expectedRevision: previous?.revision,
+      );
+      return SqliteRecord(
+        namespace: _undoNamespace,
+        key: key,
+        document: document,
+        revision: revision,
+        updatedAt: _now().toUtc(),
+      );
+    } on SqliteStoreException catch (error) {
+      throw TableRepositoryException(
+        error.issue == SqliteStoreIssue.conflict
+            ? TableRepositoryIssue.conflict
+            : TableRepositoryIssue.unavailable,
+        '无法更新表格撤销回执',
+      );
+    }
   }
 
   Future<_SessionTables> _read(String sessionId) async {
@@ -103,8 +215,44 @@ final class SqliteTableRepository implements TableRepository {
   }
 
   @override
-  Future<List<TableDocument>> listTables(String sessionId) async =>
-      (await _read(sessionId)).tables;
+  Future<List<TableDocument>> listTables(String sessionId) async {
+    final tables = (await _read(sessionId)).tables;
+    _undo.removeWhere((key, _) => key.$1 == sessionId);
+    try {
+      for (final table in tables) {
+        final record = await _readUndo(sessionId, table.tableId);
+        if (record == null) continue;
+        final receipt = _decodeUndo(record, sessionId);
+        if (receipt.afterRevision == table.revision) {
+          _undo[(sessionId, table.tableId)] = receipt;
+        }
+      }
+      // 当前接口没有整表删除；备份恢复等外部删除后清理遗留回执。
+      final store = _store;
+      if (store is SqliteNamespaceStore) {
+        final prefix = '${_key(sessionId)}:';
+        final keys = {
+          for (final table in tables) _undoKey(sessionId, table.tableId),
+        };
+        for (final record in await store.readNamespace(_undoNamespace)) {
+          if (record.key.startsWith(prefix) && !keys.contains(record.key)) {
+            await _replaceUndo(record.key, record, null);
+          }
+        }
+      }
+    } on FormatException {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.unavailable,
+        '表格撤销回执损坏',
+      );
+    } on SqliteStoreException {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.unavailable,
+        '无法读取表格撤销回执',
+      );
+    }
+    return tables;
+  }
 
   @override
   Future<TableDocument?> getTable(String sessionId, String tableId) async {
@@ -252,6 +400,7 @@ final class SqliteTableRepository implements TableRepository {
     final schema = current.schema;
     final rows = {for (final row in current.rows) row.rowId: row};
     final affected = <String>{};
+    var changed = false;
     final now = _now().toUtc();
     for (final op in batch) {
       final rowId =
@@ -261,7 +410,6 @@ final class SqliteTableRepository implements TableRepository {
       final existing = rows[rowId];
       switch (op.kind) {
         case TableBatchOpKind.insertRow:
-          if (existing != null) throw const FormatException('行 ID 已存在');
           final row = TableRowRecord(
             rowId: rowId,
             cells: schema.prepareCells(op.cells, useDefaults: true),
@@ -270,6 +418,12 @@ final class SqliteTableRepository implements TableRepository {
             updatedAt: now,
           );
           row.validate(schema);
+          if (existing != null) {
+            if (!affected.contains(rowId) && row.isSourceReplayOf(existing)) {
+              continue;
+            }
+            throw const FormatException('行 ID 已存在或内容已修改');
+          }
           rows[rowId] = row;
         case TableBatchOpKind.updateCell:
         case TableBatchOpKind.updateRow:
@@ -289,7 +443,9 @@ final class SqliteTableRepository implements TableRepository {
           rows.remove(rowId);
       }
       affected.add(rowId);
+      changed = true;
     }
+    if (!changed) return current;
     final next = TableDocument(
       sessionId: sessionId,
       tableId: tableId,
@@ -299,8 +455,95 @@ final class SqliteTableRepository implements TableRepository {
     );
     // 唯一性在最终快照检查，允许同一批里交换两行的唯一键。
     final tables = List<TableDocument>.of(previous.tables)..[index] = next;
-    await _commit(sessionId, previous, tables, [_event(next, kind, affected)]);
+    final document = _codec.encodeDocument(sessionId, tables);
+    if (utf8.encode(jsonEncode(document)).length >
+        SqliteDocumentStore.maxDocumentBytes) {
+      throw const FormatException('会话表格总大小不能超过 1 MiB');
+    }
+    final undoKey = _undoKey(sessionId, tableId);
+    final oldReceipt = await _readUndo(sessionId, tableId);
+    // 先持久化有界单步快照；仅在表格修订推进后该回执才可消费。
+    final pendingReceipt = await _replaceUndo(undoKey, oldReceipt, {
+      'format': 'tables-undo@1',
+      'before': _codec.encodeDocument(sessionId, [current]),
+      'afterRevision': next.revision,
+    });
+    try {
+      await _commit(sessionId, previous, tables, [_event(next, kind, affected)]);
+    } on Object {
+      try {
+        await _replaceUndo(undoKey, pendingReceipt, oldReceipt?.document);
+      } on TableRepositoryException {
+        // 不能覆盖并发提交的回执；修订校验也会拒绝未提交的快照。
+      }
+      rethrow;
+    }
+    _undo[(sessionId, tableId)] = (
+      before: current,
+      afterRevision: next.revision,
+    );
     return next;
+  }
+
+  @override
+  bool canUndoCommit(String sessionId, String tableId, int revision) =>
+      _undo[(sessionId, tableId)]?.afterRevision == revision;
+
+  @override
+  Future<TableDocument> undoLastCommit(
+    String sessionId,
+    String tableId, {
+    required int expectedRevision,
+  }) async {
+    final cached = _undo[(sessionId, tableId)];
+    final record = await _readUndo(sessionId, tableId);
+    if (record == null) {
+      _undo.remove((sessionId, tableId));
+      throw const TableRepositoryException(
+        TableRepositoryIssue.notFound,
+        '没有可撤销的表格提交',
+      );
+    }
+    final _UndoReceipt receipt;
+    try {
+      receipt = _decodeUndo(record, sessionId);
+    } on FormatException {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.unavailable,
+        '表格撤销回执损坏',
+      );
+    }
+    final previous = await _read(sessionId);
+    final index = previous.tables.indexWhere(
+      (table) => table.tableId == tableId,
+    );
+    if (index < 0 ||
+        (cached != null && cached.afterRevision != receipt.afterRevision) ||
+        previous.tables[index].revision != expectedRevision ||
+        expectedRevision != receipt.afterRevision) {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.conflict,
+        '表格已在提交后变更，无法安全撤销',
+      );
+    }
+    final current = previous.tables[index];
+    final restored = TableDocument(
+      sessionId: sessionId,
+      tableId: tableId,
+      schema: receipt.before.schema,
+      rows: receipt.before.rows,
+      revision: current.revision + 1,
+    );
+    final tables = List<TableDocument>.of(previous.tables)..[index] = restored;
+    await _commit(sessionId, previous, tables, [
+      _event(restored, TableChangeKind.undone, [
+        ...current.rows.map((row) => row.rowId),
+        ...restored.rows.map((row) => row.rowId),
+      ]),
+    ]);
+    _undo.remove((sessionId, tableId));
+    await _replaceUndo(record.key, record, null);
+    return restored;
   }
 
   static const _missingRow = TableRepositoryException(

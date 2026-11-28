@@ -1,4 +1,4 @@
-// 静态识别酒馆变量、正则与脚本元数据，生成未启用的规则草稿和兼容性提示。
+// 静态识别酒馆变量、声明式更新、正则与脚本元数据，不执行导入内容。
 import 'dart:convert';
 
 import '../models/rule_definition.dart';
@@ -78,6 +78,11 @@ final class _ImportDraft {
   );
   static final _initBlock = RegExp(
     r'\[initvar\]([\s\S]*?)\[/initvar\]|<initvar>([\s\S]*?)</initvar>',
+    caseSensitive: false,
+  );
+  static final _updateTag = RegExp(r'<UpdateVariable>', caseSensitive: false);
+  static final _updateBlock = RegExp(
+    r'<UpdateVariable>([\s\S]*?)</UpdateVariable>',
     caseSensitive: false,
   );
   static final _setStart = RegExp(r'_\s*\.\s*set\s*\(');
@@ -317,7 +322,18 @@ final class _ImportDraft {
       features.add('mvu_initvar');
       _initBody(match[1] ?? match[2]!);
     }
-    final script = text.replaceAll(_initBlock, ' ');
+    for (final match in _updateBlock.allMatches(text)) {
+      features.add('mvu_update_variable');
+      _updateBody(match[1] ?? match[2] ?? '');
+    }
+    final withoutBlocks = text
+        .replaceAll(_initBlock, ' ')
+        .replaceAll(_updateBlock, ' ');
+    if (_updateTag.hasMatch(withoutBlocks)) {
+      features.add('mvu_update_variable');
+      warn('发现没有结束标记的 <UpdateVariable>；仅完整 JSON 更新块可转换。');
+    }
+    final script = withoutBlocks;
     if (_initTag.hasMatch(script)) {
       features.add('mvu_initvar');
       warn('发现没有结束标记的 [initvar]；请提供完整块或世界书条目。');
@@ -358,6 +374,107 @@ final class _ImportDraft {
         index++;
       }
     }
+  }
+
+  void _updateBody(String source) {
+    var body = source.trim();
+    if (body.startsWith('```') && body.endsWith('```')) {
+      final firstLine = body.indexOf('\n');
+      if (firstLine > 0 && firstLine < body.length - 3) {
+        body = body.substring(firstLine + 1, body.length - 3).trim();
+      }
+    }
+    final decoded = _decode(body);
+    if (decoded is! Map) {
+      warn('<UpdateVariable> 只接受 JSON 对象；表达式与脚本内容未执行、未导入。');
+      return;
+    }
+    _inspectDeclaredUpdates(decoded);
+  }
+
+  void _inspectDeclaredUpdates(Map updates, [String prefix = '']) {
+    for (final entry in updates.entries) {
+      if (entry.key is! String) {
+        warn('声明式变量更新包含非文本键，已跳过。');
+        continue;
+      }
+      var key = entry.key as String;
+      if (prefix.isEmpty &&
+          const {'stat_data', 'variables', 'mvu_data'}.contains(key)) {
+        if (entry.value is Map) _inspectDeclaredUpdates(entry.value as Map);
+        continue;
+      }
+      key = prefix.isEmpty ? key : '$prefix.$key';
+      final value = entry.value;
+      if (value is Map && value.length == 1 && value.keys.single is String) {
+        final operation = value.keys.single as String;
+        final operand = value[operation];
+        if (const {'\$set', 'set'}.contains(operation)) {
+          _addDeclaredUpdate(key, operand, increment: false);
+          continue;
+        }
+        if (const {'\$add', '\$increment', '\$增量'}.contains(operation)) {
+          _addDeclaredUpdate(key, operand, increment: true);
+          continue;
+        }
+        warn('变量 `$key` 使用不支持的更新操作 `$operation`，已跳过。');
+        continue;
+      }
+      _addDeclaredUpdate(key, value, increment: false);
+    }
+  }
+
+  void _addDeclaredUpdate(
+    String key,
+    Object? value, {
+    required bool increment,
+  }) {
+    final safeKey = key.startsWith('stat_data.')
+        ? key.substring('stat_data.'.length)
+        : key;
+    if (safeKey.isEmpty ||
+        safeKey.length > 160 ||
+        !_simplePath.hasMatch(safeKey)) {
+      warn('声明式变量更新路径无效或过长，已跳过。');
+      return;
+    }
+    Object? safeValue;
+    try {
+      safeValue = freezeRuleValue(value);
+    } on FormatException {
+      warn('声明式变量更新值过深或不是有限 JSON 数据，已跳过。');
+      return;
+    }
+    if (increment && parseRuleNumber(safeValue) == null) {
+      warn('变量 `$safeKey` 的增量必须是有限数字，已跳过。');
+      return;
+    }
+    final field = fields[safeKey];
+    if (field != null &&
+        (field.readOnly ||
+            field.isDerived ||
+            (increment && field.type != VariableValueType.number) ||
+            (!increment && !field.acceptsValue(safeValue)))) {
+      warn('变量 `$safeKey` 的更新与已有模式不兼容，已跳过。');
+      return;
+    }
+    if (field == null) _register(safeKey, safeValue, isDefault: false);
+    _addRule(
+      kind: 'update',
+      identity:
+          '$safeKey\u0000${increment ? 'increment' : jsonEncode(safeValue)}',
+      name: increment ? '变量增量：${_short(safeKey)}' : '更新变量：${_short(safeKey)}',
+      trigger: RuleTriggerEvent.afterReply,
+      actions: [
+        if (increment)
+          RuleAction.incrementVariable(
+            key: safeKey,
+            delta: parseRuleNumber(safeValue)!,
+          )
+        else
+          RuleAction.setVariable(key: safeKey, value: safeValue),
+      ],
+    );
   }
 
   static final _identifierChar = RegExp(r'[A-Za-z0-9_$.]');

@@ -10,8 +10,10 @@ internal data class CompatibilityDocument(
     val html: String,
     val selection: Long,
     val variables: String,
+    val messageIndex: Long? = null,
 ) {
     fun descriptor(url: String) = JSONObject().put("id", id).put("url", url)
+        .put("selection", selection).put("messageIndex", messageIndex ?: JSONObject.NULL)
         .put("variables", JSONObject(variables))
 }
 
@@ -22,7 +24,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
     val ids = mutableSetOf<String>()
     return frames.map { entry ->
         val frame = entry as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
-        rejectUnless(frame.keys.all { it in setOf("id", "document", "selection", "variables") })
+        rejectUnless(frame.keys.all { it in setOf("id", "document", "selection", "variables", "messageIndex") })
         val id = frame["id"] as? String ?: throw CompatibilityRejection("invalid_input")
         val html = frame["document"] as? String ?: throw CompatibilityRejection("invalid_input")
         val selection = compatibilityInteger(frame["selection"] ?: 0, 0)
@@ -54,7 +56,8 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
             it in setOf("global", "character", "chat", "message") && tables.opt(it) is JSONObject
         })
         check(tables, 0)
-        CompatibilityDocument(id, html, selection, variables)
+        val messageIndex = frame["messageIndex"]?.let { compatibilityInteger(it, 0) }
+        CompatibilityDocument(id, html, selection, variables, messageIndex)
     }
 }
 
@@ -63,6 +66,6 @@ internal fun compatibilityInteger(value: Any?, minimum: Long): Long {
     return (value as Number).toLong().also { rejectUnless(it in minimum..9007199254740991L) }
 }
 
-private val completeStart = Regex("^(?:<!doctype\\s+html\\s*>\\s*)?<html(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
+private val completeStart = Regex("^(?:<!doctype\\s+html\\b[^>]*>\\s*)?<html(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
 private val completeEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)
 private val bodyOrHead = Regex("<(?:head|body)(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)

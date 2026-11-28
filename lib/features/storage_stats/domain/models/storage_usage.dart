@@ -33,4 +33,8 @@ final class StorageUsageSnapshot {
       entries.values.fold(0, (sum, value) => sum + value.byteCount);
   int get totalFiles =>
       entries.values.fold(0, (sum, value) => sum + value.fileCount);
+  int get clearableCacheBytes =>
+      forCategory(StorageCategory.temporaryCache).byteCount;
+  int get clearableCacheFiles =>
+      forCategory(StorageCategory.temporaryCache).fileCount;
 }

@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 
+import '../../domain/models/appearance_defaults.dart';
 import 'appearance_controls.dart';
 import 'appearance_page_body.dart';
 import 'appearance_preview.dart';
@@ -40,7 +41,68 @@ class BubbleLayoutControls extends StatelessWidget {
             ),
           ],
         ),
+        AppearanceControlPanel(
+          children: [
+            ComposerAppearanceControls(
+              composerStyle: appearance.composerStyle,
+              glassDegradeOnLowPerf: appearance.glassDegradeOnLowPerf,
+              onComposerStyleChanged: appearance.setComposerStyle,
+              onGlassDegradeChanged: appearance.setGlassDegradeOnLowPerf,
+            ),
+          ],
+        ),
       ],
     ),
+  );
+}
+
+/// 工坊与会话共用的输入区外观控件，只回传用户明确选择。
+class ComposerAppearanceControls extends StatelessWidget {
+  const ComposerAppearanceControls({
+    super.key,
+    required this.composerStyle,
+    required this.glassDegradeOnLowPerf,
+    this.onComposerStyleChanged,
+    this.onGlassDegradeChanged,
+  });
+
+  final ComposerStyle composerStyle;
+  final bool glassDegradeOnLowPerf;
+  final ValueChanged<ComposerStyle>? onComposerStyleChanged;
+  final ValueChanged<bool>? onGlassDegradeChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 12,
+    children: [
+      const AppearanceSectionHeading('输入区样式'),
+      LayoutBuilder(
+        builder: (context, constraints) => SegmentedButton<ComposerStyle>(
+          direction:
+              constraints.maxWidth <
+                  3 * (MediaQuery.textScalerOf(context).scale(14) * 5 + 32)
+              ? Axis.vertical
+              : Axis.horizontal,
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: ComposerStyle.floating, label: Text('悬浮胶囊')),
+            ButtonSegment(value: ComposerStyle.standard, label: Text('常规贴底')),
+            ButtonSegment(value: ComposerStyle.toolbar, label: Text('独立工具带')),
+          ],
+          selected: {composerStyle},
+          onSelectionChanged: onComposerStyleChanged == null
+              ? null
+              : (selection) => onComposerStyleChanged!(selection.single),
+        ),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('低性能材质降级'),
+        subtitle: const Text('跳过输入区玻璃模糊，减少渲染开销'),
+        value: glassDegradeOnLowPerf,
+        onChanged: onGlassDegradeChanged,
+      ),
+    ],
   );
 }

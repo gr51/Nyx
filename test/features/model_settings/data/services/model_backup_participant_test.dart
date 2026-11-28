@@ -9,11 +9,43 @@ import 'package:nyx/features/model_settings/data/services/model_configuration_ex
 import 'package:nyx/features/model_settings/data/services/model_configuration_store.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_provider.dart';
+import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 import 'package:nyx/features/model_settings/domain/models/model_request_parameters_validation.dart';
 
 import '../../../../support/model_backup_fixture.dart';
 
 void main() {
+  test('restore and rollback preserve native protocols and context budgets', () async {
+    final store = ModelConfigurationStore(BackupMemorySecureStore());
+    final local = ModelConfiguration(providers: [ModelProvider(
+      id: 'p', name: 'P', baseUrl: 'https://example.invalid/v1',
+      apiKey: 'local-secret', modelIds: ['m'],
+    )], contextTokens: 8192);
+    await store.commit(local, expectedRevision: 0);
+    for (final protocol in ModelProtocol.values) {
+      final replacement = ModelConfiguration(providers: [ModelProvider(
+        id: 'p', name: 'P', baseUrl: 'https://example.invalid/v1',
+        apiKey: '', modelIds: ['m'], protocol: protocol,
+        reasoningEffort: ReasoningEffort.high, thinkingMode: ThinkingMode.enabled,
+      )], contextTokens: 32768);
+      final parsed = ModelConfigurationExchange.parseBackup(utf8.encode(
+        ModelConfigurationExchange.encodeBackup(replacement),
+      ));
+      final commit = await ModelBackupParticipant(store).replaceConfiguration(parsed);
+      final saved = await store.load();
+      expect(saved.contextTokens, 32768);
+      expect(saved.providers.single.protocol, protocol);
+      expect(saved.providers.single.reasoningEffort, ReasoningEffort.high);
+      expect(saved.providers.single.thinkingMode, ThinkingMode.enabled);
+      expect(saved.providers.single.apiKey, 'local-secret');
+      await commit.rollback();
+      final rolledBack = await store.load();
+      expect(rolledBack.contextTokens, 8192);
+      expect(rolledBack.providers.single.protocol, ModelProtocol.openAiChat);
+      expect(rolledBack.providers.single.apiKey, 'local-secret');
+    }
+  });
+
   test('backup keeps provider/group/target IDs and never encodes credentials', () {
     final configuration = backupConfiguration(
       headers: {'X-Private-Header': 'header-secret'},

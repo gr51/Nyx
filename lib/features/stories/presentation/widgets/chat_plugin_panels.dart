@@ -289,6 +289,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       consent.resolve(false);
       operation?.cancel();
     }));
+    final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _consent = consent);
     final approved = await consent.decision.future;
     if (mounted && identical(_consent, consent)) setState(() => _consent = null);
@@ -324,7 +325,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         ChatFailureKind.resourceProcessing => '无法使用会话资源，请检查右栏设置后重试。',
         _ => '插件生成失败，请检查模型连接后重试。',
       };
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+      messenger?.showSnackBar(SnackBar(content: Text(text)));
       throw PlatformException(code: failure.kind.name);
     } finally {
       operation = null;

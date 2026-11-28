@@ -90,7 +90,7 @@ void main() {
     // A flag this engine cannot honour is not passed over in silence.
     await tester.enterText(find.byKey(_pattern), '/cat/gy');
     await _save(tester);
-    expect(find.text('不是有效的正则表达式'), findsOneWidget);
+    expect(find.text('Nyx 不支持正则标志：y'), findsOneWidget);
     expect(saved, isEmpty);
 
     await tester.enterText(find.byKey(_pattern), '/cat/gi');
@@ -228,10 +228,14 @@ void main() {
         macroMode: RegexMacroMode.raw,
       ),
     );
-    for (final pattern in ['/{{char}}/z', '/{{char}}/gg', '/{{char}}/gy']) {
+    for (final (pattern, message) in [
+      ('/{{char}}/z', '无效的正则标志：z'),
+      ('/{{char}}/gg', '正则标志重复：g'),
+      ('/{{char}}/gy', 'Nyx 不支持正则标志：y'),
+    ]) {
       await tester.enterText(find.byKey(_pattern), pattern);
       await _save(tester);
-      expect(find.text('不是有效的正则表达式'), findsOneWidget);
+      expect(find.text(message), findsOneWidget);
       expect(saved, isEmpty);
     }
     await tester.enterText(find.byKey(_pattern), '/({{char}}/g');

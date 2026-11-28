@@ -37,6 +37,9 @@ class PresetEditorPage extends StatefulWidget {
 
 class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
+  final _promptsKey = GlobalKey();
+  final _samplingKey = GlobalKey();
+  final _formatKey = GlobalKey();
   late final Preset _initial = preparePresetEditorDraft(
     widget.preset ?? newPresetDraft(id: newOpaqueId()),
   );
@@ -154,6 +157,16 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
     }
   }
 
+  Future<void> _jumpTo(GlobalKey target) async {
+    final context = target.currentContext;
+    if (context == null) return;
+    await Scrollable.ensureVisible(
+      context,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   String? _checkHeading(String? value) =>
       (value ?? '').contains('\u0000') ? '包含无效字符' : null;
 
@@ -187,61 +200,118 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverFormFields(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               children: [
-                const NyxFieldLabel('名称', required: true),
-                TextFormField(
-                  key: const Key('preset-name'),
-                  controller: _name,
-                  maxLength: ResourceCatalogLimits.name,
-                  decoration: const InputDecoration(hintText: '为这套预设命名'),
-                  validator: checkResourceName,
-                ),
-                if (_source.stSource != null)
-                  PresetCompatibilityNotice(
-                    preset: _draft,
-                    readDraft: () => _draft,
-                    showOrder: true,
-                    onOrderChanged: saving ? null : (value) {
-                      _source = value;
-                      _prompts.replacePrompts(value.prompts);
-                    },
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const NyxFieldLabel('名称', required: true),
+                        TextFormField(
+                          key: const Key('preset-name'),
+                          controller: _name,
+                          maxLength: ResourceCatalogLimits.name,
+                          decoration: const InputDecoration(
+                            hintText: '为这套预设命名',
+                          ),
+                          validator: checkResourceName,
+                        ),
+                        if (_source.stSource != null) ...[
+                          const SizedBox(height: 12),
+                          PresetCompatibilityNotice(
+                            preset: _draft,
+                            readDraft: () => _draft,
+                            showOrder: true,
+                            onOrderChanged: saving
+                                ? null
+                                : (value) {
+                                    _source = value;
+                                    _prompts.replacePrompts(value.prompts);
+                                  },
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ActionChip(
+                              avatar: const Icon(
+                                Icons.notes_rounded,
+                                size: 16,
+                              ),
+                              label: Text('提示词 (${_prompts.prompts.length})'),
+                              onPressed: () => _jumpTo(_promptsKey),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(Icons.tune_rounded, size: 16),
+                              label: const Text('采样参数'),
+                              onPressed: () => _jumpTo(_samplingKey),
+                            ),
+                            ActionChip(
+                              avatar: const Icon(
+                                Icons.short_text_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('对话格式'),
+                              onPressed: () => _jumpTo(_formatKey),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
+                ),
               ],
             ),
             SliverToBoxAdapter(
-              child: FormSectionHeader(
-                '提示词',
-                action: TextButton.icon(
-                  onPressed: canAdd ? _addPrompt : null,
-                  icon: const Icon(Icons.add),
-                  label: const Text('添加'),
+              child: KeyedSubtree(
+                key: _promptsKey,
+                child: FormSectionHeader(
+                  '提示词',
+                  action: TextButton.icon(
+                    onPressed: canAdd ? _addPrompt : null,
+                    icon: const Icon(Icons.add),
+                    label: const Text('添加'),
+                  ),
                 ),
               ),
             ),
             SliverFormFields(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               children: [
                 NyxSearchCapsule(
                   controller: _search,
                   onChanged: _prompts.search,
                   hintText: '搜索提示词名称或正文',
                 ),
-                if (_prompts.missingSlots.isNotEmpty)
-                  PopupMenuButton<PresetSlot>(
-                    tooltip: '恢复缺失内置项',
-                    onSelected: _restore,
-                    itemBuilder: (_) => [
-                      for (final slot in _prompts.missingSlots)
-                        PopupMenuItem(
-                          value: slot,
-                          child: Text(presetSlotLabel(slot)),
+                if (_prompts.missingSlots.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: PopupMenuButton<PresetSlot>(
+                      tooltip: '恢复缺失内置项',
+                      onSelected: _restore,
+                      itemBuilder: (_) => [
+                        for (final slot in _prompts.missingSlots)
+                          PopupMenuItem(
+                            value: slot,
+                            child: Text(presetSlotLabel(slot)),
+                          ),
+                      ],
+                      child: AbsorbPointer(
+                        child: OutlinedButton.icon(
+                          onPressed: () {},
+                          icon: const Icon(Icons.restore_rounded, size: 18),
+                          label: const Text('恢复缺失内置项'),
                         ),
-                    ],
-                    child: const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: Text('恢复缺失内置项'),
+                      ),
                     ),
                   ),
+                ],
               ],
             ),
             SliverReorderableList(
@@ -276,58 +346,91 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 );
               },
             ),
-            const SliverToBoxAdapter(child: FormSectionHeader('采样')),
+            SliverToBoxAdapter(
+              child: KeyedSubtree(
+                key: _samplingKey,
+                child: const FormSectionHeader('采样'),
+              ),
+            ),
             SliverFormFields(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               children: [
-                Text(
-                  '留空的项不发送，由模型服务决定。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '留空的项不发送，由模型服务决定。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        PresetSamplingFields(draft: _sampling),
+                        const SizedBox(height: 12),
+                        ContextTokenField(
+                          controller: _contextTokens,
+                          maxTokens: ResourceCatalogLimits.contextTokens,
+                          emptyHint: '留空沿用模型默认',
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                PresetSamplingFields(draft: _sampling),
-                const SizedBox(height: 12),
-                ContextTokenField(
-                  controller: _contextTokens,
-                  maxTokens: ResourceCatalogLimits.contextTokens,
-                  emptyHint: '留空沿用模型默认',
                 ),
               ],
             ),
-            const SliverToBoxAdapter(child: FormSectionHeader('格式')),
+            SliverToBoxAdapter(
+              child: KeyedSubtree(
+                key: _formatKey,
+                child: const FormSectionHeader('格式'),
+              ),
+            ),
             SliverFormFields(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
               children: [
-                const NyxFieldLabel('对话开始标记'),
-                TextFormField(
-                  key: const Key('preset-new-chat'),
-                  controller: _newChat,
-                  maxLength: ResourceCatalogLimits.presetHeading,
-                  decoration: const InputDecoration(
-                    hintText: '可选',
-                    helperText: '作为系统消息放在对话记录之前，留空不发送',
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const NyxFieldLabel('对话开始标记'),
+                        TextFormField(
+                          key: const Key('preset-new-chat'),
+                          controller: _newChat,
+                          maxLength: ResourceCatalogLimits.presetHeading,
+                          decoration: const InputDecoration(
+                            hintText: '可选',
+                            helperText: '作为系统消息放在对话记录之前，留空不发送',
+                          ),
+                          validator: _checkHeading,
+                        ),
+                        const SizedBox(height: 12),
+                        const NyxFieldLabel('示例对话标记'),
+                        TextFormField(
+                          key: const Key('preset-new-example'),
+                          controller: _newExample,
+                          maxLength: ResourceCatalogLimits.presetHeading,
+                          decoration: const InputDecoration(
+                            hintText: '可选',
+                            helperText: '放在每段示例对话之前，留空不添加',
+                          ),
+                          validator: _checkHeading,
+                        ),
+                        SwitchListTile(
+                          key: const Key('preset-squash'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('合并相邻的系统消息'),
+                          value: _squash,
+                          onChanged: (value) => setState(() => _squash = value),
+                        ),
+                      ],
+                    ),
                   ),
-                  validator: _checkHeading,
-                ),
-                const SizedBox(height: 12),
-                const NyxFieldLabel('示例对话标记'),
-                TextFormField(
-                  key: const Key('preset-new-example'),
-                  controller: _newExample,
-                  maxLength: ResourceCatalogLimits.presetHeading,
-                  decoration: const InputDecoration(
-                    hintText: '可选',
-                    helperText: '放在每段示例对话之前，留空不添加',
-                  ),
-                  validator: _checkHeading,
-                ),
-                SwitchListTile(
-                  key: const Key('preset-squash'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('合并相邻的系统消息'),
-                  value: _squash,
-                  onChanged: (value) => setState(() => _squash = value),
                 ),
               ],
             ),

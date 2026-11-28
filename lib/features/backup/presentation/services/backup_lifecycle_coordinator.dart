@@ -60,7 +60,7 @@ final class BackupLifecycleCoordinator {
       _reloaded = true;
       _reloadInFlight = null;
       completion.complete();
-    }, onError: (Object _, StackTrace __) {
+    }, onError: (Object _, StackTrace _) {
       _reloadInFlight = null;
       completion.completeError(StateError('Application reload failed'));
     });

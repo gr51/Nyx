@@ -49,6 +49,21 @@ PersonaIssue? _encodeIssue(PersonaLibrary library) {
 }
 
 void main() {
+  test('duplicate and escaped duplicate fields are rejected without source text', () {
+    for (final source in [
+      '{"version":2,${utf8.decode(PersonaLibraryMapper.encode(_library)).substring(1)}',
+      utf8.decode(PersonaLibraryMapper.encode(_library)).replaceFirst(
+        '"name":"旅人"', r'"name":"private-name","na\u006de":"旅人"',
+      ),
+      '{"version":1,"nested":${'[' * 20}0${']' * 20}}',
+    ]) {
+      expect(() => PersonaLibraryMapper.decode(utf8.encode(source)),
+        throwsA(isA<PersonaException>()
+          .having((error) => error.issue, 'issue', PersonaIssue.corrupt)
+          .having((error) => error.toString(), 'redacted', isNot(contains('private-name')))));
+    }
+  });
+
   test('round trips every field', () {
     final result = PersonaLibraryMapper.decode(
       PersonaLibraryMapper.encode(_library),

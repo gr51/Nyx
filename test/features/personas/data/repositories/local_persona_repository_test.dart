@@ -78,6 +78,27 @@ void main() {
     expect((await repository.load()).personas, [_traveler, _scholar]);
   });
 
+  test('deletion and default fallback remain consistent after reopening', () async {
+    final repository = open();
+    final initial = await repository.save(PersonaLibrary(
+      personas: const [_traveler, _scholar], defaultPersonaId: 'traveler',
+    ));
+    await repository.save(initial.without('scholar'));
+    final afterDelete = await open().load();
+    expect(afterDelete.resolve('scholar'), _traveler);
+    expect(afterDelete.resolve('traveler'), _traveler);
+    expect(initial.resolve('scholar'), _scholar);
+    await repository.save(afterDelete.without('traveler'));
+    final empty = await open().load();
+    expect(empty.personas, isEmpty);
+    expect(empty.defaultPersonaId, isNull);
+    expect(empty.resolve('scholar'), isNull);
+    expect(empty.resolve('traveler'), isNull);
+    expect(empty.revision, 3);
+    expect(await _outcome(repository.save(initial)), PersonaIssue.conflict);
+    expect((await open().load()).personas, isEmpty);
+  });
+
   test('of two saves from the same revision only one is kept', () async {
     final repository = open();
     final base = await repository.load();

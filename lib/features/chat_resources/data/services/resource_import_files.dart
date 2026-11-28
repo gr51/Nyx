@@ -1,6 +1,7 @@
 // 选择本机的资源 JSON 文件，按资源种类转换为待保存的草稿，一个文件可带来多个。
 import 'package:nyx/core/platform/local_documents.dart';
 
+import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/resource_import.dart';
 import 'st_preset_importer.dart';
@@ -10,7 +11,7 @@ import 'st_worldbook_importer.dart';
 final class ResourceImportFiles {
   const ResourceImportFiles({this._pick = pickLocalFile});
 
-  static const maxFileBytes = 2 * 1024 * 1024;
+  static const maxFileBytes = ResourceCatalogLimits.worldbookSource;
   static final _extension = RegExp(r'\.json$', caseSensitive: false);
 
   final PickLocalFile _pick;

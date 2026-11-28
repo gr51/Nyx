@@ -64,7 +64,7 @@ void main() {
     for (final source in ['[]', 'null', 'true', '1', '"text"']) {
       expect(() => ModelRequestParametersValidation.parseExtraBody(source), throwsA(_failure(ModelRequestParametersFailureKind.extraBodyNotObject)));
     }
-    for (final key in ['model', 'messages', 'stream']) {
+    for (final key in ModelRequestParametersValidation.protectedExtraBodyKeys) {
       expect(() => ModelRequestParametersValidation.parseExtraBody(jsonEncode({key: null})), throwsA(_failure(ModelRequestParametersFailureKind.extraBodyProtectedKey)));
     }
     expect(ModelRequestParametersValidation.parseExtraBody('{"nested":{"model":null}}'), {'nested': {'model': null}});
@@ -81,6 +81,16 @@ void main() {
     expect(() => body.clear(), throwsUnsupportedError);
     expect(() => frozen.clear(), throwsUnsupportedError);
     expect(() => (frozen['items']! as List<Object?>).clear(), throwsUnsupportedError);
+  });
+
+  test('重复及转义同名 JSON 键不能覆盖先前参数，失败不回显正文', () {
+    for (final source in [
+      '{"temperature":0,"temperature":1}',
+      r'{"nested":{"apiKey":"private-body","api\u004bey":"replacement"}}',
+    ]) {
+      expect(() => ModelRequestParametersValidation.parseExtraBody(source),
+        throwsA(_failure(ModelRequestParametersFailureKind.invalidJson)));
+    }
   });
 
   test('拒绝非 JSON 对象、非字符串键、非有限数字与循环引用', () {

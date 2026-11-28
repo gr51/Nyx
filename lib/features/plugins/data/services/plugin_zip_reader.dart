@@ -10,8 +10,12 @@ import 'plugin_manifest_codec.dart';
 import 'plugin_package_limits.dart';
 
 final class PluginZipReader {
-  const PluginZipReader({this.limits = const PluginPackageLimits()});
+  const PluginZipReader({
+    this.limits = const PluginPackageLimits(),
+    this.checkPath = PluginManifestCodec.checkPath,
+  });
   final PluginPackageLimits limits;
+  final void Function(String) checkPath;
 
   Map<String, Uint8List> read(List<int> input) {
     try {
@@ -19,7 +23,7 @@ final class PluginZipReader {
         _fail('size', '插件包大小无效');
       }
       final bytes = Uint8List.fromList(input);
-      final entries = _ZipIndex(bytes, limits).read();
+      final entries = _ZipIndex(bytes, limits, checkPath).read();
       final files = <String, Uint8List>{};
       for (final entry in entries) {
         if (entry.directory) {
@@ -74,10 +78,12 @@ final class _Entry {
 }
 
 final class _ZipIndex {
-  _ZipIndex(this.bytes, this.limits) : data = ByteData.sublistView(bytes);
+  _ZipIndex(this.bytes, this.limits, this.checkPath)
+    : data = ByteData.sublistView(bytes);
   final Uint8List bytes;
   final ByteData data;
   final PluginPackageLimits limits;
+  final void Function(String) checkPath;
   int _u16(int offset) => data.getUint16(offset, Endian.little);
   int _u32(int offset) => data.getUint32(offset, Endian.little);
   void _range(int offset, int length) {
@@ -172,7 +178,7 @@ final class _ZipIndex {
       final name = directory
           ? rawName.substring(0, rawName.length - 1)
           : rawName;
-      PluginManifestCodec.checkPath(name);
+      checkPath(name);
       final type = (attributes >> 16) & 0xf000;
       if ((type != 0 && type != (directory ? 0x4000 : 0x8000)) ||
           ((attributes & 0x10) != 0 && !directory)) {

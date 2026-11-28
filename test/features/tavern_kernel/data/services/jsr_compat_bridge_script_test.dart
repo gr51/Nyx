@@ -1,0 +1,188 @@
+// 验证 JSR 兼容桥接脚本的公开 API、变量作用域与安全配置编码。
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart';
+
+void main() {
+  group('JsrCompatBridgeScript', () {
+    test('所有要求的助手入口都位于公开 API 并发布到 window 与 TavernHelper', () {
+      final script = const JsrCompatBridgeScript().generate();
+      final api = RegExp(r'const api = \{([\s\S]*?)\n\};')
+          .firstMatch(script)!
+          .group(1)!;
+      for (final name in [
+        'getTavernHelperVersion',
+        'getChatMessages',
+        'getVariables',
+        'insertVariables',
+        'eventOn',
+        'eventOnce',
+        'eventMakeFirst',
+        'eventMakeLast',
+        'eventClearEvent',
+        'eventClearListener',
+        'eventClearAll',
+        'generate',
+        'injectPrompts',
+        'substitudeMacros',
+        'getLorebookEntries',
+        'getWorldbookNames',
+        'getCharWorldbookNames',
+        'getChatWorldbookName',
+        'getWorldbook',
+        'getGlobalWorldbookNames',
+        'replaceWorldbook',
+        'updateWorldbookWith',
+      ]) {
+        expect(api, matches(RegExp('\\b$name\\b')), reason: '$name 必须可由脚本调用');
+      }
+      expect(script, contains('Object.assign(window, api)'));
+      expect(
+        script,
+        contains(
+          'window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api)',
+        ),
+      );
+      expect(api, contains("generateUsing('generate.start',input)"));
+      expect(api, contains("request('worldbook.entries',{ name, options })"));
+    });
+
+    test('getVariables 包含七个受校验作用域及消息、脚本和扩展定位', () {
+      final script = const JsrCompatBridgeScript().generate();
+      final scopeList = RegExp(r"if \(!\[([^\]]+)\]\.includes\(type\)\)")
+          .firstMatch(script)!
+          .group(1)!;
+      final scopes = RegExp(r"'([^']+)'")
+          .allMatches(scopeList)
+          .map((match) => match.group(1));
+      expect(
+        scopes,
+        unorderedEquals([
+          'global',
+          'character',
+          'preset',
+          'chat',
+          'message',
+          'script',
+          'extension',
+        ]),
+      );
+      expect(script, contains('function getVariables(option)'));
+      expect(script, contains('clone(readVariables(t))'));
+      expect(
+        script,
+        contains('state.messages[t.message_id].swipes_data[t.swipe_id]'),
+      );
+      expect(script, contains("t.type + ':' + t[t.type + '_id']"));
+    });
+
+    test('通用桥不默认声称宿主支持，卡片能力明确标出部分支持与未接通入口', () {
+      final generic = const JsrCompatBridgeScript().generate();
+      final genericConfig = jsonDecode(
+        generic.substring(generic.lastIndexOf('})(') + 3, generic.length - 2),
+      ) as Map<String, dynamic>;
+      expect(genericConfig['hostCapabilities'], isEmpty);
+      final card = const JsrCompatBridgeScript().generate(
+        hostCapabilities: JsrCompatBridgeScript.cardHostCapabilities,
+      );
+      final config = jsonDecode(
+        card.substring(card.lastIndexOf('})(') + 3, card.length - 2),
+      ) as Map<String, dynamic>;
+      final capabilities = config['hostCapabilities'] as Map<String, dynamic>;
+      expect(capabilities['state.flush'], isTrue);
+      for (final name in [
+        'chat.set',
+        'worldbook.entries',
+        'worldbook.settings',
+        'worldbook.character',
+        'worldbook.get',
+        'worldbook.names',
+        'worldbook.characterNames',
+        'worldbook.chatName',
+      ]) {
+        expect(capabilities[name], 'partial', reason: name);
+      }
+      for (final name in [
+        'chat.create',
+        'chat.delete',
+        'chat.rotate',
+        'generate.start',
+        'generate.raw',
+        'generate.cancel',
+        'prompt.inject',
+        'events.emit',
+        'slash.trigger',
+        'vars.write.character',
+        'vars.read.global',
+      ]) {
+        expect(capabilities[name], isFalse, reason: name);
+      }
+      expect(card, contains("fail('unsupported')"));
+      expect(card, contains('getNyxCapabilities: () => capabilities'));
+      expect(card, contains('getNyxBridgeState: () => Object.freeze'));
+    });
+
+    test('世界书只读缓存入口使用当前作用域且写入入口明确拒绝', () {
+      final script = const JsrCompatBridgeScript().generate();
+      expect(script, contains("request('worldbook.get', {"));
+      expect(
+        script,
+        contains('name, offset, ...(revision === undefined ? {} : {revision})'),
+      );
+      expect(script, contains("books.status !== 'ready'"));
+      expect(script, contains("chat.status !== 'ready'"));
+      expect(script, contains("scope !== 'current'"));
+      expect(
+        script,
+        contains('new Set(books.names).size !== books.names.length'),
+      );
+      expect(
+        script,
+        contains('getGlobalWorldbookNames: unsupportedWorldbookOperation'),
+      );
+      expect(
+        script,
+        contains(
+          'updateWorldbookWith: async () => unsupportedWorldbookOperation()',
+        ),
+      );
+      expect(script, isNot(contains("request('worldbook.replace'")));
+    });
+
+    test('读取冲突校验与可选取消信号留在桥内且不伪造生成生命周期', () {
+      final script = const JsrCompatBridgeScript().generate();
+      expect(script, contains('sameJson(next,committed)'));
+      expect(script, contains('async function flush({signal} = {})'));
+      expect(
+        script,
+        contains(
+          'bridge.request(method, clone(params), {signal: controller?.signal ?? signal})',
+        ),
+      );
+      for (final event in ['GENERATION_STARTED', 'GENERATION_ENDED']) {
+        expect(script, isNot(contains('dispatch(iframe_events.$event')));
+      }
+    });
+
+    test('版本、协议和初始状态嵌入为 JSON，脚本闭合字符安全转义', () {
+      const state = {
+        'context': {'characterName': '</script>\u2028\u2029'},
+      };
+      final script = const JsrCompatBridgeScript(version: '5.6.7')
+          .generate(initialState: state);
+      final config = jsonDecode(
+        script.substring(script.lastIndexOf('})(') + 3, script.length - 2),
+      ) as Map<String, dynamic>;
+      expect(config['abi'], JsrCompatBridgeScript.protocolVersion);
+      expect(config['version'], '5.6.7+nyx.compat.1');
+      expect(config['state'], state);
+      expect(script, isNot(contains('</script>')));
+      expect(script, contains(r'\u003c/script>\u2028\u2029'));
+      expect(
+        () => const JsrCompatBridgeScript(version: 'invalid').generate(),
+        throwsArgumentError,
+      );
+    });
+  });
+}

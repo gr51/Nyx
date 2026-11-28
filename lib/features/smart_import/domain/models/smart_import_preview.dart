@@ -31,6 +31,7 @@ final class SmartImportPreview {
     List<CatalogResource> resources = const [],
     this.bundle,
     this.expectedRevision,
+    this.requiresCompatibilityMode = false,
   }) : items = List.unmodifiable(items),
        resources = List.unmodifiable(resources);
 
@@ -44,6 +45,8 @@ final class SmartImportPreview {
   /// 仅在后台解析与目录预检之间携带原生备份；就绪预览已换成新身份草稿。
   final ResourceCatalogSnapshot? bundle;
   final int? expectedRevision;
+  /// 静态建议；导入不会因此开启脚本执行或改变会话模式。
+  final bool requiresCompatibilityMode;
 
   bool get canImport => SmartImportDetection(kind).canImport &&
       (characterDraft != null || resources.isNotEmpty || bundle != null);
@@ -59,6 +62,7 @@ final class SmartImportPreview {
         resources: resources,
         bundle: bundle,
         expectedRevision: expectedRevision,
+        requiresCompatibilityMode: requiresCompatibilityMode,
       );
 
   SmartImportPreview withResources(List<CatalogResource> drafts, int revision) =>
@@ -68,6 +72,7 @@ final class SmartImportPreview {
         items: items,
         resources: drafts,
         expectedRevision: revision,
+        requiresCompatibilityMode: requiresCompatibilityMode,
       );
 
   @override

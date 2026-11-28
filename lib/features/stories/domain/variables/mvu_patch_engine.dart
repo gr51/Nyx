@@ -180,10 +180,6 @@ final class MvuPatchEngine {
   static const maxPatches = 1024;
   static const maxBlocks = 64;
   static const maxDiagnostics = 128;
-  static final _blocks = RegExp(
-    r'<UpdateVariable>([\s\S]*?)</UpdateVariable>',
-    caseSensitive: false,
-  );
   static const _openingTag = '<UpdateVariable>';
   static final _opening = RegExp(_openingTag, caseSensitive: false);
   static final _closing = RegExp(r'</UpdateVariable>', caseSensitive: false);
@@ -226,7 +222,11 @@ final class MvuPatchEngine {
         diagnostics.add(const MvuDiagnostic('补丁块超过大小上限'));
         continue;
       }
-      _parseBlock(body, patches, diagnostics);
+      try {
+        _parseBlock(body, patches, diagnostics);
+      } on FormatException {
+        diagnostics.add(const MvuDiagnostic('MVU 指令或注释未闭合'));
+      }
       if (patches.length >= maxPatches) {
         if (blocks.skip(blockCount).isNotEmpty) {
           diagnostics.add(const MvuDiagnostic('补丁数量超过上限'));
@@ -258,7 +258,14 @@ final class MvuPatchEngine {
   }
 
   static String stripMvuBlocks(String text) {
-    var result = text.replaceAll(_blocks, '');
+    final output = StringBuffer();
+    var cursor = 0;
+    for (final block in _blockBodies(text)) {
+      output.write(text.substring(cursor, block.start - _openingTag.length));
+      cursor = block.end + '</UpdateVariable>'.length;
+    }
+    output.write(text.substring(cursor));
+    var result = output.toString();
     final opening = result.toLowerCase().indexOf('<updatevariable>');
     if (opening >= 0) {
       result = result.substring(0, opening);
@@ -747,6 +754,7 @@ final class _MvuValueParser {
       if (cursor >= source.length || source[cursor] != ':') {
         throw const FormatException();
       }
+      cursor++;
       final value = _value();
       if (values.containsKey(key.value)) {
         throw const FormatException();

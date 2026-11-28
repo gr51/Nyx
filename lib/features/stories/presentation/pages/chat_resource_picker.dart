@@ -158,21 +158,34 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       top: false,
       bottom: false,
       child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
-          if (widget.kind == ResourceKind.preset) ...[
-            _presetOption('沿用全局', ChatPresetMode.inherit),
-            _presetOption('不使用预设', ChatPresetMode.none),
-          ] else
-            ListTile(
-              key: const Key('chat-resource-off'),
-              title: const Text('全部关闭'),
-              selected: _allOff,
-              trailing: _allOff
-                  ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
-                  : null,
-              onTap: widget.canChange ? _turnAllOff : null,
+          _PickerSectionLabel(
+            widget.kind == ResourceKind.preset ? '应用方式' : '快捷开关',
+          ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                if (widget.kind == ResourceKind.preset) ...[
+                  _presetOption('沿用全局', ChatPresetMode.inherit),
+                  const Divider(height: 1, indent: 16),
+                  _presetOption('不使用预设', ChatPresetMode.none),
+                ] else
+                  ListTile(
+                    key: const Key('chat-resource-off'),
+                    title: const Text('全部关闭'),
+                    selected: _allOff,
+                    trailing: _allOff
+                        ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
+                        : null,
+                    onTap: widget.canChange ? _turnAllOff : null,
+                  ),
+              ],
             ),
+          ),
+          const SizedBox(height: 16),
           ChatResourceCatalog(repository: widget.repository, builder: _catalog),
         ],
       ),
@@ -246,32 +259,52 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               .firstOrNull
         : null;
     entries.remove(own);
+    final unchosenEntries = widget.kind == ResourceKind.regex
+        ? entries
+              .where((entry) => !selectedIds.contains(entry.id))
+              .toList(growable: false)
+        : entries;
+    final missingSelected = selectedIds
+        .where((id) => !availableIds.contains(id))
+        .toList(growable: false);
+    final activeRegex = widget.kind == ResourceKind.regex
+        ? selectedIds.where(availableIds.contains).toList(growable: false)
+        : const <String>[];
+
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (own != null)
-          SwitchListTile(
-            key: const Key('chat-resource-character-worldbook'),
-            title: Text(own.name),
-            subtitle: const Text('角色卡自带'),
-            value:
-                _selected.characterWorldbookId == own.id ||
-                selectedIds.contains(own.id),
-            onChanged: widget.canChange
-                ? (value) => setState(() {
-                    // One switch, however the book came to be in use.
-                    _selected = _selected
-                        .withIds(
-                          widget.kind,
-                          selectedIds.where((id) => id != own.id).toList(),
-                        )
-                        .withCharacterWorldbook(value ? own.id : null);
-                  })
-                : null,
+        if (own != null) ...[
+          const _PickerSectionLabel('角色专属'),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: SwitchListTile(
+              key: const Key('chat-resource-character-worldbook'),
+              title: Text(own.name),
+              subtitle: const Text('角色卡自带'),
+              value:
+                  _selected.characterWorldbookId == own.id ||
+                  selectedIds.contains(own.id),
+              onChanged: widget.canChange
+                  ? (value) => setState(() {
+                      // One switch, however the book came to be in use.
+                      _selected = _selected
+                          .withIds(
+                            widget.kind,
+                            selectedIds.where((id) => id != own.id).toList(),
+                          )
+                          .withCharacterWorldbook(value ? own.id : null);
+                    })
+                  : null,
+            ),
           ),
+          const SizedBox(height: 16),
+        ],
         if (catalog != null && widget.kind == ResourceKind.preset)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
             child: Text(
               _globalPresetLabel(catalog),
               style: Theme.of(context).textTheme.bodySmall,
@@ -279,7 +312,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           ),
         if (selectedPreset != null && selectedPreset.stSource != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            padding: const EdgeInsets.only(bottom: 12),
             child: PresetCompatibilityNotice(
               key: ValueKey(selectedPreset.id),
               preset: selectedPreset,
@@ -288,91 +321,143 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
               showOrder: true,
             ),
           ),
-        for (final id in selectedIds.where((id) => !availableIds.contains(id)))
-          ListTile(
-            title: Text(catalog == null ? '已选引用' : '资源已失效'),
-            subtitle: Text(id),
-            trailing: IconButton(
-              tooltip: '移除引用',
-              onPressed: widget.canChange ? () => _remove(id) : null,
-              icon: const Icon(Icons.link_off_rounded),
-            ),
-          ),
-        if (catalog != null && entries.isEmpty && own == null)
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text('暂无${widget.title}，可在工坊创建'),
-          ),
-        for (final entry in entries)
-          if (widget.kind == ResourceKind.preset)
-            ListTile(
-              key: ValueKey('chat-resource-${entry.id}'),
-              title: Text(entry.name),
-              selected:
-                  _selected.presetMode == ChatPresetMode.selected &&
-                  _selected.presetId == entry.id,
-              trailing: _selected.presetId == entry.id
-                  ? const Icon(Icons.check_rounded, semanticLabel: '当前选择')
-                  : null,
-              onTap: widget.canChange
-                  ? () => _preset(ChatPresetMode.selected, entry.id)
-                  : null,
-            )
-          else
-            CheckboxListTile(
-              key: ValueKey('chat-resource-${entry.id}'),
-              title: Text(entry.name),
-              subtitle: selectedIds.contains(entry.id)
-                  ? Text('顺序 ${selectedIds.indexOf(entry.id) + 1}')
-                  : widget.kind == ResourceKind.regex && isCharacterRegexRuleId(entry.id)
-                    ? const Text('角色卡自带') : null,
-              value: selectedIds.contains(entry.id),
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: widget.canChange ? (_) => _toggle(entry.id) : null,
-            ),
-        if (widget.kind == ResourceKind.regex && selectedIds.isNotEmpty)
-          for (var index = 0; index < selectedIds.length; index++)
-            ListTile(
-              title: Text('执行顺序 ${index + 1}'),
-              subtitle: Text(
-                entries
-                        .where((entry) => entry.id == selectedIds[index])
-                        .firstOrNull
-                        ?.name ??
-                    '资源已失效',
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '上移规则',
-                    onPressed: widget.canChange && index > 0
-                        ? () => _move(selectedIds[index], -1)
-                        : null,
-                    icon: const Icon(Icons.arrow_upward),
-                  ),
-                  IconButton(
-                    tooltip: '下移规则',
-                    onPressed:
-                        widget.canChange && index + 1 < selectedIds.length
-                        ? () => _move(selectedIds[index], 1)
-                        : null,
-                    icon: const Icon(Icons.arrow_downward),
+        if (missingSelected.isNotEmpty) ...[
+          const _PickerSectionLabel('已失效引用'),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, id) in missingSelected.indexed) ...[
+                  if (index > 0) const Divider(height: 1, indent: 16),
+                  ListTile(
+                    title: Text(catalog == null ? '已选引用' : '资源已失效'),
+                    subtitle: Text(id),
+                    trailing: IconButton(
+                      tooltip: '移除引用',
+                      onPressed: widget.canChange ? () => _remove(id) : null,
+                      icon: const Icon(Icons.link_off_rounded),
+                    ),
                   ),
                 ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (activeRegex.isNotEmpty) ...[
+          const _PickerSectionLabel('已启用规则（按执行顺序）'),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var index = 0; index < activeRegex.length; index++) ...[
+                  if (index > 0) const Divider(height: 1, indent: 16),
+                  _ActiveRegexOrderTile(
+                    key: ValueKey('chat-resource-${activeRegex[index]}'),
+                    order: index + 1,
+                    total: activeRegex.length,
+                    name: entries
+                        .firstWhere((e) => e.id == activeRegex[index])
+                        .name,
+                    canChange: widget.canChange,
+                    onToggle: () => _toggle(activeRegex[index]),
+                    onMoveUp: index > 0
+                        ? () => _move(activeRegex[index], -1)
+                        : null,
+                    onMoveDown: index + 1 < activeRegex.length
+                        ? () => _move(activeRegex[index], 1)
+                        : null,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (catalog != null && entries.isEmpty && own == null)
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                '暂无${widget.title}，可在工坊创建或导入',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
-        if (catalog != null && widget.kind == ResourceKind.quickPhrase)
+          )
+        else if (unchosenEntries.isNotEmpty) ...[
+          _PickerSectionLabel(
+            widget.kind == ResourceKind.regex && activeRegex.isNotEmpty
+                ? '可添加规则'
+                : '可用${widget.title}',
+          ),
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, entry) in unchosenEntries.indexed) ...[
+                  if (index > 0) const Divider(height: 1, indent: 16),
+                  if (widget.kind == ResourceKind.preset)
+                    ListTile(
+                      key: ValueKey('chat-resource-${entry.id}'),
+                      title: Text(entry.name),
+                      selected:
+                          _selected.presetMode == ChatPresetMode.selected &&
+                          _selected.presetId == entry.id,
+                      trailing: _selected.presetId == entry.id
+                          ? const Icon(
+                              Icons.check_rounded,
+                              semanticLabel: '当前选择',
+                            )
+                          : null,
+                      onTap: widget.canChange
+                          ? () => _preset(ChatPresetMode.selected, entry.id)
+                          : null,
+                    )
+                  else
+                    CheckboxListTile(
+                      key: ValueKey('chat-resource-${entry.id}'),
+                      title: Text(entry.name),
+                      subtitle: selectedIds.contains(entry.id)
+                          ? Text('顺序 ${selectedIds.indexOf(entry.id) + 1}')
+                          : widget.kind == ResourceKind.regex &&
+                                isCharacterRegexRuleId(entry.id)
+                          ? const Text('角色卡自带')
+                          : null,
+                      value: selectedIds.contains(entry.id),
+                      controlAffinity: ListTileControlAffinity.leading,
+                      onChanged: widget.canChange
+                          ? (_) => _toggle(entry.id)
+                          : null,
+                    ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        if (catalog != null && widget.kind == ResourceKind.quickPhrase) ...[
+          if (widget.enabledQuickPhraseIds.isNotEmpty)
+            const SizedBox(height: 16),
           for (final id in widget.enabledQuickPhraseIds)
             for (final plugin in catalog.quickPhrases.where((p) => p.id == id))
-              ListTile(
-                leading: const Icon(Icons.add_comment_outlined),
-                title: Text(plugin.actionName),
-                subtitle: const Text('插入当前草稿'),
-                onTap: !_inserting && widget.onInsertQuickPhrase != null
-                    ? () => _insert(plugin.id)
-                    : null,
+              Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const Icon(Icons.add_comment_outlined),
+                  title: Text(plugin.actionName),
+                  subtitle: const Text('插入当前草稿'),
+                  onTap: !_inserting && widget.onInsertQuickPhrase != null
+                      ? () => _insert(plugin.id)
+                      : null,
+                ),
               ),
+        ],
       ],
     );
   }
@@ -384,5 +469,93 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       if (preset.id == id) return '全局预设：${preset.name}';
     }
     return '全局预设已失效';
+  }
+}
+
+class _PickerSectionLabel extends StatelessWidget {
+  const _PickerSectionLabel(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _ActiveRegexOrderTile extends StatelessWidget {
+  const _ActiveRegexOrderTile({
+    super.key,
+    required this.order,
+    required this.total,
+    required this.name,
+    required this.canChange,
+    required this.onToggle,
+    this.onMoveUp,
+    this.onMoveDown,
+  });
+
+  final int order;
+  final int total;
+  final String name;
+  final bool canChange;
+  final VoidCallback onToggle;
+  final VoidCallback? onMoveUp;
+  final VoidCallback? onMoveDown;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ListTile(
+      contentPadding: const EdgeInsetsDirectional.fromSTEB(8, 2, 4, 2),
+      leading: Checkbox(
+        value: true,
+        onChanged: canChange ? (_) => onToggle() : null,
+      ),
+      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text('顺序 $order / $total'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 24,
+            height: 24,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.primaryContainer,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$order',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colors.onPrimaryContainer,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '上移规则',
+            onPressed: canChange ? onMoveUp : null,
+            icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+          ),
+          IconButton(
+            tooltip: '下移规则',
+            onPressed: canChange ? onMoveDown : null,
+            icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+          ),
+        ],
+      ),
+    );
   }
 }

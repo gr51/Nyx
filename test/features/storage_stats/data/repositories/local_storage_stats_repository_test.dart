@@ -228,6 +228,27 @@ void main() {
       expect(await absent.clearTemporaryCache(), 0);
     },
   );
+
+  test('keeps persistent user data and clears only temporary cache files', () async {
+    final persistent = [
+      _file('${documents.path}/nyx.sqlite', 'sessions-tables-rules'),
+      _file('${documents.path}/chat-sessions-v1/session.json', 'session'),
+      _file('${documents.path}/chat-resource-catalog.json', 'rules'),
+      _file('${support.path}/tables/keep.json', 'tables'),
+      _file('${support.path}/rules/keep.json', 'rules'),
+    ];
+    _file('${cache.path}/temporary.bin', 'temp');
+    final snapshot = await repository.scan();
+    _expectUsage(snapshot, StorageCategory.temporaryCache, files: 1, bytes: 4);
+    expect(snapshot.clearableCacheBytes, 4);
+    expect(snapshot.clearableCacheFiles, 1);
+    expect(await repository.clearTemporaryCache(), snapshot.clearableCacheBytes);
+    final after = await repository.scan();
+    _expectUsage(after, StorageCategory.temporaryCache, files: 0, bytes: 0);
+    expect(after.totalBytes, snapshot.totalBytes - snapshot.clearableCacheBytes);
+    for (final file in persistent) { expect(await file.exists(), isTrue); }
+    expect(await repository.clearTemporaryCache(), 0);
+  });
 }
 
 LocalStorageStatsRepository _repository({

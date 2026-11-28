@@ -41,4 +41,36 @@ void main() {
     expect(copied, code);
     expect(find.byType(Image), findsNothing);
   });
+
+  testWidgets('embedded HTML styles are hidden and simple layout is readable', (tester) async {
+    const source =
+        '<div class="p5w"><style>.p5w,.p5me{font-family:serif}</style>'
+        '<div class="p5d"><span>4/11</span><br><b>放学后</b></div></div>';
+    await pump(tester, const ChatMarkdownBody(source));
+    expect(find.textContaining('4/11'), findsOneWidget);
+    expect(find.textContaining('放学后'), findsOneWidget);
+    expect(find.textContaining('.p5w'), findsNothing);
+    expect(find.textContaining('<div'), findsNothing);
+  });
+
+  testWidgets('HTML-looking prose and code remain literal without an outside style block', (tester) async {
+    const source = 'Use <UpdateVariable> and `List<String>` here.';
+    await pump(tester, const ChatMarkdownBody(source));
+    expect(find.textContaining('<UpdateVariable>'), findsOneWidget);
+    expect(find.textContaining('List<String>'), findsOneWidget);
+
+    const fenced = '```html\n<style>.p5w{color:red}</style>\n```';
+    await pump(tester, const ChatMarkdownBody(fenced));
+    expect(find.textContaining('<style>'), findsOneWidget);
+    expect(find.textContaining('.p5w{color:red}'), findsOneWidget);
+  });
+
+  testWidgets('inline code is preserved while surrounding styled HTML is cleaned', (tester) async {
+    const source =
+        '<style>.phone{color:red}</style><div>Read `<div>literal</div>` now.</div>';
+    await pump(tester, const ChatMarkdownBody(source));
+    expect(find.textContaining('Read'), findsOneWidget);
+    expect(find.textContaining('<div>literal</div>'), findsOneWidget);
+    expect(find.textContaining('.phone'), findsNothing);
+  });
 }

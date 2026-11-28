@@ -26,7 +26,9 @@ final class VariableValues {
     if (key.length > maxKeyLength) {
       throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
     }
-    if (key.isEmpty || key.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
+    if (key.isEmpty ||
+        const {'__proto__', 'constructor', 'prototype'}.contains(key) ||
+        key.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
       throw const ChatSessionFailure(ChatSessionFailureKind.invalidRecord);
     }
   }

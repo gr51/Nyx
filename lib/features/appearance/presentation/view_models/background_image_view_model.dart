@@ -1,6 +1,5 @@
-﻿// 管理背景图默认值与导入，并为备份同步冻结选择、排空读写及退役旧缓存。
+// 管理背景图默认值与导入，并为备份同步冻结选择、排空读写及退役旧缓存。
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
@@ -186,7 +185,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
           _resolvedAsset = null;
         }
         _finishOperation(operation);
-      }, onError: (Object _, StackTrace __) {
+      }, onError: (Object _, StackTrace _) {
         if (identical(_resolvedBytes, loaded)) {
           _resolvedBytes = null;
           _resolvedAsset = null;

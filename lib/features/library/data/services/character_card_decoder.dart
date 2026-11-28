@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:crypto/crypto.dart';
+import 'package:nyx/features/chat_resources/domain/services/resource_compatibility_signals.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
@@ -101,6 +102,8 @@ Map<String, dynamic> _jsonObject(Uint8List bytes) {
 }
 
 const _maxFieldLength = 64 * 1024;
+// 长篇角色设定与前端开场白单独放宽，文档总大小仍受导入上限约束。
+const _maxLongFieldLength = 512 * 1024;
 const _maxGreetings = 128;
 const _maxGreetingsLength = 512 * 1024;
 
@@ -127,6 +130,10 @@ CharacterCard _mapCard(
     description,
     opening,
     personality,
+  ].any((text) => text.length > _maxLongFieldLength)) {
+    _tooLarge();
+  }
+  if ([
     scenario,
     systemPrompt,
     postHistory,
@@ -138,6 +145,7 @@ CharacterCard _mapCard(
   final tags = fields['tags'];
   final book = fields['character_book'];
   final entries = book is Map<String, dynamic> ? book['entries'] : null;
+  final greetings = _greetings(fields['alternate_greetings']);
   return CharacterCard(
     id: id,
     name: name,
@@ -148,9 +156,13 @@ CharacterCard _mapCard(
     systemPrompt: systemPrompt,
     postHistoryInstructions: postHistory,
     messageExample: example,
-    alternateGreetings: _greetings(fields['alternate_greetings']),
+    alternateGreetings: greetings,
     depthPrompt: _depthPrompt(fields['extensions']),
-    hasEmbeddedScripts: _hasEmbeddedScripts(fields['extensions']),
+    hasEmbeddedScripts: _hasEmbeddedScripts(
+      fields['extensions'],
+      opening: opening,
+      greetings: greetings,
+    ),
     creatorNotes: creatorNotes,
     creator: _label(fields['creator']),
     characterVersion: _label(fields['character_version']),
@@ -169,22 +181,15 @@ CharacterCard _mapCard(
   );
 }
 
-bool _hasEmbeddedScripts(Object? value) {
-  if (value is! Map) return false;
-  bool hasEntries(Object? scripts) => scripts is List && scripts.isNotEmpty;
-  if (hasEntries(value['TavernHelper_scripts'])) return true;
-  final helper = value['tavern_helper'];
-  return switch (helper) {
-    Map() => hasEntries(helper['scripts']),
-    List() => helper.any(
-      (pair) =>
-          pair is List &&
-          pair.length == 2 &&
-          pair.first == 'scripts' &&
-          hasEntries(pair.last),
-    ),
-    _ => false,
-  };
+bool _hasEmbeddedScripts(
+  Object? value, {
+  required String opening,
+  required List<String> greetings,
+}) {
+  if (hasFrontendMarkup(opening) || greetings.any(hasFrontendMarkup)) {
+    return true;
+  }
+  return hasCompatibilityExtensions(value);
 }
 
 String _text(Map<String, dynamic> fields, String key) {
@@ -226,7 +231,7 @@ List<String> _greetings(Object? value) {
       continue;
     }
     length += greeting.length;
-    if (greeting.length > _maxFieldLength ||
+    if (greeting.length > _maxLongFieldLength ||
         length > _maxGreetingsLength ||
         greetings.length == _maxGreetings) {
       _tooLarge();

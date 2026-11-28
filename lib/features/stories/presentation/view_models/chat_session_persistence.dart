@@ -94,6 +94,33 @@ final class ChatSessionPersistence {
     return waiter.result.future;
   }
 
+  /// Save a frozen candidate without touching the live session or its save
+  /// revision. Publication belongs to the ViewModel after its final lease check.
+  Future<bool> saveGuarded(
+    ChatSession session,
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    final writer = repository;
+    bool current() =>
+        !_disposed &&
+        !_paused &&
+        !_retired &&
+        !isDeleting(session.id) &&
+        session.revision == expectedRevision &&
+        isCurrent();
+    if (writer is! ChatSessionGuardedWrite || !current()) return false;
+    if (!await save(session) || !current()) return false;
+    await _slots[session.id]?.drained;
+    if (!current()) return false;
+    return (writer as ChatSessionGuardedWrite).saveGuarded(
+      snapshot,
+      expectedRevision: expectedRevision,
+      isCurrent: current,
+    );
+  }
+
   Future<bool> delete(ChatSession session) async {
     final deletion = repository;
     if (_disposed ||
@@ -111,7 +138,8 @@ final class ChatSessionPersistence {
         return false;
       }
       await (deletion as ChatSessionDeletion).delete(
-        session.snapshot(), savedRevision: session.savedRevision,
+        session.snapshot(),
+        savedRevision: session.savedRevision,
       );
       _slots.remove(session.id);
       // Keep the barrier until the owner removes the session from its catalog.
@@ -210,8 +238,7 @@ final class ChatSessionPersistence {
     bool allowPaused = false,
   }) async {
     final results = await Future.wait([
-      for (final session in sessions)
-        save(session, allowPaused: allowPaused),
+      for (final session in sessions) save(session, allowPaused: allowPaused),
     ]);
     await drainAccepted();
     return results.every((result) => result);

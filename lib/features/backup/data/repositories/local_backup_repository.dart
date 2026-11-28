@@ -59,8 +59,9 @@ final class LocalBackupRepository implements BackupRepository {
     _begin();
     try {
       final paths = await _paths();
-      final modelBytes =
-          (await ModelBackupParticipant(_modelStore).snapshot()).length;
+      final modelBytes = (await ModelBackupParticipant(
+        _modelStore,
+      ).snapshot()).length;
       final worker = await BackupWorkerClient.start(paths);
       try {
         return await worker.measure(modelBytes);
@@ -75,7 +76,9 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   @override
-  Future<PreparedBackupExport> prepareExport(Set<BackupSection> sections) async {
+  Future<PreparedBackupExport> prepareExport(
+    Set<BackupSection> sections,
+  ) async {
     _begin();
     Directory? workspace;
     BackupWorkerClient? worker;
@@ -170,8 +173,7 @@ final class LocalBackupRepository implements BackupRepository {
     try {
       await _discardPreviewNow();
       final paths = await _paths();
-      final workspace =
-          await _newWorkspace(paths, 'preview');
+      final workspace = await _newWorkspace(paths, 'preview');
       _workspace = workspace.path;
       final source = File('${workspace.path}/source.zip');
       final picked = await _platform.pick(destinationPath: source.path);
@@ -213,6 +215,7 @@ final class LocalBackupRepository implements BackupRepository {
           availableSections: {
             for (final section in manifest.sections) section.section,
           },
+          containsRetiredCompatibility: manifest.containsRetiredCompatibility,
         );
       } finally {
         await worker.close();
@@ -278,9 +281,8 @@ final class LocalBackupRepository implements BackupRepository {
       fileTransactionStarted = fileSections.isNotEmpty;
       await worker.publish(stageRoot, fileSections);
       if (modelBackup != null) {
-        modelCommit = await ModelBackupParticipant(
-          _modelStore,
-        ).replaceConfiguration(modelBackup);
+        modelCommit = await ModelBackupParticipant(_modelStore)
+            .replaceConfiguration(modelBackup);
       }
       await worker.finalize();
       await modelCommit?.finalizeCommit();
@@ -396,9 +398,7 @@ final class LocalBackupRepository implements BackupRepository {
       16,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    final root = Directory(
-      '${paths.cache}/nyx-backup-$purpose-$nonce',
-    );
+    final root = Directory('${paths.cache}/nyx-backup-$purpose-$nonce');
     await root.create();
     return root;
   }
@@ -428,7 +428,10 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   static Future<void> _deletePreparedWorkspace(Directory directory) async {
-    final type = await FileSystemEntity.type(directory.path, followLinks: false);
+    final type = await FileSystemEntity.type(
+      directory.path,
+      followLinks: false,
+    );
     if (type == FileSystemEntityType.directory) {
       await directory.delete(recursive: true);
     }
@@ -448,16 +451,12 @@ final class LocalBackupRepository implements BackupRepository {
       return error;
     }
     if (error is BackupDocumentException) {
-      return BackupFailure(
-        switch (error.issue) {
-          BackupDocumentIssue.unavailable =>
-            BackupFailureKind.unavailable,
-          BackupDocumentIssue.busy => BackupFailureKind.busy,
-          BackupDocumentIssue.tooLarge =>
-            BackupFailureKind.limitExceeded,
-          BackupDocumentIssue.failed => BackupFailureKind.storage,
-        },
-      );
+      return BackupFailure(switch (error.issue) {
+        BackupDocumentIssue.unavailable => BackupFailureKind.unavailable,
+        BackupDocumentIssue.busy => BackupFailureKind.busy,
+        BackupDocumentIssue.tooLarge => BackupFailureKind.limitExceeded,
+        BackupDocumentIssue.failed => BackupFailureKind.storage,
+      });
     }
     return BackupFailure(fallback);
   }

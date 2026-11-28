@@ -103,6 +103,23 @@ class ChatSessionFileStore {
     return pending;
   }
 
+  /// The final synchronous lease check is the admission boundary: after the
+  /// rename is issued, revocation cannot cancel an OS operation in flight.
+  Future<bool> publishGuarded(
+    File pending,
+    File destination, {
+    required bool Function() isCurrent,
+  }) async {
+    await checkRoot(destination.parent);
+    if (await FileSystemEntity.type(pending.path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      throw const FileSystemException('Invalid pending session');
+    }
+    if (!isCurrent()) return false;
+    await pending.rename(destination.path);
+    return true;
+  }
+
   Future<void> publish(File pending, File destination) async {
     await checkRoot(destination.parent);
     if (await FileSystemEntity.type(pending.path, followLinks: false) !=

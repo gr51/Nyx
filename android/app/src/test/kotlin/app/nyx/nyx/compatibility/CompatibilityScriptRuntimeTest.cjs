@@ -1,0 +1,281 @@
+// 验证卡片脚本宿主的身份隔离、撤销、默认关闭及离线安全策略；不依赖模拟器。
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const {TextEncoder} = require('node:util');
+const sourceDir = path.resolve(__dirname, '../../../../../../main/kotlin/app/nyx/nyx/compatibility');
+const read = name => fs.readFileSync(path.join(sourceDir, name + '.kt'), 'utf8');
+const raw = value => value.split('"""')[1];
+const hostSource = raw(read('CompatibilityScriptHost'));
+const bootstrap = raw(read('CompatibilityBootstrap'))
+  .replace('${compatibilityQuote(configuration.toString())}', JSON.stringify(JSON.stringify({frames: [], assets: [], revision: 1})))
+  .replace('${compatibilityScriptHost}', hostSource)
+  .replace('${compatibilityCardActions}', raw(read('CompatibilityCardActions')))
+  .replace('${CompatibilityResources.ASSET_ORIGIN}', 'https://nyx-compat-assets.invalid');
+new vm.Script(bootstrap); // 检查实际拼接宿主语法，而不只测试单一 helper。
+const projectionSync = bootstrap.slice(bootstrap.indexOf('const sync ='), bootstrap.indexOf('const resize ='));
+assert.doesNotMatch(projectionSync, /appendChild|insertBefore/, 'projection sync must not reattach one-use frames');
+assert.match(projectionSync, /anchor\.style\.order/);
+assert.match(bootstrap, /following = false/, 'opening must start at top, not follow bottom');
+const visualFirst = {isConnected: true, getBoundingClientRect: () => ({top: -20, bottom: 100})};
+const insertedFirst = {isConnected: true, getBoundingClientRect: () => ({top: 150, bottom: 250})};
+const scrollContext = vm.createContext({window: {scrollY: 20}, following: false,
+  slots: new Map([['later', {anchor: insertedFirst}], ['earlier', {anchor: visualFirst}]])});
+vm.runInContext(bootstrap.slice(bootstrap.indexOf('const scrollState ='), bootstrap.indexOf('const restoreScroll =')) +
+  '\nglobalThis.saved = scrollState();', scrollContext);
+assert.equal(scrollContext.saved.anchor, visualFirst, 'scroll anchor follows CSS visual order, not insertion order');
+
+let timerId = 0, restored = 0;
+const timers = new Map(), events = {}, prompts = [], postsA = [], postsB = [];
+const frame = posts => ({contentWindow: {postMessage: value => posts.push(value)}, style: {}});
+const a = {id: 'a', url: 'ticket-a', frame: frame(postsA), issues: new Set(), height: 1};
+const b = {id: 'b', url: 'ticket-b', frame: frame(postsB), issues: new Set(), height: 1};
+const context = vm.createContext({TextEncoder, Date, Map, Set, Number, Object, JSON, Array,
+  initial: {scriptsEnabled: true, promptPrefix: 'nonce:'}, slots: new Map([['a', a], ['b', b]]),
+  revision: 1, viewport: 600, dirty: false, stopped: false,
+  scrollState: () => ({}), restoreScroll: () => { restored++; }, issue: (slot, code) => slot.issues.add(code),
+  setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id),
+  window: {addEventListener: (type, fn) => events[type] = fn,
+    prompt: value => {prompts.push(JSON.parse(value.slice('nonce:'.length))); return 'accepted';}},
+});
+vm.runInContext(hostSource + '\nglobalThis.api = {scriptMessage, scriptResult, scriptReject, scriptPending, syncScriptState};', context);
+const send = (slot, data, source = slot.frame.contentWindow) => context.api.scriptMessage({source,
+  data: {marker: 'nyx-card-v1', ticket: slot.url, kind: 'request', requestId: 1, method: 'state.flush', params: {}, ...data}});
+send(a, {}, {}); assert.equal(prompts.length, 0, 'unregistered sender is rejected');
+send(a, {ticket: 'ticket-b', id: 'b'}); assert.equal(prompts.length, 0, 'spoofed ticket is rejected');
+send(a, {id: 'b'}); assert.equal(prompts.length, 1); assert.equal(prompts[0].id, 'a', 'native id comes from real WindowProxy');
+const request = prompts[0];
+assert.equal(context.api.scriptResult({...request, id: 'b', ok: true}), false);
+assert.equal(context.api.scriptResult({...request, ok: true, value: {persisted: true}}), true);
+assert.deepEqual(postsA.at(-1).value, {persisted: true}); assert.equal(postsB.length, 0);
+send(a, {requestId: 2, method: 'chat.delete'}); assert.equal(prompts.length, 1);
+assert.equal(postsA.at(-1).error, 'unavailable', 'unsupported API never reports success');
+send(a, {requestId: 3}); const stale = prompts.at(-1);
+context.revision = 2;
+assert.equal(context.api.scriptResult({...stale, ok: true}), false, 'projection change drops callback');
+assert.equal(context.api.scriptPending.size, 0);
+send(a, {requestId: 4}); const oldFrame = a.frame, replaced = prompts.at(-1);
+a.frame = frame(postsA);
+assert.equal(context.api.scriptResult({...replaced, ok: true}), false, 'replacement drops old callback');
+send(a, {requestId: 5}, oldFrame.contentWindow); assert.equal(prompts.length, 3, 'old sender is revoked');
+send(a, {requestId: 6}); context.api.scriptReject(a, 'unavailable');
+assert.equal(postsA.at(-1).error, 'unavailable'); assert.equal(context.api.scriptPending.size, 0);
+
+a.loaded = true;
+b.loaded = false;
+const projectionRevisionBeforeSnapshot = context.revision;
+const initialStatePostsA = postsA.length, initialStatePostsB = postsB.length;
+assert.equal(context.api.syncScriptState({state: {revision: 4, messages: [], variables: {}, context: {message_id: 99}}}), true);
+assert.equal(postsA.length, initialStatePostsA + 1);
+assert.equal(postsA.at(-1).kind, 'state'); assert.equal(postsA.at(-1).ticket, 'ticket-a');
+assert.equal(postsB.length, initialStatePostsB, 'state only goes to frames that completed ready handshake');
+assert.equal(context.revision, projectionRevisionBeforeSnapshot, 'snapshot sync does not change projection revision');
+assert.equal(context.api.syncScriptState({state: {revision: 3}}), false, 'backwards snapshot revision rejected');
+assert.equal(postsA.length, initialStatePostsA + 1, 'stale state was not posted');
+send(b, {kind: 'ready'});
+assert.equal(postsB.map(item => item.kind).join(','), 'viewport,state', 'ready frame receives cached latest state after viewport');
+assert.equal(postsB.at(-1).state.revision, 4);
+assert.equal(context.api.syncScriptState({state: {revision: -1}}), false);
+assert.equal(context.api.syncScriptState({state: []}), false);
+
+send(a, {kind: 'height', height: 32769}); assert.equal(a.height, 1);
+send(a, {kind: 'height', height: NaN}); assert.equal(a.height, 1);
+send(a, {kind: 'height', height: 32768}); assert.equal(a.height, 32768);
+assert.equal(restored, 1);
+send(a, {kind: 'height', height: 32767.5});
+assert.equal(restored, 1, 'equal rounded height cannot restore scroll again');
+send(a, {kind: 'height', height: 400});
+assert.equal(a.height, 400, 'collapsed content may shrink'); assert.equal(restored, 2);
+send(a, {kind: 'diagnostic', code: 'secret author exception'});
+assert.deepEqual([...a.issues], ['script_failed']);
+for (let i = 0; i < 17; i++) send(a, {requestId: 100 + i});
+assert.equal(context.api.scriptPending.size, 16, 'global pending bound');
+assert.equal(postsA.at(-1).error, 'busy');
+context.api.scriptReject(null, 'unavailable');
+context.stopped = true; send(a, {requestId: 200}); assert.equal(context.api.scriptPending.size, 0);
+
+// Two frames can use the same private child id. Only the actual sender can cancel it.
+context.stopped = false;
+vm.runInContext('scriptWindow = 0; scriptCount = 0;', context);
+const beforePair = prompts.length;
+send(a, {requestId: 500}); send(b, {requestId: 500});
+const pairA = prompts[beforePair], pairB = prompts[beforePair + 1];
+assert.notEqual(pairA.requestId, pairB.requestId);
+assert.equal(context.api.scriptPending.size, 2);
+const beforeWrongCancel = prompts.length;
+send(b, {kind: 'cancel', requestId: 500, ticket: a.url, reason: 'cancelled'});
+assert.equal(prompts.length, beforeWrongCancel);
+send(a, {kind: 'cancel', requestId: 500, reason: 'cancelled'});
+assert.equal(context.api.scriptPending.size, 1);
+assert.deepEqual(prompts.at(-1), {kind: 'cancel', id: 'a', documentUrl: pairA.documentUrl,
+  revision: pairA.revision, requestId: pairA.requestId, reason: 'cancelled'});
+const cancelledPosts = postsA.length, cancelledControls = prompts.length;
+send(a, {kind: 'cancel', requestId: 500, reason: 'cancelled'});
+assert.equal(prompts.length, cancelledControls, 'duplicate cancellation is a no-op');
+assert.equal(context.api.scriptResult({...pairA, ok: true, value: 'late'}), false);
+assert.equal(postsA.length, cancelledPosts, 'late success cannot resolve cancelled work');
+assert.equal(context.api.scriptResult({...pairB, ok: true, value: 'b-only'}), true);
+assert.equal(postsB.at(-1).value, 'b-only');
+
+send(a, {requestId: 501}); const expiring = prompts.at(-1);
+const expiry = context.api.scriptPending.get(expiring.requestId);
+timers.get(expiry.timer)();
+assert.equal(prompts.at(-1).kind, 'cancel'); assert.equal(prompts.at(-1).reason, 'timeout');
+assert.equal(context.api.scriptPending.size, 0);
+assert.equal(postsA.at(-1).ok, false); assert.equal(postsA.at(-1).error, 'timeout');
+
+send(a, {requestId: 502}); const retiring = prompts.at(-1), retiringFrame = a.frame;
+a.frame = frame(postsA); a.url = 'replacement-ticket';
+const beforeRetirePosts = postsA.length;
+context.api.scriptReject(a, 'stale');
+assert.equal(prompts.at(-1).documentUrl, retiring.documentUrl, 'native revoke uses captured old identity');
+assert.equal(postsA.length, beforeRetirePosts, 'old rejection cannot be delivered to replacement');
+send(a, {requestId: 502}); const replacement = prompts.at(-1);
+send(a, {kind: 'cancel', requestId: 502, ticket: retiring.documentUrl, reason: 'cancelled'}, retiringFrame.contentWindow);
+assert.equal(context.api.scriptPending.size, 1, 'old WindowProxy cannot revoke new same-id request');
+assert.equal(context.api.scriptResult({...replacement, ok: true}), true);
+
+// An exhausted business pool cannot prevent cleanup, and oversized control bodies are not forwarded.
+vm.runInContext('scriptWindow = 0; scriptCount = 0;', context);
+for (let i = 0; i < 16; i++) send(a, {requestId: 600 + i});
+assert.equal(context.api.scriptPending.size, 16);
+send(a, {kind: 'cancel', requestId: 600, reason: 'cancelled'});
+assert.equal(context.api.scriptPending.size, 15);
+const beforeInvalidReason = prompts.length;
+send(a, {kind: 'cancel', requestId: 601, reason: 'secret'.repeat(1000)});
+assert.equal(prompts.length, beforeInvalidReason);
+context.api.scriptReject(null, 'closed');
+assert.equal(context.api.scriptPending.size, 0);
+vm.runInContext('scriptWindow = 0; scriptCount = 0;', context);
+send(a, {requestId: 900, method: 'worldbook.get', params: {name: 'Selected'}});
+const worldbookRequest = prompts.at(-1);
+assert.equal(worldbookRequest.method, 'worldbook.get');
+assert.deepEqual(worldbookRequest.params, {name: 'Selected'});
+assert.equal(context.api.scriptResult({...worldbookRequest, ok: true, value: [{uid: 1}]}), true);
+const beforeWorldbookWrite = prompts.length;
+send(a, {requestId: 901, method: 'worldbook.replace', params: {name: 'Selected', entries: []}});
+assert.equal(prompts.length, beforeWorldbookWrite);
+assert.equal(postsA.at(-1).error, 'unavailable');
+
+
+const documentSource = read('CompatibilityScriptDocument');
+assert.match(documentSource, /source\.replace\(Regex\("<\/script", RegexOption\.IGNORE_CASE\)\) \{/, 'script escaping must use a literal lambda, not regex replacement expansion');
+const prelude = raw(documentSource).replace('${compatibilityQuote(ticket)}', JSON.stringify('ticket-a'))
+  .replace('${document.messageIndex ?: "null"}', '7');
+new vm.Script(prelude);
+const childEvents = {}, childPosts = [], childTimers = new Map(), childRaf = new Map();
+let childTimer = 0, rafId = 0, bodyHeight = 1000, styleWrites = 0;
+const parentWindow = {postMessage: value => childPosts.push(value)};
+const childWindow = {parent: parentWindow, scrollY: 0, getComputedStyle: () => ({marginBottom: '8px'}),
+  addEventListener: (type, listener) => childEvents[type] = listener};
+const childBody = {get scrollHeight() {return bodyHeight;}, get offsetHeight() {return bodyHeight;},
+  getBoundingClientRect: () => ({top: 8, height: bodyHeight})};
+const child = vm.createContext({window: childWindow,
+  document: {addEventListener: () => {}, body: childBody,
+    documentElement: {scrollHeight: 20000, style: {setProperty: () => {styleWrites++;}}}},
+  TextEncoder, Promise, Error, Object, Number, JSON, Map, Math, parseFloat,
+  setTimeout: fn => {childTimers.set(++childTimer, fn); return childTimer;}, clearTimeout: id => childTimers.delete(id),
+  requestAnimationFrame: fn => {childRaf.set(++rafId, fn); return rafId;}, cancelAnimationFrame: id => childRaf.delete(id)});
+vm.runInContext(prelude, child);
+const childSnapshots = [];
+childWindow.__nyxCompatBridge.syncSnapshot = state => { childSnapshots.push(state); return Promise.resolve(); };
+const stateMessage = (revision, ticket = 'ticket-a') => ({source: parentWindow, data: {marker: 'nyx-card-v1', ticket,
+  kind: 'state', state: {revision, messages: [], variables: {}, context: {message_id: 999}}}});
+childEvents.message({...stateMessage(4), source: {}});
+assert.equal(childSnapshots.length, 0, 'only true parent can deliver snapshots');
+childEvents.message(stateMessage(4, 'revoked-ticket'));
+assert.equal(childSnapshots.length, 0, 'revoked ticket cannot deliver snapshots');
+childEvents.message(stateMessage(4));
+assert.equal(childSnapshots.length, 1); assert.equal(childSnapshots[0].context.message_id, 7);
+childEvents.message(stateMessage(3)); assert.equal(childSnapshots.length, 1, 'older snapshot is dropped');
+const flushChildLayout = () => { const work = [...childRaf.values()]; childRaf.clear(); work.forEach(fn => fn()); };
+childEvents.resize(); flushChildLayout();
+assert.equal(childPosts.at(-1).height, 1016, 'height uses actual body plus outside margin, not iframe-root floor');
+const heightReports = childPosts.length;
+childEvents.resize(); flushChildLayout(); assert.equal(childPosts.length, heightReports, 'unchanged child height is deduplicated');
+bodyHeight = 400; childEvents.resize(); flushChildLayout();
+assert.equal(childPosts.at(-1).height, 416, 'expanded then collapsed panel can shrink despite root.scrollHeight=20000');
+const viewportMessage = {source: parentWindow, data: {marker: 'nyx-card-v1', ticket: 'ticket-a', kind: 'viewport', height: 600}};
+childEvents.message(viewportMessage); flushChildLayout();
+assert.equal(styleWrites, 2);
+childEvents.message(viewportMessage); assert.equal(childRaf.size, 0); assert.equal(styleWrites, 2, 'duplicate viewport does not relayout');
+assert.equal(childWindow.__nyxCardMessageIndex, 7);
+assert.equal(childWindow.open, undefined); assert.equal(childWindow.WebSocket, undefined);
+const result = childWindow.__nyxCompatBridge.request('state.flush', {});
+const sent = childPosts.at(-1);
+childEvents.message({source: {}, data: {...sent, kind: 'result', ok: true, value: 'spoof'}});
+assert.equal(childTimers.size, 1, 'child only accepts true parent replies');
+childEvents.message({source: parentWindow, data: {...sent, kind: 'result', ok: true, value: null}});
+assert.equal(childTimers.size, 0);
+const cancelled = childWindow.__nyxCompatBridge.request('state.flush', {});
+const cancelResult = cancelled.catch(error => error.code);
+const cancelledId = childPosts.at(-1).requestId;
+assert.equal(cancelled.cancel(), true);
+assert.deepEqual(JSON.parse(JSON.stringify(childPosts.at(-1))), {marker: 'nyx-card-v1', ticket: 'ticket-a', kind: 'cancel', requestId: cancelledId, reason: 'cancelled'});
+assert.equal(cancelled.cancel(), false);
+const timedOut = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
+const timeoutRequest = childPosts.at(-1);
+[...childTimers.values()][0]();
+assert.equal(childPosts.at(-1).requestId, timeoutRequest.requestId);
+assert.equal(childPosts.at(-1).reason, 'timeout');
+const revoked = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
+childEvents.pagehide();
+assert.equal(childPosts.at(-1).kind, 'cancel'); assert.equal(childPosts.at(-1).reason, 'closed');
+const closedPosts = childPosts.length;
+childEvents.pagehide();
+assert.equal(childPosts.length, closedPosts, 'duplicate pagehide cannot emit a second revocation');
+childEvents.message({source: parentWindow, data: {...timeoutRequest, kind: 'result', ok: true, value: 'late'}});
+assert.equal(childTimers.size, 0, 'late reply cannot resurrect timed-out child work');
+
+// 原生资源与 WebView 仍保留独立安全边界；这里是源码契约检查，不冒充设备 CSP 测试。
+const resources = read('CompatibilityResources'), native = read('CompatibilitySurfaceFactory'), relay = read('CompatibilityScriptRelay');
+assert.match(resources, /scriptsEnabled = input\["scriptsEnabled"\] == true/);
+assert.match(resources, /if \(scriptsEnabled\) "allow-scripts" else "allow-same-origin"/);
+assert.doesNotMatch(resources, /allow-scripts allow-same-origin/);
+assert.match(resources, /connect-src 'none'/); assert.match(resources, /frame-src 'none'; child-src 'none'/);
+assert.match(resources, /if \(scriptsEnabled\) "'unsafe-inline'" else "'none'"/);
+assert.match(native, /blockNetworkLoads = true/); assert.match(native, /allowFileAccess = false/);
+assert.match(native, /allowContentAccess = false/); assert.match(native, /request\.isForMainFrame \|\| request\.method != "GET"/);
+assert.match(relay, /url != current\.page \|\| view\.url != current\.page/);
+assert.match(relay, /message\.startsWith\(current\.promptPrefix\)/);
+assert.match(relay, /current\.frameToken\(request\.id\) === request\.token/);
+assert.match(relay, /current\.revision == request\.revision/);
+assert.match(relay, /"requestId" to lease\.requestId/);
+assert.match(relay, /"requestLeaseId" to lease\.requestLeaseId/);
+assert.match(relay, /"documentLeaseId" to lease\.documentLeaseId/);
+assert.match(relay, /val request = pending\.remove\(requestId\) \?: return/);
+assert.match(relay, /channel\.invokeMethod\(CompatibilityScriptProtocol\.REVOKED_EVENT, payload\)/);
+assert.ok(relay.indexOf('CompatibilityScriptProtocol.REVOKED_EVENT, payload') < relay.indexOf('if (!active) return'),
+  'native revocation reaches Dart even after the document is gone');
+assert.doesNotMatch(relay, /lastRequestId/);
+const protocol = read('CompatibilityScriptProtocol'), leases = read('CompatibilityScriptRequestLeases');
+assert.match(protocol, /REVOKED_EVENT = "scriptRequestRevoked"/);
+assert.match(protocol, /revocationReasons = setOf\("cancelled", "timeout", "stale", "unavailable", "closed"\)/);
+const nativeMethods = protocol.match(/val methods = setOf\([\s\S]*?\)/)[0];
+assert.match(nativeMethods, /"worldbook\.get"/);
+assert.match(nativeMethods, /"generate\.start", "generate\.raw", "generate\.cancel"/);
+assert.doesNotMatch(nativeMethods, /worldbook\.(replace|update|delete|create)/);
+assert.match(protocol, /methods\.intersect\(trusted\)/);
+assert.match(relay, /method in enabledMethods/);
+assert.match(relay, /"remainingTimeoutMs" to remaining/);
+assert.match(hostSource, /'worldbook\.get'/);
+assert.match(leases, /SecureRandom\(\)/);
+assert.match(leases, /ByteArray\(24\)/);
+assert.match(leases, /highWater\[token\]/);
+assert.match(leases, /it\.token === token/);
+assert.match(native, /container\.visibleForRendering/);
+assert.match(native, /"syncScriptState" ->/);
+const stateHandler = native.slice(native.indexOf('"syncScriptState" ->'), native.indexOf('"destroyFrame", "rebuildFrame"'));
+assert.match(stateHandler, /input\.keys == keys && current\.scriptsEnabled && ready/);
+assert.match(stateHandler, /compatibilityInteger\(rawState\["revision"\], 0\)/);
+assert.doesNotMatch(stateHandler, /current\.replace|scriptRelay\?\.revoke/, 'state sync must preserve projection frame tickets and pending callbacks');
+assert.match(stateHandler, /current\.updateBridgeScript\(bridgeScript\)/);
+assert.doesNotMatch(projectionSync, /syncScriptState/, 'snapshot sync remains separate from projection revision updates');
+assert.match(bootstrap, /if \(scriptsEnabled\)/);
+Promise.all([result, revoked, cancelResult, timedOut]).then(([value, error, cancellation, timeout]) => {
+  assert.equal(value, null); assert.equal(error, 'unavailable');
+  assert.equal(cancellation, 'cancelled'); assert.equal(timeout, 'timeout');
+  console.log('CompatibilityScriptRuntimeTest: source contracts and host/child isolation checks passed');
+}).catch(error => {console.error(error); process.exitCode = 1;});

@@ -119,12 +119,12 @@ CharacterExportResources projectCharacterExportResources(
   // 先检查原有引用，再登记新分配的头像路径，避免掩盖缺失素材。
   _requirePortableReferences(document, {
     ...pathsToPack,
-    if (reusablePath != null) reusablePath,
+    ?reusablePath,
   });
   if (!isCharx) {
     return (document: document, portraitPath: null, assetPaths: const <String>{});
   }
-  _requireDistinctPaths({...pathsToPack, if (portraitPath != null) portraitPath});
+  _requireDistinctPaths({...pathsToPack, ?portraitPath});
   if (portrait != null && portraitPath != null && reusablePath == null) {
     portrait['uri'] = 'embeded://$portraitPath';
   }

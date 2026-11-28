@@ -4,80 +4,509 @@ import 'dart:convert';
 import 'compatibility_failure.dart';
 
 const compatibilityMaxMessageBytes = 256 * 1024;
+const _maxCorpusBytes = 1024 * 1024;
+const _maxDocuments = 16;
 
-/// 保留首个完整文档；没有整页时，也接受标为 html 的已闭合可见片段。
-/// 裸内联 HTML、未闭合围栏、URL 和单独脚本继续作为普通正文。
-String? detectFrontendDocument(String message) {
-  if (message.length > compatibilityMaxMessageBytes ||
-      utf8.encode(message).length > compatibilityMaxMessageBytes) {
+/// 单文档调用方仍取首块；多文档投影使用同一套识别和预算规则。
+String? detectFrontendDocument(
+  String message, {
+  bool extractFromMessage = false,
+}) => detectFrontendDocuments(
+  message,
+  extractFromMessage: extractFromMessage,
+).firstOrNull;
+
+/// 按消息中的围栏顺序提取独立文档，不执行脚本、不合并不同文档的 DOM。
+/// 裸文档必须独占消息；无法识别的内容保留为普通正文。
+List<String> detectFrontendDocuments(
+  String message, {
+  bool extractFromMessage = false,
+}) {
+  // 正文扫描预算与单文档预算分开，超限时绝不渲染截断后的前缀。
+  final scanLimit = extractFromMessage
+      ? _maxCorpusBytes
+      : compatibilityMaxMessageBytes;
+  final prefixEnd = _utf8PrefixEnd(message, scanLimit);
+  if (prefixEnd != message.length) {
+    if (extractFromMessage) {
+      final prefix = _normalizeLines(message.substring(0, prefixEnd));
+      if (!_rawDocumentStart.hasMatch(prefix.trimLeft()) &&
+          !_fencedBlocks(prefix).any(
+            (block) =>
+                block.explicitHtml ||
+                _markupAfterWhitespace.matchAsPrefix(prefix, block.start) !=
+                    null,
+          )) {
+        return const [];
+      }
+    }
     throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
   }
-  final source = message.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-  if (_complete(source)) {
-    return source.trim();
+  final source = _normalizeLines(message);
+  final leftTrimmed = source.trimLeft();
+  final rawStart = source.length - leftTrimmed.length;
+  int? fenceStart = leftTrimmed.startsWith('<') ? null : 0;
+  final raw = _documentFromCandidate(
+    leftTrimmed,
+    onStandaloneFence: (index) => fenceStart = rawStart + index,
+  );
+  if (raw != null) return List.unmodifiable([_boundedDocument(raw)]);
+  // 接连出现或不完整的裸根不能改走围栏分支，误挂载其中的文本。
+  final firstFence = fenceStart;
+  if (firstFence == null || _rawRootStart.hasMatch(leftTrimmed)) {
+    return const [];
   }
-  // 只扫描行边界围栏，不把正文中的内联 HTML 或嵌套标记当作文档。
-  final lines = const LineSplitter().convert(source);
-  String? fence;
-  String? fragment;
+
+  final documents = <String>[];
+  var bytes = 0;
+  for (final block in _fencedBlocks(source, from: firstFence)) {
+    final end = block.end;
+    if (end == null) continue;
+    final document = _documentFromCandidate(
+      source.substring(block.start, end),
+      explicitHtml: block.explicitHtml,
+    );
+    if (document == null) continue;
+    final bounded = _boundedDocument(document);
+    bytes += utf8.encode(bounded).length;
+    if (documents.length >= _maxDocuments || bytes > _maxCorpusBytes) {
+      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    }
+    documents.add(bounded);
+  }
+  return List.unmodifiable(documents);
+}
+
+String _normalizeLines(String source) =>
+    source.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+int _utf8PrefixEnd(String source, int limit) {
+  var bytes = 0;
+  var index = 0;
+  while (index < source.length) {
+    final unit = source.codeUnitAt(index);
+    final paired =
+        unit >= 0xd800 &&
+        unit <= 0xdbff &&
+        index + 1 < source.length &&
+        source.codeUnitAt(index + 1) >= 0xdc00 &&
+        source.codeUnitAt(index + 1) <= 0xdfff;
+    bytes += paired ? 4 : (unit <= 0x7f ? 1 : (unit <= 0x7ff ? 2 : 3));
+    if (bytes > limit) break;
+    index += paired ? 2 : 1;
+  }
+  return index;
+}
+
+final _fenceLine = RegExp(r'^ {0,3}(`{3,}|~{3,})([^\n]*)', multiLine: true);
+final _infoToken = RegExp(r'^[ \t]*([^ \t]+)');
+final _blankFenceSuffix = RegExp(r'^[ \t]*$');
+final _markupAfterWhitespace = RegExp(r'[ \t\n]*<[!a-zA-Z]');
+typedef _FencedBlock = ({int start, int? end, bool explicitHtml});
+
+Iterable<RegExpMatch> _physicalFenceLines(String source, int from) sync* {
+  for (final line in _fenceLine.allMatches(source, from)) {
+    // 正则的多行模式也识别 Unicode 分隔符；围栏只使用归一化后的换行。
+    if (line.start == 0 || source.codeUnitAt(line.start - 1) == 0x0a) {
+      yield line;
+    }
+  }
+}
+
+Iterable<_FencedBlock> _fencedBlocks(String source, {int from = 0}) sync* {
+  String? opening;
   var start = 0;
   var eligible = false;
   var explicitHtml = false;
-  for (var index = 0; index < lines.length; index++) {
-    final line = lines[index].trim();
-    if (fence == null) {
-      final opening = RegExp(r'^(`{3,}|~{3,})([A-Za-z0-9_-]*)$')
-          .firstMatch(line);
-      if (opening != null) {
-        fence = opening[1]!;
-        final language = opening[2]!.toLowerCase();
-        explicitHtml = language == 'html';
-        eligible = language.isEmpty || explicitHtml;
-        start = index + 1;
-      }
-    } else if (line.length >= fence.length &&
-        line.split('').every((character) => character == fence![0])) {
+  for (final line in _physicalFenceLines(source, from)) {
+    final marker = line[1]!;
+    final suffix = line[2]!;
+    if (opening == null) {
+      if (marker[0] == '`' && suffix.contains('`')) continue;
+      opening = marker;
+      final language = _infoToken.firstMatch(suffix)?[1]?.toLowerCase();
+      explicitHtml = language == 'html';
+      eligible = language == null || explicitHtml;
+      start = line.end == source.length ? line.end : line.end + 1;
+    } else if (marker[0] == opening[0] &&
+        marker.length >= opening.length &&
+        _blankFenceSuffix.hasMatch(suffix)) {
       if (eligible) {
-        final candidate = lines.sublist(start, index).join('\n');
-        if (_complete(candidate)) {
-          return candidate.trim();
-        }
-        if (explicitHtml) fragment ??= _wrapFragment(candidate);
+        yield (start: start, end: line.start, explicitHtml: explicitHtml);
       }
-      fence = null;
+      opening = null;
     }
   }
-  return fragment;
+  if (opening != null && eligible) {
+    yield (start: start, end: null, explicitHtml: explicitHtml);
+  }
 }
 
-final _visibleFragmentTag = RegExp(
-  r'<(?:a|article|aside|blockquote|button|canvas|details|div|figure|footer|'
-  r'form|h[1-6]|header|hr|img|input|label|li|main|nav|ol|p|picture|pre|'
-  r'section|select|span|summary|svg|table|textarea|ul|video)(?=[\s/>])',
+final _rawRootStart = RegExp(
+  r'^<(?:!doctype(?=[\t\n\f >])|html(?=[\t\n\f />]))',
   caseSensitive: false,
 );
+final _rawDocumentStart = RegExp(
+  r'^<(?:!doctype|html|body|style)(?=[\t\n\f />])',
+  caseSensitive: false,
+);
+final _doctypeStart = RegExp(
+  r'<!doctype[\t\n\f ]+html(?=[\t\n\f >])',
+  caseSensitive: false,
+);
+final _rootClose = RegExp(r'</html[\t\n\f ]*>', caseSensitive: false);
+final _tagName = RegExp(r'(/?)([a-zA-Z][^\t\n\f />=<]*)');
+const _visibleTags = {
+  'a',
+  'article',
+  'aside',
+  'blockquote',
+  'button',
+  'canvas',
+  'details',
+  'div',
+  'figure',
+  'footer',
+  'form',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'header',
+  'hr',
+  'img',
+  'input',
+  'label',
+  'li',
+  'main',
+  'nav',
+  'ol',
+  'p',
+  'picture',
+  'pre',
+  'section',
+  'select',
+  'span',
+  'summary',
+  'svg',
+  'table',
+  'textarea',
+  'ul',
+  'video',
+};
+final _rawTextEnds = {
+  for (final name in {
+    'script',
+    'style',
+    'textarea',
+    'title',
+    'xmp',
+    'iframe',
+    'noembed',
+    'noframes',
+  })
+    name: RegExp('</$name(?=[\\t\\n\\f />])', caseSensitive: false),
+};
+final _commentEnd = RegExp(r'--!?>');
 
-String? _wrapFragment(String candidate) {
-  final source = candidate.trim();
-  if (!source.startsWith('<') || !_visibleFragmentTag.hasMatch(source)) {
+const _voidTags = {
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+};
+
+// 只跟踪裸片段的顶层间隙。元素内的围栏只是 HTML 内容。
+class _StandaloneBoundary {
+  _StandaloneBoundary(String source)
+    : _lines = _physicalFenceLines(source, 0).iterator {
+    _hasLine = _lines.moveNext();
+  }
+
+  final Iterator<RegExpMatch> _lines;
+  late bool _hasLine;
+  final _parents = <(String, int?)>[];
+  final _nearest = <String, int>{};
+
+  int? fenceBetween(int from, int to) {
+    while (_hasLine && _lines.current.start < to) {
+      final line = _lines.current;
+      _hasLine = _lines.moveNext();
+      if (line.start >= from && _parents.isEmpty) return line.start;
+    }
     return null;
   }
-  // 这里只补文档壳；脚本、导航和资源策略仍由同一个 Android 沙箱执行。
-  final document = '<!doctype html><html><head><meta charset="utf-8">'
-      '<meta name="viewport" content="width=device-width, initial-scale=1">'
-      '</head><body>$source</body></html>';
-  return utf8.encode(document).length <= compatibilityMaxMessageBytes
-      ? document
-      : null;
+
+  void read(String name, {required bool closing, required bool selfClosing}) {
+    if (closing) {
+      final level = _nearest[name];
+      if (level == null) return;
+      final template = _nearest['template'];
+      if (template != null && level < template) return;
+      while (_parents.length > level) {
+        final (parent, previous) = _parents.removeLast();
+        if (previous == null) {
+          _nearest.remove(parent);
+        } else {
+          _nearest[parent] = previous;
+        }
+      }
+    } else if (!_voidTags.contains(name) &&
+        !(selfClosing &&
+            (name == 'svg' ||
+                name == 'math' ||
+                _nearest.containsKey('svg') ||
+                _nearest.containsKey('math')))) {
+      _parents.add((name, _nearest[name]));
+      _nearest[name] = _parents.length - 1;
+    }
+  }
 }
 
-bool _complete(String candidate) {
+/// 仅辨别文档边界和已有的片段形态，不构建 DOM，也不校验执行权限。
+String? _documentFromCandidate(
+  String candidate, {
+  bool explicitHtml = false,
+  void Function(int)? onStandaloneFence,
+}) {
   final source = candidate.trim();
-  return RegExp(
-        r'^(?:<!doctype\s+html\s*>\s*)?<html(?:\s[^<>]*)?>',
-        caseSensitive: false,
-      ).hasMatch(source) &&
-      RegExp(r'</html\s*>$', caseSensitive: false).hasMatch(source) &&
-      RegExp(r'<(?:head|body)(?:\s[^<>]*)?>', caseSensitive: false)
-          .hasMatch(source);
+  if (!source.startsWith('<')) return null;
+  final boundary = onStandaloneFence != null && !_rawRootStart.hasMatch(source)
+      ? _StandaloneBoundary(source)
+      : null;
+  var cursor = 0;
+  var lastMarkupEnd = 0;
+  var doctypeEnd = 0;
+  var templateDepth = 0;
+  var root = false;
+  var head = false;
+  var body = false;
+  var bodyClosed = false;
+  var visible = false;
+  var style = false;
+  var styledWrapper = false;
+  var details = false;
+  while (cursor < source.length) {
+    final start = source.indexOf('<', cursor);
+    final fence = boundary?.fenceBetween(
+      cursor,
+      start == -1 ? source.length : start,
+    );
+    if (fence != null) {
+      onStandaloneFence!(fence);
+      return null;
+    }
+    if (start == -1) break;
+    cursor = start + 1;
+    if (source.startsWith('<!--', start)) {
+      final content = start + 4;
+      if (source.startsWith('>', content)) {
+        cursor = content + 1;
+      } else if (source.startsWith('->', content)) {
+        cursor = content + 2;
+      } else {
+        final end = _commentEnd.allMatches(source, content).firstOrNull;
+        if (end == null) return null;
+        cursor = end.end;
+      }
+      lastMarkupEnd = cursor;
+      continue;
+    }
+    final doctype = _doctypeStart.matchAsPrefix(source, start);
+    if (doctype != null) {
+      if (start != 0) return null;
+      final end = _readDoctypeEnd(source, doctype.end);
+      if (end == null) return null;
+      doctypeEnd = cursor = lastMarkupEnd = end;
+      continue;
+    }
+    if (source.startsWith('<!', start) || source.startsWith('<?', start)) {
+      // 非文档类型声明按普通标记边界略过；不借它隐藏后续根。
+      final end = source.indexOf('>', cursor + 1);
+      if (end == -1) return null;
+      cursor = lastMarkupEnd = end + 1;
+      continue;
+    }
+    final nameMatch = _tagName.matchAsPrefix(source, cursor);
+    if (nameMatch == null) continue;
+    final closing = nameMatch[1]!.isNotEmpty;
+    final name = nameMatch[2]!.toLowerCase();
+    final tag = _readTagEnd(source, nameMatch.end);
+    if (tag == null) return null;
+    cursor = lastMarkupEnd = tag.end;
+    boundary?.read(name, closing: closing, selfClosing: tag.selfClosing);
+
+    if (name == 'html') {
+      if (closing) {
+        return root &&
+                templateDepth == 0 &&
+                (head || body) &&
+                cursor == source.length &&
+                _rootClose.matchAsPrefix(source, start)?.end == cursor
+            ? source
+            : null;
+      }
+      if (root ||
+          tag.selfClosing ||
+          templateDepth != 0 ||
+          source.substring(doctypeEnd, start).trim().isNotEmpty) {
+        return null;
+      }
+      root = true;
+      continue;
+    }
+    if (doctypeEnd != 0 && !root) return null;
+    if (name == 'plaintext') return null;
+    final rawEnd = _rawTextEnds[name];
+    if (!closing && rawEnd != null) {
+      final end = rawEnd.allMatches(source, cursor).firstOrNull;
+      if (end == null) return null;
+      cursor = end.start;
+    }
+    if (name == 'template') {
+      if (!closing) {
+        templateDepth++;
+      } else if (templateDepth > 0) {
+        templateDepth--;
+      }
+    }
+    if (templateDepth > 0) continue;
+    if (name == 'head') {
+      if (!root || (!closing && (head || body))) return null;
+      if (!closing) head = true;
+    } else if (name == 'body') {
+      if (closing) {
+        if (!body || bodyClosed || (!root && cursor != source.length)) {
+          return null;
+        }
+        bodyClosed = true;
+      } else {
+        if (body || (!root && start != 0)) return null;
+        body = true;
+      }
+    } else if (!closing) {
+      visible |= _visibleTags.contains(name);
+      style |= name == 'style';
+      details |= name == 'details';
+      styledWrapper |=
+          start == 0 &&
+          (name == 'div' || name == 'section' || name == 'article') &&
+          tag.hasStyle;
+    }
+  }
+  if (root ||
+      doctypeEnd != 0 ||
+      templateDepth != 0 ||
+      (onStandaloneFence != null && lastMarkupEnd != source.length)) {
+    return null;
+  }
+  if (!(body ||
+      (explicitHtml && (visible || style)) ||
+      (style && visible) ||
+      (styledWrapper && details))) {
+    return null;
+  }
+  final bodyHtml = body
+      ? '$source${bodyClosed ? '' : '</body>'}'
+      : '<body>$source</body>';
+  return '<!doctype html><html><head><meta charset="utf-8">'
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'
+      '</head>$bodyHtml</html>';
+}
+
+bool _space(int unit) =>
+    unit == 0x09 || unit == 0x0a || unit == 0x0c || unit == 0x20;
+
+int? _readDoctypeEnd(String source, int index) {
+  while (index < source.length) {
+    final unit = source.codeUnitAt(index++);
+    if (unit == 0x3e) return index;
+    if (unit == 0x3c) return null;
+    if (unit == 0x22 || unit == 0x27) {
+      while (index < source.length && source.codeUnitAt(index) != unit) {
+        final quoted = source.codeUnitAt(index++);
+        if (quoted == 0x3c || quoted == 0x3e) return null;
+      }
+      index++;
+    }
+  }
+  return null;
+}
+
+({int end, bool hasStyle, bool selfClosing})? _readTagEnd(
+  String source,
+  int index,
+) {
+  var hasStyle = false;
+  while (index < source.length) {
+    final unit = source.codeUnitAt(index);
+    if (_space(unit)) {
+      index++;
+      continue;
+    }
+    if (unit == 0x3e || (unit == 0x2f && source.startsWith('/>', index))) {
+      return (
+        end: index + (unit == 0x3e ? 1 : 2),
+        hasStyle: hasStyle,
+        selfClosing: unit == 0x2f,
+      );
+    }
+    final start = index;
+    while (index < source.length) {
+      final char = source.codeUnitAt(index);
+      if (_space(char) || char == 0x3d || char == 0x3e || char == 0x2f) break;
+      if (char == 0x3c || char == 0x22 || char == 0x27) return null;
+      index++;
+    }
+    if (index == start) return null;
+    final nameEnd = index;
+    while (index < source.length && _space(source.codeUnitAt(index))) {
+      index++;
+    }
+    if (index == source.length || source.codeUnitAt(index) != 0x3d) continue;
+    hasStyle |=
+        nameEnd - start == 5 &&
+        source.substring(start, nameEnd).toLowerCase() == 'style';
+    index++;
+    while (index < source.length && _space(source.codeUnitAt(index))) {
+      index++;
+    }
+    if (index == source.length) return null;
+    final quote = source.codeUnitAt(index);
+    if (quote == 0x22 || quote == 0x27) {
+      index = source.indexOf(String.fromCharCode(quote), index + 1);
+      if (index == -1) return null;
+      index++;
+    } else {
+      final valueStart = index;
+      while (index < source.length) {
+        final char = source.codeUnitAt(index);
+        if (_space(char) || char == 0x3e) break;
+        if (char == 0x3c || char == 0x22 || char == 0x27) return null;
+        index++;
+      }
+      if (index == valueStart) return null;
+    }
+  }
+  return null;
+}
+
+String _boundedDocument(String document) {
+  if (document.length > compatibilityMaxMessageBytes ||
+      utf8.encode(document).length > compatibilityMaxMessageBytes) {
+    throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+  }
+  return document;
 }

@@ -205,8 +205,12 @@ abstract final class StChatStreamMapper {
         fields['swipes'] = [for (final index in complete) legacy.replies[index].text];
         fields['swipe_id'] = selected;
         fields['mes'] = legacy.replies[complete[selected]].text;
-        fields['variables'] = [for (final _ in complete) <String, Object?>{}];
-        fields['swipe_info'] = [for (final _ in complete) <String, Object?>{}];
+        // Filtering legacy incomplete replies must move their candidate data
+        // with the text. Migrated v16 and native streams can carry independent
+        // variables and rule state even when their reply bodies are identical.
+        fields['variables'] = [for (final index in complete) message.variables[index]];
+        final info = fields['swipe_info']! as List;
+        fields['swipe_info'] = [for (final index in complete) info[index]];
       }
     }
     return StChatMessage.fromJson(fields);

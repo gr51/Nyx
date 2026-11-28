@@ -5,7 +5,16 @@ import '../../domain/repositories/plugin_package_repository.dart';
 import '../services/plugin_archive_validator.dart';
 import '../services/plugin_package_storage.dart';
 
-final class LocalPluginPackageRepository implements PluginPackageRepository {
+/// 工坊升级需要单独确认，普通安装接口仍不覆盖现有插件。
+abstract interface class PluginPackageUpgrader {
+  Future<PluginInstallation> confirmUpgrade(
+    PluginInstallPreview preview, {
+    required Set<PluginCapability> grants,
+  });
+}
+
+final class LocalPluginPackageRepository
+    implements PluginPackageRepository, PluginPackageUpgrader {
   LocalPluginPackageRepository({
     PluginPackageStorage? storage,
     this._validator = const PluginArchiveValidator(),
@@ -46,6 +55,25 @@ final class LocalPluginPackageRepository implements PluginPackageRepository {
     PluginInstallPreview preview, {
     required Set<PluginCapability> grants,
     String? expectedDigest,
+  }) => _confirm(preview, grants, expectedDigest);
+
+  @override
+  Future<PluginInstallation> confirmUpgrade(
+    PluginInstallPreview preview, {
+    required Set<PluginCapability> grants,
+  }) async {
+    final expected = preview.previousDigest;
+    if (expected == null || expected == preview.digest) {
+      throw const PluginPackageException('conflict', '没有可升级的已安装版本');
+    }
+    return _confirm(preview, grants, expected, upgrade: true);
+  }
+
+  Future<PluginInstallation> _confirm(
+    PluginInstallPreview preview,
+    Set<PluginCapability> grants,
+    String? expectedDigest, {
+    bool upgrade = false,
   }) async {
     final package = _pending.remove(preview);
     if (package == null) {
@@ -54,7 +82,8 @@ final class LocalPluginPackageRepository implements PluginPackageRepository {
     final approved = Set<PluginCapability>.of(grants);
     if (approved.length != package.manifest.capabilities.length ||
         !package.manifest.capabilities.containsAll(approved) ||
-        !PluginApi.supportedCapabilities.containsAll(approved)) {
+        !PluginApi.supportedCapabilitiesForAbi(package.manifest.abiVersion)
+            .containsAll(approved)) {
       throw const PluginPackageException('capability', '请明确确认插件所需权限');
     }
     if (expectedDigest != preview.previousDigest) {
@@ -64,6 +93,7 @@ final class LocalPluginPackageRepository implements PluginPackageRepository {
       package,
       grants: approved,
       expectedDigest: expectedDigest,
+      upgrade: upgrade,
     );
   }
 

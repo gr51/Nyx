@@ -1,6 +1,7 @@
 // 管理插件包列表、搜索、有限导入预览与确认安装状态，不调用插件运行时。
 import 'package:flutter/foundation.dart';
 
+import '../../data/repositories/local_plugin_package_repository.dart';
 import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_package_repository.dart';
@@ -16,6 +17,7 @@ final class PluginsViewModel extends ChangeNotifier {
   bool _disposed = false;
   List<PluginInstallation> _installed = const [];
   PluginInstallPreview? _preview;
+  PluginInstallation? _previous;
 
   String get query => _query;
   bool get hasQuery => _query.trim().isNotEmpty;
@@ -23,6 +25,8 @@ final class PluginsViewModel extends ChangeNotifier {
   bool get retryImport => _retryImport;
   String? get error => _error;
   PluginInstallPreview? get preview => _preview;
+  PluginInstallation? get previous => _previous;
+  bool get supportsUpgrade => _repository is PluginPackageUpgrader;
   List<PluginInstallation> get installed => List.unmodifiable(
     _installed.where((item) {
       final query = _query.trim().toLowerCase();
@@ -35,25 +39,46 @@ final class PluginsViewModel extends ChangeNotifier {
     _installed = await _repository.listInstalled();
   });
   Future<void> prepareImport() => _run(() async {
-    _preview = null;
+    cancelImport();
     final bytes = await _picker();
     if (bytes != null && !_disposed) {
-      _preview = await _repository.preview(bytes);
+      final preview = await _repository.preview(bytes);
+      if (preview.previousDigest != null) {
+        _installed = await _repository.listInstalled();
+        _previous = _installed
+            .where((item) =>
+                item.manifest.id == preview.manifest.id &&
+                item.digest == preview.previousDigest)
+            .firstOrNull;
+        if (_previous == null) {
+          throw const PluginPackageException('conflict', '插件版本已变化，请重新预览');
+        }
+      }
+      _preview = preview;
     }
   }, retryImport: true);
   Future<void> confirmImport(Set<PluginCapability> grants) => _run(() async {
     final preview = _preview;
-    _preview = null;
+    cancelImport();
     if (preview == null) return;
-    await _repository.confirm(
-      preview,
-      grants: grants,
-      expectedDigest: preview.previousDigest,
-    );
+    if (preview.previousDigest != null && preview.previousDigest != preview.digest) {
+      final repository = _repository;
+      if (repository is! PluginPackageUpgrader) {
+        throw const PluginPackageException('conflict', '插件仓库不支持升级');
+      }
+      await (repository as PluginPackageUpgrader).confirmUpgrade(preview, grants: grants);
+    } else {
+      await _repository.confirm(
+        preview,
+        grants: grants,
+        expectedDigest: preview.previousDigest,
+      );
+    }
     _installed = await _repository.listInstalled();
   }, retryImport: true);
   void cancelImport() {
     _preview = null;
+    _previous = null;
   }
 
   Future<void> remove(PluginInstallation installation) => _run(() async {

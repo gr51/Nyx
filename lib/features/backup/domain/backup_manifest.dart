@@ -32,6 +32,7 @@ final class BackupManifest {
     required this.createdAt,
     required List<BackupSectionManifest> sections,
     required List<BackupFileEntry> files,
+    this.containsRetiredCompatibility = false,
   }) : sections = List.unmodifiable(sections),
        files = List.unmodifiable(files);
 
@@ -41,4 +42,7 @@ final class BackupManifest {
   final DateTime createdAt;
   final List<BackupSectionManifest> sections;
   final List<BackupFileEntry> files;
+
+  /// Legacy compatibility data is checksum-validated but never restored.
+  final bool containsRetiredCompatibility;
 }

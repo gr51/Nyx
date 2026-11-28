@@ -17,16 +17,16 @@ final class ChatKernelSessionDataSource implements KernelSessionDataSource {
     required this.sessionId,
     required this.epoch,
     required this.currentSession,
-    required bool Function() isCurrent,
+    required this._isCurrent,
     required ResourceCatalogRepository catalog,
     required CharacterRepository characters,
     required PersonaRepository personas,
     VariableSnapshot? Function(String chatId)? variableSnapshot,
-  }) : _isCurrent = isCurrent {
+  }) {
     resources = KernelResourceService(
       catalog: catalog, characters: characters, personas: personas,
       currentSession: currentSession,
-      isCurrent: () => this.isCurrent(sessionId, epoch),
+      isCurrent: () => isCurrent(sessionId, epoch),
     );
     // 宏与资源必须共享同一个会话校验器，不能各自捕获不同的激活状态。
     readonly = KernelReadonlyService(

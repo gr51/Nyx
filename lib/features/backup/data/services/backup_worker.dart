@@ -264,6 +264,12 @@ Future<void> _backupWorkerEntry(
         );
         return true;
       case 'close':
+        if (await _rollbackAll(commits)) {
+          throw const FileSystemException('Backup close rollback failed');
+        }
+        commits = <BackupCommit>[];
+        await _deleteRollbackRoot(transactionRollbackRoot);
+        transactionRollbackRoot = null;
         await sqlite?.close();
         return true;
       case 'measure':

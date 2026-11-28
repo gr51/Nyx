@@ -9,6 +9,120 @@ import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view
 import '../../../../support/memory_onboarding_repository.dart';
 
 void main() {
+  test('慢读取保持 loading，完成保存期间拒绝重入，重新打开不重复写入', () async {
+    final read = Completer<bool>();
+    final save = Completer<void>();
+    final repository = _ControlledRepository(read.future, save.future);
+    var loads = 0;
+    final model = OnboardingViewModel(
+      repository: repository,
+      loadConfiguredModel: () async {
+        loads++;
+        return null;
+      },
+    );
+    addTearDown(model.dispose);
+    final loading = model.load();
+    expect(model.phase, OnboardingPhase.loading);
+    expect(loads, 0);
+    read.complete(false);
+    await loading;
+    expect(model.phase, OnboardingPhase.welcome);
+    final completing = model.complete();
+    await model.complete();
+    await model.load();
+    model.reopen();
+    expect(model.busy, isTrue);
+    expect(model.phase, OnboardingPhase.welcome);
+    expect(repository.saves, 1);
+    save.complete();
+    await completing;
+    expect(model.phase, OnboardingPhase.complete);
+    await model.complete();
+    model.reopen();
+    expect(model.phase, OnboardingPhase.welcome);
+    await model.complete();
+    expect(model.phase, OnboardingPhase.complete);
+    expect(repository.saves, 1);
+  });
+
+  test('保存失败期间晚到的完成读取不能越过失败状态', () async {
+    final read = Completer<bool>();
+    final save = Completer<void>();
+    final model = OnboardingViewModel(
+      repository: _ControlledRepository(read.future, save.future),
+      loadConfiguredModel: () async => null,
+    );
+    addTearDown(model.dispose);
+    model.reopen();
+    final loading = model.load();
+    final completing = model.complete();
+    read.complete(true);
+    await loading;
+    save.completeError(const FormatException('save failed'));
+    await completing;
+    expect(model.phase, OnboardingPhase.welcome);
+    expect(model.error, contains('无法保存'));
+  });
+
+  test('模型摘要刷新清除旧失败状态，后发读取优先并支持清除目标', () async {
+    final pending = <Completer<String?>>[];
+    final model = OnboardingViewModel(
+      repository: MemoryOnboardingRepository(),
+      loadConfiguredModel: () {
+        final read = Completer<String?>();
+        pending.add(read);
+        return read.future;
+      },
+    );
+    addTearDown(model.dispose);
+    await model.load();
+    model.setConfiguredModel('旧模型');
+    pending[0].complete('过时模型');
+    await Future<void>.value();
+    final failed = model.refreshModel();
+    pending[1].completeError(const FormatException('offline'));
+    await failed;
+    expect(model.modelLoadFailed, isTrue);
+    expect(model.modelId, isNull);
+    final older = model.refreshModel();
+    final newer = model.refreshModel();
+    pending[3].complete('新模型');
+    await newer;
+    pending[2].complete('过时模型');
+    await older;
+    expect(model.modelId, '新模型');
+    expect(model.modelLoadFailed, isFalse);
+    final clearing = model.refreshModel();
+    pending[4].complete(null);
+    await clearing;
+    expect(model.modelId, isNull);
+  });
+
+  test('设置失败后可再次打开，销毁后完成保存与模型读取不通知', () async {
+    final save = Completer<void>();
+    final read = Completer<String?>();
+    final repository = _ControlledRepository(Future.value(false), save.future);
+    final model = OnboardingViewModel(
+      repository: repository,
+      loadConfiguredModel: () => read.future,
+    );
+    await model.load();
+    await model.runSetup(() async => throw const FormatException('unavailable'));
+    expect(model.busy, isFalse);
+    expect(model.error, contains('无法打开设置'));
+    await model.runSetup(() async {});
+    expect(model.error, isNull);
+    final completing = model.complete();
+    var notifications = 0;
+    model.addListener(() => notifications++);
+    model.dispose();
+    read.complete('late');
+    save.complete();
+    await completing;
+    expect(notifications, 0);
+  });
+
   test('new state shows welcome; saved state skips model loading', () async {
     final repository = MemoryOnboardingRepository();
     var modelLoads = 0;
@@ -39,6 +153,9 @@ void main() {
     expect(reopened.phase, OnboardingPhase.complete);
     expect(modelLoads, 1);
     expect(reopened.selectedCharacter, isNull);
+    reopened.reopen();
+    await reopened.complete();
+    expect(repository.saveAttempts, 1);
   });
 
   test('saved model wins over an earlier delayed model read', () async {
@@ -145,4 +262,18 @@ final class _DelayedRepository implements OnboardingRepository {
   Future<bool> hasCompleted() => result;
   @override
   Future<void> markCompleted() async {}
+}
+
+final class _ControlledRepository implements OnboardingRepository {
+  _ControlledRepository(this.read, this.save);
+  final Future<bool> read;
+  final Future<void> save;
+  int saves = 0;
+  @override
+  Future<bool> hasCompleted() => read;
+  @override
+  Future<void> markCompleted() {
+    saves++;
+    return save;
+  }
 }

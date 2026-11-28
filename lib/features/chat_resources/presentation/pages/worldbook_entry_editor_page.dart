@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -107,59 +108,90 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
             builder: (context, entry, _) =>
                 WorldbookCompatibilityNotice(entry: entry),
           ),
-          TextFormField(
-            key: const Key('worldbook-entry-name'),
-            controller: _draft.name,
-            maxLength: ResourceCatalogLimits.name,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: '名称',
-              helperText: '只用于列表，不发送',
-              counterText: '',
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const NyxFieldLabel('名称'),
+                  TextFormField(
+                    key: const Key('worldbook-entry-name'),
+                    controller: _draft.name,
+                    maxLength: ResourceCatalogLimits.name,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      hintText: '为词条命名（仅用于列表显示）',
+                      helperText: '只用于列表，不发送',
+                      counterText: '',
+                    ),
+                    validator: (value) =>
+                        (value ?? '').contains(_controls) ? '名称包含无效字符' : null,
+                  ),
+                  const SizedBox(height: 14),
+                  const NyxFieldLabel('正文', required: true),
+                  TextFormField(
+                    key: const Key('worldbook-entry-content'),
+                    controller: _draft.content,
+                    focusNode: _contentFocus,
+                    minLines: 3,
+                    maxLines: 9,
+                    maxLength:
+                        widget.contentLimit == 0 ? null : widget.contentLimit,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    keyboardType: TextInputType.multiline,
+                    decoration: const InputDecoration(
+                      hintText: '触发时注入到对话中的世界设定内容…',
+                      counterText: '',
+                    ),
+                    validator: (value) {
+                      final text = value ?? '';
+                      if (text.trim().isEmpty) return '请填写正文';
+                      if (text.length > widget.contentLimit) {
+                        return '正文最多 ${widget.contentLimit} 个字符（受世界书总长度限制）';
+                      }
+                      return text.contains('\u0000') ? '正文包含无效字符' : null;
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  MacroInsertionButton(
+                    controller: _draft.content,
+                    focusNode: _contentFocus,
+                    maxLength: widget.contentLimit,
+                  ),
+                ],
+              ),
             ),
-            validator: (value) =>
-                (value ?? '').contains(_controls) ? '名称包含无效字符' : null,
           ),
-          const SizedBox(height: 16),
-          WorldbookTriggerFields(draft: _draft),
-          const SizedBox(height: 20),
-          TextFormField(
-            key: const Key('worldbook-entry-content'),
-            controller: _draft.content,
-            focusNode: _contentFocus,
-            minLines: 3,
-            maxLines: 9,
-            maxLength: widget.contentLimit == 0 ? null : widget.contentLimit,
-            maxLengthEnforcement: MaxLengthEnforcement.none,
-            keyboardType: TextInputType.multiline,
-            decoration: const InputDecoration(
-              labelText: '正文',
-              alignLabelWithHint: true,
-              counterText: '',
+          const SizedBox(height: 14),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: WorldbookTriggerFields(draft: _draft),
             ),
-            validator: (value) {
-              final text = value ?? '';
-              if (text.trim().isEmpty) return '请填写正文';
-              if (text.length > widget.contentLimit) {
-                return '正文最多 ${widget.contentLimit} 个字符（受世界书总长度限制）';
-              }
-              return text.contains('\u0000') ? '正文包含无效字符' : null;
-            },
           ),
-          const SizedBox(height: 12),
-          MacroInsertionButton(
-            controller: _draft.content,
-            focusNode: _contentFocus,
-            maxLength: widget.contentLimit,
-          ),
-          WorldbookPlacementFields(draft: _draft),
-          const SizedBox(height: 12),
-          FoldedFields(
-            toggleKey: const Key('worldbook-entry-advanced'),
-            title: '进阶设置',
-            open: _advanced,
-            onToggle: () => setState(() => _advanced = !_advanced),
-            child: WorldbookAdvancedFields(draft: _draft),
+          const SizedBox(height: 14),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  WorldbookPlacementFields(draft: _draft),
+                  const SizedBox(height: 12),
+                  FoldedFields(
+                    toggleKey: const Key('worldbook-entry-advanced'),
+                    title: '进阶设置',
+                    open: _advanced,
+                    onToggle: () => setState(() => _advanced = !_advanced),
+                    child: WorldbookAdvancedFields(draft: _draft),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

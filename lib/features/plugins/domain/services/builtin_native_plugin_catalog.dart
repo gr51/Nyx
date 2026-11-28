@@ -1,0 +1,95 @@
+// 汇总内置原生插件的清单、发布标识、能力摘要与可信启动入口。
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+import '../models/plugin_abi_v2.dart';
+import '../models/plugin_package.dart';
+import 'dynamic_story_events_native_plugin.dart';
+import 'nyx_plugin_sdk.dart';
+
+final class BuiltinNativePluginEntry {
+  BuiltinNativePluginEntry({
+    required this.manifest,
+    required this.entrypoint,
+    required this.summary,
+    required this.replacesStWorkflow,
+  }) : release = NyxPluginRelease(
+         manifest: manifest,
+         // 内置代码随应用发布；保持既有表格插件的版本标识约定。
+         digest: sha256
+             .convert(utf8.encode('nyx:${manifest.id}:${manifest.version}'))
+             .toString(),
+         grantedPermissions: manifest.contributions.permissions,
+       ) {
+    validate();
+  }
+
+  String get id => manifest.id;
+  final PluginManifestV2 manifest;
+  final NyxPluginRelease release;
+  final NyxPluginEntrypoint entrypoint;
+  final String summary;
+  final String replacesStWorkflow;
+
+  void validate() {
+    manifest.validate();
+    for (final (value, limit) in [(summary, 240), (replacesStWorkflow, 160)]) {
+      if (value.trim().isEmpty ||
+          value != value.trim() ||
+          value.length > limit ||
+          RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)) {
+        throw const PluginPackageException('builtin_catalog', '内置插件摘要无效');
+      }
+    }
+  }
+}
+
+/// 仅提供元数据和启动分发；读取目录不安装、授权或启动会话插件。
+final class BuiltinNativePluginCatalog {
+  BuiltinNativePluginCatalog({Iterable<BuiltinNativePluginEntry>? entries})
+    : entries = List.unmodifiable(entries ?? _builtinEntries()) {
+    for (final entry in this.entries) {
+      entry.validate();
+      if (_byId.containsKey(entry.id)) {
+        throw PluginPackageException(
+          'builtin_catalog',
+          '内置插件 ID 重复：${entry.id}',
+        );
+      }
+      _byId[entry.id] = entry;
+    }
+  }
+
+  final List<BuiltinNativePluginEntry> entries;
+  final _byId = <String, BuiltinNativePluginEntry>{};
+
+  BuiltinNativePluginEntry? byId(String id) => _byId[id];
+
+  /// 由可信会话宿主显式交给运行时；工坊预览不调用此方法。
+  List<NyxPluginRelease> buildReleases() =>
+      List.unmodifiable(entries.map((entry) => entry.release));
+
+  Future<void> startPlugin(
+    NyxPluginRelease release,
+    NyxPluginHostContext host,
+  ) async {
+    final entry = byId(release.manifest.id);
+    if (entry == null ||
+        release.digest != entry.release.digest ||
+        jsonEncode(release.manifest.toJson()) !=
+            jsonEncode(entry.manifest.toJson())) {
+      throw const PluginPackageException('builtin_catalog', '内置插件发布标识不匹配');
+    }
+    await entry.entrypoint(release, host);
+  }
+
+  static List<BuiltinNativePluginEntry> _builtinEntries() => [
+    BuiltinNativePluginEntry(
+      manifest: DynamicStoryEventsNativePlugin.manifest(),
+      entrypoint: DynamicStoryEventsNativePlugin.start,
+      summary: '在关键回合独立推演剧情事件与分支转折，支持冷却与单轮提示注入。',
+      replacesStWorkflow: 'JSR / TSE 动态事件推演与提示注入',
+    ),
+  ];
+}

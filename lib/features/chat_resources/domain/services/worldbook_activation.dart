@@ -17,7 +17,15 @@ export '../models/worldbook_scan_settings.dart';
 
 const _maxPasses = 32;
 
-typedef _Candidate = ({Worldbook book, WorldbookEntry entry});
+// Candidates are unique within one evaluation after the (bookId, entryId)
+// deduplication below. Keep identity equality: record keys would re-hash the
+// entire Worldbook (all entries and source metadata) on every map/set lookup.
+final class _Candidate {
+  _Candidate({required this.book, required this.entry});
+
+  final Worldbook book;
+  final WorldbookEntry entry;
+}
 
 final class WorldbookActivationResult {
   const WorldbookActivationResult(this.lore, this.timing);
@@ -153,15 +161,20 @@ Iterable<_MatchProbe> _evaluation({
   required _ScanRun run,
 }) sync* {
   final candidates = _candidates(books);
-  final entries = candidates.where((candidate) {
-    final compatibility = candidate.entry.compatibility;
-    return compatibility.runsFor(generationMode) &&
-        (compatibility.characterFilterRule?.allows(character) ?? true);
-  }).toList(growable: false);
+  final entries = candidates
+      .where((candidate) {
+        final compatibility = candidate.entry.compatibility;
+        return compatibility.runsFor(generationMode) &&
+            (compatibility.characterFilterRule?.allows(character) ?? true);
+      })
+      .toList(growable: false);
   final dice = random ?? Random();
   String expanded(String text) => expand == null ? text : expand(text);
   final scan = WorldbookKeywordScanner(
-    messages, settings, expanded, sources: sources,
+    messages,
+    settings,
+    expanded,
+    sources: sources,
   );
   final count = messageCount ?? messages.length;
   if (count < 0) {
@@ -217,8 +230,13 @@ Iterable<_MatchProbe> _evaluation({
   var recursing = false;
   var depth = settings.scanDepth.clamp(0, WorldbookEntry.maxScanDepth);
   var recursionPasses = 0;
-  final delayLevels = entries.map((candidate) => candidate.entry.recursionDelayLevel)
-      .where((level) => level > 0).toSet().toList()..sort();
+  final delayLevels =
+      entries
+          .map((candidate) => candidate.entry.recursionDelayLevel)
+          .where((level) => level > 0)
+          .toSet()
+          .toList()
+        ..sort();
   var delayIndex = 0;
   var recursionDelayLevel = delayLevels.firstOrNull ?? 0;
   final maximumDepth = min(
@@ -240,7 +258,7 @@ Iterable<_MatchProbe> _evaluation({
       if (!sticking &&
           (recursing
               ? candidate.entry.excludeRecursion ||
-                  candidate.entry.recursionDelayLevel > recursionDelayLevel
+                    candidate.entry.recursionDelayLevel > recursionDelayLevel
               : candidate.entry.delayUntilRecursion)) {
         continue;
       }
@@ -272,11 +290,19 @@ Iterable<_MatchProbe> _evaluation({
         continue;
       }
       final text = expanded(entry.content);
-      if (!entry.ignoreBudget && used + text.length + 1 > settings.budget) {
+      final cost = settings.tokenEstimator('$text\n');
+      if (cost < 0) {
+        throw ArgumentError.value(
+          cost,
+          'tokenEstimator',
+          'Negative entry cost',
+        );
+      }
+      if (!entry.ignoreBudget && used + cost > settings.budget) {
         overflowed = true;
         continue;
       }
-      used += text.length + 1;
+      used += cost;
       activated[candidate] = text;
       onActivated?.call(entry, text);
       if (!entry.preventRecursion) {
@@ -299,7 +325,8 @@ Iterable<_MatchProbe> _evaluation({
         activated.length >= settings.minimumActivations ||
         depth >= maximumDepth) {
       // Numeric delay values release priority tiers, not pass counts.
-      if (settings.recursive && scan.hasRecursion &&
+      if (settings.recursive &&
+          scan.hasRecursion &&
           delayIndex + 1 < delayLevels.length &&
           recursionPasses < _maxPasses - 1) {
         recursionDelayLevel = delayLevels[++delayIndex];
@@ -345,7 +372,7 @@ List<_Candidate> _candidates(List<Worldbook> books) {
             entry.runtimeSupported &&
             entry.content.trim().isNotEmpty &&
             seen.add((book.id, entry.id)))
-          (book: book, entry: entry),
+          _Candidate(book: book, entry: entry),
   ];
   final index = {for (var at = 0; at < entries.length; at++) entries[at]: at};
   return index.keys.toList()..sort((a, b) {
@@ -397,7 +424,8 @@ Iterable<_MatchProbe> _keepOnePerGroup(
         best = max(best, scores[member]!);
       }
       live.removeWhere((member) {
-        if (member.entry.compatibility.useGroupScoring && scores[member]! < best) {
+        if (member.entry.compatibility.useGroupScoring &&
+            scores[member]! < best) {
           removed.add(member);
           return true;
         }
@@ -458,7 +486,8 @@ ActivatedLore _byPosition(
       case WorldbookExternalPosition.afterAuthorNote:
         afterAuthorNote.add(text);
         continue;
-      case WorldbookExternalPosition.outlet || WorldbookExternalPosition.unknown:
+      case WorldbookExternalPosition.outlet ||
+          WorldbookExternalPosition.unknown:
         continue;
       case null:
         break;
@@ -476,7 +505,9 @@ ActivatedLore _byPosition(
     final compatibility = candidate.entry.compatibility;
     final text = activated[candidate];
     if (compatibility.position == WorldbookExternalPosition.outlet &&
-        compatibility.outletName.isNotEmpty && text != null && text.trim().isNotEmpty) {
+        compatibility.outletName.isNotEmpty &&
+        text != null &&
+        text.trim().isNotEmpty) {
       (outlets[compatibility.outletName] ??= []).add(text);
     }
   }

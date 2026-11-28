@@ -68,7 +68,8 @@ class SmartImportSheet extends StatelessWidget {
                   child: const Text('确认导入'),
                 )
               else if (onOpenDedicated != null &&
-                  preview.kind != SmartImportKind.chatHistory)
+                  (preview.kind == SmartImportKind.plugin ||
+                      preview.kind == SmartImportKind.modelConfiguration))
                 FilledButton(
                   key: const Key('smart-import-dedicated'),
                   onPressed: busy

@@ -1,6 +1,9 @@
 // 管理单文件智能导入的选择、预览和原子保存，隔离取消、重复确认及迟到异步结果。
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:nyx/core/platform/local_documents.dart';
+import 'package:nyx/features/chat_resources/data/services/preset_companion_adopter.dart';
 import 'package:nyx/features/chat_resources/domain/models/character_resource_adoption.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -13,11 +16,16 @@ import 'smart_import_failure_message.dart';
 
 enum SmartImportPhase { idle, reading, ready, saving, done }
 
-typedef InspectSmartImport = Future<SmartImportPreview> Function(LocalFile file);
+typedef InspectSmartImport = Future<SmartImportPreview> Function(
+  LocalFile file,
+);
 typedef PrepareSmartImport = Future<SmartImportPreview> Function(
-  SmartImportPreview preview, ResourceCatalogSnapshot current);
+  SmartImportPreview preview,
+  ResourceCatalogSnapshot current,
+);
 typedef AdoptSmartImportCharacter = Future<CharacterResourceAdoption> Function(
-  CharacterImportDraft draft);
+  CharacterImportDraft draft,
+);
 
 final class SmartImportViewModel extends ChangeNotifier {
   SmartImportViewModel({
@@ -111,8 +119,11 @@ final class SmartImportViewModel extends ChangeNotifier {
   /// 仅确认就绪且可导入的预览；失败、重复确认或迟到结果返回 false。
   Future<bool> confirm() async {
     final pending = _preview;
-    if (_disposed || busy || _phase != SmartImportPhase.ready ||
-        pending == null || !pending.canImport) {
+    if (_disposed ||
+        busy ||
+        _phase != SmartImportPhase.ready ||
+        pending == null ||
+        !pending.canImport) {
       return false;
     }
     final operation = ++_operation;
@@ -155,6 +166,20 @@ final class SmartImportViewModel extends ChangeNotifier {
           throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
         }
         await catalog.append(pending.resources, expectedRevision: revision);
+        final adopter = PresetCompanionAdopter(catalog);
+        for (final preset in pending.resources.whereType<Preset>()) {
+          final document = preset.stSource?.document;
+          if (document == null) continue;
+          try {
+            await adopter.adoptRegexScripts(
+              presetId: preset.id,
+              presetName: preset.name,
+              presetBytes: utf8.encode(document),
+            );
+          } catch (_) {
+            // 预设已保存；附带正则收编失败不回滚，也不变成可重试的预设保存失败。
+          }
+        }
         if (!_current(operation)) {
           return false;
         }

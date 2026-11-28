@@ -1,10 +1,11 @@
-// 组装插件工坊的包管理、权限预览确认和版本卸载，仓库由应用装配注入。
+// 组装工坊内置原生插件预览、包管理、权限确认和版本卸载。
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/plugin_package_picker.dart';
 import '../../domain/models/plugin_package.dart';
 import '../../domain/repositories/plugin_package_repository.dart';
 import '../view_models/plugins_view_model.dart';
+import '../widgets/plugin_center_overview.dart';
 import '../widgets/plugin_install_preview_dialog.dart';
 import '../widgets/plugin_registry_list.dart';
 import '../widgets/plugin_registry_scaffold.dart';
@@ -15,15 +16,9 @@ class PluginsPage extends StatefulWidget {
     super.key,
     required this.repository,
     this.picker,
-    this.onDiagnoseExtension,
-    this.onOpenCompatRuntime,
-    this.onOpenMatrix,
   });
   final PluginPackageRepository repository;
   final PickPluginPackage? picker;
-  final VoidCallback? onDiagnoseExtension;
-  final VoidCallback? onOpenCompatRuntime;
-  final VoidCallback? onOpenMatrix;
   @override
   State<PluginsPage> createState() => _PluginsPageState();
 }
@@ -63,7 +58,11 @@ class _PluginsPageState extends State<PluginsPage> {
     final preview = _viewModel.preview!;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => PluginInstallPreviewDialog(preview: preview),
+      builder: (_) => PluginInstallPreviewDialog(
+        preview: preview,
+        previous: _viewModel.previous,
+        supportsUpgrade: _viewModel.supportsUpgrade,
+      ),
     );
     if (!mounted) return;
     if (confirmed == true) {
@@ -99,9 +98,6 @@ class _PluginsPageState extends State<PluginsPage> {
     listenable: _viewModel,
     builder: (context, _) => PluginRegistryScaffold(
       onImport: _import,
-      onDiagnoseExtension: widget.onDiagnoseExtension,
-      onOpenCompatRuntime: widget.onOpenCompatRuntime,
-      onOpenMatrix: widget.onOpenMatrix,
       busy: _viewModel.busy,
       error: _viewModel.error,
       onDismissError: _viewModel.clearError,
@@ -125,6 +121,8 @@ class _PluginsPageState extends State<PluginsPage> {
         installations: _viewModel.installed,
         busy: _viewModel.busy,
         onRemove: _remove,
+        // 工坊专属目录不接入会话授权页；搜索时沿用包列表的匹配结果。
+        overview: _viewModel.hasQuery ? null : const PluginCenterOverview(),
       ),
     ),
   );

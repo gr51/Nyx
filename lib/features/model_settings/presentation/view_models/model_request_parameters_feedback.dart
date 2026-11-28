@@ -16,7 +16,7 @@ extension ModelRequestParametersFeedback on ModelRequestParametersFailureKind {
     ModelRequestParametersFailureKind.extraBodyInvalidValue =>
       '请求体参数只能包含 JSON 值和有限数字。',
     ModelRequestParametersFailureKind.extraBodyProtectedKey =>
-      '不能覆盖 model、messages 或 stream。',
+      '不能覆盖 model、messages、stream 或协议的正文和系统提示词字段。',
     ModelRequestParametersFailureKind.extraBodyTooLarge =>
       '请求体参数编码后最多 8 KiB，编辑文本最多 64 KiB。',
     ModelRequestParametersFailureKind.extraBodyTooDeep => '请求体参数最多嵌套 8 层。',

@@ -9,10 +9,16 @@ typedef StorageDirectoryProvider = Future<Directory> Function();
 
 final class LocalStorageStatsRepository implements StorageStatsRepository {
   LocalStorageStatsRepository({
-    this._documentsDirectory = getApplicationDocumentsDirectory,
-    this._supportDirectory = getApplicationSupportDirectory,
-    this._cacheDirectory = getTemporaryDirectory,
-  });
+    StorageDirectoryProvider? documentsDirectory,
+    StorageDirectoryProvider? supportDirectory,
+    StorageDirectoryProvider? cacheDirectory,
+  }) : _documentsDirectory =
+           documentsDirectory ?? getApplicationDocumentsDirectory,
+       _supportDirectory = supportDirectory ?? getApplicationSupportDirectory,
+       _cacheDirectory = cacheDirectory ?? getTemporaryDirectory,
+       _platformDocuments = documentsDirectory == null,
+       _platformSupport = supportDirectory == null,
+       _platformCache = cacheDirectory == null;
 
   static const maxTraversalEntries = 200000;
   static const maxTraversalDepth = 64;
@@ -20,6 +26,9 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
   final StorageDirectoryProvider _documentsDirectory;
   final StorageDirectoryProvider _supportDirectory;
   final StorageDirectoryProvider _cacheDirectory;
+  final bool _platformDocuments;
+  final bool _platformSupport;
+  final bool _platformCache;
 
   @override
   Future<StorageUsageSnapshot> scan() async {
@@ -32,9 +41,15 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       cache: suppliedCache,
     );
 
-    final documents = await _safeRoot(suppliedDocuments);
-    final support = await _safeRoot(suppliedSupport);
-    final cache = await _safeRoot(suppliedCache);
+    final documents = await _safeRoot(
+      suppliedDocuments,
+      platformRoot: _platformDocuments,
+    );
+    final support = await _safeRoot(
+      suppliedSupport,
+      platformRoot: _platformSupport,
+    );
+    final cache = await _safeRoot(suppliedCache, platformRoot: _platformCache);
     _assertSafeCanonicalLayout(
       documents: documents,
       support: support,
@@ -113,7 +128,12 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       );
     }
     if (cache != null) {
-      await _scanPath(cache, totals[StorageCategory.temporaryCache]!, budget);
+      await _scanPath(
+        cache,
+        totals[StorageCategory.temporaryCache]!,
+        budget,
+        requiredRoot: true,
+      );
     }
     return StorageUsageSnapshot([
       for (final category in StorageCategory.values)
@@ -136,41 +156,70 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       cache: suppliedCache,
     );
 
-    final documents = await _safeRoot(suppliedDocuments);
-    final support = await _safeRoot(suppliedSupport);
-    final cache = await _safeRoot(suppliedCache);
+    final documents = await _safeRoot(
+      suppliedDocuments,
+      platformRoot: _platformDocuments,
+    );
+    final support = await _safeRoot(
+      suppliedSupport,
+      platformRoot: _platformSupport,
+    );
+    final cache = await _safeRoot(suppliedCache, platformRoot: _platformCache);
     _assertSafeCanonicalLayout(
       documents: documents,
       support: support,
       cache: cache,
     );
-    if (cache == null) return 0;
-
     final budget = _TraversalBudget();
     var bytes = 0;
-    await for (final child in cache.list(followLinks: false)) {
-      bytes += await _clearEntry(child, budget, depth: 1);
+    if (cache != null) {
+      await for (final child in cache.list(followLinks: false)) {
+        bytes += await _clearEntry(child, budget, depth: 1);
+      }
     }
     return bytes;
   }
 
-  static Future<Directory?> _safeRoot(Directory supplied) async {
+  static Future<Directory?> _safeRoot(
+    Directory supplied, {
+    bool platformRoot = false,
+  }) async {
     final absolute = supplied.absolute;
     final type = await FileSystemEntity.type(absolute.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return null;
     if (type != FileSystemEntityType.directory) {
-      throw const FileSystemException('Invalid application storage root');
+      throw FileSystemException(
+        'Invalid application storage root',
+        absolute.path,
+      );
     }
-    await _rejectLinkedAncestry(absolute);
+    // path_provider is the authority for application roots. Android may expose
+    // /data/user/0 -> /data/data only in the app's mount namespace. Validate
+    // the root AND app container, then canonicalize OS-owned ancestry above
+    // that boundary. Injected paths and all managed subtrees remain strict.
+    await _rejectLinkedAncestry(
+      absolute,
+      boundary: platformRoot ? absolute.parent : null,
+    );
     final resolved = Directory(await absolute.resolveSymbolicLinks());
-    if (await FileSystemEntity.type(resolved.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
-      throw const FileSystemException('Invalid application storage root');
+    final resolvedType = await FileSystemEntity.type(
+      resolved.path,
+      followLinks: false,
+    );
+    if (_isFileSystemRoot(_comparablePath(resolved.path)) ||
+        resolvedType != FileSystemEntityType.directory) {
+      throw FileSystemException(
+        'Invalid application storage root',
+        resolved.path,
+      );
     }
     return resolved;
   }
 
-  static Future<void> _rejectLinkedAncestry(Directory directory) async {
+  static Future<void> _rejectLinkedAncestry(
+    Directory directory, {
+    Directory? boundary,
+  }) async {
     var current = directory.absolute;
     while (true) {
       final type = await FileSystemEntity.type(
@@ -178,12 +227,24 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
         followLinks: false,
       );
       if (type == FileSystemEntityType.link) {
-        throw const FileSystemException(
+        throw FileSystemException(
           'Application storage root crosses a symbolic link',
+          current.path,
         );
       }
       if (type != FileSystemEntityType.directory) {
-        throw const FileSystemException('Invalid application storage root');
+        if (type == FileSystemEntityType.notFound) {
+          // Preserve the OS error (ENOENT versus access/I/O failure).
+          await current.resolveSymbolicLinks();
+        }
+        throw FileSystemException(
+          'Invalid application storage root',
+          current.path,
+        );
+      }
+      if (boundary != null &&
+          _comparablePath(current.path) == _comparablePath(boundary.path)) {
+        return;
       }
       final parent = current.parent;
       if (_comparablePath(parent.path) == _comparablePath(current.path) ||
@@ -238,19 +299,32 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
   static Future<void> _scanPath(
     FileSystemEntity entity,
     _Counter counter,
-    _TraversalBudget budget, [
+    _TraversalBudget budget, {
     int depth = 0,
-  ]) async {
+    bool requiredRoot = false,
+  }) async {
     budget.visit(depth);
-    final type = await FileSystemEntity.type(entity.path, followLinks: false);
-    if (type == FileSystemEntityType.file) {
-      counter.add(await File(entity.path).length());
-    } else if (type == FileSystemEntityType.directory) {
-      await for (final child in Directory(
-        entity.path,
-      ).list(followLinks: false)) {
-        await _scanPath(child, counter, budget, depth + 1);
+    try {
+      final type = await FileSystemEntity.type(entity.path, followLinks: false);
+      if (requiredRoot && type != FileSystemEntityType.directory) {
+        throw FileSystemException(
+          'Invalid application storage root',
+          entity.path,
+        );
       }
+      if (type == FileSystemEntityType.file) {
+        counter.add(await File(entity.path).length());
+      } else if (type == FileSystemEntityType.directory) {
+        await for (final child in Directory(
+          entity.path,
+        ).list(followLinks: false)) {
+          await _scanPath(child, counter, budget, depth: depth + 1);
+        }
+      }
+    } on FileSystemException catch (error) {
+      // A usage snapshot can omit an entry removed by WebView/atomic saves.
+      // Root validation, permission/I/O errors and every deletion stay strict.
+      if (requiredRoot || !_isMissing(error)) rethrow;
     }
     // Symlinks and special files are deliberately excluded from usage totals.
   }
@@ -266,12 +340,20 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       budget.visit(1);
       final name = child.uri.pathSegments.last;
       if (!include(name)) continue;
-      final type = await FileSystemEntity.type(child.path, followLinks: false);
-      if (type == FileSystemEntityType.file) {
-        counter.add(await File(child.path).length());
+      try {
+        final type = await FileSystemEntity.type(child.path, followLinks: false);
+        if (type == FileSystemEntityType.file) {
+          counter.add(await File(child.path).length());
+        }
+      } on FileSystemException catch (error) {
+        if (!_isMissing(error)) rethrow;
       }
     }
   }
+
+  static bool _isMissing(FileSystemException error) =>
+      error.osError?.errorCode == 2 ||
+      (Platform.isWindows && error.osError?.errorCode == 3);
 
   static Future<int> _clearEntry(
     FileSystemEntity entity,
@@ -321,7 +403,10 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
 
   static String _comparablePath(String? path) {
     if (path == null || path.isEmpty) return '';
-    final normalized = File(path).absolute.path.replaceAll('\\', '/');
+    final normalized = File(path).absolute.uri
+        .normalizePath()
+        .toFilePath()
+        .replaceAll('\\', '/');
     final lower = Platform.isWindows ? normalized.toLowerCase() : normalized;
     if (lower.length > 1 && lower.endsWith('/')) {
       return lower.substring(0, lower.length - 1);

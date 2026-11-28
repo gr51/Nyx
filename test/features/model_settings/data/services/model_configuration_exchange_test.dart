@@ -12,6 +12,71 @@ import 'package:nyx/features/model_settings/domain/models/model_routing_group.da
 import 'package:nyx/features/model_settings/domain/services/model_configuration_import.dart';
 
 void main() {
+  test('导出及备份递归剥离 body 鉴权字段，导入也不接收这类凭据', () {
+    final source = ModelConfiguration(providers: [ModelProvider(
+      id: 'p', name: 'P', baseUrl: 'https://example.invalid/v1', apiKey: 'api-secret',
+      modelIds: ['m'], extraBody: {
+        'api_key': 'body-secret', 'options': [
+          {'Authorization': 'auth-secret', 'clientSecret': 'client-secret', 'temperature': 0.5},
+        ],
+      },
+    )]);
+    for (final backup in [false, true]) {
+      final encoded = backup ? ModelConfigurationExchange.encodeBackup(source)
+        : ModelConfigurationExchange.encode(source);
+      expect(encoded, isNot(contains('secret')));
+      final root = jsonDecode(encoded) as Map<String, dynamic>;
+      ((root['providers'] as List).single as Map)['extraBody'] = {'access_token': 'import-secret', 'safe': true};
+      final parsed = backup ? ModelConfigurationExchange.parseBackup(utf8.encode(jsonEncode(root)))
+        : ModelConfigurationExchange.parse(utf8.encode(jsonEncode(root)));
+      expect(parsed.providers.single.extraBody, {'safe': true});
+      expect(parsed.providers.single.apiKey, isEmpty);
+    }
+  });
+
+  test('复制到名称路径和任意参数中的已知凭据拒绝导出且不回显', () {
+    for (final location in ['name', 'path', 'body', 'header']) {
+      final source = ModelConfiguration(providers: [ModelProvider(
+        id: 'p', name: location == 'name' ? 'private-secret' : 'P',
+        baseUrl: 'https://example.invalid/${location == 'path' ? 'private-secret' : 'v1'}',
+        apiKey: 'private-secret', modelIds: ['m'],
+        headers: location == 'header' ? {'X-private-secret': ''} : {},
+        extraBody: location == 'body' ? {'options': ['private-secret']} : {},
+      )]);
+      for (final encode in [ModelConfigurationExchange.encode, ModelConfigurationExchange.encodeBackup]) {
+        expect(() => encode(source), throwsA(isA<FormatException>()
+          .having((error) => error.toString(), 'redacted', isNot(contains('private-secret')))));
+      }
+    }
+  });
+
+  test('私网只参与本机备份，不从便携配置导入或导出', () {
+    final local = ModelConfiguration(providers: [ModelProvider(
+      id: 'p', name: 'P', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', modelIds: ['m'],
+    )]);
+    expect(() => ModelConfigurationExchange.encode(local), throwsA(isA<Exception>()));
+    final backup = ModelConfigurationExchange.encodeBackup(local);
+    expect(ModelConfigurationExchange.parseBackup(utf8.encode(backup)).providers.single.baseUrl,
+      'http://127.0.0.1:11434/v1');
+    final document = jsonDecode(backup) as Map<String, dynamic>;
+    document['format'] = 'nyx-model-configuration';
+    document.remove('currentTarget');
+    expect(() => ModelConfigurationExchange.parse(utf8.encode(jsonEncode(document))),
+      throwsFormatException);
+  });
+
+  test('鉴权头中的 Bearer 凭据及 URL 编码副本不能混入交换字段', () {
+    for (final value in ['bearer-secret', 'api%2Fsecret']) {
+      final source = ModelConfiguration(providers: [ModelProvider(
+        id: 'p', name: 'P', baseUrl: 'https://example.invalid/v1', apiKey: 'api/secret',
+        modelIds: ['m'], headers: {'Authorization': 'Bearer bearer-secret'},
+        extraBody: {'metadata': value},
+      )]);
+      expect(() => ModelConfigurationExchange.encode(source), throwsFormatException);
+      expect(() => ModelConfigurationExchange.encodeBackup(source), throwsFormatException);
+    }
+  });
+
   test('第二版只导出有序头名称和额外请求体，不导出任何头值', () {
     final source = ModelConfiguration(
       providers: [

@@ -34,12 +34,26 @@ final class AtomicDocumentFile {
   final Future<Directory> Function() documentsDirectory;
 
   static final _queues = <String, Future<void>>{};
+  static final _publications = <String, Future<void>>{};
+  static final _pendingWrites = <Future<void>>{};
 
   /// Waits for document writes already queued in this isolate. Callers must
   /// stop scheduling new writes before using this during a restore barrier.
   static Future<void> drainWrites() async {
-    while (_queues.isNotEmpty) {
-      await Future.wait(_queues.values.toList());
+    while (_pendingWrites.isNotEmpty) {
+      await Future.wait(_pendingWrites.toList());
+    }
+  }
+
+  // 在目录解析前登记，排空屏障也必须等待尚未进入路径队列的写入。
+  static Future<T> _track<T>(Future<T> Function() action) async {
+    final settled = Completer<void>();
+    _pendingWrites.add(settled.future);
+    try {
+      return await action();
+    } finally {
+      _pendingWrites.remove(settled.future);
+      settled.complete();
     }
   }
 
@@ -47,20 +61,25 @@ final class AtomicDocumentFile {
   ///
   /// Use it around a read–modify–[replace] sequence. Only this isolate is
   /// covered; another process writing the file is caught by [replace].
-  Future<T> exclusive<T>(Future<T> Function() action) async {
+  Future<T> exclusive<T>(Future<T> Function() action) => _track(() async {
     final root = await _root();
+    return _serialize(root, _queues, action);
+  });
+
+  Future<T> _serialize<T>(Directory root, Map<String, Future<void>> queue,
+      Future<T> Function() action) async {
     final path = File.fromUri(root.uri.resolve(fileName)).path;
     final key = Platform.isWindows ? path.toLowerCase() : path;
-    final previous = _queues[key];
+    final previous = queue[key];
     final release = Completer<void>();
     final turn = release.future;
-    _queues[key] = turn;
+    queue[key] = turn;
     if (previous != null) await previous;
     try {
       return await action();
     } finally {
       release.complete();
-      if (identical(_queues[key], turn)) _queues.remove(key);
+      if (identical(queue[key], turn)) queue.remove(key);
     }
   }
 
@@ -74,7 +93,19 @@ final class AtomicDocumentFile {
     required Uint8List next,
   }) async {
     if (next.length > maxBytes) throw const DocumentTooLargeException();
-    final root = await _root();
+    // 调用方可以复用缓冲区；CAS 与发布内容必须绑定调用瞬间的字节。
+    final before = expected == null ? null : Uint8List.fromList(expected);
+    final bytes = Uint8List.fromList(next);
+    await _track(() async {
+      final root = await _root();
+      // 独立发布队列允许 replace 在 exclusive 内调用，同时阻止直接 CAS 竞争。
+      await _serialize(root, _publications,
+          () => _replace(root, before, bytes));
+    });
+  }
+
+  Future<void> _replace(Directory root, Uint8List? expected,
+      Uint8List next) async {
     final staged = File.fromUri(root.uri.resolve('.$fileName-${_nonce()}.tmp'));
     await staged.create(exclusive: true);
     try {

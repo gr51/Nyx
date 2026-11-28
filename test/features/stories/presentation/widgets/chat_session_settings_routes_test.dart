@@ -52,11 +52,11 @@ void main() {
       model.captureSettings()!,
       ChatAppearanceOverrides(mode: ChatAppearanceMode.dark),
     );
-    await model.flush();
-    addTearDown(() async {
+    expect(await model.flush(), isTrue);
+    // 排空写入要在 widget 测试时钟内完成，清理阶段只释放资源。
+    addTearDown(() {
       model.dispose();
-      await model.flush();
-      await transport.dispose();
+      unawaited(transport.dispose());
     });
     final probe = GlobalKey();
     await tester.pumpWidget(
@@ -100,7 +100,7 @@ void main() {
     await tester.tap(find.text('Select model'));
     await tester.pumpAndSettle();
     final previousId = model.sessionId!;
-    model.newSession();
+    await model.newSession();
     model.openSession(previousId);
     await tester.pumpAndSettle();
     expect(find.text('会话已切换'), findsOneWidget);
@@ -109,5 +109,6 @@ void main() {
     expect(connections.saveAttempts, 0);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    expect(await model.flush(), isTrue);
   });
 }

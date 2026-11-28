@@ -1,4 +1,4 @@
-// 描述一次宏展开可引用的名字、文本取值以及时间、随机来源。
+// 描述一次宏展开的名字、角色文本、请求模型与输入及词元上限，以及时间和随机来源。
 import 'dart:math';
 
 /// Everything a `{{macro}}` may refer to while one text is being expanded.
@@ -6,6 +6,10 @@ import 'dart:math';
 /// [values] maps a [MacroValue] name to raw text. That text may itself contain
 /// macros; it is expanded when the value is used. A known name without an
 /// entry expands to nothing, so an unset field never leaks its placeholder.
+/// Request values ([MacroValue.model], [MacroValue.input], token limits) are
+/// literal data, never macro source. Input falls back to lastUserMessage only
+/// when absent; an explicitly empty draft stays empty. Limits are non-negative
+/// decimal integers of at most 16 digits, or empty when absent/invalid.
 final class MacroContext {
   MacroContext({
     required this.charName,
@@ -63,8 +67,13 @@ abstract final class MacroValue {
   static const lastMessage = 'lastmessage';
   static const lastUserMessage = 'lastusermessage';
   static const lastCharMessage = 'lastcharmessage';
+  static const model = 'model';
+  static const input = 'input';
+  static const maxPrompt = 'maxprompt';
+  static const maxResponse = 'maxresponse';
 
-  /// Every spelling a card may use, mapped to its canonical name.
+  /// Spellings of recursively expanded text values, mapped to canonical names.
+  /// Literal request values are resolved separately by the expander.
   static const aliases = <String, String>{
     persona: persona,
     description: description,

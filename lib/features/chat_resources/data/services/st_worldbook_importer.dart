@@ -41,7 +41,15 @@ Worldbook importStWorldbook(
   } on FormatException {
     throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
-  final book = stWorldbookIn(root);
+  final book =
+      stWorldbookIn(root) ??
+      (root['character_book'] is Map<String, dynamic>
+          ? root['character_book'] as Map<String, dynamic>
+          : null);
+  final data = root['data'];
+  final embeddedBook =
+      identical(book, root['character_book']) ||
+      (data is Map<String, dynamic> && identical(book, data['character_book']));
   final rawEntries = switch (book?['entries']) {
     final Map<String, dynamic> map => map.entries.toList(),
     final List<dynamic> list => [
@@ -63,16 +71,25 @@ Worldbook importStWorldbook(
     throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
 
-  final projectedName = importLabel(book!['name'], name.isEmpty ? '导入的世界书' : name);
+  final projectedName = importLabel(
+    book!['name'],
+    name.isEmpty ? '导入的世界书' : name,
+  );
   final worldbook = Worldbook(
     id: id ?? newId(),
     name: projectedName,
-    source: WorldbookSource(document: jsonEncode(root), projectedName: projectedName),
+    source: WorldbookSource(
+      document: jsonEncode(embeddedBook ? book : root),
+      projectedName: projectedName,
+    ),
     entries: [
       for (final raw in rawEntries)
         if (raw.value is Map<String, dynamic>)
-          projectStWorldbookEntry(raw.value as Map<String, dynamic>, freshId(),
-              sourceKey: raw.key),
+          projectStWorldbookEntry(
+            raw.value as Map<String, dynamic>,
+            freshId(),
+            sourceKey: raw.key,
+          ),
     ],
   );
   switch (checkWorldbook(worldbook)) {
@@ -138,8 +155,7 @@ WorldbookEntry projectStWorldbookEntry(
     },
     content: text,
     constant: raw['constant'] == true,
-    enabled:
-        disabled is bool ? !disabled : !fromCard || raw['enabled'] == true,
+    enabled: disabled is bool ? !disabled : !fromCard || raw['enabled'] == true,
     order: importBounded(
       raw['order'] ?? raw['insertion_order'],
       WorldbookEntry.defaultOrder,
@@ -188,15 +204,19 @@ WorldbookEntry projectStWorldbookEntry(
       sourceKey: sourceKey,
       position: _externalPosition(raw, extensions),
       recursionDelayLevel: delay is num && delay.isFinite && delay > 0
-          ? delay.clamp(1, WorldbookEntry.maxTiming) : null,
+          ? delay.clamp(1, WorldbookEntry.maxTiming)
+          : null,
       useProbability: field('useProbability', 'useProbability') != false,
       matchSources: {
         for (final source in WorldbookMatchSource.values)
-          if (field(stMatchFields[source]!.$1, stMatchFields[source]!.$2) == true)
+          if (field(stMatchFields[source]!.$1, stMatchFields[source]!.$2) ==
+              true)
             source,
       },
-      automationId: importLine(field('automationId', 'automation_id'),
-          max: ResourceCatalogLimits.keyLength),
+      automationId: importLine(
+        field('automationId', 'automation_id'),
+        max: ResourceCatalogLimits.keyLength,
+      ),
       vectorized: field('vectorized', 'vectorized') == true,
       useGroupScoring: field('useGroupScoring', 'use_group_scoring') == true,
       characterFilter: character.blocked,
@@ -213,7 +233,8 @@ WorldbookEntry projectStWorldbookEntry(
   Map<String, dynamic> raw,
 ) {
   final extensions = raw['extensions'];
-  final value = raw['triggers'] ??
+  final value =
+      raw['triggers'] ??
       (extensions is Map<String, dynamic> ? extensions['triggers'] : null);
   if (value is! List) return (restricted: value != null, names: const []);
   final supported = {
@@ -224,7 +245,8 @@ WorldbookEntry projectStWorldbookEntry(
   final names = <String>{};
   var remainingUnknown = maxNames - supported.length;
   for (final name in value) {
-    if (name is! String || name.isEmpty ||
+    if (name is! String ||
+        name.isEmpty ||
         name.length > ResourceCatalogLimits.keyLength ||
         _controlCharacters.hasMatch(name)) {
       continue;
@@ -242,18 +264,36 @@ WorldbookEntry projectStWorldbookEntry(
 final _controlCharacters = RegExp(r'[\x00-\x1f\x7f]');
 
 const stMatchFields = <WorldbookMatchSource, (String, String)>{
-  WorldbookMatchSource.characterDescription: ('matchCharacterDescription', 'match_character_description'),
-  WorldbookMatchSource.characterPersonality: ('matchCharacterPersonality', 'match_character_personality'),
-  WorldbookMatchSource.characterDepthPrompt: ('matchCharacterDepthPrompt', 'match_character_depth_prompt'),
+  WorldbookMatchSource.characterDescription: (
+    'matchCharacterDescription',
+    'match_character_description',
+  ),
+  WorldbookMatchSource.characterPersonality: (
+    'matchCharacterPersonality',
+    'match_character_personality',
+  ),
+  WorldbookMatchSource.characterDepthPrompt: (
+    'matchCharacterDepthPrompt',
+    'match_character_depth_prompt',
+  ),
   WorldbookMatchSource.scenario: ('matchScenario', 'match_scenario'),
-  WorldbookMatchSource.creatorNotes: ('matchCreatorNotes', 'match_creator_notes'),
-  WorldbookMatchSource.personaDescription: ('matchPersonaDescription', 'match_persona_description'),
+  WorldbookMatchSource.creatorNotes: (
+    'matchCreatorNotes',
+    'match_creator_notes',
+  ),
+  WorldbookMatchSource.personaDescription: (
+    'matchPersonaDescription',
+    'match_persona_description',
+  ),
 };
 
 // Outlet names are identifiers: never truncate or normalize one into another.
-String stWorldbookOutletName(Object? value) => value is String &&
-    value.length <= ResourceCatalogLimits.keyLength &&
-    !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value) ? value : '';
+String stWorldbookOutletName(Object? value) =>
+    value is String &&
+        value.length <= ResourceCatalogLimits.keyLength &&
+        !RegExp(r'[\x00-\x1f\x7f]').hasMatch(value)
+    ? value
+    : '';
 
 WorldbookExternalPosition? _externalPosition(
   Map<String, dynamic> raw,

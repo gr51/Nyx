@@ -54,6 +54,15 @@ class LibraryCharacterTile extends StatelessWidget {
     );
   }
 
+  static String _cleanCardPreview(String raw) {
+    final cleaned = raw
+        .replaceAll(RegExp(r'<[^>]{1,64}>'), ' ')
+        .replaceAll(RegExp(r'\[[^\[\]]{1,48}\]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    return cleaned.isEmpty ? raw.trim() : cleaned;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -66,6 +75,7 @@ class LibraryCharacterTile extends StatelessWidget {
       TestCharacterSource.test => '测试',
     };
     final description = previewCharacterText(card, card.description);
+    final previewText = _cleanCardPreview(description);
     final visibleTags = (tags ?? card.tags).take(3).toList();
 
     return Card(
@@ -162,9 +172,9 @@ class LibraryCharacterTile extends StatelessWidget {
                             ),
                           ],
                         ),
-                        if (description.isNotEmpty)
+                        if (previewText.isNotEmpty)
                           Text(
-                            description,
+                            previewText,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall?.copyWith(

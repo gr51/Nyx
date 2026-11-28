@@ -266,7 +266,7 @@ WorldbookCharacterContext _worldbookCharacter(CharacterCard card) {
       : filename.replaceFirst(_filenameExtension, '');
   return WorldbookCharacterContext(
     name: card.name,
-    aliases: [card.id, if (portrait != null) portrait],
+    aliases: [card.id, ?portrait],
     tags: card.tags,
   );
 }

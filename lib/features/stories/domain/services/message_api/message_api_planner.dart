@@ -29,6 +29,41 @@ final class MessageApiPlanner {
   static const maxTextBytes = 6 * 1024 * 1024;
   final MessageApiProjectionPort projection;
 
+  /// 在同一不可变快照内解析稳定 ID；补丁中的数组下标在此入口不参与定位。
+  MessageApiPlan setByStableId(ChatMessageStream before,
+      Map<String, MessageApiPatch> patches, {
+    required MessageApiViewSource viewSource,
+  }) {
+    _batch(patches.length);
+    viewSource.check(before);
+    return set(before, [
+      for (final entry in patches.entries)
+        _retarget(entry.value, _stableIndex(before, entry.key)),
+    ], viewSource: viewSource);
+  }
+
+  MessageApiPlan deleteByStableId(ChatMessageStream before,
+      List<String> ids, {required MessageApiViewSource viewSource}) {
+    _batch(ids.length, limit: ChatMessageStream.maxMessages);
+    viewSource.check(before);
+    return delete(before, [for (final id in ids) _stableIndex(before, id)],
+      viewSource: viewSource);
+  }
+
+  static int _stableIndex(ChatMessageStream stream, String id) {
+    final index = stream.messages.indexWhere((record) => record.id == id);
+    if (index < 0) messageApiFail(MessageApiError.stale);
+    return index;
+  }
+
+  static MessageApiPatch _retarget(MessageApiPatch patch, int index) =>
+      MessageApiPatch(
+        messageId: index, role: patch.role, name: patch.name,
+        hidden: patch.hidden, message: patch.message, createdAt: patch.createdAt,
+        swipes: patch.swipes, swipeId: patch.swipeId, variables: patch.variables,
+        swipesData: patch.swipesData, swipeInfo: patch.swipeInfo, extra: patch.extra,
+      );
+
   MessageApiPlan set(ChatMessageStream before, List<MessageApiPatch> patches, {
     required MessageApiViewSource viewSource,
   }) =>

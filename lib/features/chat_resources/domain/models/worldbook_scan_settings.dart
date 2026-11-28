@@ -1,4 +1,13 @@
-// 定义世界书默认扫描、递归、字符预算与最低激活数补扫选项，不包含会话状态。
+// 定义世界书扫描、递归、可注入词元预算估算与旧字符预算兼容选项，不包含会话状态。
+import 'package:nyx/domain/services/token_estimator.dart';
+
+/// Deterministic, non-negative cost of expanded entry text, including its
+/// joining newline. This is a local estimate, not provider token usage.
+typedef WorldbookTokenEstimator = int Function(String text);
+
+/// Preserves the UTF-16 contract of persisted session character budgets.
+int worldbookCharacterBudgetCost(String text) => text.length;
+
 final class WorldbookScanSettings {
   const WorldbookScanSettings({
     this.scanDepth = 2,
@@ -6,6 +15,7 @@ final class WorldbookScanSettings {
     this.matchWholeWords = false,
     this.recursive = true,
     this.budget = 32768,
+    this.tokenEstimator = estimateTokens,
     this.minimumActivations = 0,
     this.minimumDepthMax = 0,
   });
@@ -14,8 +24,11 @@ final class WorldbookScanSettings {
   final bool matchWholeWords;
   final bool recursive;
 
-  /// Admission budget in UTF-16 code units, not provider token usage.
+  /// Admission budget in the units returned by [tokenEstimator]. Defaults to
+  /// Nyx's deterministic token estimate; legacy character budgets must select
+  /// [worldbookCharacterBudgetCost] explicitly.
   final int budget;
+  final WorldbookTokenEstimator tokenEstimator;
   final int minimumActivations;
   final int minimumDepthMax;
 }

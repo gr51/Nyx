@@ -2,6 +2,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import '../../../stories/domain/variables/variable_values.dart';
+
 /// 事件总线中带单调递增游标的不可变事件记录。
 final class NyxEventRecord {
   NyxEventRecord({
@@ -10,7 +12,7 @@ final class NyxEventRecord {
     required this.sessionId,
     required Map<String, Object?> payload,
     required this.timestamp,
-  }) : payload = Map.unmodifiable(Map<String, Object?>.from(payload));
+  }) : payload = VariableValues(payload).entries;
 
   final int cursor;
   final String topic;
@@ -48,10 +50,8 @@ final class _BusSubscription {
 
 /// 带最大事件容量上限、支持按游标补发历史事件再转入实时流的事件总线。
 final class NyxEventBus {
-  NyxEventBus({
-    this.maxEvents = defaultMaxEvents,
-    DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now {
+  NyxEventBus({this.maxEvents = defaultMaxEvents, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now {
     if (maxEvents <= 0) {
       throw ArgumentError.value(maxEvents, 'maxEvents', '事件缓冲上限必须大于 0');
     }

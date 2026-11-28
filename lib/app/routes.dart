@@ -1,5 +1,16 @@
 // 集中定义应用二级路由，并为各功能页面注入导航回调与依赖。
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/chat_resources/data/services/preset_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/resource_catalog_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/worldbook_mapper.dart';
+import 'package:nyx/features/library/data/services/character_card_decoder.dart';
+import 'package:nyx/features/library/data/services/character_card_document_editor.dart';
+import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
+import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/appearance/presentation/pages/appearance_hub_page.dart';
 import 'package:nyx/features/appearance/presentation/pages/bubble_layout_page.dart';
 import 'package:nyx/features/appearance/presentation/pages/canvas_settings_page.dart';
@@ -25,14 +36,14 @@ import 'package:nyx/features/model_settings/domain/models/model_configuration.da
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
-import 'package:nyx/features/plugins/domain/repositories/st_extension_diagnosis_repository.dart';
-import 'package:nyx/features/plugins/presentation/pages/st_extension_diagnosis_page.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
-import 'package:nyx/features/tavern_kernel/presentation/pages/compatibility_matrix_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_page.dart';
-import 'package:nyx/features/tavern_kernel/presentation/pages/st_compat_runtime_page.dart';
+import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
+import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 import 'package:nyx/features/appearance/presentation/widgets/theme_token_exchange_sheet.dart';
 import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
@@ -58,8 +69,6 @@ abstract final class NyxRoutes {
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
   static const kernelDiagnosis = '/settings/kernel-diagnosis';
-  static const compatMatrix = '/settings/compat-matrix';
-  static const compatRuntime = '/plugins/compat-runtime';
   static const characters = '/characters';
   static const studio = '/studio';
   static const memory = '/memory';
@@ -73,7 +82,6 @@ abstract final class NyxRoutes {
   static const presets = '/presets';
   static const regex = '/regex';
   static const plugins = '/plugins';
-  static const extensionDiagnosis = '/plugins/extension-check';
   static const quickPhrases = '/quick-phrases';
   static const personas = '/personas';
   static const localAssets = '/local-assets';
@@ -95,9 +103,11 @@ abstract final class NyxRoutes {
     Future<List<CatalogResource>> Function(ResourceKind kind)? onImportResource,
     RegexMatcher? regexMatcher,
     required PluginPackageRepository pluginPackageRepository,
-    StExtensionDiagnosisRepository? stExtensionDiagnosisRepository,
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
+    ChatGenerationRepository? chatGenerationRepository,
+    ChatSessionRepository chatSessionRepository =
+        const LocalChatSessionRepository(),
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
     KernelDiagnosticsViewModel? kernelDiagnostics,
     VoidCallback? onOpenBackup,
@@ -111,6 +121,12 @@ abstract final class NyxRoutes {
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
+    final trashRestorer = _TrashRestorer(
+      characters: characterRepository ?? const LocalCharacterRepository(),
+      sessions: chatSessionRepository,
+      resources: resources,
+    );
+
     Future<List<CatalogResource>> Function()? importOf(ResourceKind kind) =>
         onImportResource == null ? null : () => onImportResource(kind);
 
@@ -124,11 +140,14 @@ abstract final class NyxRoutes {
           onRetrySave: appearance.retrySave,
           onOpenKernelDiagnosis: () =>
               Navigator.of(context).pushNamed(kernelDiagnosis),
-          onOpenBackup: onOpenBackup ??
+          onOpenBackup:
+              onOpenBackup ??
               (backupViewModel == null
                   ? null
                   : () => Navigator.of(context).pushNamed(backup)),
-          onOpenTrash: null,
+          onOpenTrash: trashRepository == null
+              ? null
+              : () => Navigator.of(context).pushNamed(trash),
           onOpenStorage: storageStatsRepository == null
               ? null
               : () => Navigator.of(context).pushNamed(storage),
@@ -136,17 +155,16 @@ abstract final class NyxRoutes {
               ? null
               : () => Navigator.of(context).pushNamed(usageStats),
           onOpenOnboarding: onOpenOnboarding,
-          onOpenCompatibilityMatrix: () =>
-              Navigator.of(context).pushNamed(compatMatrix),
         ),
       ),
       if (backupViewModel != null)
-        backup: (context) => BackupPage(
-          model: backupViewModel,
-          onClose: onCloseBackup,
-        ),
+        backup: (context) =>
+            BackupPage(model: backupViewModel, onClose: onCloseBackup),
       if (trashRepository != null)
-        trash: (context) => TrashPage(repository: trashRepository),
+        trash: (context) => TrashPage(
+          repository: trashRepository,
+          onRestoreItem: trashRestorer.restore,
+        ),
       if (storageStatsRepository != null)
         storage: (context) =>
             StorageManagementPage(repository: storageStatsRepository),
@@ -155,23 +173,8 @@ abstract final class NyxRoutes {
             UsageStatsPage(repository: usageStatsRepository),
       if (memoryRepository != null)
         memory: (context) => MemorySettingsPage(repository: memoryRepository),
-      kernelDiagnosis: (context) => KernelDiagnosisPage(model: kernelDiagnostics),
-      compatMatrix: (context) => CompatibilityMatrixPage(
-        onOpenCompatRuntime: () =>
-            Navigator.of(context).pushNamed(compatRuntime),
-      ),
-      compatRuntime: (context) => StCompatRuntimePage(
-        sessionId: 'global-compat',
-        bundle: null,
-        jsr: null,
-        extensions: const [],
-        buildWebView: (context, _) => const Center(
-          child: Text('请先按需下载兼容包后再启动酒馆兼容页'),
-        ),
-        loadSnapshot: (_) async => null,
-        saveSnapshot: (_) async {},
-        onDownloadBundle: () async {},
-      ),
+      kernelDiagnosis: (context) =>
+          KernelDiagnosisPage(model: kernelDiagnostics),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,
@@ -187,20 +190,16 @@ abstract final class NyxRoutes {
         onOpenPresets: () => Navigator.of(context).pushNamed(presets),
         onOpenRegex: () => Navigator.of(context).pushNamed(regex),
         onOpenPlugins: () => Navigator.of(context).pushNamed(plugins),
-        onOpenCompatRuntime: () =>
-            Navigator.of(context).pushNamed(compatRuntime),
-        onOpenCompatibilityMatrix: () =>
-            Navigator.of(context).pushNamed(compatMatrix),
         onOpenQuickPhrases: () => Navigator.of(context).pushNamed(quickPhrases),
         onOpenPersonas: () => Navigator.of(context).pushNamed(personas),
-        onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
         onOpenAppearance: () =>
             Navigator.of(context).pushNamed(NyxRoutes.appearance),
         onOpenMemory: memoryRepository == null
             ? null
             : () => Navigator.of(context).pushNamed(memory),
-        onOpenResourceBackup: resourceBackupService == null ? null :
-            () => Navigator.of(context).pushNamed(resourceBackup),
+        onOpenResourceBackup: resourceBackupService == null
+            ? null
+            : () => Navigator.of(context).pushNamed(resourceBackup),
       ),
       modelSettings: (context) => ModelSettingsPage(
         repository: modelConnectionRepository,
@@ -216,6 +215,7 @@ abstract final class NyxRoutes {
         onOpenBubbleLayout: () => Navigator.of(context).pushNamed(bubbleLayout),
         onOpenTypography: () => Navigator.of(context).pushNamed(typography),
         onOpenCustomStyle: () => Navigator.of(context).pushNamed(customStyle),
+        onOpenLocalAssets: () => Navigator.of(context).pushNamed(localAssets),
         onOpenTokenExchange: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
@@ -275,16 +275,7 @@ abstract final class NyxRoutes {
       ),
       plugins: (context) => PluginsPage(
         repository: pluginPackageRepository,
-        onDiagnoseExtension: stExtensionDiagnosisRepository == null ? null
-            : () => Navigator.of(context).pushNamed(extensionDiagnosis),
-        onOpenCompatRuntime: () =>
-            Navigator.of(context).pushNamed(compatRuntime),
-        onOpenMatrix: () => Navigator.of(context).pushNamed(compatMatrix),
       ),
-      if (stExtensionDiagnosisRepository != null)
-        extensionDiagnosis: (context) => StExtensionDiagnosisPage(
-          repository: stExtensionDiagnosisRepository,
-        ),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
         pickQuickPhraseImport: pickQuickPhraseImport,
@@ -292,11 +283,156 @@ abstract final class NyxRoutes {
         exportRepository: resourceExportRepository,
       ),
       personas: (context) => PersonasPage(
-        repository: personaRepository, exchange: personaExchange,
+        repository: personaRepository,
+        exchange: personaExchange,
       ),
       localAssets: (context) => LocalAssetsPage(onImport: onImport),
       if (resourceBackupService != null)
-        resourceBackup: (context) => ResourceBackupPage(service: resourceBackupService),
+        resourceBackup: (context) =>
+            ResourceBackupPage(service: resourceBackupService),
     };
+  }
+}
+
+// 快照沿用各仓储的 JSON 格式；只恢复单条资源，不替换目录或默认配置。
+final class _TrashRestorer {
+  const _TrashRestorer({
+    required this.characters,
+    required this.sessions,
+    required this.resources,
+  });
+
+  final CharacterRepository characters;
+  final ChatSessionRepository sessions;
+  final ResourceCatalogRepository resources;
+
+  Future<bool> restore(TrashItem item) async {
+    if (item.isExpired()) return false;
+    // 未知类别由枚举/回收站解码器拒绝；新增类别必须在此显式接线。
+    switch (item.category) {
+      case TrashItemCategory.session:
+        final snapshot = ChatSessionMapper.decode(
+          utf8.encode(jsonEncode(item.payload)),
+          fileId: item.originalId,
+        );
+        final loaded = await sessions.loadAll();
+        for (final current in loaded.sessions) {
+          if (current.id == item.originalId) {
+            return _sameJson(
+              ChatSessionMapper.encode(current),
+              ChatSessionMapper.encode(snapshot),
+            );
+          }
+        }
+        // 无法排除同 ID 损坏记录时，不冒险覆盖现存文档。
+        if (loaded.hasUnreadableRecords) return false;
+        await sessions.save(snapshot);
+        final saved = await sessions.loadAll();
+        return saved.sessions.any(
+          (current) => current.id == item.originalId &&
+              _sameJson(
+                ChatSessionMapper.encode(current),
+                ChatSessionMapper.encode(snapshot),
+              ),
+        );
+      case TrashItemCategory.character:
+        final imported = RegExp(r'^import-[0-9a-f]{64}$');
+        final created = RegExp(r'^[0-9a-f]{32}$');
+        final id = item.originalId;
+        if (imported.stringMatch(id) != id && created.stringMatch(id) != id) {
+          return false;
+        }
+        if (item.payload.containsKey('id') && item.payload['id'] != id) {
+          return false;
+        }
+        final bytes = utf8.encode(jsonEncode(item.payload));
+        final card = decodeCharacterDocument(bytes, id: id);
+        final repository = characters;
+        if (created.stringMatch(id) == id &&
+            repository is RestorableCharacterRepository) {
+          // 仓储在角色锁内校验完整快照并重新激活，避免检查后并发覆盖。
+          final saved = await (repository as RestorableCharacterRepository)
+              .restoreCard(id, bytes);
+          return _sameCharacter(saved.card, card);
+        }
+        for (final current in await characters.loadImported()) {
+          if (current.id == id) return _sameCharacter(current, card);
+        }
+        final SavedCharacter saved;
+        if (imported.stringMatch(id) == id) {
+          // 保留原始扩展；重导接口也负责重新激活软删除的导入卡。
+          final draft = decodeCharacterFile(bytes);
+          saved = await characters.saveImport(CharacterImportDraft(
+            card: card,
+            sourceDocument: bytes,
+            portraitBytes: draft.portraitBytes,
+          ));
+        } else {
+          // saveCard 只保存可编辑投影，不能默默丢弃快照中的扩展或素材。
+          if (!_sameJson(
+            item.payload,
+            jsonDecode(utf8.decode(editCharacterDocument(card))),
+          )) {
+            return false;
+          }
+          // 兼容未实现可选恢复能力的仓储，仍保留旧有无损新建路径。
+          saved = await characters.saveCard(card);
+        }
+        return _sameCharacter(saved.card, card);
+      case TrashItemCategory.worldbook:
+      case TrashItemCategory.regex:
+      case TrashItemCategory.preset:
+        final resource = switch (item.category) {
+          TrashItemCategory.worldbook => WorldbookMapper.decode(item.payload),
+          TrashItemCategory.regex => RegexRuleMapper.decode(item.payload),
+          TrashItemCategory.preset => PresetMapper.decode(item.payload),
+          _ => throw const FormatException('Unsupported trash category'),
+        };
+        ResourceCatalogMapper.validateResource(resource);
+        if (resource.id != item.originalId) return false;
+        final catalog = await resources.load();
+        for (final kind in ResourceKind.values) {
+          for (final current in catalog.resources(kind)) {
+            if (current.id == item.originalId) {
+              return _sameResource(current, resource);
+            }
+          }
+        }
+        // create 保留 ID 并分配新修订；并发同 ID 写入由仓储拒绝。
+        final saved = await resources.create(resource.withRevision(0));
+        return saved.resources(resource.kind).any(
+          (current) => current.id == item.originalId &&
+              _sameResource(current, resource),
+        );
+    }
+  }
+
+  static bool _sameCharacter(CharacterCard a, CharacterCard b) =>
+      a.id == b.id &&
+      sameEditableCharacter(a, b) &&
+      a.hasLorebook == b.hasLorebook &&
+      a.hasEmbeddedScripts == b.hasEmbeddedScripts;
+
+  static bool _sameResource(CatalogResource a, CatalogResource b) =>
+      a.kind == b.kind && _sameJson(_resourceJson(a), _resourceJson(b));
+
+  static Object _resourceJson(CatalogResource resource) => switch (resource) {
+    Preset() => PresetMapper.encode(resource.withRevision(0)),
+    Worldbook() => WorldbookMapper.encode(resource.withRevision(0)),
+    RegexRule() => RegexRuleMapper.encode(resource.withRevision(0)),
+    QuickPhrase() => throw const FormatException('Unsupported trash resource'),
+  };
+
+  static bool _sameJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length && a.keys.every(
+        (key) => b.containsKey(key) && _sameJson(a[key], b[key]),
+      );
+    }
+    if (a is List && b is List) {
+      return a.length == b.length &&
+          a.indexed.every((entry) => _sameJson(entry.$2, b[entry.$1]));
+    }
+    return a == b;
   }
 }

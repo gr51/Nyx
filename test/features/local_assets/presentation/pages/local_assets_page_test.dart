@@ -10,7 +10,7 @@ void main() {
     var imports = 0;
     await _pumpPage(tester, () => imports++);
 
-    expect(find.text('本地资源管理器'), findsOneWidget);
+    expect(find.text('本地背景图库'), findsOneWidget);
     expect(find.text('资源列表'), findsOneWidget);
     expect(find.text('列表为空'), findsOneWidget);
     expect(find.text('indigo_night_mist.webp'), findsNothing);
@@ -43,6 +43,8 @@ Future<void> _pumpPage(WidgetTester tester, VoidCallback onImport) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   tester.view.physicalSize = const Size(640, 1600);
   tester.view.devicePixelRatio = 2;
+  tester.platformDispatcher.textScaleFactorTestValue = 2;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   await tester.pumpWidget(
     MaterialApp(home: LocalAssetsPage(onImport: onImport)),
   );

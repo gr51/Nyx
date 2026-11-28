@@ -52,8 +52,7 @@ abstract interface class KernelMessageHostBridge {
 }
 
 final class KernelWriteLease {
-  KernelWriteLease({KernelWriteLease? parent, bool Function()? isCurrent})
-      : _parent = parent, _isCurrent = isCurrent;
+  KernelWriteLease({this._parent, this._isCurrent});
 
   final KernelWriteLease? _parent;
   final bool Function()? _isCurrent;

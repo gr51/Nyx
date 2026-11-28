@@ -64,6 +64,14 @@ void main() {
     expect(checkRegexRule(rule), isNull);
   });
 
+  test('accepts a large frontend template replacement from a community script', () {
+    final replacement = ''.padRight(267994, 'x');
+    final rule = _import(_script({'replaceString': replacement})).single;
+
+    expect(rule.replacement, replacement);
+    expect(rule.scriptSource?.document, contains(replacement));
+  });
+
   test(
     'a list of scripts becomes as many rules, each with its own identity',
     () {

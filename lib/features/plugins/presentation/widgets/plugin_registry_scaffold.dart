@@ -7,9 +7,6 @@ class PluginRegistryScaffold extends StatelessWidget {
   const PluginRegistryScaffold({
     super.key,
     required this.onImport,
-    this.onDiagnoseExtension,
-    this.onOpenCompatRuntime,
-    this.onOpenMatrix,
     required this.searchField,
     required this.body,
     this.busy = false,
@@ -18,9 +15,6 @@ class PluginRegistryScaffold extends StatelessWidget {
     required this.onRetry,
   });
   final VoidCallback onImport;
-  final VoidCallback? onDiagnoseExtension;
-  final VoidCallback? onOpenCompatRuntime;
-  final VoidCallback? onOpenMatrix;
   final Widget searchField;
   final Widget body;
   final bool busy;
@@ -30,29 +24,17 @@ class PluginRegistryScaffold extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => NyxPageScaffold(
-    title: '插件 (.tpg)',
+    title: '插件中心',
     actions: [
-      if (onOpenCompatRuntime != null)
-        IconButton(
-          tooltip: 'ST 兼容运行时',
-          onPressed: busy ? null : onOpenCompatRuntime,
-          icon: const Icon(Icons.public_rounded),
-        ),
-      if (onOpenMatrix != null)
-        IconButton(
-          tooltip: '兼容矩阵',
-          onPressed: busy ? null : onOpenMatrix,
-          icon: const Icon(Icons.verified_outlined),
-        ),
-      if (onDiagnoseExtension != null)
-        IconButton(
-          tooltip: '检查 ST 扩展',
-          onPressed: busy ? null : onDiagnoseExtension,
-          icon: const Icon(Icons.fact_check_outlined),
-        ),
-      TextButton(
+      FilledButton.tonalIcon(
         onPressed: busy ? null : onImport,
-        child: const Text('安装 .tpg'),
+        icon: const Icon(Icons.add_rounded, size: 18),
+        label: const Text('安装 .tpg'),
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 38),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ),
     ],
     body: Column(

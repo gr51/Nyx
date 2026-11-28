@@ -6,6 +6,7 @@ import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'resource_catalog_mapper.dart';
+import 'resource_catalog_work.dart';
 
 class ResourceCatalogFileStore {
   const ResourceCatalogFileStore();
@@ -78,10 +79,7 @@ class ResourceCatalogFileStore {
     // Re-read after staging. Never replace newly corrupt/unsupported data, or a
     // valid document edited by an out-of-band writer while IO was in flight.
     final current = await read(directory);
-    if (current != null) ResourceCatalogMapper.decode(current);
-    if (!_equal(current, expectedBytes)) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-    }
+    await checkResourceCatalogPublication(current, expectedBytes);
     await _checkDirectory(directory);
     if (await FileSystemEntity.type(pending.path, followLinks: false) !=
         FileSystemEntityType.file) {
@@ -91,14 +89,5 @@ class ResourceCatalogFileStore {
     // committed file first, or degrade a failed rename to copy/delete. Retain
     // the pending document on failure; it may be the only recent edit.
     await pending.rename(File.fromUri(directory.uri.resolve(fileName)).path);
-  }
-
-  bool _equal(Uint8List? a, Uint8List? b) {
-    if (a == null || b == null) return a == null && b == null;
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
   }
 }

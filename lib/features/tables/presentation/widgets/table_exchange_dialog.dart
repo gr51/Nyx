@@ -12,7 +12,7 @@ Future<void> showTableExchangeDialog(
   required bool csv,
   TableDocument? table,
 }) async {
-  if (csv && table == null) return;
+  if (csv && !importing && table == null) return;
   await showDialog<void>(
     context: context,
     barrierDismissible: !importing,
@@ -44,10 +44,12 @@ class _TableExchangeDialog extends StatefulWidget {
 
 class _TableExchangeDialogState extends State<_TableExchangeDialog> {
   final _input = TextEditingController();
+  final _tableName = TextEditingController();
   String? _export;
   String? _error;
   bool _busy = false;
   bool _copied = false;
+  late bool _createNew = widget.table == null;
 
   @override
   void initState() {
@@ -74,13 +76,19 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
       setState(() => _error = '请粘贴要导入的数据');
       return;
     }
+    if (widget.csv && _createNew && _tableName.text.trim().isEmpty) {
+      setState(() => _error = '请输入新表名称');
+      return;
+    }
     setState(() {
       _error = null;
       _busy = true;
     });
-    final saved = widget.csv
-        ? await widget.model.importCsv(widget.table!, _input.text)
-        : await widget.model.importJson(_input.text);
+    final saved = !widget.csv
+        ? await widget.model.importJson(_input.text)
+        : _createNew
+        ? await widget.model.importCsvAsNewTable(_input.text, _tableName.text)
+        : await widget.model.importCsv(widget.table!, _input.text);
     if (!mounted) return;
     if (saved) {
       Navigator.of(context).pop();
@@ -106,6 +114,7 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
   @override
   void dispose() {
     _input.dispose();
+    _tableName.dispose();
     super.dispose();
   }
 
@@ -126,11 +135,32 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.importing) ...[
+                if (widget.csv && widget.table != null)
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('新建表格'),
+                    value: _createNew,
+                    onChanged: _busy
+                        ? null
+                        : (value) => setState(() {
+                            _createNew = value;
+                            _error = null;
+                          }),
+                  ),
                 Text(
-                  widget.csv
-                      ? '将行追加到「${widget.table!.schema.name}」。'
-                      : '导入新表。同 ID 的现有表不会被覆盖。',
+                  !widget.csv
+                      ? '导入新表。同 ID 的现有表不会被覆盖。'
+                      : _createNew
+                      ? '按 CSV 表头新建文本列。导入时保留原始文本。'
+                      : '合并到「${widget.table!.schema.name}」。遇到唯一值冲突会取消整次导入。',
                 ),
+                if (widget.csv && _createNew)
+                  TextField(
+                    controller: _tableName,
+                    enabled: !_busy,
+                    maxLength: 160,
+                    decoration: const InputDecoration(labelText: '新表名称'),
+                  ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _input,

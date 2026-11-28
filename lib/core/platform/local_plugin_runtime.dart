@@ -10,7 +10,10 @@ import 'plugin_generation_request.dart';
 const localPluginViewType = 'app.nyx/local_plugin';
 const localPluginMaxContextUnits = 262144;
 const localPluginCapabilities = {
-  'ui.render', 'storage.local', 'chat.read', localPluginGenerationCapability,
+  'ui.render',
+  'storage.local',
+  'chat.read',
+  localPluginGenerationCapability,
 };
 final localPluginAssetPath = RegExp(
   r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
@@ -132,7 +135,7 @@ class LocalPluginRuntime {
 
   /// 仅由可见 AndroidView 的创建回调调用。
   Future<void> attach(int viewId) async {
-    if (_disposed || _channel != null || !isCurrent()) {
+    if (_disposed || _channel != null || viewId < 0 || !isCurrent()) {
       throw StateError('Plugin view is unavailable');
     }
     final channel = MethodChannel('$localPluginViewType/$viewId');
@@ -153,17 +156,19 @@ class LocalPluginRuntime {
       final snapshot = configuration.capabilities.contains('chat.read')
           ? readContext?.call()
           : null;
-      await channel.invokeMethod<void>('start', {
-        ...configuration._scope(run),
-        'entry': configuration.entry,
-        'css': configuration.css,
-        'files': configuration.files,
-        'capabilities': configuration.capabilities.toList(),
-        'contextJson': snapshot == null
-            ? configuration._contextJson
-            : jsonEncode(snapshot),
-        'initialState': configuration.initialState,
-      });
+      await channel
+          .invokeMethod<void>('start', {
+            ...configuration._scope(run),
+            'entry': configuration.entry,
+            'css': configuration.css,
+            'files': configuration.files,
+            'capabilities': configuration.capabilities.toList(),
+            'contextJson': snapshot == null
+                ? configuration._contextJson
+                : jsonEncode(snapshot),
+            'initialState': configuration.initialState,
+          })
+          .timeout(const Duration(seconds: 15));
     } on Exception {
       if (_live(run)) {
         failure = 'start_failed';
@@ -174,7 +179,18 @@ class LocalPluginRuntime {
 
   Future<Object?> _receive(MethodCall call) async {
     final run = _run;
-    final m = jsonDecode(call.arguments as String) as Map<String, dynamic>;
+    final arguments = call.arguments;
+    if (arguments is! String || arguments.length > localPluginMaxContextUnits) {
+      throw PlatformException(code: 'invalid_parameters');
+    }
+    final Map<String, dynamic> m;
+    try {
+      final decoded = jsonDecode(arguments);
+      if (decoded is! Map<String, dynamic>) throw const FormatException();
+      m = decoded;
+    } on FormatException {
+      throw PlatformException(code: 'invalid_parameters');
+    }
     final cap = m['capability'];
     if (!_live(run) ||
         !configuration.capabilities.contains(cap) ||
@@ -231,7 +247,10 @@ class LocalPluginRuntime {
     }
   }
 
-  Future<Object?> _receiveGeneration(Map<String, Object?> message, int run) async {
+  Future<Object?> _receiveGeneration(
+    Map<String, Object?> message,
+    int run,
+  ) async {
     final method = message['method'];
     final id = message['id'];
     if (id is! int || id <= 0) {
@@ -251,28 +270,42 @@ class LocalPluginRuntime {
     if (_generation != null) throw PlatformException(code: 'generation_busy');
     final PluginGenerationSpec spec;
     try {
-      spec = PluginGenerationSpec.decode(message['config'], raw: method == 'generateRaw');
+      spec = PluginGenerationSpec.decode(
+        message['config'],
+        raw: method == 'generateRaw',
+      );
     } on FormatException {
       throw PlatformException(code: 'invalid_parameters');
     }
     final job = _PluginGenerationRun(id);
     Future<void>? lastDelta;
     _generation = job;
-    bool current() => _live(run) &&
+    bool current() =>
+        _live(run) &&
         _state.value == PluginRuntimeState.ready &&
-        identical(_generation, job) && !job.ended.isCompleted;
+        identical(_generation, job) &&
+        !job.ended.isCompleted;
     try {
-      final text = await handle(PluginGenerationRequest(
-        spec: spec,
-        isCurrent: current,
-        cancelled: job.ended.future,
-        publishDelta: (text) {
-          if (!spec.stream || !current()) return;
-          lastDelta = _channel!.invokeMethod<void>('generationDelta', jsonEncode({
-            ...configuration._scope(run), 'id': id, 'text': text,
-          })).catchError((Object _) {});
-        },
-      ));
+      final text = await handle(
+        PluginGenerationRequest(
+          spec: spec,
+          isCurrent: current,
+          cancelled: job.ended.future,
+          publishDelta: (text) {
+            if (!spec.stream || !current()) return;
+            lastDelta = _channel!
+                .invokeMethod<void>(
+                  'generationDelta',
+                  jsonEncode({
+                    ...configuration._scope(run),
+                    'id': id,
+                    'text': text,
+                  }),
+                )
+                .catchError((Object _) {});
+          },
+        ),
+      );
       await lastDelta;
       if (!current()) throw PlatformException(code: 'generation_cancelled');
       if (text.length > localPluginGenerationOutputLimit) {
@@ -308,16 +341,27 @@ class LocalPluginRuntime {
             (payload.length != 1 || payload['text'] is! String))) {
       throw ArgumentError('Unsupported plugin event');
     }
-    await _channel!.invokeMethod<void>(
-      'event',
-      jsonEncode({
-        ...configuration._scope(run),
-        'name': name,
-        'payload': payload,
-        'capability': 'chat.read',
-      }),
-    );
-    return _live(run);
+    try {
+      await _channel!
+          .invokeMethod<void>(
+            'event',
+            jsonEncode({
+              ...configuration._scope(run),
+              'name': name,
+              'payload': payload,
+              'capability': 'chat.read',
+            }),
+          )
+          .timeout(const Duration(seconds: 10));
+      return _live(run);
+    } on Exception {
+      if (_live(run)) {
+        _cancelGeneration();
+        failure = 'event_failed';
+        _state.value = PluginRuntimeState.failed;
+      }
+      return false;
+    }
   }
 
   void detach() {

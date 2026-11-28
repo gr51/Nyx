@@ -21,8 +21,8 @@ final class KernelResourceService {
     required this.characters,
     required this.personas,
     required this.currentSession,
-    bool Function()? isCurrent,
-  }) : _sessionId = currentSession()?.id, _isCurrent = isCurrent;
+    this._isCurrent,
+  }) : _sessionId = currentSession()?.id;
 
   final ResourceCatalogRepository catalog;
   final CharacterRepository characters;

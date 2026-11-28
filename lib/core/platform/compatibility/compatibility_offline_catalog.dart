@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'compatibility_assets.dart';
+import 'compatibility_script_assets.dart';
 
 /// 表内内容均为本应用源码；没有 jQuery、Vue、Tailwind 或其他第三方替代包。
 /// 只允许登记的精确路径，资源地址由 CompatibilityAssets.resolve 解析。
@@ -20,6 +21,8 @@ pre{white-space:pre-wrap!important;overflow-wrap:anywhere!important}
 
 CompatibilityAssets compatibilityOfflineAssets({
   Map<String, Uint8List> characterResources = const {},
+  CompatibilityScriptManifest reviewedScripts =
+      const CompatibilityScriptManifest.empty(),
 }) => CompatibilityAssets(
   files: {
     for (final entry in compatibilityOfflineTextResources.entries)
@@ -27,4 +30,5 @@ CompatibilityAssets compatibilityOfflineAssets({
     for (final entry in characterResources.entries)
       'character/${entry.key}': entry.value,
   },
+  scriptManifest: reviewedScripts,
 );

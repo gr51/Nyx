@@ -27,13 +27,14 @@ final class KernelDiagnosisPage extends StatelessWidget {
     final state = diagnostics?.state ?? KernelSessionHostState.detached;
     final features = diagnostics?.features ?? const <String>{};
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (theme.brightness == Brightness.dark
-              ? SystemUiOverlayStyle.light
-              : SystemUiOverlayStyle.dark)
-          .copyWith(
-        statusBarColor: Colors.transparent,
-        systemNavigationBarColor: Colors.transparent,
-      ),
+      value:
+          (theme.brightness == Brightness.dark
+                  ? SystemUiOverlayStyle.light
+                  : SystemUiOverlayStyle.dark)
+              .copyWith(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+              ),
       child: Scaffold(
         appBar: AppBar(title: const Text('内核诊断')),
         body: ListView(
@@ -52,11 +53,11 @@ final class KernelDiagnosisPage extends StatelessWidget {
               title: Text(_stateLabel(state)),
               subtitle: switch (state) {
                 KernelSessionHostState.detached ||
-                KernelSessionHostState.closed => const Text('打开一段对话后查看。'),
-                KernelSessionHostState.suspended =>
-                  const Text('返回对话后恢复。'),
-                KernelSessionHostState.failed =>
-                  const Text('内核无法启动，普通聊天不受影响。'),
+                KernelSessionHostState.closed => const Text(
+                  '未挂载独立后台内核。卡片脚本在聊天内按需运行。',
+                ),
+                KernelSessionHostState.suspended => const Text('返回对话后恢复。'),
+                KernelSessionHostState.failed => const Text('内核无法启动，普通聊天不受影响。'),
                 _ => null,
               },
               trailing: diagnostics?.canRetry == true

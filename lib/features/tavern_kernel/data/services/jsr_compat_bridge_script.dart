@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 /// 消息采用 TH include_swipes 形态，message 变量只存于 swipes_data。
-/// 其他变量键为 global/character/preset/chat、script:<id>、extension:<id>。
+/// 其他变量键为 global/character/preset/chat、`script:<id>`、`extension:<id>`。
 /// 宿主须验证 expectedRevision、按 opId 幂等提交并返回递增 revision。
 final class JsrCompatBridgeScript {
   const JsrCompatBridgeScript({this.version = '4.12.2'});
@@ -10,7 +10,52 @@ final class JsrCompatBridgeScript {
   final String version;
   static const protocolVersion = 1;
 
-  String generate({Map<String, Object?> initialState = const {}}) {
+  /// Current card wiring only; these are availability hints, never authorization.
+  /// chat.set still validates fields and source-candidate ownership in the host.
+  /// Message-variable writes are limited to the source message's active swipe.
+  static const cardHostCapabilities = <String, Object>{
+    'state.flush': true,
+    'chat.set': 'partial',
+    'chat.create': false,
+    'chat.delete': false,
+    'chat.rotate': false,
+    'vars.set': 'partial',
+    'vars.read.global': false,
+    'vars.read.character': true,
+    'vars.read.preset': false,
+    'vars.read.chat': true,
+    'vars.read.message': true,
+    'vars.read.script': false,
+    'vars.read.extension': false,
+    'vars.write.global': false,
+    'vars.write.character': false,
+    'vars.write.preset': false,
+    'vars.write.chat': true,
+    'vars.write.message': 'partial',
+    'vars.write.script': false,
+    'vars.write.extension': false,
+    'events.emit': false,
+    'generate.start': false,
+    'generate.raw': false,
+    'generate.cancel': false,
+    'prompt.inject': false,
+    'slash.trigger': false,
+    'worldbook.entries': 'partial',
+    'worldbook.settings': 'partial',
+    'worldbook.character': 'partial',
+    'worldbook.get': 'partial',
+    'worldbook.names': 'partial',
+    'worldbook.characterNames': 'partial',
+    'worldbook.chatName': 'partial',
+  };
+
+  /// Omitted capabilities remain unknown for existing generic transports.
+  /// A caller must explicitly declare its actual dispatch wiring to claim support.
+  /// Values are true (available), false (unavailable), or 'partial' (a subset).
+  String generate({
+    Map<String, Object?> initialState = const {},
+    Map<String, Object> hostCapabilities = const {},
+  }) {
     if (!RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
       throw ArgumentError.value(version, 'version');
     }
@@ -19,6 +64,7 @@ final class JsrCompatBridgeScript {
               'abi': protocolVersion,
               'version': '$version+nyx.compat.1',
               'state': initialState,
+              'hostCapabilities': hostCapabilities,
             })
             .replaceAll('<', r'\u003c')
             .replaceAll('\u2028', r'\u2028')
@@ -37,6 +83,47 @@ if (bridge.abi === config.abi) {
 const clone = value => JSON.parse(JSON.stringify(value));
 const fail = code => { const error = Error(code); error.code = code; throw error; };
 const own = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const sameJson = (a, b) => a === b || (a !== null && b !== null &&
+  typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) &&
+  Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => own(b,key) && sameJson(a[key],b[key])));
+function hostError(value) {
+  if (value instanceof Error) return value;
+  const error = Error(typeof value?.message === 'string' ? value.message : 'host_failure');
+  error.code = typeof value?.code === 'string' ? value.code : 'host_failure';
+  return error;
+}
+const capabilityNames = [
+  'state.flush','chat.set','chat.create','chat.delete','chat.rotate','vars.set','events.emit',
+  'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
+  'worldbook.entries','worldbook.settings','worldbook.character',
+  'worldbook.get','worldbook.names','worldbook.characterNames','worldbook.chatName',
+  ...['global','character','preset','chat','message','script','extension'].flatMap(scope =>
+    ['vars.read.' + scope,'vars.write.' + scope]),
+];
+const declaredCapabilities = Object.freeze({ ...(config.hostCapabilities ?? {}) });
+if (Object.keys(declaredCapabilities).some(key =>
+    !capabilityNames.includes(key) || ![true,false,'partial'].includes(declaredCapabilities[key]))) fail('invalid');
+const capabilities = Object.freeze(Object.fromEntries(capabilityNames.map(key =>
+  [key, !own(declaredCapabilities,key) ? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial' :
+    declaredCapabilities[key] ? 'supported' : 'unsupported'])));
+const partialNotes = {
+  'chat.set': 'Host-validated field subset; data/extra only for the source active candidate; role changes are unavailable.',
+  'vars.set': 'Only chat and source active-message variables may be written.',
+  'vars.write.message': 'Only the source message and its active swipe may be written.',
+  'worldbook.entries': 'Selected session books only; mapped field subset and equality filters; outlet entries unavailable.',
+  'worldbook.settings': 'Session settings subset; no global selections or token-budget equivalence.',
+  'worldbook.character': 'Current character and selected session books only.',
+  'worldbook.get': 'Read-only paged partial DTO for a uniquely named selected session book; complete results limited to 1000 entries/8 MiB/256 pages; no global access or writes.',
+  'worldbook.names': 'Prepared names of selected current-session books only, not a global catalog; no writes.',
+  'worldbook.characterNames': 'Prepared current-character primary/additional selections only; no global access or writes.',
+  'worldbook.chatName': 'Prepared current-chat selection only when explicitly available; no global access or writes.',
+};
+const capabilityDetails = Object.freeze(Object.fromEntries(Object.keys(partialNotes)
+  .filter(key => capabilities[key] === 'partial').map(key => [key,partialNotes[key]])));
+function requireCapability(name) {
+  requireLive();
+  if (capabilities[name] === 'unsupported') fail('unsupported');
+}
 function safe(value) {
   if (!value || typeof value !== 'object') return;
   for (const key of Object.keys(value)) {
@@ -67,16 +154,45 @@ function message(value) {
 function snapshot(value) {
   const revision = integer(value.revision ?? 0);
   if (revision < 0 || !Array.isArray(value.messages ?? [])) fail('invalid');
-  return { revision, messages: (value.messages ?? []).map(message), variables: record(value.variables ?? {}),
-    context: record(value.context ?? {}) };
+  const context = record(value.context ?? {});
+  // A native frame has its canonical index before the first author script runs.
+  // Seed it before revision comparison, not through a same-revision reset.
+  if (own(window, '__nyxCardMessageIndex')) {
+    const floor = window.__nyxCardMessageIndex;
+    if (Number.isSafeInteger(floor) && floor >= 0) context.message_id = floor;
+    else delete context.message_id;
+  }
+  return { revision, messages: (value.messages ?? []).map(message), variables: record(value.variables ?? {}), context };
 }
 let state = snapshot(config.state), committed = clone(state), sequence = 0, mutation = 0;
-let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0;
+let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null;
 const listeners = new Map(), generations = new Map(), prompts = new Map(), reservations = new Map();
+const requests = new Set();
 const requireLive = () => { if (closed) fail('unavailable'); if (fault) throw fault; };
-const request = (method, params = {}) => { requireLive(); return Promise.resolve(bridge.request(method, clone(params))); };
+// signal 属于可选 transport 参数，不序列化到 RPC；真正取消和租约验证仍由宿主负责。
+async function request(method, params = {}, {signal} = {}) {
+  requireCapability(method);
+  if (signal?.aborted) fail('cancelled');
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const abort = () => controller?.abort();
+  if (controller) requests.add(controller);
+  signal?.addEventListener('abort', abort, {once: true});
+  try {
+    const result = await bridge.request(method, clone(params), {signal: controller?.signal ?? signal});
+    requireLive();
+    if (signal?.aborted) fail('cancelled');
+    return result;
+  } catch (error) {
+    requireLive();
+    if (signal?.aborted) fail('cancelled');
+    throw hostError(error);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    if (controller) requests.delete(controller);
+  }
+}
 function write(method, params, apply) {
-  requireLive();
+  requireCapability(method);
   if (outstanding >= 128) fail('limit');
   const next = clone(state); apply(next);
   const encoded = clone(params), after = snapshot(next);
@@ -90,18 +206,24 @@ function write(method, params, apply) {
     committed = { ...after, revision: ack.revision };
     state.revision = ack.revision;
   }).catch(error => {
-    fault = error instanceof Error ? error : Error('host_failure');
+    fault = fault ?? hostError(error);
     state = clone(committed); mutation++;
     throw fault;
-  }).finally(() => { outstanding--; });
+  }).finally(() => { outstanding--; applyPendingSnapshot(); });
   // void API 的持久化错误由 flush、后续调用和诊断统一暴露。
   tail = pending.catch(() => {});
   return pending;
 }
-async function flush() {
-  let pending;
-  do { pending = tail; await pending; requireLive(); } while (pending !== tail);
-  await request('state.flush', { revision: committed.revision });
+async function flush({signal} = {}) {
+  for (;;) {
+    requireLive();
+    if (signal?.aborted) fail('cancelled');
+    const pending = tail;
+    await pending; requireLive();
+    if (pending !== tail) continue;
+    await request('state.flush', { revision: committed.revision }, {signal});
+    if (pending === tail) return;
+  }
 }
 function index(value, length = state.messages.length, boundary = false) {
   let result = integer(value);
@@ -110,6 +232,7 @@ function index(value, length = state.messages.length, boundary = false) {
   return result;
 }
 function range(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') fail('invalid');
   const text = String(value).replace(/\{\{lastMessageId\}\}/gi, String(state.messages.length - 1));
   const parts = text.match(/^\s*(-?\d+)(?:\s*-\s*(-?\d+))?\s*$/);
   if (!parts) fail('invalid');
@@ -118,9 +241,11 @@ function range(value) {
 }
 function getChatMessages(value, options = {}) {
   requireLive();
+  options = record(options);
   const [begin, end] = range(value);
   if (!['all','system','assistant','user'].includes(options.role ?? 'all') ||
-      !['all','hidden','unhidden'].includes(options.hide_state ?? 'all')) fail('invalid');
+      !['all','hidden','unhidden'].includes(options.hide_state ?? 'all') ||
+      (options.include_swipes !== undefined && typeof options.include_swipes !== 'boolean')) fail('invalid');
   return state.messages.flatMap((entry, id) => {
     if (id < begin || id > end || (options.role && options.role !== 'all' && options.role !== entry.role) ||
         (options.hide_state === 'hidden' && !entry.is_hidden) ||
@@ -211,8 +336,14 @@ function target(option = { type: 'chat' }, reading = false) {
 }
 function variableKey(t) { return t.type === 'script' || t.type === 'extension' ? t.type + ':' + t[t.type + '_id'] : t.type; }
 function readVariables(t) { return t.type === 'message' ? (t.message_id === null ? {} : state.messages[t.message_id].swipes_data[t.swipe_id]) : state.variables[variableKey(t)] ?? {}; }
-function getVariables(option) { requireLive(); return clone(readVariables(target(option, true))); }
+function getVariables(option) {
+  requireLive();
+  const t = target(option, true);
+  requireCapability('vars.read.' + t.type);
+  return clone(readVariables(t));
+}
 function replaceAt(variables, t) {
+  requireCapability('vars.write.' + t.type);
   const value = record(variables);
   write('vars.set', { target: t, variables: value }, next => {
     if (t.type === 'message') next.messages[t.message_id].swipes_data[t.swipe_id] = value;
@@ -223,24 +354,36 @@ function replaceVariables(variables, option) { replaceAt(variables, target(optio
 function updateVariablesWith(updater, option) {
   requireLive();
   if (typeof updater !== 'function') fail('invalid');
-  const t = target(option), before = mutation, updated = updater(getVariables(option));
+  const t = target(option);
+  requireCapability('vars.read.' + t.type);
+  requireCapability('vars.write.' + t.type);
+  requireCapability('vars.set');
+  // latest 的读取可跳过隐藏楼层，但读改写必须固定为同一个写入目标。
+  const before = mutation, updated = updater(clone(readVariables(t)));
   const publish = value => {
     requireLive(); if (before !== mutation) fail('stale');
     replaceAt(value, t); return clone(value);
   };
   return updated && typeof updated.then === 'function' ? Promise.resolve(updated).then(publish) : publish(updated);
 }
-function merge(lhs, rhs) {
+function merge(lhs, rhs, defaults = false) {
   Object.keys(rhs).forEach(key => {
     const value = rhs[key];
-    lhs[key] = value && typeof value === 'object' && !Array.isArray(value) ?
-      merge(lhs[key] && typeof lhs[key] === 'object' && !Array.isArray(lhs[key]) ? lhs[key] : {}, value) : clone(value);
+    if (value && typeof value === 'object') {
+      const compatible = lhs[key] && typeof lhs[key] === 'object' && Array.isArray(lhs[key]) === Array.isArray(value);
+      if (compatible || !defaults || !own(lhs,key))
+        lhs[key] = merge(compatible ? lhs[key] : Array.isArray(value) ? [] : {}, value, defaults);
+    } else if (!defaults || !own(lhs,key)) lhs[key] = clone(value);
   });
   return lhs;
 }
 function insertOrAssignVariables(variables, option) {
   const value = record(variables);
   return updateVariablesWith(old => merge(old, value), option);
+}
+function insertVariables(variables, option) {
+  const value = record(variables);
+  return updateVariablesWith(old => merge(old, value, true), option);
 }
 function deleteVariable(path, option) {
   if (typeof path !== 'string' || !path) fail('invalid');
@@ -268,13 +411,29 @@ function eventOn(type, listener, once = false) {
   return { stop: () => eventRemoveListener(type, listener) };
 }
 function eventOnce(type, listener) { return eventOn(type, listener, true); }
+function reorderListener(type, listener, first) {
+  const result = eventOn(type,listener), entries = listeners.get(type);
+  const at = entries.findIndex(entry => entry.listener === listener);
+  const [entry] = entries.splice(at,1);
+  if (first) entries.unshift(entry); else entries.push(entry);
+  return result;
+}
+function eventMakeFirst(type, listener) { return reorderListener(type,listener,true); }
+function eventMakeLast(type, listener) { return reorderListener(type,listener,false); }
 function eventRemoveListener(type, listener) {
   const entries = (listeners.get(type) ?? []).filter(entry => entry.listener !== listener);
   if (entries.length) listeners.set(type, entries); else listeners.delete(type);
 }
+function eventClearAll() { listeners.clear(); }
+function eventClearEvent(type) { listeners.delete(type); }
+function eventClearListener(listener) {
+  for (const type of listeners.keys()) eventRemoveListener(type,listener);
+}
 async function dispatch(type, args, wait) {
+  if (closed) return;
   if (type === 'chat_id_changed') { prompts.clear(); reservations.clear(); }
   for (const entry of [...(listeners.get(type) ?? [])]) {
+    if (closed) return;
     if (!(listeners.get(type) ?? []).includes(entry)) continue;
     if (entry.once) eventRemoveListener(type, entry.listener);
     try {
@@ -284,13 +443,13 @@ async function dispatch(type, args, wait) {
   }
 }
 async function eventEmit(type, ...args) {
-  requireLive();
+  requireAuthorEvent(type);
   await dispatch(type, args, true);
   await request('events.emit', { event: type, args, awaitListeners: true });
 }
 // 上游名称中的 AndWait 实际同步启动监听器；异步等待由 eventEmit 提供。
 function eventEmitAndWait(type, ...args) {
-  requireLive();
+  requireAuthorEvent(type);
   void dispatch(type, args, false);
   request('events.emit', { event: type, args, awaitListeners: false }).catch(() => {});
 }
@@ -322,8 +481,21 @@ const iframe_events = Object.freeze({
   STREAM_TOKEN_RECEIVED_FULLY: 'js_stream_token_received_fully',
   STREAM_TOKEN_RECEIVED_INCREMENTALLY: 'js_stream_token_received_incrementally', GENERATION_ENDED: 'js_generation_ended',
 });
+const hostEventNames = new Set([...Object.values(tavern_events), ...Object.values(iframe_events)]);
+function requireAuthorEvent(type) {
+  requireCapability('events.emit');
+  if (typeof type !== 'string' || !type) fail('invalid');
+  // Event declarations are listener names, never authority to manufacture host
+  // lifecycle. Only lexical dispatch from the real bridge state may deliver them.
+  if (hostEventNames.has(type) || type.startsWith('js_generation_')) fail('unsupported');
+}
+function dispatchAuthorEvent(type, args, wait = true) {
+  requireAuthorEvent(type);
+  if (!Array.isArray(args) || typeof wait !== 'boolean') fail('invalid');
+  return dispatch(type, args, wait);
+}
 function injectPrompts(values, options = {}) {
-  requireLive();
+  requireCapability('prompt.inject');
   if (!Array.isArray(values)) fail('invalid');
   const entries = values.map(value => {
     const { filter, ...serializable } = value;
@@ -337,18 +509,21 @@ function injectPrompts(values, options = {}) {
   return { uninject: () => uninjectPrompts(entries.map(entry => entry.id)) };
 }
 function uninjectPrompts(ids) {
-  requireLive();
+  requireCapability('prompt.inject');
   if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) fail('invalid');
   ids.forEach(id => { prompts.delete(id); reservations.delete(id); });
 }
 async function generateUsing(method, input = {}) {
-  requireLive();
+  requireCapability(method);
   const config = record(input), id = config.generation_id ?? ('nyx-' + (++sequence));
   if (typeof id !== 'string' || !id || generations.has(id)) fail('invalid');
   config.generation_id = id;
   let rejectCancellation;
   const cancellation = new Promise((_, reject) => { rejectCancellation = reject; });
-  const token = { cancelled: false, cancel: () => rejectCancellation(Error('cancelled')) };
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const token = { cancelled: false, cancel: () => {
+    controller?.abort(); rejectCancellation(Object.assign(Error('cancelled'), {code: 'cancelled'}));
+  } };
   generations.set(id, token);
   const run = async () => {
     // 与 TH 一样，生成请求事件可直接修改本次配置。
@@ -369,15 +544,12 @@ async function generateUsing(method, input = {}) {
       } else if (reservations.get(entry.id) === token) reservations.delete(entry.id);
     }
     if (token.cancelled) fail('cancelled');
-    await flush();
-    if (token.cancelled) fail('cancelled');
-    await dispatch(iframe_events.GENERATION_STARTED, [id], true);
+    await flush({signal: controller?.signal});
     if (token.cancelled) fail('cancelled');
     consumed.forEach(entry => { if (prompts.get(entry.id) === entry) prompts.delete(entry.id); });
-    const result = await request(method, { config, injectedPrompts: injected });
+    // STARTED/ENDED 只能由真实宿主生命周期推送，发出请求不等于已开始生成。
+    const result = await request(method, { config, injectedPrompts: injected }, {signal: controller?.signal});
     if (token.cancelled) fail('cancelled');
-    const text = typeof result === 'string' ? result : result?.content ?? '';
-    await dispatch(iframe_events.GENERATION_ENDED, [text,id], true);
     return result;
   };
   try {
@@ -388,7 +560,7 @@ async function generateUsing(method, input = {}) {
   }
 }
 function stopGenerationById(id) {
-  requireLive();
+  requireCapability('generate.cancel');
   const token = generations.get(id);
   if (!token || token.cancelled) return false;
   token.cancelled = true; token.cancel();
@@ -411,17 +583,145 @@ function substitudeMacros(text) {
     return key === undefined ? whole : String(known[key]);
   });
 }
+function validWorldbookName(name) {
+  return typeof name === 'string' && name.trim().length > 0 && name.length <= 4096 && !name.includes('\u0000');
+}
+function selectedWorldbooks(capability) {
+  requireCapability(capability);
+  const books = state.context.worldbooks;
+  if (!books || books.status !== 'ready' || !Array.isArray(books.names) ||
+      books.names.some(name => !validWorldbookName(name)) ||
+      new Set(books.names).size !== books.names.length) fail('unavailable');
+  return books;
+}
+function requireCurrentWorldbookScope(scope) {
+  requireLive();
+  if (scope !== 'current') fail('unavailable');
+}
+function getWorldbookNames() {
+  return clone(selectedWorldbooks('worldbook.names').names);
+}
+function getCharWorldbookNames(scope = 'current') {
+  requireCurrentWorldbookScope(scope);
+  const books = selectedWorldbooks('worldbook.characterNames'), character = books.character;
+  if (!character || typeof character !== 'object' || Array.isArray(character) ||
+      !(character.primary === null || validWorldbookName(character.primary)) ||
+      !Array.isArray(character.additional) || character.additional.some(name => !validWorldbookName(name))) fail('unavailable');
+  const selected = [...(character.primary === null ? [] : [character.primary]), ...character.additional];
+  if (new Set(selected).size !== selected.length || selected.some(name => !books.names.includes(name))) fail('unavailable');
+  return clone({primary: character.primary, additional: character.additional});
+}
+function getChatWorldbookName(scope = 'current') {
+  requireCurrentWorldbookScope(scope);
+  const books = selectedWorldbooks('worldbook.chatName'), chat = books.chat;
+  if (!chat || chat.status !== 'ready' || !(chat.name === null ||
+      (validWorldbookName(chat.name) && books.names.includes(chat.name)))) fail('unavailable');
+  return chat.name;
+}
+// Bound even a misbehaving transport before retaining a page. Do not execute
+// accessors/toJSON or accept cyclic/non-JSON values from a custom generic host.
+function worldbookPage(input) {
+  const pageBytes = 256 * 1024, encoder = new TextEncoder(), ancestors = new Set();
+  let nodes = 0, usedBytes = 0;
+  const charge = value => {
+    usedBytes += encoder.encode(JSON.stringify(value)).length;
+    if (usedBytes > pageBytes) fail('limit');
+  };
+  function copy(value, depth) {
+    if (++nodes > 16384 || depth > 24) fail('limit');
+    if (value === null || typeof value === 'boolean') { charge(value); return value; }
+    if (typeof value === 'string') {
+      if (value.length > pageBytes) fail('limit');
+      charge(value); return value;
+    }
+    if (typeof value === 'number' && Number.isFinite(value)) { charge(value); return value; }
+    if (!value || typeof value !== 'object' || ancestors.has(value)) fail('invalid');
+    ancestors.add(value);
+    const array = Array.isArray(value), result = array ? [] : {};
+    const keys = Reflect.ownKeys(value);
+    if (array && (value.length > 16384 || keys.length !== value.length + 1 ||
+        Array.from({length: value.length}, (_, index) => String(index)).some(key => !own(value,key)))) fail('invalid');
+    usedBytes += 2;
+    for (const key of keys) {
+      if (array && key === 'length') continue;
+      const descriptor = Object.getOwnPropertyDescriptor(value,key);
+      if (typeof key !== 'string' || ['__proto__','prototype','constructor'].includes(key) ||
+          !descriptor.enumerable || !own(descriptor,'value')) fail('invalid');
+      if (!array) charge(key);
+      result[key] = copy(descriptor.value, depth + 1);
+    }
+    ancestors.delete(value);
+    return result;
+  }
+  const page = copy(input, 0);
+  if (!page || typeof page !== 'object' || Array.isArray(page) || Object.keys(page).length !== 4 ||
+      !['entries','nextOffset','total','revision'].every(key => own(page,key))) fail('invalid');
+  if (encoder.encode(JSON.stringify(page)).length > pageBytes) fail('limit');
+  return page;
+}
+async function getWorldbook(name) {
+  requireCapability('worldbook.get');
+  if (!validWorldbookName(name)) fail('invalid');
+  const before = clone(selectedWorldbooks('worldbook.get'));
+  if (!before.names.includes(name)) fail('unavailable');
+  const entries = [], uids = new Set(), encoder = new TextEncoder();
+  let offset = 0, revision, total, bytes = 2;
+  const checkSelection = () => {
+    if (!sameJson(before, selectedWorldbooks('worldbook.get'))) fail('stale');
+  };
+  for (let count = 0; count < 256; count++) {
+    checkSelection();
+    const page = worldbookPage(await request('worldbook.get', {
+      name, offset, ...(revision === undefined ? {} : {revision}),
+    }));
+    checkSelection();
+    if (!Array.isArray(page.entries) || page.entries.length > 64 ||
+        !Number.isSafeInteger(page.total) || page.total < 0 ||
+        typeof page.revision !== 'string' || !page.revision.length ||
+        page.revision.length > 256 || page.revision.includes('\u0000')) fail('invalid');
+    if (page.total > 1000) fail('limit');
+    if (revision === undefined) { revision = page.revision; total = page.total; }
+    else if (revision !== page.revision || total !== page.total) fail('stale');
+    const end = offset + page.entries.length;
+    if (end > total || (page.nextOffset === null ? end !== total :
+        !Number.isSafeInteger(page.nextOffset) || page.nextOffset !== end || end >= total || end === offset)) fail('invalid');
+    for (const entry of page.entries) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+          !Number.isSafeInteger(entry.uid) || entry.uid < 0 || uids.has(entry.uid)) fail('invalid');
+      bytes += encoder.encode(JSON.stringify(entry)).length + (entries.length ? 1 : 0);
+      if (bytes > 8 * 1024 * 1024 || entries.length >= 1000) fail('limit');
+      uids.add(entry.uid); entries.push(entry);
+    }
+    if (page.nextOffset === null) return entries;
+    offset = page.nextOffset;
+  }
+  fail('limit');
+}
+function unsupportedWorldbookOperation() {
+  requireLive();
+  fail('unsupported');
+}
 const api = {
   getTavernHelperVersion: () => config.version,
+  getNyxCapabilities: () => capabilities,
+  getNyxCapabilityDetails: () => capabilityDetails,
+  getNyxBridgeState: () => Object.freeze({
+    lifecycle: closed ? 'closed' : fault ? 'failed' : 'ready', capabilities, capabilityDetails,
+  }),
   getChatMessages, setChatMessages, createChatMessages, deleteChatMessages, rotateChatMessages,
-  getVariables, replaceVariables, insertOrAssignVariables, updateVariablesWith, deleteVariable,
-  eventOn, eventOnce, eventEmit, eventEmitAndWait, eventRemoveListener, tavern_events, iframe_events,
+  getVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
+  eventOn, eventOnce, eventMakeFirst, eventMakeLast, eventEmit, eventEmitAndWait,
+  eventRemoveListener, eventClearEvent, eventClearListener, eventClearAll, tavern_events, iframe_events,
   generate: input => generateUsing('generate.start',input), generateRaw: input => generateUsing('generate.raw',input),
   stopGenerationById, injectPrompts, uninjectPrompts, substitudeMacros,
-  triggerSlash: async command => { await flush(); return request('slash.trigger',{ command }); },
+  triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command }); },
   getLorebookEntries: (name, options = {}) => request('worldbook.entries',{ name, options }),
   getLorebookSettings: () => request('worldbook.settings'),
   getCharLorebooks: (options = {}) => request('worldbook.character',{ options }),
+  getWorldbookNames, getCharWorldbookNames, getChatWorldbookName, getWorldbook,
+  getGlobalWorldbookNames: unsupportedWorldbookOperation,
+  replaceWorldbook: async () => unsupportedWorldbookOperation(),
+  updateWorldbookWith: async () => unsupportedWorldbookOperation(),
   getLastMessageId: () => state.messages.length-1,
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
   getScriptId: () => state.context.script_id ?? fail('unavailable'),
@@ -430,10 +730,26 @@ Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
 const attachedFrames = new WeakSet();
 function attachFrame(frame) {
-  if (attachedFrames.has(frame.document)) return;
+  if (frame === window || attachedFrames.has(frame.document)) return;
   attachedFrames.add(frame.document);
   const owned = new Map();
-  const frameName = () => frame.frameElement?.id || frame.name || '';
+  const cachedId = frame.frameElement?.id || frame.__TH_IFRAME_ID || frame.name || '';
+  if (cachedId) {
+    frame.__TH_IFRAME_ID = cachedId;
+    if (!frame.name) frame.name = cachedId;
+  }
+  frame.__VUE_PROD_DEVTOOLS__ = true;
+  frame.__VUE_OPTIONS_API__ = true;
+  frame.__VUE_PROD_HYDRATION_MISMATCH_DETAILS__ = false;
+  const mvuDescriptor = Object.getOwnPropertyDescriptor(frame,'Mvu');
+  if (!mvuDescriptor || mvuDescriptor.configurable) {
+    Object.defineProperty(frame,'Mvu', {
+      configurable: true,
+      get: () => { try { return window.Mvu; } catch (_) { return undefined; } },
+      set: () => {},
+    });
+  }
+  const frameName = () => frame.frameElement?.id || frame.__TH_IFRAME_ID || frame.name || '';
   const scriptId = () => {
     const parts = frameName().split('--');
     return parts[0] === 'TH-script' && parts.length >= 3 ? parts[parts.length-1] : api.getScriptId();
@@ -443,20 +759,30 @@ function attachFrame(frame) {
     const entries = owned.get(type), wrapped = entries?.get(listener);
     if (wrapped) { eventRemoveListener(type,wrapped); entries.delete(listener); }
   };
-  const listen = (type, listener, once) => {
+  const listen = (type, listener, once, order) => {
     if (typeof listener !== 'function') fail('invalid');
     let entries = owned.get(type);
     if (!entries) { entries = new Map(); owned.set(type,entries); }
     if (!entries.has(listener)) {
       const wrapped = (...args) => { if (once) stop(type,listener); return listener(...args); };
-      entries.set(listener,wrapped); eventOn(type,wrapped,once);
+      eventOn(type,wrapped,once); entries.set(listener,wrapped);
     }
+    if (order) reorderListener(type,entries.get(listener),order === 'first');
     return { stop: () => stop(type,listener) };
+  };
+  const clearOwned = () => {
+    owned.forEach((entries,type) => entries.forEach((_,listener) => stop(type,listener)));
+    owned.clear();
   };
   const scoped = { ...api,
     eventOn: (type,listener) => listen(type,listener,false),
     eventOnce: (type,listener) => listen(type,listener,true),
+    eventMakeFirst: (type,listener) => listen(type,listener,false,'first'),
+    eventMakeLast: (type,listener) => listen(type,listener,false,'last'),
     eventRemoveListener: stop,
+    eventClearEvent: type => { owned.get(type)?.forEach((_,listener) => stop(type,listener)); owned.delete(type); },
+    eventClearListener: listener => { owned.forEach((_,type) => stop(type,listener)); },
+    eventClearAll: clearOwned,
     getScriptId: scriptId,
     getCurrentMessageId: () => {
       const parts = frameName().split('--'), id = Number(parts[1]);
@@ -465,33 +791,134 @@ function attachFrame(frame) {
     getVariables: value => getVariables(option(value)),
     replaceVariables: (value,where) => replaceVariables(value,option(where)),
     insertOrAssignVariables: (value,where) => insertOrAssignVariables(value,option(where)),
+    insertVariables: (value,where) => insertVariables(value,option(where)),
     updateVariablesWith: (updater,where) => updateVariablesWith(updater,option(where)),
     deleteVariable: (path,where) => deleteVariable(path,option(where)),
   };
   Object.assign(frame,scoped); frame.TavernHelper = Object.assign(frame.TavernHelper ?? {},scoped);
   frame.__nyxCompatBridge = bridge;
+  const doc = frame.document;
+  let observer = null, scheduled = null, hidden = false, lastHeight = -1;
+  const measure = () => {
+    scheduled = null;
+    if (hidden || !doc.body) return;
+    const height = Math.ceil(doc.body.scrollHeight);
+    if (!Number.isFinite(height) || height <= 0 || height === lastHeight) return;
+    const element = frame.frameElement;
+    if (!element) return;
+    lastHeight = height;
+    element.style.height = height + 'px';
+  };
+  const schedule = () => {
+    if (hidden || scheduled !== null) return;
+    scheduled = typeof frame.requestAnimationFrame === 'function' ?
+      frame.requestAnimationFrame(measure) : frame.setTimeout(measure,16);
+  };
+  const observe = () => {
+    if (hidden || !doc.body) return;
+    if (typeof frame.ResizeObserver === 'function') {
+      observer = new frame.ResizeObserver(schedule);
+      observer.observe(doc.body);
+    }
+    schedule();
+  };
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded',observe,{once:true});
+  else observe();
+  frame.addEventListener('load',schedule);
+  frame.addEventListener('resize',schedule);
   frame.addEventListener('pagehide', () => {
-    owned.forEach((entries,type) => entries.forEach((_,listener) => stop(type,listener)));
-    owned.clear();
+    scoped.eventClearAll();
+    hidden = true;
+    observer?.disconnect();
+    if (scheduled !== null) {
+      if (typeof frame.cancelAnimationFrame === 'function') frame.cancelAnimationFrame(scheduled);
+      else frame.clearTimeout(scheduled);
+    }
+    doc.removeEventListener('DOMContentLoaded',observe);
+    frame.removeEventListener('load',schedule);
+    frame.removeEventListener('resize',schedule);
   }, { once:true });
 }
+// srcdoc 不经过 WebView 资源拦截，须在卡片首段脚本之前建立帧作用域。
+function iframePredefineScript() {
+  return '<script data-nyx-predefine>try{parent.__nyxCompatBridge.attachFrame(window);}catch(_){}<' + '/script>';
+}
+const srcdocDescriptor = Object.getOwnPropertyDescriptor(window.HTMLIFrameElement?.prototype ?? {},'srcdoc');
+const nativeSetAttribute = window.Element?.prototype.setAttribute;
+const withPredefine = value => {
+  const html = String(value), predefine = iframePredefineScript();
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  const at = head ? head.index + head[0].length : doctype ? doctype[0].length : 0;
+  return html.slice(0,at) + predefine + html.slice(at);
+};
+if (srcdocDescriptor?.set && srcdocDescriptor.configurable && nativeSetAttribute) {
+  Object.defineProperty(window.HTMLIFrameElement.prototype,'srcdoc', {
+    ...srcdocDescriptor,
+    set(value) { srcdocDescriptor.set.call(this,withPredefine(value)); },
+  });
+  window.Element.prototype.setAttribute = function(name,value) {
+    if (this instanceof window.HTMLIFrameElement && String(name).toLowerCase() === 'srcdoc')
+      return nativeSetAttribute.call(this,name,withPredefine(value));
+    return nativeSetAttribute.apply(this,arguments);
+  };
+}
+// 共享宿主只推送权威快照；等待本帧写回确认，不能覆盖仍在排队的乐观操作。
+function applyPendingSnapshot() {
+  if (closed || outstanding || !pendingSnapshot) return;
+  const next = pendingSnapshot; pendingSnapshot = null;
+  if (next.revision <= committed.revision) return;
+  const previous = committed;
+  state = next; committed = clone(next); mutation++;
+  for (let i = 0; i < next.messages.length; i++) {
+    const before = previous.messages[i], after = next.messages[i];
+    if (!before) {
+      void dispatch(after.role === 'user' ? 'message_sent' : 'message_received', [i], false);
+    } else if (!sameJson(before,after)) {
+      if (before.swipe_id !== after.swipe_id) void dispatch('message_swiped', [i], false);
+      void dispatch('message_updated', [i], false);
+    }
+  }
+  if (previous.messages.length > next.messages.length)
+    void dispatch('message_deleted', [next.messages.length], false);
+}
+function syncSnapshot(value) {
+  if (closed) return false;
+  const next = snapshot(value);
+  if (next.revision < committed.revision ||
+      (pendingSnapshot && next.revision < pendingSnapshot.revision)) return false;
+  if (next.revision === committed.revision) return sameJson(next,committed);
+  if (pendingSnapshot && next.revision === pendingSnapshot.revision) return sameJson(next,pendingSnapshot);
+  pendingSnapshot = next;
+  applyPendingSnapshot();
+  return true;
+}
 Object.assign(bridge, {
-  abi: config.abi, compatibility: 'nyx', api, flush, attachFrame,
+  abi: config.abi, compatibility: 'nyx', capabilities, capabilityDetails, api, flush, attachFrame, syncSnapshot,
   getSnapshot: () => clone(state),
   // 写入尚未确认时不可用外部快照覆盖乐观操作；宿主应稍后重试。
   reset: value => {
     if (closed || outstanding) fail('busy');
     const next = snapshot(value);
-    if (next.revision < committed.revision) fail('stale');
+    if (next.revision < committed.revision ||
+        (next.revision === committed.revision && !sameJson(next,committed))) fail('stale');
+    pendingSnapshot = null;
     state = next; committed = clone(next); fault = null; mutation++;
   },
-  dispatch: (type,args,wait = true) => dispatch(type,args,wait),
+  // Backward-compatible local author event delivery, not a trusted host port.
+  dispatch: dispatchAuthorEvent,
   close: () => {
-    closed = true; listeners.clear(); prompts.clear(); reservations.clear();
+    if (closed) return;
+    closed = true; pendingSnapshot = null; eventClearAll(); prompts.clear(); reservations.clear();
     generations.forEach(token => { token.cancelled = true; token.cancel(); });
+    generations.clear();
+    requests.forEach(controller => controller.abort());
+    requests.clear();
     bridge.closeTransport?.();
   },
 });
+// Native revoke must not be redirected by later author assignments.
+Object.defineProperty(bridge, 'close', {value: bridge.close, writable: false, configurable: false});
 window.addEventListener('pagehide', () => bridge.close(), { once: true });
 ''';
 }

@@ -1,6 +1,6 @@
 // 统一工坊表单和目录持久化的数量、字段长度与身份约束。
 abstract final class ResourceCatalogLimits {
-  static const resourcesPerKind = 32;
+  static const resourcesPerKind = 128;
   static const entries = 1000;
   static const keys = 64;
   static const keyLength = 256;
@@ -15,18 +15,18 @@ abstract final class ResourceCatalogLimits {
   static const entryContent = 32768;
 
   /// All entry text of one worldbook together.
-  static const worldbookContent = 524288;
-  static const worldbookSource = 2 * 1024 * 1024;
-  static const worldbookSources = 4 * 1024 * 1024;
+  static const worldbookContent = 4 * 1024 * 1024;
+  static const worldbookSource = 8 * 1024 * 1024;
+  static const worldbookSources = 16 * 1024 * 1024;
   static const worldbookSourceNodes = 100000;
   static const pattern = 4096;
-  static const replacement = 32768;
+  static const replacement = 512 * 1024;
   static const trimStrings = 32;
   static const trimString = 256;
 
   /// How far back a rule's depth limits may reach.
   static const regexDepth = 9999;
-  static const regexSourceBytes = 256 * 1024;
+  static const regexSourceBytes = 1024 * 1024;
   static const regexImportBytes = 2 * 1024 * 1024;
   static const regexSourceDepth = 24;
   static const regexSourceItems = 1024;

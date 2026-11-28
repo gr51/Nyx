@@ -41,7 +41,7 @@ void main() {
   AppearancePreview preview(WidgetTester tester) =>
       tester.widget(find.byType(AppearancePreview));
 
-  testWidgets('外观首页只有主题选择和四个自定义入口', (tester) async {
+  testWidgets('外观首页提供主题选择和自定义入口', (tester) async {
     final opened = <String>[];
     final selected = <NyxTheme>[];
     await pumpPage(
@@ -49,6 +49,7 @@ void main() {
       AppearanceHubPage(
         onSelectTheme: selected.add,
         onOpenCanvas: () => opened.add('canvas'),
+        onOpenLocalAssets: () => opened.add('local-assets'),
         onOpenBubbleLayout: () => opened.add('bubble'),
         onOpenTypography: () => opened.add('typography'),
         onOpenCustomStyle: () => opened.add('custom'),
@@ -68,12 +69,19 @@ void main() {
     await tester.tap(find.text('暗夜星穹'));
     expect(selected, [NyxTheme.darkStar]);
 
-    for (final title in ['画布与背景', '气泡与排版', '字体与高亮', '自定义气泡样式']) {
+    expect(find.text('导入、预览与管理背景图片'), findsOneWidget);
+    for (final title in [
+      '画布与背景',
+      '本地背景图库',
+      '气泡与排版',
+      '字体与高亮',
+      '自定义气泡样式',
+    ]) {
       final row = find.widgetWithText(ListTile, title);
       await tester.ensureVisible(row);
       await tester.tap(row);
     }
-    expect(opened, ['canvas', 'bubble', 'typography', 'custom']);
+    expect(opened, ['canvas', 'local-assets', 'bubble', 'typography', 'custom']);
     expect(tester.takeException(), isNull);
   });
 

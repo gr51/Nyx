@@ -52,7 +52,9 @@ class StudioModuleNavigation extends StatelessWidget {
                         ? Icon(module.icon, size: 22, color: nyx.muted)
                         : null,
                     title: Text(module.title),
-                    subtitle: Text(module.subtitle),
+                    subtitle: module.subtitle.isEmpty
+                        ? null
+                        : Text(module.subtitle),
                     trailing: Icon(
                       Icons.chevron_right_rounded,
                       color: nyx.muted,

@@ -450,13 +450,13 @@ void main() {
           'matchCharacterDescription': true,
           'vectorized': true,
           'useGroupScoring': true,
-          'characterFilter': {'names': ['合成角色']},
-          'triggers': ['normal'],
+          'characterFilter': {'names': '无法解释的筛选'},
+          'triggers': ['future-generation'],
           'automationId': 'synthetic-automation',
         },
       ).entries.single;
       const reason = '尚不支持：Outlet 插槽名称为空或无效、向量匹配、'
-          '分组评分、角色筛选、生成类型筛选、自动化调用。';
+          '无法识别的角色筛选、生成类型无效或不受支持、自动化调用。';
       final results = await _openEntry(
         tester,
         entry,

@@ -10,6 +10,7 @@ class InChatSearchBar extends StatelessWidget {
     required this.onQueryChanged,
     required this.onClose,
     this.controller,
+    this.focusNode,
     this.autofocus = false,
     this.matchCount,
     this.currentMatch,
@@ -22,6 +23,7 @@ class InChatSearchBar extends StatelessWidget {
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onClose;
   final TextEditingController? controller;
+  final FocusNode? focusNode;
   final bool autofocus;
   final int? matchCount;
   final int? currentMatch;
@@ -47,6 +49,7 @@ class InChatSearchBar extends StatelessWidget {
           children: [
             TextField(
               controller: controller,
+              focusNode: focusNode,
               autofocus: autofocus,
               onChanged: onQueryChanged,
               onSubmitted: (_) => onNext?.call(),

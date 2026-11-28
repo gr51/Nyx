@@ -3,24 +3,28 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:nyx/features/trash/domain/models/trash_item.dart';
+import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../domain/models/prompt_generation_mode.dart';
-import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../services/resource_catalog_file_store.dart';
-import '../services/resource_catalog_mapper.dart';
-import '../services/resource_catalog_append.dart';
-import '../services/st_preset_context.dart';
+import '../services/resource_catalog_work.dart';
+import '../services/preset_mapper.dart';
+import '../services/regex_rule_mapper.dart';
+import '../services/worldbook_mapper.dart';
 
 final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   LocalResourceCatalogRepository({
     this._directoryProvider = getApplicationDocumentsDirectory,
     this._fileStore = const ResourceCatalogFileStore(),
+    this.trashRepository,
   });
 
   final Future<Directory> Function() _directoryProvider;
   final ResourceCatalogFileStore _fileStore;
+  final TrashRepository? trashRepository;
   static final _tails = <String, Future<void>>{};
 
   /// Call only after the shell has stopped catalog write scheduling.
@@ -84,117 +88,89 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     bool useDefaultPreset = true,
     PromptGenerationMode? generationMode,
   }) => _run((directory) async {
-        final bytes = await _fileStore.read(directory);
-        final snapshot = bytes == null
-            ? ResourceCatalogSnapshot()
-            : ResourceCatalogMapper.decode(bytes);
-        if (!projectStPreset) return snapshot;
-        final targetPresetId = useDefaultPreset
-            ? snapshot.defaultPresetId
-            : presetId;
-        if (targetPresetId == null) return snapshot;
-        return ResourceCatalogSnapshot(
-          revision: snapshot.revision,
-          defaultPresetId: snapshot.defaultPresetId,
-          presets: [
-            for (final preset in snapshot.presets)
-              if (targetPresetId == preset.id)
-                selectStPresetCharacter(
-                  preset,
-                  characterId: characterId,
-                  generationMode: generationMode,
-                )
-              else
-                preset,
-          ],
-          worldbooks: snapshot.worldbooks,
-          regexRules: snapshot.regexRules,
-          quickPhrases: snapshot.quickPhrases,
-        );
-      }, ResourceCatalogIssue.load);
+    final bytes = await _fileStore.read(directory);
+    return loadResourceCatalog(
+      bytes,
+      projectStPreset: projectStPreset,
+      characterId: characterId,
+      presetId: presetId,
+      useDefaultPreset: useDefaultPreset,
+      generationMode: generationMode,
+    );
+  }, ResourceCatalogIssue.load);
 
   Future<ResourceCatalogSnapshot> _edit(
-    ResourceCatalogSnapshot Function(ResourceCatalogSnapshot) transform,
-  ) async {
+    ResourceCatalogEdit edit, {
+    Future<void> Function(ResourceCatalogSnapshot)? beforePublish,
+  }) async {
     final changed = await _run((directory) async {
       final before = await _fileStore.read(directory);
-      final current = before == null
-          ? ResourceCatalogSnapshot()
-          : ResourceCatalogMapper.decode(before);
-      if (current.revision >= ResourceCatalogLimits.revision) {
-        throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
-      }
-      final next = transform(current);
-      final bytes = ResourceCatalogMapper.encode(next);
-      await _fileStore.publish(directory, before, bytes);
-      return next;
+      final result = await editResourceCatalog(before, edit);
+      await beforePublish?.call(result.current);
+      await _fileStore.publish(directory, before, result.bytes);
+      return result.next;
     }, ResourceCatalogIssue.save);
     notifyChanged();
     return changed;
   }
 
   @override
-  Future<ResourceCatalogSnapshot> create(CatalogResource resource) =>
-      _edit((current) {
-        ResourceCatalogMapper.validateResource(resource);
-        if (resource.revision != 0) {
-          throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
-        }
-        final values = _all(current);
-        if (values.any((r) => r.id == resource.id)) _conflict();
-        values.add(resource.withRevision(current.revision + 1));
-        return _snapshot(current, values, current.defaultPresetId);
-      });
+  Future<ResourceCatalogSnapshot> create(CatalogResource resource) => _edit(
+    ResourceCatalogEdit(ResourceCatalogEditKind.create, resource: resource),
+  );
 
   @override
   Future<ResourceCatalogSnapshot> append(
     List<CatalogResource> drafts, {
     required int expectedRevision,
   }) {
-    final frozen = List<CatalogResource>.unmodifiable(drafts);
     return _edit(
-      (current) => prepareCatalogAppend(
-        current,
-        frozen,
+      ResourceCatalogEdit(
+        ResourceCatalogEditKind.append,
+        drafts: drafts,
         expectedRevision: expectedRevision,
       ),
     );
   }
 
   @override
-  Future<ResourceCatalogSnapshot> update(CatalogResource resource) =>
-      _edit((current) {
-        ResourceCatalogMapper.validateResource(resource);
-        final values = _all(current);
-        final index = _index(values, resource);
-        values[index] = resource.withRevision(current.revision + 1);
-        return _snapshot(current, values, current.defaultPresetId);
-      });
+  Future<ResourceCatalogSnapshot> update(CatalogResource resource) => _edit(
+    ResourceCatalogEdit(ResourceCatalogEditKind.update, resource: resource),
+  );
 
   @override
-  Future<ResourceCatalogSnapshot> delete(CatalogResource resource) => _edit((
-    current,
-  ) {
-    final values = _all(current);
-    values.removeAt(_index(values, resource));
-    return _snapshot(
-      current,
-      values,
-      current.defaultPresetId == resource.id ? null : current.defaultPresetId,
-    );
-  });
+  Future<ResourceCatalogSnapshot> delete(CatalogResource resource) => _edit(
+    ResourceCatalogEdit(ResourceCatalogEditKind.delete, resource: resource),
+    beforePublish: (current) async {
+      final trash = trashRepository;
+      if (trash == null) return;
+      // 使用锁内的原始资源，避免调用方的编辑投影或同修订草稿污染快照。
+      final values = _all(current);
+      final stored = values[_index(values, resource)];
+      final snapshot = await _encodeDeletionSnapshot(stored);
+      if (snapshot == null) return;
+      await trash.moveToTrash(
+        TrashItem.forDeletion(
+          category: snapshot.$1,
+          originalId: stored.id,
+          title: stored.name,
+          payload: snapshot.$2,
+        ),
+      );
+    },
+  );
 
   @override
   Future<ResourceCatalogSnapshot> setDefaultPreset(
     String? id, {
     required int expectedRevision,
-  }) => _edit((current) {
-    if (current.revision != expectedRevision) _conflict();
-    if (id != null && !current.presets.any((p) => p.id == id)) {
-      throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
-    }
-    return _snapshot(current, _all(current), id);
-  });
+  }) => _edit(
+    ResourceCatalogEdit(
+      ResourceCatalogEditKind.setDefault,
+      presetId: id,
+      expectedRevision: expectedRevision,
+    ),
+  );
 
   int _index(List<CatalogResource> values, CatalogResource resource) {
     final index = values.indexWhere(
@@ -210,18 +186,26 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     ...s.regexRules,
     ...s.quickPhrases,
   ];
-  ResourceCatalogSnapshot _snapshot(
-    ResourceCatalogSnapshot before,
-    List<CatalogResource> values,
-    String? defaultId,
-  ) => ResourceCatalogSnapshot(
-    revision: before.revision + 1,
-    defaultPresetId: defaultId,
-    presets: values.whereType<Preset>().toList(),
-    worldbooks: values.whereType<Worldbook>().toList(),
-    regexRules: values.whereType<RegexRule>().toList(),
-    quickPhrases: values.whereType<QuickPhrase>().toList(),
-  );
   Never _conflict() =>
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
 }
+
+// Keep this closure outside the repository scope, just like catalog work.
+Future<(TrashItemCategory, Map<String, Object?>)?> _encodeDeletionSnapshot(
+  CatalogResource stored,
+) => runResourceCatalogWork(
+  ResourceCatalogEdit(
+    ResourceCatalogEditKind.delete,
+    resource: stored,
+  ).inputSize,
+  () => switch (stored) {
+    Worldbook() => (
+      TrashItemCategory.worldbook,
+      WorldbookMapper.encode(stored),
+    ),
+    Preset() => (TrashItemCategory.preset, PresetMapper.encode(stored)),
+    RegexRule() => (TrashItemCategory.regex, RegexRuleMapper.encode(stored)),
+    // 快捷短语没有回收站分类，保留既有永久删除语义。
+    QuickPhrase() => null,
+  },
+);

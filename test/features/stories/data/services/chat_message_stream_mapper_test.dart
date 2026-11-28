@@ -114,6 +114,8 @@ void main() {
   for (var v=1;v<=15;v++) {
     test('legacy v$v reads and writes strict v17 with stable IDs', () {
       final d=legacy(v); final a=decode(d); final b=decode(d);
+      expect((d['character'] as Map).containsKey('hasEmbeddedScripts'), isFalse);
+      expect(a.character.hasEmbeddedScripts, isFalse);
       expect(a.turns.single.assistantText,'合成回复');
       expect(a.messageStream.messages.map((m)=>m.id),b.messageStream.messages.map((m)=>m.id));
       final encoded=ChatSessionMapper.encode(a);
@@ -125,9 +127,16 @@ void main() {
       d['messages']=[];
       expect(()=>decode(d),failure(ChatSessionFailureKind.invalidRecord));
     });
+    test('legacy v$v rejects the v17 optional script marker', () {
+      final d = legacy(v);
+      (d['character'] as Map)['hasEmbeddedScripts'] = true;
+      expect(() => decode(d), failure(ChatSessionFailureKind.invalidRecord));
+    });
   }
   test('v16 maps replies into swipes and writes v17 reversibly', () {
     final d=v16(); final s=decode(d); final m=s.messageStream.messages.last;
+    expect((d['character'] as Map).containsKey('hasEmbeddedScripts'), isFalse);
+    expect(s.character.hasEmbeddedScripts, isFalse);
     expect(m.swipes,['first','selected']); expect(m.swipeId,1); expect(m.mes,'selected');
     expect(m.swipeInfo.first['failure'],'request');
     expect(s.turns.single.userVisibility,ChatMessageVisibility.folded);
@@ -135,6 +144,11 @@ void main() {
     final encoded = ChatSessionMapper.encode(s);
     expect(encoded['version'], 17);
     expect(ChatSessionMapper.encode(decode(copy(encoded))), encoded);
+  });
+  test('v16 rejects the v17 optional script marker', () {
+    final d = v16();
+    (d['character'] as Map)['hasEmbeddedScripts'] = true;
+    expect(() => decode(d), failure(ChatSessionFailureKind.invalidRecord));
   });
   test('v16 hidden and deleted states and selected interrupted reply survive', () {
     final d=v16(); final t=(d['turns'] as List).single as Map;

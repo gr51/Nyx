@@ -23,6 +23,12 @@ internal class KernelJsonBridge(
     private val tasks = KernelReplyRegistry<Pending>(MAX_QUEUED)
     // 每桥私有 Handler；关闭可以移除本桥全部回调，不影响宿主或其他 WebView。
     private val queue = Handler(main.looper)
+    private val lifecycle = Any()
+
+    // 入队与关闭共用门闩，防止 close 清理之后又排入持有宿主的迟到闭包。
+    private fun enqueue(task: Runnable, delay: Long = 0): Boolean = synchronized(lifecycle) {
+        active.get() && queue.postDelayed(task, delay)
+    }
 
     private class Pending {
         lateinit var dispatch: Runnable
@@ -33,7 +39,7 @@ internal class KernelJsonBridge(
 
     private fun failClosed() {
         if (active.get() && failurePosted.compareAndSet(false, true)) {
-            queue.post { if (active.get()) onFailure() }
+            enqueue(Runnable { if (active.get()) onFailure() })
         }
     }
 
@@ -56,7 +62,7 @@ internal class KernelJsonBridge(
             failClosed()
             return
         }
-        queue.post { if (available()) onReady() else failClosed() }
+        enqueue(Runnable { if (available()) onReady() else failClosed() })
     }
 
     @JavascriptInterface
@@ -81,7 +87,7 @@ internal class KernelJsonBridge(
                 failClosed()
                 return@Runnable
             }
-            if (!queue.postDelayed(task.deadline, TIMEOUT_MS)) {
+            if (!enqueue(task.deadline, TIMEOUT_MS)) {
                 tasks.take(task)
                 failClosed()
                 return@Runnable
@@ -102,7 +108,7 @@ internal class KernelJsonBridge(
                             }
                         }
                         if (Looper.myLooper() == main.looper) complete.run()
-                        else if (!queue.post(complete)) failClosed()
+                        else if (!enqueue(complete)) failClosed()
                     }
                 }
             } catch (_: Exception) {
@@ -116,16 +122,14 @@ internal class KernelJsonBridge(
             failClosed()
             return
         }
-        if (!queue.post(task.dispatch)) {
+        if (!enqueue(task.dispatch)) {
             tasks.take(task)
             failClosed()
-        } else if (!active.get()) {
-            queue.removeCallbacks(task.dispatch)
         }
     }
 
     // 仅 UI 线程调用；不依赖 JS dispose 成功即可同步撤销原生任务。
-    fun close() {
+    fun close(): Unit = synchronized(lifecycle) {
         if (!active.getAndSet(false)) return
         tasks.drain()
         queue.removeCallbacksAndMessages(null)

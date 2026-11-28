@@ -8,6 +8,7 @@ import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
@@ -21,6 +22,9 @@ import 'package:nyx/features/stories/presentation/widgets/chat_history_tile.dart
 import 'package:nyx/features/stories/presentation/widgets/chat_session_save_status.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_transcript.dart';
 import 'package:nyx/features/stories/presentation/widgets/in_chat_search_bar.dart';
+import 'package:nyx/features/tables/domain/models/table_query.dart';
+import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
@@ -119,6 +123,8 @@ void main() {
           connectionRepository: connections,
           generationRepository: generation,
           sessionRepository: sessions,
+          tableRepository: _EmptyTables(),
+          ruleRepository: _EmptyRules(),
           onOpenHistory: onOpenHistory ?? () {},
           onOpenSessionContext: () {},
           onOpenCharacters: choose ?? () async => null,
@@ -177,7 +183,8 @@ void main() {
       of: find.byType(InChatSearchBar),
       matching: find.byType(TextField),
     );
-    await tester.enterText(search, '目标');
+    expect(tester.widget<TextField>(search).focusNode?.hasPrimaryFocus, isTrue);
+    tester.testTextInput.enterText('目标');
     await tester.pump(const Duration(milliseconds: 200));
     await tester.pumpAndSettle();
     expect(find.text('1/2'), findsOneWidget);
@@ -782,4 +789,19 @@ void main() {
     expect(find.textContaining('新建对话'), findsOneWidget);
     expect(find.textContaining('关闭并重新打开'), findsNothing);
   });
+}
+
+// 页面回归只测试会话行为，显式隔离需要平台通道的 SQLite 仓库。
+final class _EmptyTables extends Fake implements TableRepository {
+  @override
+  Future<List<TableDocument>> listTables(String sessionId) async => const [];
+
+  @override
+  Stream<TableChangeEvent> watchChanges(String sessionId, {String? tableId}) =>
+      const Stream.empty();
+}
+
+final class _EmptyRules extends Fake implements RuleRepository {
+  @override
+  Future<StoredRulePack?> loadPack(String sessionId) async => null;
 }

@@ -2,11 +2,10 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:nyx/features/backup/domain/backup_failure.dart';
-import 'package:nyx/features/backup/domain/backup_usage.dart';
-
+import 'backup_failure.dart';
 import 'backup_publication.dart';
 import 'backup_section_participant.dart';
+import 'backup_usage.dart';
 import 'safe_zip_index.dart';
 import 'strict_json.dart';
 

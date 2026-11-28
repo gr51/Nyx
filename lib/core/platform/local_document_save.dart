@@ -2,6 +2,8 @@
 
 import 'package:flutter/services.dart';
 
+import 'document_file_policy.dart';
+
 enum LocalDocumentSaveResult { saved, cancelled }
 
 enum LocalDocumentSaveIssue { unavailable, busy, failed }
@@ -35,11 +37,7 @@ Future<LocalDocumentSaveResult> saveLocalDocument({
     'application/octet-stream' => suggestedName.endsWith('.charx'),
     _ => false,
   };
-  if (suggestedName.trim().isEmpty ||
-      suggestedName.length > 240 ||
-      suggestedName.codeUnits.any(
-        (unit) => unit < 32 || unit == 47 || unit == 92,
-      ) ||
+  if (!isLocalDocumentName(suggestedName) ||
       !allowedExtension ||
       bytes.isEmpty ||
       bytes.length > maxLocalDocumentSaveBytes) {
@@ -61,6 +59,9 @@ Future<LocalDocumentSaveResult> saveLocalDocument({
   } on MissingPluginException {
     throw const LocalDocumentSaveException(LocalDocumentSaveIssue.unavailable);
   } on PlatformException catch (error) {
+    if (error.code == 'cancelled' || error.code == 'canceled') {
+      return LocalDocumentSaveResult.cancelled;
+    }
     throw LocalDocumentSaveException(switch (error.code) {
       'unavailable' => LocalDocumentSaveIssue.unavailable,
       'busy' => LocalDocumentSaveIssue.busy,

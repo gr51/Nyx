@@ -1,10 +1,13 @@
 // 以同一角色锁保存卡片、托管素材和变量，协调编辑、导入、删除与读出。
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:nyx/features/trash/domain/models/trash_item.dart';
+import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../../stories/data/services/variable_write_adapter.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
@@ -32,21 +35,25 @@ import '../services/character_variable_document_owner.dart';
 final class LocalCharacterRepository
     implements
         CharacterRepository,
+        RestorableCharacterRepository,
         CharacterVariableRepository,
         CharacterFormatExportRepository,
-        CharacterOfflineAssetRepository {
+        CharacterOfflineAssetRepository,
+        CharacterPublicDataRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this._saveDocument = saveLocalDocument,
+    this.trashRepository,
   });
 
   static const _portraitFileName = characterOfflinePortraitName;
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   static final _createdId = RegExp(r'^[0-9a-f]{32}$');
-  bool _validId(String id) => _importId.stringMatch(id) == id ||
-      _createdId.stringMatch(id) == id;
+  bool _validId(String id) =>
+      _importId.stringMatch(id) == id || _createdId.stringMatch(id) == id;
   final Future<Directory> Function() _documentsDirectory;
   final SaveLocalDocument _saveDocument;
+  final TrashRepository? trashRepository;
 
   @override
   Future<VariableDocumentOwner> openVariableOwner(String characterId) async {
@@ -84,21 +91,29 @@ final class LocalCharacterRepository
   }
 
   Future<T> _variableTransaction<T>(
-      String id, CharacterVariableAction<T> action) =>
-      _exclusive(id, (directory) async {
-        Uint8List? source;
-        if (await _type(directory) == FileSystemEntityType.directory &&
-            (await _removalState(directory))?.single != 49) {
-          source = await _storage(directory).read();
-        }
-        return action(source, (expected, next, canCommit) =>
-            _commitVariableDocument(directory, expected, next, canCommit));
-      });
+    String id,
+    CharacterVariableAction<T> action,
+  ) => _exclusive(id, (directory) async {
+    Uint8List? source;
+    if (await _type(directory) == FileSystemEntityType.directory &&
+        (await _removalState(directory))?.single != 49) {
+      source = await _storage(directory).read();
+    }
+    return action(
+      source,
+      (expected, next, canCommit) =>
+          _commitVariableDocument(directory, expected, next, canCommit),
+    );
+  });
 
   /// All card writers share _exclusive. Keep byte CAS and lease admission next
   /// to publication; no sidecar, copying or delete-first replacement is used.
-  Future<bool> _commitVariableDocument(Directory directory,
-      Uint8List expected, Uint8List next, bool Function() canCommit) async {
+  Future<bool> _commitVariableDocument(
+    Directory directory,
+    Uint8List expected,
+    Uint8List next,
+    bool Function() canCommit,
+  ) async {
     if (next.length > maxCardDocumentBytes) {
       throw const ChatSessionFailure(ChatSessionFailureKind.tooLarge);
     }
@@ -152,7 +167,9 @@ final class LocalCharacterRepository
     }
     final imported = card.source == TestCharacterSource.imported;
     if (format == CharacterExportFormat.png && !imported) {
-      throw const CharacterExportException(CharacterExportIssue.missingPortrait);
+      throw const CharacterExportException(
+        CharacterExportIssue.missingPortrait,
+      );
     }
     final (source, portrait, offlineAssets) = imported
         ? await _readExportSource(card.id, format: format)
@@ -243,7 +260,9 @@ final class LocalCharacterRepository
     } on DocumentTooLargeException {
       rethrow;
     } on Exception {
-      throw const CharacterExportException(CharacterExportIssue.unreadablePortrait);
+      throw const CharacterExportException(
+        CharacterExportIssue.unreadablePortrait,
+      );
     }
   }
 
@@ -257,9 +276,13 @@ final class LocalCharacterRepository
           ? const {}
           : CharacterOfflineAssetDocument.decode(stored, source);
     } on FileSystemException {
-      throw const CharacterExportException(CharacterExportIssue.unsupportedResources);
+      throw const CharacterExportException(
+        CharacterExportIssue.unsupportedResources,
+      );
     } on FormatException {
-      throw const CharacterExportException(CharacterExportIssue.unsupportedResources);
+      throw const CharacterExportException(
+        CharacterExportIssue.unsupportedResources,
+      );
     }
   }
 
@@ -267,7 +290,9 @@ final class LocalCharacterRepository
   Future<Map<String, Uint8List>> loadOfflineAssets(String characterId) async {
     if (!_validId(characterId)) return const {};
     try {
-      return await _exclusive<Map<String, Uint8List>>(characterId, (directory) async {
+      return await _exclusive<Map<String, Uint8List>>(characterId, (
+        directory,
+      ) async {
         if (await _type(directory) == FileSystemEntityType.notFound ||
             (await _removalState(directory))?.single == 49) {
           return const {};
@@ -275,7 +300,9 @@ final class LocalCharacterRepository
         final source = await _storage(directory).read();
         if (source == null) return const {};
         final selection = CharacterOfflineAssetSelection();
-        final stored = await _readOptionalAssetDocument(_offlineAssetStorage(directory));
+        final stored = await _readOptionalAssetDocument(
+          _offlineAssetStorage(directory),
+        );
         if (stored != null) {
           try {
             final assets = CharacterOfflineAssetDocument.decode(stored, source);
@@ -288,12 +315,15 @@ final class LocalCharacterRepository
         }
         // 声明素材优先；额外的头像别名只读固定私有文件，并使用剩余配额。
         if (!selection.isFull) {
-          final portrait = await _readOptionalAssetDocument(_storage(
-            directory,
-            fileName: _portraitFileName,
-            maxBytes: CharacterOfflineAssetSelection.maxEntryBytes,
-          ));
-          if (portrait != null && isStaticCharacterOfflineImage(_portraitFileName, portrait)) {
+          final portrait = await _readOptionalAssetDocument(
+            _storage(
+              directory,
+              fileName: _portraitFileName,
+              maxBytes: CharacterOfflineAssetSelection.maxEntryBytes,
+            ),
+          );
+          if (portrait != null &&
+              isStaticCharacterOfflineImage(_portraitFileName, portrait)) {
             selection.add(_portraitFileName, portrait);
           }
         }
@@ -308,7 +338,48 @@ final class LocalCharacterRepository
     }
   }
 
-  Future<Uint8List?> _readOptionalAssetDocument(AtomicDocumentFile storage) async {
+  @override
+  Future<Map<String, Object?>?> loadPublicData(String characterId) async {
+    if (!_validId(characterId)) return null;
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return null;
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return null;
+        final card = decodeCharacterDocument(source, id: characterId);
+        final exported = encodeCharacterCardExport(
+          card,
+          sourceDocument: source,
+        );
+        final root =
+            jsonDecode(utf8.decode(exported.bytes)) as Map<String, dynamic>;
+        final fields = card.format == CharacterCardFormat.v1
+            ? root
+            : root['data'] as Map<String, dynamic>;
+        return <String, Object?>{
+          if (fields['extensions'] is Map<String, dynamic>)
+            'extensions': fields['extensions'],
+          if (fields['character_book'] is Map<String, dynamic>)
+            'character_book': fields['character_book'],
+        };
+      });
+    } on DocumentTooLargeException {
+      return null;
+    } on CharacterExportException {
+      return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<Uint8List?> _readOptionalAssetDocument(
+    AtomicDocumentFile storage,
+  ) async {
     try {
       return await storage.read();
     } on FileSystemException {
@@ -358,7 +429,10 @@ final class LocalCharacterRepository
   Future<FileSystemEntityType> _type(Directory directory) =>
       FileSystemEntity.type(directory.path, followLinks: false);
 
-  Future<void> _checkDirectory(Directory directory, {bool allowMissing = false}) async {
+  Future<void> _checkDirectory(
+    Directory directory, {
+    bool allowMissing = false,
+  }) async {
     final type = await _type(directory);
     if (type != FileSystemEntityType.directory &&
         !(allowMissing && type == FileSystemEntityType.notFound)) {
@@ -380,11 +454,15 @@ final class LocalCharacterRepository
     },
   );
 
-  Future<T> _exclusive<T>(String id, Future<T> Function(Directory) action) async {
+  Future<T> _exclusive<T>(
+    String id,
+    Future<T> Function(Directory) action,
+  ) async {
     if (!_validId(id)) throw ArgumentError.value(id, 'id');
     final root = await _root(create: true);
     return AtomicDocumentFile(
-      fileName: '$id.lock', maxBytes: 1,
+      fileName: '$id.lock',
+      maxBytes: 1,
       documentsDirectory: () async => root,
     ).exclusive(() async {
       await _checkDirectory(root);
@@ -395,13 +473,18 @@ final class LocalCharacterRepository
   }
 
   @override
-  Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original}) async {
+  Future<SavedCharacter> saveCard(
+    CharacterCard draft, {
+    CharacterCard? original,
+  }) async {
     if (draft.source != TestCharacterSource.imported ||
         (original != null && original.source != TestCharacterSource.imported)) {
       throw const CharacterSaveException(CharacterSaveIssue.readOnly);
     }
     if (!_validId(draft.id) ||
-        (original == null && (_createdId.stringMatch(draft.id) != draft.id || draft.hasLorebook)) ||
+        (original == null &&
+            (_createdId.stringMatch(draft.id) != draft.id ||
+                draft.hasLorebook)) ||
         (original != null && original.id != draft.id)) {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
     }
@@ -415,16 +498,25 @@ final class LocalCharacterRepository
           throw const CharacterSaveException(CharacterSaveIssue.conflict);
         }
         final source = exists ? await _storage(directory).read() : null;
-        final baseline = source == null ? null : decodeCharacterDocument(source, id: draft.id);
-        if (original != null && (baseline == null || !sameEditableCharacter(original, baseline))) {
+        final baseline = source == null
+            ? null
+            : decodeCharacterDocument(source, id: draft.id);
+        if (original != null &&
+            (baseline == null || !sameEditableCharacter(original, baseline))) {
           throw const CharacterSaveException(CharacterSaveIssue.conflict);
         }
-        final next = editCharacterDocument(draft, source: source, baseline: baseline);
+        final next = editCharacterDocument(
+          draft,
+          source: source,
+          baseline: baseline,
+        );
         final decoded = decodeCharacterDocument(next, id: draft.id);
         if (!sameEditableCharacter(draft, decoded)) {
           throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
         }
-        final result = exists ? await _withPortrait(decoded, directory) : decoded;
+        final result = exists
+            ? await _withPortrait(decoded, directory)
+            : decoded;
         if (exists) {
           await _storage(directory).replace(expected: source, next: next);
         } else {
@@ -450,13 +542,108 @@ final class LocalCharacterRepository
   }
 
   AtomicDocumentFile _removalFile(Directory directory) => AtomicDocumentFile(
-    fileName: 'library-removal.json', maxBytes: 1,
-    documentsDirectory: () async { await _checkDirectory(directory); return directory; },
+    fileName: 'library-removal.json',
+    maxBytes: 1,
+    documentsDirectory: () async {
+      await _checkDirectory(directory);
+      return directory;
+    },
   );
+
+  @override
+  Future<SavedCharacter> restoreCard(
+    String id,
+    Uint8List sourceDocument,
+  ) async {
+    if (_createdId.stringMatch(id) != id) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    // 冻结调用方快照，所有校验都在更改删除标记之前完成。
+    final snapshot = Uint8List.fromList(sourceDocument);
+    final card = decodeCharacterDocument(snapshot, id: id);
+    final expected = _restorableDocument(snapshot, card);
+    if (expected.containsKey('id') && expected['id'] != id) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    try {
+      return await _exclusive(id, (directory) async {
+        if (await _type(directory) == FileSystemEntityType.directory) {
+          final state = await _removalState(directory);
+          final source = await _readRequiredSource(directory);
+          final current = decodeCharacterDocument(source, id: id);
+          if (!_sameRestoreJson(
+            expected,
+            _restorableDocument(source, current),
+          )) {
+            throw const CharacterSaveException(CharacterSaveIssue.conflict);
+          }
+          final result = await _withPortrait(current, directory);
+          final removed = state?.single == 49;
+          if (removed) {
+            await _removalFile(directory)
+                .replace(expected: state, next: Uint8List.fromList([48]));
+          }
+          return (card: result, added: removed);
+        }
+        final root = await _root();
+        final staging = await root.createTemp('.restore-');
+        try {
+          await _storage(staging).replace(
+            expected: null,
+            next: CharacterVariableDocument.prepareImport(snapshot, id),
+          );
+          if (await _type(directory) != FileSystemEntityType.notFound) {
+            throw const CharacterSaveException(CharacterSaveIssue.conflict);
+          }
+          await staging.rename(directory.path);
+        } finally {
+          if (await _type(staging) == FileSystemEntityType.directory) {
+            await staging.delete(recursive: true);
+          }
+        }
+        return (card: card, added: true);
+      });
+    } on DocumentConflictException {
+      throw const CharacterSaveException(CharacterSaveIssue.conflict);
+    }
+  }
+
+  // 软删除会更新内部变量写入围栏；比较快照时只忽略该内部元数据，
+  // 角色字段、公开变量、未知扩展和素材声明都必须完整匹配。
+  static Map<String, dynamic> _restorableDocument(
+    Uint8List source,
+    CharacterCard card,
+  ) {
+    final raw = jsonDecode(utf8.decode(source)) as Map<String, dynamic>;
+    final fields = card.format == CharacterCardFormat.v1
+        ? raw
+        : raw['data'] as Map<String, dynamic>;
+    final extensions = fields['extensions'];
+    if (extensions is Map<String, dynamic>) {
+      extensions.remove(CharacterVariableDocument.metadataKey);
+      if (extensions.isEmpty) fields.remove('extensions');
+    }
+    return raw;
+  }
+
+  static bool _sameRestoreJson(Object? a, Object? b) {
+    if (a is Map && b is Map) {
+      return a.length == b.length &&
+          a.keys.every(
+            (key) => b.containsKey(key) && _sameRestoreJson(a[key], b[key]),
+          );
+    }
+    if (a is List && b is List) {
+      return a.length == b.length &&
+          a.indexed.every((entry) => _sameRestoreJson(entry.$2, b[entry.$1]));
+    }
+    return a == b;
+  }
 
   Future<Uint8List?> _removalState(Directory directory) async {
     final bytes = await _removalFile(directory).read();
-    if (bytes != null && (bytes.length != 1 || (bytes.single != 48 && bytes.single != 49))) {
+    if (bytes != null &&
+        (bytes.length != 1 || (bytes.single != 48 && bytes.single != 49))) {
       throw const FormatException('Invalid character removal state');
     }
     return bytes;
@@ -471,19 +658,34 @@ final class LocalCharacterRepository
     if (source == null) {
       throw const FileSystemException('Missing character document');
     }
-    await _storage(directory).replace(expected: source,
-        next: CharacterVariableDocument.fenceForRemoval(source, id));
-    await _removalFile(directory).replace(expected: state, next: Uint8List.fromList([49]));
+    final next = CharacterVariableDocument.fenceForRemoval(source, id);
+    final trash = trashRepository;
+    if (trash != null) {
+      final card = decodeCharacterDocument(source, id: id);
+      await trash.moveToTrash(
+        TrashItem.forDeletion(
+          category: TrashItemCategory.character,
+          originalId: id,
+          title: card.name,
+          payload: jsonDecode(utf8.decode(source)) as Map<String, Object?>,
+        ),
+      );
+    }
+    await _storage(directory).replace(expected: source, next: next);
+    await _removalFile(directory)
+        .replace(expected: state, next: Uint8List.fromList([49]));
   });
 
   @override
-  Future<bool> withAvailableImported(String id, void Function(CharacterCard) action) =>
-      _exclusive(id, (directory) async {
-        if (await _type(directory) == FileSystemEntityType.notFound) return false;
-        if ((await _removalState(directory))?.single == 49) return false;
-        action(await _readCard(directory, id));
-        return true;
-      });
+  Future<bool> withAvailableImported(
+    String id,
+    void Function(CharacterCard) action,
+  ) => _exclusive(id, (directory) async {
+    if (await _type(directory) == FileSystemEntityType.notFound) return false;
+    if ((await _removalState(directory))?.single == 49) return false;
+    action(await _readCard(directory, id));
+    return true;
+  });
 
   @override
   Future<List<CharacterCard>> loadImported() async {
@@ -510,18 +712,30 @@ final class LocalCharacterRepository
     return _exclusive(id, (destination) => _saveImport(draft, destination));
   }
 
-  Future<SavedCharacter> _saveImport(CharacterImportDraft draft, Directory destination) async {
+  Future<SavedCharacter> _saveImport(
+    CharacterImportDraft draft,
+    Directory destination,
+  ) async {
     final id = draft.card.id;
     final root = await _root();
     if (await destination.exists()) {
       final state = await _removalState(destination);
       final source = await _readRequiredSource(destination);
-      final card = await _withPortrait(decodeCharacterDocument(source, id: id), destination);
+      final card = await _withPortrait(
+        decodeCharacterDocument(source, id: id),
+        destination,
+      );
       // 重导同一旧 CHARX 时补齐新支持的素材，不覆盖已编辑卡片或已有素材。
-      await _persistOfflineAssets(destination, source, draft.offlineAssets, backfill: true);
+      await _persistOfflineAssets(
+        destination,
+        source,
+        draft.offlineAssets,
+        backfill: true,
+      );
       final removed = state?.single == 49;
       if (removed) {
-        await _removalFile(destination).replace(expected: state, next: Uint8List.fromList([48]));
+        await _removalFile(destination)
+            .replace(expected: state, next: Uint8List.fromList([48]));
       }
       return (card: card, added: removed);
     }
@@ -530,7 +744,9 @@ final class LocalCharacterRepository
     final staging = await root.createTemp('.import-');
     try {
       final source = CharacterVariableDocument.prepareImport(
-          draft.sourceDocument, id);
+        draft.sourceDocument,
+        id,
+      );
       await _document(staging).writeAsBytes(source, flush: true);
       final portrait = draft.portraitBytes;
       if (portrait != null) {
@@ -570,7 +786,8 @@ final class LocalCharacterRepository
         final existing = expected == null
             ? const <String, Uint8List>{}
             : CharacterOfflineAssetDocument.decode(expected, source);
-        final declared = CharacterOfflineAssetDocument.declaredPaths(source).toSet();
+        final declared = CharacterOfflineAssetDocument.declaredPaths(source)
+            .toSet();
         final selection = CharacterOfflineAssetSelection();
         for (final entry in existing.entries) {
           selection.add(entry.key, entry.value);
@@ -608,7 +825,10 @@ final class LocalCharacterRepository
     return _withPortrait(decodeCharacterDocument(bytes, id: id), directory);
   }
 
-  Future<CharacterCard> _withPortrait(CharacterCard card, Directory directory) async {
+  Future<CharacterCard> _withPortrait(
+    CharacterCard card,
+    Directory directory,
+  ) async {
     final portrait = _portrait(directory);
     final type = await FileSystemEntity.type(portrait.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) return card;

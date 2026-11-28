@@ -1,7 +1,8 @@
-// 校验内存静态资产和显式 HTTPS 别名，未命中或任何文件地址默认拒绝。
+// 分隔卡片静态素材和宿主审核的脚本清单，未登记的资源默认拒绝。
 import 'dart:typed_data';
 
 import 'compatibility_failure.dart';
+import 'compatibility_script_assets.dart';
 
 const compatibilityAssetOrigin = 'https://nyx-compat-assets.invalid';
 const compatibilityMaxAssetBytes = 512 * 1024;
@@ -28,8 +29,7 @@ bool isCompatibilityAssetPath(String path) =>
 
 bool isCompatibilityAlias(String url) {
   if (url.length > 512 ||
-      !RegExp(r'^https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*$')
-          .hasMatch(url) ||
+      !RegExp(r'^https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*$').hasMatch(url) ||
       url.split('/').any((part) => part == '.' || part == '..')) {
     return false;
   }
@@ -41,20 +41,32 @@ bool isCompatibilityAlias(String url) {
       !uri.hasQuery &&
       !uri.hasFragment &&
       !uri.pathSegments.any((part) => part == '.' || part == '..') &&
-      !url.startsWith('$compatibilityAssetOrigin/');
+      uri.origin != compatibilityAssetOrigin &&
+      uri.origin != compatibilityScriptAssetOrigin;
 }
 
 class CompatibilityAssets {
   CompatibilityAssets({
     Map<String, Uint8List> files = const {},
     Map<String, String> aliases = const {},
-  }) : files = _copyFiles(files), aliases = Map.unmodifiable(aliases) {
+    this.scriptManifest = const CompatibilityScriptManifest.empty(),
+  }) : files = _copyFiles(files),
+       aliases = Map.unmodifiable(aliases) {
     if (aliases.length > 64) {
+      throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
+    }
+    var totalBytes = scriptManifest.byteLength;
+    for (final bytes in this.files.values) {
+      totalBytes += bytes.length;
+    }
+    if (totalBytes > compatibilityMaxTotalAssetBytes) {
       throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
     }
     if (aliases.entries.any(
       (entry) =>
-          !isCompatibilityAlias(entry.key) || !this.files.containsKey(entry.value),
+          !isCompatibilityAlias(entry.key) ||
+          !this.files.containsKey(entry.value) ||
+          scriptManifest.aliases.contains(entry.key),
     )) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
@@ -62,6 +74,21 @@ class CompatibilityAssets {
 
   final Map<String, Uint8List> files;
   final Map<String, String> aliases;
+  final CompatibilityScriptManifest scriptManifest;
+
+  /// 用于 start 消息；静态模式与旧调用格式相同，绝不传输脚本字节。
+  Map<String, Object> toStartArguments({required bool scriptsEnabled}) => {
+    'files': files,
+    'aliases': aliases,
+    if (scriptsEnabled && scriptManifest.entries.isNotEmpty)
+      'scriptAssets': scriptManifest.toPlatform(),
+  };
+
+  /// 脚本解析独立于静态资源和诊断的旧接口，默认关闭。
+  CompatibilityScriptAsset? resolveScript(
+    String url, {
+    bool scriptsEnabled = false,
+  }) => scriptsEnabled ? scriptManifest.find(url) : null;
 
   /// 只解析精确登记的虚拟地址或别名，不归一化百分号、点段或查询串。
   String? resolve(String url) {
@@ -95,10 +122,12 @@ class CompatibilityAssets {
         throw const CompatibilityException(CompatibilityIssue.inputTooLarge);
       }
     }
-    return Map.unmodifiable(files.map(
-      (key, value) =>
-          MapEntry(key, Uint8List.fromList(value).asUnmodifiableView()),
-    ));
+    return Map.unmodifiable(
+      files.map(
+        (key, value) =>
+            MapEntry(key, Uint8List.fromList(value).asUnmodifiableView()),
+      ),
+    );
   }
 
   @override

@@ -18,12 +18,9 @@ class StudioPage extends StatelessWidget {
     required this.onOpenPlugins,
     this.onOpenQuickPhrases,
     required this.onOpenPersonas,
-    required this.onOpenLocalAssets,
     this.onOpenAppearance,
     this.onOpenMemory,
     this.onOpenResourceBackup,
-    this.onOpenCompatRuntime,
-    this.onOpenCompatibilityMatrix,
   });
 
   final VoidCallback onImport;
@@ -34,12 +31,9 @@ class StudioPage extends StatelessWidget {
   final VoidCallback onOpenPlugins;
   final VoidCallback? onOpenQuickPhrases;
   final VoidCallback onOpenPersonas;
-  final VoidCallback onOpenLocalAssets;
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenMemory;
   final VoidCallback? onOpenResourceBackup;
-  final VoidCallback? onOpenCompatRuntime;
-  final VoidCallback? onOpenCompatibilityMatrix;
 
   @override
   Widget build(BuildContext context) {
@@ -100,28 +94,6 @@ class StudioPage extends StatelessWidget {
         group: '扩展与运维',
         onTap: onOpenPlugins,
       ),
-      if (onOpenCompatRuntime case final open?)
-        StudioModuleTile(
-          title: 'ST 兼容运行时',
-          subtitle: '酒馆前端、JSR 与按需兼容包',
-          icon: Icons.public_rounded,
-          group: '扩展与运维',
-          onTap: open,
-        ),
-      if (onOpenCompatibilityMatrix case final open?)
-        StudioModuleTile(
-          title: '兼容矩阵与许可',
-          subtitle: '已验证组合与第三方许可清单',
-          icon: Icons.verified_outlined,
-          group: '扩展与运维',
-          onTap: open,
-        ),
-      StudioModuleTile(
-        title: '本地资源管理器',
-        icon: Icons.folder_open_outlined,
-        group: '扩展与运维',
-        onTap: onOpenLocalAssets,
-      ),
       if (onOpenResourceBackup case final open?)
         StudioModuleTile(
           title: '资源备份',
@@ -132,7 +104,7 @@ class StudioPage extends StatelessWidget {
         ),
     ];
 
-    return NyxPageScaffold(
+    final page = NyxPageScaffold(
       title: '工坊',
       actions: [TextButton(onPressed: onImport, child: const Text('+ 导入'))],
       body: ListView(
@@ -142,6 +114,18 @@ class StudioPage extends StatelessWidget {
           const SizedBox(height: 24),
           StudioModuleNavigation(modules: modules),
         ],
+      ),
+    );
+    final route = ModalRoute.of(context);
+    final animation = route?.animation;
+    if (animation == null) return page;
+    // 工坊入场完成后才接收下一次点击，避免快速连点落到同位置的模块。
+    return AnimatedBuilder(
+      animation: animation,
+      child: page,
+      builder: (context, child) => IgnorePointer(
+        ignoring: !animation.isCompleted || route?.isCurrent == false,
+        child: child,
       ),
     );
   }

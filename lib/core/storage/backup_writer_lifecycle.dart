@@ -308,7 +308,7 @@ final class _RegistryLease implements BackupWriterLease {
       _released = true;
       _releaseInFlight = null;
       completer.complete();
-    }, onError: (Object _, StackTrace __) {
+    }, onError: (Object _, StackTrace _) {
       _releaseInFlight = null;
       completer.completeError(StateError('Writer release failed'));
     });

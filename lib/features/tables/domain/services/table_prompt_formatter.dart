@@ -15,7 +15,12 @@ typedef TablePromptContribution = ({
 final class TablePromptFormatter {
   const TablePromptFormatter();
 
-  TablePromptContribution format(Iterable<TableDocument> tables) {
+  /// null 沿用全部行；空映射只注入无来源消息的手动行。
+  /// 过滤仅影响本次提示，不修改快照或持久化记录。
+  TablePromptContribution format(
+    Iterable<TableDocument> tables, {
+    Map<String, int>? activeSwipesByMessageId,
+  }) {
     final enabled = tables.where((table) => table.schema.enabled).toList()
       ..sort((a, b) {
         final order = a.schema.injectionOrder.compareTo(
@@ -27,7 +32,10 @@ final class TablePromptFormatter {
     final notes = <DepthNote>[];
     for (final table in enabled) {
       table.schema.validate();
-      final text = _render(table);
+      final text = _render(
+        table,
+        activeSwipesByMessageId: activeSwipesByMessageId,
+      );
       if (text.isEmpty) continue;
       switch (table.schema.injectionPosition) {
         case TableInjectionPosition.system:
@@ -49,37 +57,55 @@ final class TablePromptFormatter {
 
   /// 模板支持表 ID、表名、列 ID 到列名的 JSON 和每行一条 JSON 记录。
   /// 插入的单元格内容不会再次作为模板求值。
-  String _render(TableDocument table) {
+  String _render(
+    TableDocument table, {
+    Map<String, int>? activeSwipesByMessageId,
+  }) {
     final schema = table.schema;
+    final rows = table.rows
+        .where((row) => _isActive(row, activeSwipesByMessageId))
+        .toList();
+    if (rows.isEmpty || schema.tokenBudget == 0) return '';
     final template = schema.promptTemplate;
     final out = _Utf8Buffer(schema.tokenBudget);
     var start = 0;
     for (final match in _placeholders.allMatches(template)) {
-      if (!out.add(template.substring(start, match.start))) break;
+      if (!out.add(template.substring(start, match.start))) return out.text;
       switch (match[1]) {
         case 'tableId':
-          out.add(table.tableId);
+          if (!out.add(table.tableId)) return out.text;
         case 'tableName':
-          out.add(schema.name);
+          if (!out.add(schema.name)) return out.text;
         case 'columns':
-          out.add(
+          if (!out.add(
             jsonEncode({
               for (final column in schema.columns) column.id: column.name,
             }),
-          );
+            atomic: true,
+          )) {
+            return out.text;
+          }
         case 'rows':
-          var first = true;
-          for (final row in table.rows) {
-            if (out.full || (!first && !out.add('\n'))) break;
-            if (!out.add(jsonEncode(schema.prepareCells(row.cells)))) break;
-            first = false;
+          for (var index = 0; index < rows.length; index++) {
+            final rowText = jsonEncode(schema.prepareCells(rows[index].cells));
+            final separator = index == 0 ? '' : '\n';
+            if (!out.add('$separator$rowText', atomic: true)) {
+              return out.text;
+            }
           }
       }
-      if (out.full) return out.text;
       start = match.end;
     }
-    if (!out.full) out.add(template.substring(start));
+    out.add(template.substring(start));
     return out.text;
+  }
+
+  bool _isActive(TableRowRecord row, Map<String, int>? activeSwipes) {
+    if (activeSwipes == null || row.sourceMessageId == null) return true;
+    final selectedSwipe = activeSwipes[row.sourceMessageId];
+    if (selectedSwipe == null) return false;
+    return row.sourceSwipeIndex == null ||
+        row.sourceSwipeIndex == selectedSwipe;
   }
 }
 
@@ -89,27 +115,51 @@ final class _Utf8Buffer {
   _Utf8Buffer(this._remaining);
 
   int _remaining;
-  final _buffer = StringBuffer();
+  final _chunks = <({String text, int bytes})>[];
+  String get text => _chunks.map((chunk) => chunk.text).join().trim();
 
-  bool get full => _remaining == 0;
-  String get text => _buffer.toString().trim();
-
-  bool add(String value) {
-    for (final rune in value.runes) {
-      final width = rune <= 0x7f
-          ? 1
-          : rune <= 0x7ff
-          ? 2
-          : rune <= 0xffff
-          ? 3
-          : 4;
-      if (width > _remaining) {
-        _remaining = 0;
-        return false;
-      }
-      _remaining -= width;
-      _buffer.writeCharCode(rune);
+  bool add(String value, {bool atomic = false}) {
+    if (value.isEmpty) return true;
+    final bytes = utf8.encode(value).length;
+    if (bytes <= _remaining) {
+      _chunks.add((text: value, bytes: bytes));
+      _remaining -= bytes;
+      return true;
     }
-    return true;
+    // 裁剪时保留整行 JSON。预算已满时释放最后一段，留出可见标记。
+    if (_remaining == 0) _remaining += _chunks.removeLast().bytes;
+    final separator = atomic && value.startsWith('\n') && _chunks.isNotEmpty
+        ? '\n'
+        : '';
+    final marker = [
+      '$separator…（预算已裁剪）',
+      '$separator[截断]',
+      '$separator…',
+      '…',
+      '.',
+    ].firstWhere((item) => utf8.encode(item).length <= _remaining);
+    final markerBytes = utf8.encode(marker).length;
+    if (!atomic) {
+      final prefix = StringBuffer();
+      var room = _remaining - markerBytes;
+      for (final rune in value.runes) {
+        final width = rune <= 0x7f
+            ? 1
+            : rune <= 0x7ff
+            ? 2
+            : rune <= 0xffff
+            ? 3
+            : 4;
+        if (width > room) break;
+        room -= width;
+        prefix.writeCharCode(rune);
+      }
+      _chunks.add((
+        text: prefix.toString(),
+        bytes: _remaining - markerBytes - room,
+      ));
+    }
+    _chunks.add((text: marker, bytes: markerBytes));
+    return false;
   }
 }

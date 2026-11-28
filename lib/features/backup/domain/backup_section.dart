@@ -1,14 +1,2 @@
-// 定义全量备份可独立选择、统计和恢复的数据分区。
-enum BackupSection {
-  characters,
-  personas,
-  sessions,
-  resources,
-  appearance,
-  models,
-  plugins,
-  tables,
-  rules;
-
-  String get wireName => name;
-}
+// 兼容原备份领域导入路径并导出公共分区类型。
+export 'package:nyx/core/storage/backup_section.dart';

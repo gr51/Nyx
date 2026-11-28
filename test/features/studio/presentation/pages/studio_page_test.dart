@@ -7,6 +7,37 @@ import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 import 'package:nyx/features/studio/presentation/widgets/studio_model_summary.dart';
 
 void main() {
+  testWidgets('320dp 与两倍字体下所有入口可滚动触达且没有状态占位', (tester) async {
+    final calls = <String>[];
+    VoidCallback callback(String name) => () => calls.add(name);
+    await _pumpPage(tester, StudioPage(
+      onImport: callback('+ 导入'),
+      onOpenModelSettings: callback('模型配置'),
+      onOpenLorebooks: callback('世界书'),
+      onOpenPresets: callback('预设'),
+      onOpenRegex: callback('正则'),
+      onOpenPlugins: callback('插件'),
+      onOpenPersonas: callback('人设'),
+      onOpenQuickPhrases: callback('快捷短语'),
+      onOpenAppearance: callback('默认外观'),
+      onOpenMemory: callback('长期记忆'),
+      onOpenResourceBackup: callback('资源备份'),
+    ), textScale: 2);
+    expect(find.text('尚未配置'), findsNothing);
+    expect(find.text('酒馆兼容'), findsNothing);
+    expect(find.text('兼容包与酒馆扩展'), findsNothing);
+    expect(find.text('兼容矩阵与许可'), findsNothing);
+    expect(find.text('本地资源管理器'), findsNothing);
+    for (final label in ['+ 导入', '模型配置', '默认外观', '人设', '世界书', '预设', '正则', '快捷短语', '长期记忆', '插件', '资源备份']) {
+      final target = find.text(label);
+      await tester.ensureVisible(target);
+      await _pumpUi(tester);
+      await tester.tap(target);
+      await _pumpUi(tester);
+      expect(calls.last, label);
+    }
+  });
+
   testWidgets('工坊仅展示已接入的入口，不开放长期记忆占位', (tester) async {
     final calls = <String>[];
     final callbacks = <String, VoidCallback>{
@@ -17,7 +48,6 @@ void main() {
       '正则': () => calls.add('regex'),
       '插件': () => calls.add('plugins'),
       '人设': () => calls.add('personas'),
-      '资源': () => calls.add('assets'),
     };
 
     await _pumpPage(
@@ -30,12 +60,13 @@ void main() {
         onOpenRegex: callbacks['正则']!,
         onOpenPlugins: callbacks['插件']!,
         onOpenPersonas: callbacks['人设']!,
-        onOpenLocalAssets: callbacks['资源']!,
       ),
     );
 
     expect(find.text('工坊'), findsOneWidget);
     expect(find.text('长期记忆'), findsNothing);
+    expect(find.text('兼容矩阵与许可'), findsNothing);
+    expect(find.text('本地资源管理器'), findsNothing);
     expect(find.text('未配置'), findsNothing);
     expect(
       find.descendant(
@@ -61,7 +92,6 @@ void main() {
       '正则': 'regex',
       '插件': 'plugins',
       '人设': 'personas',
-      '本地资源管理器': 'assets',
     };
     for (final entry in actionLabels.entries) {
       final element = find.text(entry.key).evaluate().single;
@@ -91,12 +121,11 @@ void main() {
       'regex',
       'plugins',
       'personas',
-      'assets',
     ]);
   });
 }
 
-Future<void> _pumpPage(WidgetTester tester, Widget page) async {
+Future<void> _pumpPage(WidgetTester tester, Widget page, {double textScale = 1}) async {
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
@@ -107,7 +136,7 @@ Future<void> _pumpPage(WidgetTester tester, Widget page) async {
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
   await tester.pumpWidget(
-    MaterialApp(theme: buildNyxTheme(NyxTheme.paperInk), home: page),
+    MaterialApp(theme: buildNyxTheme(NyxTheme.paperInk), builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!), home: page),
   );
   await _pumpUi(tester);
 }

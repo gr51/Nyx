@@ -105,8 +105,9 @@ void _expectArchive(Preset preset) {
   // Full comparison also protects the other owners, markers and unknown data.
   expect(merged, raw);
   expect(diagnoseStPreset(preset).map((item) => item.field), containsAll([
-    'unknown_marker', 'injection_position', 'injection_trigger',
+    'unknown_marker', 'injection_position',
   ]));
+  expect(preset.prompts.any((prompt) => prompt.generationTriggers.modes.isNotEmpty), isTrue);
 }
 
 void main() {

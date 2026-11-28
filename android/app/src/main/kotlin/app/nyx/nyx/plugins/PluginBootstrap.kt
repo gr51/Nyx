@@ -11,12 +11,15 @@ internal fun pluginBootstrap(config: JSONObject) = """
   'use strict';
   if (window !== window.top || window.__nyxReceive) return;
   const cfg = JSON.parse(${jsString(config.toString())});
+  let closed = false;
   const send = (method, capability, fields = {}) => {
+    if (closed) throw new Error('plugin_closed');
     const packet = JSON.stringify({
       sessionId: cfg.sessionId, instanceId: cfg.instanceId, sessionEpoch: cfg.sessionEpoch, run: cfg.run,
       method, capability, ...fields
     });
-    if (packet.length > 65536) throw new Error('request_too_large');
+    if (packet.length > 65536 || new TextEncoder().encode(packet).length > 65536)
+      throw new Error('request_too_large');
     NyxBridge.post(packet);
   };
   // 不依赖资源请求回调去拦截实时通信或弹窗。CSP 同时禁用子文档与 worker。
@@ -52,9 +55,11 @@ internal fun pluginBootstrap(config: JSONObject) = """
     }
     const id = ++sequence;
     pending.set(id, {resolve, reject});
-    send(operation, 'storage.local', {id, key, value});
+    try { send(operation, 'storage.local', {id, key, value}); }
+    catch (error) { pending.delete(id); reject(error); }
   });
   Object.defineProperty(window, '__nyxReceive', {value: msg => {
+    if (closed) return;
     if (msg.kind === 'generationDelta' && generation && msg.id === generation.id) {
       const label = generation.label;
       for (const fn of [...deltaListeners]) {
@@ -76,6 +81,14 @@ internal fun pluginBootstrap(config: JSONObject) = """
         Promise.resolve().then(() => fn(msg.payload)).catch(() => send('failed','ui.render'));
       }
     }
+  }});
+  Object.defineProperty(window, '__nyxDispose', {value: () => {
+    if (closed) return;
+    closed = true;
+    const error = new Error('plugin_closed');
+    if (generation) { generation.reject(error); generation = null; }
+    for (const task of pending.values()) task.reject(error);
+    pending.clear(); listeners.clear(); deltaListeners.clear();
   }});
   const ctx = {root: document.getElementById('panel')};
   if (cfg.chat) {
@@ -109,6 +122,6 @@ internal fun pluginBootstrap(config: JSONObject) = """
     const module = await import(cfg.entry);
     await module.activate(Object.freeze(ctx));
     send('ready','ui.render');
-  })().catch(() => send('failed','ui.render'));
+  })().catch(() => { if (!closed) send('failed','ui.render'); });
 })();
 """.trimIndent()

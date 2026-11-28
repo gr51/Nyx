@@ -30,6 +30,7 @@ class PluginSettingsView extends StatefulWidget {
 class _PluginSettingsViewState extends State<PluginSettingsView> {
   final _edits = <String, _SettingEdit>{};
   Future<void> _saves = Future<void>.value();
+  int _resetRevision = 0;
 
   @override
   void didUpdateWidget(covariant PluginSettingsView oldWidget) {
@@ -65,6 +66,13 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
     });
   }
 
+  void _reset() {
+    setState(() => _resetRevision++);
+    for (final field in widget.fields) {
+      _save(field, field.defaultValue, retry: _edits[field.key]?.failed == true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,6 +83,14 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
           key: ValueKey((field.key, field.type)),
           padding: const EdgeInsets.only(bottom: 16),
           child: _buildField(context, field),
+        ),
+      if (widget.fields.isNotEmpty)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: _reset,
+            child: const Text('恢复默认值'),
+          ),
         ),
     ],
   );
@@ -88,7 +104,7 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
         ? stored
         : field.defaultValue;
     final description = field.description;
-    final onChanged = (Object? next) => _save(field, next);
+    void onChanged(Object? next) => _save(field, next);
     final Widget control;
     switch (field.type) {
       case PluginSettingFieldType.toggle:
@@ -105,6 +121,7 @@ class _PluginSettingsViewState extends State<PluginSettingsView> {
           field: field,
           value: value,
           onChanged: onChanged,
+          resetRevision: _resetRevision,
         );
       case PluginSettingFieldType.select:
         control = InputDecorator(
@@ -179,11 +196,13 @@ class _SettingTextField extends StatefulWidget {
     required this.field,
     required this.value,
     required this.onChanged,
+    required this.resetRevision,
   });
 
   final PluginSettingField field;
   final Object? value;
   final ValueChanged<Object?> onChanged;
+  final int resetRevision;
 
   @override
   State<_SettingTextField> createState() => _SettingTextFieldState();
@@ -201,7 +220,8 @@ class _SettingTextFieldState extends State<_SettingTextField> {
   @override
   void didUpdateWidget(covariant _SettingTextField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_focus.hasFocus && oldWidget.value != widget.value) {
+    if (oldWidget.resetRevision != widget.resetRevision ||
+        (!_focus.hasFocus && oldWidget.value != widget.value)) {
       _controller.text = widget.value?.toString() ?? '';
       _error = null;
     }

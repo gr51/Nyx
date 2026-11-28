@@ -1,13 +1,14 @@
 // 仅在显式请求时发现真实模型目录，保留路径并限制重定向、响应大小与总时长。
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:nyx/core/storage/strict_json.dart';
 
 import '../../domain/models/model_connection_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
+import '../../domain/services/model_credential_guard.dart';
 
 final class ModelCatalogClient {
   const ModelCatalogClient({
@@ -47,7 +48,10 @@ final class ModelCatalogClient {
     http.Client? client;
     try {
       client = clientFactory?.call() ?? http.Client();
-      return await _request(client, request).timeout(
+      return await _request(client, request, [
+        key,
+        ...normalizedHeaders.values,
+      ]).timeout(
         requestTimeout,
         onTimeout: () {
           if (!abort.isCompleted) abort.complete();
@@ -73,6 +77,7 @@ final class ModelCatalogClient {
   Future<List<String>> _request(
     http.Client client,
     http.BaseRequest request,
+    List<String> credentials,
   ) async {
     final response = await client.send(request);
     final failure = switch (response.statusCode) {
@@ -98,12 +103,12 @@ final class ModelCatalogClient {
       }
       bytes.add(chunk);
     }
-    return _parse(bytes.takeBytes());
+    return _parse(bytes.takeBytes(), ModelCredentialGuard.variants(credentials));
   }
 
-  List<String> _parse(Uint8List bytes) {
+  List<String> _parse(Uint8List bytes, Set<String> credentials) {
     try {
-      final decoded = jsonDecode(utf8.decode(bytes));
+      final decoded = decodeStrictJson(bytes, maxBytes: maxResponseBytes);
       if (decoded case {'data': List entries}) {
         if (entries.length > maxModelIds) {
           throw const ModelConnectionFailure(
@@ -113,7 +118,10 @@ final class ModelCatalogClient {
         final ids = <String>{};
         for (final entry in entries) {
           if (entry case {'id': String id}) {
-            if (ModelConnectionValidation.normalizeModelId(id) != id) {
+            if (ModelConnectionValidation.normalizeModelId(id) != id ||
+                credentials.any(
+                  (secret) => secret.isNotEmpty && id.contains(secret),
+                )) {
               throw const ModelConnectionFailure(
                 ModelConnectionFailureKind.invalidResponse,
               );

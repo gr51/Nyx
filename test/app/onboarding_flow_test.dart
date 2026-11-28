@@ -9,6 +9,8 @@ import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
+import 'package:nyx/features/memory/domain/models/memory_settings.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
@@ -16,8 +18,15 @@ import 'package:nyx/features/onboarding/domain/repositories/onboarding_repositor
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
+import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
+import 'package:nyx/features/tables/domain/models/table_query.dart';
+import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 
 import '../support/character_card_fixture.dart';
+import '../support/inline_regex_matcher.dart';
 import '../support/memory_chat_generation_repository.dart';
 import '../support/memory_chat_session_repository.dart';
 import '../support/memory_character_repository.dart';
@@ -81,7 +90,12 @@ void main() {
         chatGenerationRepository: generation,
         chatSessionRepository: sessions,
         resourceRepository: resources,
+        regexMatcher: InlineRegexMatcher(),
         personaRepository: MemoryPersonaRepository(),
+        globalVariableRepository: _EmptyGlobalVariables(),
+        memoryRepository: _DisabledMemory(),
+        tableRepository: _EmptyTables(),
+        ruleRepository: _EmptyRules(),
       ),
     );
     await _pumpUi(tester);
@@ -332,6 +346,13 @@ void main() {
     await tester.pump();
     await _tap(tester, find.byTooltip('发送'));
     expect(models.loadAttempts, before + 1);
+    for (
+      var attempt = 0;
+      attempt < 100 && generation.calls.isEmpty;
+      attempt++
+    ) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
     expect(generation.calls, hasLength(1));
     generation.calls.single.text('合成回答');
     generation.calls.single.finish();
@@ -471,4 +492,33 @@ final class _DelayedCompletionRepository implements OnboardingRepository {
 
   @override
   Future<void> markCompleted() => repository.markCompleted();
+}
+
+final class _EmptyGlobalVariables extends Fake
+    implements GlobalVariableRepository {
+  @override
+  Future<VariableSnapshot> load() async =>
+      VariableSnapshot(revision: 0, values: const {});
+}
+
+final class _DisabledMemory extends Fake implements MemoryRepository {
+  @override
+  Future<MemorySettings> loadSettings() async => const MemorySettings();
+}
+
+final class _EmptyTables extends Fake implements TableRepository {
+  @override
+  Future<List<TableDocument>> listTables(String sessionId) async => const [];
+
+  @override
+  Stream<TableChangeEvent> watchChanges(String sessionId, {String? tableId}) =>
+      const Stream.empty();
+}
+
+final class _EmptyRules extends Fake implements RuleRepository {
+  @override
+  Future<StoredRulePack?> loadPack(String sessionId) async => null;
+
+  @override
+  Stream<StoredRulePack> watchChanges(String sessionId) => const Stream.empty();
 }

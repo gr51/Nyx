@@ -2,17 +2,21 @@
 package app.nyx.nyx.kernel
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 internal class KernelHostView(context: Context, private val channel: MethodChannel,
     private val isActive: () -> Boolean, private val onDisposed: (KernelHostView) -> Unit,
@@ -23,6 +27,29 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
     private var run: Run? = null
     private var retiring: Run? = null
     private var disposed = false
+    private val debugLogging =
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private val mount = serial.incrementAndGet()
+
+    private enum class Event { CREATED, LOAD_STARTED, READY, CLOSE_REQUESTED, DESTROY_REQUESTED, RENDERER_GONE }
+    private enum class CloseReason {
+        DART_CLOSE, ACTIVITY_SUSPEND, DISPOSE, ACTIVATION_TIMEOUT, SECURITY_REJECT,
+        BRIDGE_FAILURE, RENDERER_GONE, BUSY, FAILURE,
+    }
+
+    // 仅调试包输出固定枚举、进程内序号与布尔值；不输出会话、epoch、frame、路径或正文。
+    private fun trace(event: Event, reason: CloseReason? = null,
+        didCrash: Boolean? = null, rendererGone: Boolean? = null) {
+        if (!debugLogging) return
+        runCatching {
+            Log.i("NyxWebViewLifecycle", "kind=KERNEL mount=$mount event=${event.name}" +
+                (reason?.let { " reason=${it.name}" } ?: "") +
+                (didCrash?.let { " didCrash=$it" } ?: "") +
+                (rendererGone?.let { " rendererGone=$it" } ?: ""))
+        }
+    }
+
+    private companion object { val serial = AtomicLong() }
 
     // 原生回调、截止时间与关闭竞争时，每个 MethodChannel result 仍只完成一次。
     private class Reply(private val delegate: MethodChannel.Result) : MethodChannel.Result {
@@ -49,9 +76,13 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         var ready = false
         var revoked = false
         var destroyed = false
+        var rendererGone = false
     }
 
-    init { channel.setMethodCallHandler(::handle) }
+    init {
+        channel.setMethodCallHandler(::handle)
+        trace(Event.CREATED)
+    }
 
     private fun isCurrent(value: Run) = !disposed && run === value && !value.revoked && value.document.isActive()
 
@@ -68,7 +99,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
                     val current = run ?: retiring
                     if (current != null && current.scope == scope) {
                         current.closeWaiters.add(result)
-                        close(current)
+                        close(current, reason = CloseReason.DART_CLOSE)
                     } else result.success(null)
                 }
                 "send" -> send(input, result)
@@ -92,6 +123,8 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         val view = WebView(container.context)
         val next = Run(scope, features, view, result)
         if (!KernelHostFactory.leases.claim(scope.sessionId, next)) {
+            trace(Event.CLOSE_REQUESTED, reason = CloseReason.BUSY)
+            trace(Event.DESTROY_REQUESTED, rendererGone = false)
             view.destroy()
             throw KernelHostRejection("busy")
         }
@@ -108,20 +141,24 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
                     next.ready = true
                     next.activationDeadline?.let { main.removeCallbacks(it) }
                     next.activationDeadline = null
+                    trace(Event.READY)
                     next.startResult.success(true)
                 } else close(next)
-            }, onFailure = { close(next) })
+            }, onFailure = { close(next, reason = CloseReason.BRIDGE_FAILURE) })
         next.bridge = bridge
-        configureKernelWebView(container.context, view, next.document, bridge) { rendererGone ->
-            if (Looper.myLooper() == main.looper) close(next, rendererGone)
-            else main.post { close(next, rendererGone) }
+        configureKernelWebView(container.context, view, next.document, bridge) { rendererGone, didCrash ->
+            if (rendererGone) trace(Event.RENDERER_GONE, didCrash = didCrash)
+            val reason = if (rendererGone) CloseReason.RENDERER_GONE else CloseReason.SECURITY_REJECT
+            if (Looper.myLooper() == main.looper) close(next, rendererGone, reason)
+            else main.post { close(next, rendererGone, reason) }
         }
         // 不承载可见卡片，不提供 keepalive；生命周期随所在会话 view 与 Activity。
         container.addView(view, FrameLayout.LayoutParams(1, 1))
         view.alpha = 0f
-        val deadline = Runnable { close(next) }
+        val deadline = Runnable { close(next, reason = CloseReason.ACTIVATION_TIMEOUT) }
         next.activationDeadline = deadline
         if (!main.postDelayed(deadline, 14000)) throw KernelHostRejection("unavailable")
+        trace(Event.LOAD_STARTED)
         view.loadUrl(next.document.assets.page)
     }
 
@@ -190,13 +227,16 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         } catch (_: Exception) { close(current) }
     }
 
-    private fun close(current: Run, rendererGone: Boolean = false) {
+    private fun close(current: Run, rendererGone: Boolean = false,
+        reason: CloseReason = CloseReason.FAILURE) {
         if (current.destroyed) return
+        if (rendererGone) current.rendererGone = true
         if (current.revoked) {
             if (rendererGone) reclaim(current)
             return
         }
         if (run !== current) return
+        trace(Event.CLOSE_REQUESTED, reason = reason, rendererGone = rendererGone)
         current.revoked = true
         current.document.revoke()
         run = null
@@ -225,11 +265,11 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
                 reclaim(current)
                 return
             }
+            current.web.removeJavascriptInterface("NyxKernelBridge")
+            current.web.stopLoading()
             current.web.evaluateJavascript("window.__nyxKernelDispose && window.__nyxKernelDispose()") {
                 reclaim(current)
             }
-            current.web.removeJavascriptInterface("NyxKernelBridge")
-            current.web.stopLoading()
         } catch (_: Exception) { reclaim(current) }
     }
 
@@ -238,7 +278,18 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         current.destroyed = true
         current.disposalDeadline?.let { main.removeCallbacks(it) }
         current.disposalDeadline = null
+        if (!current.rendererGone) {
+            try { current.web.removeJavascriptInterface("NyxKernelBridge") } catch (_: Exception) {}
+            try {
+                current.web.webChromeClient = null
+                current.web.webViewClient = WebViewClient()
+                current.web.setDownloadListener(null)
+                current.web.setOnLongClickListener(null)
+                current.web.setOnTouchListener(null)
+            } catch (_: Exception) {}
+        }
         try { container.removeView(current.web) } catch (_: Exception) {}
+        trace(Event.DESTROY_REQUESTED, rendererGone = current.rendererGone)
         try { current.web.destroy() } catch (_: Exception) {}
         KernelHostFactory.leases.release(current.scope.sessionId, current)
         if (retiring === current) retiring = null
@@ -246,14 +297,15 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         current.closeWaiters.clear()
     }
 
-    fun suspend() { run?.let { close(it) } }
+    fun suspend() { run?.let { close(it, reason = CloseReason.ACTIVITY_SUSPEND) } }
     override fun getView(): View = container
     override fun dispose() {
         if (disposed) return
-        run?.let { close(it) }
+        run?.let { close(it, reason = CloseReason.DISPOSE) }
         disposed = true
         // 引擎/Activity 解绑不能留下依赖 UI 回调才能完成的回收。
         retiring?.let { reclaim(it) }
+        main.removeCallbacksAndMessages(null)
         channel.setMethodCallHandler(null)
         onDisposed(this)
     }

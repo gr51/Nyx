@@ -28,6 +28,84 @@ ChatSessionSnapshot _decode(Map<String, dynamic> document) =>
     ChatSessionMapper.decode(utf8.encode(jsonEncode(document)), fileId: _id);
 
 void main() {
+  test('v17 writes the script marker only when true and preserves it', () {
+    expect(ChatSessionMapper.currentVersion, 17);
+    for (final hasScripts in [false, true]) {
+      final snapshot = storageSnapshot(
+        character: CharacterCard(
+          id: 'synthetic-character',
+          name: '合成角色',
+          description: '',
+          tags: const [],
+          openingMessage: '你好。',
+          hasEmbeddedScripts: hasScripts,
+        ),
+      );
+      final document = ChatSessionMapper.encode(snapshot);
+      expect(document['version'], 17);
+      expect(
+        (document['character'] as Map).containsKey('hasEmbeddedScripts'),
+        hasScripts,
+      );
+      final restored = ChatSessionMapper.decode(
+        ChatSessionMapper.encodeBytes(snapshot),
+        fileId: _id,
+      );
+      expect(restored.character.hasEmbeddedScripts, hasScripts);
+      expect(ChatSessionMapper.encode(restored), document);
+    }
+  });
+
+  test('v17 accepts an explicit false script marker and normalizes it', () {
+    final document = ChatSessionMapper.encode(storageSnapshot());
+    (document['character'] as Map)['hasEmbeddedScripts'] = false;
+    final restored = _decode(
+      jsonDecode(jsonEncode(document)) as Map<String, dynamic>,
+    );
+    expect(restored.character.hasEmbeddedScripts, isFalse);
+    expect(
+      (ChatSessionMapper.encode(restored)['character'] as Map)
+          .containsKey('hasEmbeddedScripts'),
+      isFalse,
+    );
+  });
+
+  test('v17 rejects non-boolean script markers', () {
+    for (final invalid in [null, 0, 1, 'true', <Object?>[], <String, Object?>{}]) {
+      final document = ChatSessionMapper.encode(storageSnapshot());
+      (document['character'] as Map)['hasEmbeddedScripts'] = invalid;
+      expect(
+        () => ChatSessionMapper.decode(
+          utf8.encode(jsonEncode(document)),
+          fileId: _id,
+        ),
+        _failure(ChatSessionFailureKind.invalidRecord),
+      );
+    }
+  });
+
+  test('v17 still rejects unknown or missing required character fields', () {
+    for (final hasScripts in [false, true]) {
+      for (final missingRequired in [false, true]) {
+        final document = ChatSessionMapper.encode(storageSnapshot());
+        final character = document['character'] as Map;
+        if (hasScripts) character['hasEmbeddedScripts'] = true;
+        if (missingRequired) {
+          character.remove('hasLorebook');
+        } else {
+          character['scriptSource'] = 'untrusted';
+        }
+        expect(
+          () => ChatSessionMapper.decode(
+            utf8.encode(jsonEncode(document)),
+            fileId: _id,
+          ),
+          _failure(ChatSessionFailureKind.invalidRecord),
+        );
+      }
+    }
+  });
+
   test(
     'UTF-8 round trip preserves original and rendered opening separately',
     () {

@@ -2,9 +2,11 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -15,6 +17,7 @@ import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/inline_regex_matcher.dart';
@@ -224,6 +227,107 @@ void main() {
     );
   });
 
+  test('新会话绑定启用的角色正则并改写开场标签，跳过停用规则', () async {
+    final id = characterRegexRuleId('scoped-card', 0)!;
+    resources.catalog = _withRules([
+      RegexRule(
+        id: id,
+        name: '卡片标签',
+        pattern: r'/<PHONE>(.*?)<\/PHONE>/g',
+        replacement: r'$1',
+        placements: const [RegexPlacement.aiOutput],
+        scope: RegexScope.display,
+        scriptType: RegexScriptType.scoped,
+        revision: 1,
+      ),
+      RegexRule(
+        id: characterRegexRuleId('scoped-card', 1)!,
+        name: '已停用',
+        pattern: '/secret/g',
+        replacement: '',
+        placements: const [RegexPlacement.aiOutput],
+        scope: RegexScope.display,
+        scriptType: RegexScriptType.scoped,
+        enabled: false,
+        revision: 1,
+      ),
+    ]);
+    final card = CharacterCard(
+      id: 'scoped-card',
+      name: '带卡片正则',
+      description: '',
+      tags: const [],
+      openingMessage: '<PHONE>13800138000</PHONE>',
+      hasEmbeddedScripts: true,
+    );
+    await model.newSession(card);
+    expect(model.currentSession!.resources.regexRuleIds, [id]);
+
+    final display = ChatDisplayText(
+      resources: resources,
+      matcher: InlineRegexMatcher(),
+    );
+    addTearDown(display.dispose);
+    final sessionId = model.currentSession!.id;
+    display.show(
+      chatDisplayLines(
+        sessionId: sessionId,
+        opening: model.opening,
+        turns: model.turns,
+      ),
+      ruleIds: model.currentSession!.resources.regexRuleIds,
+      macros: () => MacroContext(charName: card.name),
+    );
+    await _tick();
+    expect(
+      display.of(ChatDisplayText.openingKey(sessionId), card.openingMessage),
+      '13800138000',
+    );
+  });
+
+  test('新会话按源卡索引绑定规则，不继承目录补导入顺序', () async {
+    RegexRule rule(String character, int index) => RegexRule(
+      id: characterRegexRuleId(character, index)!,
+      name: '规则 $index',
+      pattern: '/x/g',
+      replacement: '$index',
+      placements: const [RegexPlacement.aiOutput],
+      scope: RegexScope.display,
+      scriptType: RegexScriptType.scoped,
+      revision: 1,
+    );
+    resources.catalog = _withRules([
+      rule('ordered-card', 2),
+      rule('ordered-card', 0),
+      rule('different-card', 0),
+      rule('ordered-card', 1),
+    ]);
+    await model.newSession(
+      const CharacterCard(
+        id: 'ordered-card',
+        name: '有序卡片',
+        description: '',
+        tags: [],
+        openingMessage: 'x',
+        hasEmbeddedScripts: true,
+      ),
+    );
+    expect(model.currentSession!.resources.regexRuleIds, [
+      for (var index = 0; index < 3; index++)
+        characterRegexRuleId('ordered-card', index),
+    ]);
+    final token = model.captureSettings()!;
+    final selected = model.currentSession!.resources.withIds(
+      ResourceKind.regex,
+      [characterRegexRuleId('ordered-card', 2)!],
+    );
+    model.setResources(token, selected);
+    await model.flush();
+    await model.newSession();
+    model.openSession(token.sessionId);
+    expect(model.currentSession!.resources.regexRuleIds, selected.regexRuleIds);
+  });
+
   test('A/B 独立、旧 token 失效、选择可冷恢复', () async {
     final token = model.captureSettings()!;
     final selected = ChatResourceSelection(
@@ -282,7 +386,10 @@ void main() {
       isNot(contains('合成系统指令')),
     );
     // Freeze the existing transport default before the accepted turn is saved.
-    expect(transport.calls.last.sampling, const SamplingParameters(maxTokens: 1024));
+    expect(
+      transport.calls.last.sampling,
+      const SamplingParameters(maxTokens: 1024),
+    );
     expect(model.turns.last.resourcePins, isEmpty);
     model.stop();
   });
@@ -314,14 +421,28 @@ void main() {
     resources.catalog = ResourceCatalogSnapshot(
       revision: 1,
       worldbooks: [
-        Worldbook(id: 'timed', name: '计时书', revision: 1, entries: [
-          WorldbookEntry(id: 'tower', keys: ['塔'], content: '钟楼资料', cooldown: 3),
-        ]),
+        Worldbook(
+          id: 'timed',
+          name: '计时书',
+          revision: 1,
+          entries: [
+            WorldbookEntry(
+              id: 'tower',
+              keys: ['塔'],
+              content: '钟楼资料',
+              cooldown: 3,
+            ),
+          ],
+        ),
       ],
     );
-    model.setResources(model.captureSettings()!, ChatResourceSelection(
-      presetMode: ChatPresetMode.none, worldbookIds: ['timed'],
-    ));
+    model.setResources(
+      model.captureSettings()!,
+      ChatResourceSelection(
+        presetMode: ChatPresetMode.none,
+        worldbookIds: ['timed'],
+      ),
+    );
     model.send('塔');
     await _tick();
     transport.calls.last
@@ -335,10 +456,16 @@ void main() {
     session.worldbookTiming = WorldbookTimingCheckpoint(
       turnId: session.turns.single.id,
       before: before,
-      after: WorldbookTimingState([WorldbookTimedEffect(
-        bookId: 'timed', entryId: 'tower', revision: 1,
-        activatedAt: count - 1, stickyUntil: count - 1, cooldownUntil: count + 2,
-      )]),
+      after: WorldbookTimingState([
+        WorldbookTimedEffect(
+          bookId: 'timed',
+          entryId: 'tower',
+          revision: 1,
+          activatedAt: count - 1,
+          stickyUntil: count - 1,
+          cooldownUntil: count + 2,
+        ),
+      ]),
     );
     final previous = session.worldbookTiming;
     storage.failSave = true;
@@ -350,7 +477,10 @@ void main() {
     storage.failSave = false;
     expect(model.regenerateLast(), isTrue);
     await _tick();
-    expect(transport.calls.last.messages.map((message) => message.content).join(), contains('钟楼资料'));
+    expect(
+      transport.calls.last.messages.map((message) => message.content).join(),
+      contains('钟楼资料'),
+    );
     expect(session.worldbookTiming!.before, same(before));
     expect(session.worldbookTiming!.after.effects.single.activatedAt, count);
     expect(session.worldbookTiming!.turnId, session.turns.single.id);
@@ -467,16 +597,31 @@ void main() {
       final original = model.turns.single.replies.single;
       choose([
         _kept('new-user', '/cat/g', 'wrong', RegexPlacement.userInput),
-        _kept('new-prompt', '/cat/g', 'kitten', RegexPlacement.userInput, scope: RegexScope.prompt),
-        _kept('new-output', '/answer/g', 'fresh reply', RegexPlacement.aiOutput),
+        _kept(
+          'new-prompt',
+          '/cat/g',
+          'kitten',
+          RegexPlacement.userInput,
+          scope: RegexScope.prompt,
+        ),
+        _kept(
+          'new-output',
+          '/answer/g',
+          'fresh reply',
+          RegexPlacement.aiOutput,
+        ),
       ]);
       model.setDraft('untouched');
       expect(model.regenerateLast(), isTrue);
       await _tick();
       expect(model.turns.single.userText, 'a cat cat');
       expect(transport.calls.last.messages.last.content, 'a kitten kitten');
-      expect(model.turns.single.resourcePins!.map((pin) => pin.id),
-        ['preset-a', 'new-user', 'new-prompt', 'new-output']);
+      expect(model.turns.single.resourcePins!.map((pin) => pin.id), [
+        'preset-a',
+        'new-user',
+        'new-prompt',
+        'new-output',
+      ]);
       transport.calls.last
         ..text('answer')
         ..finish();

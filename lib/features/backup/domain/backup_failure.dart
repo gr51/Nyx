@@ -1,19 +1,2 @@
-// 定义界面可安全展示的全量备份失败分类，不携带路径、正文或底层异常。
-enum BackupFailureKind {
-  notBackup,
-  corrupted,
-  versionTooNew,
-  limitExceeded,
-  storage,
-  unavailable,
-  busy,
-}
-
-final class BackupFailure implements Exception {
-  const BackupFailure(this.kind);
-
-  final BackupFailureKind kind;
-
-  @override
-  String toString() => 'BackupFailure(${kind.name})';
-}
+// 兼容原备份领域导入路径并导出公共失败类型。
+export 'package:nyx/core/storage/backup_failure.dart';

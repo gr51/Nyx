@@ -7,6 +7,7 @@ import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 
@@ -66,7 +67,7 @@ void main() {
     expect(await files.pick(ResourceKind.preset), isEmpty);
     expect(asked, ['json']);
     expect(limit, ResourceImportFiles.maxFileBytes);
-    expect(limit, 2 * 1024 * 1024);
+    expect(limit, ResourceCatalogLimits.worldbookSource);
   });
 
   test('the file name without its extension names the preset', () async {

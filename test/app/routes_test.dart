@@ -135,6 +135,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AppearanceHubPage), findsOneWidget);
 
+    await _tap(tester, find.widgetWithText(ListTile, '本地背景图库'));
+    expect(find.byType(LocalAssetsPage), findsOneWidget);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(AppearanceHubPage), findsOneWidget);
+
     await _tap(tester, find.widgetWithText(ListTile, '字体与高亮'));
     expect(find.byType(TypographySettingsPage), findsOneWidget);
     navigator.pop();

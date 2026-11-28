@@ -66,8 +66,9 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   var result = build(memoryNote);
   // Optional memory must not prevent a request that fits without it.
   if (result.budgetExceeded && memoryNote != null) result = build(null);
-  if (throwOnExceeded && result.budgetExceeded)
+  if (throwOnExceeded && result.budgetExceeded) {
     throw ChatRequestBudgetExceeded(result);
+  }
   return result;
 }
 

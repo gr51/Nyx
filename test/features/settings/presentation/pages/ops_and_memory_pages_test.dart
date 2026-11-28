@@ -18,9 +18,10 @@ import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/presentation/pages/usage_stats_page.dart';
 
-final class _FakeMemoryRepo implements MemoryRepository {
+final class _FakeMemoryRepo implements SessionMemoryRepository {
   MemorySettings settings = const MemorySettings();
   final Map<String, List<MemoryEntry>> entries = {};
+  final Map<String, MemoryInjectionSettings?> injectionSettings = {};
 
   @override
   Future<MemorySettings> loadSettings() async => settings;
@@ -35,6 +36,20 @@ final class _FakeMemoryRepo implements MemoryRepository {
   @override
   Future<void> saveEntries(String sessionId, List<MemoryEntry> value) async {
     entries[sessionId] = List.of(value);
+  }
+
+  @override
+  Future<SessionMemory> loadSessionMemory(String sessionId) async => (
+    entries: await loadEntries(sessionId),
+    injectionSettings: injectionSettings[sessionId],
+  );
+
+  @override
+  Future<void> saveSessionInjectionSettings(
+    String sessionId,
+    MemoryInjectionSettings? value,
+  ) async {
+    injectionSettings[sessionId] = value;
   }
 }
 
@@ -167,7 +182,8 @@ void main() {
 
     await tester.tap(find.byType(Switch).first);
     await tester.pumpAndSettle();
-    expect(repo.settings.longTermEnabled, isTrue);
+    expect(repo.injectionSettings['session-1']?.longTermEnabled, isTrue);
+    expect(repo.settings.longTermEnabled, isFalse);
 
     await tester.tap(find.byKey(const Key('memory-entry-add')));
     await tester.pumpAndSettle();

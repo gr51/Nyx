@@ -66,9 +66,9 @@ final class ChatVariableView {
         ? shared.character
         : _valid(session.detachedCharacterVariables);
     return {
-      if (shared.global case final global?) VariableAddress.global(): global,
-      if (character != null) VariableAddress.character(session.character.id): character,
-      if (chat != null) VariableAddress.chat(session.id): chat,
+      VariableAddress.global(): ?shared.global,
+      VariableAddress.character(session.character.id): ?character,
+      VariableAddress.chat(session.id): ?chat,
     };
   }
 

@@ -31,6 +31,9 @@ class OnboardingPage extends StatelessWidget {
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
+        if (viewModel.phase != OnboardingPhase.welcome) {
+          return const SizedBox.expand();
+        }
         final theme = Theme.of(context);
         final enabled = !viewModel.busy;
         final selected = viewModel.selectedCharacter;
@@ -97,7 +100,9 @@ class OnboardingPage extends StatelessWidget {
                         : model == null
                         ? '填写连接地址、API Key 和模型，也可以稍后设置。'
                         : '已配置 $model',
-                    configured: model != null,
+                    configured: model != null &&
+                        !viewModel.modelLoading &&
+                        !viewModel.modelLoadFailed,
                     actions: [
                       OutlinedButton(
                         key: modelKey,

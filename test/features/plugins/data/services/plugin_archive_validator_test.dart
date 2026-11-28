@@ -24,7 +24,12 @@ void main() {
           utf8.encode(
             jsonEncode(
               pluginManifest(
-                capabilities: ['ui.render', 'chat.read', 'storage.local', 'chat.generate'],
+                capabilities: [
+                  'ui.render',
+                  'chat.read',
+                  'storage.local',
+                  'chat.generate',
+                ],
               ),
             ),
           ),
@@ -65,7 +70,7 @@ void main() {
           'scripts': ['install.sh'],
         },
         {...pluginManifest()}..remove('name'),
-        {...pluginManifest(), 'abiVersion': 2},
+        {...pluginManifest(), 'abiVersion': 3},
         {...pluginManifest(), 'abiVersion': 1.0},
         {...pluginManifest(), 'schemaVersion': 2},
         {...pluginManifest(), 'version': 'latest'},
@@ -87,6 +92,60 @@ void main() {
       expect(
         () =>
             PluginManifestCodec.decode(utf8.encode('${'[' * 40}0${']' * 40}')),
+        rejected,
+      );
+    });
+    test('ABI v2 接受扩展能力和贡献字段并可稳定往返', () {
+      final raw = <String, Object?>{
+        ...pluginManifest(),
+        'abiVersion': PluginApi.abiVersionV2,
+        'minAppVersion': '2.1.0',
+        'capabilities': [
+          'variables.read',
+          'tables.read',
+          'events.subscribe',
+          'commands.register',
+        ],
+        'contributions': {
+          'slots': ['composerToolbar'],
+          'settingsSchema': [
+            {'key': 'enabled', 'label': 'Enabled', 'type': 'toggle'},
+          ],
+        },
+      };
+      final decoded = PluginManifestCodec.decode(utf8.encode(jsonEncode(raw)));
+      expect(decoded.abiVersion, PluginApi.abiVersionV2);
+      expect(decoded.minAppVersion, '2.1.0');
+      expect(decoded.capabilities.map((item) => item.id).toSet(), {
+        'variables.read',
+        'tables.read',
+        'events.subscribe',
+        'commands.register',
+      });
+      expect(decoded.contributions?['slots'], ['composerToolbar']);
+      final encoded = PluginManifestCodec.encode(decoded);
+      expect(
+        PluginManifestCodec.encode(
+          PluginManifestCodec.decode(utf8.encode(jsonEncode(encoded))),
+        ),
+        encoded,
+      );
+      expect(
+        () => (decoded.contributions!['slots'] as List).add('pluginPage'),
+        throwsUnsupportedError,
+      );
+    });
+    test('ABI v2 可选最低应用版本仍须是有效 semver', () {
+      expect(
+        () => PluginManifestCodec.decode(
+          utf8.encode(
+            jsonEncode({
+              ...pluginManifest(),
+              'abiVersion': 2,
+              'minAppVersion': 'latest',
+            }),
+          ),
+        ),
         rejected,
       );
     });
@@ -115,12 +174,22 @@ void main() {
       final invalidDirectory = pluginZip();
       final data = ByteData.sublistView(invalidDirectory);
       final sizeOffset = invalidDirectory.length - 22 + 12;
-      data.setUint32(sizeOffset, data.getUint32(sizeOffset, Endian.little) + 1,
-          Endian.little);
+      data.setUint32(
+        sizeOffset,
+        data.getUint32(sizeOffset, Endian.little) + 1,
+        Endian.little,
+      );
       for (final bytes in [empty, invalidDirectory]) {
-        expect(() => validator.validate(bytes), throwsA(
-          isA<PluginPackageException>().having((error) => error.code, 'code', 'size'),
-        ));
+        expect(
+          () => validator.validate(bytes),
+          throwsA(
+            isA<PluginPackageException>().having(
+              (error) => error.code,
+              'code',
+              'size',
+            ),
+          ),
+        );
       }
     });
     test('接受 ESM、声明的 CSS 与素材，不执行有副作用的源码', () {

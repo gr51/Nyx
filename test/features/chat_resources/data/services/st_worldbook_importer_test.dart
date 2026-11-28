@@ -77,36 +77,43 @@ void main() {
       expect(book.id, 'new-1');
       expect(book.name, '文件名');
       expect(book.revision, 0);
-      expect(book.entries.map((entry) => entry.copyWith(
-        compatibility: const WorldbookEntryCompatibility.none(),
-      )).toList(), [
-        WorldbookEntry(
-          id: 'new-2',
-          name: '钟楼',
-          keys: const ['钟楼', 'Bell Tower'],
-          secondaryKeys: const ['夜'],
-          logic: WorldbookKeyLogic.notAny,
-          content: '钟楼在北边。',
-          enabled: false,
-          order: 250,
-          position: WorldbookPosition.atDepth,
-          depth: 2,
-          role: PromptRole.assistant,
-          probability: 60,
-          caseSensitive: true,
-          matchWholeWords: false,
-          scanDepth: 6,
-          excludeRecursion: true,
-          preventRecursion: true,
-          delayUntilRecursion: true,
-          sticky: 3,
-          ignoreBudget: true,
-          group: '地点',
-          groupOverride: true,
-          groupWeight: 40,
-        ),
-        WorldbookEntry(id: 'new-3', content: '常驻', constant: true),
-      ]);
+      expect(
+        book.entries
+            .map(
+              (entry) => entry.copyWith(
+                compatibility: const WorldbookEntryCompatibility.none(),
+              ),
+            )
+            .toList(),
+        [
+          WorldbookEntry(
+            id: 'new-2',
+            name: '钟楼',
+            keys: const ['钟楼', 'Bell Tower'],
+            secondaryKeys: const ['夜'],
+            logic: WorldbookKeyLogic.notAny,
+            content: '钟楼在北边。',
+            enabled: false,
+            order: 250,
+            position: WorldbookPosition.atDepth,
+            depth: 2,
+            role: PromptRole.assistant,
+            probability: 60,
+            caseSensitive: true,
+            matchWholeWords: false,
+            scanDepth: 6,
+            excludeRecursion: true,
+            preventRecursion: true,
+            delayUntilRecursion: true,
+            sticky: 3,
+            ignoreBudget: true,
+            group: '地点',
+            groupOverride: true,
+            groupWeight: 40,
+          ),
+          WorldbookEntry(id: 'new-3', content: '常驻', constant: true),
+        ],
+      );
       expect(checkWorldbook(book), isNull);
     });
 
@@ -224,22 +231,33 @@ void main() {
       });
       expect(entry.compatibility.automationId, 'safe-id');
       expect(entry.runtimeSupported, isFalse);
-      expect(exportStWorldbookDocument(book)['entries'], _world([original])['entries']);
+      expect(
+        exportStWorldbookDocument(book)['entries'],
+        _world([original])['entries'],
+      );
     });
 
     test('编辑投影字段时保留同一原始词条的未知字段', () {
-      final imported = _import(_world([{
-        'key': ['k'],
-        'content': 'old',
-        'custom': {'deep': [1, 2]},
-      }]));
-      final book = imported.copyWith(entries: [
-        imported.entries.single.copyWith(content: 'new'),
-      ]);
+      final imported = _import(
+        _world([
+          {
+            'key': ['k'],
+            'content': 'old',
+            'custom': {
+              'deep': [1, 2],
+            },
+          },
+        ]),
+      );
+      final book = imported.copyWith(
+        entries: [imported.entries.single.copyWith(content: 'new')],
+      );
       final exported = exportStWorldbookDocument(book);
       final entry = ((exported['entries'] as Map)['0'] as Map);
       expect(entry['content'], 'new');
-      expect(entry['custom'], {'deep': [1, 2]});
+      expect(entry['custom'], {
+        'deep': [1, 2],
+      });
     });
 
     test('编辑卡片词条后保留扩展字段并写回位置扩展', () {
@@ -253,21 +271,26 @@ void main() {
                 'keys': ['k'],
                 'content': 'old',
                 'position': 'after_char',
-                'extensions': {'position': 1, 'future': {'keep': true}},
+                'extensions': {
+                  'position': 1,
+                  'future': {'keep': true},
+                },
               },
             ],
           },
         },
       });
-      final changed = imported.copyWith(entries: [
-        imported.entries.single.copyWith(
-          content: 'new',
-          position: WorldbookPosition.atDepth,
-          depth: 7,
-        ),
-      ]);
+      final changed = imported.copyWith(
+        entries: [
+          imported.entries.single.copyWith(
+            content: 'new',
+            position: WorldbookPosition.atDepth,
+            depth: 7,
+          ),
+        ],
+      );
       final root = exportStWorldbookDocument(changed);
-      final card = ((root['data'] as Map)['character_book'] as Map);
+      final card = root;
       final entry = (card['entries'] as List).single as Map;
       expect(card['extensions'], {'bookFuture': 9});
       expect(entry['content'], 'new');
@@ -308,21 +331,22 @@ void main() {
           },
         },
       });
-      final edited = imported.copyWith(entries: [
-        imported.entries.single.copyWith(
-          keys: const ['new-key'],
-          name: '编辑名',
-          order: 12,
-          depth: 7,
-          role: PromptRole.user,
-          position: WorldbookPosition.atDepth,
-        ),
-      ]);
+      final edited = imported.copyWith(
+        entries: [
+          imported.entries.single.copyWith(
+            keys: const ['new-key'],
+            name: '编辑名',
+            order: 12,
+            depth: 7,
+            role: PromptRole.user,
+            position: WorldbookPosition.atDepth,
+          ),
+        ],
+      );
 
       final root = exportStWorldbookDocument(edited);
-      final card = ((root['data'] as Map)['character_book'] as Map);
+      final card = root;
       final exportedEntry = (card['entries'] as List).single as Map;
-      expect(root['wrapperFuture'], isNull);
       expect(card['extensions'], {'bookFuture': null});
       expect(exportedEntry, {
         ...originalEntry,
@@ -359,24 +383,21 @@ void main() {
         'position': 4,
         'depth': 4,
         'role': 0,
-        'extensions': {
-          'position': 6,
-          'depth': 9,
-          'role': 2,
-          'unknown': null,
-        },
+        'extensions': {'position': 6, 'depth': 9, 'role': 2, 'unknown': null},
       };
       final imported = _import(_world([raw]));
-      final edited = imported.copyWith(entries: [
-        imported.entries.single.copyWith(
-          keys: const ['edited-key'],
-          name: 'edited-name',
-          order: 12,
-          position: WorldbookPosition.examplesTop,
-          depth: 7,
-          role: PromptRole.user,
-        ),
-      ]);
+      final edited = imported.copyWith(
+        entries: [
+          imported.entries.single.copyWith(
+            keys: const ['edited-key'],
+            name: 'edited-name',
+            order: 12,
+            position: WorldbookPosition.examplesTop,
+            depth: 7,
+            role: PromptRole.user,
+          ),
+        ],
+      );
       final exported = exportStWorldbookDocument(edited);
       final output = ((exported['entries'] as Map)['0'] as Map);
       expect(output, {
@@ -409,9 +430,12 @@ void main() {
         expect(entry.position, WorldbookPosition.beforeCharacter);
         expect(entry.depth, 9);
         expect(entry.enabled, isTrue);
-        expect(entry.compatibility.position,
-            number == 2 ? WorldbookExternalPosition.beforeAuthorNote
-                : WorldbookExternalPosition.afterAuthorNote);
+        expect(
+          entry.compatibility.position,
+          number == 2
+              ? WorldbookExternalPosition.beforeAuthorNote
+              : WorldbookExternalPosition.afterAuthorNote,
+        );
         expect(entry.runtimeSupported, isTrue);
       }
       for (final number in [7, 99, -1]) {
@@ -660,10 +684,45 @@ void main() {
       ]) {
         final imported = _import(json);
         expect(imported.name, '北城');
-        expect(imported.entries.single.copyWith(
-          compatibility: const WorldbookEntryCompatibility.none(),
-        ), expected);
+        expect(
+          imported.entries.single.copyWith(
+            compatibility: const WorldbookEntryCompatibility.none(),
+          ),
+          expected,
+        );
       }
+    });
+
+    test('角色卡只保存内嵌世界书，独立世界书与 lorebook_v3 保留原封装', () {
+      final book = {
+        'name': '北城',
+        'extensions': {'future': true},
+        'entries': [entry],
+      };
+      final standalone = book;
+      final lorebook = {'spec': 'lorebook_v3', 'data': book};
+      final card = {
+        'spec': 'chara_card_v3',
+        'data': {'name': '青禾', 'character_book': book},
+        'tavern_helper': {'largeScript': ''.padRight(10000, 'x')},
+      };
+      final rootCard = {
+        'character_book': book,
+        'alternate_greetings': ['hello'],
+      };
+
+      final standaloneImport = _import(standalone);
+      final lorebookImport = _import(lorebook);
+      final cardImport = _import(card);
+      final rootCardImport = _import(rootCard);
+
+      expect(standaloneImport.source!.document, jsonEncode(standalone));
+      expect(lorebookImport.source!.document, jsonEncode(lorebook));
+      expect(cardImport.source!.document, jsonEncode(book));
+      expect(rootCardImport.source!.document, jsonEncode(book));
+      expect(exportStWorldbookDocument(cardImport), book);
+      expect(exportStWorldbookDocument(rootCardImport), book);
+      expect(exportStWorldbookDocument(lorebookImport), lorebook);
     });
 
     test('没有扩展字段时只分角色设定前后两处', () {
@@ -752,8 +811,10 @@ void main() {
     );
     expect(
       () => importStWorldbook(
-        utf8.encode('{"entries":{"0":{"key":["k"],"content":"c"},'
-            '"extension":${jsonEncode(List.filled(110000, null))}}}'),
+        utf8.encode(
+          '{"entries":{"0":{"key":["k"],"content":"c"},'
+          '"extension":${jsonEncode(List.filled(110000, null))}}}',
+        ),
         name: '超大结构',
       ),
       _fails(ResourceImportIssue.tooLarge),
@@ -766,16 +827,23 @@ void main() {
       'content': 'c',
     };
     expect(
-      () => _import(_world(List.filled(1001, entry))),
+      () => _import(
+        _world(List.filled(ResourceCatalogLimits.entries + 1, entry)),
+      ),
       _fails(ResourceImportIssue.tooLarge),
     );
-    expect(_import(_world(List.filled(1000, entry))).entries.length, 1000);
+    expect(
+      _import(_world(List.filled(ResourceCatalogLimits.entries, entry)))
+          .entries
+          .length,
+      ResourceCatalogLimits.entries,
+    );
     expect(
       () => _import(
         _world([
           {
             'key': ['k'],
-            'content': ''.padRight(32769, '文'),
+            'content': ''.padRight(ResourceCatalogLimits.entryContent + 1, '文'),
           },
         ]),
       ),
@@ -783,11 +851,19 @@ void main() {
     );
     final full = {
       'key': ['k'],
-      'content': ''.padRight(32768, '文'),
+      'content': ''.padRight(ResourceCatalogLimits.entryContent, 'x'),
     };
-    expect(_import(_world(List.filled(16, full))).entries.length, 16);
+    final fullCount =
+        ResourceCatalogLimits.worldbookContent ~/
+        ResourceCatalogLimits.entryContent;
+    final entries = List.filled(fullCount, full);
     expect(
-      () => _import(_world(List.filled(17, full))),
+      _import(_world(entries)).entries
+          .fold<int>(0, (sum, entry) => sum + entry.content.length),
+      ResourceCatalogLimits.worldbookContent,
+    );
+    expect(
+      () => _import(_world([...entries, entry])),
       _fails(ResourceImportIssue.tooLarge),
     );
   });

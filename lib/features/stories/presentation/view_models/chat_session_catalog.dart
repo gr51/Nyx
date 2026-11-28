@@ -74,7 +74,11 @@ final class ChatSessionCatalog {
     return null;
   }
 
-  ChatSession create(CharacterCard character) {
+  ChatSession create(
+    CharacterCard character, {
+    Iterable<String> characterRegexRuleIds = const [],
+    bool publish = true,
+  }) {
     final session = ChatSession(
       character,
       id: nextId('session'),
@@ -84,15 +88,26 @@ final class ChatSessionCatalog {
         characterWorldbookId: character.hasLorebook
             ? characterWorldbookId(character.id)
             : null,
+        regexRuleIds: characterRegexRuleIds,
       ),
     );
-    _sessions[session.id] = session;
-    current = session;
+    if (publish) publishCreated(session);
     return session;
   }
 
+  /// Admit only after optional asynchronous greeting preparation has completed.
+  void publishCreated(ChatSession session) {
+    if (_disposed || _sessions.containsKey(session.id)) {
+      throw StateError('Unavailable new session');
+    }
+    _sessions[session.id] = session;
+    current = session;
+  }
+
   ChatSession accept(ChatSessionSnapshot snapshot, {required bool select}) {
-    if (_sessions.containsKey(snapshot.id)) throw StateError('Duplicate session');
+    if (_sessions.containsKey(snapshot.id)) {
+      throw StateError('Duplicate session');
+    }
     final session = ChatSession.fromSnapshot(snapshot);
     _sessions[session.id] = session;
     if (select) current = session;

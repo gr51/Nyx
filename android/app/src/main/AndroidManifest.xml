@@ -1,6 +1,7 @@
 <!-- 声明 Android 应用入口、网络权限、窗口主题、备份限制与 Flutter 嵌入配置。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 私有 IP/localhost 模型服务需要 HTTP；远端地址由连接校验强制 HTTPS。 -->
     <application
         android:label="Nyx"
         android:name="${applicationName}"

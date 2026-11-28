@@ -405,11 +405,13 @@ void main() {
     expect(find.text('启用 6 / 6 条提示词'), findsOneWidget);
     await _menu(tester, '乙', '设为全局默认');
     expect(repository.catalog.defaultPresetId, 'b');
-    expect(find.text('全局默认 · 启用 6 / 6 条提示词'), findsOneWidget);
+    expect(find.text('全局默认'), findsOneWidget);
+    expect(find.text('启用 6 / 6 条提示词'), findsOneWidget);
 
     await _menu(tester, '甲', '设为全局默认');
     expect(repository.catalog.defaultPresetId, 'a');
-    expect(find.text('全局默认 · 启用 10 / 10 条提示词'), findsOneWidget);
+    expect(find.text('全局默认'), findsOneWidget);
+    expect(find.text('启用 10 / 10 条提示词'), findsOneWidget);
     expect(find.text('启用 6 / 6 条提示词'), findsOneWidget);
 
     await _menu(tester, '甲', '取消全局默认');
@@ -546,7 +548,8 @@ void main() {
 
     expect(find.byType(RegexRuleEditorPage), findsNothing);
     expect(find.text('去掉思考'), findsOneWidget);
-    expect(find.text('仅显示 · 角色回复\n/<think>.*?</think>/gs'), findsOneWidget);
+    expect(find.text('仅显示 · 角色回复'), findsOneWidget);
+    expect(find.text('/<think>.*?</think>/gs'), findsOneWidget);
     final rule = repository.catalog.regexRules.single;
     expect(rule.scope, RegexScope.display);
     expect(rule.placements, [RegexPlacement.aiOutput]);
@@ -567,6 +570,7 @@ void main() {
   testWidgets('an oversized rule selection writes only after it fits', (
     tester,
   ) async {
+    final existingCount = ResourceCatalogLimits.resourcesPerKind - 2;
     RegexRule rule(int index) => RegexRule(
       id: 'r$index',
       name: '规则 $index',
@@ -578,7 +582,7 @@ void main() {
       ResourceCatalogSnapshot(
         revision: 1,
         regexRules: [
-          for (var index = 0; index < 30; index++) rule(index).withRevision(1),
+          for (var index = 0; index < existingCount; index++) rule(index).withRevision(1),
         ],
       ),
     );
@@ -587,7 +591,7 @@ void main() {
       repository,
       kind: ResourceKind.regex,
       onImport: () async => [
-        for (var index = 30; index < 35; index++) rule(index),
+        for (var index = existingCount; index < existingCount + 5; index++) rule(index),
       ],
     );
 
@@ -608,14 +612,14 @@ void main() {
     await tester.pumpAndSettle();
     await _confirmImport(tester);
 
-    expect(repository.catalog.regexRules.map((rule) => rule.id).skip(30), [
-      'r30',
-      'r31',
+    expect(repository.catalog.regexRules.map((rule) => rule.id).skip(existingCount), [
+      'r$existingCount',
+      'r${existingCount + 1}',
     ]);
-    expect(repository.catalog.regexRules, hasLength(32));
+    expect(repository.catalog.regexRules, hasLength(ResourceCatalogLimits.resourcesPerKind));
     expect(repository.catalog.revision, 2);
-    expect(repository.catalog.regexRules.take(30), original.regexRules);
-    for (final imported in repository.catalog.regexRules.skip(30)) {
+    expect(repository.catalog.regexRules.take(existingCount), original.regexRules);
+    for (final imported in repository.catalog.regexRules.skip(existingCount)) {
       expect(imported.revision, 2);
       expect(imported.enabled, isFalse);
     }

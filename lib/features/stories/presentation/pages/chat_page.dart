@@ -1,7 +1,7 @@
 // 组装聊天与会话侧栏，将真实消息、离线卡片和临时推理投影接入界面。
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
@@ -21,21 +21,18 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/plugins/domain/services/plugin_lifecycle_manager.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 import 'package:nyx/core/storage/sqflite_document_store.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/features/rules/data/repositories/sqlite_rule_repository.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
-import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_session_mount.dart';
-import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_failure_notice.dart';
-import '../../domain/models/chat_runtime_mode.dart';
-import '../../domain/repositories/session_runtime_repository.dart';
-import '../../domain/services/session_runtime_coordinator.dart';
-import '../services/chat_st_runtime_host.dart';
-import '../widgets/runtime_mode_switch_sheet.dart';
+
+import '../services/chat_native_plugin_host.dart';
 
 import '../widgets/chat_plugin_panels.dart';
 
@@ -124,6 +121,8 @@ class ChatPage extends StatefulWidget {
     this.connectionRepository,
     this.generationRepository,
     this.sessionRepository,
+    this.tableRepository,
+    this.ruleRepository,
     this.globalVariableRepository,
     this.characterRepository,
     this.historyRepository,
@@ -137,9 +136,7 @@ class ChatPage extends StatefulWidget {
     this.memoryRepository,
     this.pluginPackageRepository,
     this.pluginStateRepository,
-    this.sessionRuntimeRepository,
-    this.runtimePluginLifecycle,
-    this.compatibilityRuntime,
+    this.nativePlugins,
     this.kernelDiagnostics,
     this.registerBackupWriter,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
@@ -185,6 +182,8 @@ class ChatPage extends StatefulWidget {
   final ModelConnectionRepository? connectionRepository;
   final ChatGenerationRepository? generationRepository;
   final ChatSessionRepository? sessionRepository;
+  final TableRepository? tableRepository;
+  final RuleRepository? ruleRepository;
   final GlobalVariableRepository? globalVariableRepository;
   final CharacterRepository? characterRepository;
   final ChatHistoryRepository? historyRepository;
@@ -200,13 +199,13 @@ class ChatPage extends StatefulWidget {
   final MemoryRepository? memoryRepository;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
-  final SessionRuntimeRepository? sessionRuntimeRepository;
-  final PluginLifecycleManager? Function(String sessionId)? runtimePluginLifecycle;
-  final ValueListenable<ChatStRuntimeConfiguration>? Function(String sessionId)?
-  compatibilityRuntime;
+
+  /// 由应用所有者按会话提供已授权的原生入口；返回稳定的注册对象。
+  final List<ChatNativePluginRegistration> Function(String sessionId)?
+  nativePlugins;
   final KernelDiagnosticsViewModel? kernelDiagnostics;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)?
-      registerBackupWriter;
+  registerBackupWriter;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -215,26 +214,13 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _historyKey = GlobalKey();
+  final _sessionDrawerKey = GlobalKey();
   final _draft = TextEditingController();
   final _draftFocus = FocusNode();
   SqliteDocumentStore? _sqliteStore;
   SqliteTableRepository? _tableRepository;
   SqliteRuleRepository? _ruleRepository;
-  final _fallbackRuntimeRepository = InMemorySessionRuntimeRepository();
-  SessionRuntimeCoordinator? _runtime;
-  ChatStRuntimeHost? _stRuntime;
-  Future<bool>? _runtimeReady;
-  bool _resumeCompatibility = false;
-  bool _resumeScheduled = false;
-  bool _runtimeSheetOpen = false;
-  bool _runtimeRestoring = false;
-  bool _runtimeRestoreFailed = false;
-  ChatRuntimeMode get _runtimeMode =>
-      _runtime?.state.activeMode ?? ChatRuntimeMode.native;
-  bool get _nativeChatAvailable =>
-      !_runtimeRestoring &&
-      !_runtimeRestoreFailed &&
-      _runtimeMode == ChatRuntimeMode.native;
+  ChatNativePluginHost? _nativePluginHost;
   ChatViewModel? _model;
   VoidCallback? _unregisterBackupWriter;
   ChatHistoryViewModel? _history;
@@ -399,6 +385,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
     return cursor;
   }
+
   Future<void> _openPromptPreview() async {
     final model = _model;
     if (model == null || _promptPreviewOpen) return;
@@ -420,8 +407,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  bool _navigatingHistory = false;
+  bool _historyVisible = false;
+  bool _sessionDrawerVisible = false;
+  bool _drawerNavigating = false;
+  int _drawerNavigationRevision = 0;
   bool _routeCurrent = true;
+
+  bool get _drawerActive =>
+      _historyVisible || _sessionDrawerVisible || _drawerNavigating;
 
   CharacterCard? get _character => _model?.character ?? _fixtureCharacter;
   bool get _ready =>
@@ -441,11 +434,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
         memory: widget.memoryRepository,
+        tables: widget.tableRepository ?? _lazyTableRepository,
+        rules: widget.ruleRepository ?? _lazyRuleRepository,
         globalVariables: widget.globalVariableRepository,
         initialCharacter: widget.initialCharacter,
-        canUseNativeRuntime: () => _nativeChatAvailable,
+        nativePluginPrompts: () =>
+            _nativePluginHost?.activePromptContributions() ?? const [],
+        nativePluginInjections: () =>
+            _nativePluginHost?.activePromptInjections() ?? const [],
+        consumeNativePluginEphemeral: (used) =>
+            _nativePluginHost?.consumeEphemeralPrompts(used),
+        nativePluginVariables: () =>
+            _nativePluginHost?.activeVariables() ?? const {},
       )..addListener(_onModelChanged);
-      _syncRuntimeSession();
       _unregisterBackupWriter = widget.registerBackupWriter?.call(_model!);
       _display = ChatDisplayText(
         resources: widget.resourceRepository,
@@ -454,16 +455,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _modelChoices = ChatModelSelectionViewModel(widget.connectionRepository!)
         ..addListener(_onChoicesChanged);
       _draft.addListener(_onDraftChanged);
-      if (widget.transferRepository != null || widget.transcriptExporter != null) {
-        _transfer = ChatTransferViewModel(chat: _model!, repository: widget.transferRepository,
-          readableExporter: widget.transcriptExporter)..addListener(_onChoicesChanged);
+      if (widget.transferRepository != null ||
+          widget.transcriptExporter != null) {
+        _transfer = ChatTransferViewModel(
+          chat: _model!,
+          repository: widget.transferRepository,
+          readableExporter: widget.transcriptExporter,
+        )..addListener(_onChoicesChanged);
       }
       if (widget.bookmarkRepository case final repository?) {
-        _bookmarks = ChatBookmarksViewModel(repository)..addListener(_onChoicesChanged);
+        _bookmarks = ChatBookmarksViewModel(repository)
+          ..addListener(_onChoicesChanged);
         _bookmarks!.show(_model!.currentSession);
       }
       if (widget.historyRepository case final repository?) {
-        _history = ChatHistoryViewModel(repository: repository, onChanged: _onChoicesChanged);
+        _history = ChatHistoryViewModel(
+          repository: repository,
+          onChanged: _onChoicesChanged,
+        );
         unawaited(_history!.load());
       }
     } else {
@@ -481,12 +490,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       unawaited(_model?.refreshActiveVariables());
     }
     _routeCurrent = current;
-    _maybeResumeCompatibility();
   }
 
   @override
   void didUpdateWidget(ChatPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.pluginStateRepository != widget.pluginStateRepository ||
+        oldWidget.pluginPackageRepository != widget.pluginPackageRepository ||
+        oldWidget.nativePlugins != widget.nativePlugins) {
+      _nativePluginHost?.dispose();
+      _nativePluginHost = null;
+    }
     final character = widget.initialCharacter;
     if (character != null && oldWidget.initialCharacter?.id != character.id) {
       if (_model != null) {
@@ -559,9 +573,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openSessionNote() {
     final model = _model;
     if (model == null) return;
-    unawaited(ChatSessionSettingsRoutes.openSessionNote(
-      context: context, model: model, defaults: _appearanceDefaults,
-    ));
+    unawaited(
+      ChatSessionSettingsRoutes.openSessionNote(
+        context: context,
+        model: model,
+        defaults: _appearanceDefaults,
+      ),
+    );
   }
 
   void _openSessionMemory() {
@@ -587,6 +605,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 sessionTitle: title,
                 canGenerateSummary: model.canGenerateMemorySummary(token),
                 onStartSummary: () => model.startMemorySummary(token),
+                tablesTabBuilder: model.isSettingsCurrent(token)
+                    ? (_) => TablesPage(
+                        repository: _ensureTableRepository(),
+                        sessionId: token.sessionId,
+                        embedded: true,
+                      )
+                    : null,
                 onConfigureModel: () {
                   if (model.isSettingsCurrent(token)) {
                     unawaited(_openModelPicker());
@@ -739,15 +764,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _toggleBookmark(ChatMessageTarget target, ChatBookmark bookmark) async {
+  Future<void> _toggleBookmark(
+    ChatMessageTarget target,
+    ChatBookmark bookmark,
+  ) async {
     final model = _model;
     final bookmarks = _bookmarks;
-    if (model == null || bookmarks == null || !model.isMessageCurrent(target) ||
-        !bookmarks.canChange || !bookmark.existsIn(model.currentSession)) {
+    if (model == null ||
+        bookmarks == null ||
+        !model.isMessageCurrent(target) ||
+        !bookmarks.canChange ||
+        !bookmark.existsIn(model.currentSession)) {
       return;
     }
     await bookmarks.set(bookmark, added: !bookmarks.contains(bookmark));
-    if (!mounted || !model.isSettingsCurrent(target.session) || bookmarks.error == null) return;
+    if (!mounted ||
+        !model.isSettingsCurrent(target.session) ||
+        bookmarks.error == null) {
+      return;
+    }
     showNyxNotice(
       context,
       bookmarks.error!,
@@ -762,30 +797,42 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final bookmarks = _bookmarks;
     final token = model?.captureSettings();
     if (model == null || bookmarks == null || token == null) return;
-    await showModalBottomSheet<void>(context: context, useSafeArea: true,
-      showDragHandle: true, isScrollControlled: true,
-      builder: (_) => ListenableBuilder(listenable: model, builder: (context, _) => ChatBookmarksSheet(
-        model: bookmarks, isCurrent: model.isSettingsCurrent(token), onNavigate: (bookmark) {
-          if (!model.isSettingsCurrent(token) || !bookmark.existsIn(model.currentSession) ||
-              !bookmarks.navigate(bookmark)) {
-            return;
-          }
-          setState(() => _searchOpen = false);
-          Navigator.pop(context);
-        })));
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => ListenableBuilder(
+        listenable: model,
+        builder: (context, _) => ChatBookmarksSheet(
+          model: bookmarks,
+          isCurrent: model.isSettingsCurrent(token),
+          onNavigate: (bookmark) {
+            if (!model.isSettingsCurrent(token) ||
+                !bookmark.existsIn(model.currentSession) ||
+                !bookmarks.navigate(bookmark)) {
+              return;
+            }
+            setState(() => _searchOpen = false);
+            Navigator.pop(context);
+          },
+        ),
+      ),
+    );
   }
 
   void _onModelChanged() {
     if (!mounted) return;
-    _syncRuntimeSession();
-    _maybeResumeCompatibility();
+    _syncNativePluginHost();
     if (_batchSelecting &&
         (_model!.sessionId != _batchSessionId || _model!.busy)) {
       _batchSelecting = false;
       _batchSessionId = null;
       _batchSelectedKeys.clear();
     }
-    _bookmarks?.show(_model!.isCurrentSessionDeleting ? null : _model!.currentSession);
+    _bookmarks?.show(
+      _model!.isCurrentSessionDeleting ? null : _model!.currentSession,
+    );
     final text = _model!.draft;
     if (_draft.text != text) {
       _syncingDraft = true;
@@ -830,8 +877,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    final runtimeHost = _stRuntime;
-    if (runtimeHost != null) unawaited(Future<void>.microtask(runtimeHost.close));
+    _nativePluginHost?.dispose();
+    _nativePluginHost = null;
     _unregisterBackupWriter?.call();
     _unregisterBackupWriter = null;
     _model?.removeListener(_onModelChanged);
@@ -848,35 +895,119 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _bookmarks?.dispose();
     _draft.dispose();
     _draftFocus.dispose();
-    unawaited(_tableRepository?.dispose());
-    unawaited(_ruleRepository?.dispose());
+    if (widget.tableRepository == null) unawaited(_tableRepository?.dispose());
+    if (widget.ruleRepository == null) unawaited(_ruleRepository?.dispose());
     unawaited(_sqliteStore?.close());
     super.dispose();
   }
 
   void _openHistory() {
+    if (_drawerNavigating) return;
     FocusManager.instance.primaryFocus?.unfocus();
     widget.onOpenHistory?.call();
     _scaffoldKey.currentState?.openDrawer();
   }
 
-  Future<void> _closeHistory() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    if (_historyKey.currentContext == null) return;
-    _scaffoldKey.currentState?.closeDrawer();
-    // onDrawerChanged reports the start, not the end, of Flutter's animation.
-    // Wait for the drawer subtree to unmount instead of guessing a duration.
-    do {
+  Future<void> _waitForDrawerDismissal(GlobalKey key) async {
+    while (mounted && key.currentContext != null) {
       await WidgetsBinding.instance.endOfFrame;
-    } while (mounted && _historyKey.currentContext != null);
+    }
+  }
+
+  void _drawerChanged(bool open, {bool end = false}) {
+    if (open) {
+      setState(() {
+        if (end) {
+          _sessionDrawerVisible = true;
+        } else {
+          _historyVisible = true;
+        }
+      });
+      return;
+    }
+    final key = end ? _sessionDrawerKey : _historyKey;
+    unawaited(
+      _waitForDrawerDismissal(key).then((_) {
+        if (!mounted || key.currentContext != null) return;
+        final scaffold = _scaffoldKey.currentState;
+        if ((end ? scaffold?.isEndDrawerOpen : scaffold?.isDrawerOpen) ==
+            true) {
+          return;
+        }
+        setState(() {
+          if (end) {
+            _sessionDrawerVisible = false;
+          } else {
+            _historyVisible = false;
+          }
+        });
+      }),
+    );
+  }
+
+  void _handleChatBack(bool didPop, Object? result) {
+    if (didPop || !_routeCurrent) return;
+    // Flutter 在关闭动画开始时就移除 Drawer 的本地返回项；
+    // 抽屉真正退场之前，返回仍只作用于本页浮层。
+    if (_drawerActive) {
+      _drawerNavigationRevision++;
+      _scaffoldKey.currentState?.closeEndDrawer();
+      _scaffoldKey.currentState?.closeDrawer();
+    } else if (_searchOpen) {
+      _closeSearch();
+    } else if (_batchSelecting) {
+      _clearBatchSelection();
+    }
+  }
+
+  void _openSearch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _searchOpen = true);
+  }
+
+  void _closeSearch() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _searchOpen = false);
+  }
+
+  Future<void> _afterDrawer(
+    FutureOr<void> Function() action, {
+    bool end = false,
+  }) async {
+    if (!_routeCurrent) return;
+    if (_drawerNavigating) {
+      // 重复按下会令 Drawer 的拖动识别器暂停关闭动画；继续关闭但不再导航。
+      _scaffoldKey.currentState?.closeDrawer();
+      _scaffoldKey.currentState?.closeEndDrawer();
+      return;
+    }
+    setState(() => _drawerNavigating = true);
+    final revision = _drawerNavigationRevision;
+    try {
+      FocusManager.instance.primaryFocus?.unfocus();
+      final key = end ? _sessionDrawerKey : _historyKey;
+      if (key.currentContext != null) {
+        if (end) {
+          _scaffoldKey.currentState?.closeEndDrawer();
+        } else {
+          _scaffoldKey.currentState?.closeDrawer();
+        }
+        await _waitForDrawerDismissal(key);
+      }
+      if (!mounted || !_routeCurrent || revision != _drawerNavigationRevision) {
+        return;
+      }
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _drawerNavigating = false);
+      }
+    }
   }
 
   Future<void> _openCharacters({bool newSession = false}) async {
-    if (_navigatingHistory || !_ready) return;
-    _navigatingHistory = true;
-    try {
-      await _closeHistory();
-      if (!mounted) return;
+    if (!_ready) return;
+    await _afterDrawer(() async {
       final character = await widget.onOpenCharacters();
       if (!mounted || character == null) return;
       if (_model != null) {
@@ -888,70 +1019,119 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       } else {
         setState(() => _fixtureCharacter = character);
       }
-    } finally {
-      _navigatingHistory = false;
-    }
+    });
   }
 
   Future<void> _newSession() async {
-    if (_navigatingHistory || !_ready) return;
+    if (!_ready) return;
     if (_model?.character == null) {
       await _openCharacters(newSession: true);
       return;
     }
-    _navigatingHistory = true;
-    try {
-      await _closeHistory();
-      if (mounted) await _model?.newSession();
-    } finally {
-      _navigatingHistory = false;
-    }
+    await _afterDrawer(() async => _model?.newSession());
   }
 
   Future<void> _openSession(String id) async {
-    if (_navigatingHistory || !_ready) return;
-    _navigatingHistory = true;
-    try {
-      await _closeHistory();
-      if (mounted) _model?.openSession(id);
-    } finally {
-      _navigatingHistory = false;
-    }
-  }
-
-  Future<void> _openHistoryDestination(VoidCallback open) async {
-    if (_navigatingHistory) return;
-    _navigatingHistory = true;
-    try {
-      await _closeHistory();
-      if (mounted) open();
-    } finally {
-      _navigatingHistory = false;
-    }
+    if (!_ready) return;
+    await _afterDrawer(() => _model?.openSession(id));
   }
 
   SqliteDocumentStore _ensureSqliteStore() =>
       _sqliteStore ??= SqfliteDocumentStore();
 
-  SqliteTableRepository _ensureTableRepository() =>
-      _tableRepository ??= SqliteTableRepository(store: _ensureSqliteStore());
+  TableRepository get _lazyTableRepository =>
+      widget.tableRepository ??
+      (_tableRepository ??= SqliteTableRepository(store: _ensureSqliteStore()));
 
-  SqliteRuleRepository _ensureRuleRepository() =>
-      _ruleRepository ??= SqliteRuleRepository(store: _ensureSqliteStore());
+  TableRepository _ensureTableRepository() => _lazyTableRepository;
 
-  void _openSessionTables() {
-    final sessionId = _model?.sessionId;
-    if (sessionId == null) return;
-    final repo = _ensureTableRepository();
-    Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => TablesPage(
-          repository: repo,
-          sessionId: sessionId,
-        ),
-      ),
+  void _syncNativePluginHost() {
+    final model = _model;
+    final sessionId = model?.sessionId;
+    final states = widget.pluginStateRepository;
+    final old = _nativePluginHost;
+    if (model == null ||
+        sessionId == null ||
+        states == null ||
+        !_ready ||
+        model.captureSettings() == null) {
+      old?.dispose();
+      _nativePluginHost = null;
+      return;
+    }
+    final plugins = List<ChatNativePluginRegistration>.unmodifiable(
+      widget.nativePlugins?.call(sessionId) ?? const [],
+    );
+    if (old != null &&
+        old.sessionId == sessionId &&
+        old.isCurrent &&
+        listEquals(old.plugins, plugins)) {
+      return;
+    }
+    old?.dispose();
+    _nativePluginHost = null;
+    late final ChatNativePluginHost host;
+    host = ChatNativePluginHost(
+      model: model,
+      sessionId: sessionId,
+      states: states,
+      tables: _ensureTableRepository,
+      context: () => context,
+      packages: widget.pluginPackageRepository,
+      plugins: plugins,
+      includeTableTracker: false,
+      isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,
+    );
+    _nativePluginHost = host;
+    unawaited(
+      host.start().catchError((Object _) {
+        if (mounted && identical(_nativePluginHost, host) && host.isCurrent) {
+          showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
+        }
+      }),
     );
   }
+
+  Widget _withNativePluginScope(Widget conversation) {
+    final host = _nativePluginHost;
+    if (host == null) return conversation;
+    return PluginSlotScope(
+      registry: host.registry,
+      onSuggestionSelected: (text, data) {
+        if (!mounted ||
+            !identical(_nativePluginHost, host) ||
+            !host.isCurrent ||
+            data['sessionId'] != host.sessionId ||
+            !_ready ||
+            _model?.isCurrentSessionDeleting == true) {
+          return;
+        }
+        final value = _draft.value;
+        if (value.composing.isValid && !value.composing.isCollapsed) return;
+        final selection = value.selection;
+        final start = selection.isValid ? selection.start : value.text.length;
+        final end = selection.isValid ? selection.end : value.text.length;
+        if (start < 0 || end > value.text.length) return;
+        final updated = value.text.replaceRange(start, end, text);
+        if (updated.length > ChatNativePluginHost.maxDraftLength) {
+          showNyxNotice(context, '草稿过长，请先删减内容', isError: true);
+          return;
+        }
+        _draft.value = TextEditingValue(
+          text: updated,
+          selection: TextSelection.collapsed(offset: start + text.length),
+        );
+        _focusDraftWithCursor(start + text.length);
+      },
+      child: conversation,
+    );
+  }
+
+  RuleRepository get _lazyRuleRepository =>
+      widget.ruleRepository ??
+      (_ruleRepository ??= SqliteRuleRepository(store: _ensureSqliteStore()));
+
+  RuleRepository _ensureRuleRepository() => _lazyRuleRepository;
 
   void _openSessionRules() {
     final sessionId = _model?.sessionId;
@@ -959,230 +1139,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final repo = _ensureRuleRepository();
     Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => RulesPage(
-          sessionId: sessionId,
-          repository: repo,
-        ),
+        builder: (_) => RulesPage(sessionId: sessionId, repository: repo),
       ),
     );
-  }
-
-  void _syncRuntimeSession() {
-    final session = _model?.currentSession;
-    if (session?.id == _runtime?.sessionId) return;
-    final oldHost = _stRuntime;
-    if (oldHost != null) unawaited(oldHost.close());
-    _runtimeReady = null;
-    _resumeCompatibility = false;
-    _runtimeRestoring = false;
-    _runtimeRestoreFailed = false;
-    if (session == null) {
-      _runtime = null;
-      _stRuntime = null;
-      return;
-    }
-
-    final host = ChatStRuntimeHost(
-      configuration: widget.compatibilityRuntime?.call(session.id),
-    );
-    _stRuntime = host;
-    final runtime = SessionRuntimeCoordinator(
-      sessionId: session.id,
-      repository: widget.sessionRuntimeRepository ?? _fallbackRuntimeRepository,
-      pluginLifecycle: widget.runtimePluginLifecycle?.call(session.id),
-      nativePluginIds: () => session.pluginGrants.map((grant) => grant.id),
-      enabledStExtensionIds: host.initialEnabledExtensions,
-      hasCardScripts: session.character.hasEmbeddedScripts,
-    );
-    _runtime = runtime;
-    _runtimeReady = _restoreRuntime(runtime);
-  }
-
-  Future<bool> _restoreRuntime(SessionRuntimeCoordinator runtime) async {
-    _runtimeRestoring = true;
-    var restored = false;
-    try {
-      await runtime.restore();
-      restored = true;
-      return true;
-    } catch (_) {
-      return false;
-    } finally {
-      if (mounted && identical(runtime, _runtime)) {
-        setState(() {
-          _runtimeRestoring = false;
-          _runtimeRestoreFailed = !restored;
-          _resumeCompatibility = restored &&
-              runtime.state.activeMode == ChatRuntimeMode.compatibility;
-        });
-        _maybeResumeCompatibility();
-      }
-    }
-  }
-
-  void _maybeResumeCompatibility() {
-    if (!_resumeCompatibility ||
-        _resumeScheduled ||
-        _runtimeSheetOpen ||
-        !_routeCurrent ||
-        _model?.canSwitchRuntime != true) {
-      return;
-    }
-    _resumeScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _resumeScheduled = false;
-      final runtime = _runtime;
-      final host = _stRuntime;
-      if (!mounted ||
-          !_resumeCompatibility ||
-          _runtimeSheetOpen ||
-          ModalRoute.isCurrentOf(context) == false ||
-          _model?.canSwitchRuntime != true ||
-          runtime == null ||
-          host == null) {
-        return;
-      }
-      _resumeCompatibility = false;
-      unawaited(_reopenCompatibility(runtime, host, restoring: true));
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  Future<void> _reopenCompatibility(
-    SessionRuntimeCoordinator runtime,
-    ChatStRuntimeHost host, {
-    bool restoring = false,
-  }) async {
-    try {
-      await host.open(
-        Navigator.of(context),
-        runtime,
-        runtime.state,
-        runtime.compatibilitySnapshot,
-        restoring: restoring,
-      );
-    } catch (_) {
-      if (mounted && identical(runtime, _runtime)) {
-        showNyxNotice(context, '无法打开酒馆兼容页，请重试。', isError: true);
-      }
-    }
-  }
-
-  Future<void> _openRuntimeModeSheet() async {
-    final model = _model;
-    final runtime = _runtime;
-    final host = _stRuntime;
-    if (model == null ||
-        model.sessionId == null ||
-        runtime == null ||
-        host == null ||
-        _runtimeSheetOpen) {
-      return;
-    }
-    bool current() =>
-        mounted &&
-        identical(runtime, _runtime) &&
-        model.sessionId == runtime.sessionId;
-    _runtimeSheetOpen = true;
-    try {
-      if (_runtimeRestoreFailed) _runtimeReady = _restoreRuntime(runtime);
-      final restored = await _runtimeReady;
-      if (!current()) return;
-      if (restored != true) {
-        showNyxNotice(context, '无法读取会话运行模式，请重试。', isError: true);
-        return;
-      }
-      final token = model.captureSettings();
-      if (token == null) return;
-      final state = runtime.state;
-      final recommendation = runtime.recommend(
-        hasCardScripts: model.character?.hasEmbeddedScripts ?? false,
-      );
-      final target = await showModalBottomSheet<ChatRuntimeMode>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheetContext) => ListenableBuilder(
-          listenable: model,
-          builder: (_, _) => RuntimeModeSwitchSheet(
-            currentMode: state.activeMode,
-            recommendation: recommendation,
-            pausedStExtensions: state.pausedStExtensionIds,
-            isGenerating:
-                !current() || !model.canSwitchRuntime || host.isGenerating,
-            onSelectMode: (target) => Navigator.of(sheetContext).pop(target),
-          ),
-        ),
-      );
-      if (!current() || target == null || !model.isSettingsCurrent(token)) return;
-      _resumeCompatibility = false;
-      if (target == state.activeMode) {
-        if (target == ChatRuntimeMode.compatibility &&
-            model.canSwitchRuntime &&
-            !host.isGenerating) {
-          await _reopenCompatibility(runtime, host);
-        }
-        return;
-      }
-      if (target == ChatRuntimeMode.compatibility && !host.hasInstalledBundle) {
-        showNyxNotice(context, '请先安装酒馆兼容包。', isError: true);
-        return;
-      }
-
-      final navigator = Navigator.of(context);
-      final result = await model.withRuntimeSwitch(
-        token,
-        (freeze) async {
-          try {
-            return await runtime.switchTo(
-              target,
-              confirmed: true,
-              isIdle: () => current() && !model.busy && !host.isGenerating,
-              freeze: () async {
-                await freeze();
-                if (state.activeMode == ChatRuntimeMode.compatibility) {
-                  await host.setFrozen(true);
-                }
-              },
-              destroy: (source) async {
-                if (source.activeMode == ChatRuntimeMode.compatibility) {
-                  await host.close();
-                }
-              },
-              rebuild: (next, snapshot) async {
-                if (!current() || !navigator.mounted) {
-                  throw StateError('会话已切换');
-                }
-                if (next.activeMode == ChatRuntimeMode.compatibility) {
-                  await host.open(
-                    navigator,
-                    runtime,
-                    next,
-                    snapshot,
-                    requireRunning: next.sessionRevision != state.sessionRevision,
-                  );
-                }
-              },
-            );
-          } finally {
-            await host.setFrozen(false);
-          }
-        },
-      );
-      if (!current()) return;
-      setState(() {});
-      if (result?.succeeded != true) {
-        showNyxNotice(
-          context,
-          result == null
-              ? '请等当前会话空闲后再切换。'
-              : '无法切换运行模式，仍保留原模式。',
-          isError: true,
-        );
-      }
-    } finally {
-      _runtimeSheetOpen = false;
-      if (mounted) _maybeResumeCompatibility();
-    }
   }
 
   Future<void> _openComposerActions(BuildContext context) async {
@@ -1277,47 +1236,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final model = _model;
     if (model == null) return _buildChat(context);
-    final conversation = ChatAppearanceScope(
+    // 卡片脚本在可见卡片面内按需运行，普通聊天不再拉起额外的隐藏 WebView。
+    // 通用内核协议保留，但没有真实消费者时不为空握手维持第二个 renderer。
+    return ChatAppearanceScope(
       overrides: model.currentSession?.appearanceOverrides,
       defaults: _appearanceDefaults,
       child: Builder(builder: _buildChat),
     );
-    final resources = widget.resourceRepository;
-    final characters = widget.characterRepository;
-    final personas = widget.personaRepository;
-    if (resources == null || characters == null || personas == null) {
-      return conversation;
-    }
-    return KernelSessionMount(
-      chat: model,
-      active: ModalRoute.isCurrentOf(context) ?? true,
-      catalog: resources,
-      characters: characters,
-      personas: personas,
-      diagnostics: widget.kernelDiagnostics,
-      child: conversation,
-    );
   }
 
   Widget _buildChat(BuildContext context) {
+    _syncNativePluginHost();
     final model = _model;
     final character = _character;
     final name = (character?.name ?? widget.characterName)?.trim();
     final portraitPath = character?.portraitPath;
     final status = model == null
         ? null
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ChatSessionStatus(
-                model: model,
-                onConfigure: _openModelPicker,
-                onNewResourceSend: model.sendWithCurrentResources,
-                onChooseCharacter: _openCharacters,
-              ),
-              if (widget.kernelDiagnostics case final diagnostics?)
-                KernelFailureNotice(model: diagnostics),
-            ],
+        : ChatSessionStatus(
+            model: model,
+            onConfigure: _openModelPicker,
+            onNewResourceSend: model.sendWithCurrentResources,
+            onChooseCharacter: _openCharacters,
           );
     final hasCharacter = name != null && name.isNotEmpty;
     final header = ChatHeader(
@@ -1337,6 +1277,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
+        if (_drawerNavigating) return;
+        FocusManager.instance.primaryFocus?.unfocus();
         widget.onOpenSessionContext?.call();
         unawaited(_modelChoices?.load() ?? Future<void>.value());
         unawaited(_model?.refreshPersonas());
@@ -1378,23 +1320,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ],
           )
         : header;
-    return Scaffold(
+    final page = Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: true,
+      onDrawerChanged: _drawerChanged,
+      onEndDrawerChanged: (open) => _drawerChanged(open, end: true),
       drawer: ChatHistoryDrawer(
         key: _historyKey,
         onOpenCharacters: _openCharacters,
-        onOpenStudio: () => _openHistoryDestination(widget.onOpenStudio),
-        onImport: () => _openHistoryDestination(widget.onOpenImport),
-        sessions: _history?.visibleSessions(model?.sessions ?? const []) ?? model?.sessions ?? const [],
-        controls: _history == null ? null : ChatHistoryControls(
-          query: _history!.query, archivedView: _history!.archivedView, enabled: _ready,
-          onQueryChanged: _history!.setQuery, onArchivedViewChanged: _history!.setArchivedView,
-          loadFailed: _history!.loadFailed, saveFailed: _history!.saveFailed,
-          onRetry: _history!.load),
+        onOpenStudio: () => unawaited(_afterDrawer(widget.onOpenStudio)),
+        onImport: () => unawaited(_afterDrawer(widget.onOpenImport)),
+        sessions:
+            _history?.visibleSessions(model?.sessions ?? const []) ??
+            model?.sessions ??
+            const [],
+        controls: _history == null
+            ? null
+            : ChatHistoryControls(
+                query: _history!.query,
+                archivedView: _history!.archivedView,
+                enabled: _ready,
+                onQueryChanged: _history!.setQuery,
+                onArchivedViewChanged: _history!.setArchivedView,
+                loadFailed: _history!.loadFailed,
+                saveFailed: _history!.saveFailed,
+                onRetry: _history!.load,
+              ),
         isPinned: _history?.isPinned,
-        emptyMessage: _history?.query.trim().isNotEmpty == true ? '没有匹配的对话'
-            : _history?.archivedView == true ? '没有已归档的对话' : '还没有对话',
+        emptyMessage: _history?.query.trim().isNotEmpty == true
+            ? '没有匹配的对话'
+            : _history?.archivedView == true
+            ? '没有已归档的对话'
+            : '还没有对话',
         selectedSessionId: model?.sessionId,
         loading: model?.loading ?? false,
         loadFailed: model?.loadFailed ?? false,
@@ -1403,35 +1360,59 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenSession: _openSession,
         onRetryLoad: model?.loadSessions,
         onRetrySave: (id) => model?.retrySave(id),
-        sessionActions: model == null ? null : (session) => ChatSessionActions(
-          session: session,
-          onRename: model.canManageSession(session.id)
-              ? (title) => model.renameSession(session.id, title) : null,
-          onDelete: model.canDeleteSession(session.id)
-              ? () => model.deleteSession(session.id) : null,
-          pinned: _history?.isPinned(session.id) ?? false,
-          archived: _history?.isArchived(session.id) ?? false,
-          onTogglePin: _history?.canOrganize == true && model.canManageSession(session.id)
-              ? () => model.canManageSession(session.id)
-                  ? _history!.togglePin(session.id) : Future.value(false) : null,
-          onToggleArchive: _history?.canOrganize == true && model.canManageSession(session.id)
-              ? () => model.canManageSession(session.id)
-                  ? _history!.toggleArchive(session.id) : Future.value(false) : null,
-        ),
+        sessionActions: model == null
+            ? null
+            : (session) => ChatSessionActions(
+                session: session,
+                onRename: model.canManageSession(session.id)
+                    ? (title) => model.renameSession(session.id, title)
+                    : null,
+                onDelete: model.canDeleteSession(session.id)
+                    ? () => model.deleteSession(session.id)
+                    : null,
+                pinned: _history?.isPinned(session.id) ?? false,
+                archived: _history?.isArchived(session.id) ?? false,
+                onTogglePin:
+                    _history?.canOrganize == true &&
+                        model.canManageSession(session.id)
+                    ? () => model.canManageSession(session.id)
+                          ? _history!.togglePin(session.id)
+                          : Future.value(false)
+                    : null,
+                onToggleArchive:
+                    _history?.canOrganize == true &&
+                        model.canManageSession(session.id)
+                    ? () => model.canManageSession(session.id)
+                          ? _history!.toggleArchive(session.id)
+                          : Future.value(false)
+                    : null,
+              ),
       ),
       endDrawer: CurrentSessionDrawer(
+        key: _sessionDrawerKey,
+        onNavigateAfterClose: (open) =>
+            unawaited(_afterDrawer(open, end: true)),
         onOpenBookmarks: _bookmarks == null ? null : _openBookmarks,
-        onOpenSampling: model == null ? null : () => ChatSessionSettingsRoutes.openSampling(
-          context: context, model: model, defaults: _appearanceDefaults),
-        onOpenCharacterOverrides: model == null ? null : () =>
-            ChatSessionSettingsRoutes.openCharacterOverrides(context: context, model: model,
-              defaults: _appearanceDefaults),
+        onOpenSampling: model == null
+            ? null
+            : () => ChatSessionSettingsRoutes.openSampling(
+                context: context,
+                model: model,
+                defaults: _appearanceDefaults,
+              ),
+        onOpenCharacterOverrides: model == null
+            ? null
+            : () => ChatSessionSettingsRoutes.openCharacterOverrides(
+                context: context,
+                model: model,
+                defaults: _appearanceDefaults,
+              ),
         onOpenSessionNote: model == null ? null : _openSessionNote,
-        onOpenSessionMemory:
-            model == null || widget.memoryRepository == null
+        onOpenSessionMemory: model == null || widget.memoryRepository == null
             ? null
             : _openSessionMemory,
-        sessionNoteEnabled: model?.sessionNote.enabled == true &&
+        sessionNoteEnabled:
+            model?.sessionNote.enabled == true &&
             (model?.sessionNote.text.trim().isNotEmpty ?? false),
         onOpenAppearance: _openSessionAppearance,
         onSelectTheme: _setTheme,
@@ -1473,17 +1454,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
         onOpenRegex: () =>
             _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
-        onOpenSearch: () => setState(() => _searchOpen = true),
+        onOpenSearch: _openSearch,
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         canPreviewPrompt: model?.canPreviewPrompt ?? false,
-        onOpenTables: model?.sessionId == null ? null : _openSessionTables,
+        onOpenTables: null,
         onOpenRules: model?.sessionId == null ? null : _openSessionRules,
-        onOpenRuntimeMode: model == null || _runtime == null
-            ? null
-            : _openRuntimeModeSheet,
-        runtimeModeLabel: _runtimeMode == ChatRuntimeMode.compatibility
-            ? '兼容模式 (ST WebView)'
-            : '原生模式 (Flutter)',
         presetSummary: switch (model?.currentSession?.resources.presetMode) {
           ChatPresetMode.selected => '已指定',
           ChatPresetMode.none => '已关闭',
@@ -1514,31 +1489,31 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         bookmarkSummary: _bookmarks == null
             ? null
             : (_bookmarks!.bookmarks.isNotEmpty
-                ? '${_bookmarks!.bookmarks.length} 条'
-                : '暂无'),
+                  ? '${_bookmarks!.bookmarks.length} 条'
+                  : '暂无'),
         transferActions: _transfer == null
             ? null
             : ChatTransferActions(
                 asDrawerTile: true,
-                onImport: _transfer!.available &&
-                        widget.transferRepository != null
+                onImport:
+                    _transfer!.available && widget.transferRepository != null
                     ? _transfer!.importChat
                     : null,
-                onExportJsonl: _transfer!.available &&
-                        widget.transferRepository != null
+                onExportJsonl:
+                    _transfer!.available && widget.transferRepository != null
                     ? () => _transfer!.exportChat(
                         () => confirmJsonlExport(context),
                       )
                     : null,
-                onExportText: _transfer!.available &&
-                        widget.transcriptExporter != null
+                onExportText:
+                    _transfer!.available && widget.transcriptExporter != null
                     ? () => _transfer!.exportReadable(
                         ReadableTranscriptFormat.txt,
                         () => confirmReadableExport(context),
                       )
                     : null,
-                onExportMarkdown: _transfer!.available &&
-                        widget.transcriptExporter != null
+                onExportMarkdown:
+                    _transfer!.available && widget.transcriptExporter != null
                     ? () => _transfer!.exportReadable(
                         ReadableTranscriptFormat.markdown,
                         () => confirmReadableExport(context),
@@ -1551,121 +1526,129 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: ChatConversation(
-          key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
-          header: conversationHeader,
-          searchOpen: _searchOpen,
-          bookmarkTarget: _bookmarks?.target,
-          bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
-          onCloseBookmark: _bookmarks?.closeNavigation,
-          onSearchQueryChanged: widget.onSearchQueryChanged,
-          onCloseSearch: () => setState(() => _searchOpen = false),
-          wrapTranscript: (transcript, {required active}) {
-            final current = model?.currentSession;
-            if (model == null || current == null) return transcript;
-            final showSurface = active &&
-                !_batchSelecting &&
-                !_searchOpen &&
-                _bookmarks?.target == null &&
-                context.nyx.layoutMode != NyxLayoutMode.galgame &&
-                (ModalRoute.isCurrentOf(context) ?? true);
-            return ChatCompatibilitySurface(
-              chat: model,
-              characters: widget.characterRepository,
+        child: _withNativePluginScope(
+          ChatConversation(
+            key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
+            header: conversationHeader,
+            searchOpen: _searchOpen,
+            bookmarkTarget: _bookmarks?.target,
+            bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
+            onCloseBookmark: _bookmarks?.closeNavigation,
+            onSearchQueryChanged: widget.onSearchQueryChanged,
+            onCloseSearch: _closeSearch,
+            wrapTranscript: (transcript, {required active}) {
+              final current = model?.currentSession;
+              if (model == null || current == null) return transcript;
+              final showSurface =
+                  active &&
+                  !_batchSelecting &&
+                  !_searchOpen &&
+                  _bookmarks?.target == null &&
+                  context.nyx.layoutMode != NyxLayoutMode.galgame &&
+                  (ModalRoute.isCurrentOf(context) ?? true);
+              return ChatCompatibilitySurface(
+                chat: model,
+                characters: widget.characterRepository,
+                display: _display,
+                fallback: transcript,
+                active: showSurface,
+                readVariables: (session, keys) =>
+                    widget.readCompatibilityVariables?.call(session) ??
+                    model.readCompatibilityVariables(session, keys),
+              );
+            },
+            messages: presentChatMessages(
+              character: character,
+              opening:
+                  model?.opening ??
+                  (character == null
+                      ? ''
+                      : previewCharacterText(
+                          character,
+                          character.openingMessage,
+                        )),
+              turns: model?.turns ?? const [],
+              fixtures: model == null ? widget.messages : const [],
               display: _display,
-              fallback: transcript,
-              active: showSurface && _nativeChatAvailable,
-              readVariables: (session, keys) =>
-                  widget.readCompatibilityVariables?.call(session) ??
-                  model.readCompatibilityVariables(session, keys),
-            );
-          },
-          messages: presentChatMessages(
-            character: character,
-            opening:
-                model?.opening ??
-                (character == null
-                    ? ''
-                    : previewCharacterText(
-                        character,
-                        character.openingMessage,
-                      )),
-            turns: model?.turns ?? const [],
-            fixtures: model == null ? widget.messages : const [],
-            display: _display,
-            sessionId: model?.sessionId,
-            generatingReasoning: model?.generatingReasoning,
-            onCopy: model == null ? null : _copyMessageText,
-            onEdit: model?.canEditMessages == true ? _editMessage : null,
-            openingVisibility: model?.currentSession?.openingVisibility ?? ChatMessageVisibility.visible,
-            actions: model == null ? null : ChatMessageActions(context, model),
-            bookmarks: _bookmarks,
-            onBookmark: _bookmarks == null ? null : _toggleBookmark,
-            batchSelectedKeys: _batchSelecting ? _batchSelectedKeys : const {},
-            onSelectToHere: model?.canChangeModel == true
-                ? _selectBatchToHere
+              sessionId: model?.sessionId,
+              generatingReasoning: model?.generatingReasoning,
+              onCopy: model == null ? null : _copyMessageText,
+              onEdit: model?.canEditMessages == true ? _editMessage : null,
+              openingVisibility:
+                  model?.currentSession?.openingVisibility ??
+                  ChatMessageVisibility.visible,
+              actions: model == null
+                  ? null
+                  : ChatMessageActions(context, model),
+              bookmarks: _bookmarks,
+              onBookmark: _bookmarks == null ? null : _toggleBookmark,
+              batchSelectedKeys: _batchSelecting
+                  ? _batchSelectedKeys
+                  : const {},
+              onSelectToHere: model?.canChangeModel == true
+                  ? _selectBatchToHere
+                  : null,
+              onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
+            ),
+            emptyState: !_ready && status != null
+                ? status
+                : ChatEmptyState(
+                    onOpenCharacters: _openCharacters,
+                    onOpenImport: widget.onOpenImport,
+                    hasCharacter: character != null,
+                    onOpenHistory:
+                        model != null &&
+                            model.sessionId == null &&
+                            model.sessions.isNotEmpty
+                        ? _openHistory
+                        : null,
+                  ),
+            draftController: model == null ? widget.draftController : _draft,
+            draftFocusNode: model == null ? null : _draftFocus,
+            inputEnabled: _ready && !(model?.isCurrentSessionDeleting ?? false),
+            onOpenActions: () => _openComposerActions(context),
+            stageBackground: widget.stageBackground,
+            stageSprite: widget.stageSprite,
+            onSend: model == null ? widget.onSend : null,
+            onSubmit: model?.canSend == true ? model!.send : null,
+            onStop: model?.busy == true ? model!.stop : null,
+            status: _ready ? status : null,
+            bottomOverlay: _batchSelecting
+                ? ChatBatchActionBar(
+                    selectedCount: _batchSelectedKeys.length,
+                    busy: _batchBusy,
+                    onHide: () =>
+                        _applyBatchVisibility(ChatMessageVisibility.hidden),
+                    onFold: () =>
+                        _applyBatchVisibility(ChatMessageVisibility.folded),
+                    onRestore: () =>
+                        _applyBatchVisibility(ChatMessageVisibility.visible),
+                    onDelete: () =>
+                        _applyBatchVisibility(ChatMessageVisibility.deleted),
+                    onCancel: _clearBatchSelection,
+                  )
                 : null,
-            onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
+            pluginPanel:
+                model != null &&
+                    _ready &&
+                    widget.pluginPackageRepository != null &&
+                    widget.pluginStateRepository != null
+                ? ChatPluginPanels(
+                    model: model,
+                    packages: widget.pluginPackageRepository!,
+                    states: widget.pluginStateRepository!,
+                    draft: _draft,
+                    onOpenSettings: _openSessionPlugins,
+                  )
+                : null,
           ),
-          emptyState: !_ready && status != null
-              ? status
-              : ChatEmptyState(
-                  onOpenCharacters: _openCharacters,
-                  onOpenImport: widget.onOpenImport,
-                  hasCharacter: character != null,
-                  onOpenHistory:
-                      model != null &&
-                          model.sessionId == null &&
-                          model.sessions.isNotEmpty
-                      ? _openHistory
-                      : null,
-                ),
-          draftController: model == null ? widget.draftController : _draft,
-          draftFocusNode: model == null ? null : _draftFocus,
-          inputEnabled:
-              _nativeChatAvailable &&
-              _ready &&
-              !(model?.isCurrentSessionDeleting ?? false),
-          onOpenActions: () => _openComposerActions(context),
-          stageBackground: widget.stageBackground,
-          stageSprite: widget.stageSprite,
-          onSend: model == null ? widget.onSend : null,
-          onSubmit: _nativeChatAvailable && model?.canSend == true
-              ? model!.send
-              : null,
-          onStop: _nativeChatAvailable && model?.busy == true
-              ? model!.stop
-              : null,
-          status: _ready ? status : null,
-          bottomOverlay: _batchSelecting
-              ? ChatBatchActionBar(
-                  selectedCount: _batchSelectedKeys.length,
-                  busy: _batchBusy,
-                  onHide: () =>
-                      _applyBatchVisibility(ChatMessageVisibility.hidden),
-                  onFold: () =>
-                      _applyBatchVisibility(ChatMessageVisibility.folded),
-                  onRestore: () =>
-                      _applyBatchVisibility(ChatMessageVisibility.visible),
-                  onDelete: () =>
-                      _applyBatchVisibility(ChatMessageVisibility.deleted),
-                  onCancel: _clearBatchSelection,
-                )
-              : null,
-          pluginPanel: model != null &&
-                  _ready &&
-                  widget.pluginPackageRepository != null &&
-                  widget.pluginStateRepository != null
-              ? ChatPluginPanels(
-                  model: model,
-                  packages: widget.pluginPackageRepository!,
-                  states: widget.pluginStateRepository!,
-                  draft: _draft,
-                  onOpenSettings: _openSessionPlugins,
-                )
-              : null,
         ),
       ),
+    );
+    return PopScope<Object?>(
+      canPop: !_drawerActive && !_searchOpen && !_batchSelecting,
+      onPopInvokedWithResult: _handleChatBack,
+      child: AbsorbPointer(absorbing: _drawerNavigating, child: page),
     );
   }
 }

@@ -67,7 +67,9 @@ void main() {
     expect(impersonateTapped, 1);
   });
 
-  testWidgets('ChatDialogueMessage 长按展示继续生成与全选，对话下方展示复制且批量条无折叠', (tester) async {
+  testWidgets('ChatDialogueMessage 长按展示继续生成与全选，对话下方展示复制且批量条无折叠', (
+    tester,
+  ) async {
     var continued = 0;
     var selectedAll = 0;
     var copied = 0;
@@ -135,9 +137,7 @@ void main() {
     expect(batchCancelled, 1);
   });
 
-  testWidgets('ChatSessionActions 弹出菜单完整展示置顶归档重命名删除且不被按钮宽度截断', (
-    tester,
-  ) async {
+  testWidgets('ChatSessionActions 弹出菜单完整展示置顶归档重命名删除且不被按钮宽度截断', (tester) async {
     final session = ChatSession(
       const CharacterCard(
         id: 'char-1',
@@ -279,7 +279,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('导入聊天 JSONL'), findsOneWidget);
     expect(find.text('导出聊天 JSONL'), findsOneWidget);
-    expect(find.text('作者注释'), findsOneWidget);
+    // 先关闭聊天文件菜单，不能向被弹层遮住的抽屉发送滚动手势。
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    // 常用资源已前置；回到上方验证可触达，不能要求懒加载列表同时保留屏外项。
+    await tester.scrollUntilVisible(
+      find.text('作者注释'),
+      -200,
+      scrollable: find.descendant(
+        of: find.byType(CurrentSessionDrawer),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('作者注释').hitTestable(), findsOneWidget);
   });
 
   testWidgets('ChatSamplingPage 使用分段控制与滑块代替下拉框', (tester) async {
@@ -298,7 +311,10 @@ void main() {
       ),
     );
 
-    expect(find.byType(DropdownButtonFormField<ChatSamplingMode>), findsNothing);
+    expect(
+      find.byType(DropdownButtonFormField<ChatSamplingMode>),
+      findsNothing,
+    );
     expect(find.byType(Slider), findsNothing);
 
     await tester.tap(find.text('自定').first);

@@ -105,6 +105,42 @@ class _LocalAssetListState extends State<LocalAssetList> {
     if (_isCurrent(controller)) _showError('无法更改工坊默认，请重试');
   }
 
+  Future<void> _confirmRemoveDefault(BackgroundImageViewModel controller) async {
+    if (!_isCurrent(controller) || !controller.canSelectDefault || _previewOpen) {
+      return;
+    }
+    final selection = controller.selection;
+    final revision = controller.assetRevision;
+    _previewOpen = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('移除工坊默认？'),
+          scrollable: true,
+          content: const Text('保留图片与会话自选背景。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('移除'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true &&
+          selection == controller.selection &&
+          revision == controller.assetRevision) {
+        await _setDefault(controller, const BackgroundImageSelection.none());
+      }
+    } finally {
+      _previewOpen = false;
+    }
+  }
+
   void _showError(String message) => ScaffoldMessenger.maybeOf(context)
       ?.showSnackBar(SnackBar(content: Text(message)));
 
@@ -181,6 +217,13 @@ class _LocalAssetListState extends State<LocalAssetList> {
                 header: true,
                 child: Text('背景图', style: theme.textTheme.titleSmall),
               ),
+              IconButton(
+                tooltip: '刷新背景图',
+                onPressed: controller.canPickImage
+                    ? controller.refreshAssets
+                    : null,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
               FilledButton.tonalIcon(
                 onPressed: controller.canPickImage ? () => _pick(controller) : null,
                 icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
@@ -200,10 +243,7 @@ class _LocalAssetListState extends State<LocalAssetList> {
               children: [
                 TextButton(
                   onPressed: controller.canSelectDefault
-                      ? () => _setDefault(
-                          controller,
-                          const BackgroundImageSelection.none(),
-                        )
+                      ? () => _confirmRemoveDefault(controller)
                       : null,
                   child: const Text('移除工坊默认'),
                 ),

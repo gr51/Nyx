@@ -20,7 +20,7 @@ internal class KernelRootDocument {
     private val started = AtomicBoolean()
     fun isActive() = active.get()
     fun isReady() = isActive() && served.get() && started.get()
-    fun revoke() { active.set(false) }
+    fun revoke() = active.getAndSet(false)
     fun start(url: String) = isActive() && url == assets.page && started.compareAndSet(false, true)
     fun asset(request: WebResourceRequest): String? {
         if (!isActive()) return null
@@ -35,12 +35,11 @@ internal class KernelRootDocument {
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 @Suppress("DEPRECATION")
 internal fun configureKernelWebView(context: Context, view: WebView, document: KernelRootDocument,
-    bridge: KernelJsonBridge, onFailure: (Boolean) -> Unit,
+    bridge: KernelJsonBridge, onFailure: (Boolean, Boolean?) -> Unit,
 ) {
-    fun reject(rendererGone: Boolean = false) {
+    fun reject(rendererGone: Boolean = false, didCrash: Boolean? = null) {
         // 拦截回调可能在 IO 线程：先同步撤销桥的文档资格，再让宿主在 UI 线程销毁。
-        document.revoke()
-        onFailure(rendererGone)
+        if (document.revoke() || rendererGone) onFailure(rendererGone, didCrash)
     }
     view.settings.apply {
         javaScriptEnabled = true // 仅运行本 APK 的固定 ES modules，不加载卡片或扩展源码。
@@ -101,25 +100,29 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
                 return deniedKernelResource()
             }
             return try {
-                val stream = context.assets.open("tavern_kernel/$name")
+                val bytes = context.assets.open("tavern_kernel/$name").use(::readKernelAsset)
+                if (!document.isActive()) return deniedKernelResource()
                 WebResourceResponse(if (name == "bootstrap.html") "text/html" else "text/javascript", "utf-8",
                     200, "OK", mapOf("Content-Security-Policy" to KernelAssetPolicy.CSP,
                         "Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff",
                         "Referrer-Policy" to "no-referrer", "X-Frame-Options" to "DENY",
                         "Cross-Origin-Resource-Policy" to "same-origin",
-                        "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=(), usb=()"), stream)
+                        "Content-Length" to bytes.size.toString(),
+                        "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), payment=(), usb=()"), bytes.inputStream())
             } catch (_: Exception) {
                 reject()
                 deniedKernelResource()
             }
         }
         // 最低 API 26；旧重载缺少主帧与 header 信息，不能靠 URL 猜测后放行。
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun shouldInterceptRequest(v: WebView, url: String): WebResourceResponse {
             reject(); return deniedKernelResource()
         }
         override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
             reject(); return true
         }
+        @Suppress("OVERRIDE_DEPRECATION")
         override fun shouldOverrideUrlLoading(v: WebView, url: String): Boolean { reject(); return true }
         override fun onPageStarted(v: WebView, url: String, icon: Bitmap?) {
             if (!document.start(url)) reject()
@@ -140,7 +143,7 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
         }
         override fun onReceivedClientCertRequest(v: WebView, request: ClientCertRequest) { request.cancel(); reject() }
         override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-            reject(rendererGone = true); return true
+            reject(rendererGone = true, didCrash = detail.didCrash()); return true
         }
     }
     // 此桥绝不复用到卡片 surface、iframe 或插件 WebView。

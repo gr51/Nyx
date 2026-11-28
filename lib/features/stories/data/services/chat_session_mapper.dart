@@ -41,8 +41,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v16: 回复候选；v17: 消息流投影；v18: 保存角色卡脚本标记。
-  static const currentVersion = 18;
+  // v16: 回复候选；v17: 消息流投影，角色卡脚本标记为可选稀疏字段。
+  static const currentVersion = 17;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -141,7 +141,7 @@ abstract final class ChatSessionMapper {
         'openingMessage': value.character.openingMessage,
         'format': value.character.format.name,
         'hasLorebook': value.character.hasLorebook,
-        'hasEmbeddedScripts': value.character.hasEmbeddedScripts,
+        if (value.character.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
         'systemPrompt': value.character.systemPrompt,
         'postHistoryInstructions': value.character.postHistoryInstructions,
         'messageExample': value.character.messageExample,
@@ -434,9 +434,13 @@ abstract final class ChatSessionMapper {
 
   static CharacterCard _character(Object? value, int version) {
     final prompts = version >= 6;
+    // 仅 v17 允许此可选字段；其余字段仍按版本严格校验。
+    final hasScriptFlag = version == 17 &&
+        value is Map<String, Object?> &&
+        value.containsKey('hasEmbeddedScripts');
     final fields = _object(value, {
       ..._characterKeys,
-      if (version >= 18) 'hasEmbeddedScripts',
+      if (hasScriptFlag) 'hasEmbeddedScripts',
       if (prompts) ..._promptCharacterKeys,
     });
     final tags = fields['tags'];
@@ -457,7 +461,7 @@ abstract final class ChatSessionMapper {
     if (fields['hasLorebook'] is! bool) {
       _invalid();
     }
-    if (version >= 18 && fields['hasEmbeddedScripts'] is! bool) {
+    if (hasScriptFlag && fields['hasEmbeddedScripts'] is! bool) {
       _invalid();
     }
     final greetings = prompts ? fields['alternateGreetings'] : const <String>[];
@@ -489,7 +493,7 @@ abstract final class ChatSessionMapper {
       format: _enum(CharacterCardFormat.values, fields['format']),
       source: TestCharacterSource.builtIn,
       hasLorebook: fields['hasLorebook'] as bool,
-      hasEmbeddedScripts: version >= 18
+      hasEmbeddedScripts: hasScriptFlag
           ? fields['hasEmbeddedScripts'] as bool
           : false,
       systemPrompt: prompt('systemPrompt'),

@@ -24,6 +24,8 @@ class MemorySettingsPage extends StatefulWidget {
     this.canGenerateSummary = false,
     this.onStartSummary,
     this.onConfigureModel,
+    this.tablesTabBuilder,
+    this.initialTab = 0,
   });
 
   final MemoryRepository? repository;
@@ -32,6 +34,8 @@ class MemorySettingsPage extends StatefulWidget {
   final bool canGenerateSummary;
   final StartMemorySummary? onStartSummary;
   final VoidCallback? onConfigureModel;
+  final WidgetBuilder? tablesTabBuilder;
+  final int initialTab;
 
   @override
   State<MemorySettingsPage> createState() => _MemorySettingsPageState();
@@ -42,13 +46,14 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
   final _summaryPrompt = TextEditingController();
   bool _ltmPreview = false;
   int _shortContextTokens = 8192;
+  late int _tabIndex = widget.initialTab == 1 ? 1 : 0;
 
   String get _title {
     if (widget.sessionId == null) return '长期记忆';
     final sessionTitle = widget.sessionTitle?.trim();
     return sessionTitle == null || sessionTitle.isEmpty
-        ? '会话记忆'
-        : '会话记忆 · $sessionTitle';
+        ? '长期记忆'
+        : '长期记忆 · $sessionTitle';
   }
 
   @override
@@ -183,10 +188,76 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     final error = model.error;
     final startSummary = widget.onStartSummary;
     final configureModel = widget.onConfigureModel;
+    final hasTablesTab = model.isSession && widget.tablesTabBuilder != null;
+    final summaryBody = model.loading
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            children: [
+              if (error != null) ...[
+                Card(
+                  color: theme.colorScheme.errorContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            error,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onErrorContainer,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: model.hasPendingRetry
+                              ? model.retry
+                              : model.load,
+                          child: Text(
+                            model.hasPendingRetry ? '重试保存' : '重新读取',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (model.hasData) const SizedBox(height: 12),
+              ],
+              if (model.hasData) ...[
+                if (model.showsInjectionSettings) ...[
+                  if (model.isSession) _buildScope(theme, model),
+                  LongTermMemorySection(
+                    enabled: model.settings.longTermEnabled,
+                    onChanged: model.canEditInjection
+                        ? (value) => unawaited(model.saveSettings(
+                              model.settings.copyWith(longTermEnabled: value),
+                            ))
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  _buildInjection(theme, model),
+                  const SizedBox(height: 16),
+                ],
+                if (model.isSession) ...[
+                  if (startSummary != null && configureModel != null) ...[
+                    MemorySummarySection(
+                      model: model,
+                      start: startSummary,
+                      canGenerate: widget.canGenerateSummary,
+                      onConfigureModel: configureModel,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  _buildEntries(theme, model),
+                ] else
+                  _buildSummaryPrompt(theme, model),
+              ],
+            ],
+          );
     return NyxPageScaffold(
       title: _title,
       actions: [
-        if (model.isSession)
+        if (model.isSession && (!hasTablesTab || _tabIndex == 0))
           TextButton.icon(
             key: const Key('memory-entry-add'),
             onPressed: model.canEditEntries ? () => _editEntry(model) : null,
@@ -194,71 +265,40 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             label: const Text('新增条目'),
           ),
       ],
-      body: model.loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      body: hasTablesTab
+          ? Column(
               children: [
-                if (error != null) ...[
-                  Card(
-                    color: theme.colorScheme.errorContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              error,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onErrorContainer,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: model.hasPendingRetry
-                                ? model.retry
-                                : model.load,
-                            child: Text(
-                              model.hasPendingRetry ? '重试保存' : '重新读取',
-                            ),
-                          ),
-                        ],
-                      ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 6),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: SegmentedButton<int>(
+                      segments: const [
+                        ButtonSegment<int>(
+                          value: 0,
+                          icon: Icon(Icons.psychology_outlined, size: 18),
+                          label: Text('摘要记忆'),
+                        ),
+                        ButtonSegment<int>(
+                          value: 1,
+                          icon: Icon(Icons.table_chart_outlined, size: 18),
+                          label: Text('记忆表格'),
+                        ),
+                      ],
+                      selected: {_tabIndex},
+                      onSelectionChanged: (selection) =>
+                          setState(() => _tabIndex = selection.first),
                     ),
                   ),
-                  if (model.hasData) const SizedBox(height: 12),
-                ],
-                if (model.hasData) ...[
-                  if (model.showsInjectionSettings) ...[
-                    if (model.isSession) _buildScope(theme, model),
-                    LongTermMemorySection(
-                      enabled: model.settings.longTermEnabled,
-                      onChanged: model.canEditInjection
-                          ? (value) => unawaited(model.saveSettings(
-                                model.settings.copyWith(longTermEnabled: value),
-                              ))
-                          : null,
-                    ),
-                    const SizedBox(height: 16),
-                    _buildInjection(theme, model),
-                    const SizedBox(height: 16),
-                  ],
-                  if (model.isSession) ...[
-                    if (startSummary != null && configureModel != null) ...[
-                      MemorySummarySection(
-                        model: model,
-                        start: startSummary,
-                        canGenerate: widget.canGenerateSummary,
-                        onConfigureModel: configureModel,
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    _buildEntries(theme, model),
-                  ] else
-                    _buildSummaryPrompt(theme, model),
-                ],
+                ),
+                Expanded(
+                  child: _tabIndex == 1
+                      ? widget.tablesTabBuilder!(context)
+                      : summaryBody,
+                ),
               ],
-            ),
+            )
+          : summaryBody,
     );
   }
 

@@ -42,6 +42,8 @@ class WorldbookEditorPage extends StatefulWidget {
   State<WorldbookEditorPage> createState() => _WorldbookEditorPageState();
 }
 
+enum _WorldbookEntryFilter { all, enabled, constant }
+
 class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     with DraftSave {
   final _form = GlobalKey<FormState>();
@@ -51,6 +53,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
   late final _name = TextEditingController(text: _initial.name);
   final _search = TextEditingController();
   late final _model = WorldbookEditorViewModel(_initial.entries);
+  _WorldbookEntryFilter _filter = _WorldbookEntryFilter.all;
 
   @override
   void dispose() {
@@ -166,6 +169,11 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
 
   Widget _build(BuildContext context) {
     final searchable = _model.searchable;
+    final filtered = _model.shown.where((entry) => switch (_filter) {
+      _WorldbookEntryFilter.all => true,
+      _WorldbookEntryFilter.enabled => entry.enabled,
+      _WorldbookEntryFilter.constant => entry.constant,
+    }).toList(growable: false);
     return DraftPageScaffold(
       title: widget.worldbook == null ? '新建世界书' : '编辑世界书',
       changes: Listenable.merge([_name, _model]),
@@ -175,10 +183,16 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
       onSave: _save,
       actions: [
         if (widget.createTrialRunner != null)
-          TextButton(
+          OutlinedButton.icon(
             key: const Key('worldbook-trial-open'),
             onPressed: saving ? null : _trial,
-            child: const Text('离线试算'),
+            icon: const Icon(Icons.play_arrow_outlined, size: 18),
+            label: const Text('离线试算'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
       ],
       body: Form(
@@ -188,15 +202,28 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           slivers: [
             SliverFormFields(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
               children: [
-                const NyxFieldLabel('名称', required: true),
-                TextFormField(
-                  key: const Key('worldbook-name'),
-                  controller: _name,
-                  maxLength: ResourceCatalogLimits.name,
-                  decoration: const InputDecoration(hintText: '为这本世界书命名'),
-                  validator: checkResourceName,
+                Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const NyxFieldLabel('名称', required: true),
+                        TextFormField(
+                          key: const Key('worldbook-name'),
+                          controller: _name,
+                          maxLength: ResourceCatalogLimits.name,
+                          decoration: const InputDecoration(
+                            hintText: '为这本世界书命名',
+                          ),
+                          validator: checkResourceName,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -222,9 +249,31 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                 ),
               ),
             ),
+            if (_model.entries.isNotEmpty)
+              SliverFormFields(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final (mode, label) in const [
+                        (_WorldbookEntryFilter.all, '全部'),
+                        (_WorldbookEntryFilter.enabled, '已启用'),
+                        (_WorldbookEntryFilter.constant, '常驻'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _filter == mode,
+                          onSelected: (_) => setState(() => _filter = mode),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             if (searchable)
               SliverFormFields(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 children: [
                   NyxSearchCapsule(
                     fieldKey: const Key('worldbook-search'),
@@ -247,43 +296,52 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                   onDone: () => _model.setSelecting(false),
                 ),
               ),
-            if (_model.shown.isEmpty)
+            if (filtered.isEmpty)
               _note(_model.entries.isEmpty ? '还没有词条' : '没有匹配的词条')
             else
               SliverList.builder(
-                itemCount: _model.shown.length,
+                itemCount: filtered.length,
                 itemBuilder: (context, index) {
-                  final entry = _model.shown[index];
-                  return Row(
+                  final entry = filtered[index];
+                  return Padding(
                     key: ValueKey(entry.id),
-                    children: [
-                      if (_model.selecting)
-                        Checkbox(
-                          value: _model.selectedIds.contains(entry.id),
-                          onChanged: (_) => _model.toggleSelection(entry.id),
-                          semanticLabel: '选择${worldbookEntryTitle(entry)}',
-                        ),
-                      Expanded(
-                        child: EditableItemTile(
-                          title: worldbookEntryTitle(entry),
-                          summary: worldbookEntrySummary(entry),
-                          enabled: entry.enabled,
-                          onTap: () => _model.selecting
-                              ? _model.toggleSelection(entry.id)
-                              : _edit(entry.id),
-                          onToggle: _model.selecting
-                              ? null
-                              : (enabled) =>
-                                    _model.setEnabled([entry.id], enabled),
-                        ),
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Card(
+                      margin: EdgeInsets.zero,
+                      clipBehavior: Clip.antiAlias,
+                      child: Row(
+                        children: [
+                          if (_model.selecting)
+                            Checkbox(
+                              value: _model.selectedIds.contains(entry.id),
+                              onChanged: (_) =>
+                                  _model.toggleSelection(entry.id),
+                              semanticLabel: '选择${worldbookEntryTitle(entry)}',
+                            ),
+                          Expanded(
+                            child: EditableItemTile(
+                              title: worldbookEntryTitle(entry),
+                              summary: worldbookEntrySummary(entry),
+                              enabled: entry.enabled,
+                              onTap: () => _model.selecting
+                                  ? _model.toggleSelection(entry.id)
+                                  : _edit(entry.id),
+                              onToggle: _model.selecting
+                                  ? null
+                                  : (enabled) =>
+                                        _model.setEnabled([entry.id], enabled),
+                            ),
+                          ),
+                          if (!_model.selecting)
+                            IconButton(
+                              tooltip: '复制词条',
+                              onPressed: () =>
+                                  _report(_model.duplicate(entry.id)),
+                              icon: const Icon(Icons.copy_outlined, size: 20),
+                            ),
+                        ],
                       ),
-                      if (!_model.selecting)
-                        IconButton(
-                          tooltip: '复制词条',
-                          onPressed: () => _report(_model.duplicate(entry.id)),
-                          icon: const Icon(Icons.copy_outlined),
-                        ),
-                    ],
+                    ),
                   );
                 },
               ),

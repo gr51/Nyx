@@ -43,7 +43,7 @@ void main() {
 
   test('超容量预检失败且旧快照不发生变化', () {
     final current = ResourceCatalogSnapshot(revision: 1, quickPhrases: [
-      for (var i = 0; i < 32; i++)
+      for (var i = 0; i < 128; i++)
         QuickPhrase(id: 'q$i', name: '问候', actionName: '问候', text: '你好', revision: 1),
     ]);
     final parsed = parseSmartImport(jsonBytes({
@@ -54,6 +54,6 @@ void main() {
         throwsA(isA<ResourceCatalogException>().having(
             (e) => e.issue, 'issue', ResourceCatalogIssue.tooLarge)));
     expect(current.revision, 1);
-    expect(current.quickPhrases, hasLength(32));
+    expect(current.quickPhrases, hasLength(128));
   });
 }

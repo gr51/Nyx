@@ -23,6 +23,25 @@ void main() {
     }
   });
 
+  test('core source does not depend on feature implementations', () {
+    for (final file in Directory(
+      'lib/core',
+    ).listSync(recursive: true).whereType<File>()) {
+      final path = file.path.replaceAll('\\', '/');
+      if (!path.endsWith('.dart')) continue;
+      for (final uri in dependencies(file)) {
+        final normalizedUri = uri.replaceAll('\\', '/');
+        expect(
+          normalizedUri.startsWith('package:nyx/features/') ||
+              normalizedUri.startsWith('../features/') ||
+              normalizedUri.startsWith('../../features/'),
+          isFalse,
+          reason: '$path imports $uri',
+        );
+      }
+    }
+  });
+
   test('resources and appearance do not depend on chat implementation', () {
     for (final feature in ['chat_resources', 'appearance']) {
       for (final file in Directory('lib/features/$feature').listSync(recursive: true).whereType<File>()) {

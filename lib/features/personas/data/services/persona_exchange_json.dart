@@ -1,6 +1,8 @@
 // 有界解析 Nyx、Tavern 与梨园人设交换文档，显式提示省略的绑定和头像。
 import 'dart:convert';
 import 'dart:typed_data';
+
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import '../../domain/models/persona.dart';
@@ -24,7 +26,7 @@ abstract final class PersonaExchangeJson {
     if (bytes.length > maxBytes) _invalid();
     _boundDepth(bytes);
     try {
-      final root = jsonDecode(utf8.decode(bytes));
+      final root = decodeStrictJson(bytes, maxBytes: maxBytes);
       if (root is! Map<String, dynamic>) _invalid();
       if (root['spec'] == 'nyx_personas') {
         if (root.length != 3 || !root.keys.toSet().containsAll({'spec', 'version', 'personas'})) _invalid();

@@ -205,7 +205,7 @@ void main() {
     expect(_errorOf(tester, _body), '填写有效的 JSON。');
 
     await _type(tester, _body, '{"model": "other"}');
-    expect(_errorOf(tester, _body), '不能覆盖 model、messages 或 stream。');
+    expect(_errorOf(tester, _body), '不能覆盖 model、messages、stream 或协议的正文和系统提示词字段。');
     await _type(tester, _body, '{"top_k": 5}');
     expect(_errorOf(tester, _body), isNull);
   });

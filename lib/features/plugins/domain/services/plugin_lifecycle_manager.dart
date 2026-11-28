@@ -1,5 +1,4 @@
-// 管理原生插件的安装、升级、版本回退与会话运行模式下的启用意图。
-import 'package:nyx/features/stories/domain/models/chat_runtime_mode.dart';
+// 管理 Nyx 原生插件的安装、升级、版本回退与启用状态。
 
 import '../models/plugin_abi_v2.dart';
 import '../models/plugin_package.dart';
@@ -15,7 +14,7 @@ final class PluginLifecycleInstallation {
   final NyxPluginRelease current;
   final NyxPluginRelease? previous;
 
-  /// 用户启用意图；进入兼容模式时不修改此值。
+  /// 用户启用意图。
   final bool enabled;
   bool get canRollback => previous != null;
 }
@@ -24,12 +23,10 @@ final class PluginLifecycleInstallation {
 final class PluginLifecycleSnapshot {
   PluginLifecycleSnapshot({
     required this.sessionId,
-    this.mode = ChatRuntimeMode.native,
     Map<String, PluginLifecycleInstallation> installations = const {},
   }) : installations = Map.unmodifiable(installations);
 
   final String sessionId;
-  final ChatRuntimeMode mode;
   final Map<String, PluginLifecycleInstallation> installations;
 
   Set<String> get enabledPluginIds => Set.unmodifiable([
@@ -38,18 +35,16 @@ final class PluginLifecycleSnapshot {
   ]);
 }
 
-enum PluginLifecycleStatus { notInstalled, disabled, active, pausedByMode }
+enum PluginLifecycleStatus { notInstalled, disabled, active }
 
-/// 版本状态仅在运行时切换成功后提交；加载器负责保留 current/previous 对应的包。
+/// 版本状态仅在插件运行时更新成功后提交；加载器负责保留 current/previous 对应的包。
 final class PluginLifecycleManager {
   PluginLifecycleManager({
     required this.runtime,
     required String appVersion,
-    ChatRuntimeMode initialMode = ChatRuntimeMode.native,
   }) : _appVersion = _Version.parseApp(appVersion),
        _snapshot = PluginLifecycleSnapshot(
          sessionId: runtime.sessionId,
-         mode: initialMode,
        );
 
   final NyxPluginRuntimeRegistry runtime;
@@ -63,9 +58,6 @@ final class PluginLifecycleManager {
     final installation = _snapshot.installations[id];
     if (installation == null) return PluginLifecycleStatus.notInstalled;
     if (!installation.enabled) return PluginLifecycleStatus.disabled;
-    if (_snapshot.mode == ChatRuntimeMode.compatibility) {
-      return PluginLifecycleStatus.pausedByMode;
-    }
     return PluginLifecycleStatus.active;
   }
 
@@ -132,25 +124,6 @@ final class PluginLifecycleManager {
     );
   });
 
-  Future<void> switchMode(ChatRuntimeMode mode) async {
-    final current = _snapshot;
-    if (current.mode == mode) return;
-    final enabled = mode == ChatRuntimeMode.native
-        ? <NyxPluginRelease>[
-            for (final entry in current.installations.entries)
-              if (entry.value.enabled) entry.value.current,
-          ]
-        : const <NyxPluginRelease>[];
-    await _withReleases(
-      PluginLifecycleSnapshot(
-        sessionId: current.sessionId,
-        mode: mode,
-        installations: current.installations,
-      ),
-      enabled,
-    );
-  }
-
   Future<void> restore(PluginLifecycleSnapshot snapshot) =>
       _update((_) => snapshot);
 
@@ -165,22 +138,6 @@ final class PluginLifecycleManager {
       final enabled = _validate(next);
       await runtime.reconcile(enabled);
       _snapshot = next;
-    } finally {
-      _changing = false;
-    }
-  }
-
-  /// 使用显式运行列表更新快照，避免兼容模式暂停时重新激活原生插件。
-  Future<void> _withReleases(
-    PluginLifecycleSnapshot snapshot,
-    List<NyxPluginRelease> releases,
-  ) async {
-    if (_changing) throw StateError('插件生命周期正在变更');
-    _changing = true;
-    try {
-      _validate(snapshot);
-      await runtime.reconcile(releases);
-      _snapshot = snapshot;
     } finally {
       _changing = false;
     }
@@ -260,7 +217,6 @@ final class PluginLifecycleManager {
     PluginLifecycleInstallation installation,
   ) => PluginLifecycleSnapshot(
     sessionId: current.sessionId,
-    mode: current.mode,
     installations: {...current.installations, id: installation},
   );
 }

@@ -29,6 +29,61 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('restoration keeps the snapshot until success and serializes retries', () async {
+    final item = TrashItem(id: 'restore', category: TrashItemCategory.session,
+      originalId: 's1', title: '恢复测试', deletedAt: now, payload: {'version': 1});
+    await repository.moveToTrash(item);
+    final file = File('${root.path}/trash.json');
+    final before = await file.readAsBytes();
+    expect(await repository.restore(item.id, (_) async => false), isFalse);
+    expect(await file.readAsBytes(), before);
+    await expectLater(repository.restore(item.id, (_) async {
+      throw const FormatException('Invalid snapshot');
+    }), throwsFormatException);
+    expect(await file.readAsBytes(), before);
+
+    var calls = 0;
+    final second = LocalTrashRepository(document: document(), clock: () => now);
+    Future<bool> restore(TrashItem snapshot) async {
+      calls++;
+      expect(snapshot.payload, {'version': 1});
+      // The durable snapshot remains available throughout target restoration.
+      expect(await file.readAsBytes(), before);
+      return true;
+    }
+    final result = await Future.wait([
+      repository.restore(item.id, restore), second.restore(item.id, restore),
+    ]);
+    expect(result, [true, false]);
+    expect(calls, 1);
+    expect(await repository.takeForRestore(item.id), isNull);
+    expect(await repository.permanentlyDelete(item.id), isFalse);
+  });
+
+  test('permanent deletion is idempotent across concurrent repositories', () async {
+    await repository.moveToTrash(TrashItem(id: 'delete', category: TrashItemCategory.character,
+      originalId: 'c1', title: '删除测试', deletedAt: now, payload: {}));
+    final second = LocalTrashRepository(document: document(), clock: () => now);
+    final result = await Future.wait([
+      repository.permanentlyDelete('delete'), second.permanentlyDelete('delete'),
+    ]);
+    expect(result, [true, false]);
+    expect(await repository.list(), isEmpty);
+    expect(await repository.permanentlyDelete('delete'), isFalse);
+  });
+
+  test('corrupt storage is never overwritten by restore or delete', () async {
+    final file = File('${root.path}/trash.json');
+    const corrupt = '{"version":1,"items":[';
+    await file.writeAsString(corrupt);
+    var calls = 0;
+    await expectLater(repository.restore('id', (_) async { calls++; return true; }), throwsFormatException);
+    await expectLater(repository.permanentlyDelete('id'), throwsFormatException);
+    await expectLater(repository.cleanExpired(), throwsFormatException);
+    expect(calls, 0);
+    expect(await file.readAsString(), corrupt);
+  });
+
   test(
     'round trips all five categories and freezes the initial snapshot',
     () async {

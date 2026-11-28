@@ -11,6 +11,7 @@ import 'plugin_archive_validator.dart';
 import 'plugin_installation_receipt.dart';
 import 'plugin_manifest_codec.dart';
 import 'plugin_session_state_codec.dart';
+import 'plugin_version_index.dart';
 
 final class PluginBackupParticipant extends FileBackupParticipant {
   PluginBackupParticipant(this.documents, this.support);
@@ -29,8 +30,12 @@ final class PluginBackupParticipant extends FileBackupParticipant {
       return true;
     }
     final parts = path.split('/');
-    return parts.length >= 4 && parts[0] == 'plugins-v1' &&
-      PluginManifestCodec.validId(parts[1]) && PluginManifestCodec.validDigest(parts[2]);
+    return parts.length >= 3 &&
+        parts[0] == 'plugins-v1' &&
+        PluginManifestCodec.validId(parts[1]) &&
+        (parts.length == 3
+            ? parts[2] == PluginVersionIndex.filename
+            : PluginManifestCodec.validDigest(parts[2]));
   }
   @override
   String recordKey(String path) => path.startsWith('plugins-v1/') ? path.split('/').take(2).join('/') : path;
@@ -61,11 +66,38 @@ final class PluginBackupParticipant extends FileBackupParticipant {
       }
       return;
     }
-    final parts = files.keys.first.split('/');
-    final prefix = parts.take(3).join('/');
-    if (files.keys.any((p) => !p.startsWith('$prefix/'))) {
-      throw const FormatException('Multiple installed plugin versions');
+    final idPrefix = recordKey(files.keys.first);
+    final indexPath = '$idPrefix/${PluginVersionIndex.filename}';
+    final indexFile = files[indexPath];
+    final versions = <String, Map<String, File>>{};
+    for (final entry in files.entries) {
+      if (entry.key == indexPath) continue;
+      if (!entry.key.startsWith('$idPrefix/') || !accepts(entry.key)) {
+        throw const FormatException('Invalid plugin version path');
+      }
+      final prefix = entry.key.split('/').take(3).join('/');
+      (versions[prefix] ??= {})[entry.key] = entry.value;
     }
+    if (indexFile == null) {
+      if (versions.length != 1) throw const FormatException('Missing plugin version index');
+    } else {
+      final index = PluginVersionIndex.decode(
+        await readBackupFile(indexFile, PluginVersionIndex.maxBytes),
+      );
+      if (versions.length != index.retained.length ||
+          !versions.keys.toSet().containsAll(
+            index.retained.map((digest) => '$idPrefix/$digest'),
+          )) {
+        throw const FormatException('Plugin version index mismatch');
+      }
+    }
+    for (final entry in versions.entries) {
+      await _validateVersion(entry.key, entry.value);
+    }
+  }
+
+  Future<void> _validateVersion(String prefix, Map<String, File> files) async {
+    final parts = prefix.split('/');
     final receiptFile = files['$prefix/.installation.json'];
     if (receiptFile == null) {
       throw const FormatException('Missing plugin receipt');

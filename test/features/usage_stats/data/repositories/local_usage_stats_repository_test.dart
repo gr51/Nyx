@@ -22,6 +22,34 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('zero and maximum counters aggregate without narrowing or overflow', () async {
+    final now = DateTime.utc(2026, 11, 28);
+    final empty = await repository.summarize(now: now);
+    expect(empty.requestCount, 0);
+    expect(empty.successRate, 0);
+    expect(empty.daily, isEmpty);
+    _writeLedger(root, [for (var i = 0; i < LocalUsageStatsRepository.maxRecords; i++) {
+      ..._rawRecord(now, 'model'),
+      'estimatedInputTokens': 0x7fffffff,
+      'estimatedOutputTokens': 0x7fffffff,
+      'durationMilliseconds': 0x7fffffff,
+    }]);
+    final summary = await repository.summarize(now: now);
+    final expected = LocalUsageStatsRepository.maxRecords * 0x7fffffff;
+    expect(summary.inputTokens, expected);
+    expect(summary.outputTokens, expected);
+    expect(summary.daily.single.inputTokens, expected);
+    expect(summary.successRate, 1);
+  });
+
+  test('cannot append over corrupt storage or overwrite its contents', () async {
+    final file = File('${root.path}/usage.json');
+    const corrupt = '{"version":1,"records":[';
+    await file.writeAsString(corrupt);
+    await expectLater(repository.record(_usage(DateTime.utc(2026), modelId: 'model')), throwsFormatException);
+    expect(await file.readAsString(), corrupt);
+  });
+
   test('uses inclusive UTC windows and excludes future records', () async {
     final now = DateTime.utc(2026, 4, 8, 12);
     await repository.record(

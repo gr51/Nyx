@@ -85,29 +85,57 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
       autovalidateMode: AutovalidateMode.onUserInteraction,
       child: FormScrollView(
         children: [
-          const NyxFieldLabel('名称', required: true),
-          TextFormField(
-            key: const Key('regex-name'),
-            controller: _draft.name,
-            maxLength: ResourceCatalogLimits.name,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: '为这条正则规则命名'),
-            validator: checkResourceName,
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const NyxFieldLabel('名称', required: true),
+                  TextFormField(
+                    key: const Key('regex-name'),
+                    controller: _draft.name,
+                    maxLength: ResourceCatalogLimits.name,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(hintText: '为这条正则规则命名'),
+                    validator: checkResourceName,
+                  ),
+                  const SizedBox(height: 12),
+                  RegexReplaceFields(draft: _draft),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
-          RegexReplaceFields(draft: _draft),
-          const SizedBox(height: 16),
-          RegexTargetFields(draft: _draft),
-          FoldedFields(
-            toggleKey: const Key('regex-advanced'),
-            title: '进阶设置',
-            open: _advanced,
-            onToggle: () => setState(() => _advanced = !_advanced),
-            child: RegexAdvancedFields(draft: _draft),
+          const SizedBox(height: 14),
+          Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  RegexTargetFields(draft: _draft),
+                  FoldedFields(
+                    toggleKey: const Key('regex-advanced'),
+                    title: '进阶设置',
+                    open: _advanced,
+                    onToggle: () => setState(() => _advanced = !_advanced),
+                    child: RegexAdvancedFields(draft: _draft),
+                  ),
+                ],
+              ),
+            ),
           ),
           if (widget.matcher case final matcher?) ...[
-            const SizedBox(height: 12),
-            RegexRulePreview(draft: _draft, matcher: matcher),
+            const SizedBox(height: 14),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: RegexRulePreview(draft: _draft, matcher: matcher),
+              ),
+            ),
           ],
         ],
       ),

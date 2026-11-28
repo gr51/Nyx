@@ -16,7 +16,6 @@ class SettingsPage extends StatelessWidget {
     this.onOpenStorage,
     this.onOpenUsageStats,
     this.onOpenOnboarding,
-    this.onOpenCompatibilityMatrix,
   });
 
   final ThemeMode themeMode;
@@ -31,12 +30,20 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenUsageStats;
   final VoidCallback? onOpenOnboarding;
-  final VoidCallback? onOpenCompatibilityMatrix;
+
+  // 兼容尚未传入新回调的宿主，仅开放已装配的命名路由。
+  VoidCallback? _registeredRoute(BuildContext context, String name) {
+    final routes = context.findAncestorWidgetOfExactType<MaterialApp>()?.routes;
+    if (routes?.containsKey(name) != true) return null;
+    return () => Navigator.of(context).pushNamed(name);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final openTrash =
+        onOpenTrash ?? _registeredRoute(context, '/settings/trash');
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
@@ -135,7 +142,7 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
             if (onOpenBackup != null ||
-                onOpenTrash != null ||
+                openTrash != null ||
                 onOpenStorage != null ||
                 onOpenUsageStats != null) ...[
               const SizedBox(height: 20),
@@ -158,7 +165,7 @@ class SettingsPage extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenBackup,
                       ),
-                    if (onOpenTrash != null) ...[
+                    if (openTrash != null) ...[
                       if (onOpenBackup != null) const Divider(height: 1),
                       ListTile(
                         key: const Key('settings-trash'),
@@ -173,11 +180,11 @@ class SettingsPage extends StatelessWidget {
                         title: const Text('回收站'),
                         subtitle: const Text('30 天内可恢复已删除项'),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: onOpenTrash,
+                        onTap: openTrash,
                       ),
                     ],
                     if (onOpenStorage != null) ...[
-                      if (onOpenBackup != null || onOpenTrash != null)
+                      if (onOpenBackup != null || openTrash != null)
                         const Divider(height: 1),
                       ListTile(
                         key: const Key('settings-storage'),
@@ -197,7 +204,7 @@ class SettingsPage extends StatelessWidget {
                     ],
                     if (onOpenUsageStats != null) ...[
                       if (onOpenBackup != null ||
-                          onOpenTrash != null ||
+                          openTrash != null ||
                           onOpenStorage != null)
                         const Divider(height: 1),
                       ListTile(
@@ -211,7 +218,7 @@ class SettingsPage extends StatelessWidget {
                           color: colors.onSurfaceVariant,
                         ),
                         title: const Text('用量统计'),
-                        subtitle: const Text('本机请求次数与估算 Token 趋势'),
+                        subtitle: const Text('请求次数与估算 Token'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenUsageStats,
                       ),
@@ -240,24 +247,6 @@ class SettingsPage extends StatelessWidget {
                       subtitle: const Text('分步检查角色与模型配置'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: onOpenOnboarding,
-                    ),
-                    const Divider(height: 1),
-                  ],
-                  if (onOpenCompatibilityMatrix != null) ...[
-                    ListTile(
-                      key: const Key('settings-compat-matrix'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 4,
-                      ),
-                      leading: Icon(
-                        Icons.verified_outlined,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      title: const Text('兼容矩阵与许可'),
-                      subtitle: const Text('已验证插件组合、基准比对与许可清单'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: onOpenCompatibilityMatrix,
                     ),
                     const Divider(height: 1),
                   ],

@@ -125,7 +125,7 @@ void main() {
     final preset = _import(_file());
 
     // Only projected prompts take fresh ids before the preset itself.
-    expect(preset.id, 'new-1');
+    expect(preset.id, 'new-2');
     expect(preset.name, '我的预设');
     expect(preset.revision, 0);
     expect(checkPreset(preset), isNull);
@@ -141,7 +141,8 @@ void main() {
       (PresetSlot.examples, 'Chat Examples', true),
       (null, '文风', true),
       (PresetSlot.history, 'Chat History', true),
-      // Other generation modes remain only in the archive.
+      // Other generation modes retain their own projection.
+      (null, '续写提示', true),
       (PresetSlot.postHistory, 'Post-History Instructions', true),
       // Defined but never ordered: kept, switched off.
       (null, '备用', false),
@@ -166,11 +167,9 @@ void main() {
     expect(style.content, '多写动作，少写心理。');
     expect((style.depth, style.order), (2, 40));
 
-    expect(prompts.containsKey('续写提示'), isFalse);
-    expect(
-      diagnoseStPreset(_import(_file())).map((issue) => issue.field),
-      contains('injection_trigger'),
-    );
+    expect(prompts['续写提示']!.generationTriggers.modes, hasLength(1));
+    expect(diagnoseStPreset(_import(_file())).map((issue) => issue.field),
+        isNot(contains('injection_trigger')));
     // A slot filled from the conversation keeps no text of its own.
     expect(prompts['Char Description']!.content, isEmpty);
   });

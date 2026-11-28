@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:nyx/features/backup/domain/backup_failure.dart';
-import 'package:nyx/features/backup/domain/backup_usage.dart';
 
+import 'backup_failure.dart';
 import 'backup_section_participant.dart';
+import 'backup_usage.dart';
 import 'file_backup_participant.dart';
 import 'sqlite_document_store.dart';
 import 'strict_json.dart';
@@ -216,9 +216,14 @@ final class _SqliteBackupCommit implements BackupCommit {
   final List<SqliteRecord> previous;
   final List<SqliteRecord> published;
   bool _finished = false;
+  Future<void>? _rollingBack;
 
   @override
-  Future<void> rollback() async {
+  Future<void> rollback() => _rollingBack ??= _rollback().whenComplete(() {
+    _rollingBack = null;
+  });
+
+  Future<void> _rollback() async {
     if (_finished) return;
     // 发现恢复后的额外写入时保留回滚句柄，不能覆盖其他调用方的新数据。
     await store.replaceNamespace(
@@ -231,6 +236,8 @@ final class _SqliteBackupCommit implements BackupCommit {
 
   @override
   Future<void> finalizeCommit() async {
+    // 已开始的回滚必须先完成，不能提前宣告句柄终结。
+    await _rollingBack;
     _finished = true;
   }
 }

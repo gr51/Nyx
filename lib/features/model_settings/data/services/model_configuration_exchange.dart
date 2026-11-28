@@ -12,6 +12,7 @@ import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/services/model_configuration_validation.dart';
+import '../../domain/services/model_credential_guard.dart';
 import 'model_reference_mapper.dart';
 
 final class ModelConfigurationExchangeLimit extends FormatException {
@@ -42,11 +43,11 @@ abstract final class ModelConfigurationExchange {
           {
             'id': provider.id,
             'name': provider.name,
-            'baseUrl': _endpoint(provider.baseUrl),
+            'baseUrl': _endpoint(provider.baseUrl, allowPrivate: backup),
             'modelIds': provider.modelIds,
             // Header values are credentials. Only validated names cross this boundary.
             'headers': provider.headers.keys.toList(),
-            'extraBody': provider.extraBody,
+            'extraBody': _withoutCredentials(provider.extraBody),
             'protocol': provider.protocol.name,
             'reasoningEffort': provider.reasoningEffort.name,
             'thinkingMode': provider.thinkingMode.name,
@@ -68,6 +69,18 @@ abstract final class ModelConfigurationExchange {
       if (backup)
         'currentTarget': ModelReferenceMapper.target(value.currentTarget),
     });
+    // A credential copied into a name, URL path or arbitrary body value must
+    // fail closed too, including secrets belonging to a different provider.
+    final secrets = ModelCredentialGuard.variants([
+      for (final provider in value.providers)
+        ...[provider.apiKey, ...provider.headers.values],
+    ]);
+    for (final secret in secrets) {
+      final encoded = jsonEncode(secret);
+      if (output.contains(encoded.substring(1, encoded.length - 1))) {
+        _invalid();
+      }
+    }
     if (utf8.encode(output).length > maxBytes) {
       throw const ModelConfigurationExchangeLimit();
     }
@@ -154,7 +167,10 @@ abstract final class ModelConfigurationExchange {
         ModelProvider(
           id: id,
           name: _string(item['name'], 80),
-          baseUrl: _endpoint(_string(item['baseUrl'], 2048)),
+          baseUrl: _endpoint(
+            _string(item['baseUrl'], 2048),
+            allowPrivate: backup,
+          ),
           apiKey: '',
           headers: version >= 2 ? _headers(item['headers']) : const {},
           extraBody: version >= 2 ? _extraBody(item['extraBody']) : const {},
@@ -235,7 +251,7 @@ abstract final class ModelConfigurationExchange {
     return configuration;
   }
 
-  static String _endpoint(String value) {
+  static String _endpoint(String value, {required bool allowPrivate}) {
     final uri = Uri.tryParse(value);
     if (uri == null ||
         !uri.hasAuthority ||
@@ -243,7 +259,10 @@ abstract final class ModelConfigurationExchange {
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
-        ModelConnectionValidation.normalizeBaseUrl(value) != value) {
+        (allowPrivate
+                ? ModelConnectionValidation.normalizeBaseUrl(value)
+                : ModelConnectionValidation.normalizePublicBaseUrl(value)) !=
+            value) {
       _invalid();
     }
     return value;
@@ -282,8 +301,48 @@ abstract final class ModelConfigurationExchange {
         ModelRequestParametersFailureKind.extraBodyNotObject,
       );
     }
-    return ModelRequestParametersValidation.normalizeExtraBody(value);
+    final validated = ModelRequestParametersValidation.normalizeExtraBody(value);
+    return ModelRequestParametersValidation.normalizeExtraBody(
+      _withoutCredentials(validated),
+    );
   }
+
+  static Map<String, Object?> _withoutCredentials(Map<String, Object?> value) => {
+    for (final entry in value.entries)
+      if (!_credentialKey(entry.key))
+        entry.key: _withoutCredentialValue(entry.value),
+  };
+
+  static Object? _withoutCredentialValue(Object? value) => switch (value) {
+    Map<String, Object?>() => _withoutCredentials(value),
+    List() => [for (final item in value) _withoutCredentialValue(item)],
+    _ => value,
+  };
+
+  static bool _credentialKey(String key) => const {
+    'apikey',
+    'xapikey',
+    'authorization',
+    'proxyauthorization',
+    'accesstoken',
+    'refreshtoken',
+    'idtoken',
+    'token',
+    'password',
+    'secret',
+    'clientsecret',
+    'credentials',
+    'credential',
+    'auth',
+    'xgoogapikey',
+    'accesskey',
+    'accesskeyid',
+    'secretaccesskey',
+    'cookie',
+    'setcookie',
+    'bearer',
+    'jwt',
+  }.contains(key.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), ''));
 
   static Map<String, dynamic> _map(Object? value, Set<String> keys) {
     if (value is! Map<String, dynamic> ||

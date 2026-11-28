@@ -262,6 +262,7 @@ class ChatDialogueMessage extends StatelessWidget {
                 else if (body.isNotEmpty)
                   ChatMarkdownBody(
                     body,
+                    collapseHtmlCard: !isUser,
                     isStreaming: isStreaming,
                     useSemanticTones: !userBubble && customText == null,
                     style: theme.textTheme.bodyMedium?.copyWith(

@@ -1,10 +1,15 @@
-// 把一次已确认的局部插件生成绑定到聊天修订、保存屏障和现有内核生成分发器。
+// 执行已获宿主授权的插件与角色卡生成，复用保存屏障和可取消的生成服务。
+import 'dart:async';
+
 import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_adapter.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_dispatcher.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_host.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_generation_event.dart';
+import '../../domain/models/chat_generation_request.dart';
+import '../../domain/models/chat_generation_signal.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_generation_service.dart';
@@ -16,17 +21,111 @@ final class ChatPluginGenerationOperation {
   final void Function() cancel;
 }
 
+/// Owner-only adapter. It has no plugin grant, kernel dispatcher or RPC entry.
+final class ChatCardGeneration {
+  ChatCardGeneration({
+    required ChatGenerationRepository repository,
+    required this.revision,
+    required this.isAuthorized,
+    required this.flush,
+    required this.prepare,
+    required this.rawMessages,
+  }) : _service = ChatGenerationService(repository);
+
+  final int revision;
+  final bool Function() isAuthorized;
+  final Future<bool> Function() flush;
+  final Future<KernelGenerationInput> Function() prepare;
+  final List<ChatMessage>? rawMessages;
+  final ChatGenerationService _service;
+  final _cancellation = Completer<void>();
+
+  bool get isCancelled => _cancellation.isCompleted;
+  bool get isCurrent => !isCancelled && isAuthorized();
+  Future<void> get cancelled => _cancellation.future;
+
+  void _requireCurrent() {
+    if (!isCurrent) throw const ChatFailure(ChatFailureKind.interrupted);
+  }
+
+  Future<String> run() async {
+    try {
+      _requireCurrent();
+      if (!await flush()) throw const ChatFailure(ChatFailureKind.interrupted);
+      _requireCurrent();
+      final input = await prepare();
+      _requireCurrent();
+      final raw = rawMessages;
+      if (input.revision != revision ||
+          (raw != null && input.messages.isNotEmpty)) {
+        throw const ChatFailure(ChatFailureKind.interrupted);
+      }
+      final generation = _service.start(
+        // 此服务实例仅属于本操作，无法访问任何已注册的会话或插件注入。
+        targetTurnId: 'card-completion',
+        plan: input.plan,
+        messages: input.messages,
+        sampling: input.sampling,
+        request: raw == null
+            ? null
+            : ChatGenerationRequest(
+                orderedPrompts: [
+                  for (final (index, message) in raw.indexed)
+                    ChatOrderedPrompt(
+                      id: 'raw-$index',
+                      role: message.role,
+                      content: message.content,
+                    ),
+                ],
+              ),
+        isCurrent: () => isCurrent,
+        onAttempts: (_) {},
+      );
+      // 仅以完成结果对外返回文本；服务仍负责传输、预算和取消。
+      generation.signals.listen(null);
+      final result = await generation.result;
+      _requireCurrent();
+      return switch (result) {
+        ChatGenerationResult(
+          kind: ChatGenerationResultKind.completed,
+          reason: ChatFinishReason.stop,
+          text: final String text,
+        ) => text,
+        ChatGenerationResult(reason: ChatFinishReason.length) =>
+          throw const ChatFailure(ChatFailureKind.length),
+        ChatGenerationResult(reason: ChatFinishReason.contentFilter) =>
+          throw const ChatFailure(ChatFailureKind.contentFilter),
+        ChatGenerationResult(kind: ChatGenerationResultKind.failed) =>
+          throw ChatFailure(result.failure ?? ChatFailureKind.request),
+        _ => throw const ChatFailure(ChatFailureKind.interrupted),
+      };
+    } on ChatFailure {
+      rethrow;
+    } catch (_) {
+      throw ChatFailure(
+        isCurrent ? ChatFailureKind.request : ChatFailureKind.interrupted,
+      );
+    } finally {
+      _service.dispose();
+    }
+  }
+
+  void cancel() {
+    if (_cancellation.isCompleted) return;
+    _cancellation.complete();
+    _service.dispose();
+  }
+}
+
 final class ChatPluginGeneration implements KernelGenerationHost {
   ChatPluginGeneration({
     required this.scope,
     required this.revision,
     required ChatGenerationRepository repository,
-    required bool Function() current,
-    required Future<bool> Function() flush,
+    required this._current,
+    required this._flush,
     required this.prepare,
-  }) : _current = current,
-       _flush = flush,
-       _service = ChatGenerationService(repository);
+  }) : _service = ChatGenerationService(repository);
 
   final KernelGenerationScope scope;
   final int revision;

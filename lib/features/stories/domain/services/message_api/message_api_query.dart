@@ -46,12 +46,15 @@ final class MessageApiQuery {
     this.role,
     this.hideState = MessageApiHideState.all,
     this.includeSwipes = false,
+    this.stableId,
   });
 
   final MessageApiRange range;
   final ChatMessageRole? role;
   final MessageApiHideState hideState;
   final bool includeSwipes;
+  /// 原生调用者可绑定稳定身份；兼容协议的数组范围仍保持原语义。
+  final String? stableId;
 
   Iterable<({int messageId, ChatMessageRecord record, MessageApiViewMetadata metadata})>
       select(ChatMessageStream stream, MessageApiViewSource source) sync* {
@@ -67,6 +70,7 @@ final class MessageApiQuery {
   }
 
   bool _matches(ChatMessageRecord message, MessageApiViewMetadata metadata) =>
+      (stableId == null || message.id == stableId) &&
       (role == null || metadata.publicRole(message) == role) &&
       (switch (hideState) {
         MessageApiHideState.all => true,

@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/persona.dart';
@@ -58,7 +59,7 @@ abstract final class PersonaLibraryMapper {
     if (bytes.length > maxBytes) _fail(PersonaIssue.tooLarge);
     final Object? document;
     try {
-      document = jsonDecode(utf8.decode(bytes, allowMalformed: false));
+      document = decodeStrictJson(bytes, maxBytes: maxBytes);
     } on FormatException {
       _fail(PersonaIssue.corrupt);
     }

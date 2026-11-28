@@ -13,19 +13,15 @@ import '../../domain/services/regex_rewriter.dart';
 /// must refer to that captured session, not silently follow another session.
 final class KernelRegexFormatter {
   KernelRegexFormatter({
-    required ResourceCatalogRepository resources,
+    required this._resources,
     required RegexMatcher matcher,
-    required List<String> Function() ruleIds,
-    required MacroContext Function() macros,
-    required bool Function() isCurrent,
-  }) : _resources = resources,
-       _rewriter = RegexRewriter(
+    required this._ruleIds,
+    required this._macros,
+    required this._isCurrent,
+  }) : _rewriter = RegexRewriter(
          matcher,
          order: RegexExecutionOrder.globalPresetScoped,
-       ),
-       _ruleIds = ruleIds,
-       _macros = macros,
-       _isCurrent = isCurrent;
+       );
 
   static const method = 'regex.format';
 

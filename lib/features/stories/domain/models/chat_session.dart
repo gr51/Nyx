@@ -12,6 +12,7 @@ import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../services/chat_budget_assembler.dart';
+import '../services/chat_opening_origin.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
 import '../variables/chat_mvu_state.dart';
@@ -120,8 +121,9 @@ final class ChatSession {
   /// 把本次成功生成的片段和正文放进同一文档；保留旧授权，不跨越中断或导入的前缀。
   void releaseReplyVariables(ChatTurn completed, {required String prefix}) {
     if (!identical(turns.lastOrNull, completed) ||
-        completed.status != ChatTurnStatus.complete)
+        completed.status != ChatTurnStatus.complete) {
       return;
+    }
     final selected = completed.replies[completed.selectedReply];
     final ranges = selected.mvuRanges;
     final start = prefix.length;
@@ -199,9 +201,14 @@ final class ChatSession {
     ...character.alternateGreetings,
   ]);
 
-  int get openingIndex => openingChoices.indexOf(opening);
+  int get openingIndex =>
+      ChatOpeningOrigin.resolve(_messageStream, character)?.swipeId ??
+      openingChoices.indexOf(opening);
 
-  String previewOpening(int index) => _expandOpening(openingChoices[index]);
+  String previewOpening(int index) => _expandOpening(
+    ChatOpeningOrigin.resolve(_messageStream, character)?.swipes[index] ??
+        openingChoices[index],
+  );
 
   bool selectOpening(int index) {
     final choices = openingChoices;
@@ -210,6 +217,16 @@ final class ChatSession {
         index < 0 ||
         index >= choices.length) {
       return false;
+    }
+    final prepared = ChatOpeningOrigin.resolve(messageStream, character);
+    if (prepared != null) {
+      if (prepared.swipeId == index) return true;
+      final selected = prepared.selectSwipe(index)!;
+      replaceMessageStream(_messageStream!.copyWith(messages: [
+        for (final record in _messageStream!.messages)
+          record.id == selected.id ? selected : record,
+      ]));
+      return true;
     }
     if (opening == choices[index]) {
       return true;

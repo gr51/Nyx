@@ -81,3 +81,14 @@ abstract interface class TableRepository {
     Iterable<TableDocument> tables,
   );
 }
+
+/// 可选能力：仅在目标修订仍匹配时撤销最近一次提交。
+abstract interface class TableUndoRepository {
+  bool canUndoCommit(String sessionId, String tableId, int revision);
+
+  Future<TableDocument> undoLastCommit(
+    String sessionId,
+    String tableId, {
+    required int expectedRevision,
+  });
+}

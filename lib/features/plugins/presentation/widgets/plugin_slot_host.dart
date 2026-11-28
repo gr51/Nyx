@@ -64,7 +64,10 @@ class PluginSlotHost extends StatelessWidget {
           for (final item in contributions)
             KeyedSubtree(
               key: ValueKey((item.pluginId, item.contributionId)),
-              child: _buildItem(context, scope, item, data),
+              child: ExcludeFocus(
+                excluding: item.metadata['presentation'] != 'form',
+                child: _buildItem(context, scope, item, data),
+              ),
             ),
         ];
         final Widget content;
@@ -86,16 +89,15 @@ class PluginSlotHost extends StatelessWidget {
             children: children,
           );
         }
-        final focusSafeContent = ExcludeFocus(child: content);
         return slot == PluginSlotId.chatOverlay
             ? _PluginOverlayOutlet(
                 key: ObjectKey(registry),
                 registry: registry,
                 overlay: registry.overlay,
                 contextData: data,
-                child: focusSafeContent,
+                child: content,
               )
-            : focusSafeContent;
+            : content;
       },
     );
   }
@@ -154,6 +156,19 @@ class PluginSlotHost extends StatelessWidget {
     final subtitle = item.subtitle;
     switch (slot) {
       case PluginSlotId.messageAfterContent:
+        final presentation = item.metadata['presentation'];
+        if (presentation == 'form' || presentation == 'collapsible') {
+          return _PluginContributionCard(
+            key: ObjectKey(item),
+            item: item,
+            icon: icon,
+            onAction: onPressed == null
+                ? null
+                : (values) => _invoke(context, () async {
+                    await registry.runAction(item, {...data, ...values});
+                  }),
+          );
+        }
         if (item.metadata['presentation'] == 'status') {
           return Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
@@ -235,12 +250,123 @@ class PluginSlotHost extends StatelessWidget {
   }
 }
 
+class _PluginContributionCard extends StatefulWidget {
+  const _PluginContributionCard({
+    super.key,
+    required this.item,
+    required this.icon,
+    required this.onAction,
+  });
+
+  final PluginSlotContribution item;
+  final Widget icon;
+  final Future<void> Function(Map<String, Object?> values)? onAction;
+
+  @override
+  State<_PluginContributionCard> createState() =>
+      _PluginContributionCardState();
+}
+
+class _PluginContributionCardState extends State<_PluginContributionCard> {
+  final _controllers = <String, TextEditingController>{};
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    for (final controller in _controllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rawFields = widget.item.metadata['fields'];
+    final seen = <String>{};
+    final fields = rawFields is List
+        ? rawFields
+              .whereType<Map>()
+              .where((field) {
+                final key = field['key'];
+                return key is String &&
+                    RegExp(r'^[A-Za-z][A-Za-z0-9_]{0,31}$').hasMatch(key) &&
+                    seen.add(key);
+              })
+              .take(12)
+              .toList(growable: false)
+        : const <Map>[];
+    final expanded = widget.item.metadata['expanded'] == true;
+    final actionLabel = widget.item.metadata['actionLabel'];
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: ExpansionTile(
+        key: PageStorageKey(widget.item),
+        initiallyExpanded: expanded,
+        leading: widget.icon,
+        title: Text(widget.item.label),
+        subtitle: widget.item.subtitle == null
+            ? null
+            : Text(widget.item.subtitle!),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          for (final field in fields)
+            TextField(
+              enabled: widget.item.enabled && !_busy,
+              controller: _controllers.putIfAbsent(
+                field['key'] as String,
+                () => TextEditingController(
+                  text: field['initialValue'] is String
+                      ? (field['initialValue'] as String).substring(
+                          0,
+                          (field['initialValue'] as String).length.clamp(
+                            0,
+                            4096,
+                          ),
+                        )
+                      : '',
+                ),
+              ),
+              maxLength: 4096,
+              decoration: InputDecoration(
+                labelText: field['label'] is String
+                    ? field['label'] as String
+                    : field['key'] as String,
+                counterText: '',
+              ),
+            ),
+          if (widget.onAction != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton(
+                onPressed: _busy
+                    ? null
+                    : () async {
+                        setState(() => _busy = true);
+                        try {
+                          await widget.onAction!({
+                            'formValues': {
+                              for (final entry in _controllers.entries)
+                                entry.key: entry.value.text,
+                            },
+                          });
+                        } finally {
+                          if (mounted) setState(() => _busy = false);
+                        }
+                      },
+                child: Text(actionLabel is String ? actionLabel : '执行'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 bool _matchesContext(
   PluginSlotContribution item,
   Map<String, Object?> contextData,
 ) {
-  if (item.metadata['assistantOnly'] == true &&
-      contextData['isUser'] == true) {
+  if (item.metadata['assistantOnly'] == true && contextData['isUser'] == true) {
     return false;
   }
   if (item.metadata['requiresSource'] == true &&
@@ -254,7 +380,8 @@ bool _matchesContext(
     return false;
   }
   final expectedSwipe = item.metadata['sourceSwipeIndex'];
-  if (expectedSwipe is int && expectedSwipe != contextData['sourceSwipeIndex']) {
+  if (expectedSwipe is int &&
+      expectedSwipe != contextData['sourceSwipeIndex']) {
     return false;
   }
   return true;
@@ -285,6 +412,10 @@ Future<void> _invoke(
 ) async {
   try {
     await action();
+  } on FormatException catch (error) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(error.message)));
   } catch (_) {
     if (!context.mounted) return;
     ScaffoldMessenger.maybeOf(context)

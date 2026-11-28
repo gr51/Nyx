@@ -1,7 +1,6 @@
 // 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/local_documents.dart';
 import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
@@ -16,13 +15,15 @@ import 'package:nyx/features/appearance/presentation/widgets/background_image_sc
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_export_repository.dart';
-import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart' as quick_phrase_files;
+import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
+    as quick_phrase_files;
 import 'package:nyx/features/chat_resources/data/services/local_resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
 import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
+import 'package:nyx/features/chat_resources/data/services/nyx_default_resources.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
@@ -48,12 +49,9 @@ import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view
 import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
-import 'package:nyx/features/plugins/data/repositories/local_st_extension_diagnosis_repository.dart';
-import 'package:nyx/features/plugins/domain/repositories/st_extension_diagnosis_repository.dart';
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/plugins/domain/services/plugin_lifecycle_manager.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
@@ -74,8 +72,6 @@ import 'package:nyx/features/stories/domain/repositories/chat_transfer_repositor
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
-import 'package:nyx/features/stories/domain/repositories/session_runtime_repository.dart';
-import 'package:nyx/features/stories/presentation/services/chat_st_runtime_host.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
@@ -93,6 +89,10 @@ import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_rep
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
 import 'routes.dart';
+
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
+
 import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
@@ -101,11 +101,12 @@ class NyxApp extends StatefulWidget {
   const NyxApp({
     super.key,
     this.entranceReady,
-    this.characterRepository = const LocalCharacterRepository(),
+    this.characterRepository,
     this.characterImportFiles = const CharacterImportFiles(),
     this.testCharacterCatalog,
     this.personaExchange = const LocalPersonaExchangeRepository(),
-    this.modelConfigurationExchange = const LocalModelConfigurationExchangeRepository(),
+    this.modelConfigurationExchange =
+        const LocalModelConfigurationExchangeRepository(),
     this.historyRepository,
     this.bookmarkRepository = const LocalChatBookmarkRepository(),
     this.transferRepository = const LocalChatTransferRepository(),
@@ -113,10 +114,9 @@ class NyxApp extends StatefulWidget {
     this.onboardingRepository = const LocalOnboardingRepository(),
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
     this.chatGenerationRepository = const HttpChatGenerationRepository(),
-    this.chatSessionRepository = const LocalChatSessionRepository(),
-    this.sessionRuntimeRepository,
-    this.runtimePluginLifecycle,
-    this.compatibilityRuntime,
+    this.chatSessionRepository,
+    this.tableRepository,
+    this.ruleRepository,
     this.globalVariableRepository = const LocalGlobalVariableRepository(),
     this.resourceRepository,
     this.resourceExportRepository,
@@ -126,7 +126,6 @@ class NyxApp extends StatefulWidget {
     this.regexMatcher,
     this.pluginPackageRepository,
     this.pluginStateRepository,
-    this.stExtensionDiagnosisRepository = const LocalStExtensionDiagnosisRepository(),
     this.appearanceRepository,
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.customStyleRepository = const LocalCustomStyleRepository(),
@@ -139,7 +138,7 @@ class NyxApp extends StatefulWidget {
   });
 
   final Future<void>? entranceReady;
-  final CharacterRepository characterRepository;
+  final CharacterRepository? characterRepository;
   final CharacterImportFiles characterImportFiles;
   final ReadOnlyCharacterCatalog? testCharacterCatalog;
   final PersonaExchangeRepository? personaExchange;
@@ -151,14 +150,9 @@ class NyxApp extends StatefulWidget {
   final OnboardingRepository onboardingRepository;
   final ModelConnectionRepository modelConnectionRepository;
   final ChatGenerationRepository chatGenerationRepository;
-  final ChatSessionRepository chatSessionRepository;
-  final SessionRuntimeRepository? sessionRuntimeRepository;
-  final PluginLifecycleManager? Function(String sessionId)?
-  runtimePluginLifecycle;
-  final ValueListenable<ChatStRuntimeConfiguration>? Function(
-    String sessionId,
-  )?
-  compatibilityRuntime;
+  final ChatSessionRepository? chatSessionRepository;
+  final TableRepository? tableRepository;
+  final RuleRepository? ruleRepository;
   final GlobalVariableRepository globalVariableRepository;
   final ResourceCatalogRepository? resourceRepository;
   final ResourceExportRepository? resourceExportRepository;
@@ -170,7 +164,6 @@ class NyxApp extends StatefulWidget {
   final RegexMatcher? regexMatcher;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
-  final StExtensionDiagnosisRepository stExtensionDiagnosisRepository;
   final PersonaRepository personaRepository;
 
   /// 为空时外观只在本次运行内生效。
@@ -198,8 +191,12 @@ class _NyxAppState extends State<NyxApp> {
   late final _customStyle = CustomStyleViewModel(
     repository: widget.customStyleRepository,
   );
-  late final _resources =
-      widget.resourceRepository ?? LocalResourceCatalogRepository();
+  late final _characters = widget.characterRepository ??
+      LocalCharacterRepository(trashRepository: _trashRepository);
+  late final _sessions = widget.chatSessionRepository ??
+      LocalChatSessionRepository(trashRepository: _trashRepository);
+  late final _resources = widget.resourceRepository ??
+      LocalResourceCatalogRepository(trashRepository: _trashRepository);
   late final ResourceExportRepository _resourceExports =
       widget.resourceExportRepository ?? LocalResourceExportRepository();
   late final ResourceBackupService _resourceBackup =
@@ -241,7 +238,7 @@ class _NyxAppState extends State<NyxApp> {
 
   OnboardingViewModel _createOnboarding() => OnboardingViewModel(
     repository: widget.onboardingRepository,
-    characters: widget.characterRepository,
+    characters: _characters,
     loadConfiguredModel: () async {
       final configuration = await widget.modelConnectionRepository
           .loadConfiguration();
@@ -263,6 +260,15 @@ class _NyxAppState extends State<NyxApp> {
       _customStyle.load(),
       ?widget.entranceReady,
     ]).then<void>((_) {});
+    if (widget.resourceRepository == null) {
+      unawaited(
+        NyxDefaultResources.seedIfEmpty(
+          _resources.load,
+          _resources.append,
+          _resources.setDefaultPreset,
+        ).catchError((Object _) => null),
+      );
+    }
   }
 
   Future<void> _reloadAfterBackupRestore() async {
@@ -347,7 +353,9 @@ class _NyxAppState extends State<NyxApp> {
   Future<void> _browseForOnboarding() => _onboarding.runSetup(() async {
     final character = await _navigatorKey.currentState
         ?.pushNamed<CharacterCard>(NyxRoutes.characters);
-    if (mounted && character != null) await _onboarding.selectCharacter(character);
+    if (mounted && character != null) {
+      await _onboarding.selectCharacter(character);
+    }
   });
 
   Future<void> _importForOnboarding() => _onboarding.runSetup(() async {
@@ -356,7 +364,9 @@ class _NyxAppState extends State<NyxApp> {
     // Importing is not selecting. Show the library for an explicit choice.
     final character = await _navigatorKey.currentState
         ?.pushNamed<CharacterCard>(NyxRoutes.characters);
-    if (mounted && character != null) await _onboarding.selectCharacter(character);
+    if (mounted && character != null) {
+      await _onboarding.selectCharacter(character);
+    }
   });
 
   Future<void> _configureModelForOnboarding() => _onboarding.runSetup(() async {
@@ -383,7 +393,7 @@ class _NyxAppState extends State<NyxApp> {
       pickFile: pickLocalFile,
       inspect: files.inspect,
       prepareResources: files.prepareResources,
-      characters: widget.characterRepository,
+      characters: _characters,
       catalog: _resources,
       adoptCharacter: CharacterResourceAdopter(_resources).adopt,
     );
@@ -417,11 +427,13 @@ class _NyxAppState extends State<NyxApp> {
     if (context == null || !context.mounted) {
       return;
     }
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(smartImportFeedback(
-      result: result,
-      onRetry: _showImportPreview,
-      onView: () => _viewImported(result),
-    ));
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      smartImportFeedback(
+        result: result,
+        onRetry: _showImportPreview,
+        onView: () => _viewImported(result),
+      ),
+    );
   }
 
   void _viewImported(SmartImportResult result) {
@@ -455,9 +467,10 @@ class _NyxAppState extends State<NyxApp> {
       CharacterImportSheet(
         pickCard: widget.characterImportFiles.pickCard,
         pickPortrait: widget.characterImportFiles.pickPortrait,
-        repository: widget.characterRepository,
+        repository: _characters,
         afterSave: (draft) async {
-          final adoption = await CharacterResourceAdopter(_resources).adopt(draft);
+          final adoption = await CharacterResourceAdopter(_resources)
+              .adopt(draft);
           worldbookLost = adoption.worldbookLost;
           regexLost = adoption.regexLost;
         },
@@ -468,13 +481,19 @@ class _NyxAppState extends State<NyxApp> {
       final outcome = saved.added ? '已导入 ${saved.card.name}' : '角色卡已在角色库中';
       messenger!.showSnackBar(
         SnackBar(
-          content: Text(worldbookLost || regexLost
-              ? '$outcome，${[if (worldbookLost) '世界书', if (regexLost) '正则'].join('、')}未能完整导入'
-              : outcome),
-          action: worldbookLost || regexLost ? SnackBarAction(
-            label: '重新导入',
-            onPressed: () { _showCharacterImport(); },
-          ) : null,
+          content: Text(
+            worldbookLost || regexLost
+                ? '$outcome，${[if (worldbookLost) '世界书', if (regexLost) '正则'].join('、')}未能完整导入'
+                : outcome,
+          ),
+          action: worldbookLost || regexLost
+              ? SnackBarAction(
+                  label: '重新导入',
+                  onPressed: () {
+                    _showCharacterImport();
+                  },
+                )
+              : null,
         ),
       );
     }
@@ -519,16 +538,15 @@ class _NyxAppState extends State<NyxApp> {
         onOnboardingModel: _configureModelForOnboarding,
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
-        sessions: widget.chatSessionRepository,
-        sessionRuntimeRepository: widget.sessionRuntimeRepository,
-        runtimePluginLifecycle: widget.runtimePluginLifecycle,
-        compatibilityRuntime: widget.compatibilityRuntime,
+        sessions: _sessions,
+        tables: widget.tableRepository,
+        rules: widget.ruleRepository,
         globalVariables: widget.globalVariableRepository,
         history: _history,
         bookmarks: widget.bookmarkRepository,
         transfer: widget.transferRepository,
         transcriptExporter: widget.transcriptExporter,
-        characters: widget.characterRepository,
+        characters: _characters,
         resources: _resources,
         regex: _regex,
         personas: widget.personaRepository,
@@ -568,7 +586,7 @@ class _NyxAppState extends State<NyxApp> {
           onOpenOnboarding: _reopenOnboarding,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
-          characterRepository: widget.characterRepository,
+          characterRepository: _characters,
           testCharacterCatalog: widget.testCharacterCatalog,
           personaExchange: widget.personaExchange,
           modelConfigurationExchange: widget.modelConfigurationExchange,
@@ -579,9 +597,10 @@ class _NyxAppState extends State<NyxApp> {
           onImportResource: widget.resourceImportFiles.pick,
           regexMatcher: _regex,
           pluginPackageRepository: _plugins,
-          stExtensionDiagnosisRepository: widget.stExtensionDiagnosisRepository,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
+          chatGenerationRepository: widget.chatGenerationRepository,
+          chatSessionRepository: _sessions,
           onModelConfigurationChanged: _onModelConfigurationChanged,
           onSelectCharacter: (character) =>
               _navigatorKey.currentState?.pop<CharacterCard>(character),
@@ -604,9 +623,8 @@ class _NyxHome extends StatelessWidget {
     required this.connections,
     required this.generation,
     required this.sessions,
-    this.sessionRuntimeRepository,
-    this.runtimePluginLifecycle,
-    this.compatibilityRuntime,
+    this.tables,
+    this.rules,
     required this.globalVariables,
     required this.history,
     required this.bookmarks,
@@ -634,13 +652,8 @@ class _NyxHome extends StatelessWidget {
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
-  final SessionRuntimeRepository? sessionRuntimeRepository;
-  final PluginLifecycleManager? Function(String sessionId)?
-  runtimePluginLifecycle;
-  final ValueListenable<ChatStRuntimeConfiguration>? Function(
-    String sessionId,
-  )?
-  compatibilityRuntime;
+  final TableRepository? tables;
+  final RuleRepository? rules;
   final GlobalVariableRepository globalVariables;
   final ChatHistoryRepository history;
   final ChatBookmarkRepository? bookmarks;
@@ -655,7 +668,7 @@ class _NyxHome extends StatelessWidget {
   final PluginSessionStateRepository pluginStates;
   final KernelDiagnosticsViewModel kernelDiagnostics;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)
-      registerBackupWriter;
+  registerBackupWriter;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -712,9 +725,8 @@ class _NyxHome extends StatelessWidget {
     connectionRepository: connections,
     generationRepository: generation,
     sessionRepository: sessions,
-    sessionRuntimeRepository: sessionRuntimeRepository,
-    runtimePluginLifecycle: runtimePluginLifecycle,
-    compatibilityRuntime: compatibilityRuntime,
+    tableRepository: tables,
+    ruleRepository: rules,
     globalVariableRepository: globalVariables,
     historyRepository: history,
     bookmarkRepository: bookmarks,

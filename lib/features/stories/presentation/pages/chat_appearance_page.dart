@@ -5,6 +5,7 @@ import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_page_body.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_theme_grid.dart';
+import 'package:nyx/features/appearance/presentation/widgets/bubble_layout_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/reading_layout_selector.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
@@ -173,6 +174,46 @@ class ChatAppearancePage extends StatelessWidget {
                 ),
               ),
             ),
+          ],
+        ),
+        AppearanceControlPanel(
+          children: [
+            ComposerAppearanceControls(
+              composerStyle: context.nyx.composerStyle,
+              glassDegradeOnLowPerf: context.nyx.glassDegradeOnLowPerf,
+              onComposerStyleChanged: enabled
+                  ? (value) => onChanged(
+                      (overrides ?? const ChatAppearanceOverrides.empty())
+                          .copyWith(composerStyle: value),
+                    )
+                  : null,
+              onGlassDegradeChanged: enabled
+                  ? (value) => onChanged(
+                      (overrides ?? const ChatAppearanceOverrides.empty())
+                          .copyWith(glassDegradeOnLowPerf: value),
+                    )
+                  : null,
+            ),
+            if (overrides?.composerStyle != null)
+              TextButton(
+                onPressed: enabled
+                    ? () => onChanged(
+                        overrides!.reset(ChatAppearanceField.composerStyle),
+                      )
+                    : null,
+                child: const Text('恢复全局输入区样式'),
+              ),
+            if (overrides?.glassDegradeOnLowPerf != null)
+              TextButton(
+                onPressed: enabled
+                    ? () => onChanged(
+                        overrides!.reset(
+                          ChatAppearanceField.glassDegradeOnLowPerf,
+                        ),
+                      )
+                    : null,
+                child: const Text('恢复全局材质降级设置'),
+              ),
           ],
         ),
         CanvasControlPanel(

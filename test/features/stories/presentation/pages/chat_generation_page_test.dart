@@ -10,6 +10,15 @@ import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_dialogue_message.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_model_picker.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_transcript.dart';
+import 'package:nyx/features/tables/domain/models/table_query.dart';
+import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
+import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_session_mount.dart';
+
+import '../../../../support/memory_resource_catalog_repository.dart';
+import '../../../../support/memory_character_repository.dart';
+import '../../../../support/memory_persona_repository.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
@@ -88,6 +97,11 @@ void main() {
           connectionRepository: connections,
           generationRepository: transport,
           sessionRepository: MemoryChatSessionRepository(),
+          tableRepository: _EmptyTables(),
+          ruleRepository: _EmptyRules(),
+          resourceRepository: MemoryResourceCatalogRepository(),
+          characterRepository: MemoryCharacterRepository(),
+          personaRepository: MemoryPersonaRepository(),
           onOpenHistory: () {},
           onOpenSessionContext: () {},
           onOpenCharacters: choose ?? () async => null,
@@ -107,6 +121,13 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('普通会话不为空握手挂载隐藏 JS WebView', (tester) async {
+    await launch(tester);
+    expect(find.text(card.openingMessage), findsOneWidget);
+    expect(find.byType(KernelSessionMount), findsNothing);
+    expect(find.byType(AndroidView), findsNothing);
+  });
 
   Future<void> typeAndSend(WidgetTester tester, String text) async {
     if (layout.value == NyxLayoutMode.galgame &&
@@ -164,7 +185,7 @@ void main() {
             tester
                 .widget<TextButton>(find.widgetWithText(TextButton, '继续剧情'))
                 .onPressed,
-            isNull,
+            isNotNull,
           );
         }
         expect(tester.takeException(), isNull);
@@ -366,4 +387,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.position.extentAfter, lessThanOrEqualTo(1));
   });
+}
+
+final class _EmptyTables implements TableRepository {
+  @override
+  Future<List<TableDocument>> listTables(String sessionId) async => const [];
+
+  @override
+  Stream<TableChangeEvent> watchChanges(String sessionId, {String? tableId}) =>
+      const Stream.empty();
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _EmptyRules implements RuleRepository {
+  @override
+  Future<StoredRulePack?> loadPack(String sessionId) async => null;
+
+  @override
+  Stream<StoredRulePack> watchChanges(String sessionId) => const Stream.empty();
+
+  @override
+  noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

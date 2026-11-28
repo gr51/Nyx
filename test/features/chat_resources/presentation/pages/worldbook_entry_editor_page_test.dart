@@ -180,6 +180,7 @@ void main() {
     await _done(tester);
     expect(find.text('填写 1 到 10000 的整数'), findsOneWidget);
     await tester.enterText(find.byKey(_weight), '250');
+    await tester.ensureVisible(find.byKey(const Key('worldbook-entry-group-override')));
     await tester.tap(find.byKey(const Key('worldbook-entry-group-override')));
     await _done(tester);
 

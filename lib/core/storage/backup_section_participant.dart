@@ -1,8 +1,8 @@
 // 定义各 feature 备份参与者的跨层数据契约，隔离分区布局与恢复事务。
 import 'dart:io';
 
-import 'package:nyx/features/backup/domain/backup_section.dart';
-import 'package:nyx/features/backup/domain/backup_usage.dart';
+import 'package:nyx/core/storage/backup_section.dart';
+import 'package:nyx/core/storage/backup_usage.dart';
 
 final class BackupStagedFile {
   const BackupStagedFile({

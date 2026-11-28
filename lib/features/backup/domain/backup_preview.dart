@@ -7,10 +7,14 @@ final class BackupPreview {
     required this.createdAt,
     required List<BackupSectionUsage> sections,
     required Set<BackupSection> availableSections,
+    this.containsRetiredCompatibility = false,
   }) : sections = List.unmodifiable(sections),
        availableSections = Set.unmodifiable(availableSections);
 
   final DateTime createdAt;
   final List<BackupSectionUsage> sections;
   final Set<BackupSection> availableSections;
+
+  /// Legacy compatibility data is retained and verified but cannot be restored.
+  final bool containsRetiredCompatibility;
 }

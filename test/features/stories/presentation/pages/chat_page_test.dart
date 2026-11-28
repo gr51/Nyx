@@ -1,6 +1,7 @@
 // 验证兼容展示模式的聊天页面、抽屉导航和大字号可用性。
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
@@ -153,6 +154,47 @@ void main() {
     expect(calls, contains(_session));
   });
 
+  testWidgets('返回只收起左右抽屉，关闭动画中也不退出 Android', (tester) async {
+    final platformCalls = <String>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      platformCalls.add(call.method);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    await _pumpPage(tester);
+    for (final (label, drawer) in [
+      ('打开对话抽屉', find.byType(ChatHistoryDrawer)),
+      ('打开当前会话侧栏', find.byType(CurrentSessionDrawer)),
+    ]) {
+      await _tapIcon(tester, label);
+      expect(drawer, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(drawer, findsNothing);
+      expect(find.byType(ChatPage), findsOneWidget);
+    }
+    expect(platformCalls, isNot(contains('SystemNavigator.pop')));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('关抽屉期间重复点击工坊只触发一次', (tester) async {
+    final calls = <String>[];
+    await _pumpPage(tester, calls: calls);
+    await _tapIcon(tester, '打开对话抽屉');
+    final button = find.widgetWithText(OutlinedButton, '工坊');
+    await tester.tap(button);
+    await tester.tap(button);
+    expect(calls.where((call) => call == _studio), isEmpty);
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call == _studio), [_studio]);
+    expect(find.byType(ChatHistoryDrawer), findsNothing);
+  });
+
   testWidgets('history drawer exposes only character and studio actions', (
     tester,
   ) async {
@@ -200,7 +242,11 @@ void main() {
       );
       if (entry.key == '插件' || entry.key == '正则') {
         final more = find.byKey(const Key('current-session-more-resources'));
-        await tester.scrollUntilVisible(more, 170, scrollable: drawerScrollable);
+        await tester.scrollUntilVisible(
+          more,
+          170,
+          scrollable: drawerScrollable,
+        );
         await tester.tap(more);
         await tester.pumpAndSettle();
       }
@@ -283,10 +329,7 @@ void main() {
     expect(find.byType(MessageContextSheet), findsOneWidget);
     for (final action in <String>['复制', '编辑', '隐藏', '删除']) {
       final button = tester.widget<InkWell>(
-        find.ancestor(
-          of: find.text(action),
-          matching: find.byType(InkWell),
-        ),
+        find.ancestor(of: find.text(action), matching: find.byType(InkWell)),
       );
       expect(button.onTap, isNull, reason: '$action must not fake success');
     }

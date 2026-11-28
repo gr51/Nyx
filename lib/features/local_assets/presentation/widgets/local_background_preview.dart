@@ -25,6 +25,7 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
   static const _maxPreviewPixels = 1024;
   late final Future<ResizeImage> _preview;
   ResizeImage? _image;
+  bool _decoded = false;
 
   @override
   void initState() {
@@ -113,7 +114,9 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
               ),
               if (!isDefault)
                 FilledButton(
-                  onPressed: image != null && controller.canSelectDefault
+                  onPressed: image != null &&
+                          _decoded &&
+                          controller.canSelectDefault
                       ? () => Navigator.of(context).pop(true)
                       : null,
                   child: const Text('设为工坊默认'),
@@ -129,17 +132,33 @@ class _LocalBackgroundPreviewState extends State<LocalBackgroundPreview> {
     image: image,
     fit: BoxFit.contain,
     semanticLabel: '背景图预览',
+    frameBuilder: _frameBuilder,
     // 极窄图片的缩放短边可能小于一像素，退回已验证的受限源图。
     errorBuilder: (_, _, _) => Image(
       image: image.imageProvider,
       fit: BoxFit.contain,
       semanticLabel: '背景图预览',
+      frameBuilder: _frameBuilder,
       errorBuilder: (_, _, _) => _message(message),
     ),
   );
 
+  Widget _frameBuilder(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+  ) {
+    if (!_decoded && frame != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_decoded) setState(() => _decoded = true);
+      });
+    }
+    return child;
+  }
+
   Widget _message(String message) => Center(
-    child: Padding(
+    child: SingleChildScrollView(
       padding: const EdgeInsets.all(12),
       child: Text(message, textAlign: TextAlign.center),
     ),

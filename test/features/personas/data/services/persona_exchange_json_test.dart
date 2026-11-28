@@ -9,6 +9,17 @@ import 'package:nyx/features/personas/presentation/view_models/personas_view_mod
 import '../../../../support/memory_persona_repository.dart';
 
 void main() {
+  test('native and foreign imports reject duplicate fields', () {
+    for (final source in [
+      '{"spec":"nyx_personas","version":2,"version":1,"personas":[]}',
+      r'{"personas":{"x":"private-name","\u0078":"人设"},"persona_descriptions":{}}',
+    ]) {
+      expect(() => PersonaExchangeJson.decode(utf8.encode(source)),
+        throwsA(isA<PersonaExchangeException>()
+          .having((error) => error.toString(), 'redacted', isNot(contains('private-name')))));
+    }
+  });
+
   test('native exchange omits defaults and import appends a new identity', () async {
     const original = Persona(id: 'same', name: '原人设', description: '描述');
     final bytes = PersonaExchangeJson.encode([original]);

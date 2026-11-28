@@ -56,7 +56,7 @@ void main() {
       ResourceCatalogSnapshot(revision: 1, worldbooks: [original]),
     )).worldbooks.single;
     for (final book in [original, restored]) {
-      expect(book.entries.where((entry) => entry.runtimeSupported).length, 3);
+      expect(book.entries.where((entry) => entry.runtimeSupported).length, 4);
       expect(book.entries.map((entry) => entry.compatibility.position), [
         null, WorldbookExternalPosition.beforeAuthorNote,
         WorldbookExternalPosition.afterAuthorNote, WorldbookExternalPosition.outlet,
@@ -91,6 +91,9 @@ void main() {
         book.entries[1].id,
         book.entries[2].id,
       ]));
+      // The fourth supported entry has a character filter; no character is
+      // selected here, so it must not leak into the active lore.
+      expect(book.entries[5].compatibility.characterFilterRule, isNotNull);
       expect(callbacks, hasLength(3));
       expect(result.timing.effects.map((e) => e.entryId), contains(book.entries.first.id));
       expect(

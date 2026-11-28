@@ -102,7 +102,7 @@ test('inject returns an immediate handle and generate waits for registration ack
   const generated = api.generate({});
   await drain();
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].params.prompts[0].id, 'public:1');
+  assert.equal(calls[0].params.prompts[0].id, 'note');
   assert.equal(Object.hasOwn(calls[0].params.prompts[0], 'id'), true);
   registration.resolve(true);
   assert.equal(await generated, 'answer');
@@ -126,7 +126,7 @@ test('uninject called before registration ack stays ordered and removes the ackn
   await drain();
   await drain();
   assert.deepEqual(calls.map(call => call.method), ['tavern.generation.injectPrompts', 'tavern.generation.uninjectPrompts']);
-  assert.deepEqual(calls[1].params, {id: 'public:1'});
+  assert.deepEqual(calls[1].params, {id: 'note'});
   api.dispose();
 });
 
@@ -155,7 +155,7 @@ test('uninject before registration ack stays ordered before a subsequent generat
   assert.deepEqual(calls.slice(0, 3), ['tavern.generation.injectPrompts', 'tavern.generation.uninjectPrompts', 'tavern.generation.start']);
 });
 
-test('replacing a registered public ID removes only the prior owned prompt', async () => {
+test('replacing a registered public ID is atomic and an old handle cannot remove it', async () => {
   const calls = [];
   const api = installKernelGenerationApi({timers: new FakeTimers(), emit: () => {}, host: {invoke(method, params) {
     calls.push({method, params});
@@ -168,13 +168,12 @@ test('replacing a registered public ID removes only the prior owned prompt', asy
   first.uninject();
   await drain();
   assert.deepEqual(calls.map(call => [call.method, call.params.id ?? call.params.prompts?.[0]?.id]), [
-    ['tavern.generation.injectPrompts', 'public:1'],
-    ['tavern.generation.uninjectPrompts', 'public:1'],
-    ['tavern.generation.injectPrompts', 'public:2'],
+    ['tavern.generation.injectPrompts', 'note'],
+    ['tavern.generation.injectPrompts', 'note'],
   ]);
   second.uninject();
   await drain();
-  assert.equal(calls.at(-1).params.id, 'public:2');
+  assert.equal(calls.at(-1).params.id, 'note');
   api.dispose();
 });
 
@@ -192,14 +191,70 @@ test('unacknowledged replacement and public uninject keep invocation order', asy
   await drain();
   await drain();
   assert.deepEqual(calls.map(call => [call.method, call.params.id ?? call.params.prompts?.[0]?.id]), [
-    ['tavern.generation.injectPrompts', 'public:1'],
-    ['tavern.generation.uninjectPrompts', 'public:1'],
-    ['tavern.generation.injectPrompts', 'public:2'],
+    ['tavern.generation.injectPrompts', 'note'],
+    ['tavern.generation.injectPrompts', 'note'],
+    ['tavern.generation.uninjectPrompts', 'note'],
   ]);
+  assert.equal(calls[0].params.prompts[0].content, 'temporary');
+  assert.equal(calls[1].params.prompts[0].content, 'new');
+  first.uninject();
+  replacement.uninject();
+  await drain();
+  assert.equal(calls.length, 3);
+  api.dispose();
+});
+
+test('queued replacement survives prior one-shot consumption and stale handles', async () => {
+  const start = deferred(), calls = [];
+  let callback;
+  const api = installKernelGenerationApi({timers: new FakeTimers(), emit: () => {}, host: {invoke(method, params, onEvent) {
+    calls.push({method, params});
+    if (method.endsWith('.start')) { callback = onEvent; return start.promise; }
+    if (method.endsWith('.result')) { return 'answer'; }
+    return true;
+  }}});
+  const first = api.injectPrompts([prompt], {once: true});
+  await drain();
+  const generated = api.generate({});
+  await drain();
+  const replacement = api.injectPrompts([{...prompt, content: 'next'}], {once: true});
+  first.uninject();
+  callback(packet(0, 'started'));
+  callback(packet(1, 'delta', {type: 'text', text: 'answer'}));
+  callback(packet(2, 'completed'));
+  callback({...packet(3, 'ended'), text: 'answer'});
+  start.resolve(id);
+  assert.equal(await generated, 'answer');
+  await drain();
+  assert.equal(calls.filter(call => call.method.endsWith('.injectPrompts')).length, 2);
+  assert.equal(calls.filter(call => call.method.endsWith('.uninjectPrompts')).length, 0);
+  replacement.uninject();
+  await drain();
+  assert.deepEqual(calls.at(-1), {method: 'tavern.generation.uninjectPrompts', params: {id: 'note'}});
+  api.dispose();
+});
+
+test('uninject followed by same-ID registration preserves both wire mutations', async () => {
+  const registration = deferred(), calls = [];
+  const api = installKernelGenerationApi({timers: new FakeTimers(), emit: () => {}, host: {invoke(method, params) {
+    calls.push({method, params});
+    return calls.length === 1 ? registration.promise : true;
+  }}});
+  const first = api.injectPrompts([prompt]);
+  first.uninject();
+  const replacement = api.injectPrompts([{...prompt, content: 'replacement'}]);
+  registration.resolve(true);
+  await drain();
+  assert.deepEqual(calls.map(call => call.method), [
+    'tavern.generation.injectPrompts', 'tavern.generation.uninjectPrompts', 'tavern.generation.injectPrompts',
+  ]);
+  first.uninject();
+  await drain();
+  assert.equal(calls.length, 3);
   replacement.uninject();
   await drain();
   assert.equal(calls.length, 4);
-  assert.equal(calls.at(-1).params.id, 'public:2');
+  assert.deepEqual(calls.at(-1).params, {id: 'note'});
   api.dispose();
 });
 
@@ -288,7 +343,7 @@ test('raw wire keeps public role prompts and no-id generate injects for the adap
   assert.deepEqual(calls[0], {method: 'tavern.generation.startRaw', params: {config}});
 });
 
-test('persistent injection keeps the upstream required script ID and maps it to a host ID', async () => {
+test('persistent injection keeps the public ID for the adapter-owned host mapping', async () => {
   let received;
   const api = installKernelGenerationApi({timers: new FakeTimers(), emit: () => {}, host: {invoke(method, params) {
     if (method.endsWith('.injectPrompts')) { received = params.prompts[0]; return true; }
@@ -296,7 +351,7 @@ test('persistent injection keeps the upstream required script ID and maps it to 
   }}});
   const handle = api.injectPrompts([prompt]);
   await drain();
-  assert.deepEqual(received, {...prompt, id: 'public:1'});
+  assert.deepEqual(received, {...prompt, id: 'note'});
   assert.equal(handle.uninject(), undefined);
   await drain();
   api.dispose();
@@ -398,6 +453,8 @@ test('invalid identity, sequence and queue pressure fail rather than accepting a
         return true;
       }}});
     assert.equal(await api.generate({should_stream: true}), null);
+    assert.ok(emitted.every(event => event.name !== 'js_generation_ended'));
+    assert.ok(emitted.every(event => event.text !== 'success'));
     const count = emitted.length;
     gate.resolve();
     await drain();

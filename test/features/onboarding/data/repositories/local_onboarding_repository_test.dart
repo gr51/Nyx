@@ -5,6 +5,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repository.dart';
 
 void main() {
+  test('同长度非法编码标记可修复，并发完成只保留一个完成标记', () async {
+    final directory = await Directory.systemTemp.createTemp('nyx-onboarding-');
+    addTearDown(() => directory.delete(recursive: true));
+    final root = await Directory.fromUri(directory.uri.resolve('app-state-v1/'))
+        .create();
+    final marker = File.fromUri(root.uri.resolve('onboarding-completed'));
+    await marker.writeAsBytes(List.filled('nyx-onboarding-v1\n'.length, 255));
+    final repository = LocalOnboardingRepository(
+      documentsDirectory: () async => directory,
+    );
+    expect(await repository.hasCompleted(), isFalse);
+    await Future.wait(List.generate(8, (_) => repository.markCompleted()));
+    expect(await repository.hasCompleted(), isTrue);
+    expect(await marker.readAsString(), 'nyx-onboarding-v1\n');
+    expect(await root.list().toList(), hasLength(1));
+  });
+
   test(
     'new documents show onboarding and completion survives reopening',
     () async {

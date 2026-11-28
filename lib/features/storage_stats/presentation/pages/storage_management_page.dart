@@ -1,4 +1,4 @@
-// 展示应用本机存储分类占用分布，并提供仅作用于临时缓存的安全清理入口。
+// 展示应用本机存储分类占用，安全清理临时缓存并保留用户数据。
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -60,7 +60,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
       await _scan();
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = '清理临时缓存失败，请重试。');
+      setState(() => _error = '清理缓存失败，请重试。');
     } finally {
       if (mounted) setState(() => _clearing = false);
     }
@@ -100,7 +100,6 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final snapshot = _snapshot;
-    final cacheUsage = snapshot?.forCategory(StorageCategory.temporaryCache);
     return NyxPageScaffold(
       title: '存储管理',
       actions: [
@@ -176,8 +175,8 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                             key: const Key('storage-clear-cache'),
                             onPressed:
                                 _clearing ||
-                                    (cacheUsage?.byteCount ?? 0) == 0 &&
-                                        (cacheUsage?.fileCount ?? 0) == 0
+                                    (snapshot.clearableCacheBytes == 0 &&
+                                        snapshot.clearableCacheFiles == 0)
                                 ? null
                                 : _clearCache,
                             icon: const Icon(
@@ -213,7 +212,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    '“清理缓存”仅删除临时缓存目录，不会触碰对话、角色卡、世界书或模型配置。',
+                    '仅清理临时缓存，保留对话、表格、规则、角色卡与创作资产。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

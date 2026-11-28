@@ -59,6 +59,7 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
     ],
     groups: backup.groups,
     currentTarget: backup.currentTarget,
+    contextTokens: backup.contextTokens,
   );
 
   static ModelProvider _retainProviderCredentials(
@@ -90,6 +91,9 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
           name: localHeaders[name.toLowerCase()] ?? '',
       },
       extraBody: backup.extraBody,
+      protocol: backup.protocol,
+      reasoningEffort: backup.reasoningEffort,
+      thinkingMode: backup.thinkingMode,
     );
   }
 

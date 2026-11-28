@@ -12,9 +12,15 @@ abstract interface class CharacterRepository {
 
   /// Runs a synchronous admission action under the same lock as edits/removal.
   /// Returns false for missing or removed cards, throws for unreadable state.
-  Future<bool> withAvailableImported(String id, void Function(CharacterCard) action);
+  Future<bool> withAvailableImported(
+    String id,
+    void Function(CharacterCard) action,
+  );
   Future<SavedCharacter> saveImport(CharacterImportDraft draft);
-  Future<SavedCharacter> saveCard(CharacterCard draft, {CharacterCard? original});
+  Future<SavedCharacter> saveCard(
+    CharacterCard draft, {
+    CharacterCard? original,
+  });
   Future<Map<String, CharacterOrganization>> loadOrganization();
   Future<CharacterOrganization> updateOrganization(
     String id, {
@@ -22,6 +28,14 @@ abstract interface class CharacterRepository {
     List<String>? tags,
   });
   Future<CharacterExportResult> exportCard(CharacterCard card);
+}
+
+/// 可选的本地新建卡恢复能力，不改变现有仓储实现的契约。
+abstract interface class RestorableCharacterRepository {
+  /// 按原 ID 恢复完整卡片文档；同 ID 内容不一致时抛出 conflict。
+  /// 已删除记录只重新激活并保留托管素材；相同活跃记录重试不写入。
+  /// 记录不存在时原子发布快照，返回值 added 表示此次是否恢复可见性。
+  Future<SavedCharacter> restoreCard(String id, Uint8List sourceDocument);
 }
 
 /// Optional capability; repositories that only export JSON need not implement it.
@@ -36,6 +50,13 @@ abstract interface class CharacterFormatExportRepository {
 /// 不加 `character/` 前缀；托管头像另外以 `portrait.png` 提供。
 abstract interface class CharacterOfflineAssetRepository {
   Future<Map<String, Uint8List>> loadOfflineAssets(String characterId);
+}
+
+/// Optional bounded read of public card metadata for compatibility consumers.
+/// Implementations return only the public `extensions` and `character_book`
+/// fields; catalog reads must continue to use scalar [CharacterCard] data.
+abstract interface class CharacterPublicDataRepository {
+  Future<Map<String, Object?>?> loadPublicData(String characterId);
 }
 
 typedef SavedCharacter = ({CharacterCard card, bool added});

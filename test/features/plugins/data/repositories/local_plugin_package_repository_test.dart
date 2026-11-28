@@ -61,6 +61,39 @@ void main() {
     );
   });
 
+  test('ABI v2 包预览、授权安装并从收据恢复权限及清单字段', () async {
+    const v2Grants = {
+      PluginCapability.variablesRead,
+      PluginCapability.tablesRead,
+      PluginCapability.eventsSubscribe,
+      PluginCapability.commandsRegister,
+    };
+    final manifest = <String, Object?>{
+      ...pluginManifest(),
+      'abiVersion': PluginApi.abiVersionV2,
+      'minAppVersion': '2.1.0',
+      'capabilities': v2Grants.map((item) => item.id).toList(),
+      'contributions': {
+        'slots': ['composerToolbar'],
+        'settingsSchema': [
+          {'key': 'enabled', 'label': 'Enabled', 'type': 'toggle'},
+        ],
+      },
+    };
+    final preview = await repository.preview(pluginZip(manifest: manifest));
+    expect(preview.manifest.abiVersion, PluginApi.abiVersionV2);
+    expect(preview.manifest.minAppVersion, '2.1.0');
+    expect(preview.manifest.capabilities, v2Grants);
+
+    final installed = await repository.confirm(preview, grants: v2Grants);
+    expect(installed.grantedCapabilities, v2Grants);
+    final restored = (await make().listInstalled()).single;
+    expect(restored.grantedCapabilities, v2Grants);
+    expect(restored.manifest.abiVersion, PluginApi.abiVersionV2);
+    expect(restored.manifest.minAppVersion, '2.1.0');
+    expect(restored.manifest.contributions?['slots'], ['composerToolbar']);
+  });
+
   test('包内读取支持辅助 ESM，并拒绝任意路径、收据及失效 digest', () async {
     final preview = await repository.preview(
       pluginZip(
@@ -349,6 +382,56 @@ void main() {
     } finally {
       await link.delete();
       await outside.delete(recursive: true);
+    }
+  });
+
+  test('私有目录位于符号链接父目录下仍可安装和读取', () async {
+    final actualParent = Directory('${private.path}/actual')..createSync();
+    final aliasParent = Link('${private.path}/alias');
+    final linkedPrivate = Directory('${aliasParent.path}/plugin-private');
+    try {
+      await aliasParent.create(actualParent.path);
+    } on FileSystemException {
+      markTestSkipped('当前系统不允许创建符号链接');
+      return;
+    }
+    try {
+      final linkedRepository = LocalPluginPackageRepository(
+        storage: PluginPackageStorage(
+          privateDirectory: () async => linkedPrivate,
+        ),
+      );
+      final preview = await linkedRepository.preview(pluginZip());
+      await linkedRepository.confirm(preview, grants: grants);
+
+      expect(await linkedRepository.listInstalled(), hasLength(1));
+      expect(
+        (await linkedRepository.readRuntimeFiles(
+          'sample_plugin',
+          preview.digest,
+        )).keys,
+        contains('main.mjs'),
+      );
+    } finally {
+      await aliasParent.delete();
+    }
+  });
+
+  test('插件根内的目录符号链接拒绝加载且不读取外部目录', () async {
+    final root = Directory('${private.path}/plugins-v1')..createSync();
+    final outside = Directory('${private.path}/outside')..createSync();
+    final link = Link('${root.path}/sample_plugin');
+    try {
+      await link.create(outside.path);
+    } on FileSystemException {
+      markTestSkipped('当前系统不允许创建符号链接');
+      return;
+    }
+    try {
+      await expectLater(repository.listInstalled(), rejected);
+      expect(await outside.list().toList(), isEmpty);
+    } finally {
+      await link.delete();
     }
   });
 }

@@ -1,0 +1,43 @@
+// 编解码插件目录的当前与上一版摘要，支持旧单版本目录继续读取。
+import 'dart:convert';
+
+import 'plugin_json_reader.dart';
+import 'plugin_manifest_codec.dart';
+
+final class PluginVersionIndex {
+  const PluginVersionIndex(this.active, [this.previous]);
+
+  static const filename = '.versions.json';
+  static const maxBytes = 256;
+
+  final String active;
+  final String? previous;
+
+  Set<String> get retained => {active, ?previous};
+
+  List<int> encode() => utf8.encode(
+    jsonEncode({'active': active, if (previous != null) 'previous': previous}),
+  );
+
+  static PluginVersionIndex decode(List<int> bytes) {
+    if (bytes.length > maxBytes) throw const FormatException('版本索引超限');
+    final text = utf8.decode(bytes);
+    PluginJsonReader(text).check();
+    final value = jsonDecode(text);
+    if (value is! Map ||
+        value.keys.any((key) => key != 'active' && key != 'previous')) {
+      throw const FormatException('版本索引格式无效');
+    }
+    final active = value['active'];
+    final previous = value['previous'];
+    if (active is! String ||
+        !PluginManifestCodec.validDigest(active) ||
+        (value.containsKey('previous') &&
+            (previous is! String ||
+                previous == active ||
+                !PluginManifestCodec.validDigest(previous)))) {
+      throw const FormatException('版本索引摘要无效');
+    }
+    return PluginVersionIndex(active, previous as String?);
+  }
+}

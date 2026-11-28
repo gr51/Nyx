@@ -1,14 +1,2 @@
-// 表示单个备份分区的文件数量与字节数，模型分区使用无凭据快照的逻辑大小。
-import 'backup_section.dart';
-
-final class BackupSectionUsage {
-  const BackupSectionUsage({
-    required this.section,
-    required this.entryCount,
-    required this.byteCount,
-  });
-
-  final BackupSection section;
-  final int entryCount;
-  final int byteCount;
-}
+// 兼容原备份领域导入路径并导出公共用量类型。
+export 'package:nyx/core/storage/backup_usage.dart';

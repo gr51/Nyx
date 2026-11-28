@@ -3,18 +3,29 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
+import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/services/table_prompt_formatter.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_host.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/character_regex.dart';
 
 import '../../domain/services/chat_resource_compiler.dart';
+import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/services/chat_turn_planner.dart';
 
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
@@ -35,7 +46,10 @@ import '../../domain/models/chat_appearance_overrides.dart';
 import '../../domain/models/chat_character_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
@@ -50,11 +64,16 @@ import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
 import '../../domain/models/chat_request_budget.dart';
 import '../../domain/services/chat_memory_summary.dart';
+import '../../domain/services/chat_generation_prompt_planner.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import '../../domain/services/chat_prompt_parts.dart';
 import '../../domain/variables/chat_prompt_variables.dart';
 import '../../domain/variables/global_variable_repository.dart';
+import '../../domain/variables/variable_address.dart';
+import '../../domain/variables/variable_document_owner.dart';
 import '../../domain/variables/variable_snapshot.dart';
+import '../../domain/variables/variable_values.dart';
+import '../../domain/variables/variable_write_port.dart';
 import 'chat_prompt_preview_request.dart';
 import 'chat_shared_variable_reader.dart';
 import 'chat_variable_view.dart';
@@ -62,6 +81,7 @@ import 'chat_request_assembly.dart';
 import '../../domain/models/chat_worldbook_settings.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
+import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_session_fork.dart';
 import '../../domain/services/chat_batch_visibility.dart';
@@ -76,6 +96,9 @@ import 'chat_persona_binding.dart';
 import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
 import 'chat_session_settings_token.dart';
+import '../services/chat_opening_preparation.dart';
+
+part 'chat_card_generation_authorization.dart';
 
 final class ChatViewModel extends ChangeNotifier
     implements BackupWriterLifecycleOwner {
@@ -88,10 +111,14 @@ final class ChatViewModel extends ChangeNotifier
     this.resources,
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
-    MemoryRepository? memory,
-    TableRepository? tables,
+    this._memory,
+    this._tables,
+    this._rules,
     GlobalVariableRepository? globalVariables,
-    bool Function()? canUseNativeRuntime,
+    this._nativePluginPrompts,
+    this._nativePluginInjections,
+    this._consumeNativePluginEphemeral,
+    this._nativePluginVariables,
     Duration checkpointInterval = const Duration(milliseconds: 500),
   }) : _defaultMaxTokens = generation is ChatGenerationDefaults
            ? (generation as ChatGenerationDefaults).maxTokens
@@ -102,10 +129,7 @@ final class ChatViewModel extends ChangeNotifier
        _runner = ChatGenerationRunner(generation),
        _regexMatcher = regexMatcher,
        _planner = ChatTurnPlanner(regexMatcher),
-       _personas = ChatPersonaBinding(personas),
-       _memory = memory,
-       _canUseNativeRuntime = canUseNativeRuntime,
-       _tables = tables {
+       _personas = ChatPersonaBinding(personas) {
     final Object? characters = _characters;
     _variableReader = ChatSharedVariableReader(
       global: globalVariables,
@@ -135,8 +159,15 @@ final class ChatViewModel extends ChangeNotifier
   final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
   final MemoryRepository? _memory;
-  final bool Function()? _canUseNativeRuntime;
+  final List<String> Function()? _nativePluginPrompts;
+  final List<NyxPromptInjection> Function()? _nativePluginInjections;
+  final void Function(List<NyxPromptInjection> used)?
+  _consumeNativePluginEphemeral;
+  final _nativePromptSnapshots = Expando<List<NyxPromptInjection>>();
+  final _nativeRawOperations = <void Function()>{};
+  final Map<String, Object?> Function()? _nativePluginVariables;
   final TableRepository? _tables;
+  final RuleRepository? _rules;
   StreamSubscription<TableChangeEvent>? _tableChanges;
   String? _tableSessionId;
   late final ChatSharedVariableReader _variableReader;
@@ -148,6 +179,8 @@ final class ChatViewModel extends ChangeNotifier
   late final Future<void> ready;
   ChatGenerationAttempt? _attempt;
   ChatPluginGeneration? _pluginGeneration;
+  ChatCardGeneration? _cardGeneration;
+  Future<String>? _cardGenerationWork;
   ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
@@ -157,8 +190,7 @@ final class ChatViewModel extends ChangeNotifier
   bool _disposed = false;
   bool _disposeStarted = false;
   bool _backupWritesFrozen = false;
-  Completer<void>? _runtimeSwitch;
-  bool get _writesFrozen => _backupWritesFrozen || _runtimeSwitch != null;
+  bool get _writesFrozen => _backupWritesFrozen;
   bool _loadNeedsApply = false;
   bool _drainWriteFailed = false;
   bool _retiredAfterRestore = false;
@@ -171,6 +203,7 @@ final class ChatViewModel extends ChangeNotifier
   int _selectionEpoch = 0;
   String? characterSelectionError;
   bool _editingMessage = false;
+  bool _committingCardScript = false;
   bool _savingSessionSettings = false;
   final Map<String, int> _turnEventSerialBySession = {};
   final Map<String, String?> _turnEventIdBySession = {};
@@ -592,7 +625,9 @@ final class ChatViewModel extends ChangeNotifier
         final turn = edit.turn!;
         session.turns[index] = edit.part == ChatMessagePart.user
             ? turn.withText(userText: rewritten)
-            : turn.replaceReply(turn.replies[turn.selectedReply].withEditedText(rewritten));
+            : turn.replaceReply(
+                turn.replies[turn.selectedReply].withEditedText(rewritten),
+              );
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
           session.restoredTurnId = null;
@@ -619,8 +654,11 @@ final class ChatViewModel extends ChangeNotifier
     if (!isSettingsCurrent(token) || !canChangeOpening) return false;
     final session = currentSession!;
     final previous = session.opening;
+    final previousIndex = session.openingIndex;
     if (!session.selectOpening(index)) return false;
-    if (session.opening == previous) return true;
+    if (session.opening == previous && session.openingIndex == previousIndex) {
+      return true;
+    }
     _changed(session, immediate: true);
     _notify();
     return true;
@@ -639,6 +677,731 @@ final class ChatViewModel extends ChangeNotifier
     return true;
   }
 
+  Future<Map<String, Object?>> readVariableScope(NyxVariableScope scope) async {
+    final session = currentSession;
+    if (session == null) throw StateError('当前没有聊天会话');
+    final VariableSnapshot snapshot;
+    final VariableAddress address;
+    switch (scope) {
+      case NyxVariableScope.global:
+        final global = _variableReader.global;
+        if (global == null) throw StateError('当前聊天未提供全局变量持久化仓库');
+        snapshot = await global.load();
+        address = VariableAddress.global();
+      case NyxVariableScope.character:
+        final characters = _variableReader.characters;
+        if (characters == null || !session.character.isLibraryManaged) {
+          throw StateError('当前角色没有变量持久化仓库');
+        }
+        final owner = await characters.openVariableOwner(session.character.id);
+        snapshot = await owner.load();
+        address = VariableAddress.character(session.character.id);
+      default:
+        throw ArgumentError.value(scope, 'scope', '不是共享变量作用域');
+    }
+    if (!identical(currentSession, session)) throw StateError('当前会话身份已失效');
+    return snapshot.values[address]?.entries ?? const {};
+  }
+
+  Future<void> replaceSharedPluginVariableScope(
+    String sessionId,
+    NyxVariableScope scope,
+    Map<String, Object?> values, {
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  }) async {
+    final session = currentSession;
+    if (session == null ||
+        session.id != sessionId ||
+        !canManageSession(sessionId)) {
+      throw StateError('当前会话身份已失效');
+    }
+    final safe = VariableValues(values);
+    final global = _variableReader.global;
+    if (global == null) throw StateError('当前聊天未提供共享变量持久化仓库');
+    final lease = VariableWriteLease();
+    bool valid() =>
+        isCurrent() &&
+        identical(currentSession, session) &&
+        canManageSession(sessionId);
+    void checkLease() {
+      if (!valid()) lease.revoke();
+    }
+
+    void requireLease() {
+      checkLease();
+      if (!lease.isActive) throw StateError('当前会话身份已失效');
+    }
+
+    addListener(checkLease);
+    unawaited(revoked.then((_) => lease.revoke()));
+    try {
+      if (scope == NyxVariableScope.global) {
+        final snapshot = await global.load();
+        requireLease();
+        final operation = VariableWriteOperation.issue(
+          expectedRevision: snapshot.revision,
+          address: VariableAddress.global(),
+          values: safe,
+        );
+        final revision = await global.writeLeased(
+          expectedRevision: snapshot.revision,
+          operation: operation,
+          lease: lease,
+        );
+        if (revision == null) throw StateError('全局变量已变化，请重试');
+      } else if (scope == NyxVariableScope.character) {
+        final repository = _variableReader.characters;
+        if (repository == null || !session.character.isLibraryManaged) {
+          throw StateError('当前角色没有变量持久化仓库');
+        }
+        final binding = await repository.openVariableBinding(
+          global: global,
+          characterId: session.character.id,
+          chatId: sessionId,
+          lease: lease,
+        );
+        requireLease();
+        final operation = VariableWriteOperation.issue(
+          expectedRevision: binding.snapshot.revision,
+          address: VariableAddress.character(session.character.id),
+          values: safe,
+        );
+        final revision = await binding.write(
+          expectedRevision: binding.snapshot.revision,
+          operation: operation,
+        );
+        if (revision == null) throw StateError('角色变量已变化，请重试');
+      } else {
+        throw ArgumentError.value(scope, 'scope', '不是共享变量作用域');
+      }
+      requireLease();
+      await refreshActiveVariables();
+      invalidateNativePluginInputs();
+    } finally {
+      removeListener(checkLease);
+      lease.revoke();
+    }
+  }
+
+  Future<void> saveNativeResourceOverrides(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value,
+  ) async {
+    if (!isSettingsCurrent(token) || !canChangeResources) {
+      throw StateError('当前会话暂时无法修改资源');
+    }
+    final session = currentSession!;
+    if (session.resources == value) return;
+    session.resources = value;
+    session.changed(DateTime.now().toUtc());
+    if (!await _trackWrite(_persistence.save(session))) {
+      throw StateError('无法保存当前会话资源覆盖');
+    }
+  }
+
+  /// Card scripts never mutate the live session before durable publication.
+  /// The renderer lease is checked again at the repository's rename admission
+  /// boundary; an OS rename already in flight cannot be cancelled by revocation.
+  Future<int> commitCardScriptStream(
+    ChatMessageStream stream, {
+    List<ChatMessageRecord> updates = const [],
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    final session = currentSession;
+    final token = captureSettings();
+    if (session == null ||
+        token == null ||
+        !canEditMessages ||
+        _memorySummary != null ||
+        !isCurrent() ||
+        session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    if (_catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    final original = session.messageStream;
+    if (stream.messages.length != original.messages.length ||
+        stream.openingMessageId != original.openingMessageId) {
+      throw StateError('unavailable');
+    }
+    // Rebuild only affected projection links through the existing owner helper.
+    // Never trust script-provided turn state, MVU authorization or grants.
+    var next = original;
+    for (final record in updates) {
+      final previous = original.messageAt(original.indexOfId(record.id));
+      if (previous == null || record.role != previous.role) {
+        throw StateError('invalid');
+      }
+      if (record.hidden == previous.hidden &&
+          record.swipeId == previous.swipeId &&
+          listEquals(record.swipes, previous.swipes)) {
+        next = next.copyWith(
+          messages: [
+            for (final item in next.messages)
+              item.id == record.id ? record : item,
+          ],
+        );
+      } else {
+        next = _replaceNativeRecord(next, record);
+      }
+    }
+    next = next.copyWith(
+      chatMetadata: {
+        ...original.chatMetadata,
+        'variables': VariableValues(stream.chatVariables).entries,
+      },
+    );
+    return _publishCardScriptStream(
+      session,
+      token,
+      next,
+      restoredTurnId: session.restoredTurnId,
+      expectedRevision: expectedRevision,
+      isCurrent: isCurrent,
+    );
+  }
+
+  /// Commit only membership and order from a frozen plan. The live owner
+  /// supplies surviving records, projection links and session metadata.
+  /// New unlinked records are canonical, but the legacy turn UI omits them.
+  Future<int> commitCardScriptStructure(
+    ChatMessageStream stream, {
+    required String sessionId,
+    required int expectedRevision,
+    required int sourceIndex,
+    required String sourceId,
+    required int sourceSwipeId,
+    required bool Function() isCurrent,
+  }) async {
+    final session = currentSession;
+    final token = captureSettings();
+    if (session == null ||
+        token == null ||
+        session.id != sessionId ||
+        !canEditMessages ||
+        _memorySummary != null ||
+        session.revision != expectedRevision ||
+        !isCurrent()) {
+      throw StateError('stale');
+    }
+    if (_catalog.repository is! ChatSessionGuardedWrite) {
+      throw StateError('unavailable');
+    }
+    bool matchesSource(ChatMessageStream live) {
+      final source = live.messageAt(sourceIndex);
+      return source?.id == sourceId && source?.swipeId == sourceSwipeId;
+    }
+
+    final before = session.messageStream;
+    if (!matchesSource(before)) throw StateError('stale');
+    final next = const ChatCardStructuralPlan().rebuild(
+      before: before,
+      messages: stream.messages,
+    );
+    if (identical(next, before)) return expectedRevision;
+
+    final last = next.turnLinks.lastOrNull?.state.id;
+    final timing = session.worldbookTiming;
+    if (timing != null &&
+        (timing.turnId != last ||
+            !listEquals(
+              before.messages.map((message) => message.id).toList(),
+              next.messages.map((message) => message.id).toList(),
+            ) ||
+            !listEquals(
+              before.turnLinks.map((link) => link.state.id).toList(),
+              next.turnLinks.map((link) => link.state.id).toList(),
+            ))) {
+      // Timed scans count canonical message positions, including unlinked and
+      // hidden rows. Preserve their full identity order and the checkpoint;
+      // do not rewind or reinterpret an existing effect after structural edits.
+      throw StateError('unavailable');
+    }
+    var restored = session.restoredTurnId;
+    if (restored != null && restored != last) {
+      if (next.turnLinks.any((link) => link.state.id == restored)) {
+        // A restored draft remains associated with its retryable tail.
+        throw StateError('unavailable');
+      }
+      restored = null; // Its pair was removed. Keep the text in the composer.
+    }
+    return _publishCardScriptStream(
+      session,
+      token,
+      next,
+      restoredTurnId: restored,
+      expectedRevision: expectedRevision,
+      // Check the old frame through write admission. A successful structural
+      // commit may itself move or delete that frame's source record.
+      isCurrent: () => isCurrent() && matchesSource(session.messageStream),
+    );
+  }
+
+  Future<int> _publishCardScriptStream(
+    ChatSession session,
+    ChatSessionSettingsToken token,
+    ChatMessageStream next, {
+    required String? restoredTurnId,
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    final candidate = ChatSession.fromSnapshot(session.snapshot());
+    candidate.replaceMessageStream(next);
+    candidate.restoredTurnId = restoredTurnId;
+    candidate.changed(DateTime.now().toUtc());
+    final snapshot = candidate.snapshot();
+    bool current() =>
+        !_disposeStarted &&
+        isSettingsCurrent(token) &&
+        identical(currentSession, session) &&
+        !busy &&
+        _memorySummary == null &&
+        session.revision == expectedRevision &&
+        isCurrent();
+    _editingMessage = true;
+    _committingCardScript = true;
+    try {
+      final saved = await _trackWrite(
+        _persistence.saveGuarded(
+          session,
+          snapshot,
+          expectedRevision: expectedRevision,
+          isCurrent: current,
+        ),
+      );
+      if (!current()) throw StateError('stale');
+      if (!saved) throw StateError('save_failed');
+      session.replaceMessageStream(next);
+      session.restoredTurnId = restoredTurnId;
+      session.revision = snapshot.revision;
+      session.updatedAt = snapshot.updatedAt;
+      session.savedRevision = snapshot.revision;
+      session.saveFailed = false;
+      _previewEpoch++;
+      return snapshot.revision;
+    } finally {
+      _committingCardScript = false;
+      _editingMessage = false;
+      _notify();
+    }
+  }
+
+  Future<void> _saveNativeStream(
+    String sessionId,
+    ChatMessageStream stream,
+  ) async {
+    if (!canManageSession(sessionId)) throw StateError('当前会话暂时无法编辑消息');
+    final session = currentSession!;
+    session.replaceMessageStream(stream);
+    session.changed(DateTime.now().toUtc());
+    if (!await _trackWrite(_persistence.save(session))) {
+      throw StateError('无法保存会话消息');
+    }
+  }
+
+  Future<NyxPluginMessage> insertNativeMessage(
+    String sessionId,
+    NyxPluginMessage message, {
+    int? beforeIndex,
+  }) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId || !canEditMessages) {
+      throw StateError('当前会话暂时无法编辑消息');
+    }
+    final stream = session.messageStream;
+    final id = 'msg-${newOpaqueId().replaceAll(RegExp(r'[^a-z0-9-]'), '')}';
+    final role = ChatMessageRole.values.byName(message.role);
+    final texts = message.swipes.isEmpty ? [message.text] : message.swipes;
+    RangeError.checkValidIndex(message.swipeIndex, texts, 'swipeIndex');
+    final record = ChatMessageRecord(
+      id: id,
+      role: role,
+      name: role == ChatMessageRole.assistant ? session.character.name : '',
+      hidden: message.hidden,
+      mes: texts[message.swipeIndex],
+      createdAt: DateTime.now().toUtc(),
+      swipes: texts,
+      swipeId: message.swipeIndex,
+    );
+    final index = RangeError.checkValueInInterval(
+      beforeIndex ?? stream.messages.length,
+      0,
+      stream.messages.length,
+      'beforeIndex',
+    );
+    final messages = [...stream.messages]..insert(index, record);
+    await _saveNativeStream(sessionId, stream.copyWith(messages: messages));
+    return NyxPluginMessage(
+      id: id,
+      role: role.value,
+      text: record.mes,
+      swipeIndex: record.swipeId,
+      hidden: record.hidden,
+      swipes: record.swipes,
+    );
+  }
+
+  Future<NyxPluginMessage> updateNativeMessage(
+    String sessionId,
+    String id,
+    NyxPluginMessage message,
+  ) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    final old = stream.messages.where((item) => item.id == id).firstOrNull;
+    if (old == null) throw StateError('消息 ID 不属于当前会话');
+    if (message.role != old.role.value) throw StateError('不能更改已有消息角色');
+    final texts = message.swipes.isEmpty
+        ? [
+            for (final (index, text) in old.swipes.indexed)
+              index == message.swipeIndex ? message.text : text,
+          ]
+        : message.swipes;
+    if (message.swipeIndex < 0 || message.swipeIndex >= texts.length) {
+      throw RangeError('swipeIndex');
+    }
+    final updated = ChatMessageRecord(
+      id: old.id,
+      role: old.role,
+      name: old.name,
+      hidden: message.hidden,
+      mes: texts[message.swipeIndex],
+      createdAt: old.createdAt,
+      swipes: texts,
+      swipeId: message.swipeIndex,
+      variables: old.variables.take(texts.length).toList(),
+      swipeInfo: old.swipeInfo.take(texts.length).toList(),
+      extra: old.extra,
+    );
+    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+    return NyxPluginMessage(
+      id: id,
+      role: updated.role.value,
+      text: updated.mes,
+      swipeIndex: updated.swipeId,
+      hidden: updated.hidden,
+      swipes: updated.swipes,
+    );
+  }
+
+  Future<void> deleteNativeMessage(String sessionId, String id) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    if (stream.indexOfId(id) < 0) throw StateError('消息 ID 不属于当前会话');
+    final openingId = stream.openingMessageId == id
+        ? null
+        : stream.openingMessageId;
+    final removedLink = stream.turnLinks
+        .where(
+          (link) => link.userMessageId == id || link.assistantMessageId == id,
+        )
+        .firstOrNull;
+    if (removedLink != null && session.restoredTurnId == removedLink.state.id) {
+      // 删除一侧楼层后，另一侧正文仍留在有序消息流，但不再构成可重试回合。
+      if (!canManageSession(sessionId)) throw StateError('当前会话暂时无法编辑消息');
+      session.restoredTurnId = null;
+    }
+    await _saveNativeStream(
+      sessionId,
+      ChatMessageStream(
+        messages: stream.messages.where((item) => item.id != id).toList(),
+        openingMessageId: openingId,
+        openingVisibility: openingId == null
+            ? ChatMessageVisibility.visible
+            : stream.openingVisibility,
+        turnLinks: stream.turnLinks
+            .where((link) => link != removedLink)
+            .toList(),
+        chatMetadata: stream.chatMetadata,
+        characterVariables: stream.characterVariables,
+      ),
+    );
+  }
+
+  Future<void> setNativeMessageHidden(
+    String sessionId,
+    String id,
+    bool hidden,
+  ) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    final old = stream.messages.where((item) => item.id == id).firstOrNull;
+    if (old == null) throw StateError('消息 ID 不属于当前会话');
+    final updated = ChatMessageRecord(
+      id: old.id,
+      role: old.role,
+      name: old.name,
+      hidden: hidden,
+      mes: old.mes,
+      createdAt: old.createdAt,
+      swipes: old.swipes,
+      swipeId: old.swipeId,
+      variables: old.variables,
+      swipeInfo: old.swipeInfo,
+      extra: old.extra,
+    );
+    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+  }
+
+  ChatMessageStream _replaceNativeRecord(
+    ChatMessageStream stream,
+    ChatMessageRecord updated,
+  ) {
+    final id = updated.id;
+    final old = stream.messageAt(stream.indexOfId(id))!;
+    final hidden = updated.hidden;
+    final visibility = hidden
+        ? ChatMessageVisibility.hidden
+        : ChatMessageVisibility.visible;
+    final opening = stream.openingMessageId == id;
+    final links = [
+      for (final link in stream.turnLinks)
+        if (link.userMessageId == id || link.assistantMessageId == id)
+          ChatTurnLink(
+            state: ChatTurn.withReplies(
+              id: link.state.id,
+              userText: '',
+              replies: link.assistantMessageId != id
+                  ? link.state.replies
+                  : [
+                      for (final (index, text) in updated.swipes.indexed)
+                        if (index < link.state.replies.length &&
+                            index < old.swipes.length &&
+                            old.swipes[index] == text)
+                          link.state.replies[index]
+                        else
+                          ChatReply(
+                            status: text.trim().isEmpty
+                                ? ChatTurnStatus.stopped
+                                : ChatTurnStatus.complete,
+                          ),
+                    ],
+              selectedReply: link.assistantMessageId == id
+                  ? updated.swipeId
+                  : link.state.selectedReply,
+              userVisibility: link.userMessageId == id
+                  ? visibility
+                  : link.state.userVisibility,
+              assistantVisibility: link.assistantMessageId == id
+                  ? visibility
+                  : link.state.assistantVisibility,
+            ),
+            userMessageId: link.userMessageId,
+            assistantMessageId: link.assistantMessageId,
+          )
+        else
+          link,
+    ];
+    return ChatMessageStream(
+      messages: [
+        for (final item in stream.messages) item.id == id ? updated : item,
+      ],
+      turnLinks: links,
+      openingMessageId: stream.openingMessageId,
+      openingVisibility: opening && hidden != old.hidden
+          ? visibility
+          : stream.openingVisibility,
+      chatMetadata: stream.chatMetadata,
+      characterVariables: stream.characterVariables,
+    );
+  }
+
+  Future<void> selectNativeSwipe(String sessionId, String id, int index) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    final old = stream.messages.where((item) => item.id == id).firstOrNull;
+    final selected = old?.selectSwipe(index);
+    if (old == null || selected == null) throw StateError('消息或 swipe 不属于当前会话');
+    await _saveNativeStream(
+      sessionId,
+      stream.copyWith(
+        messages: [
+          for (final item in stream.messages) item.id == id ? selected : item,
+        ],
+      ),
+    );
+  }
+
+  Future<void> addNativeSwipe(String sessionId, String id, String text) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    final old = stream.messages.where((item) => item.id == id).firstOrNull;
+    if (old == null ||
+        old.role != ChatMessageRole.assistant ||
+        old.swipes.length >= ChatMessageRecord.maxSwipes) {
+      throw StateError('无法新增此消息的 swipe');
+    }
+    final swipes = [...old.swipes, text];
+    final updated = ChatMessageRecord(
+      id: old.id,
+      role: old.role,
+      name: old.name,
+      hidden: old.hidden,
+      mes: text,
+      createdAt: old.createdAt,
+      swipes: swipes,
+      swipeId: swipes.length - 1,
+      variables: [...old.variables, const {}],
+      swipeInfo: [...old.swipeInfo, const {}],
+      extra: old.extra,
+    );
+    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+  }
+
+  Future<void> replaceNativeMessageVariables(
+    String sessionId,
+    String messageId,
+    Map<String, Object?> values,
+  ) async {
+    final session = currentSession;
+    if (session == null || session.id != sessionId) {
+      throw StateError('当前会话身份已失效');
+    }
+    final stream = session.messageStream;
+    final old = stream.messages
+        .where((item) => item.id == messageId)
+        .firstOrNull;
+    if (old == null) throw StateError('消息 ID 不属于当前会话');
+    final safe = VariableValues(values).entries;
+    final variables = [...old.variables];
+    variables[old.swipeId] = safe;
+    final updated = ChatMessageRecord(
+      id: old.id,
+      role: old.role,
+      name: old.name,
+      hidden: old.hidden,
+      mes: old.mes,
+      createdAt: old.createdAt,
+      swipes: old.swipes,
+      swipeId: old.swipeId,
+      variables: variables,
+      swipeInfo: old.swipeInfo,
+      extra: old.extra,
+    );
+    await _saveNativeStream(
+      sessionId,
+      stream.copyWith(
+        messages: [
+          for (final item in stream.messages)
+            item.id == messageId ? updated : item,
+        ],
+      ),
+    );
+  }
+
+  Stream<String> streamNativeRaw(
+    String sessionId,
+    NyxRawGenerationRequest request, {
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  }) async* {
+    final session = currentSession;
+    final aborted = Completer<bool>();
+    var active = true;
+    void Function()? cancelGeneration;
+    bool valid() =>
+        !_disposed &&
+        !_writesFrozen &&
+        !_retiredAfterRestore &&
+        isCurrent() &&
+        identical(currentSession, session) &&
+        session?.id == sessionId &&
+        !(request.cancellationToken?.isCancelled ?? false);
+    void abort() {
+      if (!active) return;
+      if (!aborted.isCompleted) aborted.complete(false);
+      cancelGeneration?.call();
+    }
+
+    void check() {
+      if (!valid()) abort();
+    }
+
+    void requireCurrent() {
+      if (!valid() || aborted.isCompleted) throw StateError('原始生成已取消或租约失效');
+    }
+
+    requireCurrent();
+    addListener(check);
+    _nativeRawOperations.add(abort);
+    unawaited(revoked.then((_) => abort()));
+    unawaited(request.cancellationToken?.whenCancelled.then((_) => abort()));
+    StreamIterator<ChatGenerationEvent>? iterator;
+    try {
+      final configuration = await _connections.loadConfiguration();
+      if (!valid() || aborted.isCompleted) return;
+      final allocation = ChatRouteAllocation.prepare(
+        configuration: configuration.select(
+          session!.modelTarget ?? configuration.currentTarget,
+        ),
+        cursors: session.routingCursors,
+      );
+      final connection = allocation?.plan.candidates.firstOrNull?.connection;
+      if (connection == null) throw StateError('当前会话未配置可用模型');
+      final generation = _runner.repository.generate(
+        connection: connection,
+        messages: [
+          if (request.systemPrompt != null)
+            ChatMessage(
+              role: ChatMessageRole.system,
+              content: request.systemPrompt!,
+            ),
+          for (final message in request.messages)
+            ChatMessage(
+              role: ChatMessageRole.values.byName(message.role),
+              content: message.text,
+            ),
+        ],
+        sampling: SamplingParameters(maxTokens: request.maxTokens),
+      );
+      cancelGeneration = generation.cancel;
+      iterator = StreamIterator(generation.events);
+      while (true) {
+        if (!valid() || aborted.isCompleted) return;
+        final moved = await Future.any([iterator.moveNext(), aborted.future]);
+        if (!valid() || aborted.isCompleted) return;
+        if (!moved) return;
+        switch (iterator.current) {
+          case ChatTextDelta(:final text):
+            yield text;
+          case ChatCompleted():
+            return;
+          default:
+            continue;
+        }
+      }
+    } on ChatFailure {
+      rethrow;
+    } catch (_) {
+      // 原始生成只返回公开失败分类，底层连接异常不得带出凭据或响应正文。
+      throw const ChatFailure(ChatFailureKind.request);
+    } finally {
+      active = false;
+      _nativeRawOperations.remove(abort);
+      removeListener(check);
+      cancelGeneration?.call();
+      await iterator?.cancel();
+    }
+  }
+
   bool isPluginGrantActive(
     ChatSessionSettingsToken token,
     ChatPluginGrant grant,
@@ -647,10 +1410,14 @@ final class ChatViewModel extends ChangeNotifier
       !_pluginGrantSaves.containsKey(token.sessionId) &&
       currentSession!.pluginGrants.contains(grant);
 
-  bool canStartPluginGeneration(ChatSessionSettingsToken token, ChatPluginGrant grant) =>
+  bool canStartPluginGeneration(
+    ChatSessionSettingsToken token,
+    ChatPluginGrant grant,
+  ) =>
       grant.capabilities.contains('chat.generate') &&
       isPluginGrantActive(token, grant) &&
-      canChangeModel && _memorySummary == null;
+      canChangeModel &&
+      _memorySummary == null;
 
   ChatPluginGenerationOperation? startPluginGeneration({
     required ChatSessionSettingsToken token,
@@ -705,14 +1472,20 @@ final class ChatViewModel extends ChangeNotifier
     final canGenerate = trustedBuiltin
         ? isSettingsCurrent(token) && canChangeModel && _memorySummary == null
         : canStartPluginGeneration(token, grant);
-    if (session == null || session.revision != expectedRevision ||
-        !canGenerate || !isRendererCurrent()) {
+    if (session == null ||
+        session.revision != expectedRevision ||
+        !canGenerate ||
+        !isRendererCurrent()) {
       return null;
     }
-    final raw = rawMessages == null ? null : List<ChatMessage>.unmodifiable(rawMessages);
+    final raw = rawMessages == null
+        ? null
+        : List<ChatMessage>.unmodifiable(rawMessages);
     late final ChatPluginGeneration job;
-    bool current() => identical(_pluginGeneration, job) &&
-        identical(currentSession, session) && session.revision == expectedRevision &&
+    bool current() =>
+        identical(_pluginGeneration, job) &&
+        identical(currentSession, session) &&
+        session.revision == expectedRevision &&
         (trustedBuiltin
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
@@ -728,8 +1501,9 @@ final class ChatViewModel extends ChangeNotifier
       revision: expectedRevision,
       repository: _runner.repository,
       current: current,
-      flush: () async => session.dirty ? await _saveStable(session) : !session.saveFailed,
-      prepare: (includeHistory) => _preparePluginGeneration(
+      flush: () async =>
+          session.dirty ? await _saveStable(session) : !session.saveFailed,
+      prepare: (includeHistory) => _prepareAuxiliaryGeneration(
         session,
         revision: expectedRevision,
         input: input,
@@ -747,13 +1521,16 @@ final class ChatViewModel extends ChangeNotifier
       }
     });
     late final Future<void> tracked;
-    tracked = result.then<void>((_) {}, onError: (Object _) {})
+    tracked = result
+        .then<void>((_) {}, onError: (Object _) {})
         .whenComplete(() => _generationTasks.remove(tracked));
     _generationTasks.add(tracked);
     return ChatPluginGenerationOperation(
       result: result,
       cancel: () {
-        if (identical(_pluginGeneration, job) && _cancelPluginGeneration()) _notify();
+        if (identical(_pluginGeneration, job) && _cancelPluginGeneration()) {
+          _notify();
+        }
       },
     );
   }
@@ -768,6 +1545,154 @@ final class ChatViewModel extends ChangeNotifier
     final job = _pluginGeneration;
     if (job == null) return false;
     _pluginGeneration = null;
+    job.cancel();
+    return true;
+  }
+
+  /// Call from trusted application code only, after approval of this exact
+  /// request. Exactly one of [input] (preset) and [rawMessages] is required.
+  /// The source check must become false synchronously on loss of authority;
+  /// [sourceRevoked] also wakes work blocked in a save, route read or transport.
+  ChatCardGenerationAuthorization? authorizeCardGeneration({
+    required ChatSessionSettingsToken token,
+    required int expectedRevision,
+    required DateTime deadline,
+    required bool Function() isSourceCurrent,
+    required Future<void> sourceRevoked,
+    String? input,
+    List<ChatMessage>? rawMessages,
+  }) {
+    final session = currentSession;
+    if (session == null ||
+        !isSettingsCurrent(token) ||
+        session.revision != expectedRevision ||
+        !deadline.isAfter(DateTime.now())) {
+      return null;
+    }
+    if ((input == null) == (rawMessages == null)) {
+      throw const ChatFailure(ChatFailureKind.request);
+    }
+    List<ChatMessage>? raw;
+    if (rawMessages != null) {
+      if (rawMessages.isEmpty) throw const ChatFailure(ChatFailureKind.request);
+      if (rawMessages.length > ChatGenerationPromptPlanner.maxItems) {
+        throw const ChatFailure(ChatFailureKind.requestTooLarge);
+      }
+      raw = List.unmodifiable(rawMessages);
+      var bytes = 0;
+      for (final message in raw) {
+        bytes += ChatGenerationPromptPlanner.contentBytes(message.content);
+        if (bytes > ChatGenerationPromptPlanner.maxTotalBytes) {
+          throw const ChatFailure(ChatFailureKind.requestTooLarge);
+        }
+      }
+    } else {
+      ChatGenerationPromptPlanner.contentBytes(input!);
+    }
+    final authorization = ChatCardGenerationAuthorization._(
+      owner: this,
+      session: session,
+      token: token,
+      revision: expectedRevision,
+      deadline: deadline,
+      isSourceCurrent: isSourceCurrent,
+      sourceRevoked: sourceRevoked,
+      input: input ?? '',
+      rawMessages: raw,
+    );
+    if (authorization._isCurrent) return authorization;
+    authorization.revoke();
+    return null;
+  }
+
+  ChatCardGenerationOperation? startCardGeneration(
+    ChatCardGenerationAuthorization authorization,
+  ) {
+    if (!identical(authorization._owner, this) ||
+        authorization._claimed ||
+        !authorization._isCurrent ||
+        !canChangeModel ||
+        _memorySummary != null ||
+        _cardGenerationWork != null) {
+      return null;
+    }
+    authorization._claimed = true;
+    final session = authorization._session;
+    final revision = authorization._revision;
+    final raw = authorization._rawMessages;
+    late final ChatCardGeneration job;
+    bool current() =>
+        identical(_cardGeneration, job) && authorization._isCurrent;
+    job = ChatCardGeneration(
+      repository: _runner.repository,
+      revision: revision,
+      isAuthorized: current,
+      flush: () async {
+        if (session.dirty && !await _saveStable(session)) return false;
+        return !session.dirty && !session.saveFailed;
+      },
+      prepare: () => _prepareAuxiliaryGeneration(
+        session,
+        revision: revision,
+        input: authorization._input,
+        raw: raw,
+        isCurrent: current,
+      ),
+      rawMessages: raw,
+    );
+    _cardGeneration = job;
+    authorization._watch(() {
+      if (identical(_cardGeneration, job) && _cancelCardGeneration()) {
+        _notify();
+      }
+    });
+    // 保留准备槽直到实际异步读取结束，避免连续取消堆积脱离控制的读取。
+    // 已排队的保存仍由正常写入跟踪负责，备份无需等待已撤销的只读准备。
+    final work = Future<String>.microtask(job.run);
+    _cardGenerationWork = work;
+    void releaseWork() {
+      if (identical(_cardGenerationWork, work)) _cardGenerationWork = null;
+    }
+
+    unawaited(
+      work.then<void>((_) => releaseWork(), onError: (Object _) {
+        releaseWork();
+      }),
+    );
+    final settled = Future.any<String>([
+      work,
+      job.cancelled.then<String>(
+        (_) => throw const ChatFailure(ChatFailureKind.interrupted),
+      ),
+    ]);
+    final result = settled
+        .whenComplete(() {
+          authorization._unwatch();
+          if (identical(_cardGeneration, job)) {
+            _cardGeneration = null;
+            _notify();
+          }
+        })
+        .then((text) {
+          // 清理时通知的同步监听器也可能切换会话或撤销来源。
+          if (job.isCancelled || !authorization._isCurrent) {
+            throw const ChatFailure(ChatFailureKind.interrupted);
+          }
+          return text;
+        });
+    late final Future<void> tracked;
+    tracked = result
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _generationTasks.remove(tracked));
+    _generationTasks.add(tracked);
+    _notify();
+    return ChatCardGenerationOperation._(result, authorization.revoke);
+  }
+
+  bool _cancelCardGeneration() {
+    final job = _cardGeneration;
+    if (job == null) return false;
+    _cardGeneration = null;
     job.cancel();
     return true;
   }
@@ -840,6 +1765,7 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool get canChangeAppearance =>
+      !_committingCardScript &&
       captureSettings() != null &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
@@ -881,38 +1807,9 @@ final class ChatViewModel extends ChangeNotifier
   bool get loading => _catalog.loading;
   bool get loadFailed => _catalog.loadFailed;
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
-  bool get busy => _attempt != null || _pluginGeneration != null;
-  bool get canSwitchRuntime => canChangeModel && _memorySummary == null;
+  bool get busy =>
+      _attempt != null || _pluginGeneration != null || _cardGeneration != null;
 
-  /// 从空闲检查到切换结束持有同一个写租约，避免生成或会话切换抢占。
-  Future<T?> withRuntimeSwitch<T>(
-    ChatSessionSettingsToken token,
-    Future<T> Function(Future<void> Function() freeze) operation,
-  ) async {
-    if (!isSettingsCurrent(token) || !canSwitchRuntime) return null;
-    final session = currentSession!;
-    final lease = Completer<void>();
-    _runtimeSwitch = lease;
-    _settingsEpoch++;
-    _selectionEpoch++;
-    _generationEpoch++;
-    try {
-      _notify();
-      return await operation(() async {
-        if (!identical(currentSession, session) ||
-            !await _flush(forRuntimeSwitch: true) ||
-            _disposed ||
-            _backupWritesFrozen ||
-            !identical(currentSession, session)) {
-          throw StateError('无法保存当前会话');
-        }
-      });
-    } finally {
-      _runtimeSwitch = null;
-      lease.complete();
-      _notify();
-    }
-  }
   bool get impersonating => _attempt?.isImpersonation == true;
 
   /// 当前会话生成中且已有文本时的临时推理；结束、失败、停止或切换后为空。
@@ -930,7 +1827,6 @@ final class ChatViewModel extends ChangeNotifier
       !_disposed &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
-      (_canUseNativeRuntime?.call() ?? true) &&
       _catalog.ready &&
       !busy &&
       character != null &&
@@ -976,7 +1872,8 @@ final class ChatViewModel extends ChangeNotifier
     final selectionAtLoad = ++_selectionEpoch;
     _settingsEpoch++;
     final pluginStopped = _cancelPluginGeneration();
-    if (_cancelMemorySummary() || pluginStopped) _notify();
+    final cardStopped = _cancelCardGeneration();
+    if (_cancelMemorySummary() || pluginStopped || cardStopped) _notify();
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);
@@ -1112,6 +2009,24 @@ final class ChatViewModel extends ChangeNotifier
     if (!_disposed && request.epoch == _previewEpoch) _previewEpoch++;
   }
 
+  /// 立即废弃旧预览；宿主也会在页面构建时替换，因此延后通知监听者。
+  void invalidateNativePluginInputs() {
+    if (_disposed) return;
+    _previewEpoch++;
+    scheduleMicrotask(_notify);
+  }
+
+  void _checkNativePromptSnapshot(ChatGenerationAttempt attempt) {
+    final used = _nativePromptSnapshots[attempt];
+    if (used == null || used.isEmpty) return;
+    final active = _nativePluginInjections?.call() ?? const [];
+    if (used.any(
+      (item) => !active.any((current) => identical(current, item)),
+    )) {
+      throw const ChatFailure(ChatFailureKind.interrupted);
+    }
+  }
+
   Future<ChatPromptPreview?> previewCurrentRequest(
     ChatPromptPreviewRequest request,
   ) async {
@@ -1125,7 +2040,11 @@ final class ChatViewModel extends ChangeNotifier
           ? ChatGenerationMode.send
           : ChatGenerationMode.retry,
     );
-    final inputs = await _loadPromptInputs(session, attempt, dryRun: request.dryRun);
+    final inputs = await _loadPromptInputs(
+      session,
+      attempt,
+      dryRun: request.dryRun,
+    );
     if (!isPromptPreviewCurrent(request)) return null;
     final compiled = await _compileResources(
       session,
@@ -1152,14 +2071,15 @@ final class ChatViewModel extends ChangeNotifier
       }
       if (!isPromptPreviewCurrent(request)) return null;
     }
-    final assembled = assembleBudgetedChatTurnRequest(
+    final assembled = _assembleNativeRequest(
       session: session,
       compiled: compiled,
       dryRun: request.dryRun,
       promptVariables: inputs.variables,
       memoryNote: inputs.memoryNote,
-          extraSystemText: inputs.tables.systemText,
-          extraNotes: inputs.tables.depthNotes,
+      extraSystemText: inputs.extraSystemText,
+      extraNotes: inputs.extraNotes,
+      injections: inputs.injections,
       modelContextTokens: modelContextTokens,
       sampling: previewSampling,
       defaultReplyTokens: _defaultMaxTokens,
@@ -1172,6 +2092,73 @@ final class ChatViewModel extends ChangeNotifier
       assembled: assembled,
     );
     return isPromptPreviewCurrent(request) ? result : null;
+  }
+
+  ChatAssembledRequest _assembleNativeRequest({
+    required ChatSession session,
+    required ChatTurnPlan compiled,
+    required List<NyxPromptInjection> injections,
+    ChatPromptDryRun? dryRun,
+    ChatPromptVariables? promptVariables,
+    DepthNote? memoryNote,
+    String? extraSystemText,
+    List<DepthNote> extraNotes = const [],
+    List<ChatMessage> trailing = const [],
+    int? modelContextTokens,
+    SamplingParameters? sampling,
+    int defaultReplyTokens = 1024,
+    int? maxRequestBytes,
+    bool throwOnExceeded = true,
+  }) {
+    final sorted = injections.indexed.toList()
+      ..sort((a, b) {
+        final order = a.$2.order.compareTo(b.$2.order);
+        return order == 0 ? a.$1.compareTo(b.$1) : order;
+      });
+    List<ChatMessage> at(NyxPromptPosition position) => [
+      for (final (_, item) in sorted)
+        if (item.position == position)
+          ChatMessage(
+            role: ChatMessageRole.values.byName(item.role),
+            content: item.content,
+          ),
+    ];
+    final before = at(NyxPromptPosition.beforePrompt);
+    final after = at(NyxPromptPosition.afterPrompt);
+    final assembled = assembleBudgetedChatTurnRequest(
+      session: session,
+      compiled: compiled,
+      dryRun: dryRun,
+      promptVariables: promptVariables,
+      memoryNote: memoryNote,
+      extraSystemText: extraSystemText,
+      extraNotes: extraNotes,
+      trailing: [...before, ...after, ...trailing],
+      modelContextTokens: modelContextTokens,
+      sampling: sampling,
+      defaultReplyTokens: defaultReplyTokens,
+      maxRequestBytes: maxRequestBytes,
+      throwOnExceeded: throwOnExceeded,
+    );
+    return ChatAssembledRequest(
+      messages: [
+        ...before,
+        ...assembled.messages.take(
+          assembled.messages.length -
+              before.length -
+              after.length -
+              trailing.length,
+        ),
+        ...after,
+        ...trailing,
+      ],
+      estimatedTokens: assembled.estimatedTokens,
+      keptHistoryMessages: assembled.keptHistoryMessages,
+      droppedHistoryMessages: assembled.droppedHistoryMessages,
+      droppedExampleBlocks: assembled.droppedExampleBlocks,
+      contextTokens: assembled.contextTokens,
+      budgetExceeded: assembled.budgetExceeded,
+    );
   }
 
   ChatVariableView _variableView(ChatSession session) => ChatVariableView(
@@ -1187,8 +2174,13 @@ final class ChatViewModel extends ChangeNotifier
     return _variableView(currentSession!).snapshot();
   }
 
-  ChatCompatibilityVariables? readCompatibilityVariables(ChatSession session, Set<String> keys) {
-    if (!identical(currentSession, session) || captureSettings() == null) return null;
+  ChatCompatibilityVariables? readCompatibilityVariables(
+    ChatSession session,
+    Set<String> keys,
+  ) {
+    if (!identical(currentSession, session) || captureSettings() == null) {
+      return null;
+    }
     return _variableView(session).compatibility(keys);
   }
 
@@ -1198,7 +2190,8 @@ final class ChatViewModel extends ChangeNotifier
     if (token == null || session == null) return;
     final read = ++_variableRead;
     final shared = await _variableReader.load(session.character);
-    if (read != _variableRead || !identical(currentSession, session) ||
+    if (read != _variableRead ||
+        !identical(currentSession, session) ||
         !isSettingsCurrent(token)) {
       return;
     }
@@ -1206,31 +2199,160 @@ final class ChatViewModel extends ChangeNotifier
     _notify();
   }
 
-  Future<({ChatPromptVariables variables, DepthNote? memoryNote,
-      TablePromptContribution tables})> _loadPromptInputs(
+  Future<
+    ({
+      ChatPromptVariables variables,
+      DepthNote? memoryNote,
+      String? extraSystemText,
+      List<DepthNote> extraNotes,
+      List<NyxPromptInjection> injections,
+    })
+  >
+  _loadPromptInputs(
     ChatSession session,
     ChatGenerationAttempt attempt, {
     ChatPromptDryRun? dryRun,
+    bool includeNativePlugins = true,
   }) async {
+    // 在任何异步读取前冻结本轮使用的原生插件输入。
+    final native = includeNativePlugins && session.id == sessionId;
+    final nativePrompts = List<String>.unmodifiable(
+      native ? _nativePluginPrompts?.call() ?? const [] : const [],
+    );
+    final nativeInjections = List<NyxPromptInjection>.unmodifiable(
+      native ? _nativePluginInjections?.call() ?? const [] : const [],
+    );
+    if (native) {
+      _nativePromptSnapshots[attempt] = nativeInjections;
+    }
+    final nativeVariables = VariableValues(
+      native ? _nativePluginVariables?.call() ?? const {} : const {},
+    );
     final memory = loadChatMemoryNote(_memory, session.id);
     final shared = await _variableReader.load(session.character);
     final note = await memory;
+    List<TableDocument> tableDocuments = const [];
+    try {
+      tableDocuments = await _tables?.listTables(session.id) ?? const [];
+    } on MissingPluginException {
+      // Unit tests and unsupported runtimes may not have a SQLite plugin.
+    } on SqliteStoreException {
+      // A local store failure must not prevent ordinary chat.
+    } on TableRepositoryException {
+      // Invalid, damaged or unavailable table data contributes nothing.
+    } on UnsupportedError {
+      // Unsupported storage contributes nothing.
+    } catch (_) {
+      // Repository-specific failures also degrade to an empty table set.
+    }
+    final tableMessages = session.messageStream;
+    final activeSwipesByMessageId = <String, int>{
+      for (final message in tableMessages.messages)
+        if (!message.hidden) message.id: message.swipeId,
+    };
+    // 新候选尚未加入消息流；重试和重 roll 不注入被替换回复的表格事实。
+    if (!attempt.isContinuation && attempt.retryId != null) {
+      for (final link in tableMessages.turnLinks) {
+        if (link.state.id == attempt.retryId) {
+          activeSwipesByMessageId.remove(link.assistantMessageId);
+        }
+      }
+    }
     final tables = const TablePromptFormatter().format(
-      await _tables?.listTables(session.id) ?? const [],
+      tableDocuments,
+      activeSwipesByMessageId: activeSwipesByMessageId,
     );
-    final snapshot = ChatVariableView(session, shared).snapshot(
-      beforeTurnId: attempt.isContinuation ? null : attempt.retryId,
-    );
+    var snapshot = ChatVariableView(
+      session,
+      shared,
+    ).snapshot(beforeTurnId: attempt.isContinuation ? null : attempt.retryId);
+    if (nativeVariables.entries.isNotEmpty) {
+      final address = VariableAddress.chat(session.id);
+      snapshot = VariableSnapshot.fromValues(
+        revision: snapshot.revision,
+        values: {
+          ...snapshot.values,
+          address: VariableValues({
+            ...?snapshot.values[address]?.entries,
+            ...nativeVariables.entries,
+          }),
+        },
+      );
+    }
+    ChatRuleEvaluation? ruleEvaluation;
+    final ruleRepository = _rules;
+    if (ruleRepository != null) {
+      try {
+        final stored = await ruleRepository.loadPack(session.id);
+        if (stored != null) {
+          final targetTurn = attempt.retryId == null
+              ? null
+              : session.turns
+                    .where((turn) => turn.id == attempt.retryId)
+                    .firstOrNull;
+          ruleEvaluation = ChatRuleEvaluation.beforeSend(
+            pack: stored.pack,
+            session: session,
+            snapshot: snapshot,
+            text: attempt.text,
+            swipeIndex: targetTurn?.selectedReply ?? 0,
+          );
+        }
+      } on MissingPluginException {
+        // Missing sqflite in tests degrades to ordinary prompt assembly.
+      } on SqliteStoreException {
+        // A local store failure must not prevent ordinary chat.
+      } on UnsupportedError {
+        // Unsupported storage contributes nothing.
+      } catch (_) {
+        // Invalid or unavailable rule data is ignored for this attempt.
+      }
+    }
+    attempt.nativeRules = ruleEvaluation;
     return (
       variables: ChatPromptVariables(
-        snapshot: snapshot,
+        snapshot:
+            ruleEvaluation?.promptSnapshot(snapshot, session.id) ?? snapshot,
         sessionId: session.id,
         characterId: session.character.id,
         context: dryRun?.macros ?? session.macros,
       ),
       memoryNote: note,
-      tables: tables,
+      injections: nativeInjections,
+      extraSystemText: _systemPromptContributions(
+        tables,
+        ruleEvaluation,
+        nativePrompts,
+      ),
+      extraNotes: [
+        ...tables.depthNotes,
+        ...?ruleEvaluation?.depthNotes,
+        for (final injection in nativeInjections)
+          if (injection.position == NyxPromptPosition.inChat)
+            (
+              depth: injection.depth,
+              order: injection.order,
+              role: PromptRole.values.byName(injection.role),
+              text: injection.content,
+            ),
+      ],
     );
+  }
+
+  String? _systemPromptContributions(
+    TablePromptContribution tables,
+    ChatRuleEvaluation? rules,
+    List<String> nativePrompts,
+  ) {
+    final before = rules?.systemText(RulePromptPosition.beforeSystem);
+    final after = rules?.systemText(RulePromptPosition.afterSystem);
+    final contributions = [
+      if (before != null && before.trim().isNotEmpty) before,
+      if (tables.systemText.trim().isNotEmpty) tables.systemText,
+      if (after != null && after.trim().isNotEmpty) after,
+      ...nativePrompts.where((text) => text.trim().isNotEmpty),
+    ];
+    return contributions.isEmpty ? null : contributions.join('\n');
   }
 
   void _notify() {
@@ -1238,16 +2360,22 @@ final class ChatViewModel extends ChangeNotifier
     final summary = _memorySummary;
     if (summary != null && !summary.isCurrent()) _cancelMemorySummary();
     final plugin = _pluginGeneration;
-    if (plugin != null && !plugin.isCurrent(plugin.scope)) _cancelPluginGeneration();
+    if (plugin != null && !plugin.isCurrent(plugin.scope)) {
+      _cancelPluginGeneration();
+    }
+    final card = _cardGeneration;
+    if (card != null && !card.isCurrent) _cancelCardGeneration();
     final session = currentSession;
     if (_tableSessionId != session?.id) {
       _tableSessionId = session?.id;
       unawaited(_tableChanges?.cancel());
-      _tableChanges = session == null ? null : _tables?.watchChanges(session.id).listen((_) {
-        if (_disposed || sessionId != session.id) return;
-        _previewEpoch++;
-        _notify();
-      });
+      _tableChanges = session == null
+          ? null
+          : _tables?.watchChanges(session.id).listen((_) {
+              if (_disposed || sessionId != session.id) return;
+              _previewEpoch++;
+              _notify();
+            });
     }
     if (!identical(session, _variableSession)) {
       _variableSession = session;
@@ -1259,7 +2387,8 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   void setDraft(String value) {
-    if (_disposed ||
+    if (_committingCardScript ||
+        _disposed ||
         _writesFrozen ||
         _retiredAfterRestore ||
         !_catalog.ready ||
@@ -1477,48 +2606,130 @@ final class ChatViewModel extends ChangeNotifier
         !_retiredAfterRestore &&
         _catalog.ready &&
         request == _selectionEpoch;
+    CharacterCard? admitted;
     void create(CharacterCard latest) {
       if (!current() || latest.id != selected.id) return;
-      _startNewSession(latest, consumeUnselectedDraft: consumeUnselectedDraft);
+      admitted = latest;
     }
 
     if (!selected.isLibraryManaged) {
       create(selected);
-      return;
+    } else {
+      try {
+        final repository = _characters;
+        final available =
+            repository != null &&
+            await repository.withAvailableImported(selected.id, create);
+        if (current() && !available) {
+          characterSelectionError = '角色已移除或不可用，请重新选择。';
+          _notify();
+        }
+      } on Exception {
+        if (current()) {
+          characterSelectionError = '无法读取角色，请重新选择后重试。';
+          _notify();
+        }
+      }
     }
-    try {
-      final repository = _characters;
-      final available =
-          repository != null &&
-          await repository.withAvailableImported(selected.id, create);
-      if (current() && !available) {
-        characterSelectionError = '角色已移除或不可用，请重新选择。';
-        _notify();
-      }
-    } on Exception {
-      if (current()) {
-        characterSelectionError = '无法读取角色，请重新选择后重试。';
-        _notify();
-      }
+    final latest = admitted;
+    if (latest != null && current()) {
+      await _startNewSession(
+        latest,
+        consumeUnselectedDraft: consumeUnselectedDraft,
+        request: request,
+      );
     }
   }
 
-  void _startNewSession(
+  Future<void> _startNewSession(
     CharacterCard selected, {
     required bool consumeUnselectedDraft,
-  }) {
+    required int request,
+  }) async {
     if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
       return;
     }
+    // Frontend metadata is not a regex capability: a library card can carry
+    // ordinary text-only scoped rules without any HTML or helper scripts.
+    if ((!selected.hasEmbeddedScripts && !selected.isLibraryManaged) ||
+        resources == null) {
+      _createNewSession(
+        selected,
+        consumeUnselectedDraft: consumeUnselectedDraft,
+      );
+      return;
+    }
+    final rules = await _characterScopedRegexRules(selected);
+    bool current() => !_disposed && !_writesFrozen && !_retiredAfterRestore &&
+        _catalog.ready && request == _selectionEpoch;
+    if (!current()) return;
+    final next = _catalog.create(selected,
+      characterRegexRuleIds: rules.map((rule) => rule.id), publish: false);
+    _personas.apply([next]);
+    try {
+      await prepareChatOpening(session: next, rules: rules, matcher: _regexMatcher);
+    } on Object {
+      if (current()) {
+        characterSelectionError = '无法处理开场正则，请检查规则后重试。';
+        _notify();
+      }
+      return;
+    }
+    if (!current()) return;
+    _createNewSession(
+      selected,
+      consumeUnselectedDraft: consumeUnselectedDraft,
+      prepared: next,
+    );
+  }
+
+  void _createNewSession(
+    CharacterCard selected, {
+    required bool consumeUnselectedDraft,
+    ChatSession? prepared,
+  }) {
     _settingsEpoch++;
     final previous = currentSession;
     _stop(notify: false);
     if (previous != null) unawaited(_saveStable(previous));
-    final next = _catalog.create(selected);
+    final next = prepared ?? _catalog.create(selected, publish: false);
+    _catalog.publishCreated(next);
     _personas.apply([next]);
     if (consumeUnselectedDraft) _transferDraft(next, true);
     unawaited(_trackWrite(_persistence.save(next)));
     _notify();
+  }
+
+  Future<List<RegexRule>> _characterScopedRegexRules(
+    CharacterCard character,
+  ) async {
+    final repository = resources;
+    if (repository == null ||
+        (!character.hasEmbeddedScripts && !character.isLibraryManaged)) {
+      return const [];
+    }
+    try {
+      final catalog = await repository.read();
+      final ordered =
+          [
+            for (final rule in catalog.regexRules)
+              if (rule.scriptType == RegexScriptType.scoped &&
+                  rule.enabled &&
+                  rule.canExecute &&
+                  characterRegexRuleIndex(character.id, rule.id) != null)
+                rule,
+          ]..sort(
+            (a, b) => characterRegexRuleIndex(
+              character.id,
+              a.id,
+            )!.compareTo(characterRegexRuleIndex(character.id, b.id)!),
+          );
+      // 补导入可能改变目录顺序；新会话仍遵守原卡规则顺序，不改已有会话的选择。
+      return ordered.take(32).toList(growable: false);
+    } on Exception {
+      // A missing catalog must never prevent opening a new conversation.
+      return const [];
+    }
   }
 
   void _transferDraft(ChatSession session, bool wasUnselected) {
@@ -1673,7 +2884,9 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final session = currentSession!;
-    session.replaceMessageStream(session.messageStream.removeSelectedReply(target.turn!.id));
+    session.replaceMessageStream(
+      session.messageStream.removeSelectedReply(target.turn!.id),
+    );
     session.failure = session.turns.last.failure;
     _changed(session, immediate: true);
     _notify();
@@ -1729,7 +2942,8 @@ final class ChatViewModel extends ChangeNotifier
       final earlierSave = _acceptanceSaves[attempt.session.id];
       if (earlierSave != null) await earlierSave;
       if (!_current(attempt)) return;
-      if (previous != null && !identical(attempt.session.turns.lastOrNull, previous)) {
+      if (previous != null &&
+          !identical(attempt.session.turns.lastOrNull, previous)) {
         // A rollback can also restore a different candidate under the same turn ID.
         _attempt = null;
         _notify();
@@ -1770,7 +2984,10 @@ final class ChatViewModel extends ChangeNotifier
       final inputs = await _loadPromptInputs(session, attempt);
       if (!_current(attempt)) return;
       final compiled = await _compileResources(
-        session, attempt, previous, promptVariables: inputs.variables,
+        session,
+        attempt,
+        previous,
+        promptVariables: inputs.variables,
       );
       if (!_current(attempt)) return;
       if (attempt.isImpersonation) {
@@ -1780,18 +2997,20 @@ final class ChatViewModel extends ChangeNotifier
         attempt.sampling = session.samplingOverrides.apply(
           _resolveSampling(compiled.preset?.sampling),
         );
-        attempt.messages = assembleChatTurnRequest(
+        attempt.messages = _assembleNativeRequest(
           session: session,
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
-          extraSystemText: inputs.tables.systemText,
-          extraNotes: inputs.tables.depthNotes,
+          extraSystemText: inputs.extraSystemText,
+          extraNotes: inputs.extraNotes,
+          injections: inputs.injections,
           modelContextTokens: configuration.contextTokens,
           sampling: attempt.sampling,
           defaultReplyTokens: _defaultMaxTokens,
           maxRequestBytes: _maxRequestBytes,
-        );
+        ).messages;
+        _checkNativePromptSnapshot(attempt);
         await _runner.run(
           attempt: attempt,
           isCurrent: () => _current(attempt),
@@ -1807,6 +3026,9 @@ final class ChatViewModel extends ChangeNotifier
           },
           onComplete: () {
             if (_current(attempt)) {
+              _consumeNativePluginEphemeral?.call(
+                _nativePromptSnapshots[attempt] ?? const [],
+              );
               _attempt = null;
               _notify();
             }
@@ -1885,28 +3107,31 @@ final class ChatViewModel extends ChangeNotifier
       // Resources read the conversation alone; the prompts around it are
       // laid out only now, by the preset in effect, with token/byte budget pruning.
       try {
-        attempt.messages = assembleChatTurnRequest(
+        attempt.messages = _assembleNativeRequest(
           session: session,
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
-          extraSystemText: inputs.tables.systemText,
-          extraNotes: inputs.tables.depthNotes,
+          extraSystemText: inputs.extraSystemText,
+          extraNotes: inputs.extraNotes,
+          injections: inputs.injections,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
           maxRequestBytes: _maxRequestBytes,
-          trailing: attempt.isContinuation ? [
-            const ChatMessage(
-              role: ChatMessageRole.system,
-              content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
-            ),
-            ChatMessage(
-              role: ChatMessageRole.assistant,
-              content: attempt.continuationPrefix,
-            ),
-          ] : const [],
-        );
+          trailing: attempt.isContinuation
+              ? [
+                  const ChatMessage(
+                    role: ChatMessageRole.system,
+                    content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
+                  ),
+                  ChatMessage(
+                    role: ChatMessageRole.assistant,
+                    content: attempt.continuationPrefix,
+                  ),
+                ]
+              : const [],
+        ).messages;
       } on ChatRequestBudgetExceeded {
         if (attempt.previousTurn == null) {
           session.turns.removeWhere((t) => t.id == id);
@@ -1951,6 +3176,7 @@ final class ChatViewModel extends ChangeNotifier
       if (!_current(attempt)) {
         return;
       }
+      _checkNativePromptSnapshot(attempt);
       await _runner.run(
         attempt: attempt,
         isCurrent: () => _current(attempt),
@@ -1987,14 +3213,19 @@ final class ChatViewModel extends ChangeNotifier
         };
         _fail(attempt, kind, ChatTurnStatus.failed);
       }
-    } catch (_) {
+    } on ChatFailure catch (failure) {
+      if (_current(attempt)) {
+        _fail(attempt, failure.kind, ChatTurnStatus.failed);
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Chat generation preparation failed: $error\n$stackTrace');
       if (_current(attempt)) {
         _fail(attempt, ChatFailureKind.connectionLoad, ChatTurnStatus.failed);
       }
     }
   }
 
-  Future<KernelGenerationInput> _preparePluginGeneration(
+  Future<KernelGenerationInput> _prepareAuxiliaryGeneration(
     ChatSession session, {
     required int revision,
     required String input,
@@ -2015,40 +3246,64 @@ final class ChatViewModel extends ChangeNotifier
         ),
         cursors: session.routingCursors,
       );
-      if (allocation == null) throw const ChatFailure(ChatFailureKind.notConfigured);
+      if (allocation == null) {
+        throw const ChatFailure(ChatFailureKind.notConfigured);
+      }
       if (raw != null) {
         // 显式顺序不读取角色提示词、历史、记忆或世界书。路由始终由宿主选择。
-        final sampling = session.samplingOverrides.apply(_resolveSampling(null));
+        final sampling = session.samplingOverrides.apply(
+          _resolveSampling(null),
+        );
         final budget = ChatRequestBudget(
           contextTokens: configuration.contextTokens,
-          replyTokens: sampling.omitMaxTokens ? 0 : sampling.maxTokens ?? _defaultMaxTokens,
+          replyTokens: sampling.omitMaxTokens
+              ? 0
+              : sampling.maxTokens ?? _defaultMaxTokens,
           maxRequestBytes: _maxRequestBytes,
         );
         final tokens = budget.promptTokens;
         final bytes = budget.maxRequestBytes;
-        if ((tokens != null && estimateRequestTokens(raw.map((m) => m.content)) > tokens) ||
+        if ((tokens != null &&
+                estimateRequestTokens(raw.map((m) => m.content)) > tokens) ||
             (bytes != null && estimateChatRequestBytes(raw) > bytes)) {
           throw const ChatFailure(ChatFailureKind.requestTooLarge);
         }
         return KernelGenerationInput(
-          revision: revision, plan: allocation.plan, messages: const [], sampling: sampling,
+          revision: revision,
+          plan: allocation.plan,
+          messages: const [],
+          sampling: sampling,
         );
       }
       final personasRead = await _personas.refresh();
       checkCurrent();
-      if (!personasRead) throw const ChatFailure(ChatFailureKind.personaUnavailable);
+      if (!personasRead) {
+        throw const ChatFailure(ChatFailureKind.personaUnavailable);
+      }
       final snapshot = ChatSession.fromSnapshot(session.snapshot());
       _personas.apply([snapshot]);
-      final attempt = ChatGenerationAttempt(session: snapshot, text: input, retryId: null);
-      final inputs = await _loadPromptInputs(snapshot, attempt);
+      final attempt = ChatGenerationAttempt(
+        session: snapshot,
+        text: input,
+        retryId: null,
+      );
+      final inputs = await _loadPromptInputs(
+        snapshot,
+        attempt,
+        includeNativePlugins: false,
+      );
       checkCurrent();
       final compiled = await _compileResources(
-        snapshot, attempt, null,
+        snapshot,
+        attempt,
+        null,
         promptVariables: inputs.variables,
         includeUserInput: input.isNotEmpty,
       );
       checkCurrent();
-      final sampling = snapshot.samplingOverrides.apply(_resolveSampling(compiled.preset?.sampling));
+      final sampling = snapshot.samplingOverrides.apply(
+        _resolveSampling(compiled.preset?.sampling),
+      );
       return KernelGenerationInput(
         revision: revision,
         plan: allocation.plan,
@@ -2058,8 +3313,8 @@ final class ChatViewModel extends ChangeNotifier
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
-          extraSystemText: inputs.tables.systemText,
-          extraNotes: inputs.tables.depthNotes,
+          extraSystemText: inputs.extraSystemText,
+          extraNotes: inputs.extraNotes,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
@@ -2070,8 +3325,10 @@ final class ChatViewModel extends ChangeNotifier
       throw const ChatFailure(ChatFailureKind.requestTooLarge);
     } on ChatResourceCompileException catch (failure) {
       throw ChatFailure(switch (failure.kind) {
-        ChatResourceCompileFailureKind.missing => ChatFailureKind.resourcesUnavailable,
-        ChatResourceCompileFailureKind.changed => ChatFailureKind.resourcesChanged,
+        ChatResourceCompileFailureKind.missing =>
+          ChatFailureKind.resourcesUnavailable,
+        ChatResourceCompileFailureKind.changed =>
+          ChatFailureKind.resourcesChanged,
         _ => ChatFailureKind.resourceProcessing,
       });
     } on ModelConfigurationFailure catch (failure) {
@@ -2100,9 +3357,47 @@ final class ChatViewModel extends ChangeNotifier
       variables: promptVariables.macros,
       templateVariables: promptVariables.template,
     );
-    final messages = includeUserInput ? history : history.sublist(0, history.length - 1);
-    final messageCount = session.worldbookMessageCountFor(messageBoundary) -
-        (includeUserInput ? 0 : 1);
+    final stream = session.messageStream;
+    final openingHistory = session.historyFor(
+      ChatTurn(
+        id: session.turns.firstOrNull?.id ?? '__opening__',
+        userText: '',
+      ),
+      variables: promptVariables.macros,
+      templateVariables: promptVariables.template,
+    );
+    final expandedOpening = openingHistory.length > 1
+        ? openingHistory.first.content
+        : '';
+    final boundary = stream.turnLinks
+        .where((link) => link.state.id == previous?.id)
+        .firstOrNull;
+    final stopIndex = boundary == null
+        ? stream.messages.length
+        : stream.indexOfId(boundary.userMessageId);
+    final unfinished = <String>{
+      for (final link in stream.turnLinks)
+        if (link.state.status != ChatTurnStatus.complete) ...[
+          link.userMessageId,
+          link.assistantMessageId,
+        ],
+    };
+    final messages = <ChatMessage>[
+      for (final record in stream.messages.take(stopIndex))
+        if (!record.hidden &&
+            record.mes.isNotEmpty &&
+            !unfinished.contains(record.id) &&
+            (record.id != stream.openingMessageId ||
+                expandedOpening.isNotEmpty))
+          ChatMessage(
+            role: record.role,
+            content: record.id == stream.openingMessageId
+                ? expandedOpening
+                : record.mes,
+          ),
+      if (includeUserInput) history.last,
+    ];
+    final messageCount = stopIndex + (includeUserInput ? 1 : 0);
     var seed = messageCount;
     for (final unit in session.id.codeUnits) {
       seed = (seed * 31 + unit) & 0x7fffffff;
@@ -2209,6 +3504,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatFailureKind kind,
     ChatTurnStatus status,
   ) {
+    debugPrint('chat generation failed: $kind');
     if (!_current(attempt)) return;
     if (attempt.isImpersonation) {
       _attempt = null;
@@ -2241,11 +3537,19 @@ final class ChatViewModel extends ChangeNotifier
       completedTurn,
       prefix: attempt.continuationPrefix,
     );
+    try {
+      attempt.nativeRules?.complete(session, completedTurn);
+    } catch (_) {
+      // Rule state is auxiliary and must never turn a successful reply into failure.
+    }
     _completedReplyTurnIdBySession[session.id] = completedTurn.id;
     _completedReplySerialBySession.update(
       session.id,
       (serial) => serial + 1,
       ifAbsent: () => 1,
+    );
+    _consumeNativePluginEphemeral?.call(
+      _nativePromptSnapshots[attempt] ?? const [],
     );
     // The app restored this draft for a reply that is now regenerated. Text
     // typed since then has already dropped the marker and stays untouched.
@@ -2270,9 +3574,10 @@ final class ChatViewModel extends ChangeNotifier
 
   void _stop({required bool notify, bool persist = true}) {
     final stoppedPlugin = _cancelPluginGeneration();
+    final stoppedCard = _cancelCardGeneration();
     final attempt = _attempt;
     if (attempt == null) {
-      if (stoppedPlugin && notify) _notify();
+      if ((stoppedPlugin || stoppedCard) && notify) _notify();
       return;
     }
     _attempt = null;
@@ -2406,14 +3711,9 @@ final class ChatViewModel extends ChangeNotifier
   /// 只有持有冻结租约的操作可写入最后一个检查点。
   Future<bool> flush() => _flush();
 
-  Future<bool> _flush({
-    bool forBackup = false,
-    bool forRuntimeSwitch = false,
-  }) async {
+  Future<bool> _flush({bool forBackup = false}) async {
     bool blocked() =>
-        _retiredAfterRestore ||
-        (_backupWritesFrozen && !forBackup) ||
-        (_runtimeSwitch != null && !forRuntimeSwitch);
+        _retiredAfterRestore || (_backupWritesFrozen && !forBackup);
     if (blocked()) {
       return false;
     }
@@ -2482,7 +3782,6 @@ final class ChatViewModel extends ChangeNotifier
 
   @override
   Future<void> drainForBackup() async {
-    await _runtimeSwitch?.future;
     if (!_backupWritesFrozen || _retiredAfterRestore) {
       return;
     }
@@ -2541,6 +3840,9 @@ final class ChatViewModel extends ChangeNotifier
     }
     _disposeStarted = true;
     _disposed = true;
+    for (final cancel in _nativeRawOperations.toList()) {
+      cancel();
+    }
     _previewEpoch++;
     unawaited(_resourcePreviewChanges?.cancel());
     unawaited(_tableChanges?.cancel());

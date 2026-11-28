@@ -1,4 +1,4 @@
-// 展开名字、角色字段、时间、随机、变量宏，并按当前请求提供的命名世界书插槽取值。
+// 安全展开名字、角色字段、请求模型与输入、词元上限、时间和变量宏，并读取命名世界书插槽。
 import 'dart:math';
 
 import '../models/macro_context.dart';
@@ -18,6 +18,9 @@ import 'template_evaluator.dart';
 /// text-only MacroContext. It owns write permission and persistence scheduling.
 /// [outlets] supplies this attempt's final worldbook text. Null leaves outlet
 /// macros untouched; an empty map resolves them to empty during activation.
+/// Model/input are literal context data, not executable macro/template source.
+/// Conditions use the existing bounded EJS subset via [templateVariables];
+/// variable macros require the caller's explicit [variables] resolver.
 String expandMacros(
   String text,
   MacroContext context, {
@@ -26,22 +29,20 @@ String expandMacros(
   Map<String, String>? outlets,
   Map<String, Object?>? templateVariables,
 }) {
+  if (text.length > _Expansion.maxOutputLength) return text;
   if (templateVariables != null && text.contains('<%')) {
     text = const TemplateEvaluator().evaluate(text, templateVariables);
   }
   if (!_mayContainMacros.hasMatch(text)) {
     return text;
   }
-  if (outlets != null) {
-    text = text.replaceAllMapped(
-      RegExp(r'\{\{\s*outlet::(.*?)\s*\}\}', caseSensitive: false),
-      (match) {
-        final outlet = match[1]!.trim();
-        return outlets[outlet] ?? '';
-      },
-    );
-  }
-  return _Expansion(context, _modernize(text), onValue, variables, outlets).run();
+  return _Expansion(
+    context,
+    _modernize(text),
+    onValue,
+    variables,
+    outlets,
+  ).run();
 }
 
 final _mayContainMacros = RegExp(
@@ -53,10 +54,7 @@ final _legacyChar = RegExp('<(?:bot|char)>', caseSensitive: false);
 final _legacyTime = RegExp(r'\{\{time_(UTC[+-]\d+)\}\}', caseSensitive: false);
 final _name = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*');
 final _digits = RegExp(r'^\d+$');
-final _trimMarker = RegExp(
-  r'(?:\r?\n)*\{\{trim\}\}(?:\r?\n)*',
-  caseSensitive: false,
-);
+final _trimMarker = RegExp(r'\{\{trim\}\}', caseSensitive: false);
 final _utcOffset = RegExp(r'^UTC([+-]\d{1,2})$', caseSensitive: false);
 final _diceFormula = RegExp(
   r'^(\d*)d(\d+)(?:([+-])(\d+))?$',
@@ -84,7 +82,13 @@ String _modernize(String text) => text
     .replaceAll(_legacyChar, '{{char}}');
 
 final class _Expansion {
-  _Expansion(this.context, this.source, this.onValue, this.variables, this.outlets);
+  _Expansion(
+    this.context,
+    this.source,
+    this.onValue,
+    this.variables,
+    this.outlets,
+  );
 
   /// Nested values and arguments deeper than this stay unexpanded.
   static const maxDepth = 12;
@@ -109,12 +113,14 @@ final class _Expansion {
           ? _RepeatableRandom(_hash('${context.stableSeed}\n$source'))
           : Random());
 
-  String run() => _expand(source, 0, '')
-      .replaceAll(_trimMarker, '')
-      .replaceAll(r'\{\{', '{{')
-      .replaceAll(r'\}\}', '}}');
+  String run() =>
+      _stripTrim(_expand(source, 0, ''))
+          .replaceAll(r'\{\{', '{{')
+          .replaceAll(r'\}\}', '}}');
 
   String _expand(String text, int depth, String path) {
+    if (text.length > maxOutputLength) return '';
+    if (depth > maxDepth || _evaluations >= maxEvaluations) return text;
     final closes = _pairs(text);
     if (closes.isEmpty) {
       return text;
@@ -139,7 +145,12 @@ final class _Expansion {
         depth,
         '$path/$open',
       );
-      output.write(value ?? text.substring(open, close + 2));
+      final rendered = value ?? text.substring(open, close + 2);
+      if (output.length + rendered.length + text.length - close - 2 >
+          maxOutputLength) {
+        return text;
+      }
+      output.write(rendered);
       index = close + 2;
     }
     output.write(text.substring(index));
@@ -179,8 +190,8 @@ final class _Expansion {
     }
     final match = _name.firstMatch(content);
     final name = match?[0]!.toLowerCase();
-    final variableMacro = variables != null &&
-        variableMacroArgumentCounts.containsKey(name);
+    final variableMacro =
+        variables != null && variableMacroArgumentCounts.containsKey(name);
     final rest = match == null
         ? ''
         : (variableMacro ? body.trimLeft() : content).substring(match.end);
@@ -244,6 +255,15 @@ final class _Expansion {
     return switch (name) {
       'user' || 'notchar' => context.userName,
       'char' || 'group' || 'charifnotgroup' => context.charName,
+      'model' => context.values[MacroValue.model] ?? '',
+      'input' =>
+        context.values[MacroValue.input] ??
+            context.values[MacroValue.lastUserMessage] ??
+            '',
+      'maxprompt' ||
+      'maxprompttokens' => _tokenLimit(MacroValue.maxPrompt, 'maxPrompt'),
+      'maxresponse' ||
+      'maxresponsetokens' => _tokenLimit(MacroValue.maxResponse, 'maxResponse'),
       'comment' || 'noop' => '',
       'newline' => '\n' * _count(argument()),
       'space' => ' ' * _count(argument()),
@@ -253,15 +273,54 @@ final class _Expansion {
       'random' => _choose(arguments, depth, path, stable: false),
       'pick' => _choose(arguments, depth, path, stable: true),
       'roll' => _roll(argument()),
+      // ST 的公开 messageId 是当前数组位置，由调用者显式注入，不能猜测稳定 ID。
+      'lastmessageid' => _lastMessageId(),
       'time' => _time(argument()),
-      'outlet' => outlets == null || arguments.length != 1
-          ? null : outlets![argument()] ?? '',
+      'outlet' =>
+        outlets == null || arguments.length != 1
+            ? null
+            : _outlet(argument(), depth, path),
       'isotime' => _clock(context.now()),
       'date' => _date(context.now()),
       'isodate' => _isoDate(context.now()),
       'weekday' => _weekdays[context.now().weekday - 1],
       _ => _value(name, depth, path),
     };
+  }
+
+  String _tokenLimit(String canonical, String camelCase) {
+    final value = (context.values[canonical] ?? context.values[camelCase])
+        ?.trim();
+    if (value == null ||
+        value.length > 16 ||
+        !RegExp(r'^(?:0|[1-9][0-9]*)$').hasMatch(value)) {
+      return '';
+    }
+    return value;
+  }
+
+  String _lastMessageId() {
+    final value =
+        context.values['lastmessageid'] ?? context.values['lastMessageId'];
+    if (value == null ||
+        value.length > 16 ||
+        !RegExp(r'^(?:-1|0|[1-9][0-9]*)$').hasMatch(value)) {
+      return '';
+    }
+    return value;
+  }
+
+  String? _outlet(String name, int depth, String path) {
+    final value = outlets![name];
+    if (value == null) return '';
+    if (value.length > maxOutputLength) return null;
+    final key = 'outlet::$name';
+    if (!_active.add(key)) return '';
+    try {
+      return _expand(_modernize(value), depth + 1, '$path@$key');
+    } finally {
+      _active.remove(key);
+    }
   }
 
   String? _value(String name, int depth, String path) {
@@ -380,6 +439,34 @@ final class _Expansion {
     }
     return hash;
   }
+}
+
+// 只扫描标记与相邻换行一次，避免长串换行在未命中 trim 时触发正则回溯。
+String _stripTrim(String text) {
+  final result = StringBuffer();
+  var cursor = 0;
+  for (final marker in _trimMarker.allMatches(text)) {
+    var start = marker.start;
+    while (start > cursor && text.codeUnitAt(start - 1) == 10) {
+      start--;
+      if (start > cursor && text.codeUnitAt(start - 1) == 13) start--;
+    }
+    result.write(text.substring(cursor, start));
+    cursor = marker.end;
+    while (cursor < text.length) {
+      if (text.codeUnitAt(cursor) == 10) {
+        cursor++;
+      } else if (text.codeUnitAt(cursor) == 13 &&
+          cursor + 1 < text.length &&
+          text.codeUnitAt(cursor + 1) == 10) {
+        cursor += 2;
+      } else {
+        break;
+      }
+    }
+  }
+  result.write(text.substring(cursor));
+  return result.toString();
 }
 
 /// Xorshift generator whose sequence depends on the seed alone, never on the

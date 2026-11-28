@@ -99,6 +99,7 @@ final class VariableStore {
     }
     Object? value = table;
     for (final segment in segments) {
+      VariableValues.checkKey(segment);
       if (hideMetadata && segment.startsWith(r'$')) {
         return null;
       }

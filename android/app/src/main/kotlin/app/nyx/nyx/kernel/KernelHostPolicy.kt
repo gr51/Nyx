@@ -2,6 +2,22 @@
 package app.nyx.nyx.kernel
 
 import java.net.URI
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+
+// 先完成有界读取再创建响应，避免 WebView 持有未关闭的资产流或读取超限文件。
+internal fun readKernelAsset(stream: InputStream): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = stream.read(buffer, 0, minOf(buffer.size, MAX_KERNEL_ASSET_BYTES - output.size() + 1))
+        if (count < 0) return output.toByteArray()
+        if (count == 0 || output.size() + count > MAX_KERNEL_ASSET_BYTES) throw KernelHostRejection("limit")
+        output.write(buffer, 0, count)
+    }
+}
+
+internal const val MAX_KERNEL_ASSET_BYTES = 4 * 1024 * 1024
 
 internal class KernelHostRejection(val code: String) : RuntimeException("Kernel rejected")
 
@@ -107,7 +123,7 @@ internal class KernelRunHistory {
 internal class KernelAssetPolicy(val host: String) {
     val page = "https://$host/bootstrap.html"
     fun asset(url: String, method: String, mainFrame: Boolean, hasCookie: Boolean): String? {
-        if (method != "GET" || hasCookie) {
+        if (method != "GET" || hasCookie || url.length > 512) {
             return null
         }
         val uri = try { URI(url) } catch (_: Exception) { return null }

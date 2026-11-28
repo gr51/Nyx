@@ -1,6 +1,7 @@
 // 严格解析插件清单并校验字段、ABI、有限权限与跨平台安全相对路径。
 import 'dart:convert';
 
+import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_manifest.dart';
 import '../../domain/models/plugin_package.dart';
@@ -59,15 +60,30 @@ abstract final class PluginManifestCodec {
         'entry',
         'capabilities',
       };
-      const allowed = {...requiredKeys, 'css', 'assets'};
+      const commonOptional = {'css', 'assets'};
+      const abiV2Optional = {
+        'minAppVersion',
+        'contributions',
+        'slots',
+        'settingsSchema',
+      };
+      final abiVersion = value['abiVersion'];
+      final allowed = {
+        ...requiredKeys,
+        ...commonOptional,
+        if (abiVersion == PluginApi.abiVersionV2) ...abiV2Optional,
+      };
       if (!requiredKeys.every(value.containsKey) ||
           value.keys.any((key) => !allowed.contains(key))) {
         _fail('manifest', '插件清单包含未知或缺失字段');
       }
       if (value['schemaVersion'] is! int ||
           value['schemaVersion'] != 1 ||
-          value['abiVersion'] is! int ||
-          value['abiVersion'] != PluginApi.abiVersion) {
+          abiVersion is! int ||
+          !{
+            PluginApi.abiVersion,
+            PluginApi.abiVersionV2,
+          }.contains(abiVersion)) {
         _fail('abi', '不支持此插件清单或 ABI 版本');
       }
       String string(String key, int max) {
@@ -87,6 +103,12 @@ abstract final class PluginManifestCodec {
       final entry = string('entry', 240);
       if (!validId(id) || !_version.hasMatch(version)) {
         _fail('manifest', '插件 ID 或版本无效');
+      }
+      final rawMinAppVersion = value['minAppVersion'];
+      if (value.containsKey('minAppVersion') &&
+          (rawMinAppVersion is! String ||
+              !_version.hasMatch(rawMinAppVersion))) {
+        _fail('manifest', '插件最低应用版本无效');
       }
       checkPath(entry);
       if (!entry.endsWith('.js') && !entry.endsWith('.mjs')) {
@@ -121,17 +143,18 @@ abstract final class PluginManifestCodec {
         _fail('manifest', '素材必须位于 assets 目录');
       }
       final rawCapabilities = value['capabilities'];
+      final supportedCapabilities = PluginApi.supportedCapabilitiesForAbi(
+        abiVersion,
+      );
       if (rawCapabilities is! List ||
-          rawCapabilities.length > PluginApi.supportedCapabilities.length ||
+          rawCapabilities.length > supportedCapabilities.length ||
           rawCapabilities.any((item) => item is! String) ||
           rawCapabilities.toSet().length != rawCapabilities.length) {
         _fail('capability', '插件权限清单无效');
       }
       final capabilities = <PluginCapability>{};
       for (final raw in rawCapabilities) {
-        final matches = PluginApi.supportedCapabilities.where(
-          (item) => item.id == raw,
-        );
+        final matches = supportedCapabilities.where((item) => item.id == raw);
         if (matches.isEmpty) {
           _fail('capability', '插件请求未知或暂不支持的权限');
         }
@@ -141,16 +164,19 @@ abstract final class PluginManifestCodec {
           !capabilities.contains(PluginCapability.uiRender)) {
         _fail('capability', '请求生成的插件必须提供可见界面');
       }
+      final contributions = _contributions(value);
       return PluginManifest(
         schemaVersion: 1,
-        abiVersion: PluginApi.abiVersion,
+        abiVersion: abiVersion,
         id: id,
         name: name,
         version: version,
         entry: entry,
+        minAppVersion: rawMinAppVersion as String?,
         css: css,
         assets: assets,
         capabilities: capabilities,
+        contributions: contributions,
       );
     } on PluginPackageException {
       rethrow;
@@ -159,17 +185,73 @@ abstract final class PluginManifestCodec {
     }
   }
 
-  static Map<String, Object> encode(PluginManifest manifest) => {
+  static Map<String, Object?> encode(PluginManifest manifest) => {
     'schemaVersion': manifest.schemaVersion,
     'abiVersion': manifest.abiVersion,
     'id': manifest.id,
     'name': manifest.name,
     'version': manifest.version,
+    if (manifest.minAppVersion != null) 'minAppVersion': manifest.minAppVersion,
     'entry': manifest.entry,
     'css': manifest.css,
     'assets': manifest.assets,
     'capabilities': manifest.capabilities.map((item) => item.id).toList(),
+    if (manifest.contributions != null) 'contributions': manifest.contributions,
   };
+
+  static Map<String, Object?>? _contributions(Map<String, dynamic> value) {
+    if (!value.containsKey('contributions') &&
+        !value.containsKey('slots') &&
+        !value.containsKey('settingsSchema')) {
+      return null;
+    }
+    if (value.containsKey('contributions') &&
+        (value.containsKey('slots') || value.containsKey('settingsSchema'))) {
+      _fail('manifest', 'contributions 不得与顶层槽位字段同时声明');
+    }
+    final Object? raw = value.containsKey('contributions')
+        ? value['contributions']
+        : {
+            if (value.containsKey('slots')) 'slots': value['slots'],
+            if (value.containsKey('settingsSchema'))
+              'settingsSchema': value['settingsSchema'],
+          };
+    if (raw is! Map<String, dynamic> ||
+        raw.keys.any(
+          (key) => !const {
+            'slots',
+            'settingsSchema',
+            'permissions',
+            'dependencies',
+          }.contains(key),
+        ) ||
+        raw.values.any((item) => item == null)) {
+      _fail('manifest', '插件贡献清单无效');
+    }
+    final rawSlots = raw['slots'];
+    if (rawSlots is List &&
+        (rawSlots.length > PluginSlotId.values.length ||
+            rawSlots.toSet().length != rawSlots.length)) {
+      _fail('manifest', '插件槽位清单无效');
+    }
+    final rawSchema = raw['settingsSchema'];
+    if (rawSchema is List && rawSchema.length > 128) {
+      _fail('manifest', '插件设置字段过多');
+    }
+    final rawPermissions = raw['permissions'];
+    if (rawPermissions is List &&
+        (rawPermissions.length > PluginCapability.values.length ||
+            rawPermissions.toSet().length != rawPermissions.length)) {
+      _fail('manifest', '插件权限贡献无效');
+    }
+    try {
+      return PluginContributionManifest.fromJson(raw).toJson();
+    } on PluginPackageException {
+      rethrow;
+    } catch (_) {
+      _fail('manifest', '插件贡献清单无效');
+    }
+  }
 
   static Never _fail(String code, String message) =>
       throw PluginPackageException(code, message);

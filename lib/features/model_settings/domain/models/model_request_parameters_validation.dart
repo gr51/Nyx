@@ -1,6 +1,8 @@
 // 统一校验供应商自定义请求头与请求体参数，并生成不可变且脱敏的请求配置。
 import 'dart:convert';
 
+import 'package:nyx/core/storage/strict_json.dart';
+
 enum ModelRequestParametersFailureKind {
   tooManyHeaders,
   invalidHeaderName,
@@ -41,7 +43,15 @@ abstract final class ModelRequestParametersValidation {
     'transfer-encoding',
     'connection',
   };
-  static const protectedExtraBodyKeys = {'model', 'messages', 'stream'};
+  static const protectedExtraBodyKeys = {
+    'model',
+    'messages',
+    'stream',
+    'contents',
+    'system',
+    'systemInstruction',
+    'system_instruction',
+  };
 
   static final _headerName = RegExp(
     r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$",
@@ -106,7 +116,11 @@ abstract final class ModelRequestParametersValidation {
     }
     final Object? decoded;
     try {
-      decoded = jsonDecode(source);
+      decoded = decodeStrictJson(
+        utf8.encode(source),
+        maxBytes: maxExtraBodyTextBytes,
+        maxDepth: maxExtraBodyDepth,
+      );
     } catch (_) {
       _fail(ModelRequestParametersFailureKind.invalidJson);
     }

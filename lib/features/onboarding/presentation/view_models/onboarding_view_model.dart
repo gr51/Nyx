@@ -27,6 +27,7 @@ final class OnboardingViewModel extends ChangeNotifier {
   bool _busy = false;
   bool _modelLoading = false;
   bool _modelLoadFailed = false;
+  bool _completionSaved = false;
   bool _disposed = false;
   int _loadRequest = 0;
   int _modelRequest = 0;
@@ -41,10 +42,12 @@ final class OnboardingViewModel extends ChangeNotifier {
   bool get modelLoadFailed => _modelLoadFailed;
 
   Future<void> load() async {
+    if (_disposed || _busy) return;
     final request = ++_loadRequest;
     try {
       final complete = await _repository.hasCompleted();
       if (_disposed || request != _loadRequest) return;
+      if (complete) _completionSaved = true;
       _phase = complete ? OnboardingPhase.complete : OnboardingPhase.welcome;
       _error = null;
       notifyListeners();
@@ -71,6 +74,7 @@ final class OnboardingViewModel extends ChangeNotifier {
       _modelId = model;
     } on Exception {
       if (_disposed || request != _modelRequest) return;
+      _modelId = null;
       _modelLoadFailed = true;
     } finally {
       if (!_disposed && request == _modelRequest) {
@@ -150,12 +154,16 @@ final class OnboardingViewModel extends ChangeNotifier {
 
   Future<void> complete() async {
     if (_disposed || _busy || _phase != OnboardingPhase.welcome) return;
+    _loadRequest++;
     _selectionRequest++;
     _busy = true;
     _error = null;
     notifyListeners();
     try {
-      await _repository.markCompleted();
+      if (!_completionSaved) {
+        await _repository.markCompleted();
+        _completionSaved = true;
+      }
       if (_disposed) return;
       _loadRequest++;
       _phase = OnboardingPhase.complete;
