@@ -76,13 +76,17 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         !widget.isStreaming &&
         widget.collapseHtmlCard) {
       final inlineScope = ChatInlineCompatibilityScope.maybeOf(context);
-      final readable = readableCharacterCardText(widget.text);
+      final rawReadable = readableCharacterCardText(widget.text);
       if (inlineScope != null && inlineScope.isActive) {
+        final readable = rawReadable
+            .replaceAll(embeddedCardText, '')
+            .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+            .trim();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (readable.trim().isNotEmpty)
+            if (readable.isNotEmpty)
               ChatMarkdownBody._section(
                 readable,
                 style: widget.style,
@@ -93,6 +97,7 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           ],
         );
       }
+      final readable = rawReadable;
       if (readable != widget.text) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
