@@ -1,162 +1,28 @@
-// 展示舞台聊天排版，并传递会话保存反馈与输入可用状态。
 import 'dart:math' as math;
-
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
-
-import 'chat_reasoning_panel.dart';
-import 'galgame_dialogue_box.dart';
-import 'galgame_replies.dart';
-import 'galgame_reply_input.dart';
-import 'galgame_scene.dart';
-import 'nyx_streaming_indicator.dart';
-
+import 'package:nyx/core/platform/compatibility/chat_inline_compatibility_scope.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_markdown_body.dart';
+import 'package:nyx/features/stories/presentation/widgets/galgame_scene.dart';
+import 'package:nyx/features/stories/presentation/widgets/galgame_dialogue_box.dart';
+import 'package:nyx/features/stories/presentation/widgets/galgame_reply_input.dart';
+import 'package:nyx/features/stories/presentation/widgets/galgame_reply_swipe.dart';
+import 'package:nyx/features/stories/presentation/widgets/galgame_reply_pager.dart';
+import 'package:nyx/features/stories/presentation/widgets/nyx_streaming_indicator.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_reasoning_panel.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
 
-class NyxGalgameStage extends StatefulWidget {
-  const NyxGalgameStage({
-    super.key,
-    required this.header,
-    required this.speaker,
-    required this.text,
-    required this.replyIndex,
-    required this.replyCount,
-    required this.draft,
-    required this.onOpenBacklog,
-    this.speakerAvatar,
-    this.background,
-    this.sprite,
-    this.onPreviousReply,
-    this.onNextReply,
-    this.onSend,
-    this.onSubmit,
-    this.onStop,
-    this.onContinue,
-    this.onCopy,
-    this.onEdit,
-    this.onMessageActions,
-    this.onReveal,
-    this.messageId,
-    this.status,
-    this.statusLabel,
-    this.reasoning,
-    this.pluginPanel,
-    this.bottomOverlay,
-    this.inputEnabled = true,
-    this.draftEditor,
-    this.draftFocus,
-    this.keepReplyOpen = false,
-    this.onExpandDraft,
-  });
-
-  final Widget header;
-  final String speaker;
-  final String text;
-  final int replyIndex;
-  final int replyCount;
-  final TextEditingController draft;
-  final VoidCallback onOpenBacklog;
-  final Widget? speakerAvatar;
-  final ImageProvider? background;
-  final ImageProvider? sprite;
-  final VoidCallback? onPreviousReply;
-  final VoidCallback? onNextReply;
-  final ValueChanged<String>? onSend;
-  final bool Function(String)? onSubmit;
-  final VoidCallback? onStop;
-  final VoidCallback? onContinue;
-  final VoidCallback? onCopy;
-  final VoidCallback? onEdit;
-  final VoidCallback? onMessageActions;
-  final VoidCallback? onReveal;
-  final Object? messageId;
-  final Widget? status;
-  final String? statusLabel;
-  final String? reasoning;
-  final Widget? pluginPanel;
-  final Widget? bottomOverlay;
-  final bool inputEnabled;
-  final Widget? draftEditor;
-  final FocusNode? draftFocus;
-  final bool keepReplyOpen;
-  final VoidCallback? onExpandDraft;
-
-  @override
-  State<NyxGalgameStage> createState() => _NyxGalgameStageState();
-}
-
 class _NyxGalgameStageState extends State<NyxGalgameStage> {
-  final _ownedReplyFocus = FocusNode();
-  FocusNode get _replyFocus => widget.draftFocus ?? _ownedReplyFocus;
   bool _hidden = false;
   bool _replyOpen = false;
+  final FocusNode _replyFocus = FocusNode();
 
-  @override
-  void initState() {
-    super.initState();
-    _replyOpen = widget.keepReplyOpen;
-  }
-
-  @override
-  void didUpdateWidget(NyxGalgameStage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.keepReplyOpen && !oldWidget.keepReplyOpen) _replyOpen = true;
-  }
-
-  @override
-  void dispose() {
-    _ownedReplyFocus.dispose();
-    super.dispose();
-  }
-
-  void _toggleChrome() {
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _hidden = !_hidden);
-  }
-
-  void _toggleReply() {
-    setState(() => _replyOpen = !_replyOpen);
-    if (!_replyOpen) {
-      _replyFocus.unfocus();
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _replyOpen && !_hidden) _replyFocus.requestFocus();
-    });
-  }
-
-  void _sendReply(String text) {
-    widget.onSend?.call(text);
-    if (!mounted) return;
-    _replyFocus.unfocus();
-    setState(() => _replyOpen = false);
-  }
-
-  bool _submitReply(String text) {
-    if (!(widget.onSubmit?.call(text) ?? false)) return false;
-    if (mounted) {
-      _replyFocus.unfocus();
-      setState(() => _replyOpen = false);
-    }
-    return true;
-  }
+  void _toggleChrome() => setState(() => _hidden = !_hidden);
+  void _toggleReply() => setState(() => _replyOpen = !_replyOpen);
 
   @override
   Widget build(BuildContext context) {
     final nyx = context.nyx;
-    final buttonStyle = TextButton.styleFrom(
-      backgroundColor: nyx.surface.withValues(alpha: 0.84),
-      foregroundColor: nyx.text,
-      minimumSize: const Size(44, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      side: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
-      textStyle: Theme.of(context).textTheme.labelMedium,
-    );
-    final iconButtonStyle = IconButton.styleFrom(
-      backgroundColor: nyx.surface.withValues(alpha: 0.84),
-      foregroundColor: nyx.text,
-      side: BorderSide(color: nyx.border.withValues(alpha: 0.7), width: 0.8),
-    );
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -166,76 +32,18 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             fallback: GalgameSceneBackground(background: widget.background),
           ),
         ),
-        Semantics(
-          label: _hidden ? '恢复对话界面' : '隐藏对话界面',
-          button: true,
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: _toggleChrome,
-              splashColor: Colors.transparent,
-              highlightColor: Colors.transparent,
-            ),
-          ),
-        ),
-        if (_hidden)
+        if (!_hidden) ...[
           Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: SafeArea(
-              top: false,
-              minimum: const EdgeInsets.only(bottom: 18),
-              child: IgnorePointer(
-                child: Center(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: nyx.surface.withValues(alpha: 0.78),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: nyx.border.withValues(alpha: 0.7),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 6,
-                      ),
-                      child: Text(
-                        '轻点屏幕恢复对话',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: nyx.text,
-                        ),
-                      ),
-                    ),
-                  ),
+            left: 0, right: 0, bottom: 0,
+            child: Column(
+              children: [
+                widget.header,
+                GalgameDialogueBox(
+                   speaker: widget.speaker,
+                   dialogue: Text(widget.text),
+                   footer: Container(),
                 ),
-              ),
-            ),
-          )
-        else ...[
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 320,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      (nyx.brightness == Brightness.dark
-                              ? Colors.black
-                              : nyx.bg)
-                          .withValues(alpha: 0.72),
-                    ],
-                  ),
-                ),
-              ),
+              ],
             ),
           ),
           Column(
