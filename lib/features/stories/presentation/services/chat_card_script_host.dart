@@ -1826,9 +1826,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         if (!_current(requestCurrent) || !lease.isCurrent()) {
           throw StateError('revoked');
         }
-        final accepted = chat.canContinueLast
-            ? chat.continueLast()
-            : chat.sendWithCurrentResources();
+        final accepted = chat.triggerCardReply(effect.expectedRevision);
         if (!accepted) throw StateError('unavailable');
         return '';
       },

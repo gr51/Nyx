@@ -7,6 +7,7 @@ import 'package:nyx/features/model_settings/domain/models/model_execution_plan.d
 
 import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
@@ -22,8 +23,10 @@ final class ChatGenerationAttempt {
     required this.retryId,
     this.mode = ChatGenerationMode.send,
     this.continuationPrefix = '',
+    this.existingUser,
   }) : draftRevision = session.draftRevision,
        mayClearDraft =
+           existingUser == null &&
            mode != ChatGenerationMode.regenerate &&
            mode != ChatGenerationMode.continueReply &&
            mode != ChatGenerationMode.impersonate &&
@@ -36,6 +39,7 @@ final class ChatGenerationAttempt {
 
   /// What was typed. The turn keeps what the rules of the session made of it.
   final String text;
+  final ChatMessageRecord? existingUser;
   final String? retryId;
   final ChatGenerationMode mode;
   PromptGenerationMode get promptMode => switch (mode) {

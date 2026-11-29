@@ -2831,6 +2831,29 @@ final class ChatViewModel extends ChangeNotifier
     return send(text);
   }
 
+  /// 回应卡片已保存的用户楼层；与重试、续写和输入框草稿无关。
+  bool triggerCardReply(int expectedRevision) {
+    if (!canSend) return false;
+    final session = currentSession!;
+    if (session.revision != expectedRevision) return false;
+    final stream = session.messageStream;
+    if (stream.messages.length >= ChatMessageStream.maxMessages ||
+        stream.turnLinks.length >= ChatMessageStream.maxTurns) {
+      return false;
+    }
+    final lastTurn = stream.turnLinks.lastOrNull;
+    final lastAssistant = lastTurn == null
+        ? -1
+        : stream.indexOfId(lastTurn.assistantMessageId);
+    for (var index = stream.messages.length - 1; index > lastAssistant; index--) {
+      final user = stream.messages[index];
+      if (user.hidden || user.mes.trim().isEmpty) continue;
+      if (user.role != ChatMessageRole.user) return false;
+      return _start(session, user.mes, null, existingUser: user);
+    }
+    return false;
+  }
+
   bool sendWithCurrentResources() {
     if (!canSend) return false;
     final text = draft.trim().isNotEmpty
@@ -2973,6 +2996,7 @@ final class ChatViewModel extends ChangeNotifier
     String text,
     ChatTurn? target, {
     ChatGenerationMode mode = ChatGenerationMode.send,
+    ChatMessageRecord? existingUser,
   }) {
     if (_disposed || _writesFrozen || _retiredAfterRestore) {
       return false;
@@ -2984,6 +3008,7 @@ final class ChatViewModel extends ChangeNotifier
       text: text,
       retryId: target?.id,
       mode: mode,
+      existingUser: existingUser,
       continuationPrefix: mode == ChatGenerationMode.continueReply
           ? target!.assistantText
           : '',
@@ -3065,6 +3090,8 @@ final class ChatViewModel extends ChangeNotifier
         attempt,
         previous,
         promptVariables: inputs.variables,
+        // 卡片已保存的楼层已在规范消息流中，无需再次添加到请求末尾。
+        includeUserInput: attempt.existingUser == null,
       );
       if (!_current(attempt)) return;
       if (attempt.isImpersonation) {
@@ -3172,7 +3199,7 @@ final class ChatViewModel extends ChangeNotifier
       if (previous == null) {
         pending = ChatTurn.withReplies(
           id: id,
-          userText: compiled.userText,
+          userText: attempt.existingUser?.mes ?? compiled.userText,
           replies: [reply],
         );
       } else if (attempt.isRegeneration && previous.assistantText.isNotEmpty) {
@@ -3181,7 +3208,7 @@ final class ChatViewModel extends ChangeNotifier
         pending = previous.replaceReply(reply);
       }
       if (attempt.previousTurn == null) {
-        session.appendTurn(pending);
+        session.appendTurn(pending, existingUser: attempt.existingUser);
       } else {
         attempt.replace((_) => pending);
       }
@@ -3215,7 +3242,7 @@ final class ChatViewModel extends ChangeNotifier
         ).messages;
       } on ChatRequestBudgetExceeded {
         if (attempt.previousTurn == null) {
-          session.removeTurn(id);
+          session.removeTurn(id, keepUserMessage: attempt.existingUser != null);
         } else {
           attempt.replace((_) => attempt.previousTurn!);
         }
@@ -3554,7 +3581,12 @@ final class ChatViewModel extends ChangeNotifier
       final index = session.turns.indexWhere(
         (turn) => turn.id == attempt.turnId,
       );
-      if (index >= 0) session.removeTurn(attempt.turnId!);
+      if (index >= 0) {
+        session.removeTurn(
+          attempt.turnId!,
+          keepUserMessage: attempt.existingUser != null,
+        );
+      }
     } else {
       attempt.replace((_) => attempt.previousTurn!);
     }

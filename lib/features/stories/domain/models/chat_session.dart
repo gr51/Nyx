@@ -298,9 +298,19 @@ final class ChatSession {
     ));
   }
 
-  /// 通过唯一的 stream 写入口追加一个待定回合；调用方仍拥有修订与保存调度。
-  void appendTurn(ChatTurn turn) {
+  /// 追加待定回合；可将已保存的独立用户消息链接到新回复，而不重新写入该消息。
+  void appendTurn(ChatTurn turn, {ChatMessageRecord? existingUser}) {
     final stream = messageStream;
+    if (existingUser != null &&
+        (existingUser.role != ChatMessageRole.user ||
+            existingUser.hidden ||
+            turn.userText != existingUser.mes ||
+            !identical(
+              stream.messageAt(stream.indexOfId(existingUser.id)),
+              existingUser,
+            ))) {
+      throw StateError('stale');
+    }
     final fresh = ChatMessageStream.fromTurns(
       opening: '',
       openingVisibility: stream.openingVisibility,
@@ -308,23 +318,38 @@ final class ChatSession {
       characterName: character.name,
       createdAt: createdAt,
     );
-    // 取 fresh 中除开场白外的 user/assistant 记录，按 stream 现有消息之后追加。
-    final appended = fresh.messages
-        .where((message) => message.id != fresh.openingMessageId)
-        .toList();
+    final link = fresh.turnLinks.single;
     replaceMessageStream(stream.copyWith(
-      messages: [...stream.messages, ...appended],
-      turnLinks: [...stream.turnLinks, ...fresh.turnLinks],
+      messages: [
+        ...stream.messages,
+        for (final message in fresh.messages)
+          if (message.id != fresh.openingMessageId &&
+              (existingUser == null || message.id != link.userMessageId))
+            message,
+      ],
+      turnLinks: [
+        ...stream.turnLinks,
+        if (existingUser == null)
+          link
+        else
+          ChatTurnLink(
+            state: turn,
+            userMessageId: existingUser.id,
+            assistantMessageId: link.assistantMessageId,
+          ),
+      ],
     ));
   }
 
-  void removeTurn(String turnId) {
+  void removeTurn(String turnId, {bool keepUserMessage = false}) {
     final stream = messageStream;
     final link = stream.turnLinks
         .firstWhere((item) => item.state.id == turnId, orElse: () => throw StateError('stale'));
     final messages = [
       for (final message in stream.messages)
-        if (message.id != link.userMessageId && message.id != link.assistantMessageId) message,
+        if (message.id != link.assistantMessageId &&
+            (keepUserMessage || message.id != link.userMessageId))
+          message,
     ];
     replaceMessageStream(stream.copyWith(
       messages: messages,
