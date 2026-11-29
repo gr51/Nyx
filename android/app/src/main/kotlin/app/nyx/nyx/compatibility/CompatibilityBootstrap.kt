@@ -26,6 +26,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   if (window !== window.top) return;
   const initial = JSON.parse(${compatibilityQuote(configuration.toString())});
   const root = document.getElementById('frames'), slots = new Map();
+  let frameOrder = [];
   const assets = new Set(initial.assets), stylesheet = initial.stylesheet;
   let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1)), hasHostViewport = false;
   let queued = 0, dirty = true, stopped = false, following = false;
@@ -392,6 +393,7 @@ ${compatibilityCardActions}
       // DOM 重新挂载会重启 iframe 导航，已消费的一次性文档票据会拒绝第二次请求。
       slots.get(entry.id).anchor.style.order = String(order);
     });
+    frameOrder = config.frames.map(entry => entry.id);
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();
     return true;
   };
@@ -436,7 +438,7 @@ ${compatibilityCardActions}
       if (method === 'readStatus') {
         const action = scriptsEnabled ? null : takeCardAction();
         if (!dirty && !action) return null;
-        const frames = dirty ? Array.from(slots.values()).map(slot => ({
+        const frames = dirty ? frameOrder.map(id => slots.get(id)).filter(Boolean).map(slot => ({
           id: slot.id, url: slot.url, issues: Array.from(slot.issues),
           ...(slot.loaded || !scriptsEnabled ? {height: slot.height} : {})
         })) : null;
