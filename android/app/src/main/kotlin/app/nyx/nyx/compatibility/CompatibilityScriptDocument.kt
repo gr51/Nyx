@@ -343,10 +343,21 @@ internal fun compatibilityScriptDocument(
         if (bottom > childMax) childMax = bottom;
       }
     }
-    const bodyBox = Math.max(body.scrollHeight, body.offsetHeight, rect.height);
+    // 正文可能是 body 的直接文本（例如远端卡片 document.write 后），不在 children 中。
+    if (document.createRange) {
+      const range = document.createRange();
+      for (const node of body.childNodes) {
+        if (node.nodeType !== 3 || !node.nodeValue.trim()) continue;
+        range.selectNodeContents(node);
+        const bounds = range.getBoundingClientRect();
+        if (bounds.height <= 0) continue;
+        visibleFlowCount++;
+        childMax = Math.max(childMax, bounds.bottom - rect.top);
+      }
+    }
     const effectiveBox = (visibleFlowCount > 0 && childMax > 0)
       ? (childMax + pixel(style.paddingBottom))
-      : body.children ? pixel(style.paddingTop) + pixel(style.paddingBottom) : bodyBox;
+      : pixel(style.paddingTop) + pixel(style.paddingBottom);
     const natural = effectiveBox + rect.top + window.scrollY + pixel(style.marginBottom);
     const flowHeight = (visibleFlowCount > 0 && childMax > 0 ? childMax : Math.max(body.offsetHeight, rect.height)) -
       pixel(style.paddingTop) - pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
