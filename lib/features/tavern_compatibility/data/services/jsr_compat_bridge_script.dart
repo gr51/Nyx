@@ -719,14 +719,15 @@ async function dispatch(type, args, wait) {
 // Author emits cross the native event adapter, which targets the emitting
 // document and returns each delivery through eventDelivery. Calling the local
 // listeners here as well would double-deliver, so the adapter is authoritative.
-// 与酒馆助手一致：eventEmit 不等待异步监听器，eventEmitAndWait 等待宿主投递完成。
-function eventEmit(type, ...args) {
+// eventEmit 返回可 await 的入队确认；eventEmitAndWait 等待监听器投递完成。
+// 两者均按 TavernHelper/JS-Slash-Runner 公共签名解析为 Promise<void>，不泄漏宿主回执 DTO。
+async function eventEmit(type, ...args) {
   requireAuthorEvent(type);
-  void request('event.emit', { event: type, args }).catch(() => {});
+  await request('event.emit', { event: type, args });
 }
 async function eventEmitAndWait(type, ...args) {
   requireAuthorEvent(type);
-  return request('event.emitAndWait', { event: type, args });
+  await request('event.emitAndWait', { event: type, args });
 }
 const tavernNames = `APP_READY EXTRAS_CONNECTED MESSAGE_SWIPED MESSAGE_SENT MESSAGE_RECEIVED MESSAGE_EDITED
 MESSAGE_DELETED MESSAGE_UPDATED MESSAGE_FILE_EMBEDDED MESSAGE_REASONING_EDITED MESSAGE_REASONING_DELETED
