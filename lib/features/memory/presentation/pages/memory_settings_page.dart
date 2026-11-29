@@ -140,27 +140,36 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     MemorySettingsViewModel model, {
     MemoryEntry? existing,
   }) async {
-    final result = await showDialog<String>(
+    await showDialog<void>(
       context: context,
-      builder: (context) => _MemoryEntryDialog(initialText: existing?.content),
+      builder: (context) => _MemoryEntryDialog(
+        initialText: existing?.content,
+        model: model,
+        onSubmit: (content) {
+          // 弹窗期间既有写入可能失败；只有新草稿被当前 owner 接收后才关闭。
+          if (!mounted || !identical(model, _model) || !model.canEditEntries) {
+            return false;
+          }
+          final next = [...model.entries];
+          if (existing == null) {
+            next.insert(
+              0,
+              MemoryEntry(
+                id: 'mem-${newOpaqueId()}',
+                content: content,
+                createdAt: DateTime.now().toUtc(),
+              ),
+            );
+          } else {
+            final index = next.indexWhere((entry) => entry.id == existing.id);
+            if (index < 0) return false;
+            next[index] = next[index].copyWith(content: content);
+          }
+          unawaited(model.saveEntries(next));
+          return true;
+        },
+      ),
     );
-    if (result == null || result.isEmpty || !mounted) return;
-    final next = [...model.entries];
-    if (existing == null) {
-      next.insert(
-        0,
-        MemoryEntry(
-          id: 'mem-${newOpaqueId()}',
-          content: result,
-          createdAt: DateTime.now().toUtc(),
-        ),
-      );
-    } else {
-      final index = next.indexWhere((entry) => entry.id == existing.id);
-      if (index < 0) return;
-      next[index] = next[index].copyWith(content: result);
-    }
-    await model.saveEntries(next);
   }
 
   Future<void> _confirmDiscardFailedSave(MemorySettingsViewModel model) async {
@@ -614,8 +623,14 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 }
 
 class _MemoryEntryDialog extends StatefulWidget {
-  const _MemoryEntryDialog({this.initialText});
+  const _MemoryEntryDialog({
+    required this.model,
+    required this.onSubmit,
+    this.initialText,
+  });
 
+  final MemorySettingsViewModel model;
+  final bool Function(String content) onSubmit;
   final String? initialText;
 
   @override
@@ -623,7 +638,9 @@ class _MemoryEntryDialog extends StatefulWidget {
 }
 
 class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
-  late final _controller = TextEditingController(text: widget.initialText ?? '');
+  late final _controller = TextEditingController(
+    text: widget.initialText ?? '',
+  );
 
   @override
   void dispose() {
@@ -632,26 +649,56 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
-    content: TextField(
-      key: const Key('memory-entry-editor'),
-      controller: _controller,
-      maxLines: 5,
-      minLines: 3,
-      autofocus: true,
-      decoration: const InputDecoration(hintText: '记录关键人物关系、伏笔或世界状态…'),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.model,
+    builder: (context, _) => AlertDialog(
+      title: Text(widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('memory-entry-editor'),
+            controller: _controller,
+            maxLines: 5,
+            minLines: 3,
+            autofocus: true,
+            decoration: const InputDecoration(hintText: '记录关键人物关系、伏笔或世界状态…'),
+          ),
+          if (widget.model.error case final error?) ...[
+            const SizedBox(height: 12),
+            Text(
+              error,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Theme.of(context).colorScheme.error),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        if (widget.model.hasPendingRetry)
+          TextButton(
+            onPressed: widget.model.hasWritesInFlight
+                ? null
+                : () => unawaited(widget.model.retry()),
+            child: const Text('重试保存'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('memory-entry-save'),
+          onPressed: widget.model.canEditEntries
+              ? () {
+                  final content = _controller.text.trim();
+                  if (content.isEmpty || !widget.onSubmit(content)) return;
+                  Navigator.pop(context);
+                }
+              : null,
+          child: const Text('保存'),
+        ),
+      ],
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        key: const Key('memory-entry-save'),
-        onPressed: () => Navigator.pop(context, _controller.text.trim()),
-        child: const Text('保存'),
-      ),
-    ],
   );
 }
