@@ -129,8 +129,8 @@ test('card unsupported functions remain present but neither mutate nor report su
   assert.throws(() => window.stopGenerationById('missing'), unsupported);
   await assert.rejects(window.generate({}), unsupported);
   await assert.rejects(window.generateRaw({}), unsupported);
-  await assert.rejects(window.eventEmit('local'), unsupported);
-  assert.throws(() => window.eventEmitAndWait('local'), unsupported);
+  assert.throws(() => window.eventEmit('local'), unsupported);
+  await assert.rejects(window.eventEmitAndWait('local'), unsupported);
   assert.throws(() => window.deleteChatMessages([0]), unsupported);
   assert.throws(() => window.rotateChatMessages(0, 0, 1), unsupported);
   assert.throws(() => window.replaceVariables({x: 1}, {type: 'character'}), unsupported);
@@ -704,7 +704,7 @@ test('author bridge dispatch honors disabled events even for local names', async
   window.eventOnce(window.iframe_events.GENERATION_STARTED, () => events.push('started'));
   assert.throws(() => bridge.dispatch('local', []), unsupported);
   assert.throws(() => bridge.dispatch(window.iframe_events.GENERATION_STARTED, ['forged']), unsupported);
-  await assert.rejects(window.eventEmit('local'), unsupported);
+  assert.throws(() => window.eventEmit('local'), unsupported);
   assert.deepEqual(events, []);
 });
 
@@ -717,8 +717,8 @@ test('generic and enabled local emitters cannot manufacture host lifecycle event
     for (const type of reserved) {
       window.eventOn(type, () => events.push(type));
       assert.throws(() => bridge.dispatch(type, ['forged']), unsupported);
-      await assert.rejects(window.eventEmit(type, 'forged'), unsupported);
-      assert.throws(() => window.eventEmitAndWait(type, 'forged'), unsupported);
+      assert.throws(() => window.eventEmit(type, 'forged'), unsupported);
+      await assert.rejects(window.eventEmitAndWait(type, 'forged'), unsupported);
     }
     assert.deepEqual(events, []);
     assert.deepEqual(calls, []);

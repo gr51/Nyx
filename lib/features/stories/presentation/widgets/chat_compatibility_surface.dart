@@ -759,7 +759,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   void _dispatchHostLifecycle(String event, [List<Object?> args = const []]) {
     final host = _scriptHost;
     if (!_scripts || host == null) return;
-    unawaited(host.dispatchHostEvent(event, args).catchError((Object _) {}));
+    unawaited(
+      host.dispatchHostEvent(event, args).then<void>((_) {}, onError: (Object _) {}),
+    );
   }
 
   Future<void> _deliverScriptEvent(ChatCardEventTransportDelivery delivery) async {
@@ -815,7 +817,6 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       eventTransport: _deliverScriptEvent,
       eventEpoch: activation,
       enableStructuralWrites: true,
-      enableWorldbookWrites: false,
       confirmStructural: (proposal, {required isCurrent, required revoked}) async {
         // 已授权的卡片脚本与酒馆一致静默改写消息；成员、顺序与 revision
         // 仍由结构性写入 owner 在提交边界重新校验。

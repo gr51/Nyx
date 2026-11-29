@@ -684,7 +684,7 @@ class CompatibilitySurface {
         listenerId.length > 128 ||
         documentUrl.isEmpty ||
         documentUrl.length > 512 ||
-        !_leaseId.hasMatch(documentLeaseId) ||
+        !isCompatibilityLeaseId(documentLeaseId) ||
         args.length > 64) {
       return false;
     }
@@ -707,11 +707,13 @@ class CompatibilitySurface {
         'listenerId': listenerId,
         'args': args,
       });
+      final current = _scriptProjection;
       return accepted == true &&
           _ready &&
           identical(_scriptFrames[frameId], gate) &&
           gate.admits(document) &&
-          projection.sameAs(_scriptProjection);
+          current != null &&
+          projection.sameAs(current);
     } on PlatformException {
       return false;
     }

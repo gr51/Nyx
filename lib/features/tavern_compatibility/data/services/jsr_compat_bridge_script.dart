@@ -268,7 +268,9 @@ const capabilityDetails = Object.freeze(Object.fromEntries(capabilityNames
   .map(key => [key, partialNotes[key] ?? partialNotes[publicCapabilityAliases[key]] ?? 'Native host subset; not full TavernHelper parity.'])));
 function requireCapability(name) {
   requireLive();
-  if (!own(capabilities, name) || capabilities[name] === 'unsupported' || capabilities[name] === 'unknown') fail('unsupported');
+  // 未声明（unknown）不阻断：没有能力表的旧传输仍需把调用交给宿主裁决，
+  // 只有本地或宿主明确声明为 false 的入口才在此拒绝。
+  if (own(capabilities, name) && capabilities[name] === 'unsupported') fail('unsupported');
 }
 function safe(value) {
   if (!value || typeof value !== 'object') return;
@@ -700,6 +702,7 @@ async function dispatch(type, args, wait) {
 // Author emits cross the native event adapter, which targets the emitting
 // document and returns each delivery through eventDelivery. Calling the local
 // listeners here as well would double-deliver, so the adapter is authoritative.
+// 与酒馆助手一致：eventEmit 不等待异步监听器，eventEmitAndWait 等待宿主投递完成。
 function eventEmit(type, ...args) {
   requireAuthorEvent(type);
   void request('event.emit', { event: type, args }).catch(() => {});
@@ -992,10 +995,12 @@ async function getWorldbook(name) {
   }
   fail('limit');
 }
-async function getGlobalWorldbookNames() {
-  const result = await request('worldbook.globalNames', {});
-  if (!result || !Array.isArray(result.names) || result.names.some(name => !validWorldbookName(name)) || new Set(result.names).size !== result.names.length) fail('invalid');
-  return clone(result.names);
+function getGlobalWorldbookNames() {
+  requireCapability('getGlobalWorldbookNames');
+  return request('worldbook.globalNames', {}).then(result => {
+    if (!result || !Array.isArray(result.names) || result.names.some(name => !validWorldbookName(name)) || new Set(result.names).size !== result.names.length) fail('invalid');
+    return clone(result.names);
+  });
 }
 function normalizeWorldbookPosition(pos) {
   if (typeof pos === 'string') {
@@ -1242,11 +1247,8 @@ const api = {
   getScriptId: () => state.context.script_id ?? fail('unavailable'),
   errorCatched: fn => (...args) => { try { return fn(...args); } catch (e) { console.error(e); } },
 };
-for (const name of Object.keys(publicCapabilityAliases)) {
-  if (publicCapabilityAliases[name] === 'compat.diagnostics') continue;
-  const implementation = api[name];
-  api[name] = (...args) => { requireCapability(name); return implementation(...args); };
-}
+// 能力门禁由每个实现自己声明（读变量按 scope、生成按 generate.*），
+// 不在入口统一包裹：本地 getter 的数据缺失要报 unavailable，而不是把方法判为不存在。
 Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
 // 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。

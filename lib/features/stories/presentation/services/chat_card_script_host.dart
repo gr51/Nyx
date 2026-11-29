@@ -7,7 +7,6 @@ import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart'
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
-import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_rpc_adapter.dart';
@@ -176,7 +175,6 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     this.onGenerationRequest,
     ChatCardGenerationHost? generationCoordinator,
     bool enableStructuralWrites = false,
-    bool enableWorldbookWrites = false,
     this.confirmStructural,
     this.readScopedVariables,
     this.writeScopedVariables,
@@ -191,7 +189,6 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
        _isAuthorized = isAuthorized,
        _generationCoordinator = generationCoordinator,
        _enableStructuralWrites = enableStructuralWrites,
-       _enableWorldbookWrites = enableWorldbookWrites,
        _injectedWriteMessageVariables = writeMessageVariables,
        _session = chat.currentSession,
        _token = chat.captureSettings(),
@@ -440,7 +437,6 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     return (native, input);
   }
   final bool _enableStructuralWrites;
-  final bool _enableWorldbookWrites;
   final FutureOr<bool> Function(
     ChatCardStructuralRequestProposal proposal, {
     required bool Function() isCurrent,
@@ -724,8 +720,9 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     onResourcesChanged?.call();
   }
   Future<ChatCardWorldbookReader> _requireWorldbookReader(
-    bool Function() requestCurrent,
+    bool Function()? requestCurrent,
   ) async {
+    if (requestCurrent == null) throw StateError('unavailable');
     _check(requestCurrent);
     final existing = _worldbookReader;
     if (existing != null &&
@@ -1351,7 +1348,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       case 'chat.get':
         _keys(params, const {});
         return {'messages': [
-          for (final message in _session!.messageStream.messages)
+          for (final message in _session.messageStream.messages)
             {
               'name': message.name,
               'role': message.role.value,
@@ -1398,15 +1395,15 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         return _readWorldbooks(method, _safe(params), requestCurrent);
       case 'character.get':
         _keys(params, const {});
-        return KernelResourceDtoMapper.character(_session!.character);
+        return KernelResourceDtoMapper.character(_session.character);
       case 'persona.get':
         _keys(params, const {});
-        final persona = _session!.persona;
+        final persona = _session.persona;
         if (persona == null) throw StateError('unavailable');
-        return KernelResourceDtoMapper.persona(persona, isDefault: _session!.personaId == null);
+        return KernelResourceDtoMapper.persona(persona, isDefault: _session.personaId == null);
       case 'preset.get':
         _keys(params, const {});
-        final session = _session!;
+        final session = _session;
         final repository = chat.resources;
         if (repository == null) throw StateError('unavailable');
         final catalog = await repository.loadForCharacter(
@@ -1425,7 +1422,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         return KernelResourceDtoMapper.preset(preset);
       case 'session.resources':
         _keys(params, const {});
-        final session = _session!;
+        final session = _session;
         return {
           'sessionId': session.id,
           'characterId': session.character.id,
@@ -1465,7 +1462,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         _keys(params, const {'name'});
         final reader = await _requireWorldbookReader(requestCurrent);
         final character = params['name'] ?? 'current';
-        if (character != 'current' && character != _session!.character.name) {
+        if (character != 'current' && character != _session.character.name) {
           throw StateError('unavailable');
         }
         return reader.getCharWorldbookNames('current');
@@ -1473,7 +1470,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         _keys(params, const {'name'});
         final reader = await _requireWorldbookReader(requestCurrent);
         final chatName = params['name'] ?? 'current';
-        if (chatName != 'current' && chatName != _session!.id) {
+        if (chatName != 'current' && chatName != _session.id) {
           throw StateError('unavailable');
         }
         return {'name': reader.getChatWorldbookName('current')};
@@ -1761,9 +1758,13 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       case 'preset' || 'script' || 'extension':
         final key = _scriptScopeKey(type, target);
         final table = _scriptVariables[key];
-        values = table == null
-            ? <String, Object?>{}
-            : Map<String, Object?>.of(table);
+        if (table == null) {
+          values = <String, Object?>{};
+        } else if (table is Map<String, Object?>) {
+          values = Map<String, Object?>.of(table);
+        } else {
+          throw StateError('invalid');
+        }
       default:
         throw StateError('invalid');
     }
@@ -1812,7 +1813,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
           throw StateError('stale');
         }
         final revision = await writer(
-          _session!.id,
+          _session.id,
           record.id,
           swipeId,
           expectedRevision: expectedRevision,

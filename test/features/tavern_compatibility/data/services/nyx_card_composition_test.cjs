@@ -282,8 +282,8 @@ test('defaults block generation and author event emission; a real snapshot emits
   await assert.rejects(author.generate({}), isCode('unsupported'));
   await assert.rejects(author.generateRaw({}), isCode('unsupported'));
   assert.throws(() => author.stopGenerationById('test'), isCode('unsupported'));
-  await assert.rejects(author.eventEmit(author.tavern_events.MESSAGE_UPDATED, 0), isCode('unsupported'));
-  assert.throws(() => author.eventEmitAndWait(author.iframe_events.GENERATION_STARTED), isCode('unsupported'));
+  assert.throws(() => author.eventEmit(author.tavern_events.MESSAGE_UPDATED, 0), isCode('unsupported'));
+  await assert.rejects(author.eventEmitAndWait(author.iframe_events.GENERATION_STARTED), isCode('unsupported'));
   await f.pump();
   assert.deepEqual(observed, [[], []]);
   assert.deepEqual(f.channel, []);

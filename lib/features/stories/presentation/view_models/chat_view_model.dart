@@ -28,6 +28,7 @@ import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/services/chat_turn_planner.dart';
 
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';

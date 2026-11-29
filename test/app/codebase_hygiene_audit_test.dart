@@ -29,8 +29,9 @@ bool _isGenerated(String path, String source) =>
     (path.endsWith('.g.dart') || path.endsWith('.freezed.dart')) &&
     source.startsWith('// GENERATED CODE - DO NOT MODIFY BY HAND');
 
+/// 首行须为含汉字的单行注释；兼容带 UTF-8 BOM 的既有文件。
 bool _hasChineseHeader(String source) => RegExp(
-  r'^//[^\r\n]*[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]',
+  r'^\ufeff?//[^\r\n]*[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]',
 ).hasMatch(source);
 
 int _lineAt(String source, int offset) =>

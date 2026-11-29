@@ -64,6 +64,9 @@ typedef CompatibilityScriptIdentity = ({
 final _leaseId = RegExp(r'^[0-9a-f]{48}$');
 const _maxSafeInteger = 9007199254740991;
 
+/// 平台签发的租约标识格式；表面与工作预算共用同一校验，不复制正则。
+bool isCompatibilityLeaseId(String value) => _leaseId.hasMatch(value);
+
 CompatibilityScriptIdentity? readCompatibilityScriptIdentity(
   Map<Object?, Object?> value,
 ) {

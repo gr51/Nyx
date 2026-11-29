@@ -200,7 +200,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       resource: resource,
       expectedRevision: expectedRevision,
     ),
-    beforePublish: (current) {
+    beforePublish: (current) async {
       if (current.revision != expectedRevision) _conflict();
       checkCurrent();
     },

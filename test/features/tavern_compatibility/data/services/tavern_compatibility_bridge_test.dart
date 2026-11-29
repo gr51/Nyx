@@ -1,3 +1,4 @@
+// 验证酒馆兼容桥把公开助手入口映射到原生方法，且不扩大宿主授权范围。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/tavern_compatibility/data/services/tavern_compatibility_bridge.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';

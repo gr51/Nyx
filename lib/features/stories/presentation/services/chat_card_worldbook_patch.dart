@@ -1,4 +1,6 @@
 // 为角色卡世界书编辑准备无损草稿，并要求共享确认与可信最终发布门禁。
+import 'dart:async';
+
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';

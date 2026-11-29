@@ -12,7 +12,6 @@ import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
 import '../../../stories/domain/variables/variable_document_owner.dart';
 import '../services/character_variable_document.dart';
-import '../services/character_variable_document_owner.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
@@ -36,7 +35,8 @@ final class LocalCharacterRepository
         RestorableCharacterRepository,
         CharacterFormatExportRepository,
         CharacterOfflineAssetRepository,
-        CharacterPublicDataRepository {
+        CharacterPublicDataRepository,
+        CharacterVariableRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this._saveDocument = saveLocalDocument,
