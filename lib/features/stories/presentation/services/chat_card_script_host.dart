@@ -1037,11 +1037,23 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         final result = await patch.commit(edit, approval: approval);
         published = true;
         final saved = result.worldbooks.where((item) => item.id == book.id).single;
+        var readerUpdated = false;
         if (_worldbookScopeCurrent?.call() == true && identical(_worldbookReader, reader)) {
           reader.replaceCachedBook(name, saved, catalogRevision: result.revision);
+          readerUpdated = true;
           for (final pending in _worldbookTransactions.values.toList()) {
             if (!pending.isCurrent()) _closeWorldbookTransaction(pending);
           }
+        }
+        // Notify listeners only after durable publication and reader replacement.
+        // They can reload the committed book through the scoped read API.
+        if (readerUpdated && current()) {
+          unawaited(
+            dispatchHostEvent('worldinfo_updated', [name, null]).then<void>(
+              (_) {},
+              onError: (Object _) {},
+            ),
+          );
         }
         // A stale transport may drop this ACK; the resource is already committed.
         return {'updated': true};
