@@ -268,7 +268,7 @@ const capabilityDetails = Object.freeze(Object.fromEntries(capabilityNames
   .map(key => [key, partialNotes[key] ?? partialNotes[publicCapabilityAliases[key]] ?? 'Native host subset; not full TavernHelper parity.'])));
 function requireCapability(name) {
   requireLive();
-  // 未声明（unknown）不阻断：没有能力表的旧传输仍需把调用交给宿主裁决，
+  // 未声明（unknown）不阻断：旧传输没有能力表，调用仍交宿主裁决；
   // 只有本地或宿主明确声明为 false 的入口才在此拒绝。
   if (own(capabilities, name) && capabilities[name] === 'unsupported') fail('unsupported');
 }

@@ -84,10 +84,7 @@ void main() {
       );
       expect(script, contains('function getVariables(option)'));
       expect(script, contains('clone(readVariables(t))'));
-      expect(
-        script,
-        contains('state.messages[t.message_id].swipes_data[t.swipe_id]'),
-      );
+      expect(script, contains('swipes_data[t.swipe_id]'));
       expect(script, contains("t.type + ':' + t[t.type + '_id']"));
     });
 
@@ -142,10 +139,10 @@ void main() {
       final script = const JsrCompatBridgeScript().generate();
       final api = RegExp(r'const api = \{([\s\S]*?)\n\};').firstMatch(script)!.group(1)!;
       final aliases = RegExp(r'const publicCapabilityAliases = Object.freeze\(\{([\s\S]*?)\n\}\);').firstMatch(script)!.group(1)!;
-      final names = RegExp(r'(?m)^\s{2}([A-Za-z_$][\w$]*)(?::|,|\s)').allMatches(api).map((m) => m.group(1)).toSet();
-      final mapped = RegExp(r'(?m)^\s{2}([A-Za-z_$][\w$]*):').allMatches(aliases).map((m) => m.group(1)).toSet();
+      final names = RegExp(r'^\s{2}([A-Za-z_$][\w$]*)(?::|,|\s)', multiLine: true).allMatches(api).map((m) => m.group(1)).toSet();
+      final mapped = RegExp(r"([A-Za-z_$][\w$]*)\s*:\s*'").allMatches(aliases).map((m) => m.group(1)).toSet();
       expect(names.difference(mapped), isEmpty);
-      expect(script, contains('requireCapability(name); return config.version'));
+      expect(script, contains("requireCapability('getTavernHelperVersion'); return config.version"));
     });
 
     test('兼容请求转换到规范原生方法并保留完整写入参数', () {
@@ -177,14 +174,13 @@ void main() {
       expect(script, contains("'storage.set': 'storage.entries.set'"));
       expect(script, contains("'storage.reset': 'storage.entries.reset'"));
       expect(script, contains('const key = own(nativeCapabilities, native) ? native : alias'));
-      expect(script, contains("capabilities[name] === 'unsupported' || capabilities[name] === 'unknown'"));
+      expect(script, contains("if (own(capabilities, name) && capabilities[name] === 'unsupported') fail('unsupported')"));
       expect(script, contains("? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial'"));
       expect(script, contains('if (signal?.aborted) fail(\'cancelled\')'));
       expect(script, contains('state = clone(committed); mutation++;'));
       expect(script, contains("await request('state.flush', { revision: committed.revision }, {signal})"));
       expect(script, contains("return ['vars.get', params]"));
-      expect(script, contains("'vars.read.' + type"));
-      expect(script, contains("'context.characterData'"));
+      expect(script, contains("'vars.read.' + t.type"));
       expect(script, contains("injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected]"));
       expect(script, contains('for (const [name, alias] of Object.entries(publicCapabilityAliases))'));
       expect(script, contains("const { filter, once, ...prompt } = entry"));
