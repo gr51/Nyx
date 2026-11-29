@@ -177,14 +177,14 @@ internal class CompatibilityResources(input: Map<*, *>) {
     @Synchronized fun replace(raw: Any?, nextRevision: Long): JSONObject {
         rejectUnless(!closed && nextRevision > revision)
         val next = compatibilityDocuments(raw)
-        revokeScriptReads()
         val retained = next.map { it.id }.toSet()
-        tickets.keys.retainAll(retained)
+        var revoked = tickets.keys.retainAll(retained)
         for (document in next) {
             if (tickets[document.id]?.document != document) {
-                tickets[document.id] = Ticket(nextUrl(document.id), document)
+                if (tickets.put(document.id, Ticket(nextUrl(document.id), document)) != null) revoked = true
             }
         }
+        if (revoked) revokeScriptReads()
         documents = next
         revision = nextRevision
         return configuration()
