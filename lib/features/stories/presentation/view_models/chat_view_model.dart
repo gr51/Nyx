@@ -490,12 +490,17 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final current = captureMessage(target.part, target.turn?.id);
-    return current != null &&
-        current.turn != null &&
+    if (current == null ||
+        current.visibility != target.visibility ||
+        current.original != target.original) {
+      return false;
+    }
+    if (target.part == ChatMessagePart.opening) {
+      return current.turn == null && target.turn == null;
+    }
+    return current.turn != null &&
         target.turn != null &&
-        current.turn!.id == target.turn!.id &&
-        current.visibility == target.visibility &&
-        current.original == target.original;
+        current.turn!.id == target.turn!.id;
   }
 
   bool setMessageVisibility(
@@ -509,17 +514,21 @@ final class ChatViewModel extends ChangeNotifier
       session.openingVisibility = value;
       if (value == ChatMessageVisibility.deleted) session.opening = '';
     } else {
-      final index = session.turns.indexOf(target.turn!);
-      final next = target.turn!.withVisibility(
-        user: target.part == ChatMessagePart.user ? value : null,
-        assistant: target.part == ChatMessagePart.assistant ? value : null,
-      );
-      if (value == ChatMessageVisibility.deleted) {
-        if (session.restoredTurnId == next.id) session.restoredTurnId = null;
-        if (index == session.turns.length - 1) session.failure = null;
-      }
+      final turnId = target.turn!.id;
+      final index = session.turns.indexWhere((t) => t.id == turnId);
+      if (index < 0) return false;
       // Keep physical turn identity for resource timing and future history links.
-      session.updateTurn(next.id, (_) => next);
+      session.updateTurn(turnId, (latest) {
+        final next = latest.withVisibility(
+          user: target.part == ChatMessagePart.user ? value : null,
+          assistant: target.part == ChatMessagePart.assistant ? value : null,
+        );
+        if (value == ChatMessageVisibility.deleted) {
+          if (session.restoredTurnId == next.id) session.restoredTurnId = null;
+          if (index == session.turns.length - 1) session.failure = null;
+        }
+        return next;
+      });
     }
     _changed(session, immediate: true);
     _notify();
@@ -2749,7 +2758,7 @@ final class ChatViewModel extends ChangeNotifier
     final next = prepared ?? _catalog.create(selected, publish: false);
     _catalog.publishCreated(next);
     _personas.apply([next]);
-    if (consumeUnselectedDraft) _transferDraft(next, true);
+    if (consumeUnselectedDraft) _transferDraft(next);
     unawaited(_trackWrite(_persistence.save(next)));
     _notify();
   }
@@ -2786,8 +2795,8 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
-  void _transferDraft(ChatSession session, bool wasUnselected) {
-    if (!wasUnselected || _unselectedDraft.isEmpty) return;
+  void _transferDraft(ChatSession session) {
+    if (_unselectedDraft.isEmpty) return;
     // Selecting an existing chat must not silently discard its stored draft.
     if (session.draft.isEmpty) {
       session.draft = _unselectedDraft;
@@ -3073,9 +3082,13 @@ final class ChatViewModel extends ChangeNotifier
           onDelta: _notify,
           onReasoningDelta: _notify,
           onCandidateDelta: (candidate) {
-            if (!_current(attempt)) return;
+            if (!_current(attempt) ||
+                session.draftRevision != attempt.draftRevision) {
+              return;
+            }
             session.draft = candidate;
             session.draftRevision++;
+            attempt.draftRevision = session.draftRevision;
             session.restoredTurnId = null;
             _changed(session);
             _notify();

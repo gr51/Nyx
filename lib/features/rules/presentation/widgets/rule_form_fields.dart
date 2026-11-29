@@ -110,6 +110,7 @@ class _RuleChoiceField<T extends Enum> extends StatelessWidget {
     final nyx = context.nyx;
     final picked = await showModalBottomSheet<T>(
       context: context,
+      isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: theme.colorScheme.surfaceContainerLowest,
       shape: const RoundedRectangleBorder(
@@ -126,50 +127,54 @@ class _RuleChoiceField<T extends Enum> extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
                 child: Text(label, style: theme.textTheme.titleMedium),
               ),
-              Container(
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: nyx.border.withValues(alpha: 0.7),
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (var i = 0; i < values.length; i++) ...[
-                      if (i > 0)
-                        Divider(
-                          height: 1,
-                          color: nyx.border.withValues(alpha: 0.45),
-                        ),
-                      ListTile(
-                        dense: true,
-                        selected: values[i] == selected,
-                        selectedTileColor: nyx.accent.withValues(alpha: 0.10),
-                        title: Text(
-                          _textOf(values[i]),
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: values[i] == selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: values[i] == selected
-                                ? nyx.accent
-                                : nyx.text,
-                          ),
-                        ),
-                        trailing: values[i] == selected
-                            ? Icon(
-                                Icons.check_rounded,
-                                size: 18,
-                                color: nyx.accent,
-                              )
-                            : null,
-                        onTap: () => Navigator.pop(sheetContext, values[i]),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: nyx.border.withValues(alpha: 0.7),
                       ),
-                    ],
-                  ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (var i = 0; i < values.length; i++) ...[
+                          if (i > 0)
+                            Divider(
+                              height: 1,
+                              color: nyx.border.withValues(alpha: 0.45),
+                            ),
+                          ListTile(
+                            dense: true,
+                            selected: values[i] == selected,
+                            selectedTileColor: nyx.accent.withValues(alpha: 0.10),
+                            title: Text(
+                              _textOf(values[i]),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: values[i] == selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: values[i] == selected
+                                    ? nyx.accent
+                                    : nyx.text,
+                              ),
+                            ),
+                            trailing: values[i] == selected
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: 18,
+                                    color: nyx.accent,
+                                  )
+                                : null,
+                            onTap: () => Navigator.pop(sheetContext, values[i]),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ],

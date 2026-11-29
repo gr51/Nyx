@@ -19,7 +19,14 @@ class AppearanceAtomicFileWriter {
       root.uri.resolve('.nyx-appearance-$suffix.tmp'),
     );
     await staged.create(exclusive: true);
-    await staged.writeAsBytes(bytes, flush: true);
+    try {
+      await staged.writeAsBytes(bytes, flush: true);
+    } catch (_) {
+      try {
+        await staged.delete();
+      } catch (_) {}
+      rethrow;
+    }
     return staged;
   }
 

@@ -8,6 +8,17 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_generation_service.dart';
 import 'chat_generation_adapter.dart';
 import 'chat_generation_attempt.dart';
+              if (text.length > ChatMessageLimits.user - attempt.candidate.length) {
+                onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
+                return;
+              }
+                if (kept.length > ChatMessageLimits.user) {
+                  onFailure(
+                    ChatFailureKind.responseTooLarge,
+                    ChatTurnStatus.truncated,
+                  );
+                  return;
+                }
 
 final class ChatGenerationRunner {
   const ChatGenerationRunner(this.repository, {this.generations});

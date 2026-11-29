@@ -16,6 +16,7 @@ class DraftPageScaffold extends StatelessWidget {
     required this.onSave,
     required this.body,
     this.saveLabel = '保存',
+    this.saveEnabled = true,
     this.busy = false,
     this.error,
     this.actions = const [],
@@ -30,6 +31,7 @@ class DraftPageScaffold extends StatelessWidget {
   final VoidCallback onSave;
   final Widget body;
   final String saveLabel;
+  final bool saveEnabled;
 
   /// While a save is under way nothing can be changed or left.
   final bool busy;
@@ -61,7 +63,11 @@ class DraftPageScaffold extends StatelessWidget {
       title: title,
       actions: [
         ...actions,
-        TextButton(onPressed: busy ? null : onSave, child: Text(saveLabel)),
+-        TextButton(onPressed: busy ? null : onSave, child: Text(saveLabel)),
++        TextButton(
++          onPressed: busy || !saveEnabled ? null : onSave,
++          child: Text(saveLabel),
++        ),
       ],
       body: AbsorbPointer(
         absorbing: busy,

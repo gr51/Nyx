@@ -99,7 +99,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
                 minLines: 3,
                 decoration: InputDecoration(
                   labelText: '粘贴主题令牌 JSON',
-                  hintText: '{"schemaVersion":1,...}',
+                  hintText: '{"schema":"nyx.theme.tokens","version":1,...}',
                   errorText: _error,
                 ),
               ),

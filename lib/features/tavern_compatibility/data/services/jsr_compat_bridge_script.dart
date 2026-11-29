@@ -322,7 +322,7 @@ function snapshot(value) {
   return next;
 }
 let state = snapshot(config.state), committed = clone(state), sequence = 0, mutation = 0;
-let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null;
+let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null, pendingWriteError = null;
 const listeners = new Map(), generations = new Map(), prompts = new Map(), reservations = new Map();
 const requests = new Set();
 const requireLive = () => { if (closed) fail('unavailable'); if (fault) throw fault; };
@@ -409,27 +409,39 @@ function write(method, params, apply) {
   }).catch(error => {
     const mapped = hostError(error);
     state = clone(committed); mutation++;
-    // 单次变量写失败或并发 stale 回滚只拒绝该次写入，不永久毒化只读消息/变量接口。
-    if (method !== 'vars.set' && mapped.code !== 'stale' && mapped.code !== 'cancelled' && mapped.code !== 'invalid') {
-      fault = fault ?? mapped;
-      throw fault;
-    }
-    throw mapped;
+    // 每次 void 写的失败都先进入持久化屏障；只有既有分类中的永久错误才毒化入口。
+    pendingWriteError = pendingWriteError ?? mapped;
+    fault = fault ?? mapped;
+    throw fault;
   }).finally(() => { outstanding--; applyPendingSnapshot(); });
   // void API 的持久化错误由 flush、后续调用和诊断统一暴露。
   tail = pending.catch(() => {});
   return pending;
 }
-async function flush({signal} = {}) {
+async function flushBarrier(persist, {signal} = {}) {
   for (;;) {
     requireLive();
     if (signal?.aborted) fail('cancelled');
     const pending = tail;
     await pending; requireLive();
     if (pending !== tail) continue;
-    await request('state.flush', { revision: committed.revision }, {signal});
-    if (pending === tail) return;
+    if (pendingWriteError) {
+      const error = pendingWriteError;
+      pendingWriteError = null;
+      throw error;
+    }
+    const result = await persist({signal});
+    if (pending !== tail) continue;
+    if (pendingWriteError) {
+      const error = pendingWriteError;
+      pendingWriteError = null;
+      throw error;
+    }
+    return result;
   }
+}
+async function flush({signal} = {}) {
+  await flushBarrier(({signal: persistSignal}) => request('state.flush', { revision: committed.revision }, {signal: persistSignal}), {signal});
 }
 function index(value, length = state.messages.length, boundary = false) {
   let result = integer(value);
@@ -1280,7 +1292,10 @@ const nyx = Object.freeze({
   get capabilities() { return nativeCapabilities; },
   supports: nyxSupports,
   call: nyxCall,
-  flush: (options = {}) => nyxCall('state.persist', { revision: committed.revision }, options),
+  flush: (options = {}) => flushBarrier(
+    ({signal: persistSignal}) => nyxCall('state.persist', {revision: committed.revision}, {signal: persistSignal}),
+    options,
+  ),
 });
 window.Nyx = nyx;
 if (!window.toastr) {

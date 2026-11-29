@@ -134,7 +134,9 @@ class _NyxTopNoticeHostState extends State<_NyxTopNoticeHost>
   void initState() {
     super.initState();
     _controller.forward();
-    _timer = Timer(widget.duration, _dismiss);
+    if (!widget.isError && widget.onAction == null) {
+      _timer = Timer(widget.duration, _dismiss);
+    }
   }
 
   Future<void> _dismiss() async {
