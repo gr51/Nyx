@@ -506,7 +506,21 @@ final class ModelProviderViewModel extends ChangeNotifier {
       reasoningEffort: _reasoningEffort,
       thinkingMode: _thinkingMode,
     );
-    final draft = _base.putProvider(provider).select(_target);
+    // 首次建立可用连接时同时选定模型；已有可用模型时保留用户的显式选择或清空。
+    final firstConnection = _base.providers.every(
+      (existing) => existing.modelIds.isEmpty,
+    );
+    final target =
+        _target ??
+        (firstConnection && provider.modelIds.isNotEmpty
+            ? DirectModelTarget(
+                ModelReference(
+                  providerId: provider.id,
+                  modelId: provider.modelIds.first,
+                ),
+              )
+            : null);
+    final draft = _base.putProvider(provider).select(target);
     final input = _input;
     final models = [..._modelIds];
     final bodyText = extraBody.text;
@@ -523,6 +537,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       );
       if (_disposed) return null;
       _base = saved;
+      _target = saved.currentTarget;
       _original = (provider.name, provider.baseUrl, provider.apiKey);
       _originalModels = [...provider.modelIds];
       _originalHeaders = provider.headers;
