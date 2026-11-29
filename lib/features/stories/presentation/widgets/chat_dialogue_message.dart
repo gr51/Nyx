@@ -255,8 +255,8 @@ class ChatDialogueMessage extends StatelessWidget {
                       ),
                       Text(
                         '已选中',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: nyx.accent,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: nyx.text,
                         ),
                       ),
                     ],
