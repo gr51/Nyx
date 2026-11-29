@@ -462,7 +462,7 @@ final class _ImportDraft {
     _addRule(
       kind: 'update',
       identity:
-          '$safeKey\u0000${increment ? 'increment' : jsonEncode(safeValue)}',
+          '$safeKey\u0000${increment ? 'increment:${parseRuleNumber(safeValue)}' : jsonEncode(safeValue)}',
       name: increment ? '变量增量：${_short(safeKey)}' : '更新变量：${_short(safeKey)}',
       trigger: RuleTriggerEvent.afterReply,
       actions: [

@@ -539,9 +539,11 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 ),
               ),
             if (values.length >= ResourceCatalogLimits.resourcesPerKind)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Text('已达 32 项上限，可编辑或删除现有资源。'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: Text(
+                  '已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，可编辑或删除现有资源。',
+                ),
               ),
           ],
         ),

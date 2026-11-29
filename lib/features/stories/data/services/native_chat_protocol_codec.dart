@@ -104,11 +104,16 @@ abstract final class NativeChatProtocolCodec {
         if (connection.thinkingMode != ThinkingMode.disabled &&
             (connection.thinkingMode == ThinkingMode.enabled ||
                 connection.reasoningEffort != ReasoningEffort.auto)) {
+          final budget = connection.reasoningEffort == ReasoningEffort.auto
+              ? 4096
+              : _budget(connection.reasoningEffort);
+          final currentMax = body['max_tokens'];
+          if (currentMax is int && currentMax <= budget) {
+            body['max_tokens'] = budget + 1024;
+          }
           body['thinking'] = {
             'type': 'enabled',
-            'budget_tokens': connection.reasoningEffort == ReasoningEffort.auto
-                ? 4096
-                : _budget(connection.reasoningEffort),
+            'budget_tokens': budget,
           };
         }
       case ModelProtocol.geminiGenerateContent:

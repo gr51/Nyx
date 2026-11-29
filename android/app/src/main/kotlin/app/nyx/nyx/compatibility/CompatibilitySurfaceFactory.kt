@@ -342,7 +342,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 callback.invoke(origin, false, false)
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                    android.util.Log.w("NyxCardJS", "${message.message()} (${message.lineNumber()})")
+                    android.util.Log.w("NyxCardJS", "card_console_error line=${message.lineNumber()}")
                 }
                 return true
             }

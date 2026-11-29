@@ -105,6 +105,7 @@ final class BackgroundImageStore {
     if (bytes == null || 'background-${sha256.convert(bytes)}.png' != asset.id) {
       throw const FileSystemException('Missing or damaged background asset');
     }
-    return BoundedRasterImage.normalize(bytes);
+    await BoundedRasterImage.validatePng(bytes);
+    return bytes;
   }
 }

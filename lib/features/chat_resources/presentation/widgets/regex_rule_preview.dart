@@ -123,7 +123,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
             macros: _macros,
           );
           outcome = result == sample
-              ? (text: '示例中没有匹配', failed: true)
+              ? (text: '文本未发生变化', failed: true)
               : (text: result.isEmpty ? '（空文本）' : result, failed: false);
         } on RegexFailure catch (failure) {
           outcome = (

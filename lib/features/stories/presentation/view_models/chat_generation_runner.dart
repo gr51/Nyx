@@ -8,17 +8,6 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_generation_service.dart';
 import 'chat_generation_adapter.dart';
 import 'chat_generation_attempt.dart';
-              if (text.length > ChatMessageLimits.user - attempt.candidate.length) {
-                onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
-                return;
-              }
-                if (kept.length > ChatMessageLimits.user) {
-                  onFailure(
-                    ChatFailureKind.responseTooLarge,
-                    ChatTurnStatus.truncated,
-                  );
-                  return;
-                }
 
 final class ChatGenerationRunner {
   const ChatGenerationRunner(this.repository, {this.generations});
@@ -71,6 +60,10 @@ final class ChatGenerationRunner {
             }
           case ChatTextDelta(:final text):
             if (attempt.isImpersonation) {
+              if (text.length > ChatMessageLimits.user - attempt.candidate.length) {
+                onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
+                return;
+              }
               attempt.candidate += text;
               onCandidateDelta?.call(attempt.candidate);
               continue;
@@ -107,6 +100,13 @@ final class ChatGenerationRunner {
                 return;
               }
               if (attempt.isImpersonation) {
+                if (kept.length > ChatMessageLimits.user) {
+                  onFailure(
+                    ChatFailureKind.responseTooLarge,
+                    ChatTurnStatus.truncated,
+                  );
+                  return;
+                }
                 attempt.candidate = kept;
                 onCandidateDelta?.call(kept);
               } else if (kept.length <=

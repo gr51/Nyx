@@ -34,7 +34,7 @@ class _ChatSessionNotePageState extends State<ChatSessionNotePage> {
     listenable: _model,
     builder: (context, _) => DraftPageScaffold(
       title: '作者注释', changes: _model, hasChanges: () => _model.hasChanges,
-      busy: _model.saving, error: _model.error,
+      busy: _model.saving, saveEnabled: widget.canSave, error: _model.error,
       onSave: _save,
       body: ListView(padding: const EdgeInsets.all(20), children: [
         SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,

@@ -52,7 +52,7 @@ final class ChatGenerationAttempt {
   bool get isImpersonation => mode == ChatGenerationMode.impersonate;
   final String continuationPrefix;
   String candidate = '';
-  final int draftRevision;
+  int draftRevision;
   final bool mayClearDraft;
   String? turnId;
   int? restoreRevision;

@@ -38,7 +38,7 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
     try {
       var next = value;
       if (pick) {
-        final asset = await controller.repository.pickImage();
+        final asset = await controller.pickImage();
         if (asset == null || !_current) return;
         final current = widget.session
             ? widget.selection

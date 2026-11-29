@@ -94,9 +94,9 @@ class WorldbookEditorViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void selectShown() {
+  void selectShown([Iterable<String>? visibleIds]) {
     if (!_selecting) return;
-    _selectedIds.addAll(shown.map((entry) => entry.id));
+    _selectedIds.addAll(visibleIds ?? shown.map((entry) => entry.id));
     notifyListeners();
   }
 

@@ -784,13 +784,58 @@ final class ChatNativePluginHost
     return result;
   }
 
+  Future<bool> _confirmRawGeneration(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) async {
+    final preview = [
+      if (request.systemPrompt != null && request.systemPrompt!.trim().isNotEmpty)
+        '系统：\n${request.systemPrompt!.trim()}',
+      for (final message in request.messages)
+        '${message.role}：\n${message.text}',
+    ].join('\n\n');
+    final approved = await _present<bool>(
+      access,
+      DialogRoute<bool>(
+        context: _context(),
+        builder: (context) => AlertDialog(
+          title: const Text('允许本次原生生成？'),
+          content: SingleChildScrollView(
+            child: Text('仅发送以下内容：\n\n$preview'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('生成'),
+            ),
+          ],
+        ),
+      ),
+    );
+    _check(access);
+    return approved == true;
+  }
+
   @override
   Stream<String> streamRaw(
     NyxPluginAccess access,
     NyxRawGenerationRequest request,
   ) {
     _require(access, 'chat.generate');
-    return model.streamNativeRaw(
+    return _streamRawAfterApproval(access, request);
+  }
+
+  Stream<String> _streamRawAfterApproval(
+    NyxPluginAccess access,
+    NyxRawGenerationRequest request,
+  ) async* {
+    final approved = await _confirmRawGeneration(access, request);
+    if (!approved) return;
+    yield* model.streamNativeRaw(
       sessionId,
       request,
       isCurrent: () => isCurrent && access.isCurrent,

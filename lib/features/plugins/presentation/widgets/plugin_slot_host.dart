@@ -64,10 +64,7 @@ class PluginSlotHost extends StatelessWidget {
           for (final item in contributions)
             KeyedSubtree(
               key: ValueKey((item.pluginId, item.contributionId)),
-              child: ExcludeFocus(
-                excluding: item.metadata['presentation'] != 'form',
-                child: _buildItem(context, scope, item, data),
-              ),
+              child: _buildItem(context, scope, item, data),
             ),
         ];
         final Widget content;
@@ -556,33 +553,30 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
     final ModalRoute<void> route;
     if (target.kind == NyxPluginOverlayKind.bottomSheet) {
       route = ModalBottomSheetRoute<void>(
-        requestFocus: false,
         capturedThemes: themes,
         barrierLabel: strings.modalBarrierDismissLabel,
         modalBarrierColor: Colors.black54,
         isScrollControlled: false,
         useSafeArea: true,
         showDragHandle: true,
-        builder: (context) => ExcludeFocus(
-          child: SafeArea(
-            top: false,
-            child: SingleChildScrollView(
-              primary: false,
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.label,
-                    style: Theme.of(context).textTheme.titleLarge,
-                  ),
-                  if (item.subtitle case final subtitle?) Text(subtitle),
-                  Wrap(
-                    children: _overlayActions(context, registry, target, data),
-                  ),
-                ],
-              ),
+        builder: (context) => SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            primary: false,
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  item.label,
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                if (item.subtitle case final subtitle?) Text(subtitle),
+                Wrap(
+                  children: _overlayActions(context, registry, target, data),
+                ),
+              ],
             ),
           ),
         ),
@@ -591,14 +585,11 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
       route = DialogRoute<void>(
         context: context,
         themes: themes,
-        requestFocus: false,
-        builder: (context) => ExcludeFocus(
-          child: AlertDialog(
-            scrollable: true,
-            title: Text(item.label),
-            content: item.subtitle == null ? null : Text(item.subtitle!),
-            actions: _overlayActions(context, registry, target, data),
-          ),
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(item.label),
+          content: item.subtitle == null ? null : Text(item.subtitle!),
+          actions: _overlayActions(context, registry, target, data),
         ),
       );
     }

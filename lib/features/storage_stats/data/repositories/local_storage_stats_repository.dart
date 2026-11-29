@@ -306,12 +306,14 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
         followLinks: false,
       );
       if (childType == FileSystemEntityType.file) {
+        budget.visit(depth + 1);
         final length = await File(child.path).length();
         await File(child.path).delete();
         bytes += length;
       } else if (childType == FileSystemEntityType.directory) {
         bytes += await _clearEntry(child, budget, depth: depth + 1);
       } else {
+        budget.visit(depth + 1);
         // Never follow or remove links and special entries in the cache.
         emptied = false;
       }

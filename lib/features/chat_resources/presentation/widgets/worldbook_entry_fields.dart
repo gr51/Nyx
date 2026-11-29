@@ -277,8 +277,7 @@ class WorldbookPlacementFields extends StatelessWidget {
                 controller: draft.order,
                 max: WorldbookEntry.maxOrder,
                 label: '次序',
-                helper: chosen.compatibility.position == WorldbookExternalPosition.outlet
-                    ? '数值大的更靠前' : '数值大的更靠后',
+                helper: '数值大的更靠后',
               ),
             ),
             if (chosen.compatibility.useProbability) ...[

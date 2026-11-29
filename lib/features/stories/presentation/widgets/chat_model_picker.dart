@@ -31,6 +31,7 @@ class ChatModelPicker extends StatefulWidget {
 class _ChatModelPickerState extends State<ChatModelPicker> {
   late final _model = ChatModelSelectionViewModel(widget.repository);
   late ModelTarget? _selected = widget.initialTarget;
+  final _searchController = TextEditingController();
   String _query = '';
 
   @override
@@ -41,10 +42,10 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _model.dispose();
     super.dispose();
   }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
@@ -60,10 +61,14 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
       return ModelPickerScaffold(
         title: '会话模型',
         search: NyxSearchCapsule(
+          controller: _searchController,
           hintText: '搜索模型或路由组',
           hasQuery: _query.isNotEmpty,
           onChanged: (value) => setState(() => _query = value),
-          onClear: () => setState(() => _query = ''),
+          onClear: () {
+            _searchController.clear();
+            setState(() => _query = '');
+          },
         ),
         selectedCount: _selected == null ? 0 : 1,
         confirmLabel: '使用此选择',

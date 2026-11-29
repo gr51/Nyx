@@ -138,14 +138,14 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     _report(_model.add(edit.value));
   }
 
-  Future<void> _removeSelected() async {
+  Future<void> _removeSelected(Set<String> visibleIds) async {
     if (saving || _model.selected.isEmpty) return;
     final selected = _model.selected;
     final ids = selected.map((entry) => entry.id).toSet();
     final confirmed = await confirmWorldbookEntryDeletion(
       context,
       entries: selected,
-      shownIds: _model.shown.map((entry) => entry.id).toSet(),
+      shownIds: visibleIds,
     );
     if (mounted && confirmed && !saving) _model.remove(ids);
   }
@@ -287,12 +287,16 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
               SliverToBoxAdapter(
                 child: WorldbookEntrySelection(
                   count: _model.selectedIds.length,
-                  hiddenCount: _model.hiddenSelectedCount,
-                  onSelectShown: _model.selectShown,
+                  hiddenCount: _model.selectedIds
+                      .where((id) => !filtered.any((entry) => entry.id == id))
+                      .length,
+                  onSelectShown: () =>
+                      _model.selectShown(filtered.map((entry) => entry.id)),
                   onClear: _model.clearSelection,
                   onEnable: () => _model.setEnabled(_model.selectedIds, true),
                   onDisable: () => _model.setEnabled(_model.selectedIds, false),
-                  onDelete: _removeSelected,
+                  onDelete: () =>
+                      _removeSelected(filtered.map((entry) => entry.id).toSet()),
                   onDone: () => _model.setSelecting(false),
                 ),
               ),
