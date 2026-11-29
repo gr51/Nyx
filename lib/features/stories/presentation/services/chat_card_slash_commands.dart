@@ -220,7 +220,6 @@ final class ChatCardSlashCommands {
 
     final snapshot = await _whileCurrent(lease, () => readChatVariables(lease));
     if (snapshot.revision < 0) _fail(ChatCardSlashError.invalidValue);
-    var currentRevision = snapshot.revision;
     // Keep untouched entries in the owner snapshot. Stage only the keys this
     // pipeline touches, so a read or an invalid pipeline cannot mutate it.
     final staged = <String, Object?>{};
@@ -272,25 +271,7 @@ final class ChatCardSlashCommands {
           return '';
         case _Command.sendAndTrigger:
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
-          if (staged.isNotEmpty) {
-            final committed = await _whileCurrent(
-              lease,
-              () => writeChatVariables(
-                lease,
-                currentRevision,
-                Map<String, Object?>.unmodifiable({
-                  ...snapshot.values,
-                  ...staged,
-                }),
-              ),
-            );
-            if (committed <= currentRevision) {
-              _fail(ChatCardSlashError.saveFailed);
-            }
-            currentRevision = committed;
-            staged.clear();
-          }
-          final effect = ChatCardSlashSendAndTrigger(currentRevision, text);
+          final effect = ChatCardSlashSendAndTrigger(snapshot.revision, text);
           await _confirm(lease, effect);
           if (!await _whileCurrent(
             lease,
@@ -370,7 +351,6 @@ final class ChatCardSlashCommands {
       );
       if (committed <= revision) _fail(ChatCardSlashError.saveFailed);
       revision = committed;
-      currentRevision = committed;
     }
     if (flush) {
       final flushed = await _whileCurrent(
@@ -548,8 +528,8 @@ List<_Step> _parse(String source) {
         step.command == _Command.trigger &&
         steps.isNotEmpty &&
         steps.last.command == _Command.send;
-    if ((terminal && !sendTriggerPair) ||
-        (step.command.isEffect && writes && !sendTriggerPair)) {
+    // 组合发送只豁免相邻 /trigger 的终止限制；前置变量写入仍在 /send 处拒绝。
+    if ((terminal && !sendTriggerPair) || (step.command.isEffect && writes)) {
       _fail(ChatCardSlashError.nonAtomic);
     }
     writes |= step.command.writes;
