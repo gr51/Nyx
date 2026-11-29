@@ -63,11 +63,10 @@ class DraftPageScaffold extends StatelessWidget {
       title: title,
       actions: [
         ...actions,
--        TextButton(onPressed: busy ? null : onSave, child: Text(saveLabel)),
-+        TextButton(
-+          onPressed: busy || !saveEnabled ? null : onSave,
-+          child: Text(saveLabel),
-+        ),
+        TextButton(
+          onPressed: busy || !saveEnabled ? null : onSave,
+          child: Text(saveLabel),
+        ),
       ],
       body: AbsorbPointer(
         absorbing: busy,
