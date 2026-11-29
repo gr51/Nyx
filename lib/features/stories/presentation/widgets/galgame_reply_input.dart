@@ -12,6 +12,7 @@ class GalgameReplyInput extends StatelessWidget {
     this.inputEnabled = true,
     this.editor,
     this.onExpand,
+    this.onOpenActions,
   });
 
   final TextEditingController controller;
@@ -21,6 +22,7 @@ class GalgameReplyInput extends StatelessWidget {
   final bool inputEnabled;
   final Widget? editor;
   final VoidCallback? onExpand;
+  final VoidCallback? onOpenActions;
 
   bool get _canSend => inputEnabled && (onSubmit != null || onSend != null);
 
@@ -51,6 +53,33 @@ class GalgameReplyInput extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
+            if (onOpenActions != null) ...[
+              IconButton(
+                tooltip: '快捷动作',
+                onPressed: inputEnabled ? onOpenActions : null,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  fixedSize: const Size(48, 48),
+                  minimumSize: const Size(48, 48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  backgroundColor: colors.surfaceContainerHigh,
+                  foregroundColor: colors.onSurface,
+                  disabledBackgroundColor: colors.onSurface.withValues(
+                    alpha: 0.08,
+                  ),
+                  disabledForegroundColor: colors.onSurfaceVariant.withValues(
+                    alpha: 0.55,
+                  ),
+                  shape: const CircleBorder(),
+                ),
+                icon: const Icon(Icons.add_rounded, size: 18),
+              ),
+              const SizedBox(width: 4),
+            ],
             Expanded(
               child:
                   editor ??
