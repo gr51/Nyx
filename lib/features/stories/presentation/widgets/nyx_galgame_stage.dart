@@ -245,7 +245,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ),
             ),
           )
-        else ...[
+        else
           Positioned(
             left: 0,
             right: 0,
@@ -269,7 +269,11 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ),
             ),
           ),
-          Column(
+        // 隐藏舞台时保留消息槽与 Android 卡片视图，避免恢复后沿用旧通道。
+        Visibility(
+          visible: !_hidden,
+          maintainState: true,
+          child: Column(
             children: [
               widget.header,
               Expanded(
@@ -461,7 +465,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ?widget.bottomOverlay,
             ],
           ),
-        ],
+        ),
       ],
     );
   }
