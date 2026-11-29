@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
@@ -64,6 +65,9 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
         release.complete();
         if (identical(_tails[key], turn)) _tails.remove(key);
       }
+    } on _CatalogPublicationRejected catch (rejection) {
+      // 保留调用方自己的拒绝原因，不把租约撤销误报为目录保存失败。
+      Error.throwWithStackTrace(rejection.error, rejection.stackTrace);
     } on ResourceCatalogException {
       rethrow;
     } catch (_) {
@@ -133,6 +137,7 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   Future<ResourceCatalogSnapshot> _edit(
     ResourceCatalogEdit edit, {
     Future<void> Function(ResourceCatalogSnapshot)? beforePublish,
+    void Function()? publicationGate,
   }) async {
     final changed = await _run((directory) async {
       final key = _cacheKey(directory);
@@ -151,14 +156,26 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
         cachedCurrent: cacheMatches ? cached.snapshot : null,
       );
       await beforePublish?.call(result.current);
-      await _fileStore.publish(directory, before, result.bytes);
-      final afterStat = await _fileStore.stat(directory);
-      _cache[key] = _CatalogCacheEntry(
-        length: afterStat?.length,
-        modifiedMicros: afterStat?.modifiedMicros,
-        bytes: result.bytes,
-        snapshot: result.next,
-      );
+      ResourceCatalogFileStat? committedStat;
+      if (publicationGate == null) {
+        await _fileStore.publish(directory, before, result.bytes);
+        committedStat = await _fileStore.stat(directory);
+      } else {
+        committedStat = await _fileStore.publishGuarded(
+          directory,
+          before,
+          result.bytes,
+          checkCurrent: publicationGate,
+        );
+      }
+      if (committedStat != null) {
+        _cache[key] = _CatalogCacheEntry(
+          length: committedStat.length,
+          modifiedMicros: committedStat.modifiedMicros,
+          bytes: result.bytes,
+          snapshot: result.next,
+        );
+      }
       return result.next;
     }, ResourceCatalogIssue.save);
     notifyChanged();
@@ -200,9 +217,12 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       resource: resource,
       expectedRevision: expectedRevision,
     ),
-    beforePublish: (current) async {
-      if (current.revision != expectedRevision) _conflict();
-      checkCurrent();
+    publicationGate: () {
+      try {
+        checkCurrent();
+      } catch (error, stackTrace) {
+        throw _CatalogPublicationRejected(error, stackTrace);
+      }
     },
   );
 
@@ -256,6 +276,13 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   ];
   Never _conflict() =>
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+}
+
+final class _CatalogPublicationRejected implements Exception {
+  const _CatalogPublicationRejected(this.error, this.stackTrace);
+
+  final Object error;
+  final StackTrace stackTrace;
 }
 
 final class _CatalogCacheEntry {

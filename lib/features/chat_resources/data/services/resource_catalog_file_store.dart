@@ -8,6 +8,8 @@ import '../../domain/repositories/resource_catalog_repository.dart';
 import 'resource_catalog_mapper.dart';
 import 'resource_catalog_work.dart';
 
+typedef ResourceCatalogFileStat = ({int length, int modifiedMicros});
+
 class ResourceCatalogFileStore {
   const ResourceCatalogFileStore();
   static const fileName = 'chat-resource-catalog.json';
@@ -62,17 +64,14 @@ class ResourceCatalogFileStore {
     return bytes.takeBytes();
   }
 
-  Future<({int length, int modifiedMicros})?> stat(Directory directory) async {
+  Future<ResourceCatalogFileStat?> stat(Directory directory) async {
     final type = await _type(directory, fileName);
     if (type == FileSystemEntityType.notFound) return null;
     if (type != FileSystemEntityType.file) {
       throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
     }
-    final file = File.fromUri(directory.uri.resolve(fileName));
-    final info = await file.stat();
-    return (
-      length: info.size,
-      modifiedMicros: info.modified.microsecondsSinceEpoch,
+    return _fileStat(
+      await File.fromUri(directory.uri.resolve(fileName)).stat(),
     );
   }
 
@@ -81,15 +80,40 @@ class ResourceCatalogFileStore {
     Uint8List? expectedBytes,
     Uint8List nextBytes,
   ) async {
+    await _publish(directory, expectedBytes, nextBytes);
+  }
+
+  /// [checkCurrent] must synchronously throw to reject the publication.
+  Future<ResourceCatalogFileStat?> publishGuarded(
+    Directory directory,
+    Uint8List? expectedBytes,
+    Uint8List nextBytes, {
+    required void Function() checkCurrent,
+  }) =>
+      _publish(directory, expectedBytes, nextBytes, checkCurrent: checkCurrent);
+
+  Future<ResourceCatalogFileStat?> _publish(
+    Directory directory,
+    Uint8List? expectedBytes,
+    Uint8List nextBytes, {
+    void Function()? checkCurrent,
+  }) async {
     if (nextBytes.length > ResourceCatalogMapper.maxBytes) {
       throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
     }
     await _checkDirectory(directory);
+    final destination = File.fromUri(directory.uri.resolve(fileName)).path;
     final pending = File.fromUri(
       directory.uri.resolve('.pending-resources-${newOpaqueId()}.tmp'),
     );
     await pending.create(exclusive: true);
     await pending.writeAsBytes(nextBytes, flush: true);
+    // 同目录重命名保留文件长度和 mtime；提交成功后不再等待可失败的 stat。
+    final stagedInfo = checkCurrent == null ? null : await pending.stat();
+    final committedStat =
+        stagedInfo != null && stagedInfo.type == FileSystemEntityType.file
+        ? _fileStat(stagedInfo)
+        : null;
     // Re-read after staging. Never replace newly corrupt/unsupported data, or a
     // valid document edited by an out-of-band writer while IO was in flight.
     final current = await read(directory);
@@ -102,6 +126,31 @@ class ResourceCatalogFileStore {
     // Android supports same-directory atomic replacement. Never delete the
     // committed file first, or degrade a failed rename to copy/delete. Retain
     // the pending document on failure; it may be the only recent edit.
-    await pending.rename(File.fromUri(directory.uri.resolve(fileName)).path);
+    if (checkCurrent == null) {
+      await pending.rename(destination);
+      return null;
+    }
+    try {
+      checkCurrent();
+    } catch (_) {
+      // 已撤销的草稿不可作为恢复候选；清理失败也不能掩盖门禁拒绝。
+      try {
+        await _checkDirectory(directory);
+        if (await FileSystemEntity.type(pending.path, followLinks: false) ==
+            FileSystemEntityType.file) {
+          await pending.delete();
+        }
+      } catch (_) {
+        // 暂存文件从不作为正式目录读取。
+      }
+      rethrow;
+    }
+    // 租约只在当前 isolate 有效，最终检查到替换之间不能让出执行权。
+    // 仅同步执行一次重命名，所有暂存、核对和校验仍保持异步。
+    pending.renameSync(destination);
+    return committedStat;
   }
+
+  ResourceCatalogFileStat _fileStat(FileStat info) =>
+      (length: info.size, modifiedMicros: info.modified.microsecondsSinceEpoch);
 }
