@@ -131,8 +131,6 @@ abstract final class NyxRoutes {
           onThemeModeChanged: appearance.setMode,
           saveFailed: appearance.failure.value != null,
           onRetrySave: appearance.retrySave,
-          onOpenKernelDiagnosis: () =>
-              Navigator.of(context).pushNamed(kernelDiagnosis),
           onOpenBackup:
               onOpenBackup ??
               (backupViewModel == null

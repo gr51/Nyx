@@ -227,45 +227,48 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 24),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  if (onOpenOnboarding != null) ...[
-                    ListTile(
-                      key: const Key('settings-onboarding'),
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 4,
+            if (onOpenOnboarding != null || onOpenKernelDiagnosis != null) ...[
+              const SizedBox(height: 24),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    if (onOpenOnboarding != null)
+                      ListTile(
+                        key: const Key('settings-onboarding'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.explore_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('查看新手引导'),
+                        subtitle: const Text('分步检查角色与模型配置'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenOnboarding,
                       ),
-                      leading: Icon(
-                        Icons.explore_outlined,
-                        color: colors.onSurfaceVariant,
+                    if (onOpenOnboarding != null && onOpenKernelDiagnosis != null)
+                      const Divider(height: 1),
+                    if (onOpenKernelDiagnosis != null)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 8,
+                        ),
+                        leading: Icon(
+                          Icons.memory_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('内核诊断'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: onOpenKernelDiagnosis,
                       ),
-                      title: const Text('查看新手引导'),
-                      subtitle: const Text('分步检查角色与模型配置'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: onOpenOnboarding,
-                    ),
-                    const Divider(height: 1),
                   ],
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 8,
-                    ),
-                    leading: Icon(
-                      Icons.memory_outlined,
-                      color: colors.onSurfaceVariant,
-                    ),
-                    title: const Text('内核诊断'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: onOpenKernelDiagnosis,
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
             const SizedBox(height: 24),
             Text(
               'Nyx · 版本 0.1.0（构建 1）',
