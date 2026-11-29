@@ -6,8 +6,11 @@ import 'package:crypto/crypto.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
+import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
+import 'package:nyx/features/tavern_kernel/data/services/kernel_rpc_adapter.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_mapper.dart';
 import 'package:nyx/features/tavern_kernel/data/services/message_api_mapper.dart';
 
@@ -26,21 +29,44 @@ import '../../domain/variables/variable_address.dart';
 import '../../domain/variables/variable_values.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
+import 'chat_card_event_adapter.dart';
+import 'chat_card_event_hub.dart'
+    show ChatCardEventError, ChatCardEventException, ChatCardEventReport;
 import 'chat_card_generation_host.dart';
+import 'chat_card_slash_commands.dart';
+import 'chat_card_worldbook_patch.dart';
 import 'chat_card_worldbook_reader.dart';
+
+/// Atomic stable-message variable CAS owner callback. The default host
+/// implementation uses the current ChatViewModel guarded stream owner.
+typedef ChatCardMessageVariableWriter = Future<int?> Function(
+  String sessionId,
+  String messageId,
+  int swipeId, {
+  required int expectedRevision,
+  required String opId,
+  required Map<String, Object?> values,
+  required bool Function() isCurrent,
+  required Future<void> revoked,
+});
 
 /// Supplied by the application from the native request lease, never decoded
 /// from [ChatCardScriptHost.dispatchTrusted]'s script parameters. [isCurrent]
 /// must become false synchronously when the lease ends. [revoked] also wakes
 /// work suspended in approval, planning, persistence or transport.
-final class ChatCardScriptRequestContext {
+final class ChatCardScriptRequestContext implements KernelNativeRequestContext {
   const ChatCardScriptRequestContext({
-    required this.messageIndex,
-    required this.documentId,
-    required this.isCurrent,
-    required this.deadline,
-    required this.revoked,
-  }) : _nativeLease = null;
+    required int messageIndex,
+    required String documentId,
+    required bool Function() isCurrent,
+    required DateTime deadline,
+    required Future<void> revoked,
+  }) : _messageIndex = messageIndex,
+       _documentId = documentId,
+       _isCurrent = isCurrent,
+       _deadline = deadline,
+       _revoked = revoked,
+       _nativeLease = null;
 
   /// Preserve the actual native authority for the approved generation route.
   ChatCardScriptRequestContext.fromLease({
@@ -56,20 +82,75 @@ final class ChatCardScriptRequestContext {
        );
 
   const ChatCardScriptRequestContext._({
-    required this.messageIndex,
-    required this.documentId,
-    required this.isCurrent,
-    required this.deadline,
-    required this.revoked,
-    required this._nativeLease,
-  });
+    required int messageIndex,
+    required String documentId,
+    required bool Function() isCurrent,
+    required DateTime deadline,
+    required Future<void> revoked,
+    required CompatibilityScriptLease? nativeLease,
+  }) : _messageIndex = messageIndex,
+       _documentId = documentId,
+       _isCurrent = isCurrent,
+       _deadline = deadline,
+       _revoked = revoked,
+       _nativeLease = nativeLease;
 
-  final int messageIndex;
-  final String documentId;
-  final bool Function() isCurrent;
-  final DateTime deadline;
-  final Future<void> revoked;
+  @override
+  int get messageIndex => _messageIndex;
+  @override
+  String get documentId => _documentId;
+  @override
+  bool Function() get isCurrent => _isCurrent;
+  @override
+  DateTime get deadline => _deadline;
+  @override
+  Future<void> get revoked => _revoked;
+  @override
+  CompatibilityScriptLease? get nativeLease => _nativeLease;
+
+  final int _messageIndex;
+  final String _documentId;
+  final bool Function() _isCurrent;
+  final DateTime _deadline;
+  final Future<void> _revoked;
   final CompatibilityScriptLease? _nativeLease;
+}
+
+/// Exact immutable draft shown by trusted UI before a structural message write.
+final class ChatCardStructuralRequestProposal {
+  ChatCardStructuralRequestProposal._({
+    required this.method,
+    required this.expectedRevision,
+    required List<String> affectedMessageIds,
+    required List<String> beforeMessageIds,
+    required List<String> afterMessageIds,
+    required List<ChatCardStructuralMessageSummary> newMessages,
+  }) : affectedMessageIds = List.unmodifiable(affectedMessageIds),
+       beforeMessageIds = List.unmodifiable(beforeMessageIds),
+       afterMessageIds = List.unmodifiable(afterMessageIds),
+       newMessages = List.unmodifiable(newMessages);
+
+  final String method;
+  final int expectedRevision;
+  final List<String> affectedMessageIds;
+  final List<String> beforeMessageIds;
+  final List<String> afterMessageIds;
+  final List<ChatCardStructuralMessageSummary> newMessages;
+}
+
+final class ChatCardStructuralMessageSummary {
+  const ChatCardStructuralMessageSummary({
+    required this.role,
+    required this.name,
+    required this.hidden,
+    required this.text,
+    required this.swipeCount,
+  });
+  final String role;
+  final String name;
+  final bool hidden;
+  final String text;
+  final int swipeCount;
 }
 
 /// This host is tied to one activation, not merely a reusable session ID. The
@@ -87,22 +168,39 @@ final class ChatCardScriptRequestContext {
 /// Structural mutations require a separate trusted owner. The record-update
 /// path cannot resize candidates or change stream order/length. Normalized
 /// candidate maps cannot truthfully supply public-extra provenance.
-final class ChatCardScriptHost {
+final class ChatCardScriptHost implements KernelNativeHostBridge {
   ChatCardScriptHost({
     required this.chat,
-    required this._isCurrent,
-    required this._isAuthorized,
+    required bool Function() isCurrent,
+    required bool Function() isAuthorized,
     this.onGenerationRequest,
-    this._generationCoordinator,
-    this._enableStructuralWrites = false,
-    this._enableWorldbookWrites = false,
+    ChatCardGenerationHost? generationCoordinator,
+    bool enableStructuralWrites = false,
+    bool enableWorldbookWrites = false,
+    this.confirmStructural,
+    this.readScopedVariables,
+    this.writeScopedVariables,
+    ChatCardMessageVariableWriter? writeMessageVariables,
+    this.confirmWorldbookReplace,
     this.onResourcesChanged,
     this.storageRepository,
-    this.onSlashSend,
-    this.onSlashTrigger,
+    this.eventTransport,
+    this.eventEpoch,
     this.prepareTimeout = const Duration(seconds: 5),
-  }) : _session = chat.currentSession,
-       _token = chat.captureSettings();
+  }) : _isCurrent = isCurrent,
+       _isAuthorized = isAuthorized,
+       _generationCoordinator = generationCoordinator,
+       _enableStructuralWrites = enableStructuralWrites,
+       _enableWorldbookWrites = enableWorldbookWrites,
+       _injectedWriteMessageVariables = writeMessageVariables,
+       _session = chat.currentSession,
+       _token = chat.captureSettings(),
+       _eventAdapter = _createEventAdapter(
+         eventTransport,
+         eventEpoch ?? chat.captureSettings()?.epoch,
+         chat.currentSession?.id,
+         isCurrent,
+       );
 
   final ChatViewModel chat;
   final bool Function() _isCurrent;
@@ -110,9 +208,29 @@ final class ChatCardScriptHost {
   final ChatSession? _session;
   final ChatSessionSettingsToken? _token;
   final CardStorageRepository? storageRepository;
-  final Future<bool> Function(String text)? onSlashSend;
-  final Future<bool> Function()? onSlashTrigger;
+  final ChatCardEventTransport? eventTransport;
+  final int? eventEpoch;
   final Duration prepareTimeout;
+  final ChatCardEventAdapter? _eventAdapter;
+  final ChatCardWorldbookConfirm? confirmWorldbookReplace;
+  final ChatCardMessageVariableWriter? _injectedWriteMessageVariables;
+
+  final _eventDocuments = <String, ChatCardEventDocumentIdentity>{};
+
+  static ChatCardEventAdapter? _createEventAdapter(
+    ChatCardEventTransport? transport,
+    int? epoch,
+    String? sessionId,
+    bool Function() isCurrent,
+  ) {
+    if (transport == null || epoch == null || sessionId == null) return null;
+    return ChatCardEventAdapter(
+      sessionId: sessionId,
+      epoch: epoch,
+      isCurrent: isCurrent,
+      deliver: transport,
+    );
+  }
   static int _nextStorageEpoch = 0;
   final int _storageEpoch = ++_nextStorageEpoch;
   Map<String, String> _localStorage = const {};
@@ -128,12 +246,380 @@ final class ChatCardScriptHost {
 
   /// Owned by this activation; [dispose] closes pending approvals and jobs.
   final ChatCardGenerationHost? _generationCoordinator;
+  KernelNativeRpcAdapter? _nativeHostInstance;
+  KernelNativeRpcAdapter get _nativeHost =>
+      _nativeHostInstance ??= KernelNativeRpcAdapter(host: this);
+
+  /// Availability only; every call still checks the session, source and lease.
+  Map<String, Object> get nativeCapabilities => Map.unmodifiable({
+    'state.persist': true,
+    'chat.messages.get': 'partial',
+    'chat.messages.set': 'partial',
+    'chat.messages.create': _enableStructuralWrites && confirmStructural != null ? 'partial' : false,
+    'chat.messages.delete': _enableStructuralWrites && confirmStructural != null ? 'partial' : false,
+    'chat.messages.rotate': _enableStructuralWrites && confirmStructural != null ? 'partial' : false,
+    'vars.get': 'partial',
+    'vars.replace': 'partial',
+    for (final scope in ['global', 'character', 'preset', 'chat', 'message', 'script', 'extension'])
+      'vars.read.$scope': switch (scope) {
+        'global' => readScopedVariables != null ? 'partial' : false,
+        'character' => _hasActiveVariableScope('character') ? 'partial' : false,
+        'chat' => true,
+        'message' => true,
+        // Stored in the chat's own opaque metadata: real and durable, but the
+        // table is chat- or frame-scoped rather than a global script registry.
+        'preset' || 'script' || 'extension' => 'partial',
+        _ => false,
+      },
+    for (final scope in ['global', 'character', 'preset', 'chat', 'message', 'script', 'extension'])
+      'vars.write.$scope': switch (scope) {
+        'global' || 'character' => writeScopedVariables != null ? 'partial' : false,
+        'chat' => true,
+        'message' => writeMessageVariables != null,
+        'preset' || 'script' || 'extension' => 'partial',
+        _ => false,
+      },
+    'events.emit': _eventAdapter != null ? 'partial' : false,
+    for (final method in ChatCardEventAdapter.methods)
+      method: _eventAdapter != null ? 'partial' : false,
+    'prompt.inject': false,
+    'generation.start': _generationCoordinator != null ? 'partial' : false,
+    'generation.raw': _generationCoordinator != null ? 'partial' : false,
+    'generation.cancel': _generationCoordinator != null,
+    // The executor is created per request inside this host, so every slash
+    // command reaches the same session, structural and generation owners.
+    'commands.execute': 'partial',
+    'character.get': 'partial',
+    'persona.get': chat.currentSession?.persona != null ? 'partial' : false,
+    'preset.get': chat.resources != null ? 'partial' : false,
+    'session.resources': true,
+    for (final name in ['get', 'entries', 'character'])
+      'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
+    'resource.worldbook.settings': 'partial',
+    // The existing catalog repository has no final lease-aware publication hook.
+    // Do not advertise the legacy lossy replace path as a real capability.
+    'resource.worldbook.replace': chat.resources != null &&
+            _token != null &&
+            confirmWorldbookReplace != null
+        ? 'partial'
+        : false,
+    'resource.worldbook.globalNames': chat.resources != null ? 'partial' : false,
+    'resource.worldbook.names': _worldbookReader != null && !_worldbooksInvalidated ? 'partial' : false,
+    'resource.worldbook.characterNames': _worldbookReader != null && !_worldbooksInvalidated ? 'partial' : false,
+    'resource.worldbook.chatName': _worldbookReader != null && !_worldbooksInvalidated ? 'partial' : false,
+    for (final name in ['set', 'remove', 'clear', 'reset'])
+      'storage.entries.$name': storageRepository != null,
+  });
+
+  static const _nativeMethods = <String, String>{
+    'state.flush': 'state.persist',
+    'chat.get': 'chat.messages.get',
+    'chat.set': 'chat.messages.set',
+    'chat.create': 'chat.messages.create',
+    'chat.delete': 'chat.messages.delete',
+    'chat.rotate': 'chat.messages.rotate',
+    'vars.set': 'vars.replace',
+    'vars.replace': 'vars.replace',
+    'vars.get': 'vars.get',
+    'worldbook.get': 'resource.worldbook.get',
+    'worldbook.replace': 'resource.worldbook.replace',
+    'worldbook.entries': 'resource.worldbook.entries',
+    'worldbook.character': 'resource.worldbook.character',
+    'worldbook.settings': 'resource.worldbook.settings',
+    'worldbook.globalNames': 'resource.worldbook.globalNames',
+    'worldbook.names': 'resource.worldbook.names',
+    'worldbook.characterNames': 'resource.worldbook.characterNames',
+    'worldbook.chatName': 'resource.worldbook.chatName',
+    'character.get': 'character.get',
+    'persona.get': 'persona.get',
+    'preset.get': 'preset.get',
+    'session.resources': 'session.resources',
+    'events.subscribe': 'event.subscribe',
+    'events.unsubscribe': 'event.unsubscribe',
+    'events.emit': 'event.emit',
+    'events.emitAndWait': 'event.emitAndWait',
+    'events.ack': 'event.ack',
+    'slash.trigger': 'commands.execute',
+    'generate.start': 'generation.start',
+    'generate.raw': 'generation.raw',
+    'generate.cancel': 'generation.cancel',
+    'storage.set': 'storage.entries.set',
+    'storage.remove': 'storage.entries.remove',
+    'storage.clear': 'storage.entries.clear',
+    'storage.reset': 'storage.entries.reset',
+  };
+
+  @override
+  Set<String> get supportedNativeMethods {
+    if (!_current()) return const {};
+    final capabilities = nativeCapabilities;
+    return Set.unmodifiable(_nativeMethods.values.where((method) =>
+      capabilities[method] == true || capabilities[method] == 'partial'));
+  }
+
+  Future<Object?> dispatchNativeTrusted(
+    String method,
+    Map<String, Object?> params, {
+    required ChatCardScriptRequestContext request,
+  }) async {
+    if (!_current(request.isCurrent) ||
+        !DateTime.now().isBefore(request.deadline)) {
+      throw StateError('unavailable');
+    }
+    try {
+      return await _nativeHost.dispatch(method, params, request: request);
+    } on KernelFailure catch (failure) {
+      throw StateError(failure.code.name);
+    }
+  }
+
+  @override
+  Future<Object?> dispatchNative(
+    String method,
+    Map<String, Object?> params, {
+    required KernelNativeRequestContext request,
+    required KernelWriteLease lease,
+  }) {
+    lease.check();
+    if (!supportedNativeMethods.contains(method)) throw StateError('unavailable');
+    final call = _operationCall(method, params);
+    final scoped = ChatCardScriptRequestContext._(
+      messageIndex: request.messageIndex,
+      documentId: request.documentId,
+      isCurrent: () => lease.isCurrent && request.isCurrent(),
+      deadline: request.deadline,
+      revoked: request.revoked,
+      nativeLease: request.nativeLease,
+    );
+    return _dispatchWithLease(call.$1, call.$2, request: scoped);
+  }
+
+  static (String, Map<String, Object?>) _operationCall(
+    String method, Map<String, Object?> params,
+  ) {
+    final matches = _nativeMethods.entries.where((entry) => entry.value == method);
+    final operation = switch (method) {
+      'vars.replace' => 'vars.replace',
+      'vars.get' => 'vars.get',
+      'resource.worldbook.globalNames' => 'worldbook.globalNames',
+      'resource.worldbook.names' => 'worldbook.names',
+      'resource.worldbook.characterNames' => 'worldbook.characterNames',
+      'resource.worldbook.chatName' => 'worldbook.chatName',
+      'character.get' => 'character.get',
+      'persona.get' => 'persona.get',
+      'preset.get' => 'preset.get',
+      'session.resources' => 'session.resources',
+      'event.subscribe' => 'event.subscribe',
+      'event.unsubscribe' => 'event.unsubscribe',
+      'event.emit' => 'event.emit',
+      'event.emitAndWait' => 'event.emitAndWait',
+      'event.ack' => 'event.ack',
+      _ when matches.isNotEmpty => matches.first.key,
+      _ => throw StateError('unavailable'),
+    };
+    final input = Map<String, Object?>.of(params);
+    final key = operation == 'chat.set' ? 'patches' : operation == 'chat.create' ? 'drafts' : null;
+    if (key != null) {
+      if (!input.containsKey(key) || input.containsKey('messages')) throw StateError('invalid');
+      input['messages'] = input.remove(key);
+    }
+    return (operation, input);
+  }
+
+  static (String, Map<String, Object?>) _nativeCall(
+    String method, Map<String, Object?> params,
+  ) {
+    final native = _nativeMethods[method];
+    if (native == null) return (method, params);
+    final input = Map<String, Object?>.of(params);
+    final key = method == 'chat.set' ? 'patches' : method == 'chat.create' ? 'drafts' : null;
+    if (key != null) {
+      if (!input.containsKey('messages') || input.containsKey(key)) throw StateError('invalid');
+      input[key] = input.remove('messages');
+    }
+    return (native, input);
+  }
   final bool _enableStructuralWrites;
   final bool _enableWorldbookWrites;
+  final FutureOr<bool> Function(
+    ChatCardStructuralRequestProposal proposal, {
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  })? confirmStructural;
+  final Future<Map<String, Object?>> Function(String scope)? readScopedVariables;
+  final Future<int?> Function(
+    String scope,
+    Map<String, Object?> values, {
+    required String opId,
+    required int expectedRevision,
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  })? writeScopedVariables;
+  ChatCardMessageVariableWriter? get writeMessageVariables =>
+      _injectedWriteMessageVariables ?? _writeMessageVariables;
+
+  Future<int?> _writeMessageVariables(
+    String sessionId,
+    String messageId,
+    int swipeId, {
+    required int expectedRevision,
+    required String opId,
+    required Map<String, Object?> values,
+    required bool Function() isCurrent,
+    required Future<void> revoked,
+  }) async {
+    final session = _session;
+    if (session == null || session.id != sessionId) return null;
+    final stream = session.messageStream;
+    final index = stream.indexOfId(messageId);
+    final source = index < 0 ? null : stream.messageAt(index);
+    if (source == null ||
+        swipeId < 0 ||
+        swipeId >= source.variables.length) {
+      return null;
+    }
+    final safe = VariableValues(values).entries;
+    final digest = sha256
+        .convert(utf8.encode(jsonEncode(_canonical({
+          'method': 'vars.message.replace',
+          'expectedRevision': expectedRevision,
+          'source': [sessionId, messageId, swipeId],
+          'variables': safe,
+        }))))
+        .toString();
+    final key = ('vars-message:$messageId:$swipeId', opId);
+    final receipt = _receipts[key];
+    if (receipt != null) {
+      return receipt.digest == digest ? receipt.revision : null;
+    }
+    if (_receipts.length >= 256) return null;
+    if (!isCurrent() || session.revision != expectedRevision) return null;
+    final variables = List<Map<String, Object?>>.of(source.variables);
+    variables[swipeId] = safe;
+    final updated = ChatMessageRecord(
+      id: source.id,
+      role: source.role,
+      name: source.name,
+      hidden: source.hidden,
+      mes: source.mes,
+      createdAt: source.createdAt,
+      swipes: source.swipes,
+      swipeId: source.swipeId,
+      variables: variables,
+      swipeInfo: source.swipeInfo,
+      extra: source.extra,
+    );
+    final next = stream.copyWith(messages: [
+      for (final item in stream.messages)
+        item.id == source.id ? updated : item,
+    ]);
+    bool current() =>
+        isCurrent() && _sourceMatches(index, source);
+    _writing = true;
+    try {
+      final revision = await chat.commitCardScriptStream(
+        next,
+        updates: [updated],
+        expectedRevision: expectedRevision,
+        isCurrent: current,
+      );
+      if (!isCurrent() ||
+          session.revision != revision ||
+          session.savedRevision != revision ||
+          session.saveFailed ||
+          !_sourceMatches(index, source)) {
+        return null;
+      }
+      _receipts[key] = (digest: digest, revision: revision);
+      return revision;
+    } on StateError {
+      return null;
+    } on Object {
+      return null;
+    } finally {
+      _writing = false;
+    }
+  }
   final _requests = <_CardScriptRequestLease>{};
   final _receipts = <(String, String), ({String digest, int revision})>{};
   bool _writing = false;
   bool _revoked = false;
+
+  /// Script-owned variable tables persisted with the chat: `preset` and the
+  /// per-id `script:<id>` / `extension:<id>` entries. They live beside the
+  /// persisted chat table in opaque chat metadata, so they survive reloads and
+  /// share the same revision CAS as every other card script write.
+  Map<String, Object?> get _scriptVariables {
+    final raw = _session?.messageStream.chatMetadata['scriptVariables'];
+    if (raw is! Map<String, Object?>) return const {};
+    return {
+      for (final entry in raw.entries)
+        if (entry.value is Map<String, Object?>)
+          entry.key: Map<String, Object?>.of(entry.value as Map<String, Object?>),
+    };
+  }
+
+  static String _scriptScopeKey(String type, Map<String, Object?> target) {
+    if (type == 'preset') {
+      _keys(target, const {'type'});
+      return 'preset';
+    }
+    final idKey = '${type}_id';
+    _keys(target, {'type', idKey});
+    final id = target[idKey];
+    if (id is! String || id.isEmpty || id.length > 256) {
+      throw StateError('invalid');
+    }
+    return '$type:$id';
+  }
+
+  Future<int> _writeScriptScope(
+    String key,
+    Map<String, Object?> values, {
+    required String opId,
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    final session = _session!;
+    final safe = VariableValues(values).entries;
+    final digest = sha256
+        .convert(utf8.encode(jsonEncode(_canonical({
+          'method': 'vars.scope.replace',
+          'expectedRevision': expectedRevision,
+          'scope': key,
+          'variables': safe,
+        }))))
+        .toString();
+    final receiptKey = ('vars-scope:$key', opId);
+    final receipt = _receipts[receiptKey];
+    if (receipt != null) {
+      if (receipt.digest != digest) throw StateError('stale');
+      return receipt.revision;
+    }
+    if (_receipts.length >= 256) throw StateError('limit');
+    if (!isCurrent() || session.revision != expectedRevision) {
+      throw StateError('stale');
+    }
+    _writing = true;
+    try {
+      final revision = await chat.commitCardScriptStream(
+        session.messageStream,
+        scopedVariables: {..._scriptVariables, key: safe},
+        expectedRevision: expectedRevision,
+        isCurrent: isCurrent,
+      );
+      if (!isCurrent() ||
+          session.revision != revision ||
+          session.savedRevision != revision ||
+          session.saveFailed) {
+        throw StateError('save_failed');
+      }
+      _receipts[receiptKey] = (digest: digest, revision: revision);
+      return revision;
+    } finally {
+      _writing = false;
+    }
+  }
 
   final void Function()? onResourcesChanged;
   StreamSubscription<void>? _resourceChanges;
@@ -264,6 +750,9 @@ final class ChatCardScriptHost {
   void dispose() {
     if (_revoked) return;
     _revoked = true;
+    _nativeHostInstance?.dispose();
+    _eventAdapter?.dispose();
+    _eventDocuments.clear();
     _generationCoordinator?.close();
     for (final request in _requests) {
       request.revoke();
@@ -285,13 +774,23 @@ final class ChatCardScriptHost {
     return _storageWrites;
   }
 
+  bool _hasActiveVariableScope(String scope) {
+    final active = chat.readActiveVariableSnapshot(_session?.id ?? '');
+    final session = _session;
+    if (active == null || session == null) return false;
+    return switch (scope) {
+      'character' => active.values.containsKey(VariableAddress.character(session.character.id)),
+      _ => false,
+    };
+  }
+
   Map<String, Object?> _worldbookSnapshot() {
     final reader = _worldbookReader;
     if (reader == null || _worldbookScopeCurrent?.call() != true) {
       return const {
         'status': 'unavailable',
-        'names': <String>[],
-        'character': {'primary': null, 'additional': <String>[]},
+        'names': null,
+        'character': null,
         'chat': {'status': 'unavailable', 'name': null},
       };
     }
@@ -362,8 +861,17 @@ final class ChatCardScriptHost {
   Future<Object?> _replaceWorldbook(
     Map<String, Object?> params,
     bool Function() requestCurrent,
+    Future<void> revoked,
   ) async {
     _keys(params, const {'name', 'entries'});
+    final confirm = confirmWorldbookReplace;
+    final token = _token;
+    final session = _session;
+    final repository = chat.resources;
+    if (confirm == null || token == null || session == null ||
+        repository == null) {
+      throw StateError('unavailable');
+    }
     final name = params['name'];
     final rawEntries = params['entries'];
     if (name is! String ||
@@ -373,158 +881,68 @@ final class ChatCardScriptHost {
     }
     final reader = await _requireWorldbookReader(requestCurrent);
     final book = reader.bookForName(name);
-    final repository = chat.resources;
-    if (book == null || repository == null) {
-      throw StateError('unavailable');
-    }
-    final baseline = KernelResourceDtoMapper.worldbookEntries(book);
-    final byUid = <int, Map<String, Object?>>{};
-    final unmatchedByName = <String, Map<String, Object?>>{};
-    final incomingList = <Map<String, Object?>>[];
+    if (book == null) throw StateError('unavailable');
+    final baseline = await reader.getWorldbook(name, requestCurrent: requestCurrent);
+    _check(requestCurrent);
+    final incoming = <int, Map<String, Object?>>{};
     for (final item in rawEntries) {
-      if (item is! Map) continue;
-      final map = Map<String, Object?>.from(item);
-      incomingList.add(map);
-      final rawUid = map['uid'];
-      final int? uid = rawUid is int
-          ? rawUid
-          : (rawUid is num && rawUid.isFinite && rawUid == rawUid.truncateToDouble()
-                ? rawUid.toInt()
-                : null);
-      if (uid != null) {
-        byUid[uid] = map;
-      } else {
-        final title = map['name'] ?? map['comment'];
-        if (title is String && title.isNotEmpty) {
-          unmatchedByName.putIfAbsent(title, () => map);
-        }
+      if (item is! Map) throw StateError('invalid');
+      final map = KernelProtocol.object(item);
+      final uid = map['uid'];
+      if (uid is! int || !incoming.keys.contains(uid)) {
+        throw StateError('invalid');
       }
+      incoming[uid] = map;
     }
-    var changed = false;
-    final matchedIncoming = Set<Map<String, Object?>>.identity();
-    final updatedEntries = <WorldbookEntry>[];
-    for (var i = 0; i < book.entries.length; i++) {
-      final old = book.entries[i];
-      final uid = baseline[i]['uid'] as int;
-      final incoming = byUid[uid] ?? unmatchedByName[old.name];
-      if (incoming == null) {
-        changed = true;
-        continue;
-      }
-      matchedIncoming.add(incoming);
-      var next = old;
-      final nextEnabled = incoming['enabled'];
-      if (nextEnabled is bool && nextEnabled != next.enabled) {
-        next = next.copyWith(enabled: nextEnabled);
-        changed = true;
-      }
-      final nextContent = incoming['content'];
-      if (nextContent is String) {
-        final cleanContent = nextContent.replaceAll('\u0000', '');
-        if (cleanContent != next.content) {
-          next = next.copyWith(content: cleanContent);
-          changed = true;
-        }
-      }
-      final nextTitle = incoming['name'] ?? incoming['comment'];
-      if (nextTitle is String) {
-        final cleanTitle = nextTitle.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
-        final boundedTitle = cleanTitle.length > 96 ? cleanTitle.substring(0, 96) : cleanTitle;
-        if (boundedTitle.isNotEmpty && boundedTitle != next.name) {
-          next = next.copyWith(name: boundedTitle);
-          changed = true;
-        }
-      }
-      final rawKeys = incoming['keys'] ?? incoming['key'];
-      if (rawKeys is List) {
-        final dedup = <String>[];
-        for (final k in rawKeys) {
-          if (k is! String) continue;
-          final clean = k.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
-          if (clean.isNotEmpty && clean.length <= 256 && !dedup.contains(clean)) {
-            dedup.add(clean);
-          }
-        }
-        if (dedup.join('\u0000') != next.keys.join('\u0000')) {
-          next = next.copyWith(keys: dedup);
-          changed = true;
-        }
-      }
-      final rawType = incoming['type'];
-      if (rawType is String) {
-        final isConstant = rawType == 'constant';
-        if (isConstant != next.constant) {
-          next = next.copyWith(constant: isConstant);
-          changed = true;
-        }
-      }
-      updatedEntries.add(next);
-    }
-    for (final incoming in incomingList) {
-      if (matchedIncoming.contains(incoming)) continue;
-      final title = incoming['name'] ?? incoming['comment'];
-      final content = incoming['content'];
-      if (content is! String && title is! String) continue;
-      final rawTitle = title is String
-          ? title.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim()
-          : '';
-      final safeTitle = rawTitle.length > 96 ? rawTitle.substring(0, 96) : rawTitle;
-      final rawKeys = incoming['keys'] ?? incoming['key'];
-      final dedupKeys = <String>[];
-      if (rawKeys is List) {
-        for (final k in rawKeys) {
-          if (k is! String) continue;
-          final clean = k.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
-          if (clean.isNotEmpty && clean.length <= 256 && !dedupKeys.contains(clean)) {
-            dedupKeys.add(clean);
-          }
-        }
-      }
-      final rawPos = incoming['position'];
-      final posType = rawPos is Map ? rawPos['type'] : rawPos;
-      final position = switch (posType) {
-        'after_character_definition' => WorldbookPosition.afterCharacter,
-        'before_example_messages' => WorldbookPosition.examplesTop,
-        'after_example_messages' => WorldbookPosition.examplesBottom,
-        'at_depth' => WorldbookPosition.atDepth,
-        _ => WorldbookPosition.beforeCharacter,
-      };
-      final rawOrder = incoming['order'] ?? (rawPos is Map ? rawPos['order'] : null);
-      final rawDepth = incoming['depth'] ?? (rawPos is Map ? rawPos['depth'] : null);
-      final safeOrder = rawOrder is num && rawOrder.isFinite
-          ? rawOrder.toInt().clamp(0, WorldbookEntry.maxOrder)
-          : WorldbookEntry.defaultOrder;
-      final safeDepth = rawDepth is num && rawDepth.isFinite
-          ? rawDepth.toInt().clamp(0, WorldbookEntry.maxDepth)
-          : WorldbookEntry.defaultDepth;
-      updatedEntries.add(
-        WorldbookEntry(
-          id: 'wb-card-${newOpaqueId()}',
-          name: safeTitle,
-          keys: dedupKeys,
-          content: content is String ? content.replaceAll('\u0000', '') : '',
-          constant: incoming['type'] == 'constant' || incoming['constant'] == true,
-          enabled: incoming['enabled'] != false,
-          order: safeOrder,
-          position: position,
-          depth: safeDepth,
-        ),
-      );
-      changed = true;
-    }
-    if (!changed) return {'updated': false};
-    final updatedBook = book.copyWith(entries: updatedEntries);
+    final fullEntries = <Object?>[
+      for (final original in baseline)
+        _mergeWorldbookDto(original, incoming[original['uid']] ?? const {}),
+    ];
+    final catalog = await repository.read();
+    _check(requestCurrent);
+    final books = catalog.worldbooks.where((item) => item.id == book.id).toList();
+    if (books.length != 1) throw StateError('unavailable');
+    var confirmed = false;
+    final patch = ChatCardWorldbookPatch(
+      repository: repository,
+      currentContextIdentity: () => token,
+      currentSelection: () => session.resources,
+      isCurrent: () => _current(),
+      publishGuarded: ({required expectedCatalogRevision, required checkCurrent, required update}) async {
+        checkCurrent();
+        if (!confirmed) throw StateError('denied');
+        return update();
+      },
+    );
+    final edit = await patch.prepare(
+      contextIdentity: token,
+      selection: session.resources,
+      bookId: book.id,
+      expectedCatalogRevision: catalog.revision,
+      expectedBookRevision: books.single.revision,
+      entries: fullEntries,
+      requestCurrent: requestCurrent,
+    );
+    _check(requestCurrent);
+    confirmed = await confirm(edit, isCurrent: requestCurrent, revoked: revoked);
+    _check(requestCurrent);
+    final approval = patch.approve(edit, confirmedSharedMutation: confirmed);
     _worldbookUpdatesInFlight++;
     try {
-      final snapshot = await repository.update(updatedBook);
+      final result = await patch.commit(edit, approval: approval);
       _check(requestCurrent);
-      final saved = snapshot.worldbooks
-          .where((candidate) => candidate.id == book.id)
-          .firstOrNull;
-      if (saved != null) {
-        reader.replaceCachedBook(name, saved);
-      }
-      return {'updated': true};
+      final saved = result.worldbooks.where((item) => item.id == book.id).firstOrNull;
+      if (saved != null) reader.replaceCachedBook(name, saved);
+      return {'updated': result.revision > catalog.revision};
+    } on KernelFailure catch (failure) {
+      throw StateError(failure.code.name);
+    } on ResourceCatalogException catch (failure) {
+      throw StateError(switch (failure.issue) {
+        ResourceCatalogIssue.conflict => 'conflict',
+        ResourceCatalogIssue.tooLarge => 'limit',
+        ResourceCatalogIssue.invalid => 'invalid',
+        _ => 'unavailable',
+      });
     } on StateError {
       rethrow;
     } on Object {
@@ -535,6 +953,60 @@ final class ChatCardScriptHost {
     }
   }
 
+  /// Merge a compact card-script DTO onto one complete public reader DTO.
+  /// The strict patch still validates exact shape, UIDs, order and all fields.
+  static Map<String, Object?> _mergeWorldbookDto(
+    Map<String, Object?> baseline,
+    Map<String, Object?> incoming,
+  ) {
+    final result = <String, Object?>{};
+    for (final entry in baseline.entries) {
+      result[entry.key] = _copyWorldbookValue(entry.value);
+    }
+    final title = incoming['name'] ?? incoming['comment'];
+    if (title is String) result['name'] = title;
+    final content = incoming['content'];
+    if (content is String) result['content'] = content;
+    final enabled = incoming['enabled'];
+    if (enabled is bool) result['enabled'] = enabled;
+    final strategy = result['strategy'];
+    if (strategy is Map<String, Object?>) {
+      final keys = incoming['keys'] ?? incoming['key'];
+      if (keys is List<Object?>) {
+        strategy['keys'] = List<Object?>.unmodifiable(keys);
+      }
+      final type = incoming['type'];
+      if (type is String && const {'constant', 'selective', 'vectorized'}.contains(type)) {
+        strategy['type'] = type;
+      }
+    }
+    final position = result['position'];
+    if (position is Map<String, Object?>) {
+      final incomingPosition = incoming['position'];
+      if (incomingPosition is String) {
+        position['type'] = incomingPosition;
+      } else if (incomingPosition is Map) {
+        final map = Map<String, Object?>.from(incomingPosition);
+        for (final key in position.keys) {
+          if (map.containsKey(key)) position[key] = _copyWorldbookValue(map[key]);
+        }
+      }
+      final depth = incoming['depth'];
+      if (depth is int) position['depth'] = depth;
+      final order = incoming['order'];
+      if (order is int) position['order'] = order;
+    }
+    return result;
+  }
+
+  static Object? _copyWorldbookValue(Object? value) => switch (value) {
+    final Map<String, Object?> map => map.map(
+      (key, item) => MapEntry(key, _copyWorldbookValue(item)),
+    ),
+    final List<Object?> list => list.map(_copyWorldbookValue).toList(),
+    _ => value,
+  };
+
   /// The explicit allowlist excludes provider settings, credentials, global
   /// variables and plugin grants. Message indices are the canonical stream's
   /// array indices, including unprojected and hidden records.
@@ -543,9 +1015,8 @@ final class ChatCardScriptHost {
     final session = _session!;
     final stream = session.messageStream;
     final active = chat.readActiveVariableSnapshot(session.id);
-    final character = active
-        ?.values[VariableAddress.character(session.character.id)]
-        ?.entries;
+    final characterAddress = VariableAddress.character(session.character.id);
+    final character = active?.values[characterAddress]?.entries;
     return {
       'revision': session.revision,
       'messages': [
@@ -562,7 +1033,11 @@ final class ChatCardScriptHost {
       ],
       // Use the persisted table, not a derived MVU projection that would be
       // replayed twice when a script replaces the chat table.
-      'variables': {'chat': stream.chatVariables, 'character': ?character},
+      'variables': {
+        'chat': stream.chatVariables,
+        if (character != null) 'character': character,
+        ..._scriptVariables,
+      },
       'localStorage': Map<String, String>.of(_localStorage),
       'localStorageState': {
         'epoch': _storageEpoch,
@@ -575,6 +1050,7 @@ final class ChatCardScriptHost {
         'characterId': session.character.id,
         'userName': session.macros.userName,
         'characterName': session.character.name,
+        'characterData': KernelResourceDtoMapper.character(session.character),
         'worldbooks': _worldbookSnapshot(),
       },
     };
@@ -584,6 +1060,15 @@ final class ChatCardScriptHost {
   /// entry point can reach the optional structural owner or generation
   /// coordinator, and neither is inferred from script data.
   Future<Object?> dispatchTrusted(
+    String method,
+    Map<String, Object?> params, {
+    required ChatCardScriptRequestContext request,
+  }) {
+    final call = _nativeCall(method, params);
+    return dispatchNativeTrusted(call.$1, call.$2, request: request);
+  }
+
+  Future<Object?> _dispatchWithLease(
     String method,
     Map<String, Object?> params, {
     required ChatCardScriptRequestContext request,
@@ -643,6 +1128,13 @@ final class ChatCardScriptHost {
             lease.isCurrent,
             structuralRequest: scoped,
           );
+        case 'event.subscribe':
+        case 'event.unsubscribe':
+        case 'event.emit':
+        case 'event.emitAndWait':
+        case 'event.ack':
+          _check(sourceCurrent);
+          work = _dispatchEvent(method, _safe(params), request._nativeLease);
         case 'generate.start':
         case 'generate.raw':
         case 'generate.cancel':
@@ -652,15 +1144,17 @@ final class ChatCardScriptHost {
           work = _generate(method, params, coordinator, scoped);
         default:
           _check(sourceCurrent);
-          work = dispatch(
-            method,
-            params,
-            messageIndex: request.messageIndex,
-            documentId: request.documentId,
-            requestCurrent: method == 'chat.set' || method == 'vars.set'
-                ? lease.isCurrent
-                : sourceCurrent,
-          );
+          work = _dispatchOperation(
+          method,
+          params,
+          messageIndex: request.messageIndex,
+          documentId: request.documentId,
+          requestCurrent: method == 'chat.set' || method == 'vars.set' || method == 'vars.get' || method == 'vars.replace'
+              ? lease.isCurrent
+              : sourceCurrent,
+          requestRevoked: scoped.revoked,
+          nativeLease: scoped.nativeLease,
+        );
       }
       // Keep the real work Future attached to the native budget. The native
       // registry settles the RPC on cancellation without releasing work slots
@@ -674,6 +1168,111 @@ final class ChatCardScriptHost {
       lease.finish();
       _requests.remove(lease);
       chat.removeListener(checkActivation);
+    }
+  }
+
+  Future<Object?> _dispatchEvent(
+    String method,
+    Map<String, Object?> params,
+    CompatibilityScriptLease? lease,
+  ) async {
+    final adapter = _eventAdapter;
+    if (adapter == null || lease == null || !lease.isCurrent()) {
+      throw StateError('unavailable');
+    }
+    final identity = chatCardEventDocumentIdentity(lease.identity);
+    final session = _session;
+    final token = _token;
+    if (session == null ||
+        token == null ||
+        identity.sessionId != session.id ||
+        identity.epoch != adapter.epoch) {
+      throw StateError('unavailable');
+    }
+    _attachEventDocument(adapter, identity);
+    try {
+      return await adapter.dispatch(
+        method,
+        params,
+        identity: lease.identity,
+        lease: lease,
+      );
+    } on ChatCardEventException catch (failure) {
+      throw StateError(switch (failure.code) {
+        ChatCardEventError.invalidArgument => 'invalid',
+        ChatCardEventError.limitExceeded => 'limit',
+        _ => 'unavailable',
+      });
+    }
+  }
+
+  void _attachEventDocument(
+    ChatCardEventAdapter adapter,
+    ChatCardEventDocumentIdentity identity,
+  ) {
+    final prior = _eventDocuments[identity.frameId];
+    if (prior != null && prior != identity) {
+      adapter.revokeDocument(prior);
+      _eventDocuments.remove(identity.frameId);
+    }
+    bool current() =>
+        _current() &&
+        _session?.id == identity.sessionId &&
+        adapter.epoch == identity.epoch &&
+        _eventDocuments[identity.frameId] == identity;
+    if (prior == identity) {
+      if (!current()) {
+        adapter.revokeDocument(identity);
+        _eventDocuments.remove(identity.frameId);
+        throw StateError('unavailable');
+      }
+      return;
+    }
+    _eventDocuments[identity.frameId] = identity;
+    try {
+      adapter.attachDocument(identity, isCurrent: current);
+    } on Object {
+      _eventDocuments.remove(identity.frameId);
+      rethrow;
+    }
+  }
+
+  /// Trusted host lifecycle dispatch. Only application code may call this;
+  /// script requests can only emit custom document-local events above.
+  Future<ChatCardEventReport> dispatchHostEvent(
+    String event,
+    List<Object?> args, {
+    ChatCardEventDocumentIdentity? target,
+    bool Function()? requestCurrent,
+  }) {
+    final adapter = _eventAdapter;
+    if (adapter == null) throw StateError('unavailable');
+    if (target != null) _attachEventDocument(adapter, target);
+    return adapter.dispatchHost(
+      event,
+      args,
+      target: target,
+      requestCurrent: requestCurrent,
+    );
+  }
+
+  /// Trusted ACK entry for the platform script-event callback. The document
+  /// identity must be copied from the original native delivery, never from
+  /// script JSON.
+  bool acknowledgeScriptEvent(
+    ChatCardEventDocumentIdentity document, {
+    required String eventId,
+    required bool ok,
+  }) {
+    final adapter = _eventAdapter;
+    if (adapter == null || !_current()) return false;
+    return adapter.acknowledge(document, eventId: eventId, ok: ok);
+  }
+
+  void revokeEventDocument(ChatCardEventDocumentIdentity identity) {
+    _eventAdapter?.revokeDocument(identity);
+    if (_eventDocuments[identity.frameId] == identity) {
+      _eventDocuments.remove(identity.frameId);
     }
   }
 
@@ -717,12 +1316,25 @@ final class ChatCardScriptHost {
     }
   }
 
+  /// Legacy local callers retain their narrower, non-structural authority.
   Future<Object?> dispatch(
     String method,
     Map<String, Object?> params, {
     required int messageIndex,
     required String documentId,
     bool Function()? requestCurrent,
+  }) => _dispatchOperation(method, params,
+      messageIndex: messageIndex, documentId: documentId,
+      requestCurrent: requestCurrent);
+
+  Future<Object?> _dispatchOperation(
+    String method,
+    Map<String, Object?> params, {
+    required int messageIndex,
+    required String documentId,
+    bool Function()? requestCurrent,
+    Future<void>? requestRevoked,
+    CompatibilityScriptLease? nativeLease,
   }) async {
     _check(requestCurrent);
     _validateDocument(documentId);
@@ -733,14 +1345,34 @@ final class ChatCardScriptHost {
         if (requestCurrent == null) throw StateError('unavailable');
         _keys(params, const {'revision'});
         if (params['revision'] != _session.revision) throw StateError('stale');
-        if (!await chat.flush()) throw StateError('save_failed');
-        _check(requestCurrent);
-        if (params['revision'] != _session.revision) throw StateError('stale');
-        return {'revision': _session.revision};
+        final flushed = await _persistCurrent(requestCurrent);
+        if (params['revision'] != flushed) throw StateError('stale');
+        return {'revision': flushed};
+      case 'chat.get':
+        _keys(params, const {});
+        return {'messages': [
+          for (final message in _session!.messageStream.messages)
+            {
+              'name': message.name,
+              'role': message.role.value,
+              'is_hidden': message.hidden,
+              'swipe_id': message.swipeId,
+              'swipes': message.swipes,
+              'swipes_data': message.variables,
+              'swipes_info': message.swipeInfo,
+            },
+        ]};
       case 'chat.set':
       case 'vars.set':
         if (requestCurrent == null) throw StateError('unavailable');
         return _write(method, params, messageIndex, documentId, requestCurrent);
+      case 'vars.get':
+        if (requestCurrent == null) throw StateError('unavailable');
+        return _readVariables(params, messageIndex, requestCurrent);
+      case 'vars.replace':
+        if (requestCurrent == null) throw StateError('unavailable');
+        return _replaceVariables(params, messageIndex, documentId, requestCurrent,
+          requestRevoked ?? Future<void>.value());
       case 'chat.create':
       case 'chat.delete':
       case 'chat.rotate':
@@ -752,30 +1384,123 @@ final class ChatCardScriptHost {
         if (requestCurrent == null) throw StateError('unavailable');
         return _getWorldbook(_safe(params), requestCurrent);
       case 'worldbook.replace':
-        if (requestCurrent == null || !_enableWorldbookWrites) {
+        if (requestCurrent == null || confirmWorldbookReplace == null) {
           throw StateError('unavailable');
         }
-        return _replaceWorldbook(params, requestCurrent);
+        return _replaceWorldbook(
+          _safe(params),
+          requestCurrent,
+          requestRevoked ?? Future<void>.value(),
+        );
       case 'worldbook.entries':
       case 'worldbook.character':
       case 'worldbook.settings':
         return _readWorldbooks(method, _safe(params), requestCurrent);
+      case 'character.get':
+        _keys(params, const {});
+        return KernelResourceDtoMapper.character(_session!.character);
+      case 'persona.get':
+        _keys(params, const {});
+        final persona = _session!.persona;
+        if (persona == null) throw StateError('unavailable');
+        return KernelResourceDtoMapper.persona(persona, isDefault: _session!.personaId == null);
+      case 'preset.get':
+        _keys(params, const {});
+        final session = _session!;
+        final repository = chat.resources;
+        if (repository == null) throw StateError('unavailable');
+        final catalog = await repository.loadForCharacter(
+          characterId: session.character.id,
+          presetId: session.resources.presetId,
+          useDefaultPreset: session.resources.presetMode == ChatPresetMode.inherit,
+        );
+        _check(requestCurrent);
+        final presetId = session.resources.presetMode == ChatPresetMode.none
+            ? null
+            : session.resources.presetMode == ChatPresetMode.selected
+                ? session.resources.presetId
+                : catalog.defaultPresetId;
+        final preset = presetId == null ? null : catalog.presets.where((item) => item.id == presetId).firstOrNull;
+        if (preset == null) throw StateError('unavailable');
+        return KernelResourceDtoMapper.preset(preset);
+      case 'session.resources':
+        _keys(params, const {});
+        final session = _session!;
+        return {
+          'sessionId': session.id,
+          'characterId': session.character.id,
+          'presetMode': session.resources.presetMode.name,
+          'presetId': session.resources.presetId,
+          'characterWorldbookId': session.resources.characterWorldbookId,
+          'worldbookIds': List<String>.of(session.resources.worldbookIds),
+          'regexRuleIds': List<String>.of(session.resources.regexRuleIds),
+          'quickPhraseIds': List<String>.of(session.resources.quickPhraseIds),
+          'worldbookSettings': {
+            'scanDepth': session.worldbookSettings.effective.scanDepth,
+            'characterBudget': session.worldbookSettings.effective.budget,
+          },
+        };
+      case 'worldbook.globalNames':
+        _keys(params, const {});
+        final token = _token;
+        final repository = chat.resources;
+        if (token == null || repository == null || !chat.isSettingsCurrent(token)) {
+          throw StateError('unavailable');
+        }
+        _check(requestCurrent);
+        final catalog = await repository.load();
+        _check(requestCurrent);
+        if (!chat.isSettingsCurrent(token) ||
+            !identical(chat.currentSession, _session)) {
+          throw StateError('stale');
+        }
+        return {'names': List<String>.unmodifiable(
+          catalog.worldbooks.map((book) => book.name),
+        )};
+      case 'worldbook.names':
+        _keys(params, const {});
+        final reader = await _requireWorldbookReader(requestCurrent);
+        return {'names': reader.getWorldbookNames()};
+      case 'worldbook.characterNames':
+        _keys(params, const {'name'});
+        final reader = await _requireWorldbookReader(requestCurrent);
+        final character = params['name'] ?? 'current';
+        if (character != 'current' && character != _session!.character.name) {
+          throw StateError('unavailable');
+        }
+        return reader.getCharWorldbookNames('current');
+      case 'worldbook.chatName':
+        _keys(params, const {'name'});
+        final reader = await _requireWorldbookReader(requestCurrent);
+        final chatName = params['name'] ?? 'current';
+        if (chatName != 'current' && chatName != _session!.id) {
+          throw StateError('unavailable');
+        }
+        return {'name': reader.getChatWorldbookName('current')};
       case 'storage.set':
       case 'storage.remove':
       case 'storage.clear':
       case 'storage.reset':
         return _handleStorage(method, params, requestCurrent);
       case 'slash.trigger':
-        if (requestCurrent == null ||
-            (onSlashSend == null && onSlashTrigger == null)) {
+        if (requestCurrent == null || nativeLease == null) {
           throw StateError('unavailable');
         }
-        return _handleSlashTrigger(
-          _safe(params),
-          messageIndex,
-          documentId,
-          requestCurrent,
+        _keys(params, const {'command'});
+        final command = params['command'];
+        if (command is! String) throw StateError('invalid');
+        final executor = _slashExecutor(
+          messageIndex: messageIndex,
+          documentId: documentId,
+          requestCurrent: requestCurrent,
+          requestRevoked: requestRevoked,
+          lease: nativeLease,
         );
+        try {
+          return await executor.execute(command, lease: nativeLease);
+        } on ChatCardSlashException catch (failure) {
+          throw StateError(failure.code.name);
+        }
       case 'generate.start':
       case 'generate.raw':
       case 'generate.cancel':
@@ -783,6 +1508,361 @@ final class ChatCardScriptHost {
         throw StateError('unavailable');
       default:
         throw StateError('unavailable');
+    }
+  }
+
+  /// Single durable persistence entry shared by `state.flush` and `/flush`.
+  Future<int> _persistCurrent(bool Function() requestCurrent) async {
+    if (!await chat.flush()) throw StateError('save_failed');
+    _check(requestCurrent);
+    return _session!.revision;
+  }
+
+  /// Durable chat-variable replacement used by `/setvar`, `/addvar` and the
+  /// `/setchavar` aliases. The guarded stream owner keeps revision CAS and
+  /// publication; no receipt is minted because the grammar has no operation id.
+  Future<int> _commitChatVariables(
+    int expectedRevision,
+    Map<String, Object?> values,
+    bool Function() requestCurrent,
+  ) async {
+    _check(requestCurrent);
+    final session = _session!;
+    if (session.revision != expectedRevision) throw StateError('stale');
+    final stream = session.messageStream;
+    final revision = await chat.commitCardScriptStream(
+      stream.copyWith(
+        chatMetadata: {...stream.chatMetadata, 'variables': values},
+      ),
+      expectedRevision: expectedRevision,
+      isCurrent: () => _current(requestCurrent),
+    );
+    _check(requestCurrent);
+    return revision;
+  }
+
+  static const _slashSystemName = 'System';
+
+  /// Builds the slash executor for one native request. Every callback resolves
+  /// to a private owner of this activation, so the closed grammar cannot reach
+  /// another session, an unconfirmed structural write or a live-stream edit.
+  ChatCardSlashCommands _slashExecutor({
+    required int messageIndex,
+    required String documentId,
+    required bool Function() requestCurrent,
+    required Future<void>? requestRevoked,
+    required CompatibilityScriptLease lease,
+  }) {
+    final session = _session!;
+    final source = session.messageStream.messageAt(messageIndex);
+    if (source == null) throw StateError('stale');
+    final request = ChatCardScriptRequestContext._(
+      messageIndex: messageIndex,
+      documentId: documentId,
+      isCurrent: requestCurrent,
+      deadline: DateTime.now().add(lease.remainingTime),
+      revoked: requestRevoked ?? lease.ended.then<void>((_) {}),
+      nativeLease: lease,
+    );
+    String opId(String kind) => 'slash-$kind-${newOpaqueId()}';
+
+    Future<int?> commitVariables(
+      int expectedRevision,
+      Map<String, Object?> values,
+    ) async {
+      final revision = await _commitChatVariables(
+        expectedRevision,
+        values,
+        requestCurrent,
+      );
+      if (revision <= expectedRevision) throw StateError('save_failed');
+      return revision;
+    }
+
+    final structural = _enableStructuralWrites && confirmStructural != null;
+    Future<int?> append(
+      int expectedRevision,
+      ChatCardSlashSpeaker speaker,
+      String text,
+    ) async {
+      if (!structural) return null;
+      _check(requestCurrent);
+      final system = speaker == ChatCardSlashSpeaker.system;
+      return _commitStructural(
+        'chat.create',
+        {
+          'messages': [
+            <String, Object?>{
+              'role': system ? 'system' : 'assistant',
+              'message': text,
+              if (system) ...{
+                'name': _slashSystemName,
+                // A stored system row is projected as narrator only through
+                // its public info marker; without it it would read as a reply.
+                'extra': <String, Object?>{'type': 'narrator'},
+              },
+            },
+          ],
+          'options': <String, Object?>{},
+          'opId': opId('create'),
+          'expectedRevision': expectedRevision,
+        },
+        expectedRevision,
+        request,
+        source,
+      );
+    }
+
+    Future<int?> remove(int expectedRevision, int? index) async {
+      if (!structural) return null;
+      _check(requestCurrent);
+      final count = session.messageStream.messages.length;
+      final target = index ?? count - 1;
+      if (target < 0 || target >= count) throw StateError('invalid');
+      return _commitStructural(
+        'chat.delete',
+        {
+          'message_ids': [target],
+          'options': <String, Object?>{},
+          'opId': opId('delete'),
+          'expectedRevision': expectedRevision,
+        },
+        expectedRevision,
+        request,
+        source,
+      );
+    }
+
+    bool run(ChatCardSlashGeneration kind) {
+      _check(requestCurrent);
+      return switch (kind) {
+        ChatCardSlashGeneration.continueLast => chat.continueLast(),
+        ChatCardSlashGeneration.regenerate => chat.regenerateLast(),
+        // The VM stops the current turn and revokes plugin and card jobs.
+        ChatCardSlashGeneration.stop => _stopGeneration(),
+      };
+    }
+
+    return ChatCardSlashCommands(
+      isAuthorized: () => _current(requestCurrent),
+      readChatVariables: (_) {
+        _check(requestCurrent);
+        return (
+          revision: session.revision,
+          values: Map<String, Object?>.of(session.messageStream.chatVariables),
+        );
+      },
+      writeChatVariables: (_, expectedRevision, values) =>
+          commitVariables(expectedRevision, values),
+      readScopedVariables: readScopedVariables == null
+          ? null
+          : (_, scope) async {
+              _check(requestCurrent);
+              if (scope != 'global') throw StateError('invalid');
+              final values = await readScopedVariables!(scope);
+              _check(requestCurrent);
+              return Map<String, Object?>.unmodifiable(values);
+            },
+      // Only a writer that can validate the revision it is handed and return
+      // the committed scope revision may be exposed to `/setglobalvar`.
+      writeScopedVariables: writeScopedVariables == null
+          ? null
+          : (_, expectedRevision, scope, values) async {
+              _check(requestCurrent);
+              if (scope != 'global') throw StateError('invalid');
+              final revision = await writeScopedVariables!(
+                scope,
+                values,
+                opId: opId('scope'),
+                expectedRevision: expectedRevision,
+                isCurrent: () => _current(requestCurrent),
+                revoked: request.revoked,
+              );
+              _check(requestCurrent);
+              return revision;
+            },
+      flushSession: (_, expectedRevision) async {
+        _check(requestCurrent);
+        if (session.revision != expectedRevision) throw StateError('stale');
+        return _persistCurrent(requestCurrent);
+      },
+      appendMessage: structural
+          ? (_, expectedRevision, speaker, text) =>
+                append(expectedRevision, speaker, text)
+          : null,
+      deleteMessage: structural
+          ? (_, expectedRevision, index) => remove(expectedRevision, index)
+          : null,
+      generate: (_, kind) => run(kind),
+      confirmEffect: (lease, effect) async =>
+          _current(requestCurrent) && lease.isCurrent(),
+      sendMessage: (lease, effect) {
+        if (!_current(requestCurrent) || !lease.isCurrent()) return false;
+        return chat.send(effect.text);
+      },
+      runTrigger: (lease, effect) {
+        if (!_current(requestCurrent) || !lease.isCurrent()) {
+          throw StateError('revoked');
+        }
+        final accepted = chat.canContinueLast
+            ? chat.continueLast()
+            : chat.sendWithCurrentResources();
+        if (!accepted) throw StateError('unavailable');
+        return '';
+      },
+    );
+  }
+
+  bool _stopGeneration() {
+    chat.stop();
+    return true;
+  }
+
+  Future<Object?> _readVariables(
+    Map<String, Object?> params,
+    int sourceIndex,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'target'});
+    final target = _map(params['target']);
+    final type = target['type'];
+    if (type is! String) throw StateError('invalid');
+    _check(requestCurrent);
+    final session = _session!;
+    Map<String, Object?> values;
+    switch (type) {
+      case 'chat':
+        _keys(target, const {'type'});
+        values = Map<String, Object?>.of(session.messageStream.chatVariables);
+      case 'message':
+        _keys(target, const {'type', 'message_id', 'swipe_id'});
+        final messageId = target['message_id'];
+        final swipeId = target['swipe_id'];
+        if (messageId is! int || swipeId is! int) {
+          throw StateError('invalid');
+        }
+        final record = session.messageStream.messageAt(messageId);
+        if (record == null ||
+            swipeId < 0 ||
+            swipeId >= record.variables.length) {
+          throw StateError('stale');
+        }
+        values = Map<String, Object?>.of(record.variables[swipeId]);
+      case 'global':
+        _keys(target, const {'type'});
+        final reader = readScopedVariables;
+        if (reader == null) throw StateError('unavailable');
+        values = await reader(type);
+      case 'character':
+        _keys(target, const {'type'});
+        final active = chat.readActiveVariableSnapshot(session.id);
+        values = active?.values[VariableAddress.character(session.character.id)]?.entries
+            ?? (throw StateError('unavailable'));
+      case 'preset' || 'script' || 'extension':
+        final key = _scriptScopeKey(type, target);
+        final table = _scriptVariables[key];
+        values = table == null
+            ? <String, Object?>{}
+            : Map<String, Object?>.of(table);
+      default:
+        throw StateError('invalid');
+    }
+    _check(requestCurrent);
+    return {'variables': _safe(values)};
+  }
+
+  Future<Object?> _replaceVariables(
+    Map<String, Object?> params,
+    int sourceIndex,
+    String documentId,
+    bool Function() requestCurrent,
+    Future<void> requestRevoked,
+  ) async {
+    _keys(params, const {'target', 'variables', 'opId', 'expectedRevision'});
+    final target = _map(params['target']);
+    final type = target['type'];
+    final opId = params['opId'];
+    final expectedRevision = params['expectedRevision'];
+    if (type is! String || opId is! String || opId.isEmpty || opId.length > 128 ||
+        expectedRevision is! int || expectedRevision < 0) {
+      throw StateError('invalid');
+    }
+    final values = _safe(_map(params['variables']));
+    _check(requestCurrent);
+    switch (type) {
+      case 'chat':
+        _keys(target, const {'type'});
+        return _write('vars.set', {
+          'target': target, 'variables': values, 'opId': opId,
+          'expectedRevision': expectedRevision,
+        }, sourceIndex, documentId, requestCurrent);
+      case 'message':
+        _keys(target, const {'type', 'message_id', 'swipe_id'});
+        final messageId = target['message_id'];
+        final swipeId = target['swipe_id'];
+        if (messageId is! int || swipeId is! int) {
+          throw StateError('invalid');
+        }
+        final writer = writeMessageVariables;
+        if (writer == null) throw StateError('unavailable');
+        final record = _session!.messageStream.messageAt(messageId);
+        if (record == null ||
+            swipeId < 0 ||
+            swipeId >= record.variables.length) {
+          throw StateError('stale');
+        }
+        final revision = await writer(
+          _session!.id,
+          record.id,
+          swipeId,
+          expectedRevision: expectedRevision,
+          opId: opId,
+          values: values,
+          isCurrent: requestCurrent,
+          revoked: requestRevoked,
+        );
+        _check(requestCurrent);
+        if (revision == null) throw StateError('stale');
+        return {'revision': revision};
+      case 'global':
+        _keys(target, const {'type'});
+        final writer = writeScopedVariables;
+        if (writer == null) throw StateError('unavailable');
+        final revision = await writer(type, values,
+          opId: opId,
+          expectedRevision: expectedRevision,
+          isCurrent: requestCurrent,
+          revoked: requestRevoked,
+        );
+        _check(requestCurrent);
+        if (revision == null) throw StateError('stale');
+        return {'revision': revision};
+      case 'character':
+        _keys(target, const {'type'});
+        final writer = writeScopedVariables;
+        if (writer == null) throw StateError('unavailable');
+        final revision = await writer(type, values,
+          opId: opId,
+          expectedRevision: expectedRevision,
+          isCurrent: requestCurrent,
+          revoked: requestRevoked,
+        );
+        _check(requestCurrent);
+        if (revision == null) throw StateError('stale');
+        return {'revision': revision};
+      case 'preset' || 'script' || 'extension':
+        final key = _scriptScopeKey(type, target);
+        final revision = await _writeScriptScope(
+          key,
+          values,
+          opId: opId,
+          expectedRevision: expectedRevision,
+          isCurrent: requestCurrent,
+        );
+        _check(requestCurrent);
+        return {'revision': revision};
+      default:
+        throw StateError('invalid');
     }
   }
 
@@ -880,126 +1960,6 @@ final class ChatCardScriptHost {
       _storageNeedsReset = true;
       rethrow;
     }
-  }
-
-  Future<Object?> _handleSlashTrigger(
-    Map<String, Object?> params,
-    int sourceIndex,
-    String documentId,
-    bool Function() requestCurrent,
-  ) async {
-    _keys(params, const {'command'});
-    final raw = params['command'];
-    if (raw is! String || raw.trim().isEmpty || raw.length > 65536) {
-      throw StateError('invalid');
-    }
-    final segments = _splitSlashPipeline(raw);
-    final stagedVars = <String, Object?>{};
-    String? sendText;
-    var wantsTrigger = false;
-    var pipe = '';
-    final session = _session!;
-    final currentVars = Map<String, Object?>.of(
-      session.messageStream.chatVariables,
-    );
-    for (final segment in segments) {
-      final trimmed = segment.trim();
-      if (trimmed.isEmpty) continue;
-      final match = RegExp(r'^/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$')
-          .firstMatch(trimmed);
-      if (match == null) continue;
-      final cmd = match.group(1)!.toLowerCase();
-      final rest = (match.group(2) ?? '').trim();
-      switch (cmd) {
-        case 'setvar' || 'setchatvar':
-          final kv = _parseSetVar(rest);
-          if (kv != null) {
-            final val = kv.$2 == '{{pipe}}' ? pipe : kv.$2;
-            stagedVars[kv.$1] = val;
-            currentVars[kv.$1] = val;
-            pipe = val;
-          }
-        case 'getvar' || 'getchatvar':
-          final key = _unquote(rest.replaceFirst(RegExp(r'^key='), '').trim());
-          final v = currentVars[key];
-          pipe = v == null ? '' : v.toString();
-        case 'pass' || 'return' || 'echo':
-          pipe = rest.isEmpty ? pipe : _unquote(rest);
-        case 'send' || 'sendas' || 'sys':
-          final text = rest.isEmpty ? pipe : rest.replaceAll(r'\|', '|');
-          if (text.trim().isNotEmpty) sendText = text.trim();
-        case 'trigger':
-          wantsTrigger = true;
-      }
-    }
-    if (stagedVars.isNotEmpty) {
-      final stream = session.messageStream;
-      final next = stream.copyWith(
-        chatMetadata: {...stream.chatMetadata, 'variables': currentVars},
-      );
-      await chat.commitCardScriptStream(
-        next,
-        expectedRevision: session.revision,
-        isCurrent: () => _current(requestCurrent),
-      );
-      _check(requestCurrent);
-    }
-    if (sendText != null) {
-      final sender = onSlashSend;
-      if (sender == null) throw StateError('unavailable');
-      await sender(sendText);
-      return '';
-    }
-    if (wantsTrigger) {
-      final trigger = onSlashTrigger;
-      if (trigger == null) throw StateError('unavailable');
-      await trigger();
-      return '';
-    }
-    return pipe;
-  }
-
-  static List<String> _splitSlashPipeline(String source) {
-    final segments = <String>[];
-    var start = 0;
-    var inQuote = false;
-    for (var i = 0; i < source.length; i++) {
-      final ch = source[i];
-      if (ch == r'\' && i + 1 < source.length) {
-        i++;
-        continue;
-      }
-      if (ch == '"') {
-        inQuote = !inQuote;
-      } else if (ch == '|' && !inQuote) {
-        segments.add(source.substring(start, i));
-        if (i + 1 < source.length && source[i + 1] == '|') i++;
-        start = i + 1;
-      }
-    }
-    segments.add(source.substring(start));
-    return segments;
-  }
-
-  static (String, String)? _parseSetVar(String rest) {
-    final keyMatch = RegExp(r'^key=(?:"([^"\\]*)"|(\S+))(?:\s+([\s\S]*))?$')
-        .firstMatch(rest);
-    if (keyMatch == null) return null;
-    final key = (keyMatch.group(1) ?? keyMatch.group(2) ?? '').trim();
-    if (key.isEmpty) return null;
-    var val = (keyMatch.group(3) ?? '').trim();
-    if (val.startsWith('value=')) val = val.substring('value='.length);
-    return (key, _unquote(val));
-  }
-
-  static String _unquote(String raw) {
-    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-      return raw
-          .substring(1, raw.length - 1)
-          .replaceAll(r'\"', '"')
-          .replaceAll(r'\|', '|');
-    }
-    return raw.replaceAll(r'\|', '|');
   }
 
   Future<Object?> _readWorldbooks(
@@ -1387,6 +2347,50 @@ final class ChatCardScriptHost {
     }
     // The current script mirror requires an increasing durable revision.
     if (identical(next, before)) throw StateError('unavailable');
+    final confirm = confirmStructural;
+    if (confirm == null) throw StateError('unavailable');
+    final beforeIds = before.messages.map((message) => message.id).toList(growable: false);
+    final afterIds = next.messages.map((message) => message.id).toList(growable: false);
+    final affected = <String>{
+      ...beforeIds.where((id) => !afterIds.contains(id)),
+      ...afterIds.where((id) => !beforeIds.contains(id)),
+    };
+    if (method == 'chat.rotate') {
+      for (var index = 0; index < beforeIds.length; index++) {
+        if (beforeIds[index] != afterIds[index]) {
+          affected.add(beforeIds[index]);
+          affected.add(afterIds[index]);
+        }
+      }
+    }
+    final approved = await confirm(
+      ChatCardStructuralRequestProposal._(
+        method: method,
+        expectedRevision: expectedRevision,
+        affectedMessageIds: affected.toList(growable: false),
+        beforeMessageIds: beforeIds,
+        afterMessageIds: afterIds,
+        newMessages: [
+          for (final message in next.messages)
+            if (!beforeIds.contains(message.id))
+              ChatCardStructuralMessageSummary(
+                role: message.role.value,
+                name: message.name,
+                hidden: message.hidden,
+                text: message.mes,
+                swipeCount: message.swipes.length,
+              ),
+        ],
+      ),
+      isCurrent: request.isCurrent,
+      revoked: request.revoked,
+    );
+    _check(request.isCurrent);
+    if (!approved) throw StateError('denied');
+    if (session.revision != expectedRevision ||
+        !_sourceMatches(request.messageIndex, source)) {
+      throw StateError('stale');
+    }
     _writing = true;
     try {
       final revision = await chat.commitCardScriptStructure(

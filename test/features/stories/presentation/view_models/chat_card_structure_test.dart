@@ -27,7 +27,7 @@ const _otherSession = 'session-structure-other';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('create stays canonical and publishes only after a v17 save', () async {
+  test('create stays canonical and publishes only after a v18 save', () async {
     final f = await _fixture();
     final before = f.stream;
     final created = ChatMessageRecord(
@@ -62,7 +62,7 @@ void main() {
     expect(f.model.draft, '合成草稿');
     expect(f.saved.draft, '合成草稿');
     expect(f.repository.attempts, 1);
-    expect(ChatSessionMapper.encode(f.saved)['version'], 17);
+    expect(ChatSessionMapper.encode(f.saved)['version'], 18);
     expect(
       ChatSessionMapper.encode(f.model.currentSession!.snapshot()),
       ChatSessionMapper.encode(f.saved),

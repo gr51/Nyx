@@ -35,6 +35,7 @@ const _card = CharacterCard(
   description: '',
   tags: [],
   hasEmbeddedScripts: true,
+  runtimeProtocol: CharacterCardRuntimeProtocol.tavernCompatibility,
   openingMessage: '<!DOCTYPE html><html><head></head><body>Card body<script>void 0;</script></body></html>',
 );
 

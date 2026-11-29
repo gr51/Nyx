@@ -160,6 +160,48 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     scriptStateRevision = stateRevision
                     evaluate(current, "syncScriptState", JSONObject().put("state", snapshot), result)
                 }
+                "scriptEvent" -> {
+                    val current = resources
+                    if (current == null || !current.matches(input) || !current.scriptsEnabled || !ready) {
+                        result.success(false)
+                        return
+                    }
+                    val keys = setOf("sessionId", "epoch", "generation", "revision", "frameId",
+                        "documentUrl", "documentLeaseId", "eventId", "event", "listenerId", "args")
+                    rejectUnless(input.keys == keys)
+                    rejectUnless(pending.size < 16, "busy")
+                    val revision = compatibilityInteger(input["revision"], 0)
+                    rejectUnless(revision == current.revision, "stale")
+                    val frameId = input["frameId"] as? String ?: throw CompatibilityRejection("invalid_input")
+                    rejectUnless(CompatibilityResources.identifier.matches(frameId))
+                    val documentUrl = input["documentUrl"] as? String ?: throw CompatibilityRejection("invalid_input")
+                    if (current.frameUrl(frameId) != documentUrl) {
+                        result.success(false)
+                        return
+                    }
+                    fun field(key: String): String {
+                        val value = input[key] as? String ?: throw CompatibilityRejection("invalid_input")
+                        rejectUnless(value.isNotBlank() && value.length <= 128 &&
+                            value.none { it.code < 32 || it.code == 127 })
+                        return value
+                    }
+                    val eventId = field("eventId")
+                    val event = field("event")
+                    val listenerId = field("listenerId")
+                    val args = input["args"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
+                    rejectUnless(args.size <= 64)
+                    val payloadArgs = CompatibilityScriptProtocol.json(args) as? JSONArray
+                        ?: throw CompatibilityRejection("invalid_input")
+                    val payload = JSONObject()
+                        .put("id", frameId)
+                        .put("revision", revision)
+                        .put("documentUrl", documentUrl)
+                        .put("eventId", eventId)
+                        .put("event", event)
+                        .put("listenerId", listenerId)
+                        .put("args", payloadArgs)
+                    evaluate(current, "deliverScriptEvent", payload, result)
+                }
                 "destroyFrame", "rebuildFrame", "measureFrame", "setViewportHeight" -> {
                     val current = resources
                     if (current == null || !ready || !current.matches(input)) {

@@ -14,6 +14,7 @@ final class ChatCardGenerationAuthorization {
     required Future<void> sourceRevoked,
     required this._input,
     required this._rawMessages,
+    required this._injectedPrompts,
   }) : _deadline = deadline,
        _lifetime = deadline.difference(DateTime.now()) {
     _timer = Timer(_lifetime - _age.elapsed, revoke);
@@ -40,6 +41,7 @@ final class ChatCardGenerationAuthorization {
   final bool Function() _isSourceCurrent;
   final String _input;
   final List<ChatMessage>? _rawMessages;
+  final List<ChatPromptInjection> _injectedPrompts;
   Timer? _timer;
   void Function()? _detachSource;
   void Function()? _onRevoked;

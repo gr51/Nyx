@@ -49,9 +49,11 @@ import '../../domain/models/chat_character_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
+import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
+import '../../domain/services/message_variable_update.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
@@ -741,7 +743,10 @@ final class ChatViewModel extends ChangeNotifier
     return snapshot.values[address]?.entries ?? const {};
   }
 
-  Future<void> replaceSharedPluginVariableScope(
+  /// Returns the committed revision, or null when the caller ignored it.
+  /// Every scope still performs its own snapshot + CAS; [committedRevision] is
+  /// reported so callers such as script hosts can prove durability.
+  Future<int?> replaceSharedPluginVariableScope(
     String sessionId,
     NyxVariableScope scope,
     Map<String, Object?> values, {
@@ -773,6 +778,7 @@ final class ChatViewModel extends ChangeNotifier
 
     addListener(checkLease);
     unawaited(revoked.then((_) => lease.revoke()));
+    int? committedRevision;
     try {
       if (scope == NyxVariableScope.global) {
         final snapshot = await global.load();
@@ -782,7 +788,7 @@ final class ChatViewModel extends ChangeNotifier
           address: VariableAddress.global(),
           values: safe,
         );
-        final revision = await global.writeLeased(
+        final revision = committedRevision = await global.writeLeased(
           expectedRevision: snapshot.revision,
           operation: operation,
           lease: lease,
@@ -808,7 +814,7 @@ final class ChatViewModel extends ChangeNotifier
           address: VariableAddress.character(session.character.id),
           values: safe,
         );
-        final revision = await binding.write(
+        final revision = committedRevision = await binding.write(
           expectedRevision: binding.snapshot.revision,
           operation: operation,
         );
@@ -819,10 +825,67 @@ final class ChatViewModel extends ChangeNotifier
       requireLease();
       await refreshActiveVariables();
       invalidateNativePluginInputs();
+      return committedRevision;
     } finally {
       removeListener(checkLease);
       lease.revoke();
     }
+  }
+
+  /// Applies one MVU variable update block to the message that produced it.
+  ///
+  /// Only the variables move; the stored text keeps the raw block so replay and
+  /// export stay lossless. Rendering uses [MessageVariableUpdate.visibleText].
+  /// Returns the committed revision, or null when there is no valid block, the
+  /// update cannot be applied, or the durable owner refuses the write.
+  Future<int?> applyMessageVariableUpdate({
+    required String messageId,
+    required int swipeId,
+    required String text,
+    required bool Function() isCurrent,
+  }) async {
+    final update = MessageVariableUpdate.parse(text);
+    if (!update.hasPatch) return null;
+    final session = currentSession;
+    if (session == null || !isCurrent()) return null;
+    final stream = session.messageStream;
+    final index = stream.indexOfId(messageId);
+    final record = index < 0 ? null : stream.messageAt(index);
+    if (record == null || swipeId < 0 || swipeId >= record.variables.length) {
+      return null;
+    }
+    final applied = MessageVariableUpdate.apply(
+      record.variables[swipeId],
+      update.patches,
+    );
+    final failure = applied.failure;
+    if (failure != null) return null;
+    final variables = List<Map<String, Object?>>.of(record.variables);
+    variables[swipeId] = VariableValues(applied.values).entries;
+    final updated = ChatMessageRecord(
+      id: record.id,
+      role: record.role,
+      name: record.name,
+      hidden: record.hidden,
+      mes: record.mes,
+      createdAt: record.createdAt,
+      swipes: record.swipes,
+      swipeId: record.swipeId,
+      variables: variables,
+      swipeInfo: record.swipeInfo,
+      extra: record.extra,
+    );
+    final next = stream.copyWith(
+      messages: [
+        for (final item in stream.messages) item.id == record.id ? updated : item,
+      ],
+    );
+    return commitCardScriptStream(
+      next,
+      updates: [updated],
+      expectedRevision: session.revision,
+      isCurrent: isCurrent,
+    );
   }
 
   Future<void> saveNativeResourceOverrides(
@@ -844,9 +907,15 @@ final class ChatViewModel extends ChangeNotifier
   /// Card scripts never mutate the live session before durable publication.
   /// The renderer lease is checked again at the repository's rename admission
   /// boundary; an OS rename already in flight cannot be cancelled by revocation.
+  ///
+  /// [scopedVariables] is the complete script-owned table (`preset`, `script:*`
+  /// and `extension:*` entries). It is persisted inside the same opaque chat
+  /// metadata map as `variables`, under `scriptVariables`, and is only written
+  /// when the caller actually owns that table.
   Future<int> commitCardScriptStream(
     ChatMessageStream stream, {
     List<ChatMessageRecord> updates = const [],
+    Map<String, Object?> scopedVariables = const {},
     required int expectedRevision,
     required bool Function() isCurrent,
   }) async {
@@ -893,6 +962,9 @@ final class ChatViewModel extends ChangeNotifier
       chatMetadata: {
         ...original.chatMetadata,
         'variables': VariableValues(stream.chatVariables).entries,
+        if (scopedVariables.isNotEmpty ||
+            original.chatMetadata.containsKey('scriptVariables'))
+          'scriptVariables': scopedVariables,
       },
     );
     return _publishCardScriptStream(
@@ -1614,6 +1686,7 @@ final class ChatViewModel extends ChangeNotifier
     required Future<void> sourceRevoked,
     String? input,
     List<ChatMessage>? rawMessages,
+    List<ChatPromptInjection> injectedPrompts = const [],
   }) {
     final session = currentSession;
     if (session == null ||
@@ -1641,6 +1714,7 @@ final class ChatViewModel extends ChangeNotifier
       sourceRevoked: sourceRevoked,
       input: input ?? '',
       rawMessages: raw,
+      injectedPrompts: List.unmodifiable(injectedPrompts),
     );
     if (authorization._isCurrent) return authorization;
     authorization.revoke();
@@ -1662,6 +1736,7 @@ final class ChatViewModel extends ChangeNotifier
     final session = authorization._session;
     final revision = authorization._revision;
     final raw = authorization._rawMessages;
+    final injected = authorization._injectedPrompts;
     late final ChatAuxiliaryGeneration job;
     bool current() =>
         identical(_cardGeneration, job) && authorization._isCurrent;
@@ -1681,6 +1756,7 @@ final class ChatViewModel extends ChangeNotifier
         isCurrent: current,
       ),
       rawMessages: raw,
+      injects: injected,
     );
     _cardGeneration = job;
     authorization._watch(() {
@@ -3065,11 +3141,15 @@ final class ChatViewModel extends ChangeNotifier
           },
           onComplete: () {
             if (_current(attempt)) {
+              final turnId = attempt.turnId;
               _consumeNativePluginEphemeral?.call(
                 _nativePromptSnapshots[attempt] ?? const [],
               );
               _attempt = null;
               _notify();
+              // Apply the card's variable update block once the reply is
+              // durable; failures leave the stored variables untouched.
+              if (turnId != null) unawaited(_applyMessageVariableUpdate(turnId));
             }
           },
           onFailure: (kind, status) {
@@ -3503,6 +3583,38 @@ final class ChatViewModel extends ChangeNotifier
       macros: dryRun?.macros ?? session.macros,
       promptVariables: promptVariables,
     );
+  }
+
+  /// Applies one MVU block from a finished assistant reply to that message's
+  /// variable table. Runs after the turn is durable, so a failed or rejected
+  /// update never changes what the user sees as the reply.
+  Future<void> _applyMessageVariableUpdate(String turnId) async {
+    final session = currentSession;
+    if (session == null) return;
+    // 酒馆兼容卡由它自带的脚本（MVU bundle）更新变量；原生引擎只在卡没有
+    // 自带运行时的时候接管，否则同一条回复的补丁会被应用两次。
+    if (session.character.runtimeProtocol ==
+        CharacterCardRuntimeProtocol.tavernCompatibility) {
+      return;
+    }
+    final links = session.messageStream.turnLinks;
+    final index = links.indexWhere((link) => link.state.id == turnId);
+    if (index < 0) return;
+    final stream = session.messageStream;
+    final message = stream.messageAt(
+      stream.indexOfId(links[index].assistantMessageId),
+    );
+    if (message == null || message.mes.trim().isEmpty) return;
+    try {
+      await applyMessageVariableUpdate(
+        messageId: message.id,
+        swipeId: message.swipeId,
+        text: message.mes,
+        isCurrent: () => identical(currentSession, session),
+      );
+    } on Object {
+      // A rejected update must not surface as a generation failure.
+    }
   }
 
   void _saveBlocked(ChatGenerationAttempt attempt) {

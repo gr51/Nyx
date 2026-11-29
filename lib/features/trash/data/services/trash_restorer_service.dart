@@ -135,7 +135,8 @@ final class TrashRestorerService {
       a.id == b.id &&
       sameEditableCharacter(a, b) &&
       a.hasLorebook == b.hasLorebook &&
-      a.hasEmbeddedScripts == b.hasEmbeddedScripts;
+      a.hasEmbeddedScripts == b.hasEmbeddedScripts &&
+      a.runtimeProtocol == b.runtimeProtocol;
 
   static bool _sameResource(CatalogResource a, CatalogResource b) =>
       a.kind == b.kind && _sameJson(_resourceJson(a), _resourceJson(b));

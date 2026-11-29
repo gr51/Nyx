@@ -12,12 +12,16 @@ import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
-import 'package:nyx/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_compatibility_bridge.dart';
+import 'package:nyx/features/stories/presentation/services/chat_card_generation_host.dart';
+import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import '../../domain/models/chat_message_visibility.dart';
 import '../../data/services/card_view_authorization_store.dart';
+import '../services/chat_card_event_adapter.dart';
 import '../services/chat_card_script_host.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
@@ -337,6 +341,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   CompatibilityIssue? _projectionIssue;
   CompatibilityIssue? _failure;
   String? _sessionId;
+  CharacterCardRuntimeProtocol? _runtimeProtocol;
   Timer? _refreshTimer;
   String? _promptedSessionId;
   int _activation = 0;
@@ -351,6 +356,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   bool _cardHeightMeasured = false;
   double _viewportHeight = 460;
   Map<String, Object?>? _lastScriptState;
+  bool _hostReadyAnnounced = false;
   Widget? _inlineView;
   String? _publishedMessageKey;
   Widget? _publishedCard;
@@ -469,6 +475,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     _scriptHost?.dispose();
     _scriptHost = null;
     _scriptHostSession = null;
+    _hostReadyAnnounced = false;
   }
 
   void _capture() {
@@ -533,6 +540,18 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         return;
       }
     }
+    final protocol = session.character.runtimeProtocol;
+    if (_runtimeProtocol != protocol) {
+      _dropSurface();
+      _runtimeProtocol = protocol;
+      _cards = false;
+      _scripts = false;
+      _promptedSessionId = null;
+      _failure = null;
+    }
+    final tavern = protocol == CharacterCardRuntimeProtocol.tavernCompatibility;
+    // HTML 只决定显示形态；静态原生卡不加载作者脚本或申请酒馆权限。
+    if (!tavern) _cards = true;
     final card = _project(session);
     final projection = card?.projection;
     if (_inlineMessageKey != card?.key ||
@@ -590,7 +609,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
             epoch != _scriptRebindEpoch) {
           return;
         }
-        if (accepted) unawaited(surface.syncScriptState());
+        if (accepted) {
+          unawaited(surface.syncScriptState());
+        }
       }),
     );
   }
@@ -734,6 +755,37 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     return encoded;
   }
 
+  /// 只推送宿主真实发生的状态变化；脚本事件不会变成生命周期事件。
+  void _dispatchHostLifecycle(String event, [List<Object?> args = const []]) {
+    final host = _scriptHost;
+    if (!_scripts || host == null) return;
+    unawaited(host.dispatchHostEvent(event, args).catchError((Object _) {}));
+  }
+
+  Future<void> _deliverScriptEvent(ChatCardEventTransportDelivery delivery) async {
+    final surface = _surface;
+    final document = delivery.document;
+    if (surface == null || !delivery.isCurrent()) {
+      throw StateError('unavailable');
+    }
+    final accepted = await surface.dispatchScriptEvent(
+      sessionId: document.sessionId,
+      epoch: document.epoch,
+      generation: document.generation,
+      frameId: document.frameId,
+      documentUrl: document.documentUrl,
+      revision: document.revision,
+      documentLeaseId: document.documentLeaseId,
+      eventId: delivery.eventId,
+      event: delivery.event,
+      listenerId: delivery.listenerId,
+      args: delivery.args,
+    );
+    if (!accepted || !delivery.isCurrent()) {
+      throw StateError('unavailable');
+    }
+  }
+
   ChatCardScriptHost _createScriptHost(
     ChatViewModel chat,
     ChatSession session,
@@ -745,22 +797,73 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         _activation == activation &&
         identical(chat, widget.chat) &&
         identical(session, chat.currentSession);
+    bool scriptCurrent() => hostCurrent() && _scripts && _cards;
+    final generationHost = ChatCardGenerationHost(
+      chat: chat,
+      isAuthorized: scriptCurrent,
+      // 卡片脚本的授权发生在启用内置视图时；之后与酒馆一致静默执行，
+      // 每次调用仍由生成 owner 校验会话、来源楼层与租约。
+      confirm: (request, {required isCurrent, required revoked}) async {
+        return mounted && isCurrent() && scriptCurrent();
+      },
+    );
     return ChatCardScriptHost(
       chat: chat,
       isCurrent: hostCurrent,
       isAuthorized: () => _scripts && _cards,
-      enableWorldbookWrites: true,
+      generationCoordinator: generationHost,
+      eventTransport: _deliverScriptEvent,
+      eventEpoch: activation,
+      enableStructuralWrites: true,
+      enableWorldbookWrites: false,
+      confirmStructural: (proposal, {required isCurrent, required revoked}) async {
+        // 已授权的卡片脚本与酒馆一致静默改写消息；成员、顺序与 revision
+        // 仍由结构性写入 owner 在提交边界重新校验。
+        return mounted && isCurrent() && scriptCurrent();
+      },
+      confirmWorldbookReplace: (proposal, {required isCurrent, required revoked}) async {
+        return mounted && isCurrent() && scriptCurrent();
+      },
+      readScopedVariables: (scope) async {
+        if (!scriptCurrent()) throw StateError('unavailable');
+        switch (scope) {
+          case 'global':
+            return await chat.readVariableScope(NyxVariableScope.global);
+          case 'character':
+            return await chat.readVariableScope(NyxVariableScope.character);
+          case 'chat':
+            return Map<String, Object?>.unmodifiable(
+              session.messageStream.chatVariables,
+            );
+          default:
+            throw StateError('unavailable');
+        }
+      },
+      writeScopedVariables:
+          (scope, values, {
+            required opId,
+            required expectedRevision,
+            required isCurrent,
+            required revoked,
+          }) async {
+            if (!scriptCurrent()) throw StateError('unavailable');
+            final target = switch (scope) {
+              'global' => NyxVariableScope.global,
+              'character' => NyxVariableScope.character,
+              _ => throw StateError('unavailable'),
+            };
+            // The variable owner snapshots and CASes the scope itself; a null
+            // result means it refused the write, so callers see stale.
+            return chat.replaceSharedPluginVariableScope(
+              session.id,
+              target,
+              values,
+              isCurrent: isCurrent,
+              revoked: revoked,
+            );
+          },
       storageRepository: widget.storageRepository,
       prepareTimeout: const Duration(seconds: 20),
-      onSlashSend: (text) async {
-        if (!mounted || !identical(chat, widget.chat)) return false;
-        return chat.send(text);
-      },
-      onSlashTrigger: () async {
-        if (!mounted || !identical(chat, widget.chat)) return false;
-        if (chat.canContinueLast) return chat.continueLast();
-        return chat.sendWithCurrentResources();
-      },
       onResourcesChanged: () {
         if (!hostCurrent()) return;
         unawaited(
@@ -817,6 +920,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         return;
       }
     }
+    _dispatchHostLifecycle('chat_id_changed', [session.id]);
     unawaited(surface.syncScriptState());
   }
 
@@ -899,6 +1003,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       return _lastScriptState ?? (throw StateError('unavailable'));
     }
 
+    final nativeCapabilities =
+        _scriptHost?.nativeCapabilities ?? const <String, Object>{};
+    final enabledNativeMethods = nativeCapabilities.entries
+        .where((entry) => entry.value == true || entry.value == 'partial')
+        .map((entry) => entry.key)
+        .toSet();
+
     // 绑定会话模式下允许 WebView 在后台驻留；脚本请求依然严格绑定当前激活的 _scriptHost。
     bool surfaceCurrent() => _isPinnedSession
         ? _isPinnedSurfaceLive(activation) && identical(chat, widget.chat)
@@ -910,16 +1021,15 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       assets: assets,
       externalResourcesEnabled: _scripts,
       backgroundScripts: backgroundScripts,
-      enabledScriptMethods: _scripts ? const {'slash.trigger'} : const {},
+      enabledScriptMethods: _scripts ? enabledNativeMethods : const {},
       isCurrent: surfaceCurrent,
       onAction: (action) => unawaited(_confirmAction(action)),
       buildBridgeScript: !_scripts
           ? null
           : () {
-              return const JsrCompatBridgeScript().generate(
+              return const TavernCompatibilityBridge().generate(
                 initialState: readScriptState(),
-                hostCapabilities:
-                    JsrCompatBridgeScript.cardHostCapabilitiesWithWorldbookWrites,
+                hostCapabilities: _scriptHost?.nativeCapabilities ?? const {},
               );
             },
       readScriptState: _scripts ? readScriptState : null,
@@ -930,9 +1040,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
               if (activeHost == null) {
                 throw StateError('unavailable');
               }
-              return activeHost.dispatchTrusted(
+              final nativeRequest = TavernCompatibilityBridge.mapRequest(
                 method,
                 params,
+              );
+              return activeHost.dispatchNativeTrusted(
+                nativeRequest.method,
+                nativeRequest.params,
                 request: ChatCardScriptRequestContext.fromLease(
                   messageIndex: frame.messageIndex!,
                   lease: lease,
@@ -1027,6 +1141,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         _actionNotice(continuing ? '当前回复无法续写' : '当前无法发送回复');
         return;
       }
+      _dispatchHostLifecycle('message_sent');
     } finally {
       _confirmingAction = false;
     }
@@ -1043,6 +1158,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       case CompatibilitySurfaceState.ready:
         unawaited(surface.setViewportHeight(_viewportHeight));
         _diagnosticsChanged();
+        if (!_hostReadyAnnounced) {
+          _hostReadyAnnounced = true;
+          _dispatchHostLifecycle('app_ready');
+        }
       case CompatibilitySurfaceState.failed:
         setState(() => _failure = surface.failure ?? CompatibilityIssue.failed);
       default:
@@ -1081,6 +1200,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     _scriptHost?.dispose();
     _scriptHost = null;
     _scriptHostSession = null;
+    _hostReadyAnnounced = false;
     final surface = _surface;
     _surface = null;
     if (surface != null) {
@@ -1104,6 +1224,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         token == null ||
         session == null ||
         session.id != sessionId ||
+        session.character.runtimeProtocol !=
+            CharacterCardRuntimeProtocol.tavernCompatibility ||
         !mounted ||
         !widget.active ||
         !_foreground ||
@@ -1121,7 +1243,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         builder: (context) => AlertDialog(
           title: const Text('启用卡片内置视图？'),
           content: const Text(
-            '该对话包含卡片内置交互视图，可能依赖外部 HTTPS 资源与脚本。允许后将直接进入兼容模式；拒绝则保持原生阅读模式。',
+            '该对话包含卡片内置交互视图，可能依赖外部 HTTPS 资源与脚本。'
+            '允许后卡片脚本将与本机原生会话对接，可读写聊天与楼层变量、'
+            '增删改聊天消息、触发生成，并改写当前会话所选的酒馆世界书；'
+            '这些操作授权后不再逐次询问。拒绝则保持原生阅读模式。',
           ),
           actions: [
             TextButton(
@@ -1139,6 +1264,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           !mounted ||
           !_foreground ||
           _sessionId != sessionId ||
+          chat.currentSession?.character.runtimeProtocol !=
+              CharacterCardRuntimeProtocol.tavernCompatibility ||
           !identical(chat, widget.chat) ||
           !chat.isSettingsCurrent(token)) {
         return;

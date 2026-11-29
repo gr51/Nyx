@@ -146,6 +146,9 @@ CharacterCard _mapCard(
   final book = fields['character_book'];
   final entries = book is Map<String, dynamic> ? book['entries'] : null;
   final greetings = _greetings(fields['alternate_greetings']);
+  final requiresTavernCompatibility = _requiresTavernCompatibility(
+    fields['extensions'],
+  );
   return CharacterCard(
     id: id,
     name: name,
@@ -163,6 +166,9 @@ CharacterCard _mapCard(
       opening: opening,
       greetings: greetings,
     ),
+    runtimeProtocol: requiresTavernCompatibility
+        ? CharacterCardRuntimeProtocol.tavernCompatibility
+        : CharacterCardRuntimeProtocol.nyxNative,
     creatorNotes: creatorNotes,
     creator: _label(fields['creator']),
     characterVersion: _label(fields['character_version']),
@@ -185,12 +191,33 @@ bool _hasEmbeddedScripts(
   Object? value, {
   required String opening,
   required List<String> greetings,
-}) {
-  if (hasFrontendMarkup(opening) || greetings.any(hasFrontendMarkup)) {
+}) =>
+    hasFrontendMarkup(opening) ||
+    greetings.any(hasFrontendMarkup) ||
+    hasCompatibilityExtensions(value);
+
+bool _requiresTavernCompatibility(Object? extensions) {
+  if (extensions is! Map) return false;
+  if (extensions.containsKey('tavern_helper') ||
+      extensions.containsKey('TavernHelper_scripts') ||
+      extensions.containsKey('tavern_helper_scripts')) {
     return true;
   }
-  return hasCompatibilityExtensions(value);
+  final regexScripts = extensions['regex_scripts'];
+  if (regexScripts is List &&
+      regexScripts.any((script) =>
+          script is Map &&
+          script['replaceString'] is String &&
+          _tavernApiCall.hasMatch(script['replaceString'] as String))) {
+    return true;
+  }
+  return false;
 }
+
+final _tavernApiCall = RegExp(
+  r'\b(?:TavernHelper|SillyTavern)\s*(?:\.|\[)|\b(?:getChatMessages|setChatMessages|createChatMessages|deleteChatMessages|rotateChatMessages|getVariables|getAllVariables|replaceVariables|insertOrAssignVariables|updateVariablesWith|injectPrompts|uninjectPrompts|generateRaw|generate|stopGenerationById|eventOn|eventOnce|eventEmit|eventMakeFirst|eventMakeLast|triggerSlash|getWorldbook|replaceWorldbook|updateWorldbookWith|getLorebookEntries|getWorldbookNames)\s*\(',
+  caseSensitive: false,
+);
 
 String _text(Map<String, dynamic> fields, String key) {
   final value = fields[key];

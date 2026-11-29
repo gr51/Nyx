@@ -5,7 +5,12 @@ internal val compatibilityScriptHost = """
   const scriptsEnabled = initial.scriptsEnabled === true, scriptPending = new Map();
   const scriptKnownMethods = new Set(['state.flush','chat.set','vars.set','generate.start','generate.raw','generate.cancel','slash.trigger',
     'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
-    'storage.set','storage.remove','storage.clear','storage.reset']);
+    'storage.set','storage.remove','storage.clear','storage.reset',
+    'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate','vars.replace',
+    'resource.worldbook.get','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.character',
+    'commands.execute','generation.start','generation.raw','generation.cancel',
+    'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
+    'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack']);
   // initial 由原生宿主生成，绝不从作者消息读取 enabledMethods；未接线时使用固定传输词表。
   const scriptMethods = !Object.prototype.hasOwnProperty.call(initial, 'enabledMethods') ? scriptKnownMethods :
     new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?

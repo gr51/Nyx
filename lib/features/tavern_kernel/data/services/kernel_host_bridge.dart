@@ -1,4 +1,6 @@
 // 定义内核宿主窄接口及可撤销提交租约，不依赖会话持久化主模型。
+import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
+
 import 'kernel_protocol.dart';
 import 'kernel_snapshot.dart';
 
@@ -47,6 +49,31 @@ abstract interface class KernelMessageHostBridge {
     required Set<String> capabilities,
     required int expectedRevision,
     String? opId,
+    required KernelWriteLease lease,
+  });
+}
+
+/// Application-local native RPC authority. None of these fields is decoded
+/// from script params; the native document registry supplies the actual lease.
+/// This is deliberately not a wire-v1 feature grant or a plugin capability.
+abstract interface class KernelNativeRequestContext {
+  int get messageIndex;
+  String get documentId;
+  bool Function() get isCurrent;
+  DateTime get deadline;
+  Future<void> get revoked;
+  CompatibilityScriptLease? get nativeLease;
+}
+
+/// Native business port shared by application callers and compatibility
+/// translators. Implementations retain session authorization and commit guards.
+/// A partial method never implies the complete wire-v1 feature is implemented.
+abstract interface class KernelNativeHostBridge {
+  Set<String> get supportedNativeMethods;
+  Future<Object?> dispatchNative(
+    String method,
+    Map<String, Object?> params, {
+    required KernelNativeRequestContext request,
     required KernelWriteLease lease,
   });
 }

@@ -70,11 +70,13 @@ final class ChatCardEventAdapter {
   ChatCardEventAdapter({
     required this.sessionId,
     required this.epoch,
-    required this._isCurrent,
-    required this._deliver,
+    required bool Function() isCurrent,
+    required ChatCardEventTransport deliver,
     Iterable<String> hostEvents = const [],
     Duration ackTimeout = const Duration(seconds: 2),
-  }) : _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
+  }) : _isCurrent = isCurrent,
+       _deliver = deliver,
+       _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
        _ackTimeout = ackTimeout {
     if (ackTimeout <= Duration.zero ||
         ackTimeout > const Duration(seconds: 5)) {

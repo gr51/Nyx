@@ -9,6 +9,7 @@ import '../view_models/chat_message_target.dart';
 import '../view_models/chat_bookmarks_view_model.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
+import '../../domain/models/chat_message_stream.dart';
 import '../view_models/chat_display_text.dart';
 import '../widgets/chat_dialogue_message.dart';
 import 'chat_message_actions.dart';
@@ -17,6 +18,10 @@ List<Widget> presentChatMessages({
   required CharacterCard? character,
   required String opening,
   List<ChatTurn> turns = const [],
+  /// Canonical rows. When supplied, linked rows keep the turn rendering and
+  /// unlinked rows (narrator, system, script-inserted) become their own bubble
+  /// at their stored position instead of disappearing.
+  List<ChatMessageStreamEntry>? entries,
   List<Widget> fixtures = const [],
   ChatDisplayText? display,
   String? sessionId,
@@ -195,6 +200,8 @@ List<Widget> presentChatMessages({
     );
   }
 
+  final byTurn = {for (final turn in turns) turn.id: turn};
+  final lastTurn = turns.isEmpty ? null : turns.last;
   return [
     if (character != null &&
         opening.trim().isNotEmpty &&
@@ -209,46 +216,120 @@ List<Widget> presentChatMessages({
         greetingControls: openingControls,
       ),
     ...fixtures,
-    for (final turn in turns) ...[
-      if (turn.userVisibility != ChatMessageVisibility.deleted)
-        message(
-          key: ValueKey('user:${turn.id}'),
-          part: ChatMessagePart.user,
-          turnId: turn.id,
-          visibility: turn.userVisibility,
-          body: shown(
-            (id) => ChatDisplayText.userKey(id, turn.id),
-            turn.userText,
+    if (entries == null)
+      for (final turn in turns) ...[
+        if (turn.userVisibility != ChatMessageVisibility.deleted)
+          message(
+            key: ValueKey('user:${turn.id}'),
+            part: ChatMessagePart.user,
+            turnId: turn.id,
+            visibility: turn.userVisibility,
+            body: shown(
+              (id) => ChatDisplayText.userKey(id, turn.id),
+              turn.userText,
+            ),
+            isUser: true,
+            editable: turn.status != ChatTurnStatus.generating,
           ),
-          isUser: true,
-          editable: turn.status != ChatTurnStatus.generating,
-        ),
-      if (turn.assistantVisibility != ChatMessageVisibility.deleted)
-        message(
-          key: ValueKey('assistant:${turn.id}'),
-          part: ChatMessagePart.assistant,
-          turnId: turn.id,
-          visibility: turn.assistantVisibility,
-          speaker: character?.name,
-          replyTurn: turn,
-          isLatest: identical(turn, turns.last),
-          body: shown(
-            (id) => ChatDisplayText.replyKey(id, turn.id),
-            turn.assistantText,
+        if (turn.assistantVisibility != ChatMessageVisibility.deleted)
+          message(
+            key: ValueKey('assistant:${turn.id}'),
+            part: ChatMessagePart.assistant,
+            turnId: turn.id,
+            visibility: turn.assistantVisibility,
+            speaker: character?.name,
+            replyTurn: turn,
+            isLatest: identical(turn, turns.last),
+            body: shown(
+              (id) => ChatDisplayText.replyKey(id, turn.id),
+              turn.assistantText,
+            ),
+            isUser: false,
+            isStreaming: turn.status == ChatTurnStatus.generating,
+            editable:
+                turn.status != ChatTurnStatus.generating &&
+                turn.assistantText.trim().isNotEmpty,
+            statusLabel: switch (turn.status) {
+              ChatTurnStatus.generating => null,
+              ChatTurnStatus.stopped => '已停止，回复未完成',
+              ChatTurnStatus.failed => '回复失败，可重试',
+              ChatTurnStatus.truncated => '回复未完成',
+              ChatTurnStatus.complete => null,
+            },
           ),
-          isUser: false,
-          isStreaming: turn.status == ChatTurnStatus.generating,
-          editable:
-              turn.status != ChatTurnStatus.generating &&
-              turn.assistantText.trim().isNotEmpty,
-          statusLabel: switch (turn.status) {
-            ChatTurnStatus.generating => null,
-            ChatTurnStatus.stopped => '已停止，回复未完成',
-            ChatTurnStatus.failed => '回复失败，可重试',
-            ChatTurnStatus.truncated => '回复未完成',
-            ChatTurnStatus.complete => null,
-          },
-        ),
-    ],
+      ]
+    else
+      for (final entry in entries)
+        if (entry.turn case final link?)
+          if (link.userMessageId == entry.record.id)
+            if ((byTurn[link.state.id]?.userVisibility ??
+                    ChatMessageVisibility.deleted) !=
+                ChatMessageVisibility.deleted)
+              message(
+                key: ValueKey('user:${link.state.id}'),
+                part: ChatMessagePart.user,
+                turnId: link.state.id,
+                visibility:
+                    byTurn[link.state.id]?.userVisibility ??
+                    ChatMessageVisibility.visible,
+                body: shown(
+                  (id) => ChatDisplayText.userKey(id, link.state.id),
+                  byTurn[link.state.id]?.userText ?? entry.record.mes,
+                ),
+                isUser: true,
+                editable:
+                    byTurn[link.state.id]?.status !=
+                    ChatTurnStatus.generating,
+              )
+            else
+              const SizedBox.shrink()
+          else if (byTurn[link.state.id] case final turn?)
+            if (turn.assistantVisibility != ChatMessageVisibility.deleted)
+              message(
+                key: ValueKey('assistant:${turn.id}'),
+                part: ChatMessagePart.assistant,
+                turnId: turn.id,
+                visibility: turn.assistantVisibility,
+                speaker: character?.name,
+                replyTurn: turn,
+                isLatest: identical(turn, lastTurn),
+                body: shown(
+                  (id) => ChatDisplayText.replyKey(id, turn.id),
+                  turn.assistantText,
+                ),
+                isUser: false,
+                isStreaming: turn.status == ChatTurnStatus.generating,
+                editable:
+                    turn.status != ChatTurnStatus.generating &&
+                    turn.assistantText.trim().isNotEmpty,
+                statusLabel: switch (turn.status) {
+                  ChatTurnStatus.generating => null,
+                  ChatTurnStatus.stopped => '已停止，回复未完成',
+                  ChatTurnStatus.failed => '回复失败，可重试',
+                  ChatTurnStatus.truncated => '回复未完成',
+                  ChatTurnStatus.complete => null,
+                },
+              )
+            else
+              const SizedBox.shrink()
+          else
+            const SizedBox.shrink()
+        else
+          message(
+            key: ValueKey('row:${entry.record.id}'),
+            part: ChatMessagePart.assistant,
+            visibility: entry.record.hidden
+                ? ChatMessageVisibility.hidden
+                : ChatMessageVisibility.visible,
+            speaker: entry.record.role.value == 'user'
+                ? null
+                : entry.record.name,
+            body: shown(
+              (id) => ChatDisplayText.rowKey(id, entry.record.id),
+              entry.record.mes,
+            ),
+            isUser: entry.record.role.value == 'user',
+            editable: false,
+          ),
   ];
 }

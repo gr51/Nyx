@@ -90,6 +90,66 @@ void main() {
     expect(decodeCharacterFile(legacy).card.format, CharacterCardFormat.v2);
   });
 
+  test('selects runtime protocol from explicit Tavern metadata, not HTML', () {
+    final htmlOnly = decodeCharacterFile(
+      jsonBytes({...cardFields(), 'first_mes': '<html><body>简单卡</body></html>'}),
+    ).card;
+    expect(htmlOnly.hasEmbeddedScripts, isTrue);
+    expect(htmlOnly.runtimeProtocol, CharacterCardRuntimeProtocol.nyxNative);
+
+    final depthPromptOnly = decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'extensions': {'depth_prompt': {'prompt': '注释'}},
+      }),
+    ).card;
+    expect(
+      depthPromptOnly.runtimeProtocol,
+      CharacterCardRuntimeProtocol.nyxNative,
+    );
+
+    final helperCard = decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'extensions': {'tavern_helper': {'variables': {}}},
+      }),
+    ).card;
+    expect(
+      helperCard.runtimeProtocol,
+      CharacterCardRuntimeProtocol.tavernCompatibility,
+    );
+
+    final apiCard = decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'extensions': {
+          'regex_scripts': [
+            {'replaceString': 'const messages = getChatMessages(-1);'},
+          ],
+        },
+      }),
+    ).card;
+    expect(
+      apiCard.runtimeProtocol,
+      CharacterCardRuntimeProtocol.tavernCompatibility,
+    );
+
+    final ordinaryRegexCard = decodeCharacterFile(
+      jsonBytes({
+        ...cardFields(),
+        'extensions': {
+          'regex_scripts': [
+            {'replaceString': 'const greeting = "hello";'},
+          ],
+        },
+      }),
+    ).card;
+    expect(
+      ordinaryRegexCard.runtimeProtocol,
+      CharacterCardRuntimeProtocol.nyxNative,
+    );
+  });
+
   test('maps prompt overrides, examples, greetings and the depth note', () {
     final card = decodeCharacterFile(
       jsonBytes({

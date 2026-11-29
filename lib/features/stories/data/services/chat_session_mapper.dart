@@ -41,8 +41,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v16: 回复候选；v17: 消息流投影，角色卡脚本标记为可选稀疏字段。
-  static const currentVersion = 17;
+  // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议。
+  static const currentVersion = 18;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -142,6 +142,9 @@ abstract final class ChatSessionMapper {
         'format': value.character.format.name,
         'hasLorebook': value.character.hasLorebook,
         if (value.character.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
+        if (value.character.runtimeProtocol !=
+            CharacterCardRuntimeProtocol.nyxNative)
+          'runtimeProtocol': value.character.runtimeProtocol.name,
         'systemPrompt': value.character.systemPrompt,
         'postHistoryInstructions': value.character.postHistoryInstructions,
         'messageExample': value.character.messageExample,
@@ -434,13 +437,17 @@ abstract final class ChatSessionMapper {
 
   static CharacterCard _character(Object? value, int version) {
     final prompts = version >= 6;
-    // 仅 v17 允许此可选字段；其余字段仍按版本严格校验。
-    final hasScriptFlag = version == 17 &&
+    // v17 adds the sparse script hint; v18 adds explicit runtime protocol.
+    final hasScriptFlag = version >= 17 &&
         value is Map<String, Object?> &&
         value.containsKey('hasEmbeddedScripts');
+    final hasRuntimeProtocol = version >= 18 &&
+        value is Map<String, Object?> &&
+        value.containsKey('runtimeProtocol');
     final fields = _object(value, {
       ..._characterKeys,
       if (hasScriptFlag) 'hasEmbeddedScripts',
+      if (hasRuntimeProtocol) 'runtimeProtocol',
       if (prompts) ..._promptCharacterKeys,
     });
     final tags = fields['tags'];
@@ -496,6 +503,12 @@ abstract final class ChatSessionMapper {
       hasEmbeddedScripts: hasScriptFlag
           ? fields['hasEmbeddedScripts'] as bool
           : false,
+      runtimeProtocol: hasRuntimeProtocol
+          ? _enum(
+              CharacterCardRuntimeProtocol.values,
+              fields['runtimeProtocol'],
+            )
+          : CharacterCardRuntimeProtocol.nyxNative,
       systemPrompt: prompt('systemPrompt'),
       postHistoryInstructions: prompt('postHistoryInstructions'),
       messageExample: prompt('messageExample'),

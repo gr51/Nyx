@@ -100,6 +100,11 @@ final class ChatSession {
   List<ChatPluginGrant> pluginGrants = const [];
   final List<ChatTurn> _turns = [];
   List<ChatTurn> get turns => List.unmodifiable(_turns);
+
+  /// Canonical rows in stored order, each annotated with its turn when linked.
+  /// Unlike [turns], narrator/system rows and script-inserted messages are kept.
+  final List<ChatMessageStreamEntry> _entries = [];
+  List<ChatMessageStreamEntry> get entries => List.unmodifiable(_entries);
   ChatMessageStream? _messageStream;
   Map<String, Object?> _variableBase = const {};
   final _mvu = ChatMvuState();
@@ -220,6 +225,9 @@ final class ChatSession {
     _turns
       ..clear()
       ..addAll(stream.projectTurns());
+    _entries
+      ..clear()
+      ..addAll(stream.projectEntries());
     _openingText = null;
   }
 

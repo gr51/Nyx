@@ -12,9 +12,20 @@ internal object CompatibilityScriptProtocol {
     val revocationReasons = setOf("cancelled", "timeout", "stale", "unavailable", "closed")
     fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
     // 固定词表只是传输上限；业务授权仍由 Dart 每个表面的可信构造参数控制。
-    val methods = setOf("state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel", "slash.trigger",
+    val methods = setOf(
+        // Legacy aliases remain transportable for older trusted callers.
+        "state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel", "slash.trigger",
         "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get", "worldbook.replace",
-        "storage.set", "storage.remove", "storage.clear", "storage.reset")
+        "storage.set", "storage.remove", "storage.clear", "storage.reset",
+        // Canonical native business methods emitted by the compatibility runtime.
+        "state.persist", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
+        "vars.replace", "resource.worldbook.get", "resource.worldbook.replace", "resource.worldbook.entries",
+        "resource.worldbook.settings", "resource.worldbook.character", "commands.execute",
+        "generation.start", "generation.raw", "generation.cancel",
+        "storage.entries.set", "storage.entries.remove", "storage.entries.clear", "storage.entries.reset",
+        // Authenticated event adapter methods emitted by the compatibility runtime.
+        "event.subscribe", "event.unsubscribe", "event.emit", "event.emitAndWait", "event.ack",
+    )
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
         "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied")

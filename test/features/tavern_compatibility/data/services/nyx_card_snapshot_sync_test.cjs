@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.resolve(__dirname, '../../../../../lib/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart'), 'utf8');
+const source = fs.readFileSync(path.resolve(__dirname, '../../../../../lib/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart'), 'utf8');
 const runtime = source.split("static const _runtime = r'''")[1].split("''';")[0];
 const plain = value => JSON.parse(JSON.stringify(value));
 const state = (revision, count, text = 'hello') => ({revision, messages: [{name: 'Character', role: 'assistant', swipes: [text], swipe_id: 0, swipes_data: [{}], swipes_info: [{}]}], variables: {chat: {count}}, context: {message_id: 0}});
@@ -49,7 +49,7 @@ test('authoritative updates refresh reads and emit real changes once', async () 
 
 test('pending writes keep optimistic data until acknowledgment, then apply newest state', async () => {
   let finish;
-  const {window, bridge} = fixture(method => method === 'vars.set'
+  const {window, bridge} = fixture(method => method === 'vars.replace'
     ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({}));
   window.replaceVariables({count: 1}, {type: 'chat'});
   await drain();
@@ -65,7 +65,7 @@ test('pending writes keep optimistic data until acknowledgment, then apply newes
 
 test('older queued snapshots never roll back an acknowledged write', async () => {
   let finish;
-  const {window, bridge} = fixture(method => method === 'vars.set'
+  const {window, bridge} = fixture(method => method === 'vars.replace'
     ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({}));
   window.replaceVariables({count: 3}, {type: 'chat'});
   await drain();
@@ -102,7 +102,7 @@ test('generic bridge declares unknown support without breaking existing transpor
   const calls = [];
   const {window, bridge} = fixture(async (method, params) => {
     calls.push({method, params});
-    return method === 'generate.start' ? 'answer' : {};
+    return method === 'generation.start' ? 'answer' : {};
   });
   assert.equal(window.getNyxCapabilities()['generate.start'], 'unknown');
   assert.equal(window.getNyxCapabilities()['vars.read.global'], 'unknown');
@@ -110,7 +110,7 @@ test('generic bridge declares unknown support without breaking existing transpor
   assert.equal(Object.isFrozen(bridge.capabilities), true);
   assert.throws(() => { bridge.capabilities['generate.start'] = 'supported'; }, TypeError);
   assert.equal(await window.generate({}), 'answer');
-  assert.deepEqual(calls.map(call => call.method), ['state.flush', 'generate.start']);
+  assert.deepEqual(calls.map(call => call.method), ['state.persist', 'generation.start']);
   bridge.close();
   assert.equal(window.getNyxBridgeState().lifecycle, 'closed');
 });
@@ -147,8 +147,8 @@ test('card partial capabilities describe scope, preserve host failures and allow
   const calls = [];
   const {window, bridge} = fixture(async (method, params) => {
     calls.push({method, params});
-    if (method === 'vars.set') return {revision: 1};
-    if (method === 'state.flush') return {revision: 1};
+    if (method === 'vars.replace') return {revision: 1};
+    if (method === 'state.persist') return {revision: 1};
     throw Object.assign(new Error('unavailable'), {code: 'unavailable'});
   }, cardCapabilities);
   const caps = window.getNyxCapabilities();
@@ -157,7 +157,7 @@ test('card partial capabilities describe scope, preserve host failures and allow
   assert.equal(caps['worldbook.settings'], 'partial');
   assert.equal(caps['worldbook.character'], 'partial');
   assert.match(window.getNyxCapabilityDetails()['worldbook.settings'], /no global selections or token-budget/);
-  assert.match(window.getNyxCapabilityDetails()['vars.write.message'], /source message.*active swipe/);
+  assert.equal(caps['vars.write.message'], 'unsupported');
   assert.equal(Object.isFrozen(window.getNyxCapabilityDetails()), true);
   window.replaceVariables({count: 9}, {type: 'chat'});
   await bridge.flush();
@@ -165,7 +165,9 @@ test('card partial capabilities describe scope, preserve host failures and allow
   assert.equal(bridge.getSnapshot().revision, 1);
   await assert.rejects(window.getLorebookEntries('not-selected'), /unavailable/);
   await assert.rejects(window.getLorebookSettings(), /unavailable/);
-  assert.deepEqual(calls.map(call => call.method), ['vars.set', 'state.flush', 'worldbook.entries', 'worldbook.settings']);
+  assert.deepEqual(calls.map(call => call.method), ['vars.replace', 'state.persist', 'resource.worldbook.entries', 'resource.worldbook.settings']);
+  assert.deepEqual(plain(calls[2].params), {name: 'not-selected', options: {}});
+  assert.deepEqual(plain(calls[3].params), {});
 });
 
 test('message range filters preserve ids and selected swipe data without leaking mutable references', () => {
@@ -239,7 +241,7 @@ test('synchronous mutations queue serial revisions and detach arguments and retu
   let finishFirst;
   const {window, bridge} = fixture((method, params) => {
     calls.push({method, params});
-    if (method === 'vars.set' && calls.length === 1) return new Promise(resolve => { finishFirst = resolve; });
+    if (method === 'vars.replace' && calls.length === 1) return new Promise(resolve => { finishFirst = resolve; });
     return Promise.resolve({revision: params.expectedRevision + 1});
   });
   const input = {count: 1};
@@ -252,7 +254,7 @@ test('synchronous mutations queue serial revisions and detach arguments and retu
   assert.equal(window.getVariables().count, 2);
   finishFirst({revision: 1});
   await bridge.flush();
-  assert.deepEqual(calls.filter(call => call.method === 'vars.set').map(call => [call.params.opId, call.params.expectedRevision, call.params.variables.count]), [['1', 0, 1], ['2', 1, 2]]);
+  assert.deepEqual(calls.filter(call => call.method === 'vars.replace').map(call => [call.params.opId, call.params.expectedRevision, call.params.variables.count]), [['1', 0, 1], ['2', 1, 2]]);
   assert.equal(bridge.getSnapshot().revision, 2);
 });
 
@@ -261,8 +263,8 @@ test('flush also drains writes added while the host flush is awaiting acknowledg
   let finishFlush, finishWrite;
   const {window, bridge} = fixture((method, params) => {
     calls.push({method, params});
-    if (method === 'state.flush' && calls.length === 1) return new Promise(resolve => { finishFlush = resolve; });
-    if (method === 'vars.set') return new Promise(resolve => { finishWrite = resolve; });
+    if (method === 'state.persist' && calls.length === 1) return new Promise(resolve => { finishFlush = resolve; });
+    if (method === 'vars.replace') return new Promise(resolve => { finishWrite = resolve; });
     return Promise.resolve({});
   });
   let flushed = false;
@@ -275,7 +277,7 @@ test('flush also drains writes added while the host flush is awaiting acknowledg
   assert.equal(flushed, false);
   finishWrite({revision: 1});
   await pending;
-  assert.deepEqual(calls.map(call => call.method), ['state.flush', 'vars.set', 'state.flush']);
+  assert.deepEqual(calls.map(call => call.method), ['state.persist', 'vars.replace', 'state.persist']);
   assert.equal(calls[2].params.revision, 1);
 });
 
@@ -296,7 +298,7 @@ test('equal revision conflicts cannot overwrite authoritative or pending snapsho
 
 test('pending equal revisions cannot replace the first accepted snapshot or a matching write acknowledgment', async () => {
   let finish;
-  const {window, bridge} = fixture(method => method === 'vars.set' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({}));
+  const {window, bridge} = fixture(method => method === 'vars.replace' ? new Promise(resolve => { finish = resolve; }) : Promise.resolve({}));
   window.replaceVariables({count: 3});
   await drain();
   assert.equal(bridge.syncSnapshot(state(2, 8)), true);
@@ -313,7 +315,7 @@ test('foreign realm host failures retain code and message and prevent queued wri
   window.replaceVariables({count: 1});
   window.replaceVariables({count: 2});
   await assert.rejects(bridge.flush(), error => error.code === 'deadline' && error.message === 'lease expired');
-  assert.deepEqual(calls, ['vars.set']);
+  assert.deepEqual(calls, ['vars.replace']);
   assert.equal(bridge.getSnapshot().variables.chat.count, 0);
 });
 
@@ -403,7 +405,7 @@ test('flush forwards caller cancellation without claiming transport or generatio
 
 test('transport failure never emits synthetic generation started or ended events', async () => {
   const {window} = fixture(async method => {
-    if (method === 'generate.start') throw Object.assign(new Error('denied'), {code: 'denied'});
+    if (method === 'generation.start') throw Object.assign(new Error('denied'), {code: 'denied'});
     return {};
   });
   const events = [];
@@ -484,7 +486,7 @@ test('optional generation cancellation forwards signal without generating comple
   const calls = [], events = [];
   const {window} = fixture((method, params, options) => {
     calls.push(method);
-    if (method === 'generate.start') {
+    if (method === 'generation.start') {
       signal = options.signal;
       return new Promise((_, reject) => { rejectGeneration = reject; });
     }
@@ -499,7 +501,7 @@ test('optional generation cancellation forwards signal without generating comple
   assert.equal(signal.aborted, true);
   rejectGeneration(Object.assign(new Error('cancelled'), {code: 'cancelled'}));
   await assert.rejects(pending, error => error.code === 'cancelled');
-  assert.deepEqual(calls, ['state.flush', 'generate.start', 'generate.cancel']);
+  assert.deepEqual(calls, ['state.persist', 'generation.start', 'generation.cancel']);
   assert.deepEqual(events, []);
   assert.equal(window.stopGenerationById('cancel-local'), false);
 });
@@ -513,7 +515,7 @@ test('legacy transports remain usable when AbortController is absent', async () 
   await window.getLorebookSettings();
   await bridge.flush();
   bridge.close();
-  assert.deepEqual(calls, ['worldbook.settings', 'state.flush']);
+  assert.deepEqual(calls, ['resource.worldbook.settings', 'state.persist']);
 });
 
 test('higher revisions with only message object key reordering do not emit false updates', async () => {
@@ -533,7 +535,8 @@ test('higher revisions with only message object key reordering do not emit false
 
 test('message patch selected swipe and variable helpers share one synchronously updated mirror', async () => {
   let revision = 1;
-  const {window, bridge} = fixture(async () => ({revision: ++revision}));
+  const calls = [];
+  const {window, bridge} = fixture(async (method, params) => { calls.push({method, params}); return {revision: ++revision}; });
   const initial = state(1, 0);
   initial.messages[0].swipes = ['first', 'second'];
   initial.messages[0].swipes_data = [{count: 1}, {count: 2}];
@@ -547,6 +550,10 @@ test('message patch selected swipe and variable helpers share one synchronously 
   const message = window.getChatMessages(0, {include_swipes: true})[0];
   assert.deepEqual(plain(message.swipes_data), [{count: 1}, {count: 3, extra: true}]);
   assert.deepEqual(plain(message.swipes), ['first', 'edited']);
+  const [patch] = calls;
+  assert.equal(patch.method, 'chat.messages.set');
+  assert.deepEqual(Object.keys(patch.params).sort(), ['expectedRevision', 'opId', 'options', 'patches']);
+  assert.deepEqual(plain(patch.params.patches), [{message_id: 0, swipe_id: 1, message: 'edited', data: {count: 3}}]);
 });
 
 test('array merge updates supplied indexes and deleteVariable reports actual deletion synchronously', async () => {
@@ -637,7 +644,7 @@ test('worldbook.get sends only selected name and returns copied partial DTO or t
   const calls = [], dto = [{uid: 1, content: 'Selected entry', strategy: {type: 'constant'}}];
   const {window} = fixture(async (method, params) => { calls.push({method, params}); return page(dto); }, cardCapabilities, undefined, readyWorldbooks());
   const result = await window.getWorldbook('Primary');
-  assert.deepEqual(plain(calls), [{method: 'worldbook.get', params: {name: 'Primary', offset: 0}}]);
+  assert.deepEqual(plain(calls), [{method: 'resource.worldbook.get', params: {name: 'Primary', offset: 0}}]);
   result[0].strategy.type = 'changed'; result.push({uid: 2});
   assert.deepEqual(dto, [{uid: 1, content: 'Selected entry', strategy: {type: 'constant'}}]);
   const failure = Object.assign(new Error('host unavailable'), {code: 'unavailable'});
@@ -683,7 +690,7 @@ test('card worldbook writes reject without RPC or running the update callback', 
   assert.equal(invoked, false);
   assert.deepEqual(calls, []);
   assert.equal((await window.getWorldbook('Primary'))[0].content, 'old');
-  assert.deepEqual(calls.map(c => c.method), ['worldbook.get']);
+  assert.deepEqual(calls.map(c => c.method), ['resource.worldbook.get']);
   const generic = fixture();
   assert.equal(generic.window.getNyxCapabilities()['worldbook.get'], 'unknown');
   assert.equal(generic.window.getNyxCapabilities()['worldbook.names'], 'unknown');

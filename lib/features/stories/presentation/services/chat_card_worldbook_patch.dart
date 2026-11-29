@@ -19,6 +19,15 @@ import '../../domain/models/chat_resource_selection.dart';
 /// has no final cancellation hook. Checking before/after `await update()` is NOT
 /// an implementation of this contract. Leave the callback absent, and keep
 /// worldbook.replace disabled, until repository/host integration supplies it.
+/// Trusted UI confirmation for one exact prepared worldbook edit. The user
+/// must see the complete before/after entry DTOs and explicitly accept that
+/// a shared catalog resource will change.
+typedef ChatCardWorldbookConfirm = FutureOr<bool> Function(
+  ChatCardWorldbookPreparedEdit proposal, {
+  required bool Function() isCurrent,
+  required Future<void> revoked,
+});
+
 typedef ChatCardWorldbookGuardedPublisher =
     Future<ResourceCatalogSnapshot> Function({
       required int expectedCatalogRevision,
@@ -150,7 +159,11 @@ final class ChatCardWorldbookPatch {
           check();
           if (invoked || finished) KernelProtocol.fail(KernelError.denied);
           invoked = true;
-          updated = await repository.update(edit.after);
+          updated = await repository.updateGuarded(
+            edit.after,
+            expectedRevision: edit.catalogRevision,
+            checkCurrent: check,
+          );
           check();
           return updated!;
         },

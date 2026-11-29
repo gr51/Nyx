@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart';
 
 void main() {
   group('JsrCompatBridgeScript', () {
@@ -138,6 +138,60 @@ void main() {
       expect(card, contains('getNyxBridgeState: () => Object.freeze'));
     });
 
+    test('所有公开 API 都有能力映射或精确的宿主能力别名', () {
+      final script = const JsrCompatBridgeScript().generate();
+      final api = RegExp(r'const api = \{([\s\S]*?)\n\};').firstMatch(script)!.group(1)!;
+      final aliases = RegExp(r'const publicCapabilityAliases = Object.freeze\(\{([\s\S]*?)\n\}\);').firstMatch(script)!.group(1)!;
+      final names = RegExp(r'(?m)^\s{2}([A-Za-z_$][\w$]*)(?::|,|\s)').allMatches(api).map((m) => m.group(1)).toSet();
+      final mapped = RegExp(r'(?m)^\s{2}([A-Za-z_$][\w$]*):').allMatches(aliases).map((m) => m.group(1)).toSet();
+      expect(names.difference(mapped), isEmpty);
+      expect(script, contains('requireCapability(name); return config.version'));
+    });
+
+    test('兼容请求转换到规范原生方法并保留完整写入参数', () {
+      final script = const JsrCompatBridgeScript().generate();
+      for (final mapping in [
+        "case 'chat.set': return ['chat.messages.set', { patches: params.messages,",
+        "case 'chat.create': return ['chat.messages.create', { drafts: params.messages,",
+        "case 'chat.delete': return ['chat.messages.delete', { message_ids: params.message_ids,",
+        "case 'chat.rotate': return ['chat.messages.rotate', { begin: params.begin, middle: params.middle,",
+        "case 'vars.set': return ['vars.replace', params]",
+        "case 'state.flush': return ['state.persist', params]",
+        "case 'worldbook.get': return ['resource.worldbook.get', params]",
+        "case 'worldbook.replace': return ['resource.worldbook.replace', params]",
+        "case 'worldbook.entries': return ['resource.worldbook.entries', params]",
+        "case 'worldbook.settings': return ['resource.worldbook.settings', params]",
+        "case 'worldbook.character': return ['resource.worldbook.character', params]",
+        "case 'slash.trigger': return ['commands.execute', params]",
+        "case 'generate.start': return ['generation.start', params]",
+        "case 'generate.raw': return ['generation.raw', params]",
+        "case 'generate.cancel': return ['generation.cancel', params]",
+        "case 'storage.set': return ['storage.entries.set', params]",
+        "case 'storage.remove': return ['storage.entries.remove', params]",
+        "case 'storage.clear': return ['storage.entries.clear', params]",
+        "case 'storage.reset': return ['storage.entries.reset', params]",
+      ]) {
+        expect(script, contains(mapping), reason: mapping);
+      }
+      expect(script, contains('options: params.options, opId: params.opId, expectedRevision: params.expectedRevision'));
+      expect(script, contains("'storage.set': 'storage.entries.set'"));
+      expect(script, contains("'storage.reset': 'storage.entries.reset'"));
+      expect(script, contains('const key = own(nativeCapabilities, native) ? native : alias'));
+      expect(script, contains("capabilities[name] === 'unsupported' || capabilities[name] === 'unknown'"));
+      expect(script, contains("? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial'"));
+      expect(script, contains('if (signal?.aborted) fail(\'cancelled\')'));
+      expect(script, contains('state = clone(committed); mutation++;'));
+      expect(script, contains("await request('state.flush', { revision: committed.revision }, {signal})"));
+      expect(script, contains("return ['vars.get', params]"));
+      expect(script, contains("'vars.read.' + type"));
+      expect(script, contains("'context.characterData'"));
+      expect(script, contains("injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected]"));
+      expect(script, contains('for (const [name, alias] of Object.entries(publicCapabilityAliases))'));
+      expect(script, contains("const { filter, once, ...prompt } = entry"));
+      expect(script, contains('context.characterData = record(context.characterData)'));
+      expect(script, contains('getNyxCapabilities: \'compat.diagnostics\''));
+    });
+
     test('世界书读写缓存入口使用当前作用域并拒绝全局世界书写入', () {
       final script = const JsrCompatBridgeScript().generate();
       expect(script, contains("request('worldbook.get', {"));
@@ -152,10 +206,10 @@ void main() {
         script,
         contains('new Set(books.names).size !== books.names.length'),
       );
-      expect(
-        script,
-        contains('getGlobalWorldbookNames: unsupportedWorldbookOperation'),
-      );
+      expect(script, contains("getGlobalWorldbookNames: 'worldbook.globalNames'"));
+      expect(script, contains("case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params]"));
+      expect(script, contains("request('worldbook.globalNames', {})"));
+      expect(script, contains("'getGlobalWorldbookNames': nativeCapabilities['resource.worldbook.globalNames']"));
       expect(script, contains("request('worldbook.replace'"));
     });
 
@@ -166,7 +220,7 @@ void main() {
       expect(
         script,
         contains(
-          'bridge.request(method, clone(params), {signal: controller?.signal ?? signal})',
+          'bridge.request(nativeMethod, clone(nativeParams), {signal: controller?.signal ?? signal})',
         ),
       );
       for (final event in ['GENERATION_STARTED', 'GENERATION_ENDED']) {

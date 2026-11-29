@@ -27,6 +27,134 @@ import '../../../../support/memory_model_connection_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('vars.get rejects a delayed owner read after its captured source index changes', () async {
+    final f = await _fixture();
+    final gate = Completer<void>();
+    final entered = Completer<void>();
+    final host = ChatCardScriptHost(
+      chat: f.model,
+      isCurrent: () => true,
+      isAuthorized: () => true,
+      readScopedVariables: (_) async {
+        entered.complete();
+        await gate.future;
+        return {'global': true};
+      },
+    );
+    addTearDown(host.dispose);
+    final pending = host.dispatchNativeTrusted(
+      'vars.get',
+      {'target': {'type': 'global'}},
+      request: _context(),
+    );
+    final rejected = expectLater(pending, _state('unavailable'));
+    await entered.future;
+    final session = f.model.currentSession!;
+    final stream = session.messageStream;
+    final previous = stream.messages[3];
+    final changed = ChatMessageRecord(
+      id: 'replacement-id',
+      role: previous.role,
+      name: previous.name,
+      hidden: previous.hidden,
+      mes: previous.mes,
+      createdAt: previous.createdAt,
+      swipes: previous.swipes,
+      swipeId: previous.swipeId,
+      variables: previous.variables,
+      swipeInfo: previous.swipeInfo,
+      extra: previous.extra,
+    );
+    session.replaceMessageStream(stream.copyWith(messages: [
+      for (final (index, item) in stream.messages.indexed)
+        index == 3 ? changed : item,
+    ]));
+    gate.complete();
+    await rejected;
+    expect(f.repository.guardedWrites, 0);
+  });
+
+  test('vars.replace honors expected revision, operation replay and source lease', () async {
+    final f = await _fixture();
+    final request = _context(messageIndex: 3);
+    final params = {
+      'target': {'type': 'chat'},
+      'variables': {'native': 7},
+      'opId': 'native-vars-op',
+      'expectedRevision': 1,
+    };
+    expect(await f.host.dispatchNativeTrusted('vars.replace', params, request: request),
+        {'revision': 2});
+    expect(await f.host.dispatchNativeTrusted('vars.replace', params, request: request),
+        {'revision': 2});
+    await expectLater(
+      f.host.dispatchNativeTrusted('vars.replace', {
+        ...params,
+        'variables': {'different': true},
+      }, request: request),
+      _state('conflict'),
+    );
+    await expectLater(
+      f.host.dispatchNativeTrusted('vars.replace', {
+        ...params,
+        'opId': 'stale-native-vars-op',
+      }, request: request),
+      _state('stale'),
+    );
+    expect(f.repository.guardedWrites, 1);
+    expect(f.model.currentSession!.messageStream.chatVariables, {'native': 7});
+  });
+
+  test('vars.replace write callback cannot commit after captured source shifts', () async {
+    final f = await _fixture();
+    final gate = Completer<void>();
+    final entered = Completer<void>();
+    final host = ChatCardScriptHost(
+      chat: f.model,
+      isCurrent: () => true,
+      isAuthorized: () => true,
+      writeScopedVariables: (_, __, {required opId, required expectedRevision,
+        required isCurrent, required revoked}) async {
+        entered.complete();
+        await gate.future;
+        if (!isCurrent()) return null;
+        return expectedRevision + 1;
+      },
+    );
+    addTearDown(host.dispose);
+    final pending = host.dispatchNativeTrusted('vars.replace', {
+      'target': {'type': 'global'},
+      'variables': {'late': true},
+      'opId': 'late-write',
+      'expectedRevision': 1,
+    }, request: _context(messageIndex: 3));
+    final rejected = expectLater(pending, _state('unavailable'));
+    await entered.future;
+    final session = f.model.currentSession!;
+    final stream = session.messageStream;
+    final previous = stream.messages[3];
+    final changed = ChatMessageRecord(
+      id: 'replacement-id',
+      role: previous.role,
+      name: previous.name,
+      hidden: previous.hidden,
+      mes: previous.mes,
+      createdAt: previous.createdAt,
+      swipes: previous.swipes,
+      swipeId: previous.swipeId,
+      variables: previous.variables,
+      swipeInfo: previous.swipeInfo,
+      extra: previous.extra,
+    );
+    session.replaceMessageStream(stream.copyWith(messages: [
+      for (final (index, item) in stream.messages.indexed)
+        index == 3 ? changed : item,
+    ]));
+    gate.complete();
+    await rejected;
+    expect(f.repository.guardedWrites, 0);
+  });
+
   test('开场白 MVU 写入并 flush 后按新修订替换正文且保留其他消息', () async {
     final f = await _fixture();
     final request = _context(messageIndex: 0);

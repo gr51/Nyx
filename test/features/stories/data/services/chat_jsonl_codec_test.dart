@@ -495,9 +495,9 @@ void main() {
     }
   });
 
-  test('v17 integration preserves archive and stable IDs after session storage', () {
+  test('v18 integration preserves archive and stable IDs after session storage', () {
     // Integration contract for the main merge: the frozen local mapper is v16.
-    // This is deliberately not skipped; v17 persistence must land before running.
+    // This is deliberately not skipped; canonical session persistence is required.
     final snapshot = _decode([
       {'mes': '', 'extra': {'type': 'narrator'}, 'unknown': null},
       {'mes': 'same', 'swipes': List.filled(128, 'same'), 'swipe_id': 100,

@@ -28,8 +28,8 @@ ChatSessionSnapshot _decode(Map<String, dynamic> document) =>
     ChatSessionMapper.decode(utf8.encode(jsonEncode(document)), fileId: _id);
 
 void main() {
-  test('v17 writes the script marker only when true and preserves it', () {
-    expect(ChatSessionMapper.currentVersion, 17);
+  test('v18 writes script and explicit runtime markers sparsely', () {
+    expect(ChatSessionMapper.currentVersion, 18);
     for (final hasScripts in [false, true]) {
       final snapshot = storageSnapshot(
         character: CharacterCard(
@@ -42,10 +42,14 @@ void main() {
         ),
       );
       final document = ChatSessionMapper.encode(snapshot);
-      expect(document['version'], 17);
+      expect(document['version'], 18);
       expect(
         (document['character'] as Map).containsKey('hasEmbeddedScripts'),
         hasScripts,
+      );
+      expect(
+        (document['character'] as Map).containsKey('runtimeProtocol'),
+        isFalse,
       );
       final restored = ChatSessionMapper.decode(
         ChatSessionMapper.encodeBytes(snapshot),
@@ -56,7 +60,38 @@ void main() {
     }
   });
 
-  test('v17 accepts an explicit false script marker and normalizes it', () {
+  test('v18 persists explicit Tavern protocol and defaults older snapshots to Nyx', () {
+    final snapshot = storageSnapshot(
+      character: const CharacterCard(
+        id: 'synthetic-character',
+        name: '兼容角色',
+        description: '',
+        tags: [],
+        openingMessage: '你好。',
+        runtimeProtocol: CharacterCardRuntimeProtocol.tavernCompatibility,
+      ),
+    );
+    final document = ChatSessionMapper.encode(snapshot);
+    expect(
+      (document['character'] as Map)['runtimeProtocol'],
+      'tavernCompatibility',
+    );
+    expect(
+      ChatSessionMapper.decode(ChatSessionMapper.encodeBytes(snapshot), fileId: _id)
+          .character.runtimeProtocol,
+      CharacterCardRuntimeProtocol.tavernCompatibility,
+    );
+
+    document['version'] = 17;
+    (document['character'] as Map).remove('runtimeProtocol');
+    expect(
+      _decode(jsonDecode(jsonEncode(document)) as Map<String, dynamic>)
+          .character.runtimeProtocol,
+      CharacterCardRuntimeProtocol.nyxNative,
+    );
+  });
+
+  test('v18 accepts an explicit false script marker and normalizes it', () {
     final document = ChatSessionMapper.encode(storageSnapshot());
     (document['character'] as Map)['hasEmbeddedScripts'] = false;
     final restored = _decode(

@@ -61,6 +61,19 @@ abstract class ResourceCatalogRepository {
   /// Both operations compare the ID, kind and revision of the opened resource.
   /// Concurrent edits to unrelated resources need not invalidate this draft.
   Future<ResourceCatalogSnapshot> update(CatalogResource resource);
+
+  /// Update one resource with an application-owned final publication gate.
+  /// Implementations must call [checkCurrent] inside the same serialized write
+  /// section immediately before publishing bytes, and must compare the catalog
+  /// revision with [expectedRevision]. A failed gate leaves the catalog intact.
+  Future<ResourceCatalogSnapshot> updateGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => Future.error(
+    const ResourceCatalogException(ResourceCatalogIssue.unsupported),
+  );
+
   Future<ResourceCatalogSnapshot> delete(CatalogResource resource);
 
   /// Compares the snapshot revision. Null explicitly clears the default.

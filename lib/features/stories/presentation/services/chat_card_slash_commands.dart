@@ -1,4 +1,4 @@
-// 解析有限的角色卡 Slash 命令，并通过原生租约执行会话变量与获批动作。
+// 解析有限的角色卡 Slash 命令，并通过原生租约执行会话变量、结构消息与获批动作。
 import 'dart:async';
 
 import '../../../../core/platform/compatibility/compatibility_script_lease.dart';
@@ -13,6 +13,59 @@ typedef ChatCardSlashWrite = FutureOr<int> Function(
   CompatibilityScriptLease lease,
   int expectedRevision,
   Map<String, Object?> variables,
+);
+
+/// Reads one injected variable scope. Only `global` is exposed to this grammar.
+/// The chat scope is served by [ChatCardSlashRead] so a pipeline stages it in
+/// one commit.
+typedef ChatCardSlashScopeRead = FutureOr<Map<String, Object?>> Function(
+  CompatibilityScriptLease lease,
+  String scope,
+);
+
+/// Replaces one injected variable scope. [expectedRevision] is the authorized
+/// session snapshot the command was parsed against; the owner must persist
+/// durably, validate its own scope at the commit boundary and return the
+/// committed revision, or null when it refused.
+typedef ChatCardSlashScopeWrite = FutureOr<int?> Function(
+  CompatibilityScriptLease lease,
+  int expectedRevision,
+  String scope,
+  Map<String, Object?> values,
+);
+
+/// Persists the current session. Returns the durable revision, or null when the
+/// save failed or the expected revision no longer matches.
+typedef ChatCardSlashFlush = FutureOr<int?> Function(
+  CompatibilityScriptLease lease,
+  int expectedRevision,
+);
+
+enum ChatCardSlashSpeaker { system, character }
+
+/// Appends one structural message through the owner's revision-checked stream
+/// commit. Returns the committed chat revision, or null when refused.
+typedef ChatCardSlashAppend = FutureOr<int?> Function(
+  CompatibilityScriptLease lease,
+  int expectedRevision,
+  ChatCardSlashSpeaker speaker,
+  String text,
+);
+
+/// Deletes one structural message. A null [index] means the last message.
+typedef ChatCardSlashDelete = FutureOr<int?> Function(
+  CompatibilityScriptLease lease,
+  int expectedRevision,
+  int? index,
+);
+
+enum ChatCardSlashGeneration { continueLast, regenerate, stop }
+
+/// Hands the request to the real generation owner. Returns true only when the
+/// owner accepted it; the executor never waits for or fabricates reply text.
+typedef ChatCardSlashGenerate = FutureOr<bool> Function(
+  CompatibilityScriptLease lease,
+  ChatCardSlashGeneration kind,
 );
 
 sealed class ChatCardSlashEffect {
@@ -68,18 +121,32 @@ final class ChatCardSlashException implements Exception {
   String toString() => 'ChatCardSlashException(${code.name})';
 }
 
-/// Executes one request carrying a native document lease. The exact supported
-/// forms are `/getvar key`, `/setvar key=key text`, `/addvar key=key number`,
-/// `/send text`, and `/trigger` with no arguments. Keys are flat chat keys.
+/// Executes one request carrying a native document lease. The closed command
+/// set is:
 ///
-/// An unescaped pipe outside double quotes separates steps. Text is either one
-/// double quoted argument or unquoted text (internal spaces are retained).
-/// Only `\"`, `\|`, and `\\` are escapes. A bare or quoted `{{pipe}}`, or
-/// omitted text after a pipe, consumes the prior string as opaque data.
-/// Other macros, closures and command options are outside this grammar.
+/// * chat variables: `/getvar key`, `/setvar key=key text`,
+///   `/addvar key=key number`, plus the `/getchavar` and `/setchavar` aliases.
+/// * shared scope: `/getglobalvar key` and `/setglobalvar key=key text`.
+/// * messages: `/send text` (real send owner, appends the user turn and starts
+///   generation), `/sys text` and `/sendas text` (structural append without
+///   generation), `/del [index]` (last message by default).
+/// * generation: `/continue`, `/regenerate`, `/stop`.
+/// * durable state: `/flush`.
+/// * terminal value commands: `/pass [text]`, `/echo [text]`, `/comment [text]`
+///   and `/trigger` with no arguments.
+///
+/// Keys are flat chat keys. An unescaped pipe outside double quotes separates
+/// steps. Text is either one double quoted argument or unquoted text (internal
+/// spaces are retained). Only `\"`, `\|`, and `\\` are escapes. A bare or
+/// quoted `{{pipe}}`, or omitted text after a pipe, consumes the prior string
+/// as opaque data. Other macros, closures and command options are outside this
+/// grammar.
+///
 /// Missing reads yield an empty pipe; adds use decimal arithmetic and start a
 /// missing variable at zero. Set returns its assigned text, add returns the
 /// sum, send returns an empty pipe, and trigger returns the real owner result.
+/// `/flush` returns the current pipe after committing staged variables.
+/// Append, delete, generation and flush commands end the pipeline.
 ///
 /// [readChatVariables] must supply the revision and persisted chat table from
 /// the same authorized session snapshot. [writeChatVariables] must use the
@@ -87,18 +154,27 @@ final class ChatCardSlashException implements Exception {
 /// the committed revision. Variable-only pipelines commit at most once.
 ///
 /// [confirmEffect] must ask in trusted UI for this exact immutable proposal.
-/// [sendMessage] must append the exact text as data, without starting
-/// generation, and return true only after it is saved. [runTrigger] must go
-/// through the real generation owner with UI authorization and return its
-/// result. Both must check the
-/// proposed revision, session authorization and lease at their actual commit
-/// boundaries, and listen to [CompatibilityScriptLease.ended] when work can
-/// remain pending. The executor cannot cancel work that ignores its lease.
+/// [sendMessage] must hand the exact text to the real send owner, which appends
+/// the user turn and starts generation with that owner's normal semantics, and
+/// must return true only when the owner accepted it. [runTrigger] must go
+/// through the real generation owner (continue the last reply, otherwise send
+/// the current draft) and return its result. [appendMessage], [deleteMessage]
+/// and [flushSession] must use the structural and persistence owners described
+/// on their typedefs. All of them must check the proposed revision, session
+/// authorization and lease at their actual commit boundaries, and listen to
+/// [CompatibilityScriptLease.ended] when work can remain pending. The executor
+/// cannot cancel work that ignores its lease.
 final class ChatCardSlashCommands {
   const ChatCardSlashCommands({
     required this.isAuthorized,
     required this.readChatVariables,
     required this.writeChatVariables,
+    this.readScopedVariables,
+    this.writeScopedVariables,
+    this.flushSession,
+    this.appendMessage,
+    this.deleteMessage,
+    this.generate,
     this.confirmEffect,
     this.sendMessage,
     this.runTrigger,
@@ -107,6 +183,12 @@ final class ChatCardSlashCommands {
   final bool Function() isAuthorized;
   final ChatCardSlashRead readChatVariables;
   final ChatCardSlashWrite writeChatVariables;
+  final ChatCardSlashScopeRead? readScopedVariables;
+  final ChatCardSlashScopeWrite? writeScopedVariables;
+  final ChatCardSlashFlush? flushSession;
+  final ChatCardSlashAppend? appendMessage;
+  final ChatCardSlashDelete? deleteMessage;
+  final ChatCardSlashGenerate? generate;
   final ChatCardSlashConfirm? confirmEffect;
   final ChatCardSlashSendMessage? sendMessage;
   final ChatCardSlashRunTrigger? runTrigger;
@@ -117,13 +199,8 @@ final class ChatCardSlashCommands {
   }) async {
     _check(lease);
     final steps = _parse(source);
-    final last = steps.last.command;
-    if (last.isEffect &&
-        (confirmEffect == null ||
-            (last == _Command.send
-                ? sendMessage == null
-                : runTrigger == null))) {
-      _fail(ChatCardSlashError.unavailable);
+    for (final step in steps) {
+      if (!_available(step.command)) _fail(ChatCardSlashError.unavailable);
     }
 
     final snapshot = await _whileCurrent(lease, () => readChatVariables(lease));
@@ -134,6 +211,8 @@ final class ChatCardSlashCommands {
     Object? lookup(String key) =>
         staged.containsKey(key) ? staged[key] : snapshot.values[key];
     var pipe = '';
+    String? result;
+    var flush = false;
     for (final step in steps) {
       _check(lease);
       final text = step.text ?? pipe;
@@ -149,6 +228,22 @@ final class ChatCardSlashCommands {
           final sum = _boundedNumber(initial + _decimal(text));
           staged[key] = sum;
           pipe = sum.toString();
+        case _Command.getGlobal:
+          pipe = await _readGlobal(lease, step.key!);
+        case _Command.setGlobal:
+          pipe = await _writeGlobal(lease, snapshot.revision, step.key!, text);
+        case _Command.pass:
+        case _Command.echo:
+          // Terminal value commands still commit a preceding variable write.
+          result = text;
+          break;
+        case _Command.comment:
+          result = pipe;
+          break;
+        case _Command.flush:
+          // Committed below, after every staged chat variable write.
+          flush = true;
+          break;
         case _Command.send:
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
           final effect = ChatCardSlashSend(snapshot.revision, text);
@@ -156,6 +251,48 @@ final class ChatCardSlashCommands {
           if (!await _whileCurrent(lease, () => sendMessage!(lease, effect))) {
             _fail(ChatCardSlashError.saveFailed);
           }
+          _check(lease);
+          return '';
+        case _Command.sys:
+        case _Command.sendas:
+          if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
+          final revision = await _whileCurrent(
+            lease,
+            () => appendMessage!(
+              lease,
+              snapshot.revision,
+              step.command == _Command.sys
+                  ? ChatCardSlashSpeaker.system
+                  : ChatCardSlashSpeaker.character,
+              text,
+            ),
+          );
+          if (revision == null) _fail(ChatCardSlashError.saveFailed);
+          _check(lease);
+          return '';
+        case _Command.del:
+          final revision = await _whileCurrent(
+            lease,
+            () => deleteMessage!(lease, snapshot.revision, step.index),
+          );
+          if (revision == null) _fail(ChatCardSlashError.saveFailed);
+          _check(lease);
+          return '';
+        case _Command.continueReply:
+        case _Command.regenerate:
+        case _Command.stop:
+          final accepted = await _whileCurrent(
+            lease,
+            () => generate!(
+              lease,
+              switch (step.command) {
+                _Command.continueReply => ChatCardSlashGeneration.continueLast,
+                _Command.regenerate => ChatCardSlashGeneration.regenerate,
+                _ => ChatCardSlashGeneration.stop,
+              },
+            ),
+          );
+          if (!accepted) _fail(ChatCardSlashError.unavailable);
           _check(lease);
           return '';
         case _Command.trigger:
@@ -169,19 +306,82 @@ final class ChatCardSlashCommands {
           return result;
       }
     }
+    var revision = snapshot.revision;
     if (staged.isNotEmpty) {
       final values = Map<String, Object?>.unmodifiable({
         ...snapshot.values,
         ...staged,
       });
-      final revision = await _whileCurrent(
+      final committed = await _whileCurrent(
         lease,
-        () => writeChatVariables(lease, snapshot.revision, values),
+        () => writeChatVariables(lease, revision, values),
       );
-      if (revision <= snapshot.revision) _fail(ChatCardSlashError.saveFailed);
+      if (committed <= revision) _fail(ChatCardSlashError.saveFailed);
+      revision = committed;
+    }
+    if (flush) {
+      final flushed = await _whileCurrent(
+        lease,
+        () => flushSession!(lease, revision),
+      );
+      if (flushed == null) _fail(ChatCardSlashError.saveFailed);
     }
     _check(lease);
-    return pipe;
+    return result ?? pipe;
+  }
+
+  bool _available(_Command command) => switch (command) {
+    _Command.get ||
+    _Command.set ||
+    _Command.add ||
+    _Command.pass ||
+    _Command.echo ||
+    _Command.comment => true,
+    _Command.send => confirmEffect != null && sendMessage != null,
+    _Command.trigger => confirmEffect != null && runTrigger != null,
+    _Command.getGlobal => readScopedVariables != null,
+    _Command.setGlobal =>
+      readScopedVariables != null && writeScopedVariables != null,
+    _Command.flush => flushSession != null,
+    _Command.sys || _Command.sendas => appendMessage != null,
+    _Command.del => deleteMessage != null,
+    _Command.continueReply ||
+    _Command.regenerate ||
+    _Command.stop => generate != null,
+  };
+
+  /// Reads one key from the injected `global` scope. The whole scope is read
+  /// per step so a preceding `/setglobalvar` in the same pipeline is visible.
+  Future<String> _readGlobal(
+    CompatibilityScriptLease lease,
+    String key,
+  ) async {
+    final values = await _whileCurrent(
+      lease,
+      () => readScopedVariables!(lease, 'global'),
+    );
+    return _scalarText(values[key]);
+  }
+
+  /// Merges one key into the injected `global` scope through its owner. The
+  /// owner decides whether [expectedRevision] still matches the scope it owns.
+  Future<String> _writeGlobal(
+    CompatibilityScriptLease lease,
+    int expectedRevision,
+    String key,
+    String text,
+  ) async {
+    final values = await _whileCurrent(
+      lease,
+      () => readScopedVariables!(lease, 'global'),
+    );
+    final merged = Map<String, Object?>.unmodifiable({...values, key: text});
+    final revision = await _whileCurrent(
+      lease,
+      () => writeScopedVariables!(lease, expectedRevision, 'global', merged),
+    );
+    if (revision == null) _fail(ChatCardSlashError.saveFailed);
+    return text;
   }
 
   Future<void> _confirm(
@@ -220,14 +420,42 @@ enum _Command {
   get,
   set,
   add,
+  getGlobal,
+  setGlobal,
   send,
-  trigger;
+  trigger,
+  pass,
+  echo,
+  comment,
+  flush,
+  del,
+  sys,
+  sendas,
+  continueReply,
+  regenerate,
+  stop;
 
-  bool get isEffect => this == send || this == trigger;
-  bool get writes => this == set || this == add;
+  /// Effect commands hand work to another owner and end the pipeline, so a
+  /// preceding staged variable write could never be committed.
+  bool get isEffect =>
+      this == send ||
+      this == trigger ||
+      this == sys ||
+      this == sendas ||
+      this == del ||
+      this == continueReply ||
+      this == regenerate ||
+      this == stop;
+  bool get isTerminal =>
+      isEffect ||
+      this == pass ||
+      this == echo ||
+      this == comment ||
+      this == flush;
+  bool get writes => this == set || this == add || this == setGlobal;
 }
 
-typedef _Step = ({_Command command, String? key, String? text});
+typedef _Step = ({_Command command, String? key, String? text, int? index});
 
 const _maxSource = 8192;
 const _maxSteps = 16;
@@ -246,19 +474,23 @@ final _number = RegExp(
   r'^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$',
 );
 
+/// Bounded, leading-zero-free message index. Deeper validation belongs to the
+/// structural owner, which knows the live stream length.
+final _index = RegExp(r'^(?:0|[1-9][0-9]{0,8})$');
+
 List<_Step> _parse(String source) {
   if (source.length > _maxSource) _fail(ChatCardSlashError.limit);
   if (_controls.hasMatch(source)) _fail(ChatCardSlashError.invalidSyntax);
   final steps = <_Step>[];
   var writes = false;
-  var effect = false;
+  var terminal = false;
   for (final segment in _splitPipeline(source)) {
     final step = _parseStep(segment, hasPipe: steps.isNotEmpty);
-    if (effect || (step.command.isEffect && writes)) {
+    if (terminal || (step.command.isEffect && writes)) {
       _fail(ChatCardSlashError.nonAtomic);
     }
     writes |= step.command.writes;
-    effect = step.command.isEffect;
+    terminal = step.command.isTerminal;
     steps.add(step);
   }
   return steps;
@@ -294,16 +526,28 @@ _Step _parseStep(String segment, {required bool hasPipe}) {
   final head = _head.firstMatch(segment);
   if (head == null) _fail(ChatCardSlashError.unsupportedCommand);
   final command = switch (head[1]) {
-    'getvar' => _Command.get,
-    'setvar' => _Command.set,
+    'getvar' || 'getchavar' => _Command.get,
+    'setvar' || 'setchavar' => _Command.set,
     'addvar' => _Command.add,
+    'getglobalvar' => _Command.getGlobal,
+    'setglobalvar' => _Command.setGlobal,
     'send' => _Command.send,
+    'sendas' => _Command.sendas,
+    'sys' => _Command.sys,
+    'del' => _Command.del,
+    'flush' => _Command.flush,
+    'continue' => _Command.continueReply,
+    'regenerate' => _Command.regenerate,
+    'stop' => _Command.stop,
     'trigger' => _Command.trigger,
+    'pass' => _Command.pass,
+    'echo' => _Command.echo,
+    'comment' => _Command.comment,
     _ => _fail(ChatCardSlashError.unsupportedCommand),
   };
   var arguments = segment.substring(head.end).trim();
   String? key;
-  if (command == _Command.get) {
+  if (command == _Command.get || command == _Command.getGlobal) {
     key = _parseKey(
       arguments.length >= 2 &&
               arguments.startsWith('"') &&
@@ -311,11 +555,43 @@ _Step _parseStep(String segment, {required bool hasPipe}) {
           ? arguments.substring(1, arguments.length - 1)
           : arguments,
     );
-    return (command: command, key: key, text: null);
+    return (command: command, key: key, text: null, index: null);
   }
-  if (command == _Command.trigger) {
+  if (command == _Command.del) {
+    if (arguments.isEmpty) {
+      return (command: command, key: null, text: null, index: null);
+    }
+    if (_index.firstMatch(arguments)?.end != arguments.length) {
+      _fail(ChatCardSlashError.unsupportedArguments);
+    }
+    return (
+      command: command,
+      key: null,
+      text: null,
+      index: int.parse(arguments),
+    );
+  }
+  if (command == _Command.trigger ||
+      command == _Command.flush ||
+      command == _Command.continueReply ||
+      command == _Command.regenerate ||
+      command == _Command.stop) {
     if (arguments.isNotEmpty) _fail(ChatCardSlashError.unsupportedArguments);
-    return (command: command, key: null, text: null);
+    return (command: command, key: null, text: null, index: null);
+  }
+  if (command == _Command.pass ||
+      command == _Command.echo ||
+      command == _Command.comment) {
+    if (arguments.isEmpty) {
+      return (command: command, key: null, text: null, index: null);
+    }
+    final text = _textArgument(arguments);
+    return (
+      command: command,
+      key: null,
+      text: text == _pipe ? null : text,
+      index: null,
+    );
   }
   if (command.writes) {
     final named = _namedKey.firstMatch(arguments);
@@ -326,13 +602,16 @@ _Step _parseStep(String segment, {required bool hasPipe}) {
   final text = arguments.isEmpty ? null : _textArgument(arguments);
   if (text == null || text == _pipe) {
     if (!hasPipe) _fail(ChatCardSlashError.unsupportedArguments);
-    return (command: command, key: key, text: null);
+    return (command: command, key: key, text: null, index: null);
   }
   if (command == _Command.add) _decimal(text);
-  if (command == _Command.send && text.trim().isEmpty) {
+  if ((command == _Command.send ||
+          command == _Command.sys ||
+          command == _Command.sendas) &&
+      text.trim().isEmpty) {
     _fail(ChatCardSlashError.invalidValue);
   }
-  return (command: command, key: key, text: text);
+  return (command: command, key: key, text: text, index: null);
 }
 
 String _parseKey(String key) {

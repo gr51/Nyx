@@ -9,6 +9,7 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
 
+import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/variables/mvu_patch_engine.dart';
 
@@ -23,33 +24,72 @@ typedef ChatDisplayLine = ({
 
 /// The messages of a conversation from the oldest on, under keys that tell
 /// them apart across conversations.
+///
+/// Pass [entries] to render the canonical message order, including rows that
+/// never became a user/assistant pair (narrator, system and script-inserted
+/// messages). Without it the turn-only order is kept unchanged.
 List<ChatDisplayLine> chatDisplayLines({
   required String sessionId,
   required String opening,
   required List<ChatTurn> turns,
-}) => [
-  if (opening.trim().isNotEmpty)
-    (
-      key: ChatDisplayText.openingKey(sessionId),
-      text: opening,
-      isUser: false,
-      settled: true,
-    ),
-  for (final turn in turns) ...[
-    (
-      key: ChatDisplayText.userKey(sessionId, turn.id),
-      text: turn.userText,
-      isUser: true,
-      settled: true,
-    ),
-    (
-      key: ChatDisplayText.replyKey(sessionId, turn.id),
-      text: turn.assistantText,
-      isUser: false,
-      settled: turn.status != ChatTurnStatus.generating,
-    ),
-  ],
-];
+  List<ChatMessageStreamEntry>? entries,
+}) {
+  final head = <ChatDisplayLine>[
+    if (opening.trim().isNotEmpty)
+      (
+        key: ChatDisplayText.openingKey(sessionId),
+        text: opening,
+        isUser: false,
+        settled: true,
+      ),
+  ];
+  if (entries == null) {
+    return [
+      ...head,
+      for (final turn in turns) ...[
+        (
+          key: ChatDisplayText.userKey(sessionId, turn.id),
+          text: turn.userText,
+          isUser: true,
+          settled: true,
+        ),
+        (
+          key: ChatDisplayText.replyKey(sessionId, turn.id),
+          text: turn.assistantText,
+          isUser: false,
+          settled: turn.status != ChatTurnStatus.generating,
+        ),
+      ],
+    ];
+  }
+  final byId = {for (final turn in turns) turn.id: turn};
+  return [
+    ...head,
+    for (final entry in entries)
+      if (entry.turn case final link?)
+        if (entry.isUserSide)
+          (
+            key: ChatDisplayText.userKey(sessionId, link.state.id),
+            text: byId[link.state.id]?.userText ?? entry.record.mes,
+            isUser: true,
+            settled: true,
+          )
+        else
+          (
+            key: ChatDisplayText.replyKey(sessionId, link.state.id),
+            text: byId[link.state.id]?.assistantText ?? entry.record.mes,
+            isUser: false,
+            settled: byId[link.state.id]?.status != ChatTurnStatus.generating,
+          )
+      else
+        (
+          key: ChatDisplayText.rowKey(sessionId, entry.record.id),
+          text: entry.record.mes,
+          isUser: entry.record.role.value == 'user',
+          settled: true,
+        ),
+  ];
+}
 
 /// What the rules for display make of a conversation. Nothing it works out
 /// is kept or sent.
@@ -68,6 +108,11 @@ final class ChatDisplayText extends ChangeNotifier {
       '$sessionId/user/$turnId';
   static String replyKey(String sessionId, String turnId) =>
       '$sessionId/reply/$turnId';
+
+  /// Standalone rows keep their own stable key so regex and layout treat them
+  /// as messages rather than as a turn side.
+  static String rowKey(String sessionId, String messageId) =>
+      '$sessionId/row/$messageId';
 
   final ResourceCatalogRepository? _resources;
   final RegexMatcher? _matcher;

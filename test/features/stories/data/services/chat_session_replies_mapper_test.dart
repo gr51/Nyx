@@ -42,7 +42,7 @@ void main() {
     expect(restored.turns.single.failure, ChatFailureKind.timeout);
   });
 
-  test('v15 flat reply remains readable and writes v17 exclusively', () {
+  test('v15 flat reply remains readable and writes v18 exclusively', () {
     final old = ChatSessionMapper.encode(storageSnapshot());
     flattenReplyFields(old);
     old['version'] = 15;

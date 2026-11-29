@@ -598,6 +598,8 @@ void main() {
       final enabled = {
         'generate.raw',
         'generate.cancel',
+        'state.persist',
+        'generation.start',
         'unknown.method',
         'slash.trigger',
       };
@@ -619,6 +621,8 @@ void main() {
       expect(host.enabledScriptMethods, {
         'generate.raw',
         'generate.cancel',
+        'state.persist',
+        'generation.start',
         'slash.trigger',
       });
       expect(
@@ -626,10 +630,29 @@ void main() {
         throwsUnsupportedError,
       );
       expect(CompatibilitySurface.optionalScriptMethods, {
+        'state.persist': 'state.persist',
+        'chat.messages.set': 'chat.messages.set',
+        'chat.messages.create': 'chat.messages.create',
+        'chat.messages.delete': 'chat.messages.delete',
+        'chat.messages.rotate': 'chat.messages.rotate',
+        'vars.replace': 'vars.replace',
+        'resource.worldbook.get': 'resource.worldbook.get',
+        'resource.worldbook.replace': 'resource.worldbook.replace',
+        'resource.worldbook.entries': 'resource.worldbook.entries',
+        'resource.worldbook.settings': 'resource.worldbook.settings',
+        'resource.worldbook.character': 'resource.worldbook.character',
+        'commands.execute': 'commands.execute',
+        'generation.start': 'generation.start',
+        'generation.raw': 'generation.raw',
+        'generation.cancel': 'generation.cancel',
+        'storage.entries.set': 'storage.entries.set',
+        'storage.entries.remove': 'storage.entries.remove',
+        'storage.entries.clear': 'storage.entries.clear',
+        'storage.entries.reset': 'storage.entries.reset',
         'generate.start': 'generation.start',
         'generate.raw': 'generation.raw',
         'generate.cancel': 'generation.cancel',
-        'slash.trigger': 'slash.trigger',
+        'slash.trigger': 'commands.execute',
       });
       await readyScriptSurface(host);
       for (final method in [
@@ -654,6 +677,8 @@ void main() {
       for (final method in [
         'generate.raw',
         'generate.cancel',
+        'state.persist',
+        'generation.start',
         'slash.trigger',
         'worldbook.get',
         'worldbook.replace',
@@ -675,6 +700,8 @@ void main() {
       expect(calls, [
         'generate.raw',
         'generate.cancel',
+        'state.persist',
+        'generation.start',
         'slash.trigger',
         'worldbook.get',
         'worldbook.replace',

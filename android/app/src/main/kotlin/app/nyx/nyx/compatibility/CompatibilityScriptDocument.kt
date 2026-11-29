@@ -399,6 +399,18 @@ internal fun compatibilityScriptDocument(
       Promise.resolve(bridge.syncSnapshot(state)).catch(failed);
       return;
     }
+    if (data.kind === 'hostEvent') {
+      if (typeof data.eventId !== 'string' || data.eventId.length < 1 || data.eventId.length > 128 ||
+          typeof data.event !== 'string' || data.event.length < 1 || data.event.length > 128 ||
+          typeof data.listenerId !== 'string' || data.listenerId.length < 1 || data.listenerId.length > 128 ||
+          !Array.isArray(data.args) || data.args.length > 64) return;
+      const bridge = window.__nyxCompatBridge;
+      if (!bridge || typeof bridge.eventDelivery !== 'function') return;
+      // 确认回执由运行时自身的 event.ack 原生请求发出，避免transport重复ACK。
+      Promise.resolve(bridge.eventDelivery({eventId: data.eventId, event: data.event,
+        listenerId: data.listenerId, args: data.args})).catch(failed);
+      return;
+    }
     if (data.kind !== 'result' || !Number.isSafeInteger(data.requestId)) return;
     const item = pending.get(data.requestId); if (!item) return;
     if (now() >= item.expiresAt) { item.settleCancelled('timeout'); return; }

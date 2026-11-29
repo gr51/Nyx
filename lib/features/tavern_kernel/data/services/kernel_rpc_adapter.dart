@@ -8,6 +8,126 @@ import 'kernel_host_bridge.dart';
 import 'kernel_protocol.dart';
 import 'kernel_snapshot.dart';
 
+/// Local application entry for already-authorized native calls. This is not a
+/// renderer wire protocol and does not manufacture/upgrade wire feature grants.
+/// Business owners still enforce authorization, resource limits and session CAS.
+final class KernelNativeRpcAdapter {
+  KernelNativeRpcAdapter({required this.host});
+
+  static const _cancelMethod = 'generation.cancel';
+  static const _generationMethods = {'generation.start', 'generation.raw'};
+  static const _hostErrorCodes = {
+    'busy', 'conflict', 'denied', 'invalid', 'limit', 'revoked', 'save_failed',
+    'stale', 'storage_needs_reset', 'unavailable',
+  };
+
+  final KernelNativeHostBridge host;
+  Future<void> _tail = Future<void>.value();
+  int _pending = 0;
+  bool _cancelPending = false;
+  bool _closed = false;
+
+  Set<String> get supportedMethods =>
+      Set<String>.unmodifiable(host.supportedNativeMethods);
+
+  bool _isCurrent(KernelNativeRequestContext request, DateTime deadline) {
+    try {
+      return !_closed && DateTime.now().isBefore(deadline) &&
+          request.isCurrent() && (request.nativeLease?.isCurrent() ?? true);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Object?> dispatch(
+    String method,
+    Map<String, Object?> params, {
+    required KernelNativeRequestContext request,
+  }) async {
+    if (_closed) KernelProtocol.fail(KernelError.unavailable);
+    final cancel = method == _cancelMethod;
+    late final DateTime deadline;
+    late final Map<String, Object?> safe;
+    late final Future<void> revoked;
+    try {
+      deadline = request.deadline;
+      if (!_isCurrent(request, deadline)) {
+        KernelProtocol.fail(KernelError.unavailable);
+      }
+      // Keep one slot for cancellation even when ordinary work is saturated.
+      if (cancel ? _cancelPending : _pending >= KernelProtocol.maxPending - 1) {
+        KernelProtocol.fail(KernelError.limit);
+      }
+      if (!host.supportedNativeMethods.contains(method)) {
+        KernelProtocol.fail(KernelError.unavailable);
+      }
+      safe = KernelProtocol.object(params);
+      revoked = request.revoked;
+    } on KernelFailure {
+      rethrow;
+    } catch (_) {
+      KernelProtocol.fail(KernelError.unavailable);
+    }
+
+    final lease = KernelWriteLease(isCurrent: () => _isCurrent(request, deadline));
+    void Function()? revoke = lease.cancel;
+    unawaited(revoked.then<void>(
+      (_) => revoke?.call(),
+      onError: (Object _) => revoke?.call(),
+    ));
+    if (cancel) {
+      _cancelPending = true;
+    } else {
+      _pending++;
+    }
+
+    Future<Object?> run() async {
+      var inHost = false;
+      try {
+        lease.check();
+        inHost = true;
+        final result = await host.dispatchNative(
+          method, safe, request: request, lease: lease,
+        );
+        inHost = false;
+        lease.check();
+        final copied = KernelProtocol.copyJson(result);
+        lease.check();
+        return copied;
+      } catch (error) {
+        lease.check();
+        if (error is KernelFailure) rethrow;
+        if (inHost && error is StateError) {
+          final code = error.message;
+          if (_hostErrorCodes.contains(code)) throw StateError(code);
+        }
+        KernelProtocol.fail(KernelError.unavailable);
+      } finally {
+        // The native caller may settle its RPC on revocation, but this Future
+        // and the gate must track the real host work until it exits.
+        revoke = null;
+        lease.cancel();
+        if (cancel) {
+          _cancelPending = false;
+        } else {
+          _pending--;
+        }
+      }
+    }
+
+    // Generation owners control admission to their potentially long jobs.
+    // Cancellation must reach them without waiting for generation or writes.
+    if (cancel || _generationMethods.contains(method)) {
+      return Future<Object?>.microtask(run);
+    }
+    final response = _tail.then((_) => run());
+    _tail = response.then<void>((_) {}, onError: (Object _) {});
+    return response;
+  }
+
+  void dispose() => _closed = true;
+}
+
 final class KernelRpcAdapter {
   KernelRpcAdapter({
     required this.host,

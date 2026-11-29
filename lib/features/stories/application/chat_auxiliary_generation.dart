@@ -20,16 +20,23 @@ final class ChatAuxiliaryGeneration {
     required this.flush,
     required this.prepare,
     List<ChatMessage>? rawMessages,
+    List<ChatPromptInjection> injects = const [],
   }) : rawMessages = rawMessages == null
            ? null
            : List.unmodifiable(rawMessages),
-       _service = ChatGenerationService(repository);
+       injects = List.unmodifiable(injects),
+       _service = ChatGenerationService(repository) {
+    for (final injection in this.injects) {
+      ChatGenerationPromptPlanner.validateInjection(injection);
+    }
+  }
 
   final int revision;
   final bool Function() isAuthorized;
   final Future<bool> Function() flush;
   final Future<ChatAuxiliaryGenerationInput> Function() prepare;
   final List<ChatMessage>? rawMessages;
+  final List<ChatPromptInjection> injects;
   final ChatGenerationService _service;
   final _cancellation = Completer<void>();
   bool _started = false;
@@ -89,10 +96,17 @@ final class ChatAuxiliaryGeneration {
           (raw != null && input.messages.isNotEmpty)) {
         throw const ChatFailure(ChatFailureKind.interrupted);
       }
+      final assembled = raw == null && injects.isNotEmpty
+          ? const ChatGenerationPromptPlanner().assemble(
+              messages: input.messages,
+              request: ChatGenerationRequest(injects: injects),
+              trustedHistory: true,
+            )
+          : input.messages;
       final generation = _service.start(
         targetTurnId: 'auxiliary-completion',
         plan: input.plan,
-        messages: input.messages,
+        messages: assembled,
         sampling: input.sampling,
         request: raw == null
             ? null
@@ -105,6 +119,7 @@ final class ChatAuxiliaryGeneration {
                       content: message.content,
                     ),
                 ],
+                injects: injects,
               ),
         isCurrent: () => isCurrent,
         onAttempts: (_) {},

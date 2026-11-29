@@ -192,6 +192,9 @@ final class ResourceCatalogEdit {
       case ResourceCatalogEditKind.update:
         final value = resource!;
         ResourceCatalogMapper.validateResource(value);
+        if (expectedRevision != null && current.revision != expectedRevision) {
+          _conflict();
+        }
         values[_index(values, value)] = value.withRevision(
           current.revision + 1,
         );

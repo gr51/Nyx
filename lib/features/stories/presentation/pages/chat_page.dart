@@ -857,6 +857,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               sessionId: session.id,
               opening: session.openingText,
               turns: session.turns,
+              entries: session.entries,
             ),
       ruleIds: session?.resources.regexRuleIds ?? const [],
       macros: () => session!.macros,
@@ -1338,6 +1339,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ? ''
               : previewCharacterText(character, character.openingMessage)),
       turns: model?.turns ?? const [],
+      entries: model?.currentSession?.entries,
       fixtures: model == null ? widget.messages : const [],
       display: _display,
       sessionId: model?.sessionId,

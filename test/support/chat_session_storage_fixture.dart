@@ -6,7 +6,7 @@ import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 
 /// Synthetic v15 document assembled from the explicit compatibility projection.
-/// Never used by production writes; legacy tests must not just relabel v17.
+/// Never used by production writes; legacy tests must not just relabel v18.
 Map<String, dynamic> legacySessionDocument(ChatSessionSnapshot snapshot) {
   final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
   restoreLegacyTurnFields(document);
@@ -42,7 +42,7 @@ void restoreLegacyTurnFields(Map<String, dynamic> document) {
   }
 }
 
-/// Synthetic v16 document assembled from a v17 encoded document for v16 schema tests.
+/// Synthetic v16 document assembled from the current message-stream schema.
 Map<String, dynamic> v16SessionDocument(ChatSessionSnapshot snapshot) {
   final document = Map<String, dynamic>.from(ChatSessionMapper.encode(snapshot));
   final messages = {

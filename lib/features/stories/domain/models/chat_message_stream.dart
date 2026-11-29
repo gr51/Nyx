@@ -24,6 +24,20 @@ final class ChatTurnLink {
   final String assistantMessageId;
 }
 
+/// One canonical row in display order. [turn] is null for rows that were never
+/// created as a user/assistant pair: narrator/system rows, script-inserted
+/// messages and imported orphans. The UI renders those rows directly instead of
+/// forcing them into a turn.
+final class ChatMessageStreamEntry {
+  const ChatMessageStreamEntry({required this.record, required this.turn});
+
+  final ChatMessageRecord record;
+  final ChatTurnLink? turn;
+
+  bool get isLinked => turn != null;
+  bool get isUserSide => turn?.userMessageId == record.id;
+}
+
 final class ChatMessageStream {
   ChatMessageStream({
     required List<ChatMessageRecord> messages,
@@ -108,6 +122,21 @@ final class ChatMessageStream {
   List<ChatTurn> projectTurns() => List<ChatTurn>.unmodifiable(
     turnLinks.map(_projectTurn),
   );
+
+  /// Canonical order of every stored record, each annotated with its turn when
+  /// the row belongs to one. Unlinked rows keep `turn == null`; they are still
+  /// real messages and must stay visible and addressable by index.
+  List<ChatMessageStreamEntry> projectEntries() {
+    final links = <String, ChatTurnLink>{};
+    for (final link in turnLinks) {
+      links[link.userMessageId] = link;
+      links[link.assistantMessageId] = link;
+    }
+    return List<ChatMessageStreamEntry>.unmodifiable([
+      for (final record in messages)
+        ChatMessageStreamEntry(record: record, turn: links[record.id]),
+    ]);
+  }
 
   ChatTurn _projectTurn(ChatTurnLink link) {
     final user = messages[indexOfId(link.userMessageId)];

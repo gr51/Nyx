@@ -23,7 +23,7 @@ const parentSource = extract(native('CompatibilityBootstrap'), /fun compatibilit
 const parentHost = kotlinScript('CompatibilityScriptHost', 'val compatibilityScriptHost');
 const cardActions = kotlinScript('CompatibilityCardActions', 'val compatibilityCardActions');
 const assetOrigin = extract(native('CompatibilityResources'), /const val ASSET_ORIGIN = "([^"]+)"/);
-const bridgeSource = read('lib/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart');
+const bridgeSource = read('lib/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart');
 const runtime = extract(bridgeSource, /static const _runtime = r'''\n([\s\S]*?)\n''';/);
 const shippedCapabilities = Object.fromEntries([
   ...extract(bridgeSource, /static const cardHostCapabilities = <String, Object>\{([\s\S]*?)\n  \};/)
@@ -225,7 +225,7 @@ test('first author script sees prepared current books and its canonical message 
   const [request] = f.channel;
   assert.deepEqual(request, {
     id: 'reply', documentUrl: frames[1].url, revision: 1, requestId: 1,
-    method: 'worldbook.get', params: {name: book, offset: 0},
+    method: 'resource.worldbook.get', params: {name: book, offset: 0},
   });
   assert.equal(f.reply(request, bookPage), true);
   await f.pump();
@@ -234,7 +234,7 @@ test('first author script sees prepared current books and its canonical message 
   assert.equal(f.channel.length, 1);
 });
 
-test('vars.set and flush cross the actual relay, and only an authoritative push updates the other frame', async () => {
+test('vars.replace and state.persist cross the actual relay, and only an authoritative push updates the other frame', async () => {
   const f = compose();
   const [opening, reply] = f.children;
   f.ready();
@@ -249,12 +249,12 @@ test('vars.set and flush cross the actual relay, and only an authoritative push 
   assert.deepEqual(write.params, {
     opId: '1', expectedRevision: 1, target: {type: 'chat'}, variables: {count: 4},
   });
-  assert.equal(write.method, 'vars.set');
+  assert.equal(write.method, 'vars.replace');
   assert.equal(write.id, 'reply');
   assert.equal(f.reply(write, {revision: 2}), true);
   await f.pump();
   const [, flush] = f.channel;
-  assert.equal(flush.method, 'state.flush');
+  assert.equal(flush.method, 'state.persist');
   assert.deepEqual(flush.params, {revision: 2});
   assert.equal(f.reply(flush, {revision: 2}), true);
   assert.equal(f.dispatch('syncScriptState', {state: snapshot(2, 4)}), true);
@@ -304,7 +304,7 @@ test('aborting a pending flush forwards exactly one cancellation and tears down 
   const rejected = assert.rejects(pending, isCode('cancelled'));
   await f.pump();
   const [request] = f.channel;
-  assert.equal(request.method, 'state.flush');
+  assert.equal(request.method, 'state.persist');
   assert.equal(f.controllers.length, 2);
   assert.deepEqual(f.controllers.map(item => item.listeners.size), [1, 1]);
   abort.abort();
@@ -325,7 +325,7 @@ test('native request promise cancellation is idempotent and settled flush releas
   await f.pump();
   const [child] = f.children;
   const abort = f.abortController();
-  const pending = child.__nyxCompatBridge.request('worldbook.get', {name: book}, {signal: abort.signal});
+  const pending = child.__nyxCompatBridge.request('resource.worldbook.get', {name: book}, {signal: abort.signal});
   const rejected = assert.rejects(pending, isCode('cancelled'));
   await f.pump();
   assert.equal(pending.cancel(), true);
@@ -356,7 +356,7 @@ test('author messages cannot impersonate a sibling ticket, host snapshot or gene
   const observed = [];
   reply.eventOn(reply.iframe_events.GENERATION_STARTED, () => observed.push('started'));
   opening.parent.postMessage({marker: 'nyx-card-v1', ticket: frames[1].url,
-    kind: 'request', requestId: 1, method: 'vars.set', params: {}});
+    kind: 'request', requestId: 1, method: 'vars.replace', params: {}});
   reply.fire('message', {source: opening, data: {marker: 'nyx-card-v1', ticket: frames[1].url,
     kind: 'state', state: snapshot(100, 999)}});
   reply.fire('message', {source: opening, data: {marker: 'nyx-card-v1', ticket: frames[1].url,

@@ -391,6 +391,23 @@ ${compatibilityCardActions}
       if (stopped) return null;
       if (method === 'scriptResult') return scriptResult(args);
       if (method === 'syncScriptState') return syncScriptState(args);
+      if (method === 'deliverScriptEvent') {
+        if (!scriptsEnabled || !args || args.revision !== revision || typeof args.id !== 'string' ||
+            typeof args.documentUrl !== 'string' || typeof args.eventId !== 'string' ||
+            typeof args.event !== 'string' || typeof args.listenerId !== 'string' ||
+            !Array.isArray(args.args) || args.args.length > 64) return false;
+        if (args.eventId.length < 1 || args.eventId.length > 128 ||
+            args.event.length < 1 || args.event.length > 128 ||
+            args.listenerId.length < 1 || args.listenerId.length > 128) return false;
+        const slot = slots.get(args.id);
+        if (!slot || !slot.frame || !slot.loaded || !slot.frame.contentWindow || slot.url !== args.documentUrl) return false;
+        let encoded;
+        try { encoded = JSON.stringify(args.args); } catch (_) { return false; }
+        if (new TextEncoder().encode(encoded).length > 65536) return false;
+        scriptPost(slot, {kind: 'hostEvent', eventId: args.eventId, event: args.event,
+          listenerId: args.listenerId, args: JSON.parse(encoded)});
+        return true;
+      }
       if (method === 'syncProjection') return sync(args);
       if (method === 'destroyFrame') return destroy(args.id);
       if (method === 'rebuildFrame') { const saved = scrollState(); create(args); restoreScroll(saved); return true; }

@@ -10,8 +10,9 @@ final class JsrCompatBridgeScript {
   final String version;
   static const protocolVersion = 1;
 
-  /// Current card wiring only; these are availability hints, never authorization.
-  /// chat.set still validates fields and source-candidate ownership in the host.
+  /// Legacy generic-transport hints for callers that still opt into this DTO.
+  /// The card surface must pass its live nativeCapabilities instead; these hints
+  /// are never authorization and do not represent full native API coverage.
   /// Message-variable writes are limited to the source message's active swipe.
   static const cardHostCapabilities = <String, Object>{
     'state.flush': true,
@@ -31,7 +32,7 @@ final class JsrCompatBridgeScript {
     'vars.write.character': false,
     'vars.write.preset': false,
     'vars.write.chat': true,
-    'vars.write.message': 'partial',
+    'vars.write.message': false,
     'vars.write.script': false,
     'vars.write.extension': false,
     'events.emit': false,
@@ -110,37 +111,164 @@ function hostError(value) {
   error.code = typeof value?.code === 'string' ? value.code : 'host_failure';
   return error;
 }
+const publicCapabilityAliases = Object.freeze({
+  getTavernHelperVersion: 'compat.version', getFrontendVersion: 'context.version.frontend', getTavernVersion: 'context.version.tavern',
+  getNyxCapabilities: 'compat.diagnostics', getNyxCapabilityDetails: 'compat.diagnostics', getNyxBridgeState: 'compat.diagnostics',
+  getChatMessages: 'chat.get', setChatMessages: 'chat.set', createChatMessages: 'chat.create',
+  deleteChatMessages: 'chat.delete', rotateChatMessages: 'chat.rotate',
+  getVariables: 'vars.read', getAllVariables: 'vars.read', replaceVariables: 'vars.set',
+  insertOrAssignVariables: 'vars.update', insertVariables: 'vars.update', updateVariablesWith: 'vars.update', deleteVariable: 'vars.update',
+  getCharData: 'character.get', getCurrentCharacterName: 'context.characterName', getCurrentCharacterId: 'context.characterId',
+  eventOn: 'events.local', eventOnce: 'events.local', eventMakeFirst: 'events.local', eventMakeLast: 'events.local',
+  eventRemoveListener: 'events.local', eventClearEvent: 'events.local', eventClearListener: 'events.local', eventClearAll: 'events.local',
+  eventEmit: 'event.emit', eventEmitAndWait: 'event.emitAndWait',
+  initializeGlobal: 'compat.globals', waitGlobalInitialized: 'compat.globals',
+  generate: 'generate.start', generateRaw: 'generate.raw', stopGenerationById: 'generate.cancel', stopAllGeneration: 'generate.cancel',
+  injectPrompts: 'prompt.inject', uninjectPrompts: 'prompt.inject',
+  substitudeMacros: 'macro.substitute', substituteMacros: 'macro.substitute',
+  triggerSlash: 'slash.trigger', triggerSlashWithResult: 'slash.trigger',
+  getLorebookEntries: 'worldbook.entries', getLorebookSettings: 'worldbook.settings', getCharLorebooks: 'worldbook.character',
+  getLorebooks: 'worldbook.names', getWorldbookNames: 'worldbook.names',
+  getCurrentCharPrimaryLorebook: 'worldbook.characterNames', getCharWorldbookNames: 'worldbook.characterNames',
+  getChatLorebook: 'worldbook.chatName', getChatWorldbookName: 'worldbook.chatName', getWorldbook: 'worldbook.get',
+  getGlobalWorldbookNames: 'worldbook.globalNames',
+  setLorebookEntries: 'worldbook.replace', createLorebookEntries: 'worldbook.replace', createLorebookEntry: 'worldbook.replace',
+  deleteLorebookEntries: 'worldbook.replace', deleteLorebookEntry: 'worldbook.replace', replaceLorebookEntries: 'worldbook.replace',
+  updateLorebookEntriesWith: 'worldbook.replace', updatelorebookEntriesWith: 'worldbook.replace',
+  replaceWorldbook: 'worldbook.replace', updateWorldbookWith: 'worldbook.replace',
+  createWorldbookEntries: 'worldbook.replace', deleteWorldbookEntries: 'worldbook.replace',
+  getLastMessageId: 'chat.get', getCurrentMessageId: 'context.message_id', getIframeName: 'context.message_id',
+  getMessageId: 'compat.frameName', getScriptId: 'context.script_id', errorCatched: 'compat.errors',
+});
 const capabilityNames = [
-  'state.flush','chat.set','chat.create','chat.delete','chat.rotate','vars.set','events.emit',
+  'getTavernHelperVersion','getFrontendVersion','getTavernVersion',
+  'state.flush','chat.get','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set',
+  'events.local','events.subscribe','events.unsubscribe','events.emit','events.emitAndWait',
+  'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
-  'worldbook.entries','worldbook.settings','worldbook.character',
-  'worldbook.get','worldbook.replace','worldbook.names','worldbook.characterNames','worldbook.chatName',
-  ...['global','character','preset','chat','message','script','extension'].flatMap(scope =>
-    ['vars.read.' + scope,'vars.write.' + scope]),
+  'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
+  'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
+  'character.get','persona.get','preset.get','session.resources','helper.version','macro.substitute',
+  'compat.version','compat.diagnostics','compat.globals','compat.frameName','compat.errors',
+  'context.characterName','context.characterId','context.message_id','context.script_id',
+  'context.version.frontend','context.version.tavern',
+  'storage.set','storage.remove','storage.clear','storage.reset',
+  ...['global','character','preset','chat','message','script','extension'].flatMap(scope => ['vars.read.' + scope,'vars.write.' + scope]),
+  ...Object.keys(publicCapabilityAliases),
 ];
-const declaredCapabilities = Object.freeze({ ...(config.hostCapabilities ?? {}) });
-if (Object.keys(declaredCapabilities).some(key =>
-    !capabilityNames.includes(key) || ![true,false,'partial'].includes(declaredCapabilities[key]))) fail('invalid');
+const nativeCapabilityAliases = Object.freeze({
+  'state.flush': 'state.persist', 'chat.get': 'chat.messages.get',
+  'events.emit': 'event.emit', 'events.emitAndWait': 'event.emitAndWait',
+  'events.subscribe': 'event.subscribe', 'events.unsubscribe': 'event.unsubscribe',
+  'chat.set': 'chat.messages.set', 'chat.create': 'chat.messages.create',
+  'chat.delete': 'chat.messages.delete', 'chat.rotate': 'chat.messages.rotate', 'vars.set': 'vars.replace',
+  'storage.set': 'storage.entries.set', 'storage.remove': 'storage.entries.remove',
+  'storage.clear': 'storage.entries.clear', 'storage.reset': 'storage.entries.reset',
+  'worldbook.entries': 'resource.worldbook.entries', 'worldbook.settings': 'resource.worldbook.settings',
+  'worldbook.character': 'resource.worldbook.character', 'worldbook.get': 'resource.worldbook.get',
+  'worldbook.replace': 'resource.worldbook.replace', 'worldbook.names': 'resource.worldbook.names',
+  'worldbook.characterNames': 'resource.worldbook.characterNames', 'worldbook.chatName': 'resource.worldbook.chatName',
+  'worldbook.globalNames': 'resource.worldbook.globalNames',
+  'getGlobalWorldbookNames': 'resource.worldbook.globalNames',
+  'slash.trigger': 'commands.execute', 'generate.start': 'generation.start', 'generate.raw': 'generation.raw', 'generate.cancel': 'generation.cancel',
+});
+const nativeCapabilities = Object.freeze({ ...(config.hostCapabilities ?? {}) });
+if (Object.values(nativeCapabilities).some(value => ![true,false,'partial'].includes(value))) fail('invalid');
+const initialContext = config.state?.context ?? {};
+// The native frame owns a stable per-card script identity. It namespaces the
+// `script` variable scope without inventing a character-level script registry.
+const frameScriptId = (() => {
+  const index = window.__nyxCardMessageIndex;
+  return Number.isSafeInteger(index) ? 'nyx-card-' + index : null;
+})();
+const localCapabilities = {
+  'compat.version': true, 'compat.diagnostics': true, 'compat.globals': true, 'compat.frameName': true, 'compat.errors': true,
+  'events.local': 'partial', 'macro.substitute': 'partial',
+  'context.characterName': typeof initialContext.characterName === 'string',
+  'context.characterId': typeof initialContext.characterId === 'string',
+  'context.version.frontend': typeof initialContext.versions?.frontend === 'string' && !!initialContext.versions.frontend,
+  'context.version.tavern': typeof initialContext.versions?.tavern === 'string' && !!initialContext.versions.tavern,
+  'context.message_id': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id),
+  'context.script_id': (frameScriptId ?? initialContext.script_id) !== undefined &&
+    typeof (frameScriptId ?? initialContext.script_id) === 'string' && !!(frameScriptId ?? initialContext.script_id),
+  'getLastMessageId': nativeCapabilities['chat.messages.get'] === true || nativeCapabilities['chat.messages.get'] === 'partial',
+  'getCurrentMessageId': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id),
+  'getIframeName': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id),
+  'getMessageId': true,
+  'getScriptId': (frameScriptId ?? initialContext.script_id) !== undefined &&
+    typeof (frameScriptId ?? initialContext.script_id) === 'string' && !!(frameScriptId ?? initialContext.script_id),
+  'getWorldbookNames': nativeCapabilities['resource.worldbook.names'] === true || nativeCapabilities['resource.worldbook.names'] === 'partial',
+  'getCurrentCharPrimaryLorebook': nativeCapabilities['resource.worldbook.characterNames'] === true || nativeCapabilities['resource.worldbook.characterNames'] === 'partial',
+  'getCharWorldbookNames': nativeCapabilities['resource.worldbook.characterNames'] === true || nativeCapabilities['resource.worldbook.characterNames'] === 'partial',
+  'getChatWorldbookName': nativeCapabilities['resource.worldbook.chatName'] === true || nativeCapabilities['resource.worldbook.chatName'] === 'partial',
+  'getChatLorebook': nativeCapabilities['resource.worldbook.chatName'] === true || nativeCapabilities['resource.worldbook.chatName'] === 'partial',
+  'getLorebooks': nativeCapabilities['resource.worldbook.names'] === true || nativeCapabilities['resource.worldbook.names'] === 'partial',
+  'getGlobalWorldbookNames': nativeCapabilities['resource.worldbook.globalNames'] === true || nativeCapabilities['resource.worldbook.globalNames'] === 'partial',
+};
+const declared = Object.fromEntries(capabilityNames.flatMap(alias => {
+  const native = nativeCapabilityAliases[alias] ?? alias;
+  // A method's existence does not grant all variable scopes. Native scope keys
+  // and native method keys always take precedence over compatibility hints.
+  const key = own(nativeCapabilities, native) ? native : alias;
+  if (!own(nativeCapabilities, key) && !own(localCapabilities, alias)) return [];
+  let value = own(nativeCapabilities, key) ? nativeCapabilities[key] : localCapabilities[alias];
+  const lossy = ['chat.set','chat.create','chat.delete','chat.rotate','vars.set','character.get',
+    'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
+    'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames','slash.trigger','generate.start','generate.raw'].includes(alias);
+  return [[alias, lossy && value ? 'partial' : value]];
+}));
+for (const scope of ['global','character','chat']) {
+  const present = own(config.state?.variables ?? {}, scope);
+  if (declared['vars.read.' + scope] && !present) declared['vars.read.' + scope] = false;
+}
+const readableScopes = ['global','character','preset','chat','message','script','extension'].filter(scope => declared['vars.read.' + scope]);
+declared['vars.read'] = readableScopes.length ? 'partial' : false;
+declared['vars.update'] = readableScopes.some(scope => declared['vars.write.' + scope]) && declared['vars.set'] ? 'partial' : false;
+// Prompt registration is synchronous local state. It is actually consumable
+// only when a real generation route accepts the injected prompt payload.
+declared['prompt.inject'] = declared['generate.start'] || false;
+for (const [name, alias] of Object.entries(publicCapabilityAliases)) {
+  if (own(declared, alias)) declared[name] = declared[alias];
+}
+// Synchronous getters must have a real bootstrap projection. Native async read
+// availability alone cannot claim that these synchronous public getters work.
+if (declared.getCharData && (!initialContext.characterData || typeof initialContext.characterData !== 'object')) declared.getCharData = false;
+const declaredCapabilities = Object.freeze(declared);
 const capabilities = Object.freeze(Object.fromEntries(capabilityNames.map(key =>
   [key, !own(declaredCapabilities,key) ? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial' :
     declaredCapabilities[key] ? 'supported' : 'unsupported'])));
 const partialNotes = {
   'chat.set': 'Host-validated field subset; data/extra only for the source active candidate; role changes are unavailable.',
-  'vars.set': 'Only chat and source active-message variables may be written.',
-  'vars.write.message': 'Only the source message and its active swipe may be written.',
+  'chat.create': 'Structural writes are host-gated and expose only the native draft subset; this is not full message-creation parity.',
+  'chat.delete': 'Structural writes are host-gated and expose only the native delete subset; this is not full message-deletion parity.',
+  'chat.rotate': 'Structural writes are host-gated and expose only the native rotate subset; this is not full structural-mutation parity.',
+  'generate.start': 'Host-mediated generation subset; not full generation lifecycle or prompt-pipeline parity.',
+  'generate.raw': 'Host-mediated raw-generation subset; not full generation lifecycle or prompt-pipeline parity.',
+  'generate.cancel': 'Host-mediated cancellation subset; not full generation lifecycle parity.',
+  'vars.set': 'Only explicitly declared variable scopes are written through their native owner and CAS receipt.',
+  'vars.read': 'Synchronous reads use the authorized scope tables present in the native snapshot; unsupported scopes are never fabricated.',
+  'vars.update': 'Read-modify-write is available only for scopes with both native read and write authority.',
+  'vars.read.message': 'Any existing message and swipe, read from the persisted candidate table.',
+  'vars.write.message': 'Any existing message and swipe, written through the durable record owner with a revision CAS receipt.',
+  'character.get': 'Current character public projection only, not the complete character library.',
+  'events.local': 'Local listener registration, ordering and cleanup; native subscriptions require their separate capability.',
+  'macro.substitute': 'Snapshot user/character/message and authorized variable macros only; unknown macro syntax is preserved.',
   'worldbook.entries': 'Selected session books only; mapped field subset and equality filters; outlet entries unavailable.',
   'worldbook.settings': 'Session settings subset; no global selections or token-budget equivalence.',
   'worldbook.character': 'Current character and selected session books only.',
   'worldbook.get': 'Read-only paged partial DTO for a uniquely named selected session book; complete results limited to 1000 entries/8 MiB/256 pages; no global access or writes.',
+  'worldbook.replace': 'Selected-session-book writes only; the compatibility entry DTO is lossy and omits native fields.',
   'worldbook.names': 'Prepared names of selected current-session books only, not a global catalog; no writes.',
   'worldbook.characterNames': 'Prepared current-character primary/additional selections only; no global access or writes.',
   'worldbook.chatName': 'Prepared current-chat selection only when explicitly available; no global access or writes.',
+  'worldbook.globalNames': 'Full catalog names only; requires an available current-session resource repository, no entries or writes.',
 };
-const capabilityDetails = Object.freeze(Object.fromEntries(Object.keys(partialNotes)
-  .filter(key => capabilities[key] === 'partial').map(key => [key,partialNotes[key]])));
+const capabilityDetails = Object.freeze(Object.fromEntries(capabilityNames
+  .filter(key => capabilities[key] === 'partial')
+  .map(key => [key, partialNotes[key] ?? partialNotes[publicCapabilityAliases[key]] ?? 'Native host subset; not full TavernHelper parity.'])));
 function requireCapability(name) {
   requireLive();
-  if (capabilities[name] === 'unsupported') fail('unsupported');
+  if (!own(capabilities, name) || capabilities[name] === 'unsupported' || capabilities[name] === 'unknown') fail('unsupported');
 }
 function safe(value) {
   if (!value || typeof value !== 'object') return;
@@ -180,7 +308,10 @@ function snapshot(value) {
     if (Number.isSafeInteger(floor) && floor >= 0) context.message_id = floor;
     else delete context.message_id;
   }
+  if (frameScriptId) context.script_id = frameScriptId;
   const next = { revision, messages: (value.messages ?? []).map(message), variables: record(value.variables ?? {}), context };
+  if (context.characterData && typeof context.characterData === 'object') context.characterData = record(context.characterData);
+  if (context.worldbooks && typeof context.worldbooks === 'object') context.worldbooks = record(context.worldbooks);
   // Storage keys are opaque strings; the transport validates their values and
   // copies them into a Map, so keys such as "constructor" remain literal data.
   if (value.localStorage != null && typeof window.__nyxHydrateStorage === 'function') {
@@ -193,6 +324,49 @@ let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pen
 const listeners = new Map(), generations = new Map(), prompts = new Map(), reservations = new Map();
 const requests = new Set();
 const requireLive = () => { if (closed) fail('unavailable'); if (fault) throw fault; };
+// Compatibility names never cross the host boundary. Convert them to the
+// native dispatcher contract without owning or duplicating business state.
+function nativeRequest(method, params) {
+  switch (method) {
+    case 'vars.get': return ['vars.get', params];
+    case 'worldbook.names': return ['resource.worldbook.names', params];
+    case 'worldbook.globalNames': return ['resource.worldbook.globalNames', params];
+    case 'worldbook.characterNames': return ['resource.worldbook.characterNames', params];
+    case 'worldbook.chatName': return ['resource.worldbook.chatName', params];
+    case 'character.get': case 'persona.get': case 'preset.get': case 'session.resources':
+    case 'helper.version': case 'macro.substitute':
+    case 'events.subscribe': return ['event.subscribe', params];
+    case 'events.unsubscribe': return ['event.unsubscribe', params];
+    case 'events.emit': return ['event.emit', params];
+    case 'events.emitAndWait': return ['event.emitAndWait', params];
+    case 'event.subscribe': case 'event.unsubscribe': case 'event.emit': case 'event.emitAndWait': case 'event.ack':
+      return [method, params];
+    case 'chat.set': return ['chat.messages.set', { patches: params.messages,
+      options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
+    case 'chat.create': return ['chat.messages.create', { drafts: params.messages,
+      options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
+    case 'chat.delete': return ['chat.messages.delete', { message_ids: params.message_ids,
+      options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
+    case 'chat.rotate': return ['chat.messages.rotate', { begin: params.begin, middle: params.middle,
+      end: params.end, options: params.options, opId: params.opId, expectedRevision: params.expectedRevision }];
+    case 'vars.set': return ['vars.replace', params];
+    case 'state.flush': return ['state.persist', params];
+    case 'worldbook.get': return ['resource.worldbook.get', params];
+    case 'worldbook.replace': return ['resource.worldbook.replace', params];
+    case 'worldbook.entries': return ['resource.worldbook.entries', params];
+    case 'worldbook.settings': return ['resource.worldbook.settings', params];
+    case 'worldbook.character': return ['resource.worldbook.character', params];
+    case 'slash.trigger': return ['commands.execute', params];
+    case 'generate.start': return ['generation.start', params];
+    case 'generate.raw': return ['generation.raw', params];
+    case 'generate.cancel': return ['generation.cancel', params];
+    case 'storage.set': return ['storage.entries.set', params];
+    case 'storage.remove': return ['storage.entries.remove', params];
+    case 'storage.clear': return ['storage.entries.clear', params];
+    case 'storage.reset': return ['storage.entries.reset', params];
+    default: return [method, params];
+  }
+}
 // signal 属于可选 transport 参数，不序列化到 RPC；真正取消和租约验证仍由宿主负责。
 async function request(method, params = {}, {signal} = {}) {
   requireCapability(method);
@@ -202,7 +376,8 @@ async function request(method, params = {}, {signal} = {}) {
   if (controller) requests.add(controller);
   signal?.addEventListener('abort', abort, {once: true});
   try {
-    const result = await bridge.request(method, clone(params), {signal: controller?.signal ?? signal});
+    const [nativeMethod, nativeParams] = nativeRequest(method, params);
+    const result = await bridge.request(nativeMethod, clone(nativeParams), {signal: controller?.signal ?? signal});
     requireLive();
     if (signal?.aborted) fail('cancelled');
     return result;
@@ -337,6 +512,7 @@ function target(option = { type: 'chat' }, reading = false) {
   option = record(option);
   const type = option.type;
   if (!['global','character','preset','chat','message','script','extension'].includes(type)) fail('invalid');
+  requireCapability('vars.' + (reading ? 'read.' : 'write.') + type);
   if (type === 'message') {
     const latest = option.message_id === undefined || option.message_id === 'latest';
     // TH 的 latest 读取跳过隐藏消息；显式 -1 与写入则定位末楼。
@@ -346,7 +522,7 @@ function target(option = { type: 'chat' }, reading = false) {
         if (!state.messages[n].is_hidden) { last = n; break; }
       }
     }
-    if (reading && latest && last < 0) { index(-1); return { type, message_id: null }; }
+    if (reading && latest && last < 0) return { type, message_id: null };
     const id = index(latest ? (reading ? last : -1) : option.message_id);
     const swipe = index(option.swipe_id ?? state.messages[id].swipe_id, state.messages[id].swipes.length);
     return { type, message_id: id, swipe_id: swipe };
@@ -359,15 +535,33 @@ function target(option = { type: 'chat' }, reading = false) {
   return { type };
 }
 function variableKey(t) { return t.type === 'script' || t.type === 'extension' ? t.type + ':' + t[t.type + '_id'] : t.type; }
-function readVariables(t) { return t.type === 'message' ? (t.message_id === null ? {} : state.messages[t.message_id].swipes_data[t.swipe_id]) : state.variables[variableKey(t)] ?? {}; }
+function readVariables(t) {
+  requireCapability('vars.read.' + t.type);
+  if (t.type === 'message') {
+    if (t.message_id === null) return {};
+    const source = state.messages[t.message_id];
+    if (!source) fail('unavailable');
+    if (capabilities['vars.read.message'] === 'partial' &&
+        (t.message_id !== state.context.message_id || t.swipe_id !== source.swipe_id)) fail('unsupported');
+    return source.swipes_data[t.swipe_id];
+  }
+  const key = variableKey(t);
+  if (!own(state.variables, key)) {
+    // Script-owned tables start empty and are created by their first native
+    // write; chat, global and character tables must exist natively.
+    if (t.type === 'preset' || t.type === 'script' || t.type === 'extension') return {};
+    fail('unavailable');
+  }
+  return state.variables[key];
+}
 function getVariables(option) {
   requireLive();
   const t = target(option, true);
-  requireCapability('vars.read.' + t.type);
   return clone(readVariables(t));
 }
 function replaceAt(variables, t) {
   requireCapability('vars.write.' + t.type);
+  requireCapability('vars.set');
   const value = record(variables);
   write('vars.set', { target: t, variables: value }, next => {
     if (t.type === 'message') next.messages[t.message_id].swipes_data[t.swipe_id] = value;
@@ -426,32 +620,66 @@ function deleteVariable(path, option) {
   }, option);
   return { variables, delete_occurred: occurred };
 }
-function eventOn(type, listener, once = false) {
-  requireLive();
+let listenerSequence = 0;
+const eventListenerIds = new WeakMap();
+function listenerId(listener) {
+  let id = eventListenerIds.get(listener);
+  if (!id) { id = 'listener-' + (++listenerSequence); eventListenerIds.set(listener, id); }
+  return id;
+}
+const nativeEventCapable = method =>
+  capabilities[method] === 'supported' || capabilities[method] === 'partial';
+function subscribeNative(event, entry, order) {
+  // Local listener lifecycle is always available; native cross-frame delivery
+  // is advertised separately and must never be requested as an unsupported RPC.
+  if (!nativeEventCapable('event.subscribe')) return;
+  const params = { event, listenerId: entry.id, once: entry.once };
+  if (order) params.order = order;
+  request('event.subscribe', params).catch(error => { console.error(hostError(error)); });
+}
+function unsubscribeNative(event, entry) {
+  if (!nativeEventCapable('event.unsubscribe')) return;
+  void request('event.unsubscribe', { event, listenerId: entry.id }).catch(() => {});
+}
+function eventOn(type, listener, once = false, order) {
+  requireCapability('events.local');
   if (typeof type !== 'string' || !type || typeof listener !== 'function') fail('invalid');
+  if (typeof once !== 'boolean' || (order !== undefined && order !== 'first' && order !== 'last')) fail('invalid');
   const entries = listeners.get(type) ?? [];
-  if (!entries.some(entry => entry.listener === listener)) entries.push({ listener, once });
-  listeners.set(type, entries);
+  if (!entries.some(entry => entry.listener === listener)) {
+    const entry = { listener, once, id: listenerId(listener) };
+    if (order === 'first') entries.unshift(entry); else entries.push(entry);
+    listeners.set(type, entries);
+    subscribeNative(type, entry, order);
+  }
   return { stop: () => eventRemoveListener(type, listener) };
 }
 function eventOnce(type, listener) { return eventOn(type, listener, true); }
 function reorderListener(type, listener, first) {
-  const result = eventOn(type,listener), entries = listeners.get(type);
-  const at = entries.findIndex(entry => entry.listener === listener);
-  const [entry] = entries.splice(at,1);
-  if (first) entries.unshift(entry); else entries.push(entry);
-  return result;
+  const entries = listeners.get(type) ?? [];
+  const found = entries.find(entry => entry.listener === listener);
+  if (!found) return eventOn(type, listener, false, first ? 'first' : 'last');
+  const at = entries.indexOf(found);
+  entries.splice(at, 1);
+  if (first) entries.unshift(found); else entries.push(found);
+  subscribeNative(type, found, first ? 'first' : 'last');
+  return { stop: () => eventRemoveListener(type, listener) };
 }
-function eventMakeFirst(type, listener) { return reorderListener(type,listener,true); }
-function eventMakeLast(type, listener) { return reorderListener(type,listener,false); }
-function eventRemoveListener(type, listener) {
-  const entries = (listeners.get(type) ?? []).filter(entry => entry.listener !== listener);
+function eventMakeFirst(type, listener) { return reorderListener(type, listener, true); }
+function eventMakeLast(type, listener) { return reorderListener(type, listener, false); }
+function eventRemoveListener(type, listener, notify = true) {
+  const existing = listeners.get(type) ?? [];
+  const removed = existing.filter(entry => entry.listener === listener);
+  const entries = existing.filter(entry => entry.listener !== listener);
   if (entries.length) listeners.set(type, entries); else listeners.delete(type);
+  if (notify) for (const entry of removed) unsubscribeNative(type, entry);
 }
-function eventClearAll() { listeners.clear(); }
-function eventClearEvent(type) { listeners.delete(type); }
+function eventClearAll() { for (const type of [...listeners.keys()]) eventClearEvent(type); }
+function eventClearEvent(type) {
+  for (const entry of [...(listeners.get(type) ?? [])]) eventRemoveListener(type, entry.listener);
+}
 function eventClearListener(listener) {
-  for (const type of listeners.keys()) eventRemoveListener(type,listener);
+  for (const type of [...listeners.keys()]) eventRemoveListener(type, listener);
 }
 async function dispatch(type, args, wait) {
   if (closed) return;
@@ -466,16 +694,16 @@ async function dispatch(type, args, wait) {
     } catch (_) { /* 异常不终止其他监听器。 */ }
   }
 }
-async function eventEmit(type, ...args) {
+// Author emits cross the native event adapter, which targets the emitting
+// document and returns each delivery through eventDelivery. Calling the local
+// listeners here as well would double-deliver, so the adapter is authoritative.
+function eventEmit(type, ...args) {
   requireAuthorEvent(type);
-  await dispatch(type, args, true);
-  await request('events.emit', { event: type, args, awaitListeners: true });
+  void request('event.emit', { event: type, args }).catch(() => {});
 }
-// 上游名称中的 AndWait 实际同步启动监听器；异步等待由 eventEmit 提供。
-function eventEmitAndWait(type, ...args) {
+async function eventEmitAndWait(type, ...args) {
   requireAuthorEvent(type);
-  void dispatch(type, args, false);
-  request('events.emit', { event: type, args, awaitListeners: false }).catch(() => {});
+  return request('event.emitAndWait', { event: type, args });
 }
 const tavernNames = `APP_READY EXTRAS_CONNECTED MESSAGE_SWIPED MESSAGE_SENT MESSAGE_RECEIVED MESSAGE_EDITED
 MESSAGE_DELETED MESSAGE_UPDATED MESSAGE_FILE_EMBEDDED MESSAGE_REASONING_EDITED MESSAGE_REASONING_DELETED
@@ -518,6 +746,42 @@ function dispatchAuthorEvent(type, args, wait = true) {
   if (!Array.isArray(args) || typeof wait !== 'boolean') fail('invalid');
   return dispatch(type, args, wait);
 }
+// Native -> script delivery used by ChatCardEventAdapter. The adapter sends
+// only {eventId,event,listenerId,args} in the script payload and expects exactly
+// one event.ack for that eventId. Unknown listener or thrown callback is acked
+// false; no local lifecycle event can be manufactured through this entry point.
+function eventDelivery(packet) {
+  requireLive();
+  const delivery = record(packet);
+  const eventId = delivery.eventId, event = delivery.event;
+  const target = delivery.listenerId, args = delivery.args;
+  if (typeof eventId !== 'string' || !eventId || eventId.length > 128 ||
+      typeof event !== 'string' || !event ||
+      typeof target !== 'string' || !target ||
+      !Array.isArray(args)) fail('invalid');
+  const entry = (listeners.get(event) ?? []).find(item => item.id === target);
+  let ok = false;
+  const ack = () => { void request('event.ack', { eventId, ok }).catch(() => {}); };
+  if (!entry) { ack(); return false; }
+  if (entry.once) eventRemoveListener(event, entry.listener, false);
+  try {
+    const result = entry.listener(...args);
+    if (result && typeof result.then === 'function') {
+      return result.then(
+        () => { ok = true; ack(); return true; },
+        error => { console.error(error); ack(); return false; },
+      );
+    }
+    ok = true;
+    ack();
+    return true;
+  } catch (error) {
+    console.error(error);
+    ack();
+    return false;
+  }
+}
+window.__nyxCompatEventDelivery = eventDelivery;
 function injectPrompts(values, options = {}) {
   requireCapability('prompt.inject');
   if (!Array.isArray(values)) fail('invalid');
@@ -570,9 +834,11 @@ async function generateUsing(method, input = {}) {
     if (token.cancelled) fail('cancelled');
     await flush({signal: controller?.signal});
     if (token.cancelled) fail('cancelled');
+    // Keep one-shot registrations until the host accepts the generation request;
+    // cancellation or failed transport must not consume a prompt.
+    const result = await request(method, { config: { ...config, injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected] } }, {signal: controller?.signal});
     consumed.forEach(entry => { if (prompts.get(entry.id) === entry) prompts.delete(entry.id); });
     // STARTED/ENDED 只能由真实宿主生命周期推送，发出请求不等于已开始生成。
-    const result = await request(method, { config, injectedPrompts: injected }, {signal: controller?.signal});
     if (token.cancelled) fail('cancelled');
     return result;
   };
@@ -594,12 +860,13 @@ function stopGenerationById(id) {
 function substitudeMacros(text) {
   requireLive();
   if (typeof text !== 'string') fail('invalid');
-  const vars = Object.assign({}, state.variables.global, state.variables.character, state.variables.chat);
+  const visible = scope => ['supported','partial'].includes(capabilities['vars.read.' + scope]) ? readVariables({type: scope}) : {};
+  const vars = Object.assign({}, visible('global'), visible('character'), visible('chat'));
   const known = { user: state.context.userName ?? '', char: state.context.characterName ?? '',
     lastMessageId: String(state.messages.length-1), ...(state.context.macros ?? {}) };
   return text.replace(/\{\{(getvar|getglobalvar)::([^{}]+)\}\}|\{\{([^{}]+)\}\}/gi, (whole, kind, path, name) => {
     if (kind) {
-      let value = kind.toLowerCase() === 'getglobalvar' ? state.variables.global : vars;
+      let value = kind.toLowerCase() === 'getglobalvar' ? visible('global') : vars;
       for (const key of path.trim().split('.')) value = value && own(value,key) ? value[key] : undefined;
       return value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
     }
@@ -721,9 +988,10 @@ async function getWorldbook(name) {
   }
   fail('limit');
 }
-function unsupportedWorldbookOperation() {
-  requireLive();
-  fail('unsupported');
+async function getGlobalWorldbookNames() {
+  const result = await request('worldbook.globalNames', {});
+  if (!result || !Array.isArray(result.names) || result.names.some(name => !validWorldbookName(name)) || new Set(result.names).size !== result.names.length) fail('invalid');
+  return clone(result.names);
 }
 function normalizeWorldbookPosition(pos) {
   if (typeof pos === 'string') {
@@ -887,29 +1155,49 @@ function waitGlobalInitialized(name, timeoutMs = 8000) {
 }
 const getAllVariables = () => {
   requireLive();
+  requireCapability('vars.read');
   const merged = {};
   for (const scope of ['global', 'character', 'chat']) {
-    if (state.variables[scope]) merge(merged, clone(state.variables[scope]));
+    const capability = 'vars.read.' + scope;
+    if (capabilities[capability] === 'unsupported' || capabilities[capability] === 'unknown') continue;
+    if (!own(state.variables, scope)) fail('unavailable');
+    merge(merged, clone(readVariables({type: scope})));
   }
-  const lastMsg = state.messages.length ? state.messages[state.messages.length - 1] : null;
-  if (lastMsg) merge(merged, clone(lastMsg.swipes_data[lastMsg.swipe_id] ?? {}));
+  if (capabilities['vars.read.message'] !== 'unsupported' && capabilities['vars.read.message'] !== 'unknown') {
+    const last = (() => { for (let i = state.messages.length - 1; i >= 0; i--) if (!state.messages[i].is_hidden) return i; return -1; })();
+    const readable = capabilities['vars.read.message'] !== 'partial' || last === state.context.message_id;
+    if (last >= 0 && readable) merge(merged, clone(readVariables({type: 'message', message_id: last, swipe_id: state.messages[last].swipe_id})));
+  }
   return merged;
 };
-// 角色查询只使用当前快照，不读取角色库或编造未提供的卡片内容。
-const getCurrentCharacterName = () => { requireLive(); return state.context.characterName || null; };
-const getCurrentCharacterId = () => { requireLive(); return state.context.characterId ?? null; };
+// 角色查询只使用 native 授权投影或当前快照，不合成假角色卡。
+const getCurrentCharacterName = () => {
+  requireCapability('getCurrentCharacterName');
+  if (typeof state.context.characterName !== 'string') fail('unavailable');
+  return state.context.characterName;
+};
+const getCurrentCharacterId = () => {
+  requireCapability('getCurrentCharacterId');
+  if (typeof state.context.characterId !== 'string') fail('unavailable');
+  return state.context.characterId;
+};
 function getCharData(name = 'current') {
-  requireLive();
+  requireCapability('getCharData');
   if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) return null;
   const data = state.context.characterData;
-  if (data && typeof data === 'object') return clone(data);
-  const current = getCurrentCharacterName();
-  return current ? {name: current, data: {name: current, extensions: {world: getCurrentCharPrimaryLorebook()}}} : null;
+  if (!data || typeof data !== 'object') fail('unavailable');
+  return clone(data);
+}
+function getHostVersion(name, key) {
+  requireCapability(name);
+  const value = state.context.versions?.[key];
+  if (typeof value !== 'string' || !value) fail('unavailable');
+  return value;
 }
 const api = {
-  getTavernHelperVersion: () => config.version,
-  getFrontendVersion: () => config.version,
-  getTavernVersion: () => '1.12.11+nyx',
+  getTavernHelperVersion: () => { requireCapability('getTavernHelperVersion'); return config.version; },
+  getFrontendVersion: () => getHostVersion('getFrontendVersion', 'frontend'),
+  getTavernVersion: () => getHostVersion('getTavernVersion', 'tavern'),
   getNyxCapabilities: () => capabilities,
   getNyxCapabilityDetails: () => capabilityDetails,
   getNyxBridgeState: () => Object.freeze({
@@ -936,21 +1224,47 @@ const api = {
   deleteLorebookEntries, deleteLorebookEntry, replaceLorebookEntries,
   updateLorebookEntriesWith, updatelorebookEntriesWith: updateLorebookEntriesWith,
   getWorldbookNames, getCharWorldbookNames, getChatWorldbookName, getWorldbook,
-  getGlobalWorldbookNames: unsupportedWorldbookOperation,
+  getGlobalWorldbookNames,
   replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
   getLastMessageId: () => state.messages.length-1,
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
-  getIframeName: () => 'TH-message--' + (state.context.message_id ?? Math.max(0, state.messages.length - 1)) + '--0',
+  getIframeName: () => 'TH-message--' + (state.context.message_id ?? fail('unavailable')) + '--0',
   getMessageId: name => {
     const parts = String(name ?? '').split('--');
     const id = Number(parts[1]);
-    return Number.isSafeInteger(id) && id >= 0 ? id : Math.max(0, state.messages.length - 1);
+    if (parts[0] !== 'TH-message' || !parts[1] || !Number.isSafeInteger(id) || id < 0) fail('invalid');
+    return id;
   },
   getScriptId: () => state.context.script_id ?? fail('unavailable'),
   errorCatched: fn => (...args) => { try { return fn(...args); } catch (e) { console.error(e); } },
 };
+for (const name of Object.keys(publicCapabilityAliases)) {
+  if (publicCapabilityAliases[name] === 'compat.diagnostics') continue;
+  const implementation = api[name];
+  api[name] = (...args) => { requireCapability(name); return implementation(...args); };
+}
 Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
+// 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。
+// 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
+const nyxCall = (method, params = {}, options = {}) => {
+  requireLive();
+  if (typeof method !== 'string' || !own(nativeCapabilities, method) ||
+      nativeCapabilities[method] === false) fail('unsupported');
+  return bridge.request(method, clone(record(params)), options);
+};
+const nyx = Object.freeze({
+  apiVersion: '1.0.0',
+  protocol: config.abi,
+  get capabilities() { return nativeCapabilities; },
+  supports(method) {
+    return typeof method === 'string' && own(nativeCapabilities, method) &&
+      nativeCapabilities[method] !== false;
+  },
+  call: nyxCall,
+  flush: (options = {}) => nyxCall('state.persist', { revision: committed.revision }, options),
+});
+window.Nyx = nyx;
 if (!window.toastr) {
   const logToast = () => {};
   window.toastr = { info: logToast, success: logToast, warning: logToast, error: logToast, clear: logToast, remove: logToast };
@@ -1624,7 +1938,7 @@ function syncSnapshot(value) {
   return true;
 }
 Object.assign(bridge, {
-  abi: config.abi, compatibility: 'nyx', capabilities, capabilityDetails, api, flush, attachFrame, syncSnapshot,
+  abi: config.abi, compatibility: 'nyx', capabilities, capabilityDetails, api, flush, attachFrame, syncSnapshot, eventDelivery,
   getSnapshot: () => clone(state),
   // 写入尚未确认时不可用外部快照覆盖乐观操作；宿主应稍后重试。
   reset: value => {

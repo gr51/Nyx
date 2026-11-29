@@ -149,7 +149,7 @@ void main() {
     },
   );
 
-  test('repository roundtrips complete canonical messages and writes v17', () async {
+  test('repository roundtrips complete canonical messages and writes v18', () async {
     final basic = storageSnapshot();
     final source = basic.messageStream;
     final user = source.messages.firstWhere((message) => message.role == ChatMessageRole.user);
@@ -173,7 +173,7 @@ void main() {
     );
     await repository.save(basic.copyWith(messageStream: stream));
     final document = jsonDecode(await mainFile().readAsString()) as Map<String, dynamic>;
-    expect(document['version'], 17);
+    expect(document['version'], 18);
     expect(document.containsKey('turns'), isFalse);
     expect(document.containsKey('opening'), isFalse);
     final loaded = (await repository.loadAll()).sessions.single.messageStream;
@@ -189,7 +189,7 @@ void main() {
     expect(loaded.characterVariables, {'character': 2});
   });
 
-  test('saving identical v15 contents at the same revision publishes v17', () async {
+  test('saving identical v15 contents at the same revision publishes v18', () async {
     await root.create(recursive: true);
     final legacy = legacySessionDocument(storageSnapshot());
     await mainFile().writeAsString(jsonEncode(legacy));
@@ -197,7 +197,7 @@ void main() {
     expect(jsonDecode(await mainFile().readAsString())['version'], 15);
     await repository.save(loaded);
     final upgraded = await mainFile().readAsBytes();
-    expect(jsonDecode(utf8.decode(upgraded))['version'], 17);
+    expect(jsonDecode(utf8.decode(upgraded))['version'], 18);
     await repository.save(loaded);
     expect(await mainFile().readAsBytes(), orderedEquals(upgraded));
     final changed = loaded.copyWith(messageStream: loaded.messageStream.copyWith(

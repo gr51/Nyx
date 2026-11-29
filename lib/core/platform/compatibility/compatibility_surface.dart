@@ -39,6 +39,17 @@ typedef CompatibilityLeasedScriptRequest = Future<Object?> Function(
   CompatibilityScriptLease lease,
 );
 
+/// 由真实脚本请求绑定的文档身份。宿主事件只能投递到该身份对应的 live frame。
+typedef CompatibilityScriptEventDocumentIdentity = ({
+  String sessionId,
+  int epoch,
+  int generation,
+  String frameId,
+  String documentUrl,
+  int revision,
+  String documentLeaseId,
+});
+
 typedef _ScriptDocument = ({String url, String leaseId});
 
 final class _ScriptFrameGate {
@@ -131,10 +142,38 @@ class CompatibilitySurface {
   /// 仅由受信任宿主显式启用；固定传输方法映射到能力键，不读取作者参数。
   /// 必须使用带撤销通知的宿主回调。放行不替代业务授权或取消工作接线。
   static const optionalScriptMethods = <String, String>{
+    // Runtime-native requests are admitted only when the trusted business host
+    // reports the corresponding method as available or partial.
+    'state.persist': 'state.persist',
+    'chat.messages.set': 'chat.messages.set',
+    'chat.messages.create': 'chat.messages.create',
+    'chat.messages.delete': 'chat.messages.delete',
+    'chat.messages.rotate': 'chat.messages.rotate',
+    'vars.replace': 'vars.replace',
+    'resource.worldbook.get': 'resource.worldbook.get',
+    'resource.worldbook.replace': 'resource.worldbook.replace',
+    'resource.worldbook.entries': 'resource.worldbook.entries',
+    'resource.worldbook.settings': 'resource.worldbook.settings',
+    'resource.worldbook.character': 'resource.worldbook.character',
+    'commands.execute': 'commands.execute',
+    'generation.start': 'generation.start',
+    'generation.raw': 'generation.raw',
+    'generation.cancel': 'generation.cancel',
+    'storage.entries.set': 'storage.entries.set',
+    'storage.entries.remove': 'storage.entries.remove',
+    'storage.entries.clear': 'storage.entries.clear',
+    'storage.entries.reset': 'storage.entries.reset',
+    // Event adapter methods are authorized only when a real host provides them.
+    'event.subscribe': 'event.subscribe',
+    'event.unsubscribe': 'event.unsubscribe',
+    'event.emit': 'event.emit',
+    'event.emitAndWait': 'event.emitAndWait',
+    'event.ack': 'event.ack',
+    // Older trusted callers may still opt into the legacy method vocabulary.
     'generate.start': 'generation.start',
     'generate.raw': 'generation.raw',
     'generate.cancel': 'generation.cancel',
-    'slash.trigger': 'slash.trigger',
+    'slash.trigger': 'commands.execute',
   };
   final Set<String> enabledScriptMethods;
 
@@ -603,6 +642,74 @@ class CompatibilitySurface {
       );
     } on CompatibilityScriptLeaseRejection catch (error) {
       throw PlatformException(code: error.code);
+    }
+  }
+
+  /// 将可信宿主的事件投递到真实脚本请求绑定的唯一 frame。身份来自宿主，
+  /// 绝不读取脚本参数；帧重建、世代变化或授权撤销后投递立即失败。
+  Future<bool> dispatchScriptEvent({
+    required String sessionId,
+    required int epoch,
+    required int generation,
+    required String frameId,
+    required String documentUrl,
+    required int revision,
+    required String documentLeaseId,
+    required String eventId,
+    required String event,
+    required String listenerId,
+    required List<Object?> args,
+  }) async {
+    final projection = _scriptProjection;
+    final gate = _scriptFrames[frameId];
+    final document = (url: documentUrl, leaseId: documentLeaseId);
+    if (!_ready ||
+        sessionId != this.sessionId ||
+        epoch != this.epoch ||
+        generation != _generation ||
+        revision != _revision ||
+        projection == null ||
+        !projection.frames.any((frame) => frame.messageId == frameId) ||
+        gate == null ||
+        !gate.admits(document) ||
+        eventId.isEmpty ||
+        eventId.length > 128 ||
+        event.isEmpty ||
+        event.length > 128 ||
+        listenerId.isEmpty ||
+        listenerId.length > 128 ||
+        documentUrl.isEmpty ||
+        documentUrl.length > 512 ||
+        !_leaseId.hasMatch(documentLeaseId) ||
+        args.length > 64) {
+      return false;
+    }
+    try {
+      if (utf8.encode(jsonEncode(args)).length > 65536) return false;
+    } catch (_) {
+      return false;
+    }
+    final channel = _channel;
+    if (channel == null) return false;
+    try {
+      final accepted = await channel.invokeMethod<bool>('scriptEvent', {
+        ..._scope,
+        'revision': revision,
+        'frameId': frameId,
+        'documentUrl': documentUrl,
+        'documentLeaseId': documentLeaseId,
+        'eventId': eventId,
+        'event': event,
+        'listenerId': listenerId,
+        'args': args,
+      });
+      return accepted == true &&
+          _ready &&
+          identical(_scriptFrames[frameId], gate) &&
+          gate.admits(document) &&
+          projection.sameAs(_scriptProjection);
+    } on PlatformException {
+      return false;
     }
   }
 

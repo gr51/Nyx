@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/services/chat_generation_prompt_planner.dart';
@@ -34,6 +35,7 @@ final class ChatCardGenerationRequest {
     required this.deadline,
     this.presetInput,
     this.rawMessages,
+    this.injectedPrompts = const [],
   });
 
   final String frameId;
@@ -44,6 +46,7 @@ final class ChatCardGenerationRequest {
   final DateTime deadline;
   final String? presetInput;
   final List<ChatMessage>? rawMessages;
+  final List<ChatPromptInjection> injectedPrompts;
 }
 
 typedef ChatCardGenerationConfirm = FutureOr<bool> Function(
@@ -58,9 +61,11 @@ typedef ChatCardGenerationConfirm = FutureOr<bool> Function(
 final class ChatCardGenerationHost {
   ChatCardGenerationHost({
     required ChatViewModel chat,
-    required this._confirm,
-    required this._isAuthorized,
+    required ChatCardGenerationConfirm confirm,
+    required bool Function() isAuthorized,
   }) : _chat = chat,
+       _confirm = confirm,
+       _isAuthorized = isAuthorized,
        _session = chat.currentSession,
        _token = chat.captureSettings() {
     _chat.addListener(_checkPending);
@@ -124,7 +129,7 @@ final class ChatCardGenerationHost {
     if (_pending.length >= _maxPending || _pending.containsKey(document)) {
       _fail(ChatCardGenerationHostError.busy);
     }
-    final (id, input, messages) = _parse(params, raw: raw);
+    final (id, input, messages, injected) = _parse(params, raw: raw);
     final deadline = DateTime.now().add(lease.remainingTime);
     final request = ChatCardGenerationRequest._(
       frameId: identity.frameId,
@@ -135,6 +140,7 @@ final class ChatCardGenerationHost {
       deadline: deadline,
       presetInput: input,
       rawMessages: messages,
+      injectedPrompts: injected,
     );
     final job = _GenerationJob(request, lease, sourceCurrent);
     _pending[document] = job;
@@ -160,6 +166,7 @@ final class ChatCardGenerationHost {
         deadline: deadline,
         input: input,
         rawMessages: messages,
+        injectedPrompts: injected,
         isSourceCurrent: job.isCurrent,
         sourceRevoked: job.revoked,
       );
@@ -264,23 +271,18 @@ final class _GenerationJob {
   }
 }
 
-(String?, String?, List<ChatMessage>?) _parse(
+(String?, String?, List<ChatMessage>?, List<ChatPromptInjection>) _parse(
   Map<String, Object?> params, {
   required bool raw,
 }) {
   _keys(params, const {'config', 'injectedPrompts'});
-  if (params.containsKey('injectedPrompts')) {
-    final injected = params['injectedPrompts'];
-    if (injected is! List || injected.isNotEmpty) {
-      _fail(ChatCardGenerationHostError.invalid);
-    }
-  }
   final config = params['config'];
   if (config is! Map) _fail(ChatCardGenerationHostError.invalid);
   _keys(config, {
     'generation_id',
     'should_stream',
     if (raw) 'ordered_prompts' else 'user_input',
+    'injects',
   });
   if (config.containsKey('should_stream') && config['should_stream'] != false) {
     _fail(ChatCardGenerationHostError.invalid);
@@ -288,12 +290,17 @@ final class _GenerationJob {
   final id = config.containsKey('generation_id')
       ? _generationId(config['generation_id'])
       : null;
+  final injected = _parseInjections(
+    params.containsKey('injectedPrompts')
+        ? params['injectedPrompts']
+        : config['injects'],
+  );
 
   if (!raw) {
     final input = config.containsKey('user_input') ? config['user_input'] : '';
     if (input is! String) _fail(ChatCardGenerationHostError.invalid);
     ChatGenerationPromptPlanner.contentBytes(input);
-    return (id, input, null);
+    return (id, input, null, injected);
   }
 
   final prompts = config['ordered_prompts'];
@@ -322,7 +329,54 @@ final class _GenerationJob {
     }
     messages.add(ChatMessage(role: role, content: content));
   }
-  return (id, null, List.unmodifiable(messages));
+  return (id, null, List.unmodifiable(messages), injected);
+}
+
+List<ChatPromptInjection> _parseInjections(Object? value) {
+  if (value == null) return const [];
+  if (value is! List) _fail(ChatCardGenerationHostError.invalid);
+  if (value.length > ChatGenerationPromptPlanner.maxItems) {
+    throw const ChatFailure(ChatFailureKind.requestTooLarge);
+  }
+  final result = <ChatPromptInjection>[];
+  for (final entry in value) {
+    if (entry is! Map) _fail(ChatCardGenerationHostError.invalid);
+    _keys(entry, const {'id', 'role', 'content', 'position', 'depth', 'once'});
+    final id = entry['id'];
+    final role = switch (entry['role']) {
+      'system' => ChatMessageRole.system,
+      'user' => ChatMessageRole.user,
+      'assistant' => ChatMessageRole.assistant,
+      _ => _fail(ChatCardGenerationHostError.invalid),
+    };
+    final content = entry['content'];
+    if (id is! String || content is! String) {
+      _fail(ChatCardGenerationHostError.invalid);
+    }
+    final position = switch (entry['position']) {
+      'in_chat' || 'at_depth' || null => ChatInjectionPosition.atDepth,
+      'none' => ChatInjectionPosition.before,
+      'before' => ChatInjectionPosition.before,
+      'after' => ChatInjectionPosition.after,
+      _ => _fail(ChatCardGenerationHostError.invalid),
+    };
+    final depth = entry['depth'] ?? 0;
+    final once = entry['once'] ?? false;
+    if (depth is! int || once is! bool) {
+      _fail(ChatCardGenerationHostError.invalid);
+    }
+    final injection = ChatPromptInjection(
+      id: id,
+      role: role,
+      content: content,
+      position: position,
+      depth: depth,
+      once: once,
+    );
+    ChatGenerationPromptPlanner.validateInjection(injection);
+    result.add(injection);
+  }
+  return List.unmodifiable(result);
 }
 
 String _generationId(Object? value) {

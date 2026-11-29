@@ -2,8 +2,26 @@
 package app.nyx.nyx.compatibility
 
 internal object CompatibilityScriptRequestLeasesTest {
+    private fun canonicalMethodsAreTransportableButStillTrusted() {
+        val canonical = setOf(
+            "state.persist", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
+            "vars.replace", "resource.worldbook.get", "resource.worldbook.replace", "resource.worldbook.entries",
+            "resource.worldbook.settings", "resource.worldbook.character", "commands.execute",
+            "generation.start", "generation.raw", "generation.cancel",
+            "storage.entries.set", "storage.entries.remove", "storage.entries.clear", "storage.entries.reset",
+        )
+        check(CompatibilityScriptProtocol.methods.containsAll(canonical))
+        check(CompatibilityScriptProtocol.methods.containsAll(
+            setOf("state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel"),
+        ))
+        check(CompatibilityScriptProtocol.enabledMethods(canonical) == canonical)
+        check(CompatibilityScriptProtocol.enabledMethods(setOf("generation.cancel")) == setOf("generation.cancel"))
+        check(CompatibilityScriptProtocol.enabledMethods(emptySet()).isEmpty())
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
+        canonicalMethodsAreTransportableButStillTrusted()
         val book = CompatibilityScriptRequestLeases(2)
         val a = Any()
         val b = Any()

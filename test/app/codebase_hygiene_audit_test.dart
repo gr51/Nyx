@@ -256,7 +256,7 @@ export 'package:flutter/material.dart';
         expect(_assetViolation(path), isNotNull, reason: path);
       }
       for (final path in [
-        'lib/features/tavern_kernel/data/services/jsr_compat_bridge_script.dart',
+        'lib/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart',
         'test/features/plugins/nyx_sdk_jsr_parity_test.dart',
         'assets/brand/nyx_static_icon.png',
       ]) {

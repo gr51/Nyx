@@ -18,12 +18,12 @@ final class _Projection implements MessageApiProjectionPort {
     chatMetadata: before.chatMetadata, characterVariables: before.characterVariables);
 }
 
-// Test-only storage: this is not a production v17 mapper or transaction adapter.
+// Test-only storage: this is not a production v18 mapper or transaction adapter.
 final class _Host implements MessageApiHostPort {
   String sessionId = 'session';
   int epoch = 1;
   int revision = 0;
-  int version = 17;
+  int version = MessageApiSnapshot.requiredWriteVersion;
   bool allowed = true;
   bool failSave = false;
   int commits = 0;
@@ -49,7 +49,7 @@ final class _Host implements MessageApiHostPort {
     if (context.sessionId != sessionId || context.epoch != epoch) {
       throw const MessageApiFailure(MessageApiError.stale);
     }
-    if (write && version != 17) {
+    if (write && version != MessageApiSnapshot.requiredWriteVersion) {
       throw const MessageApiFailure(MessageApiError.unavailable);
     }
   }
@@ -178,6 +178,24 @@ void main() {
       context: _context(capabilities: {'chat.read.v1'}), expectedRevision: 0);
     expect(read['message_id'], 0);
     expect(host.commits, 0);
+  });
+
+  test('v18 writes are supported and unknown versions are refused', () async {
+    expect(host.version, 18);
+    expect(await set(), {'revision': 1, 'opId': 'op', 'changed': true});
+    expect(host.commits, 1);
+
+    for (final version in [16, 17, 19]) {
+      host.version = version;
+      await expectLater(set(text: 'unsupported', op: 'version-$version', revision: 1),
+        _failure(KernelError.unavailable));
+      final read = await dispatcher.dispatch('chat.messages.last', <String, Object?>{},
+        context: _context(capabilities: {'chat.read.v1'}), expectedRevision: 1);
+      expect(read['message_id'], 0);
+      expect(host.stream.messages.single.mes, 'changed');
+      expect(host.commits, 1);
+      expect(host.receipts.length, 1);
+    }
   });
 
   test('host rechecks lease and revoked grants at the eventual commit point', () async {

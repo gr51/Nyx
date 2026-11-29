@@ -190,6 +190,23 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   );
 
   @override
+  Future<ResourceCatalogSnapshot> updateGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => _edit(
+    ResourceCatalogEdit(
+      ResourceCatalogEditKind.update,
+      resource: resource,
+      expectedRevision: expectedRevision,
+    ),
+    beforePublish: (current) {
+      if (current.revision != expectedRevision) _conflict();
+      checkCurrent();
+    },
+  );
+
+  @override
   Future<ResourceCatalogSnapshot> delete(CatalogResource resource) => _edit(
     ResourceCatalogEdit(ResourceCatalogEditKind.delete, resource: resource),
     beforePublish: (current) async {

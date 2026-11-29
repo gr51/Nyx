@@ -3,6 +3,8 @@ import 'character_depth_prompt.dart';
 
 enum CharacterCardFormat { builtIn, v1, v2, v3 }
 
+enum CharacterCardRuntimeProtocol { nyxNative, tavernCompatibility }
+
 enum TestCharacterSource { builtIn, imported, test }
 
 class CharacterCard {
@@ -27,6 +29,7 @@ class CharacterCard {
     this.creator = '',
     this.characterVersion = '',
     this.hasEmbeddedScripts = false,
+    this.runtimeProtocol = CharacterCardRuntimeProtocol.nyxNative,
   });
 
   final String id;
@@ -57,6 +60,9 @@ class CharacterCard {
   final bool hasLorebook;
   /// 导入时检测到的脚本元数据；不包含可执行内容。
   final bool hasEmbeddedScripts;
+
+  /// 显式脚本协议路由；HTML/脚本存在本身不隐式授予酒馆协议。
+  final CharacterCardRuntimeProtocol runtimeProtocol;
 
   static final _localIdentity = RegExp(r'^(?:import-[0-9a-f]{64}|[0-9a-f]{32})$');
 
@@ -101,6 +107,7 @@ class CharacterCard {
     source: source ?? this.source,
     hasLorebook: hasLorebook,
     hasEmbeddedScripts: hasEmbeddedScripts,
+    runtimeProtocol: runtimeProtocol,
     portraitPath: portraitPath ?? this.portraitPath,
   );
 }
