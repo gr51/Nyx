@@ -2,6 +2,8 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
@@ -24,6 +26,7 @@ final class ChatCardWorldbookReader {
     this._isCurrent,
     this._revisions,
     this._activation,
+    this._catalogRevision,
   );
 
   final Map<String, Worldbook> _books;
@@ -32,6 +35,8 @@ final class ChatCardWorldbookReader {
   final bool Function() _isCurrent;
   final Map<String, String> _revisions;
   final String _activation;
+  int _catalogRevision;
+  final _projectionRevisions = <String, ({String name, String revision})>{};
   int _cacheBump = 0;
   bool _revoked = false;
   static const maxPageEntries = 64;
@@ -64,6 +69,28 @@ final class ChatCardWorldbookReader {
   /// Mirrors the public reader's name boundary, including generated aliases.
   static bool isValidName(String name) =>
       name.length <= 4096 && name.trim().isNotEmpty && !name.contains('\u0000');
+
+  int get catalogRevision {
+    _check();
+    return _catalogRevision;
+  }
+
+  String revisionForName(String name) {
+    _check();
+    return _revisions[name] ?? KernelProtocol.fail(KernelError.unavailable);
+  }
+
+  /// A transport revision proves which frozen book was read, not write authority.
+  Worldbook bookAtRevision(String name, String revision) {
+    _check();
+    final base = revisionForName(name);
+    final projection = _projectionRevisions[revision];
+    if (revision != base &&
+        (projection == null || projection.name != name || projection.revision != base)) {
+      KernelProtocol.fail(KernelError.stale);
+    }
+    return _books[name] ?? KernelProtocol.fail(KernelError.unavailable);
+  }
 
   /// Loads the real catalog once, retaining only books referenced by the
   /// captured selection. No book bodies are sent in a synchronous name cache.
@@ -147,6 +174,7 @@ final class ChatCardWorldbookReader {
       isCurrent,
       Map<String, String>.of(revisions),
       activation,
+      catalog.revision,
     );
     reader._check(requestCurrent);
     return reader;
@@ -218,12 +246,42 @@ final class ChatCardWorldbookReader {
     return _books[name];
   }
 
-  void replaceCachedBook(String name, Worldbook book) {
+  void replaceCachedBook(String name, Worldbook book, {int? catalogRevision}) {
     _check();
     if (!_books.containsKey(name)) return;
     _books[name] = book;
+    _catalogRevision = catalogRevision ?? book.revision;
     _cacheBump++;
-    _revisions[name] = 'wb1-$_activation-u$_cacheBump-${book.revision}';
+    _projectionRevisions.clear();
+    for (final (index, entry) in _books.entries.indexed) {
+      _revisions[entry.key] =
+          'wb1-$_activation-u$_cacheBump-$index-$_catalogRevision-${entry.value.revision}';
+    }
+  }
+
+  /// Legacy DTO paging retains its field/filter semantics, sharing the same
+  /// frozen book and catalog CAS baseline as the modern projection.
+  Future<Map<String, Object?>> getProjectedPage(
+    String name, {
+    required List<Map<String, Object?>> entries,
+    required Map<String, Object?> options,
+    required int offset,
+    String? revision,
+    required bool Function() requestCurrent,
+  }) async {
+    _check(requestCurrent);
+    final base = revisionForName(name);
+    final digest = sha256.convert(utf8.encode(jsonEncode(options))).toString();
+    final token = 'wbl-${sha256.convert(utf8.encode('$base:$digest'))}';
+    if (revision != null && revision != token) {
+      KernelProtocol.fail(KernelError.stale);
+    }
+    if (!_projectionRevisions.containsKey(token) && _projectionRevisions.length >= 64) {
+      KernelProtocol.fail(KernelError.limit);
+    }
+    _projectionRevisions[token] = (name: name, revision: base);
+    return _page(entries, offset: offset, revision: revision,
+        currentRevision: token, requestCurrent: requestCurrent);
   }
   /// Internal transport page. The revision is scoped to this reader activation,
   /// the selected book and its frozen catalog; it is never a session revision.
@@ -244,13 +302,27 @@ final class ChatCardWorldbookReader {
     if (revision != null && revision != currentRevision) {
       KernelProtocol.fail(KernelError.stale);
     }
-    final total = book.entries.length;
+    // UID assignment always sees the complete frozen book, never just a page.
+    return _page(KernelResourceDtoMapper.worldbookEntries(book),
+        offset: offset, revision: revision, currentRevision: currentRevision,
+        requestCurrent: requestCurrent);
+  }
+
+  Map<String, Object?> _page(
+    List<Map<String, Object?>> mapped, {
+    required int offset,
+    required String? revision,
+    required String currentRevision,
+    required bool Function() requestCurrent,
+  }) {
+    _check(requestCurrent);
+    if (offset < 0 || (offset != 0 && revision == null)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    final total = mapped.length;
     if (total > maxBookEntries) KernelProtocol.fail(KernelError.limit);
     if (offset > total) KernelProtocol.fail(KernelError.invalid);
     try {
-      // Assign UIDs against the complete frozen book so page boundaries cannot
-      // renumber native entries or miss an imported duplicate UID elsewhere.
-      final mapped = KernelResourceDtoMapper.worldbookEntries(book);
       Map<String, Object?> page(int count) => KernelProtocol.object({
         'entries': mapped.sublist(offset, offset + count),
         'nextOffset': offset + count < total ? offset + count : null,

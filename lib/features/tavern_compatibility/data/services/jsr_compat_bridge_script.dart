@@ -253,11 +253,11 @@ const partialNotes = {
   'character.get': 'Current character public projection only, not the complete character library.',
   'events.local': 'Local listener registration, ordering and cleanup; native subscriptions require their separate capability.',
   'macro.substitute': 'Snapshot user/character/message and authorized variable macros only; unknown macro syntax is preserved.',
-  'worldbook.entries': 'Selected session books only; mapped field subset and equality filters; outlet entries unavailable.',
+  'worldbook.entries': 'Selected session books only; frozen paged legacy DTO and host equality filters; outlet entries unavailable; complete results limited to 1000 entries/8 MiB.',
   'worldbook.settings': 'Session settings subset; no global selections or token-budget equivalence.',
   'worldbook.character': 'Current character and selected session books only.',
-  'worldbook.get': 'Read-only paged partial DTO for a uniquely named selected session book; complete results limited to 1000 entries/8 MiB/256 pages; no global access or writes.',
-  'worldbook.replace': 'Selected-session-book writes only; the compatibility entry DTO is lossy and omits native fields.',
+  'worldbook.get': 'Paged partial DTO for a uniquely named selected session book; complete results limited to 1000 entries/8 MiB; no global access.',
+  'worldbook.replace': 'Selected-session-book field deltas and tail-only UID additions; staged pages publish through one revision CAS; native metadata retained; no deletion/reordering.',
   'worldbook.names': 'Prepared names of selected current-session books only, not a global catalog; no writes.',
   'worldbook.characterNames': 'Prepared current-character primary/additional selections only; no global access or writes.',
   'worldbook.chatName': 'Prepared current-chat selection only when explicitly available; no global access or writes.',
@@ -934,17 +934,16 @@ function getChatWorldbookName(scope = 'current') {
       (validWorldbookName(chat.name) && books.names.includes(chat.name)))) fail('unavailable');
   return chat.name;
 }
-// Bound even a misbehaving transport before retaining a page. Do not execute
-// accessors/toJSON or accept cyclic/non-JSON values from a custom generic host.
-function worldbookPage(input) {
-  const pageBytes = 256 * 1024, encoder = new TextEncoder(), ancestors = new Set();
+// 世界书 JSON 在复制前计量，不执行自定义 getter/toJSON，也不接受循环或非 JSON 数据。
+function worldbookJson(input, maxBytes = 256 * 1024, maxNodes = 8192) {
+  const pageBytes = maxBytes, encoder = new TextEncoder(), ancestors = new Set();
   let nodes = 0, usedBytes = 0;
   const charge = value => {
     usedBytes += encoder.encode(JSON.stringify(value)).length;
     if (usedBytes > pageBytes) fail('limit');
   };
   function copy(value, depth) {
-    if (++nodes > 16384 || depth > 24) fail('limit');
+    if (++nodes > maxNodes || depth > 24) fail('limit');
     if (value === null || typeof value === 'boolean') { charge(value); return value; }
     if (typeof value === 'string') {
       if (value.length > pageBytes) fail('limit');
@@ -955,7 +954,7 @@ function worldbookPage(input) {
     ancestors.add(value);
     const array = Array.isArray(value), result = array ? [] : {};
     const keys = Reflect.ownKeys(value);
-    if (array && (value.length > 16384 || keys.length !== value.length + 1 ||
+    if (array && (value.length > maxNodes || keys.length !== value.length + 1 ||
         Array.from({length: value.length}, (_, index) => String(index)).some(key => !own(value,key)))) fail('invalid');
     usedBytes += 2;
     for (const key of keys) {
@@ -969,27 +968,49 @@ function worldbookPage(input) {
     ancestors.delete(value);
     return result;
   }
-  const page = copy(input, 0);
-  if (!page || typeof page !== 'object' || Array.isArray(page) || Object.keys(page).length !== 4 ||
-      !['entries','nextOffset','total','revision'].every(key => own(page,key))) fail('invalid');
-  if (encoder.encode(JSON.stringify(page)).length > pageBytes) fail('limit');
-  return page;
+  const result = copy(input, 0);
+  if (encoder.encode(JSON.stringify(result)).length > pageBytes) fail('limit');
+  return result;
 }
-async function getWorldbook(name) {
-  requireCapability('worldbook.get');
+function worldbookReply(input, keys) {
+  const reply = worldbookJson(input);
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply) ||
+      Object.keys(reply).length !== keys.length || keys.some(key => !own(reply,key))) fail('invalid');
+  return reply;
+}
+function worldbookPage(input) {
+  return worldbookReply(input, ['entries','nextOffset','total','revision']);
+}
+function freezeWorldbook(value) {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freezeWorldbook);
+    Object.freeze(value);
+  }
+  return value;
+}
+const worldbookReads = new WeakMap(), worldbookEntryReads = new WeakMap();
+// 两种公开读取都聚合宿主分页；legacy 游标及 total 对应宿主过滤后的固定列表。
+// 修订与原始条目仅在桥内冻结，作者始终拿到可修改的完整数组。
+async function readWorldbook(name, method = 'worldbook.get', options = {}) {
+  requireCapability(method);
   if (!validWorldbookName(name)) fail('invalid');
-  const before = clone(selectedWorldbooks('worldbook.get'));
-  if (!before.names.includes(name)) fail('unavailable');
+  options = worldbookJson(options, 64 * 1024, 2048);
+  if (!options || typeof options !== 'object' || Array.isArray(options)) fail('invalid');
+  const before = method === 'worldbook.get' || state.context.worldbooks !== undefined
+    ? freezeWorldbook(clone(selectedWorldbooks(method))) : null;
+  if (before && !before.names.includes(name)) fail('unavailable');
   const entries = [], uids = new Set(), encoder = new TextEncoder();
   let offset = 0, revision, total, bytes = 2;
   const checkSelection = () => {
-    if (!sameJson(before, selectedWorldbooks('worldbook.get'))) fail('stale');
+    requireLive();
+    if (before && !sameJson(before, selectedWorldbooks(method))) fail('stale');
   };
-  for (let count = 0; count < 256; count++) {
+  // 每页至少前进一个 UID；1000 条总限自然约束页数，不因小页另行截断完整书。
+  for (let count = 0; count <= 1000; count++) {
     checkSelection();
-    const page = worldbookPage(await request('worldbook.get', {
-      name, offset, ...(revision === undefined ? {} : {revision}),
-    }));
+    const params = {name, ...(method === 'worldbook.entries' ? {options} : {}),
+      offset, ...(revision === undefined ? {} : {revision})};
+    const page = worldbookPage(await request(method, params));
     checkSelection();
     if (!Array.isArray(page.entries) || page.entries.length > 64 ||
         !Number.isSafeInteger(page.total) || page.total < 0 ||
@@ -1008,10 +1029,23 @@ async function getWorldbook(name) {
       if (bytes > 8 * 1024 * 1024 || entries.length >= 1000) fail('limit');
       uids.add(entry.uid); entries.push(entry);
     }
-    if (page.nextOffset === null) return entries;
+    if (page.nextOffset === null) return Object.freeze({name, method,
+      options: freezeWorldbook(options), entries: freezeWorldbook(entries), revision, checkSelection});
     offset = page.nextOffset;
   }
   fail('limit');
+}
+function exposeWorldbookRead(snapshot) {
+  const entries = clone(snapshot.entries);
+  worldbookReads.set(entries, snapshot);
+  snapshot.entries.forEach((entry,index) => worldbookEntryReads.set(entries[index], {snapshot,index}));
+  return entries;
+}
+async function getWorldbook(name) {
+  return exposeWorldbookRead(await readWorldbook(name));
+}
+async function getLorebookEntries(name, options = {}) {
+  return exposeWorldbookRead(await readWorldbook(name, 'worldbook.entries', options));
 }
 function getGlobalWorldbookNames() {
   requireCapability('getGlobalWorldbookNames');
@@ -1028,131 +1062,336 @@ function normalizeWorldbookPosition(pos) {
     }
     return { type: pos };
   }
-  return pos;
+  return pos && typeof pos === 'object' ? clone(pos) : pos;
 }
-function compactWorldbookEntry(entry) {
-  if (!entry || typeof entry !== 'object') return entry;
-  const out = {};
-  if (entry.uid !== undefined) out.uid = entry.uid;
-  if (entry.name !== undefined) out.name = entry.name;
-  if (entry.comment !== undefined) out.comment = entry.comment;
-  if (entry.content !== undefined) out.content = entry.content;
-  if (entry.enabled !== undefined) out.enabled = Boolean(entry.enabled);
-  const keys = entry.keys ?? entry.key ?? entry.strategy?.keys;
-  if (Array.isArray(keys)) out.keys = clone(keys);
-  const type = entry.type ?? entry.strategy?.type;
-  if (typeof type === 'string') out.type = type;
-  if (entry.constant !== undefined) out.constant = Boolean(entry.constant);
-  if (entry.position !== undefined) out.position = normalizeWorldbookPosition(entry.position);
-  if (entry.depth !== undefined) out.depth = entry.depth;
-  if (entry.order !== undefined) out.order = entry.order;
+const worldbookFieldShape = Object.freeze({
+  name: true, content: true, enabled: true, probability: true,
+  strategy: {type: true, keys: true, keys_secondary: {keys: true, logic: true}, scan_depth: true},
+  position: {type: true, role: true, depth: true, order: true},
+  recursion: {prevent_incoming: true, prevent_outgoing: true, delay_until: true},
+  effect: {sticky: true, cooldown: true, delay: true},
+});
+const worldbookFieldAliases = Object.freeze({
+  comment: ['name'], keys: ['strategy','keys'], key: ['strategy','keys'],
+  type: ['strategy','type'], constant: ['strategy','type'],
+  filters: ['strategy','keys_secondary','keys'], filter: ['strategy','keys_secondary','keys'],
+  logic: ['strategy','keys_secondary','logic'], scan_depth: ['strategy','scan_depth'],
+  depth: ['position','depth'], order: ['position','order'],
+  exclude_recursion: ['recursion','prevent_incoming'], prevent_recursion: ['recursion','prevent_outgoing'],
+  delay_until_recursion: ['recursion','delay_until'],
+  sticky: ['effect','sticky'], cooldown: ['effect','cooldown'], delay: ['effect','delay'],
+});
+function worldbookAliasValue(key, value) {
+  if (key === 'constant') {
+    if (typeof value !== 'boolean') fail('invalid');
+    return value ? 'constant' : 'selective';
+  }
+  if (key === 'delay_until_recursion') return value === false ? null : value === true ? 1 : value;
+  if (['sticky','cooldown','delay'].includes(key) && value === 0) return null;
+  return value;
+}
+function worldbookValueAt(value, path) {
+  for (const key of path) value = value && typeof value === 'object' && own(value,key) ? value[key] : undefined;
+  return value;
+}
+function putWorldbookField(target, path, value) {
+  let parent = target;
+  for (const key of path.slice(0,-1)) parent = parent[key] ??= {};
+  const key = path[path.length-1];
+  if (own(parent,key) && !sameJson(parent[key],value)) fail('invalid');
+  parent[key] = value;
+}
+// legacy 字段只用于映射已有值；未投影的原始模型字段仍由宿主保留，不能在这里重建。
+function canonicalWorldbookEntry(entry) {
+  const result = {};
+  for (const key of Object.keys(worldbookFieldShape)) {
+    if (own(entry,key)) result[key] = key === 'position'
+      ? normalizeWorldbookPosition(entry[key]) : clone(entry[key]);
+  }
+  if (!own(result,'name') && own(entry,'comment')) result.name = entry.comment;
+  for (const [key,path] of Object.entries(worldbookFieldAliases)) {
+    if (!own(entry,key) || key === 'comment' || (key === 'depth' && entry[key] === null) ||
+        worldbookValueAt(result,path) !== undefined) continue;
+    putWorldbookField(result,path,worldbookAliasValue(key,entry[key]));
+  }
+  return result;
+}
+function compactWorldbookEntry(entry, before) {
+  const baseline = canonicalWorldbookEntry(before), out = {uid: before.uid};
+  const add = (path, value) => {
+    if (!sameJson(value,worldbookValueAt(baseline,path))) putWorldbookField(out,path,value);
+  };
+  const fields = (value, shape, path) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid');
+    for (const [key,item] of Object.entries(value)) {
+      const at = [...path,key];
+      if (sameJson(item,worldbookValueAt(baseline,at))) continue;
+      if (!own(shape,key)) fail('unsupported');
+      if (shape[key] === true) add(at,item); else fields(item,shape[key],at);
+    }
+  };
+  for (const [key,value] of Object.entries(entry)) {
+    if (key === 'uid' || (own(before,key) && sameJson(value,before[key]))) continue;
+    if (own(worldbookFieldAliases,key)) {
+      add(worldbookFieldAliases[key],worldbookAliasValue(key,value));
+    } else if (own(worldbookFieldShape,key)) {
+      if (worldbookFieldShape[key] === true) add([key],value);
+      else fields(key === 'position' ? normalizeWorldbookPosition(value) : value, worldbookFieldShape[key], [key]);
+    } else fail('unsupported');
+  }
   return out;
 }
-async function replaceWorldbook(name, entries) {
+function copyWorldbookEntries(input) {
+  if (!Array.isArray(input)) fail('invalid');
+  if (input.length > 1000) fail('limit');
+  const encoder = new TextEncoder(), entries = [], uids = new Set();
+  let bytes = 2;
+  for (const value of input) {
+    const entry = worldbookJson(value);
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        !Number.isSafeInteger(entry.uid) || entry.uid < 0 || uids.has(entry.uid)) fail('invalid');
+    bytes += encoder.encode(JSON.stringify(entry)).length + (entries.length ? 1 : 0);
+    if (bytes > 8 * 1024 * 1024) fail('limit');
+    uids.add(entry.uid); entries.push(entry);
+  }
+  return entries;
+}
+// 真实卡的新增模板只放行这些确定的中性默认值，非默认元数据不能静默丢弃。
+const worldbookCreateDefaults = Object.freeze({
+  group: '', ignoreBudget: false, matchWholeWords: null, caseSensitive: null,
+  useGroupScoring: null, addMemo: true, automationId: '', outletName: '',
+  characterFilter: {isExclude: false, names: [], tags: []}, triggers: [],
+  groupOverride: false, groupWeight: 100, matchCharacterDepthPrompt: false,
+  matchCharacterDescription: false, matchCharacterPersonality: false, matchCreatorNotes: false,
+  matchPersonaDescription: false, matchScenario: false,
+});
+function worldbookCreateEntry(entry) {
+  if (typeof entry.name !== 'string' || typeof entry.content !== 'string') fail('invalid');
+  const input = {...entry};
+  for (const [key,value] of Object.entries(worldbookCreateDefaults)) {
+    if (!own(input,key)) continue;
+    if (!sameJson(input[key],value)) fail('unsupported');
+    delete input[key];
+  }
+  for (const [key,target] of [['excludeRecursion','prevent_incoming'],['preventRecursion','prevent_outgoing']]) {
+    if (!own(input,key)) continue;
+    if (typeof input[key] !== 'boolean') fail('invalid');
+    const recursion = input.recursion ??= {};
+    if (!recursion || typeof recursion !== 'object' || Array.isArray(recursion)) fail('invalid');
+    if (own(recursion,target) && recursion[target] !== input[key]) fail('invalid');
+    input.recursion = {...recursion,[target]: input[key]};
+    delete input[key];
+  }
+  const {uid,...create} = compactWorldbookEntry(input,{uid: entry.uid});
+  return {uid,create};
+}
+function worldbookPatches(before, entries) {
+  entries = copyWorldbookEntries(entries);
+  const length = before.entries.length;
+  if (entries.length < length || before.entries.some((entry,index) => entry.uid !== entries[index].uid)) fail('unsupported');
+  const patches = entries.slice(0,length).map((entry,index) => compactWorldbookEntry(entry,before.entries[index]))
+    .filter(patch => Object.keys(patch).length > 1);
+  let maxUid = before.entries.reduce((max,entry) => Math.max(max,entry.uid),-1);
+  // 旧序列必须完整保留；仅尾部附加严格递增且不冲突的新 UID。
+  for (const entry of entries.slice(length)) {
+    if (entry.uid <= maxUid) fail('unsupported');
+    patches.push(worldbookCreateEntry(entry)); maxUid = entry.uid;
+  }
+  if (patches.length > 1000 || new TextEncoder().encode(JSON.stringify(patches)).length > 8 * 1024 * 1024) fail('limit');
+  return patches;
+}
+// 每包为 Native 256 KiB/8192 节点硬限留出完整信封余量；不以整本大小代替单包计量。
+function worldbookWire(params) {
+  return worldbookJson(params, 192 * 1024 - 4096, 7000 - 64);
+}
+function worldbookPatchChunks(patches) {
+  const chunks = [], transaction = 'x'.repeat(256);
+  let chunk = [], offset = 0;
+  for (const patch of patches) {
+    const candidate = [...chunk,patch];
+    try {
+      worldbookWire({v: 1, stage: 'append', transaction, offset, patches: candidate});
+      chunk = candidate;
+    } catch (error) {
+      if (error.code !== 'limit' || !chunk.length) throw error;
+      chunks.push(chunk); offset += chunk.length; chunk = [patch];
+      // 单条大文本不可拆成几次真实 replace；需宿主另行提供字段文本暂存分片协议。
+      worldbookWire({v: 1, stage: 'append', transaction, offset, patches: chunk});
+    }
+  }
+  if (chunk.length) chunks.push(chunk);
+  return chunks;
+}
+async function commitWorldbook(before, entries) {
+  requireCapability('worldbook.replace');
+  before.checkSelection();
+  const patches = worldbookPatches(before,entries), chunks = worldbookPatchChunks(patches);
+  if (chunks.length > 256) fail('limit');
+  if (!patches.length) return false;
+  let transaction, committed = false;
+  try {
+    const started = worldbookReply(await request('worldbook.replace', worldbookWire({
+      v: 1, stage: 'begin', name: before.name, revision: before.revision, total: patches.length,
+    })), ['transaction']);
+    if (typeof started.transaction === 'string' && started.transaction.length > 0 &&
+        started.transaction.length <= 256 && !started.transaction.includes('\u0000')) transaction = started.transaction;
+    if (!transaction) fail('invalid');
+    let offset = 0;
+    for (const chunk of chunks) {
+      before.checkSelection();
+      const appended = worldbookReply(await request('worldbook.replace', worldbookWire({
+        v: 1, stage: 'append', transaction, offset, patches: chunk,
+      })), ['nextOffset']);
+      if (!Number.isSafeInteger(appended.nextOffset) || appended.nextOffset !== offset + chunk.length) fail('invalid');
+      offset = appended.nextOffset;
+    }
+    before.checkSelection();
+    const result = worldbookReply(await request('worldbook.replace', worldbookWire({
+      v: 1, stage: 'commit', transaction,
+    })), ['updated']);
+    if (typeof result.updated !== 'boolean') fail('invalid');
+    committed = true;
+    return result.updated;
+  } finally {
+    if (transaction && !committed) {
+      try {
+        const aborted = worldbookReply(await request('worldbook.replace', worldbookWire({v: 1, stage: 'abort', transaction})), ['aborted']);
+        if (typeof aborted.aborted !== 'boolean') fail('invalid');
+      } catch (_) { /* 原始失败优先；宿主还负责租约撤销后的暂存清理。 */ }
+    }
+  }
+}
+let worldbookTail = Promise.resolve();
+function worldbookMutation(work) {
+  requireCapability('worldbook.replace');
+  const pending = worldbookTail.then(() => { requireLive(); return work(); });
+  worldbookTail = pending.catch(() => {});
+  return pending;
+}
+function replaceWorldbookEntries(name, entries, method) {
   requireCapability('worldbook.replace');
   if (!validWorldbookName(name) || !Array.isArray(entries)) fail('invalid');
-  return request('worldbook.replace', { name, entries: entries.map(compactWorldbookEntry) });
+  const remembered = worldbookReads.get(entries), frozen = copyWorldbookEntries(entries);
+  let baseline = remembered;
+  if (!baseline && frozen.length) {
+    const markers = entries.map(entry => worldbookEntryReads.get(entry)).filter(Boolean);
+    const sources = new Set(markers.map(marker => marker.snapshot));
+    if (sources.size > 1) fail('stale');
+    const sourceSnapshot = sources.values().next().value;
+    if (sourceSnapshot) {
+      if (sourceSnapshot.name !== name) fail('stale');
+      baseline = sourceSnapshot;
+      for (let index = 0; index < baseline.entries.length; index++) {
+        const marker = worldbookEntryReads.get(entries[index]);
+        if (!marker || marker.snapshot !== baseline || marker.index !== index ||
+            frozen[index]?.uid !== baseline.entries[index].uid) fail('stale');
+      }
+    }
+  }
+  if (baseline && (baseline.name !== name ||
+      (baseline.method === 'worldbook.entries' && baseline.options.filter !== undefined &&
+       baseline.options.filter !== 'none'))) fail('unsupported');
+  return worldbookMutation(async () => {
+    const before = baseline ?? await readWorldbook(name,method);
+    await commitWorldbook(before,frozen);
+  });
+}
+async function replaceWorldbook(name, entries, options) {
+  await replaceWorldbookEntries(name,entries,'worldbook.get');
+}
+function updateWorldbookEntries(name, updater, method) {
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name) || typeof updater !== 'function') fail('invalid');
+  return worldbookMutation(async () => {
+    const before = await readWorldbook(name,method);
+    const updated = await updater(clone(before.entries));
+    await commitWorldbook(before,updated);
+    return exposeWorldbookRead(await readWorldbook(name,method));
+  });
 }
 async function updateWorldbookWith(name, updater, options) {
-  requireCapability('worldbook.replace');
-  if (typeof updater !== 'function') fail('invalid');
-  const current = await getWorldbook(name);
-  const updated = await updater(clone(current));
-  if (!Array.isArray(updated)) fail('invalid');
-  await replaceWorldbook(name, updated);
-  return updated;
+  return updateWorldbookEntries(name,updater,'worldbook.get');
 }
 function getCurrentCharPrimaryLorebook() {
   try { return getCharWorldbookNames('current').primary ?? null; } catch (_) { return null; }
 }
 async function setLorebookEntries(name, patches) {
-  if (!validWorldbookName(name) || !Array.isArray(patches)) fail('invalid');
-  const current = await getWorldbook(name);
-  const byUid = new Map();
-  for (const patch of patches) {
-    if (patch && typeof patch === 'object' && patch.uid !== undefined) byUid.set(patch.uid, patch);
-  }
-  const next = current.map(entry => {
-    const patch = byUid.get(entry.uid);
-    if (!patch) return entry;
-    const merged = { ...entry };
-    if (patch.comment !== undefined) merged.name = patch.comment;
-    if (patch.name !== undefined) merged.name = patch.name;
-    if (patch.content !== undefined) merged.content = patch.content;
-    if (patch.enabled !== undefined) merged.enabled = Boolean(patch.enabled);
-    if (patch.keys !== undefined || patch.key !== undefined) merged.keys = clone(patch.keys ?? patch.key);
-    if (patch.type !== undefined) merged.type = patch.type;
-    if (patch.position !== undefined) merged.position = normalizeWorldbookPosition(patch.position);
-    if (patch.depth !== undefined) merged.depth = patch.depth;
-    if (patch.order !== undefined) merged.order = patch.order;
-    return merged;
-  });
-  await replaceWorldbook(name, next);
-  return next;
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name)) fail('invalid');
+  const frozen = copyWorldbookEntries(patches);
+  const byUid = new Map(frozen.map(patch => [patch.uid,patch]));
+  return updateWorldbookEntries(name, current => {
+    // 未知 UID 不能被忽略并声称写入成功；结构变更需要独立宿主契约。
+    if (frozen.some(patch => !current.some(entry => entry.uid === patch.uid))) fail('unsupported');
+    return current.map(entry => {
+      const patch = byUid.get(entry.uid);
+      if (!patch) return entry;
+      const next = {...entry,...patch};
+      for (const key of ['strategy','position','recursion','effect']) {
+        if (patch[key] && typeof patch[key] === 'object' && !Array.isArray(patch[key]) &&
+            entry[key] && typeof entry[key] === 'object' && !Array.isArray(entry[key])) {
+          next[key] = merge(clone(entry[key]),patch[key]);
+        }
+      }
+      return next;
+    });
+  }, 'worldbook.entries');
+}
+async function appendWorldbookEntries(name, newEntries, method) {
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name) || !Array.isArray(newEntries)) fail('invalid');
+  if (newEntries.length > 1000) fail('limit');
+  const drafts = newEntries.map(entry => worldbookJson(entry));
+  if (drafts.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) fail('invalid');
+  if (new TextEncoder().encode(JSON.stringify(drafts)).length > 8 * 1024 * 1024) fail('limit');
+  const createdUids = [];
+  const worldbook = await updateWorldbookEntries(name, current => {
+    let uid = current.reduce((max,entry) => Math.max(max,entry.uid),-1);
+    const created = drafts.map(entry => {
+      if (!Number.isSafeInteger(++uid)) fail('limit');
+      createdUids.push(uid);
+      return {...entry,uid};
+    });
+    return [...current,...created];
+  }, method);
+  return {worldbook, new_entries: worldbook.filter(entry => createdUids.includes(entry.uid))};
 }
 async function createLorebookEntries(name, newEntries) {
-  if (!validWorldbookName(name) || !Array.isArray(newEntries)) fail('invalid');
-  const current = await getWorldbook(name);
-  let maxUid = current.reduce((acc, item) => Math.max(acc, Number.isSafeInteger(item?.uid) ? item.uid : -1), -1);
-  const createdUids = [];
-  const next = [...current];
-  for (const raw of newEntries) {
-    if (!raw || typeof raw !== 'object') continue;
-    const uid = ++maxUid;
-    createdUids.push(uid);
-    next.push({
-      uid,
-      name: String(raw.name ?? raw.comment ?? ''),
-      comment: String(raw.comment ?? raw.name ?? ''),
-      content: String(raw.content ?? ''),
-      enabled: raw.enabled !== false,
-      keys: Array.isArray(raw.keys ?? raw.key) ? clone(raw.keys ?? raw.key) : [],
-      type: raw.type ?? (raw.constant ? 'constant' : 'selective'),
-      position: normalizeWorldbookPosition(raw.position),
-      depth: raw.depth,
-      order: raw.order,
-    });
-  }
-  await replaceWorldbook(name, next);
-  return { entries: next, new_uids: createdUids };
+  const result = await appendWorldbookEntries(name,newEntries,'worldbook.entries');
+  return {entries: result.worldbook, new_uids: result.new_entries.map(entry => entry.uid)};
 }
 async function createLorebookEntry(name, fieldValues) {
   const result = await createLorebookEntries(name, [fieldValues ?? {}]);
   return result.new_uids[0] ?? 0;
 }
 async function deleteLorebookEntries(name, uids) {
-  if (!validWorldbookName(name) || !Array.isArray(uids)) fail('invalid');
-  const targets = new Set(uids);
-  const current = await getWorldbook(name);
-  const next = current.filter(entry => !targets.has(entry.uid));
-  const deleted = next.length !== current.length;
-  if (deleted) await replaceWorldbook(name, next);
-  return { entries: next, delete_occurred: deleted };
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name) || !Array.isArray(uids) ||
+      uids.some(uid => !Number.isSafeInteger(uid) || uid < 0)) fail('invalid');
+  const targets = new Set(uids), current = await getLorebookEntries(name);
+  if (current.some(entry => targets.has(entry.uid))) fail('unsupported');
+  return {entries: current, delete_occurred: false};
 }
 async function deleteLorebookEntry(name, uid) {
   const result = await deleteLorebookEntries(name, [uid]);
   return result.delete_occurred;
 }
 async function replaceLorebookEntries(name, entries) {
-  await replaceWorldbook(name, entries);
+  await replaceWorldbookEntries(name,entries,'worldbook.entries');
 }
 async function updateLorebookEntriesWith(name, updater) {
-  return updateWorldbookWith(name, updater);
+  return updateWorldbookEntries(name,updater,'worldbook.entries');
 }
-async function createWorldbookEntries(name, newEntries) {
-  const result = await createLorebookEntries(name, newEntries);
-  const createdSet = new Set(result.new_uids);
-  return { worldbook: result.entries, new_entries: result.entries.filter(e => createdSet.has(e.uid)) };
+async function createWorldbookEntries(name, newEntries, options) {
+  return appendWorldbookEntries(name,newEntries,'worldbook.get');
 }
 async function deleteWorldbookEntries(name, predicate) {
+  requireCapability('worldbook.replace');
   if (typeof predicate !== 'function') fail('invalid');
-  const current = await getWorldbook(name);
-  const deleted = [], kept = [];
-  for (const entry of current) {
-    if (predicate(clone(entry))) deleted.push(entry); else kept.push(entry);
-  }
-  if (deleted.length) await replaceWorldbook(name, kept);
-  return { worldbook: kept, deleted_entries: deleted };
+  const current = await getWorldbook(name), deleted = current.filter(entry => predicate(clone(entry)));
+  // 删除/重排必须有明确宿主 UID 结构写能力，不能被字段差量静默丢弃。
+  if (deleted.length) fail('unsupported');
+  return {worldbook: current, deleted_entries: []};
 }
 const sharedGlobals = new Map();
 function initializeGlobal(name, value) {
@@ -1241,7 +1480,7 @@ const api = {
   injectPrompts, uninjectPrompts, substitudeMacros, substituteMacros: substitudeMacros,
   triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   triggerSlashWithResult: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
-  getLorebookEntries: (name, options = {}) => request('worldbook.entries',{ name, options }),
+  getLorebookEntries,
   getLorebookSettings: () => request('worldbook.settings'),
   getCharLorebooks: (options = {}) => request('worldbook.character',{ options }),
   getLorebooks: getWorldbookNames,

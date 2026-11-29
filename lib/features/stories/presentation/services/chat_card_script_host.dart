@@ -293,8 +293,8 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     for (final name in ['get', 'entries', 'character'])
       'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
     'resource.worldbook.settings': 'partial',
-    // The existing catalog repository has no final lease-aware publication hook.
-    // Do not advertise the legacy lossy replace path as a real capability.
+    // Field writes require the existing explicit write grant and confirmation;
+    // transport staging adds no global resource permission.
     'resource.worldbook.replace': chat.resources != null &&
             _token != null &&
             confirmWorldbookReplace != null
@@ -624,6 +624,8 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
   Future<void>? _worldbookPreparation;
   bool _worldbooksInvalidated = false;
   int _worldbookUpdatesInFlight = 0;
+  int _worldbookChangeCount = 0;
+  final _worldbookTransactions = <String, _CardWorldbookTransaction>{};
   bool _listeningForSelection = false;
   /// 从 nyx.sqlite 预读取当前会话的卡片 localStorage 快照，供首帧同步注入。
   Future<void> prepareStorage() => _storagePreparation ??= _prepareStorage();
@@ -687,9 +689,12 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     var pending = true;
     try {
       _resourceChanges = repository.changes.listen(
-        (_) => _invalidateWorldbooks(),
-        onError: (Object _) => _invalidateWorldbooks(),
-        onDone: _invalidateWorldbooks,
+        (_) {
+          _worldbookChangeCount++;
+          _invalidateWorldbooks();
+        },
+        onError: (Object _) => _invalidateWorldbooks(force: true),
+        onDone: () => _invalidateWorldbooks(force: true),
       );
       chat.addListener(_checkWorldbookSelection);
       _listeningForSelection = true;
@@ -708,14 +713,20 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
   }
 
   void _checkWorldbookSelection() {
-    if (_worldbookScopeCurrent?.call() == false) _invalidateWorldbooks();
+    if (_worldbookScopeCurrent?.call() == false) {
+      _invalidateWorldbooks(force: true);
+    }
   }
 
-  void _invalidateWorldbooks() {
-    if (!_current() || _worldbooksInvalidated || _worldbookUpdatesInFlight > 0) {
+  void _invalidateWorldbooks({bool force = false}) {
+    if (!_current() || _worldbooksInvalidated ||
+        (!force && _worldbookUpdatesInFlight > 0)) {
       return;
     }
     _worldbooksInvalidated = true;
+    for (final transaction in _worldbookTransactions.values.toList()) {
+      _closeWorldbookTransaction(transaction);
+    }
     _worldbookReader = null;
     onResourcesChanged?.call();
   }
@@ -753,6 +764,9 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     _generationCoordinator?.close();
     for (final request in _requests) {
       request.revoke();
+    }
+    for (final transaction in _worldbookTransactions.values.toList()) {
+      _closeWorldbookTransaction(transaction);
     }
     _worldbookReader = null;
     _worldbookScopeCurrent = null;
@@ -855,12 +869,127 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     }
   }
 
+  Future<Object?> _stageWorldbook(
+    Map<String, Object?> params, {
+    required String documentId,
+    required int messageIndex,
+    required ChatMessageRecord source,
+    required CompatibilityScriptLease? nativeLease,
+    required bool Function() requestCurrent,
+    required Future<void> revoked,
+  }) async {
+    if (params['v'] != 1) KernelProtocol.fail(KernelError.invalid);
+    final stage = params['stage'];
+    final document = nativeLease == null ? null :
+        chatCardEventDocumentIdentity(nativeLease.identity);
+    if (stage == 'begin') {
+      KernelProtocol.keys(params, const {'v', 'stage', 'name', 'revision', 'total'});
+      final name = params['name'];
+      final revision = params['revision'];
+      final total = params['total'];
+      if (name is! String || !ChatCardWorldbookReader.isValidName(name) ||
+          revision is! String || revision.isEmpty || revision.length > 128 ||
+          total is! int || total < 0) KernelProtocol.fail(KernelError.invalid);
+      if (total > ChatCardWorldbookPatch.maxSparseEntries) KernelProtocol.fail(KernelError.limit);
+      final reader = await _requireWorldbookReader(requestCurrent);
+      final baseline = reader.bookAtRevision(name, revision);
+      final catalogRevision = reader.catalogRevision;
+      if (baseline.entries.length > ChatCardWorldbookPatch.maxSparseEntries) {
+        KernelProtocol.fail(KernelError.limit);
+      }
+      if (_worldbookTransactions.length >= 4 || _worldbookTransactions.values
+          .any((item) => item.documentId == documentId)) throw StateError('busy');
+      final transaction = _CardWorldbookTransaction(
+        id: newOpaqueId(), documentId: documentId, document: document,
+        messageIndex: messageIndex, name: name, revision: revision, total: total,
+        scopeCurrent: () => _worldbookScopeCurrent?.call() == true &&
+            identical(_worldbookReader, reader) && reader.catalogRevision == catalogRevision &&
+            _sourceMatches(messageIndex, source),
+      );
+      _worldbookTransactions[transaction.id] = transaction;
+      void checkSource() {
+        if (!transaction.isCurrent()) _closeWorldbookTransaction(transaction);
+      }
+      chat.addListener(checkSource);
+      transaction.stopWatching = () => chat.removeListener(checkSource);
+      transaction.timer = Timer(_CardWorldbookTransaction.lifetime,
+          () => _closeWorldbookTransaction(transaction));
+      _watchWorldbookRequest(transaction, nativeLease);
+      return {'transaction': transaction.id};
+    }
+    if (stage != 'append' && stage != 'commit' && stage != 'abort') {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    KernelProtocol.keys(params, stage == 'append'
+        ? const {'v', 'stage', 'transaction', 'offset', 'patches'}
+        : const {'v', 'stage', 'transaction'});
+    final id = params['transaction'];
+    if (id is! String || id.isEmpty || id.length > 128) KernelProtocol.fail(KernelError.invalid);
+    final transaction = _worldbookTransactions[id];
+    if (transaction == null) {
+      if (stage == 'abort') return {'aborted': false};
+      KernelProtocol.fail(KernelError.stale);
+    }
+    if (transaction.documentId != documentId || transaction.document != document ||
+        transaction.messageIndex != messageIndex) KernelProtocol.fail(KernelError.denied);
+    if (!transaction.isCurrent()) {
+      _closeWorldbookTransaction(transaction);
+      KernelProtocol.fail(KernelError.stale);
+    }
+    _watchWorldbookRequest(transaction, nativeLease);
+    if (stage == 'abort') {
+      _closeWorldbookTransaction(transaction);
+      return {'aborted': true};
+    }
+    if (transaction.committing) KernelProtocol.fail(KernelError.stale);
+    try {
+      if (stage == 'append') {
+        final offset = params['offset'];
+        final patches = params['patches'];
+        if (offset is! int || patches is! List<Object?>) KernelProtocol.fail(KernelError.invalid);
+        transaction.append(offset, patches);
+        return {'nextOffset': transaction.patches.length};
+      }
+      if (transaction.patches.length != transaction.total) KernelProtocol.fail(KernelError.invalid);
+      transaction.committing = true;
+      // Pass a snapshot: a timer or source revoke may clear the staging buffer.
+      return await _replaceWorldbook(
+        {'name': transaction.name, 'entries': List.of(transaction.patches)},
+        () => transaction.isCurrent() && requestCurrent(),
+        Future.any<void>([revoked, transaction.closed.future]),
+        expectedRevision: transaction.revision,
+      );
+    } catch (_) {
+      _closeWorldbookTransaction(transaction);
+      rethrow;
+    } finally {
+      if (stage == 'commit') _closeWorldbookTransaction(transaction);
+    }
+  }
+
+  void _watchWorldbookRequest(
+    _CardWorldbookTransaction transaction, CompatibilityScriptLease? lease,
+  ) {
+    if (lease == null) return;
+    // A successful transport call ends normally; it does not revoke its draft.
+    unawaited(lease.ended.then<void>((reason) {
+      if (reason != null) _closeWorldbookTransaction(transaction);
+    }));
+  }
+
+  void _closeWorldbookTransaction(_CardWorldbookTransaction transaction) {
+    if (!identical(_worldbookTransactions[transaction.id], transaction)) return;
+    _worldbookTransactions.remove(transaction.id);
+    transaction.close();
+  }
+
   Future<Object?> _replaceWorldbook(
     Map<String, Object?> params,
     bool Function() requestCurrent,
-    Future<void> revoked,
-  ) async {
-    _keys(params, const {'name', 'entries'});
+    Future<void> revoked, {
+    String? expectedRevision,
+  }) async {
+    KernelProtocol.keys(params, const {'name', 'entries'});
     final confirm = confirmWorldbookReplace;
     final token = _token;
     final session = _session;
@@ -876,61 +1005,54 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         rawEntries is! List) {
       throw StateError('invalid');
     }
-    final reader = await _requireWorldbookReader(requestCurrent);
-    final book = reader.bookForName(name);
-    if (book == null) throw StateError('unavailable');
-    final baseline = await reader.getWorldbook(name, requestCurrent: requestCurrent);
-    _check(requestCurrent);
-    final incoming = <int, Map<String, Object?>>{};
-    for (final item in rawEntries) {
-      if (item is! Map) throw StateError('invalid');
-      final map = KernelProtocol.object(item);
-      final uid = map['uid'];
-      if (uid is! int || incoming.containsKey(uid)) {
-        throw StateError('invalid');
-      }
-      incoming[uid] = map;
-    }
-    final fullEntries = <Object?>[
-      for (final original in baseline)
-        _mergeWorldbookDto(original, incoming[original['uid']] ?? const {}),
-    ];
-    final catalog = await repository.read();
-    _check(requestCurrent);
-    final books = catalog.worldbooks.where((item) => item.id == book.id).toList();
-    if (books.length != 1) throw StateError('unavailable');
-    var confirmed = false;
-    final patch = ChatCardWorldbookPatch(
-      repository: repository,
-      currentContextIdentity: () => token,
-      currentSelection: () => session.resources,
-      isCurrent: () => _current(),
-      publishGuarded: ({required expectedCatalogRevision, required checkCurrent, required update}) async {
-        checkCurrent();
-        if (!confirmed) throw StateError('denied');
-        return update();
-      },
-    );
-    final edit = await patch.prepare(
-      contextIdentity: token,
-      selection: session.resources,
-      bookId: book.id,
-      expectedCatalogRevision: catalog.revision,
-      expectedBookRevision: books.single.revision,
-      entries: fullEntries,
-      requestCurrent: requestCurrent,
-    );
-    _check(requestCurrent);
-    confirmed = await confirm(edit, isCurrent: requestCurrent, revoked: revoked);
-    _check(requestCurrent);
-    final approval = patch.approve(edit, confirmedSharedMutation: confirmed);
-    _worldbookUpdatesInFlight++;
     try {
-      final result = await patch.commit(edit, approval: approval);
-      _check(requestCurrent);
-      final saved = result.worldbooks.where((item) => item.id == book.id).firstOrNull;
-      if (saved != null) reader.replaceCachedBook(name, saved);
-      return {'updated': result.revision > catalog.revision};
+      final reader = await _requireWorldbookReader(requestCurrent);
+      final book = reader.bookAtRevision(name, expectedRevision ?? reader.revisionForName(name));
+      final catalogRevision = reader.catalogRevision;
+      bool current() => requestCurrent() && _worldbookScopeCurrent?.call() == true &&
+          identical(_worldbookReader, reader) && reader.catalogRevision == catalogRevision;
+      final patch = ChatCardWorldbookPatch(
+        repository: repository,
+        currentContextIdentity: () => _token,
+        currentSelection: () => session.resources,
+        isCurrent: () => _current(),
+        publishGuarded: ({required expectedCatalogRevision, required checkCurrent, required update}) => update(),
+      );
+      final edit = await patch.prepareSparse(
+        contextIdentity: token,
+        selection: session.resources,
+        baseline: book,
+        expectedCatalogRevision: catalogRevision,
+        patches: rawEntries,
+        requestCurrent: current,
+        allowAppend: expectedRevision != null,
+      );
+      if (!edit.hasChanges) return {'updated': false};
+      final confirmed = await confirm(edit, isCurrent: current, revoked: revoked);
+      final approval = patch.approve(edit, confirmedSharedMutation: confirmed);
+      final observedChanges = _worldbookChangeCount;
+      var published = false;
+      _worldbookUpdatesInFlight++;
+      try {
+        final result = await patch.commit(edit, approval: approval);
+        published = true;
+        final saved = result.worldbooks.where((item) => item.id == book.id).single;
+        if (_worldbookScopeCurrent?.call() == true && identical(_worldbookReader, reader)) {
+          reader.replaceCachedBook(name, saved, catalogRevision: result.revision);
+          for (final pending in _worldbookTransactions.values.toList()) {
+            if (!pending.isCurrent()) _closeWorldbookTransaction(pending);
+          }
+        }
+        // A stale transport may drop this ACK; the resource is already committed.
+        return {'updated': true};
+      } finally {
+        await Future<void>(() {});
+        _worldbookUpdatesInFlight--;
+        // Suppress at most our own catalog notice, not a second writer's.
+        if (_worldbookChangeCount - observedChanges > (published ? 1 : 0)) {
+          _invalidateWorldbooks(force: true);
+        }
+      }
     } on KernelFailure catch (failure) {
       throw StateError(failure.code.name);
     } on ResourceCatalogException catch (failure) {
@@ -944,65 +1066,8 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       rethrow;
     } on Object {
       throw StateError('unavailable');
-    } finally {
-      await Future<void>(() {});
-      _worldbookUpdatesInFlight--;
     }
   }
-
-  /// Merge a compact card-script DTO onto one complete public reader DTO.
-  /// The strict patch still validates exact shape, UIDs, order and all fields.
-  static Map<String, Object?> _mergeWorldbookDto(
-    Map<String, Object?> baseline,
-    Map<String, Object?> incoming,
-  ) {
-    final result = <String, Object?>{};
-    for (final entry in baseline.entries) {
-      result[entry.key] = _copyWorldbookValue(entry.value);
-    }
-    final title = incoming['name'] ?? incoming['comment'];
-    if (title is String) result['name'] = title;
-    final content = incoming['content'];
-    if (content is String) result['content'] = content;
-    final enabled = incoming['enabled'];
-    if (enabled is bool) result['enabled'] = enabled;
-    final strategy = result['strategy'];
-    if (strategy is Map<String, Object?>) {
-      final keys = incoming['keys'] ?? incoming['key'];
-      if (keys is List<Object?>) {
-        strategy['keys'] = List<Object?>.unmodifiable(keys);
-      }
-      final type = incoming['type'];
-      if (type is String && const {'constant', 'selective', 'vectorized'}.contains(type)) {
-        strategy['type'] = type;
-      }
-    }
-    final position = result['position'];
-    if (position is Map<String, Object?>) {
-      final incomingPosition = incoming['position'];
-      if (incomingPosition is String) {
-        position['type'] = incomingPosition;
-      } else if (incomingPosition is Map) {
-        final map = Map<String, Object?>.from(incomingPosition);
-        for (final key in position.keys) {
-          if (map.containsKey(key)) position[key] = _copyWorldbookValue(map[key]);
-        }
-      }
-      final depth = incoming['depth'];
-      if (depth is int) position['depth'] = depth;
-      final order = incoming['order'];
-      if (order is int) position['order'] = order;
-    }
-    return result;
-  }
-
-  static Object? _copyWorldbookValue(Object? value) => switch (value) {
-    final Map<String, Object?> map => map.map(
-      (key, item) => MapEntry(key, _copyWorldbookValue(item)),
-    ),
-    final List<Object?> list => list.map(_copyWorldbookValue).toList(),
-    _ => value,
-  };
 
   /// The explicit allowlist excludes provider settings, credentials, global
   /// variables and plugin grants. Message indices are the canonical stream's
@@ -1074,9 +1139,16 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     if (_requests.length >= 16) throw StateError('busy');
     _validateDocument(request.documentId);
     final session = _session!;
-    if (request._nativeLease != null &&
-        request._nativeLease.identity.sessionId != session.id) {
-      throw StateError('stale');
+    final nativeIdentity = request._nativeLease?.identity;
+    if (nativeIdentity != null) {
+      if (nativeIdentity.sessionId != session.id) throw StateError('stale');
+      final document = chatCardEventDocumentIdentity(nativeIdentity);
+      for (final transaction in _worldbookTransactions.values.toList()) {
+        if (transaction.document?.frameId == document.frameId &&
+            transaction.document != document) {
+          _closeWorldbookTransaction(transaction);
+        }
+      }
     }
     final source = session.messageStream.messageAt(request.messageIndex);
     if (source == null) throw StateError('stale');
@@ -1267,6 +1339,9 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
   }
 
   void revokeEventDocument(ChatCardEventDocumentIdentity identity) {
+    for (final transaction in _worldbookTransactions.values.toList()) {
+      if (transaction.document == identity) _closeWorldbookTransaction(transaction);
+    }
     _eventAdapter?.revokeDocument(identity);
     if (_eventDocuments[identity.frameId] == identity) {
       _eventDocuments.remove(identity.frameId);
@@ -1384,12 +1459,20 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         if (requestCurrent == null || confirmWorldbookReplace == null) {
           throw StateError('unavailable');
         }
-        return _replaceWorldbook(
-          _safe(params),
-          requestCurrent,
-          requestRevoked ?? Future<void>.value(),
-        );
+        final input = _safe(params);
+        final revoked = requestRevoked ?? Future<void>.value();
+        if (input.containsKey('v')) {
+          return _stageWorldbook(input, documentId: documentId,
+              messageIndex: messageIndex, source: source, nativeLease: nativeLease,
+              requestCurrent: requestCurrent, revoked: revoked);
+        }
+        return _replaceWorldbook(input, requestCurrent, revoked);
       case 'worldbook.entries':
+        if (params.containsKey('offset')) {
+          if (requestCurrent == null) throw StateError('unavailable');
+          return _getLegacyWorldbookPage(_safe(params), requestCurrent);
+        }
+        return _readWorldbooks(method, _safe(params), requestCurrent);
       case 'worldbook.character':
       case 'worldbook.settings':
         return _readWorldbooks(method, _safe(params), requestCurrent);
@@ -1961,6 +2044,44 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       _storageNeedsReset = true;
       rethrow;
     }
+  }
+
+  Future<Map<String, Object?>> _getLegacyWorldbookPage(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    KernelProtocol.keys(params, params.containsKey('revision')
+        ? const {'name', 'options', 'offset', 'revision'}
+        : const {'name', 'options', 'offset'});
+    final name = params['name'];
+    final offset = params['offset'];
+    final revision = params['revision'];
+    final options = _map(params['options']);
+    _keys(options, const {'filter'});
+    final filter = options['filter'];
+    if (name is! String || !ChatCardWorldbookReader.isValidName(name) ||
+        offset is! int || offset < 0 || offset > ChatCardWorldbookReader.maxBookEntries ||
+        (params.containsKey('revision') &&
+            (revision is! String || revision.isEmpty || revision.length > 128)) ||
+        (options.containsKey('filter') && filter != 'none' && filter is! Map<String, Object?>)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    final reader = await _requireWorldbookReader(requestCurrent);
+    final book = reader.bookForName(name);
+    if (book == null) KernelProtocol.fail(KernelError.unavailable);
+    final entries = _lorebookEntries(book);
+    final page = await reader.getProjectedPage(name,
+        entries: filter is Map<String, Object?>
+            ? entries.where((entry) => filter.entries.every((condition) =>
+                entry.containsKey(condition.key) && jsonEncode(_canonical(entry[condition.key])) ==
+                    jsonEncode(_canonical(condition.value)))).toList()
+            : entries,
+        options: _canonical(options) as Map<String, Object?>,
+        offset: offset, revision: revision as String?, requestCurrent: requestCurrent);
+    await Future<void>(() {});
+    _check(requestCurrent);
+    if (_worldbookScopeCurrent?.call() != true) throw StateError('stale');
+    return page;
   }
 
   Future<Object?> _readWorldbooks(
@@ -2692,6 +2813,70 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     }
     if (value is List) return value.map(_canonical).toList(growable: false);
     return value;
+  }
+}
+
+/// Bounded in-memory draft. Chunks never reach the resource catalog.
+final class _CardWorldbookTransaction {
+  _CardWorldbookTransaction({
+    required this.id,
+    required this.documentId,
+    required this.document,
+    required this.messageIndex,
+    required this.name,
+    required this.revision,
+    required this.total,
+    required this.scopeCurrent,
+  });
+
+  static const lifetime = Duration(seconds: 30);
+  final String id;
+  final String documentId;
+  final ChatCardEventDocumentIdentity? document;
+  final int messageIndex;
+  final String name;
+  final String revision;
+  final int total;
+  final bool Function() scopeCurrent;
+  final patches = <Map<String, Object?>>[];
+  final _uids = <int>{};
+  final _age = Stopwatch()..start();
+  final closed = Completer<void>();
+  Timer? timer;
+  void Function()? stopWatching;
+  bool committing = false;
+  int _bytes = 2;
+  int _chunks = 0;
+
+  bool isCurrent() {
+    if (closed.isCompleted || _age.elapsed >= lifetime) return false;
+    try {
+      return scopeCurrent();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void append(int offset, List<Object?> values) {
+    if (offset != patches.length || values.isEmpty || offset + values.length > total) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    if (++_chunks > 256) KernelProtocol.fail(KernelError.limit);
+    for (final patch in ChatCardWorldbookPatch.freezeSparse(values)) {
+      if (!_uids.add(patch['uid']! as int)) KernelProtocol.fail(KernelError.invalid);
+      _bytes += utf8.encode(jsonEncode(patch)).length + (patches.isEmpty ? 0 : 1);
+      if (_bytes > ChatCardWorldbookPatch.maxSparseBytes) KernelProtocol.fail(KernelError.limit);
+      patches.add(patch);
+    }
+  }
+
+  void close() {
+    if (closed.isCompleted) return;
+    timer?.cancel();
+    stopWatching?.call();
+    stopWatching = null;
+    patches.clear();
+    closed.complete();
   }
 }
 

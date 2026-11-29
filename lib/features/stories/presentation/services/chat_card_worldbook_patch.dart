@@ -1,9 +1,13 @@
 // 为角色卡世界书编辑准备无损草稿，并要求共享确认与可信最终发布门禁。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:nyx/domain/models/prompt_role.dart';
+import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_limits.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_rules.dart';
@@ -12,15 +16,6 @@ import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_map
 
 import '../../domain/models/chat_resource_selection.dart';
 
-/// Trusted native integration only. Hold the catalog publication boundary,
-/// compare [expectedCatalogRevision], and enforce [checkCurrent] at the actual
-/// publication point while invoking [update] exactly once. The latter calls the
-/// real ResourceCatalogRepository.update with the captured book revision (CAS).
-///
-/// The existing local repository CANNOT meet this contract: its queued file IO
-/// has no final cancellation hook. Checking before/after `await update()` is NOT
-/// an implementation of this contract. Leave the callback absent, and keep
-/// worldbook.replace disabled, until repository/host integration supplies it.
 /// Trusted UI confirmation for one exact prepared worldbook edit. The user
 /// must see the complete before/after entry DTOs and explicitly accept that
 /// a shared catalog resource will change.
@@ -30,6 +25,8 @@ typedef ChatCardWorldbookConfirm = FutureOr<bool> Function(
   required Future<void> revoked,
 });
 
+/// Trusted publication integration must invoke update exactly once; the
+/// repository enforces the synchronous request gate and the two CAS revisions.
 typedef ChatCardWorldbookGuardedPublisher =
     Future<ResourceCatalogSnapshot> Function({
       required int expectedCatalogRevision,
@@ -106,6 +103,68 @@ final class ChatCardWorldbookPatch {
     );
   }
 
+  static const maxSparseBytes = 8 * 1024 * 1024;
+  static const maxSparseEntries = 1000;
+  static const maxSparseEntryBytes = 192 * 1024;
+
+  /// Freeze every untrusted record against the unchanged per-frame JSON budget;
+  /// the host-owned aggregate is separately bounded and never re-sent as a frame.
+  static List<Map<String, Object?>> freezeSparse(Iterable<Object?> patches) {
+    final result = <Map<String, Object?>>[];
+    var bytes = 2;
+    final uids = <int>{};
+    for (final raw in patches) {
+      final value = KernelProtocol.object(raw);
+      final uid = value['uid'];
+      if (uid is! int || uid < 0 || !uids.add(uid)) {
+        KernelProtocol.fail(KernelError.invalid);
+      }
+      final size = utf8.encode(jsonEncode(value)).length;
+      bytes += size + (result.isEmpty ? 0 : 1);
+      if (size > maxSparseEntryBytes || bytes > maxSparseBytes ||
+          result.length >= maxSparseEntries) {
+        KernelProtocol.fail(KernelError.limit);
+      }
+      result.add(value);
+    }
+    return List.unmodifiable(result);
+  }
+
+  /// Sparse field updates use the exact frozen reader book, not a freshly read
+  /// revision attached to an old DTO. Neither planning nor chunk admission writes.
+  Future<ChatCardWorldbookPreparedEdit> prepareSparse({
+    required Object contextIdentity,
+    required ChatResourceSelection selection,
+    required Worldbook baseline,
+    required int expectedCatalogRevision,
+    required Iterable<Object?> patches,
+    required bool Function() requestCurrent,
+    bool allowAppend = false,
+  }) async {
+    void check() => _check(contextIdentity, selection, requestCurrent);
+    check();
+    if (!KernelProtocol.revision(expectedCatalogRevision) ||
+        !KernelProtocol.revision(baseline.revision)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    if (selection.characterWorldbookId != baseline.id &&
+        !selection.worldbookIds.contains(baseline.id)) {
+      KernelProtocol.fail(KernelError.denied);
+    }
+    final payload = freezeSparse(patches);
+    final snapshot = await repository.read();
+    check();
+    final books = snapshot.worldbooks.where((book) => book.id == baseline.id);
+    if (snapshot.revision != expectedCatalogRevision || books.length != 1 ||
+        books.single != baseline) {
+      _conflict();
+    }
+    final after = _mapSparse(baseline, payload, allowAppend: allowAppend);
+    check();
+    return ChatCardWorldbookPreparedEdit._(this, contextIdentity, selection,
+        expectedCatalogRevision, baseline, after, requestCurrent);
+  }
+
   /// Call ONLY from trusted UI after displaying this exact draft and explicitly
   /// confirming that the selected shared book affects other sessions too.
   /// Never derive this boolean from script JSON or an existing read permission.
@@ -166,11 +225,11 @@ final class ChatCardWorldbookPatch {
             expectedRevision: edit.catalogRevision,
             checkCurrent: check,
           );
-          check();
+          // The repository checked the lease synchronously at publication.
+          // A returned snapshot is committed, even if its transport now closes.
           return updated!;
         },
       );
-      check();
       // Do not accept a publisher's fabricated success without the CAS result.
       if (!invoked || !identical(updated, result)) {
         KernelProtocol.fail(KernelError.unavailable);
@@ -248,6 +307,240 @@ final class ChatCardWorldbookApproval {
   final ChatCardWorldbookPreparedEdit _edit;
   bool _revoked = false;
   void revoke() => _revoked = true;
+}
+
+Worldbook _mapSparse(
+  Worldbook before,
+  List<Map<String, Object?>> payload, {
+  required bool allowAppend,
+}) {
+  _checkProvenance(before);
+  final original = KernelResourceDtoMapper.worldbookEntries(before);
+  final byUid = <int, Map<String, Object?>>{};
+  final additions = <(int, Map<String, Object?>)>[];
+  var maxUid = -1;
+  for (final dto in original) {
+    final uid = dto['uid']! as int;
+    if (uid > maxUid) maxUid = uid;
+  }
+  for (final patch in payload) {
+    final uid = patch['uid']! as int;
+    if (!patch.containsKey('create')) {
+      if (additions.isNotEmpty) KernelProtocol.fail(KernelError.invalid);
+      byUid[uid] = patch;
+      continue;
+    }
+    if (!allowAppend) KernelProtocol.fail(KernelError.unavailable);
+    KernelProtocol.keys(patch, const {'uid', 'create'});
+    final fields = patch['create'];
+    if (uid <= maxUid || fields is! Map<String, Object?>) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    maxUid = uid;
+    additions.add((uid, fields));
+  }
+  if (before.entries.length + additions.length > ResourceCatalogLimits.entries) {
+    KernelProtocol.fail(KernelError.limit);
+  }
+  final entries = <WorldbookEntry>[];
+  final expected = <Map<String, Object?>>[];
+  for (var index = 0; index < original.length; index++) {
+    final dto = original[index];
+    final patch = byUid.remove(dto['uid']);
+    final next = patch == null ? dto : _mergeSparse(dto, patch);
+    entries.add(patch == null ? before.entries[index] :
+        _entry(before.entries[index], dto, next));
+    expected.add(next);
+  }
+  if (byUid.isNotEmpty) KernelProtocol.fail(KernelError.invalid);
+  final source = additions.isEmpty ? before.source :
+      _appendEntries(before, additions, entries, expected);
+  final after = Worldbook(id: before.id, name: before.name, entries: entries,
+      source: source, revision: before.revision);
+  switch (checkWorldbook(after)) {
+    case WorldbookProblem.invalid:
+      KernelProtocol.fail(KernelError.invalid);
+    case WorldbookProblem.tooLarge:
+      KernelProtocol.fail(KernelError.limit);
+    case null:
+      if (!_same(KernelResourceDtoMapper.worldbookEntries(after), expected)) {
+        KernelProtocol.fail(KernelError.invalid);
+      }
+      return after;
+  }
+}
+
+/// Persist newly assigned compatibility UIDs without taking raw ST JSON from
+/// scripts. Extend the original source in its existing map/list representation;
+/// previous source entries, keys, and wrappers are left intact.
+WorldbookSource _appendEntries(
+  Worldbook before,
+  List<(int, Map<String, Object?>)> additions,
+  List<WorldbookEntry> entries,
+  List<Map<String, Object?>> expected,
+) {
+  final prior = before.source;
+  final root = prior == null
+      ? <String, dynamic>{'name': before.name, 'entries': <String, dynamic>{}}
+      : readWorldbookDocument(prior.document);
+  final rawEntries = stWorldbookIn(root)?['entries'];
+  if (rawEntries is! Map<String, dynamic> && rawEntries is! List<dynamic>) {
+    KernelProtocol.fail(KernelError.unavailable);
+  }
+  final defaults = KernelResourceDtoMapper.worldbookEntries(Worldbook(
+    id: before.id, name: before.name, entries: [WorldbookEntry(id: 'default')],
+  )).single;
+  for (final (uid, fields) in additions) {
+    if (fields['name'] is! String || fields['content'] is! String ||
+        fields.keys.any((key) => key == 'uid' || !defaults.containsKey(key))) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    final raw = <String, Object?>{};
+    final String sourceKey;
+    if (rawEntries is List<dynamic>) {
+      sourceKey = '${rawEntries.length}';
+      raw['id'] = uid;
+      raw['enabled'] = true;
+      raw['position'] = 'before_char';
+      raw['keys'] = const <String>[];
+      rawEntries.add(raw);
+    } else {
+      final map = rawEntries as Map<String, dynamic>;
+      var key = '$uid';
+      for (var suffix = 1; map.containsKey(key); suffix++) {
+        key = 'nyx-$uid-$suffix';
+      }
+      sourceKey = key;
+      raw['uid'] = uid;
+      raw['disable'] = false;
+      raw['position'] = 0;
+      raw['key'] = const <String>[];
+      map[key] = raw;
+    }
+    final blank = WorldbookEntry(
+      id: newOpaqueId(),
+      compatibility: WorldbookEntryCompatibility(
+        document: jsonEncode(raw), sourceKey: sourceKey,
+      ),
+    );
+    final baseline = <String, Object?>{...defaults, 'uid': uid};
+    final dto = _mergeSparse(baseline, fields);
+    entries.add(_entry(blank, baseline, dto));
+    expected.add(dto);
+  }
+  final document = jsonEncode(root);
+  // Preserve the original source's validation limits, including its node bound.
+  readWorldbookDocument(document);
+  return WorldbookSource(document: document, projectedName: prior?.projectedName ?? before.name);
+}
+
+/// Only public fields are accepted. Native source/extra are never script input.
+Map<String, Object?> _mergeSparse(
+  Map<String, Object?> before, Map<String, Object?> patch,
+) {
+  const aliases = {
+    'comment', 'keys', 'key', 'type', 'constant', 'depth', 'order',
+    'filters', 'filter', 'logic', 'scan_depth', 'exclude_recursion',
+    'prevent_recursion', 'delay_until_recursion', 'sticky', 'cooldown', 'delay',
+  };
+  if (patch.keys.any((key) => !before.containsKey(key) && !aliases.contains(key))) {
+    KernelProtocol.fail(KernelError.unavailable);
+  }
+  Map<String, Object?> merge(Map<String, Object?> base, Map<String, Object?> value) {
+    final result = <String, Object?>{...base};
+    for (final item in value.entries) {
+      if (!base.containsKey(item.key)) KernelProtocol.fail(KernelError.invalid);
+      final old = base[item.key];
+      if (old is Map<String, Object?>) {
+        if (item.value is! Map<String, Object?>) KernelProtocol.fail(KernelError.invalid);
+        result[item.key] = merge(old, item.value! as Map<String, Object?>);
+      } else {
+        result[item.key] = item.value;
+      }
+    }
+    return result;
+  }
+  final modern = <String, Object?>{
+    for (final item in patch.entries)
+      if (before.containsKey(item.key) && item.key != 'position') item.key: item.value,
+  };
+  final position = patch['position'];
+  if (patch.containsKey('position')) {
+    if (position is String) {
+      if (position.startsWith('at_depth_as_')) {
+        modern['position'] = {'type': 'at_depth', 'role': position.substring(12)};
+      } else {
+        modern['position'] = {'type': position};
+      }
+    } else {
+      modern['position'] = position;
+    }
+  }
+  final result = merge(before, modern);
+  void put(String key, Object? value) {
+    if (modern.containsKey(key) && !_same(modern[key], value)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    result[key] = value;
+  }
+  void nested(String parent, String key, Object? value) {
+    final fields = result[parent]! as Map<String, Object?>;
+    final supplied = modern[parent];
+    if (supplied is Map && supplied.containsKey(key) && !_same(supplied[key], value)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    result[parent] = {...fields, key: value};
+  }
+  void alias(String first, String second, void Function(Object?) apply) {
+    if (patch.containsKey(first) && patch.containsKey(second) &&
+        !_same(patch[first], patch[second])) KernelProtocol.fail(KernelError.invalid);
+    if (patch.containsKey(first) || patch.containsKey(second)) {
+      apply(patch.containsKey(first) ? patch[first] : patch[second]);
+    }
+  }
+  if (patch.containsKey('comment')) put('name', patch['comment']);
+  alias('keys', 'key', (value) => nested('strategy', 'keys', value));
+  if (patch.containsKey('type')) nested('strategy', 'type', patch['type']);
+  if (patch.containsKey('constant')) {
+    final type = _bool(patch['constant']) ? 'constant' : 'selective';
+    if (patch.containsKey('type') && patch['type'] != type) KernelProtocol.fail(KernelError.invalid);
+    nested('strategy', 'type', type);
+  }
+  alias('filters', 'filter', (value) {
+    final strategy = result['strategy']! as Map<String, Object?>;
+    final secondary = strategy['keys_secondary']! as Map<String, Object?>;
+    final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
+    if (supplied is Map && supplied.containsKey('keys') && !_same(supplied['keys'], value)) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'keys': value}};
+  });
+  if (patch.containsKey('logic')) {
+    final strategy = result['strategy']! as Map<String, Object?>;
+    final secondary = strategy['keys_secondary']! as Map<String, Object?>;
+    final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
+    if (supplied is Map && supplied.containsKey('logic') && supplied['logic'] != patch['logic']) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'logic': patch['logic']}};
+  }
+  if (patch.containsKey('scan_depth')) nested('strategy', 'scan_depth', patch['scan_depth']);
+  for (final key in ['depth', 'order']) {
+    if (patch.containsKey(key)) nested('position', key, patch[key]);
+  }
+  for (final (alias, key) in [
+    ('exclude_recursion', 'prevent_incoming'), ('prevent_recursion', 'prevent_outgoing'),
+    ('delay_until_recursion', 'delay_until'),
+  ]) {
+    if (patch.containsKey(alias)) {
+      final value = patch[alias];
+      nested('recursion', key, alias == 'delay_until_recursion' && value == false ? null : value);
+    }
+  }
+  for (final key in ['sticky', 'cooldown', 'delay']) {
+    if (patch.containsKey(key)) nested('effect', key, patch[key]);
+  }
+  return result;
 }
 
 Worldbook _map(Worldbook before, List<Object?> payload) {
