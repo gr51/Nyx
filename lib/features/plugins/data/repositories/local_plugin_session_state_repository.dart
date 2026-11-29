@@ -1,4 +1,4 @@
-// 串行保存插件会话状态，异步读写已打开的文件，发布前同步复核路径、内容和租约。
+// 按目标文件串行异步读写插件会话状态，在提交原子替换前复核内容和租约。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -110,37 +110,6 @@ final class LocalPluginSessionStateRepository
     return file.open();
   }
 
-  static RandomAccessFile? _openForReadSync(
-    Directory root,
-    String name, {
-    required bool allowMissing,
-  }) {
-    _directory(root);
-    final file = File.fromUri(root.uri.resolve(name));
-    final type = FileSystemEntity.typeSync(file.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) {
-      if (Platform.isAndroid) {
-        try {
-          Link(file.path).targetSync();
-        } on PathNotFoundException {
-          if (allowMissing) return null;
-          _unavailable();
-        }
-        _unavailable();
-      }
-      // 只在已有目录的常规文件 CAS 缺失时需要辨别目录项是否悬空链接。
-      if (allowMissing) return null;
-      if (root
-          .listSync(followLinks: false)
-          .any((entity) => entity.path == file.path)) {
-        _unavailable();
-      }
-      return null;
-    }
-    if (type != FileSystemEntityType.file) _unavailable();
-    return file.openSync();
-  }
-
   static Uint8List _checkedBytes(Uint8List bytes) {
     if (bytes.length > PluginSessionStateCodec.maxBytes) {
       throw const PluginStateException(PluginStateIssue.limit);
@@ -155,20 +124,6 @@ final class LocalPluginSessionStateRepository
       return _checkedBytes(await handle.read(_readLimit));
     } finally {
       await handle.close();
-    }
-  }
-
-  static Uint8List? _bytesSync(
-    Directory root,
-    String name, {
-    required bool allowMissing,
-  }) {
-    final handle = _openForReadSync(root, name, allowMissing: allowMissing);
-    if (handle == null) return null;
-    try {
-      return _checkedBytes(handle.readSync(_readLimit));
-    } finally {
-      handle.closeSync();
     }
   }
 
@@ -228,17 +183,16 @@ final class LocalPluginSessionStateRepository
           await handle.close();
         }
         await _beforePublish?.call();
-        // CAS 复读、最终租约检查和原子替换连续执行，不让出执行权。
-        if (!_same(before, _bytesSync(root, name, allowMissing: true))) {
+        // 在同一写入队列内先复核暂存，再核对目标原始字节，不覆盖已变化的内容。
+        if (!_same(next, await _bytes(root, pendingName)) ||
+            !_same(before, await _bytes(root, name))) {
           _unavailable();
         }
-        if (!_same(next, _bytesSync(root, pendingName, allowMissing: false))) {
-          _unavailable();
-        }
+        // 最终租约检查与提交重命名之间没有异步间隙，队列等重命名结束才释放。
         if (!isCurrent()) {
           throw const PluginStateException(PluginStateIssue.stale);
         }
-        pending.renameSync(target.path);
+        await pending.rename(target.path);
       } catch (_) {
         // 成功替换已移走暂存文件；异步清理失败暂存并在释放队列前等待。
         await _deletePending(root, pendingName);
@@ -261,13 +215,6 @@ final class LocalPluginSessionStateRepository
 
   static Future<void> _directoryAsync(Directory value) async {
     if (await FileSystemEntity.type(value.path, followLinks: false) !=
-        FileSystemEntityType.directory) {
-      _unavailable();
-    }
-  }
-
-  static void _directory(Directory value) {
-    if (FileSystemEntity.typeSync(value.path, followLinks: false) !=
         FileSystemEntityType.directory) {
       _unavailable();
     }

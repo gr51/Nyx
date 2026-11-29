@@ -29,6 +29,8 @@ final class PluginStateException implements Exception {
 abstract interface class PluginSessionStateRepository {
   Future<Map<String, String>> read(PluginStateScope scope);
   Future<String?> get(PluginStateScope scope, String key);
+
+  /// 发出原子发布请求前检查租约；已经发出的文件系统操作不因随后撤权而取消。
   Future<void> set(
     PluginStateScope scope,
     String key,
