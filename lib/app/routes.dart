@@ -8,9 +8,11 @@ import 'package:nyx/features/library/domain/repositories/read_only_character_cat
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_session_catalog.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/trash/data/services/trash_restorer_service.dart';
+import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/appearance/presentation/pages/appearance_hub_page.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/local_assets/presentation/pages/local_assets_page.dart';
@@ -116,6 +118,17 @@ abstract final class NyxRoutes {
       resources: resources,
     );
 
+    Future<bool> restoreTrashItem(TrashItem item) async {
+      final restored = await trashRestorer.restore(item);
+      if (restored && item.category == TrashItemCategory.session) {
+        ChatSessionCatalog.markRestored(
+          chatSessionRepository,
+          sessionId: item.originalId,
+        );
+      }
+      return restored;
+    }
+
     Future<List<CatalogResource>> Function()? importOf(ResourceKind kind) =>
         onImportResource == null ? null : () => onImportResource(kind);
 
@@ -150,7 +163,7 @@ abstract final class NyxRoutes {
       if (trashRepository != null)
         trash: (context) => TrashPage(
           repository: trashRepository,
-          onRestoreItem: trashRestorer.restore,
+          onRestoreItem: restoreTrashItem,
         ),
       if (storageStatsRepository != null)
         storage: (context) =>
