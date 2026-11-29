@@ -206,6 +206,13 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (failure != null ||
           (response.contentLength ?? 0) > _settings.maxResponseBytes ||
           !isJson && !isSse) {
+        // 仅记录脱敏后的状态码与域名，便于定位上游限流或代理异常。
+        // ignore: avoid_print
+        print(
+          'NyxHttpGen fail: host=${request.url.host} status=${response.statusCode} '
+          'kind=${(failure ?? ChatFailureKind.invalidResponse).name} '
+          'retryAfter=${response.headers['retry-after'] ?? '-'}',
+        );
         _discard(response);
         throw ChatFailure(
           failure ??

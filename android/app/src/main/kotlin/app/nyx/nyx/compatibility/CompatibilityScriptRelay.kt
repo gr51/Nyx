@@ -94,14 +94,21 @@ internal class CompatibilityScriptRelay(
                 try {
                     channel.invokeMethod("scriptRequest", payload + mapOf("remainingTimeoutMs" to remaining), object : MethodChannel.Result {
                         override fun success(result: Any?) = finish(requestId, result, null)
-                        override fun error(code: String, message: String?, details: Any?) =
-                            finish(requestId, null, CompatibilityScriptProtocol.errorCode(code))
+                        override fun error(code: String, message: String?, details: Any?) {
+                            val mapped = CompatibilityScriptProtocol.errorCode(code)
+                            android.util.Log.w("NyxCompatRelay", "method=$method error=$code mapped=$mapped")
+                            finish(requestId, null, mapped)
+                        }
                         override fun notImplemented() = finish(requestId, null, "unavailable")
                     })
                 } catch (_: Exception) { finish(requestId, null, "host_failure", "unavailable") }
             }
             true
-        } catch (_: Exception) { false }
+        } catch (err: Exception) {
+            val reason = if (err is CompatibilityRejection) err.code else err.javaClass.simpleName
+            android.util.Log.w("NyxCompatRelay", "accept rejected: $reason")
+            false
+        }
     }
 
     private fun identity(lease: CompatibilityScriptRequestLeases.Lease) = mapOf(

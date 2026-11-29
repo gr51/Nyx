@@ -51,15 +51,17 @@ void main() {
     await generation.dispose();
   });
 
-  Widget transcript(ChatViewModel model) => Column(
-    children: [
-      const Text('相邻楼层的正文'),
-      ChatMarkdownBody(
-        model.opening,
-        collapseHtmlCard: true,
-        compatibilityMessageKey: ChatDisplayText.openingKey(model.sessionId!),
-      ),
-    ],
+  Widget transcript(ChatViewModel model) => SingleChildScrollView(
+    child: Column(
+      children: [
+        const Text('相邻楼层的正文'),
+        ChatMarkdownBody(
+          model.opening,
+          collapseHtmlCard: true,
+          compatibilityMessageKey: ChatDisplayText.openingKey(model.sessionId!),
+        ),
+      ],
+    ),
   );
 
   testWidgets('拒绝授权后仍可阅读聊天，不创建卡片视图', (tester) async {
@@ -201,5 +203,67 @@ void main() {
     expect(find.text('相邻楼层的正文'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     oversized.dispose();
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('已持有会话授权的旧快照降级后仍恢复兼容脚本执行', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final channels = <MethodChannel>[];
+    Map<Object?, Object?>? startArguments;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+      final args = call.arguments as Map;
+      if (call.method == 'resize') {
+        return {'width': args['width'], 'height': args['height']};
+      }
+      if (call.method != 'create') return null;
+      final id = args['id'] as int;
+      final channel = MethodChannel('$compatibilitySurfaceViewType/$id');
+      channels.add(channel);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'start') {
+          startArguments = Map<Object?, Object?>.from(call.arguments as Map);
+        }
+        return true;
+      });
+      return id + 1000;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      for (final channel in channels) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+    final legacy = ChatViewModel(
+      connections: MemoryModelConnectionRepository(),
+      generation: generation,
+      sessions: MemoryChatSessionRepository(),
+      initialCharacter: const CharacterCard(
+        id: 'legacy-compat-card',
+        name: '旧版兼容卡',
+        description: '',
+        tags: [],
+        hasEmbeddedScripts: true,
+        openingMessage: '<!doctype html><html><body><div>内容</div><script>window.ok = true;</script></body></html>',
+        runtimeProtocol: CharacterCardRuntimeProtocol.nyxNative,
+      ),
+    );
+    await legacy.ready;
+    await legacy.flush();
+    await CardViewAuthorizationStore.grant(
+      sessionId: legacy.sessionId!,
+      characterId: 'legacy-compat-card',
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ChatCompatibilitySurface(chat: legacy, fallback: transcript(legacy)),
+    )));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(startArguments, isNotNull);
+    expect(startArguments!['scriptsEnabled'], isTrue);
+    expect(startArguments!['externalResourcesEnabled'], isTrue);
+    expect(startArguments!['bridgeScript'], isA<String>());
+    await tester.pumpWidget(const SizedBox.shrink());
+    legacy.dispose();
+    await legacy.flush();
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

@@ -41,8 +41,17 @@ class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : Plat
 
     companion object {
         const val TYPE = "app.nyx/compatibility_surface"
+        private var wholeDocumentDrawEnabled = false
+
+        internal fun ensureWholeDocumentDraw() {
+            if (!wholeDocumentDrawEnabled) {
+                wholeDocumentDrawEnabled = true
+                runCatching { WebView.enableSlowWholeDocumentDraw() }
+            }
+        }
 
         fun registerWith(engine: FlutterEngine) {
+            ensureWholeDocumentDraw()
             engine.platformViewsController.registry.registerViewFactory(
                 TYPE, CompatibilitySurfaceFactory(engine.dartExecutor.binaryMessenger),
             )
@@ -84,6 +93,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var lastStatus: String? = null
     private var statusMonitor: Runnable? = null
     private var pendingHostReady = false
+    private var pausedForVisibility = false
     private var scriptRelay: CompatibilityScriptRelay? = null
     private var scriptStateRevision = -1L
     init {
@@ -246,10 +256,18 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         val current = resources ?: return
         if (disposed) return
         if (!container.visibleForRendering) {
-            // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，仅暂停状态轮询以保留卡片运行态。
+            // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，暂停轮询并休眠离屏渲染以保留状态且释放瓦片缓存。
             statusMonitor?.let(main::removeCallbacks)
             statusMonitor = null
+            if (!pausedForVisibility && web != null) {
+                pausedForVisibility = true
+                runCatching { web?.onPause() }
+            }
             return
+        }
+        if (pausedForVisibility && web != null) {
+            pausedForVisibility = false
+            runCatching { web?.onResume() }
         }
         if (web != null) {
             if (!ready && pendingHostReady) {
@@ -284,6 +302,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         sampling = false
         lastStatus = null
         pendingHostReady = false
+        CompatibilitySurfaceFactory.ensureWholeDocumentDraw()
         val view = WebView(container.context)
         web = view
         scriptRelay = CompatibilityScriptRelay(main, channel, current, view) {
@@ -561,6 +580,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         // 先撤销身份和资源，再完成结果/调用 WebView；重入与迟到回调均不能碰到新一代。
         ready = false
         pendingHostReady = false
+        pausedForVisibility = false
         sampling = false
         web = null
         resources = null

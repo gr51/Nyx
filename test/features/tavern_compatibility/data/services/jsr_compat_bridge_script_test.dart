@@ -243,5 +243,30 @@ void main() {
         throwsArgumentError,
       );
     });
+
+    test('全局 Vue/YAML/Lodash/Zod 桩与内联 module 脚本等待逻辑完整兼容', () {
+      final script = const JsrCompatBridgeScript().generate();
+      for (final symbol in [
+        'effectScope,',
+        'getCurrentScope,',
+        'onScopeDispose,',
+        'hasInjectionContext:',
+        'markRaw:',
+        'toRaw:',
+        'window.YAML = {',
+        'loose: () => schema,',
+        'looseObject:',
+        'strictObject:',
+        'prettifyError:',
+        'mapValues:',
+        'pickBy:',
+        'takeRight:',
+        'const zns = v.z || v;',
+        'window.z = zns && zns.z ? zns : Object.assign({}, zns, v, { z: zns });',
+        '__nyx_mod_done_',
+      ]) {
+        expect(script, contains(symbol), reason: symbol);
+      }
+    });
   });
 }

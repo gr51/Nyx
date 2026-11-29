@@ -21,7 +21,7 @@ internal fun compatibilityScriptDocument(
   const now = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
   const timeoutMs = 30000;
   const pending = new Map(); let sequence = 0, closed = false, queued = 0, observer;
-  let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1;
+  let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1, lastOverflow = false;
   let rootScroll = false, layoutObserver, layoutTimer = 0, clickTimer1 = 0, clickTimer2 = 0;
   const error = code => Object.assign(new Error(code), {code});
   const emit = value => send(Object.assign({marker, ticket}, value), '*');
@@ -363,14 +363,39 @@ internal fun compatibilityScriptDocument(
       }
     }
     if (!Number.isFinite(natural)) return;
-    // 定位壳由宿主视口定高，不把作者 bottom/vh 随 iframe 改变的值反馈成新高度。
+    // 仅定位壳或超出原生安全上限的超长文档才转为帧内滚动，常规卡片按真实内容高度展开避免被截断或虚高。
     const viewport = Math.max(1, Math.min(8192, lastViewport || window.innerHeight || 1));
-    const height = positionedRoot ? viewport : Math.max(1, Math.min(32768, Math.ceil(natural)));
-    const nextRootScroll = positionedRoot || natural > 32768;
-    if (rootScroll !== nextRootScroll) {
+    const maxInline = 32768;
+    const overflowing = !positionedRoot && natural > maxInline;
+    const height = positionedRoot ? viewport : overflowing ? maxInline : Math.max(1, Math.ceil(natural));
+    const nextRootScroll = positionedRoot || overflowing;
+    // 超长内联文档关闭大容器 backdrop-filter 与 fixed 背景，避免 Chromium/SwiftShader 离屏合成层截断下半部分绘制。
+    if (!nextRootScroll && height > 1200) {
+      if (style.backgroundAttachment === 'fixed') {
+        body.style.setProperty('background-attachment', 'scroll', 'important');
+      }
+      if (document.querySelectorAll) {
+        for (const el of document.querySelectorAll('*')) {
+          if (el.offsetHeight > 800) {
+            const cs = window.getComputedStyle(el);
+            if (cs.position !== 'fixed' && (cs.backdropFilter !== 'none' || cs.webkitBackdropFilter !== 'none')) {
+              el.style.setProperty('backdrop-filter', 'none', 'important');
+              el.style.setProperty('-webkit-backdrop-filter', 'none', 'important');
+            }
+            if (cs.backgroundAttachment === 'fixed') {
+              el.style.setProperty('background-attachment', 'scroll', 'important');
+            }
+          }
+        }
+      }
+    }
+    if (rootScroll !== nextRootScroll || (overflowing !== lastOverflow)) {
+      lastOverflow = overflowing;
       rootScroll = nextRootScroll;
+      document.documentElement.style.setProperty('height', rootScroll ? '100%' : '0px', 'important');
       document.documentElement.style.setProperty('overflow-y', rootScroll ? 'auto' : 'hidden', 'important');
       body.style.setProperty('overflow', rootScroll ? 'visible' : 'hidden', 'important');
+      emit({kind: 'diagnostic', code: overflowing ? 'layout_overflow' : 'layout_fit'});
     }
     if (height === lastHeight) return;
     lastHeight = height; emit({kind: 'height', height});

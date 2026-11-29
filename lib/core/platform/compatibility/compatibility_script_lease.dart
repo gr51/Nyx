@@ -254,12 +254,17 @@ final class CompatibilityScriptLeaseRegistry {
         job.outcome.complete((value: value, failed: false));
       }
     } catch (error) {
-      assert(() {
-        // 仅调试构建输出方法名和异常类型，不打印用户文本。
-        // ignore: avoid_print
-        print('NyxScriptLease error: ${error.runtimeType} ${error is StateError ? error.message.split(':').first : ''}');
-        return true;
-      }());
+      // 仅输出请求帧编号、方法与异常码前缀，不打印任何用户文本或路径。
+      final code = error is StateError
+          ? error.message.split(':').first.trim()
+          : error is ArgumentError
+          ? 'arg:${error.name ?? ''}'
+          : '';
+      // ignore: avoid_print
+      print(
+        'NyxScriptLease error: frame=${job.identity.frameId} '
+        '${error.runtimeType} ${code.length > 48 ? code.substring(0, 48) : code}',
+      );
       if (!job.outcome.isCompleted) {
         job.outcome.complete((value: null, failed: true));
       }

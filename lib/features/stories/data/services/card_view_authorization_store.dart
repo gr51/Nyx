@@ -12,6 +12,8 @@ final class CardViewAuthorizationStore {
   static bool _loaded = false;
   static Future<void>? _loading;
 
+  static bool get isLoaded => _loaded;
+
   static bool isAuthorized({
     required String sessionId,
     required String characterId,

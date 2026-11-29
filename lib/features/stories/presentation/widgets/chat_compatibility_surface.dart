@@ -550,8 +550,29 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       _failure = null;
     }
     final tavern = protocol == CharacterCardRuntimeProtocol.tavernCompatibility;
-    // HTML 只决定显示形态；静态原生卡不加载作者脚本或申请酒馆权限。
-    if (!tavern) _cards = true;
+    if (!tavern &&
+        !CardViewAuthorizationStore.isLoaded &&
+        session.character.hasEmbeddedScripts) {
+      // 等待本地会话授权表就绪后再挂载视图，避免旧会话在授权读出前先落入无脚本沙箱。
+      return;
+    }
+    final authorizedLegacy =
+        !tavern &&
+        CardViewAuthorizationStore.isAuthorized(
+          sessionId: session.id,
+          characterId: session.character.id,
+        );
+    if (authorizedLegacy) {
+      if (!_scripts) {
+        _dropSurface();
+      }
+      _cards = true;
+      _scripts = true;
+      _promptedSessionId = session.id;
+    } else if (!tavern) {
+      // HTML 只决定显示形态；静态原生卡不加载作者脚本或申请酒馆权限。
+      _cards = true;
+    }
     final card = _project(session);
     final projection = card?.projection;
     if (_inlineMessageKey != card?.key ||

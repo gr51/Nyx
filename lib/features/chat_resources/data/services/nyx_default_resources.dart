@@ -155,7 +155,8 @@ abstract final class NyxDefaultResources {
       RegexRule(
         id: defaultThinkRegexId,
         name: '隐藏思维链标签（仅显示与下游清洗）',
-        pattern: r'/<think>[\s\S]*?<\/think>\s*/gi',
+        pattern:
+            r'/(?:^[\s\S]*?<\/(?:think|thinking|thought)>|<(?:think|thinking|thought)>[\s\S]*?<\/(?:think|thinking|thought)>)\s*/gi',
         replacement: '',
         scriptPlacements: const [RegexScriptPlacement.aiOutput],
         scriptType: RegexScriptType.global,

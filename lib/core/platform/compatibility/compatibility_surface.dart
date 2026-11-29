@@ -592,8 +592,13 @@ class CompatibilitySurface {
                 remainingTimeoutMs < 0 ||
                 remainingTimeoutMs >
                     compatibilityScriptMaxTimeout.inMilliseconds)) ||
-        params is! Map ||
-        params.keys.any((key) => key is! String)) {
+        params is! Map) {
+      throw PlatformException(code: 'unavailable');
+    }
+    final Map<String, Object?> parameters;
+    try {
+      parameters = _normalizePlatformMap(params);
+    } on FormatException {
       throw PlatformException(code: 'unavailable');
     }
     if (identity.revision != _revision) throw PlatformException(code: 'stale');
@@ -631,7 +636,6 @@ class CompatibilitySurface {
             projection.sameAs(_projection),
         dispatch: (lease) {
           gate.document ??= document;
-          final parameters = Map<String, Object?>.from(params);
           final callback = onLeasedScriptRequest;
           return callback == null
               ? onScriptRequest!(
@@ -647,6 +651,30 @@ class CompatibilitySurface {
     } on CompatibilityScriptLeaseRejection catch (error) {
       throw PlatformException(code: error.code);
     }
+  }
+
+  static Map<String, Object?> _normalizePlatformMap(Map<Object?, Object?> raw) {
+    final result = <String, Object?>{};
+    for (final entry in raw.entries) {
+      final key = entry.key;
+      if (key is! String) {
+        throw const FormatException('Non-string platform map key');
+      }
+      result[key] = _normalizePlatformValue(entry.value);
+    }
+    return Map<String, Object?>.unmodifiable(result);
+  }
+
+  static Object? _normalizePlatformValue(Object? value) {
+    if (value is Map) {
+      return _normalizePlatformMap(value);
+    }
+    if (value is List) {
+      return List<Object?>.unmodifiable([
+        for (final item in value) _normalizePlatformValue(item),
+      ]);
+    }
+    return value;
   }
 
   /// 将可信宿主的事件投递到真实脚本请求绑定的唯一 frame。身份来自宿主，

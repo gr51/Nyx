@@ -886,7 +886,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       if (item is! Map) throw StateError('invalid');
       final map = KernelProtocol.object(item);
       final uid = map['uid'];
-      if (uid is! int || !incoming.keys.contains(uid)) {
+      if (uid is! int || incoming.containsKey(uid)) {
         throw StateError('invalid');
       }
       incoming[uid] = map;

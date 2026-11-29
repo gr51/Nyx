@@ -280,21 +280,29 @@ class ChatDialogueMessage extends StatelessWidget {
                     label: Text(isHidden ? '消息已隐藏 · 恢复显示' : '消息已折叠 · 展开'),
                   )
                 else if (body.isNotEmpty)
-                  ChatMarkdownBody(
-                    body,
-                    collapseHtmlCard: !isUser,
-                    compatibilityMessageKey: compatibilityMessageKey,
-                    isStreaming: isStreaming,
-                    useSemanticTones: !userBubble && customText == null,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: customText == null
-                          ? (userBubble ? nyx.bubbleUserText : nyx.text)
-                          : Color(customText),
-                      fontSize: nyx.readingSize,
-                      height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
-                      letterSpacing: novel ? 0.15 : null,
-                      fontFamily: nyx.readingFontFamily,
-                    ),
+                  Builder(
+                    builder: (context) {
+                      final visibleBody = (!isUser && !searching)
+                          ? _stripVisibleThoughtTags(body)
+                          : body;
+                      if (visibleBody.isEmpty) return const SizedBox.shrink();
+                      return ChatMarkdownBody(
+                        visibleBody,
+                        collapseHtmlCard: !isUser,
+                        compatibilityMessageKey: compatibilityMessageKey,
+                        isStreaming: isStreaming,
+                        useSemanticTones: !userBubble && customText == null,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: customText == null
+                              ? (userBubble ? nyx.bubbleUserText : nyx.text)
+                              : Color(customText),
+                          fontSize: nyx.readingSize,
+                          height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                          letterSpacing: novel ? 0.15 : null,
+                          fontFamily: nyx.readingFontFamily,
+                        ),
+                      );
+                    },
                   ),
                 if (isStreaming && !isHidden && !isFolded && !searching)
                   Padding(
@@ -701,4 +709,30 @@ class _QuickIconAction extends StatelessWidget {
     ),
     icon: Icon(icon, size: 16),
   );
+}
+
+final _visibleThoughtPairPattern = RegExp(
+  r'<(think|thinking|thought)\b[^>]*>[\s\S]*?</\1\s*>\s*',
+  caseSensitive: false,
+);
+final _visibleThoughtOrphanClosePattern = RegExp(
+  r'^[\s\S]*?</(?:think|thinking|thought)\s*>\s*',
+  caseSensitive: false,
+);
+
+/// 过滤模型回复里残留的完整思考标签或前导孤立闭合标签（兼容预填开标签的预设与代理）。
+String _stripVisibleThoughtTags(String source) {
+  if (!source.contains('<')) return source;
+  // 若带围栏代码块且无 HTML 卡片标签，先快速检查闭合关键词避免误伤普通文本。
+  final lower = source.toLowerCase();
+  if (!lower.contains('</think') && !lower.contains('</thought')) {
+    return source;
+  }
+  if (source.contains('```')) return source;
+  var out = source.replaceAll(_visibleThoughtPairPattern, '');
+  if (!out.toLowerCase().contains('<think') &&
+      !out.toLowerCase().contains('<thought')) {
+    out = out.replaceFirst(_visibleThoughtOrphanClosePattern, '');
+  }
+  return out.trimLeft();
 }

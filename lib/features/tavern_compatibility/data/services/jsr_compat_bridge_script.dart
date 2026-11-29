@@ -407,9 +407,14 @@ function write(method, params, apply) {
     committed = { ...after, revision: ack.revision };
     state.revision = ack.revision;
   }).catch(error => {
-    fault = fault ?? hostError(error);
+    const mapped = hostError(error);
     state = clone(committed); mutation++;
-    throw fault;
+    // 单次变量写失败或并发 stale 回滚只拒绝该次写入，不永久毒化只读消息/变量接口。
+    if (method !== 'vars.set' && mapped.code !== 'stale' && mapped.code !== 'cancelled' && mapped.code !== 'invalid') {
+      fault = fault ?? mapped;
+      throw fault;
+    }
+    throw mapped;
   }).finally(() => { outstanding--; applyPendingSnapshot(); });
   // void API 的持久化错误由 flush、后续调用和诊断统一暴露。
   tail = pending.catch(() => {});
@@ -1298,6 +1303,29 @@ if (!window.Vue) {
     };
     return app;
   };
+  let activeEffectScope = null;
+  const effectScope = () => {
+    const cleanups = [];
+    const scope = {
+      active: true,
+      run(fn) {
+        if (!scope.active) return undefined;
+        const prev = activeEffectScope;
+        activeEffectScope = scope;
+        try { return fn(); } finally { activeEffectScope = prev; }
+      },
+      stop() {
+        if (!scope.active) return;
+        scope.active = false;
+        for (const fn of cleanups) { try { fn(); } catch (_) {} }
+        cleanups.length = 0;
+      },
+      _cleanups: cleanups,
+    };
+    return scope;
+  };
+  const getCurrentScope = () => activeEffectScope;
+  const onScopeDispose = fn => { if (activeEffectScope && typeof fn === 'function') activeEffectScope._cleanups.push(fn); };
   window.Vue = {
     version: '3.4.0-nyx-stub',
     ref: makeRef,
@@ -1305,6 +1333,11 @@ if (!window.Vue) {
     reactive: v => v && typeof v === 'object' ? v : {},
     shallowReactive: v => v && typeof v === 'object' ? v : {},
     readonly: v => v,
+    markRaw: v => v,
+    toRaw: v => v,
+    isReactive: () => false,
+    isReadonly: () => false,
+    isProxy: () => false,
     toRef: (obj, key) => makeRef(obj?.[key]),
     toRefs: obj => Object.fromEntries(Object.keys(obj ?? {}).map(k => [k, makeRef(obj[k])])),
     unref: v => (v && v.__v_isRef) ? v.value : v,
@@ -1316,6 +1349,14 @@ if (!window.Vue) {
     defineComponent: opts => opts,
     createApp: makeApp,
     h: () => null,
+    createVNode: () => null,
+    Text: Symbol('Text'),
+    Fragment: Symbol('Fragment'),
+    getCurrentInstance: () => null,
+    hasInjectionContext: () => false,
+    effectScope,
+    getCurrentScope,
+    onScopeDispose,
     onMounted: noop,
     onUnmounted: noop,
     onBeforeUnmount: noop,
@@ -1325,6 +1366,15 @@ if (!window.Vue) {
   };
   fallbackVue = window.Vue;
 }
+if (!window.YAML) {
+  window.YAML = {
+    parse: text => {
+      if (typeof text !== 'string' || !text.trim()) return undefined;
+      try { return JSON.parse(text); } catch (_) { return undefined; }
+    },
+    stringify: value => JSON.stringify(value),
+  };
+}
 if (!window._) {
   const toPath = p => Array.isArray(p) ? p.map(String) : String(p ?? '').replace(/\[(?:(\d+)|["']([^"']+)["'])\]/g, (_, n, k) => '.' + (n ?? k)).split('.').filter(Boolean);
   const wrapChain = val => ({
@@ -1332,8 +1382,11 @@ if (!window._) {
     keys: () => wrapChain(val && typeof val === 'object' ? Object.keys(val) : []),
     values: () => wrapChain(val && typeof val === 'object' ? Object.values(val) : []),
     take: n => wrapChain(Array.isArray(val) ? val.slice(0, Math.max(0, Number(n) || 0)) : []),
+    takeRight: n => wrapChain(Array.isArray(val) ? val.slice(Math.max(0, val.length - Math.max(0, Number(n) || 0))) : []),
     slice: (a, b) => wrapChain(Array.isArray(val) ? val.slice(a, b) : []),
     map: fn => wrapChain(Array.isArray(val) ? val.map(fn) : []),
+    mapValues: fn => wrapChain(val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).map(([k, v]) => [k, typeof fn === 'function' ? fn(v, k, val) : v?.[fn]])) : {}),
+    pickBy: fn => wrapChain(val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val).filter(([k, v]) => typeof fn === 'function' ? fn(v, k) : Boolean(v))) : {}),
     filter: fn => wrapChain(Array.isArray(val) ? val.filter(fn) : []),
     sortBy: fn => wrapChain(Array.isArray(val) ? [...val].sort((a, b) => {
       const va = typeof fn === 'function' ? fn(a) : a?.[fn];
@@ -1387,13 +1440,19 @@ if (!window._) {
     keys: v => (v && typeof v === 'object' ? Object.keys(v) : []),
     values: v => (v && typeof v === 'object' ? Object.values(v) : []),
     take: (arr, n = 1) => (Array.isArray(arr) ? arr.slice(0, Math.max(0, Number(n) || 0)) : []),
+    takeRight: (arr, n = 1) => (Array.isArray(arr) ? arr.slice(Math.max(0, arr.length - Math.max(0, Number(n) || 0))) : []),
+    mapValues: (obj, fn) => (obj && typeof obj === 'object' && !Array.isArray(obj) ? Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, typeof fn === 'function' ? fn(v, k, obj) : v?.[fn]])) : {}),
+    pickBy: (obj, fn) => (obj && typeof obj === 'object' && !Array.isArray(obj) ? Object.fromEntries(Object.entries(obj).filter(([k, v]) => typeof fn === 'function' ? fn(v, k) : Boolean(v))) : {}),
     cloneDeep: value => value === undefined ? undefined : clone(value),
     merge: (target, ...sources) => { for (const src of sources) if (src && typeof src === 'object') merge(target, src); return target; },
     isEqual: sameJson,
     isPlainObject: v => Boolean(v) && typeof v === 'object' && !Array.isArray(v),
     isArray: Array.isArray,
     isEmpty: v => v == null || (typeof v === 'string' || Array.isArray(v) ? v.length === 0 : typeof v === 'object' ? Object.keys(v).length === 0 : false),
-    debounce(fn, wait = 0) { let t; return function(...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), wait); }; },
+    debounce(fn, wait = 0) { let t; return function(...a) { if (typeof fn !== 'function') return undefined; clearTimeout(t); t = setTimeout(() => fn.apply(this, a), wait); }; },
+    throttle(fn, wait = 0) { let last = 0, t; return function(...a) { if (typeof fn !== 'function') return undefined; const now = Date.now(), rem = wait - (now - last); if (rem <= 0) { clearTimeout(t); t = null; last = now; return fn.apply(this, a); } if (!t) t = setTimeout(() => { t = null; last = Date.now(); fn.apply(this, a); }, rem); }; },
+    once(fn) { let called = false, res; return function(...a) { if (!called && typeof fn === 'function') { called = true; res = fn.apply(this, a); } return res; }; },
+    noop() {},
   });
   window._ = lodash;
   fallbackLodash = lodash;
@@ -1414,22 +1473,75 @@ if (!window.z) {
       },
       optional: () => makeSchema(v => v === undefined ? ok(undefined) : run(v)),
       nullable: () => makeSchema(v => v === null ? ok(null) : run(v)),
+      nullish: () => makeSchema(v => v == null ? ok(v) : run(v)),
       default: d => makeSchema(v => v === undefined ? ok(typeof d === 'function' ? d() : clone(d)) : run(v)),
       prefault: d => makeSchema(v => v === undefined ? run(typeof d === 'function' ? d() : clone(d)) : run(v)),
       transform: fn => makeSchema(v => {
         const res = run(v);
         if (!res.success) return res;
-        try { return ok(fn(res.data)); } catch (e) { return { success: false, error: e }; }
+        try { return ok(typeof fn === 'function' ? fn(res.data) : res.data); } catch (e) { return { success: false, error: e }; }
+      }),
+      pipe: next => makeSchema(v => {
+        const res = run(v);
+        if (!res.success) return res;
+        return next && typeof next.safeParse === 'function' ? next.safeParse(res.data) : ok(res.data);
       }),
       refine: (fn, msg) => makeSchema(v => {
         const res = run(v);
         if (!res.success) return res;
-        return fn(res.data) ? res : err(typeof msg === 'string' ? msg : 'refine failed');
+        return typeof fn !== 'function' || fn(res.data) ? res : err(typeof msg === 'string' ? msg : 'refine failed');
+      }),
+      superRefine: fn => makeSchema(v => {
+        const res = run(v);
+        if (!res.success) return res;
+        if (typeof fn === 'function') {
+          let issue = null;
+          fn(res.data, { addIssue: info => { issue = info?.message || 'refine failed'; } });
+          if (issue) return err(issue);
+        }
+        return res;
+      }),
+      or: other => zObj.union([schema, other]),
+      and: other => makeSchema(v => {
+        const first = run(v);
+        if (!first.success) return first;
+        return other && typeof other.safeParse === 'function' ? other.safeParse(first.data) : first;
       }),
       describe: () => schema,
+      trim: () => makeSchema(v => {
+        const res = run(v);
+        return res.success && typeof res.data === 'string' ? ok(res.data.trim()) : res;
+      }),
+      toLowerCase: () => makeSchema(v => {
+        const res = run(v);
+        return res.success && typeof res.data === 'string' ? ok(res.data.toLowerCase()) : res;
+      }),
+      toUpperCase: () => makeSchema(v => {
+        const res = run(v);
+        return res.success && typeof res.data === 'string' ? ok(res.data.toUpperCase()) : res;
+      }),
+      regex: () => schema,
+      email: () => schema,
+      url: () => schema,
+      uuid: () => schema,
+      startsWith: () => schema,
+      endsWith: () => schema,
+      includes: () => schema,
+      length: () => schema,
+      datetime: () => schema,
+      nonoptional: () => schema,
+      finite: () => schema,
+      positive: () => schema,
+      nonnegative: () => schema,
+      negative: () => schema,
+      multipleOf: () => schema,
+      step: () => schema,
+      loose: () => schema,
       strict: () => schema,
       passthrough: () => schema,
       catchall: () => schema,
+      readonly: () => schema,
+      brand: () => schema,
       min: () => schema,
       max: () => schema,
       int: () => schema,
@@ -1462,6 +1574,9 @@ if (!window.z) {
       }
       return ok(out);
     }),
+    looseObject: shape => zObj.object(shape),
+    strictObject: shape => zObj.object(shape),
+    prettifyError: e => String(e?.message || e || 'validation failed'),
     array: item => makeSchema(v => {
       if (!Array.isArray(v)) return err('expected array');
       if (!item || typeof item.safeParse !== 'function') return ok(v);
@@ -1497,6 +1612,17 @@ if (!window.z) {
       }
       return err('union mismatch');
     }),
+    discriminatedUnion: (_k, schemas) => zObj.union(schemas),
+    intersection: (a, b) => makeSchema(v => {
+      const r1 = a && typeof a.safeParse === 'function' ? a.safeParse(v) : ok(v);
+      if (!r1.success) return r1;
+      return b && typeof b.safeParse === 'function' ? b.safeParse(r1.data) : r1;
+    }),
+    lazy: fn => makeSchema(v => {
+      const inner = typeof fn === 'function' ? fn() : null;
+      return inner && typeof inner.safeParse === 'function' ? inner.safeParse(v) : ok(v);
+    }),
+    function: () => makeSchema(v => typeof v === 'function' ? ok(v) : err('expected function')),
     preprocess: (fn, schema) => makeSchema(v => {
       const next = typeof fn === 'function' ? fn(v) : v;
       return schema && typeof schema.safeParse === 'function' ? schema.safeParse(next) : ok(next);
@@ -1546,6 +1672,7 @@ if (!window.jQuery && !window.$) {
     measureLoaded();
   };
   const absolute = (value, base) => { try { return new URL(value, base).href; } catch (_) { return value; } };
+  let inlineModuleSeq = 0;
   const execScripts = async (nodes, target, base) => {
     for (const old of nodes) {
       requireLive();
@@ -1555,20 +1682,44 @@ if (!window.jQuery && !window.$) {
       for (const attr of Array.from(old.attributes || [])) s.setAttribute(attr.name, attr.value);
       const src = s.getAttribute('src');
       if (src) s.setAttribute('src', absolute(src, base));
-      if (old.textContent) s.textContent = old.textContent;
       const isModule = type === 'module';
+      let modDoneKey = null;
+      if (!src && isModule) {
+        modDoneKey = '__nyx_mod_done_' + (++inlineModuleSeq);
+        s.textContent = (old.textContent || '') + '\n;globalThis[' + JSON.stringify(modDoneKey) + ']?.();\n';
+      } else if (old.textContent) {
+        s.textContent = old.textContent;
+      }
       // 动态 classic 脚本默认 async；逐个等待，确保依赖先于使用方执行。
       if (src && !old.hasAttribute('async')) s.async = false;
       let timer;
+      let onModuleError = null;
       const loaded = new Promise((resolve, reject) => {
         if (!src && !isModule) { resolve(); return; }
-        const finish = fn => value => { clearTimeout(timer); fn(value); };
-        s.addEventListener('load', finish(resolve), {once: true});
-        s.addEventListener('error', finish(() => reject(Error('脚本或模块加载失败：' + (src || 'inline module')))), {once: true});
-        timer = setTimeout(() => reject(Error('脚本或模块加载超时')), 45000);
+        let settled = false;
+        const settle = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (modDoneKey) { try { delete globalThis[modDoneKey]; } catch (_) {} }
+          onModuleError = null;
+          fn(value);
+        };
+        if (modDoneKey) {
+          globalThis[modDoneKey] = () => settle(resolve);
+          onModuleError = err => settle(reject, err);
+        }
+        s.addEventListener('load', () => settle(resolve), {once: true});
+        s.addEventListener('error', () => settle(reject, Error('脚本或模块加载失败：' + (src || 'inline module'))), {once: true});
+        timer = setTimeout(() => settle(reject, Error('脚本或模块加载超时')), 45000);
       });
       let executionError;
-      const captureError = event => { if (event.target === window || event.error) executionError = event.error || Error(event.message || '脚本执行失败'); };
+      const captureError = event => {
+        if (event.target === window || event.error) {
+          executionError = event.error || Error(event.message || '脚本执行失败');
+          onModuleError?.(executionError);
+        }
+      };
       window.addEventListener?.('error', captureError);
       try {
         if (old.ownerDocument === document && document.contains(old) && old.parentNode) {
@@ -1643,7 +1794,13 @@ if (!window.jQuery && !window.$) {
               if (fallbackLodash && window._ === fallbackLodash && /\b_\s*[.(]/.test(source)) imports.push(
                 import('https://testingcf.jsdelivr.net/npm/lodash@4.17.21/+esm').then(v => { requireLive(); if (window._ === fallbackLodash) window._ = v.default || v; }));
               if (fallbackZod && window.z === fallbackZod && /\bz\s*\./.test(source)) imports.push(
-                import('https://testingcf.jsdelivr.net/npm/zod@4.1.12/+esm').then(v => { requireLive(); if (window.z === fallbackZod) window.z = v.z || v; }));
+                import('https://testingcf.jsdelivr.net/npm/zod@4.1.12/+esm').then(v => {
+                  requireLive();
+                  if (window.z === fallbackZod) {
+                    const zns = v.z || v;
+                    window.z = zns && zns.z ? zns : Object.assign({}, zns, v, { z: zns });
+                  }
+                }));
               await Promise.all(imports);
               // 只补发远端脚本新注册的 ready 回调，避免重跑当前文档已有的初始化监听器。
               const addReady = document.addEventListener;

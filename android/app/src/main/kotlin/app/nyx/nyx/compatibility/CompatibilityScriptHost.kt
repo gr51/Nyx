@@ -96,7 +96,12 @@ internal val compatibilityScriptHost = """
       if (scriptState) scriptPost(slot, {kind: 'state', state: scriptState});
       return;
     }
-    if (data.kind === 'diagnostic') { issue(slot, 'script_failed'); return; }
+    if (data.kind === 'diagnostic') {
+      if (data.code === 'layout_overflow') issue(slot, 'layout_overflow');
+      else if (data.code === 'layout_fit') { if (slot.issues.delete('layout_overflow')) dirty = true; }
+      else issue(slot, 'script_failed');
+      return;
+    }
     if (data.kind === 'cancel') {
       if (!Number.isSafeInteger(data.requestId) || !['cancelled','timeout','closed'].includes(data.reason)) return;
       const item = Array.from(scriptPending.values()).find(item => item.slot === slot &&

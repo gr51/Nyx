@@ -4,7 +4,10 @@ package app.nyx.nyx
 import android.os.Build
 import android.os.Bundle
 import android.content.Context
+import android.net.ConnectivityManager
+import android.provider.Settings
 import android.view.View
+import android.webkit.WebView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -19,8 +22,12 @@ class MainActivity : FlutterActivity() {
     private val splashExitWaiters = mutableListOf<MethodChannel.Result>()
     private var splashExitComplete = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
     private var splashChannel: MethodChannel? = null
+    private var proxyChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            runCatching { WebView.enableSlowWholeDocumentDraw() }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             splashScreen.setOnExitAnimationListener { provider ->
                 // Flutter holds the same opaque, static portrait underneath.
@@ -54,11 +61,49 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        proxyChannel?.setMethodCallHandler(null)
+        proxyChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PROXY_CHANNEL).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == GET_HTTP_PROXY) {
+                    result.success(readSystemHttpProxy())
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
+    }
+
+    private fun readSystemHttpProxy(): String? {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val linkProxy = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching { cm?.getLinkProperties(cm.activeNetwork)?.httpProxy }.getOrNull()
+        } else {
+            null
+        }
+        @Suppress("DEPRECATION")
+        val info = linkProxy ?: runCatching { cm?.defaultProxy }.getOrNull()
+        if (info != null && !info.host.isNullOrBlank() && info.port > 0) {
+            return "${info.host}:${info.port}"
+        }
+        val globalProxy = runCatching {
+            Settings.Global.getString(contentResolver, Settings.Global.HTTP_PROXY)
+        }.getOrNull()?.trim()
+        if (!globalProxy.isNullOrEmpty() && globalProxy != ":0") {
+            return globalProxy
+        }
+        val host = System.getProperty("http.proxyHost")?.trim()
+        val port = System.getProperty("http.proxyPort")?.trim()?.toIntOrNull()
+        if (!host.isNullOrEmpty() && port != null && port > 0) {
+            return "$host:$port"
+        }
+        return null
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         splashChannel?.setMethodCallHandler(null)
         splashChannel = null
+        proxyChannel?.setMethodCallHandler(null)
+        proxyChannel = null
         // Activity 不再承载启动遮罩，完成旧等待者以释放其引擎回调。
         completeSplashExit()
         super.cleanUpFlutterEngine(flutterEngine)
@@ -74,6 +119,8 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val CHANNEL = "app.nyx/splash_handoff"
         const val WAIT_FOR_EXIT = "waitForExit"
+        const val PROXY_CHANNEL = "app.nyx/network_proxy"
+        const val GET_HTTP_PROXY = "getHttpProxy"
     }
 }
 
