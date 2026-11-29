@@ -149,7 +149,7 @@ final class CharacterScriptInventory {
     final extensions = _asMap(fields['extensions'], '$base.extensions');
     if (!extensions.containsKey('tavern_helper')) return empty;
     final helperPath = '$base.extensions.tavern_helper';
-    final helper = _asMap(extensions['tavern_helper'], helperPath);
+    final helper = _helperSettings(extensions['tavern_helper'], helperPath);
     if (!helper.containsKey('scripts')) return empty;
     final path = '$helperPath.scripts';
     final list = _asList(helper['scripts'], path);
@@ -373,6 +373,40 @@ final class _MetadataSnapshot {
     }
     _textBytes += size;
   }
+}
+
+/// 旧版助手把同一设置对象导出为键值对数组；仅归一化这个已知容器，
+/// 脚本子树仍由原有快照和清单校验完整检查，不猜测其他脚本来源。
+Map<Object?, Object?> _helperSettings(Object? value, String path) {
+  if (value is! List<Object?>) return _asMap(value, path);
+  if (value.length > CharacterScriptInventory.maxCollectionEntries) {
+    _limit(path, 'Too many helper settings entries.');
+  }
+  final settings = <String, Object?>{};
+  for (var index = 0; index < value.length; index++) {
+    final pairPath = '$path[$index]';
+    final pair = _asList(value[index], pairPath);
+    if (pair.length != 2 || pair.first is! String) {
+      _reject(
+        CharacterScriptInventoryIssue.malformed,
+        pairPath,
+        'Expected a settings key/value pair.',
+      );
+    }
+    final key = pair.first as String;
+    if (_MetadataSnapshot._blockedKeys.contains(key)) {
+      _unsafe(pairPath, 'Unsafe object key in helper settings.');
+    }
+    if (settings.containsKey(key)) {
+      _reject(
+        CharacterScriptInventoryIssue.malformed,
+        pairPath,
+        'Duplicate helper settings key.',
+      );
+    }
+    settings[key] = pair.last;
+  }
+  return settings;
 }
 
 Map<Object?, Object?> _asMap(Object? value, String path) =>
