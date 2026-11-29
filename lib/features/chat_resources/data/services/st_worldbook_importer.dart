@@ -1,4 +1,4 @@
-// 导入有界世界书原始文档与运行期投影，保留未知字段及尚不能执行的策略。
+// 导入独立或卡内世界书的有界原文与运行期投影，保留未知字段。
 import 'dart:convert';
 
 import 'package:nyx/domain/models/prompt_role.dart';
@@ -29,9 +29,52 @@ Worldbook importStWorldbook(
   String? id,
   String Function() newId = newOpaqueId,
 }) {
-  final Map<String, dynamic> root;
+  final root = _readImportDocument(bytes);
+  final embedded = root['character_book'];
+  final book =
+      stWorldbookIn(root) ?? (embedded is Map<String, dynamic> ? embedded : null);
+  if (book == null) {
+    throw const ResourceImportException(ResourceImportIssue.unrecognized);
+  }
+  final data = root['data'];
+  final embeddedBook = identical(book, embedded) ||
+      (data is Map<String, dynamic> && identical(book, data['character_book']));
+  return _projectWorldbook(
+    book,
+    source: embeddedBook ? book : root,
+    name: name,
+    id: id,
+    newId: newId,
+  );
+}
+
+/// 收编角色自己的世界书时，只认角色数据内的 character_book。
+Worldbook importStCharacterWorldbook(
+  List<int> bytes, {
+  required String name,
+  required String id,
+}) {
+  final root = _readImportDocument(bytes);
+  final fields = switch (root['spec']) {
+    'chara_card_v2' || 'chara_card_v3' => root['data'],
+    _ => root,
+  };
+  final book = fields is Map<String, dynamic> ? fields['character_book'] : null;
+  if (book is! Map<String, dynamic>) {
+    throw const ResourceImportException(ResourceImportIssue.unrecognized);
+  }
+  return _projectWorldbook(
+    book,
+    source: book,
+    name: name,
+    id: id,
+    newId: newOpaqueId,
+  );
+}
+
+Map<String, dynamic> _readImportDocument(List<int> bytes) {
   try {
-    root = readWorldbookJson(bytes);
+    return readWorldbookJson(bytes);
   } on ResourceCatalogException catch (error) {
     throw ResourceImportException(switch (error.issue) {
       ResourceCatalogIssue.tooLarge => ResourceImportIssue.tooLarge,
@@ -41,16 +84,16 @@ Worldbook importStWorldbook(
   } on FormatException {
     throw const ResourceImportException(ResourceImportIssue.unrecognized);
   }
-  final book =
-      stWorldbookIn(root) ??
-      (root['character_book'] is Map<String, dynamic>
-          ? root['character_book'] as Map<String, dynamic>
-          : null);
-  final data = root['data'];
-  final embeddedBook =
-      identical(book, root['character_book']) ||
-      (data is Map<String, dynamic> && identical(book, data['character_book']));
-  final rawEntries = switch (book?['entries']) {
+}
+
+Worldbook _projectWorldbook(
+  Map<String, dynamic> book, {
+  required Map<String, dynamic> source,
+  required String name,
+  required String? id,
+  required String Function() newId,
+}) {
+  final rawEntries = switch (book['entries']) {
     final Map<String, dynamic> map => map.entries.toList(),
     final List<dynamic> list => [
       for (final (index, value) in list.indexed) MapEntry('$index', value),
@@ -72,14 +115,14 @@ Worldbook importStWorldbook(
   }
 
   final projectedName = importLabel(
-    book!['name'],
+    book['name'],
     name.isEmpty ? '导入的世界书' : name,
   );
   final worldbook = Worldbook(
     id: id ?? newId(),
     name: projectedName,
     source: WorldbookSource(
-      document: jsonEncode(embeddedBook ? book : root),
+      document: jsonEncode(source),
       projectedName: projectedName,
     ),
     entries: [

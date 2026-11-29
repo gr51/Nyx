@@ -23,7 +23,11 @@ final class CharacterWorldbookAdopter {
     try {
       if (await _has(id)) return true;
       await _catalog.create(
-        importStWorldbook(cardDocument, name: '$characterName 的世界书', id: id),
+        importStCharacterWorldbook(
+          cardDocument,
+          name: '$characterName 的世界书',
+          id: id,
+        ),
       );
       return true;
     } on ResourceImportException {
