@@ -201,7 +201,7 @@ class _TrashPageState extends State<TrashPage> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final canRestore = widget.onRestoreItem != null;
-    return NyxPageScaffold(
+    final page = NyxPageScaffold(
       title: '回收站',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -373,6 +373,13 @@ class _TrashPageState extends State<TrashPage> {
           ),
         ],
       ),
+    );
+    // 旧仓储会先取出快照，操作结束且快照不再由页面独占后才能返回。
+    return PopScope<void>(
+      canPop:
+          _pendingReturn == null &&
+          (!_busy || widget.repository is RecoverableTrashRepository),
+      child: page,
     );
   }
 }
