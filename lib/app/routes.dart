@@ -35,8 +35,6 @@ import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
-import 'package:nyx/features/tavern_kernel/presentation/pages/kernel_diagnosis_page.dart';
-import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 import 'package:nyx/features/appearance/presentation/widgets/theme_token_exchange_sheet.dart';
 import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
@@ -60,7 +58,6 @@ abstract final class NyxRoutes {
   static const trash = '/settings/trash';
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
-  static const kernelDiagnosis = '/settings/kernel-diagnosis';
   static const characters = '/characters';
   static const studio = '/studio';
   static const memory = '/memory';
@@ -101,7 +98,6 @@ abstract final class NyxRoutes {
     ChatSessionRepository chatSessionRepository =
         const LocalChatSessionRepository(),
     ValueChanged<ModelConfiguration>? onModelConfigurationChanged,
-    KernelDiagnosticsViewModel? kernelDiagnostics,
     VoidCallback? onOpenBackup,
     BackupViewModel? backupViewModel,
     VoidCallback? onCloseBackup,
@@ -167,8 +163,6 @@ abstract final class NyxRoutes {
           repository: memoryRepository,
           registerBackupWriter: registerBackupWriter,
         ),
-      kernelDiagnosis: (context) =>
-          KernelDiagnosisPage(model: kernelDiagnostics),
       characters: (context) => LibraryPage(
         onImport: onImportCharacter,
         repository: characterRepository,

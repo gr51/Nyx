@@ -84,7 +84,6 @@ import 'package:nyx/features/memory/data/repositories/local_memory_repository.da
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/storage_stats/data/repositories/local_storage_stats_repository.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
-import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
@@ -216,7 +215,6 @@ class _NyxAppState extends State<NyxApp> {
   late final RegexMatcher _regex =
       widget.regexMatcher ?? (_ownRegex = IsolateRegexMatcher());
   final _navigatorKey = GlobalKey<NavigatorState>();
-  final _kernelDiagnostics = KernelDiagnosticsViewModel();
   bool _importSheetOpen = false;
   late OnboardingViewModel _onboarding = _createOnboarding();
   late final BackupRepository _backupRepository =
@@ -396,7 +394,6 @@ class _NyxAppState extends State<NyxApp> {
     _backgroundImages.dispose();
     _customStyle.dispose();
     unawaited(_chatPersistence.close().catchError((Object _, StackTrace _) {}));
-    _kernelDiagnostics.dispose();
     _ownRegex?.close();
     super.dispose();
   }
@@ -610,7 +607,6 @@ class _NyxAppState extends State<NyxApp> {
         memory: _memoryRepository,
         plugins: _plugins,
         pluginStates: _pluginStates,
-        kernelDiagnostics: _kernelDiagnostics,
         registerBackupWriter: _backupLifecycle.register,
       ),
       builder: (context, appearance, home) => MaterialApp(
@@ -633,7 +629,6 @@ class _NyxAppState extends State<NyxApp> {
         themeAnimationDuration: Duration.zero,
         routes: NyxRoutes.builders(
           appearance: _appearance,
-          kernelDiagnostics: _kernelDiagnostics,
           backupViewModel: _backupViewModel,
           onCloseBackup: _closeBackupPage,
           memoryRepository: _memoryRepository,
@@ -696,7 +691,6 @@ class _NyxHome extends StatelessWidget {
     required this.memory,
     required this.plugins,
     required this.pluginStates,
-    required this.kernelDiagnostics,
     required this.registerBackupWriter,
     this.entranceReady,
   });
@@ -726,7 +720,6 @@ class _NyxHome extends StatelessWidget {
   final MemoryRepository memory;
   final PluginPackageRepository plugins;
   final PluginSessionStateRepository pluginStates;
-  final KernelDiagnosticsViewModel kernelDiagnostics;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)
   registerBackupWriter;
 
@@ -800,7 +793,6 @@ class _NyxHome extends StatelessWidget {
     memoryRepository: memory,
     pluginPackageRepository: plugins,
     pluginStateRepository: pluginStates,
-    kernelDiagnostics: kernelDiagnostics,
     registerBackupWriter: registerBackupWriter,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),

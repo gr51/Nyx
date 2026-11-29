@@ -27,7 +27,6 @@ import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
-import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
 
 import '../services/chat_native_plugin_host.dart';
 
@@ -136,7 +135,6 @@ class ChatPage extends StatefulWidget {
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.nativePlugins,
-    this.kernelDiagnostics,
     this.registerBackupWriter,
   }) : assert((connectionRepository == null) == (generationRepository == null)),
        assert((connectionRepository == null) == (sessionRepository == null)),
@@ -203,7 +201,6 @@ class ChatPage extends StatefulWidget {
   /// 由应用所有者按会话提供已授权的原生入口；返回稳定的注册对象。
   final List<ChatNativePluginRegistration> Function(String sessionId)?
   nativePlugins;
-  final KernelDiagnosticsViewModel? kernelDiagnostics;
   final VoidCallback Function(BackupWriterLifecycleOwner owner)?
   registerBackupWriter;
 
