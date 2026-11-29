@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
@@ -1038,8 +1039,14 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         published = true;
         final saved = result.worldbooks.where((item) => item.id == book.id).single;
         var readerUpdated = false;
-        if (_worldbookScopeCurrent?.call() == true && identical(_worldbookReader, reader)) {
-          reader.replaceCachedBook(name, saved, catalogRevision: result.revision);
+        final mayNotify = current();
+        if (_worldbookScopeCurrent?.call() == true &&
+            identical(_worldbookReader, reader)) {
+          reader.replaceCachedBook(
+            name,
+            saved,
+            catalogRevision: result.revision,
+          );
           readerUpdated = true;
           for (final pending in _worldbookTransactions.values.toList()) {
             if (!pending.isCurrent()) _closeWorldbookTransaction(pending);
@@ -1047,12 +1054,28 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         }
         // Notify listeners only after durable publication and reader replacement.
         // They can reload the committed book through the scoped read API.
-        if (readerUpdated && current()) {
+        if (mayNotify &&
+            readerUpdated &&
+            _current() &&
+            _worldbookScopeCurrent?.call() == true &&
+            identical(_worldbookReader, reader)) {
+          final exported = KernelResourceDtoMapper.worldbookEntries(saved);
+          final entries = <String, Object?>{};
+          for (final (index, entry) in saved.entries.indexed) {
+            final uid = exported[index]['uid'];
+            if (uid is int) {
+              entries['$uid'] = projectStWorldInfoEntry(
+                entry,
+                uid: uid,
+                displayIndex: index,
+              );
+            }
+          }
           unawaited(
-            dispatchHostEvent('worldinfo_updated', [name, null]).then<void>(
-              (_) {},
-              onError: (Object _) {},
-            ),
+            dispatchHostEvent('worldinfo_updated', [
+              name,
+              {'entries': entries},
+            ]).then<void>((_) {}, onError: (Object _) {}),
           );
         }
         // A stale transport may drop this ACK; the resource is already committed.
