@@ -159,7 +159,11 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
       ResourceCatalogFileStat? committedStat;
       if (publicationGate == null) {
         await _fileStore.publish(directory, before, result.bytes);
-        committedStat = await _fileStore.stat(directory);
+        try {
+          committedStat = await _fileStore.stat(directory);
+        } catch (_) {
+          // 已经成功替换；缓存刷新失败不能把提交报成失败。
+        }
       } else {
         committedStat = await _fileStore.publishGuarded(
           directory,
