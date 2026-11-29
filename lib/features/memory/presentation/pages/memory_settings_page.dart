@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/confirm_discard.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -162,17 +163,35 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
     await model.saveEntries(next);
   }
 
+  Future<void> _confirmDiscardFailedSave(MemorySettingsViewModel model) async {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route?.isCurrent != true || !model.hasUnresolvedSave) return;
+    if (await confirmDiscard(context) &&
+        mounted &&
+        route?.isCurrent == true &&
+        identical(model, _model) &&
+        !model.hasWritesInFlight) {
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final model = _model;
     if (model != null) {
-      return PopScope<void>(
-        onPopInvokedWithResult: (didPop, _) {
-          if (didPop) model.cancelSummary(notify: false);
-        },
-        child: ListenableBuilder(
-          listenable: model,
-          builder: (context, _) => _buildPersisted(context, model),
+      return ListenableBuilder(
+        listenable: model,
+        builder: (context, _) => PopScope<void>(
+          canPop: !model.hasWritesInFlight && !model.hasUnresolvedSave,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) {
+              model.cancelSummary(notify: false);
+            } else if (!model.hasWritesInFlight) {
+              unawaited(_confirmDiscardFailedSave(model));
+            }
+          },
+          child: _buildPersisted(context, model),
         ),
       );
     }

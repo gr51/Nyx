@@ -51,6 +51,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
   String? _summaryError;
   ChatFailureKind? _summaryFailure;
   bool _savingSummary = false;
+  bool _summarySaveFailed = false;
   Future<void>? _summarySave;
 
   bool get isSession => sessionId != null;
@@ -73,6 +74,12 @@ final class MemorySettingsViewModel extends ChangeNotifier
   bool get canEditEntries => _canEdit && isSession;
   String? get error => _pendingWrite?.failure ?? _loadError;
   bool get hasPendingRetry => _pendingWrite != null;
+  bool get hasUnresolvedSave => hasPendingRetry || _summarySaveFailed;
+  bool get hasWritesInFlight =>
+      _savingSummary ||
+      _resetting ||
+      _retrying ||
+      _writeOwners.values.any((write) => !write.failed);
   MemorySettings get settings => _settings;
   List<MemoryEntry> get entries => _entries;
   MemorySummaryDraft? get summaryDraft => _summaryDraft;
@@ -306,6 +313,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
       }
     } catch (_) {
       if (identical(_summaryOperation, operation)) {
+        _summarySaveFailed = true;
         _summaryError = _entrySaveFailure;
       }
     } finally {
@@ -325,6 +333,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
     final operation = _summaryOperation;
     _summaryOperation = null;
     _summaryDraft = null;
+    _summarySaveFailed = false;
     _summaryText = '';
     _summaryError = null;
     _summaryFailure = null;
@@ -363,6 +372,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
         await write.run();
         if (identical(_writeOwners[write.scope], write)) {
           _writeOwners.remove(write.scope);
+          _notify();
         }
       } catch (_) {
         if (identical(_writeOwners[write.scope], write)) {
