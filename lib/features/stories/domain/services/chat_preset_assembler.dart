@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
+import 'package:nyx/domain/services/prompt_macro_variable_resolver.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/preset_prompt.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -41,18 +42,23 @@ List<ChatMessage> assemblePresetRequest({
   Map<String, Object?>? templateVariables,
   MacroVariableResolver? variables,
   List<String>? examplesOverride,
+  int? exampleBlockLimit,
+  void Function(int count)? onExampleBlockCount,
 }) {
   final context = withHistoryMacros(
     macros ?? characterMacros(character),
     history,
   );
   final outlets = lore.outletValues;
+  // 预设的 setvar/addvar 是顺序装配的一部分，不授予持久化写权限。
+  // 每次预算重拼都从只读基线重建，避免累加值随候选请求次数变化。
+  final promptVariables = PromptMacroVariableResolver(variables);
   String expand(String text) => expandMacros(
     text,
     context,
     outlets: outlets,
     templateVariables: templateVariables,
-    variables: variables,
+    variables: promptVariables,
   ).trim();
   final prompts = preset.prompts.where((prompt) => prompt.enabled).toList();
 
@@ -62,7 +68,7 @@ List<ChatMessage> assemblePresetRequest({
     context,
     outlets: outlets,
     templateVariables: templateVariables,
-    variables: variables,
+    variables: promptVariables,
   );
 
   String textOf(PresetPrompt prompt) => switch (prompt.slot) {
@@ -100,13 +106,19 @@ List<ChatMessage> assemblePresetRequest({
         parts = after;
       case PresetSlot.examples:
         final heading = expand(preset.newExampleChatPrompt);
-        for (final block
-            in examplesOverride ??
-                [
-                  ...lore.examplesTop.expand(exampleBlocks),
-                  ...exampleBlocks(expand(character.messageExample)),
-                  ...lore.examplesBottom.expand(exampleBlocks),
-                ]) {
+        final blocks =
+            examplesOverride ??
+            [
+              ...lore.examplesTop.expand(exampleBlocks),
+              ...exampleBlocks(expand(character.messageExample)),
+              ...lore.examplesBottom.expand(exampleBlocks),
+            ];
+        onExampleBlockCount?.call(blocks.length);
+        // 在此槽位按顺序求值后才裁剪，不能在预设赋值前单独展开示例。
+        final selected = exampleBlockLimit == null
+            ? blocks
+            : blocks.take(exampleBlockLimit < 0 ? 0 : exampleBlockLimit);
+        for (final block in selected) {
           parts.add((
             role: messageRole(prompt.role),
             text: heading.isEmpty ? block : '$heading\n$block',

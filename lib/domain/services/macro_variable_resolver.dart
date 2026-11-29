@@ -12,6 +12,8 @@ const variableMacroArgumentCounts = <String, int>{
   ...readOnlyVariableMacroArguments,
   'setvar': 2,
   'setglobalvar': 2,
+  'addvar': 2,
+  'addglobalvar': 2,
   'incvar': 1,
   'decvar': 1,
   'incglobalvar': 1,

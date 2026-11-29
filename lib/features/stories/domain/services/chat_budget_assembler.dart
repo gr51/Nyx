@@ -1,12 +1,10 @@
 // 按上下文词元和传输字节预算装配预设请求，依次裁剪示例对话和较早历史，保留核心提示与当前消息。
 import 'package:nyx/domain/models/macro_context.dart';
-import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
 import 'package:nyx/domain/services/token_estimator.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_character_overrides.dart';
@@ -57,7 +55,8 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     return true;
   }
 
-  List<ChatMessage> build(List<ChatMessage> slice, {List<String>? examples}) {
+  var totalExamples = 0;
+  List<ChatMessage> build(List<ChatMessage> slice, {int? keepExamples}) {
     final assembled = assemblePresetRequest(
       preset: preset,
       character: character,
@@ -72,7 +71,12 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
       extraSystemText: extraSystemText,
       templateVariables: templateVariables,
       variables: variables,
-      examplesOverride: examples,
+      exampleBlockLimit: keepExamples,
+      onExampleBlockCount: keepExamples == null
+          ? (count) {
+              totalExamples = count;
+            }
+          : null,
     );
     return trailing.isEmpty ? assembled : [...assembled, ...trailing];
   }
@@ -91,34 +95,14 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     );
   }
 
-  // Count how many example blocks exist so we can drop them from oldest/last
-  // before touching real conversation history.
-  final context = withHistoryMacros(
-    macros ?? characterMacros(character),
-    history,
-  );
-  final outlets = lore.outletValues;
-  final expandedExamples = expandMacros(
-    character.messageExample,
-    context,
-    outlets: outlets,
-    templateVariables: templateVariables,
-    variables: variables,
-  );
-  final examples = [
-    ...lore.examplesTop.expand(exampleBlocks),
-    ...exampleBlocks(expandedExamples),
-    ...lore.examplesBottom.expand(exampleBlocks),
-  ];
-  final totalExamples = examples.length;
-
+  // 示例数量来自完整装配的实际槽位；候选请求仍按预设顺序重新求值。
+  // 不在只读基线提前展开示例，以免丢失前置 setvar/addvar 的临时值。
   List<ChatMessage> buildWith({
     required int keepExamples,
     required int dropHistory,
   }) => build(
     dropHistory <= 0 ? history : history.sublist(dropHistory),
-    // Do not feed already expanded example text back through EJS.
-    examples: examples.take(keepExamples).toList(growable: false),
+    keepExamples: keepExamples,
   );
 
   // Stage 1: prune example blocks while keeping full history.
