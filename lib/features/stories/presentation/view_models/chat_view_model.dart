@@ -1244,6 +1244,9 @@ final class ChatViewModel extends ChangeNotifier
                             index < old.swipes.length &&
                             old.swipes[index] == text)
                           link.state.replies[index]
+                        else if (index < link.state.replies.length &&
+                            index < old.swipes.length)
+                          link.state.replies[index].withEditedText(text)
                         else
                           ChatReply(
                             status: text.trim().isEmpty

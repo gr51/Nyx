@@ -2679,10 +2679,18 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         canWriteData,
       );
       final hidden = decoded.hidden ?? old.hidden;
-      if (hidden != old.hidden ||
-          swipe != old.swipeId ||
-          !_sameJson(texts, old.swipes)) {
-        _checkProjection(old, texts, swipe);
+      final changedIndexes = <int>[
+        for (var i = 0; i < texts.length; i++)
+          if (texts[i] != old.swipes[i]) i,
+      ];
+      final textChanged = changedIndexes.isNotEmpty;
+      final textOnlyEdit =
+          textChanged &&
+          hidden == old.hidden &&
+          swipe == old.swipeId &&
+          changedIndexes.every((index) => index == old.swipeId);
+      if (hidden != old.hidden || swipe != old.swipeId || textChanged) {
+        _checkProjection(old, texts, swipe, textOnlyEdit: textOnlyEdit);
       }
       return ChatMessageRecord(
         id: old.id,
@@ -2735,14 +2743,13 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         final nextStatus = texts[i].trim().isEmpty
             ? ChatTurnStatus.stopped
             : ChatTurnStatus.complete;
-        // _replaceNativeRecord creates a fresh reply state for edited text.
-        // Refuse to silently erase frozen source metadata or change status;
-        // clearing old MVU text authorization is the only allowed state loss.
-        if (reply.status != nextStatus ||
-            reply.failure != null ||
-            reply.routing != null ||
-            reply.resourcePins != null ||
-            reply.sampling != null) {
+        // Edited text preserves reply status and frozen metadata.
+        if (!textOnlyEdit &&
+            (reply.status != nextStatus ||
+                reply.failure != null ||
+                reply.routing != null ||
+                reply.resourcePins != null ||
+                reply.sampling != null)) {
           throw StateError('unavailable');
         }
       }
