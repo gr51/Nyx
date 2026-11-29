@@ -40,6 +40,13 @@ internal object CompatibilityScriptProtocol {
         return script
     }
 
+    // Android 的 JSONStringer 会额外转义普通斜线。按 JSON 转义单元匹配，避免误改字面反斜线。
+    private val jsonEscape = Regex("""\\.""")
+    fun encode(value: Any): String {
+        val encoded = if (value is String) JSONObject.quote(value) else value.toString()
+        return jsonEscape.replace(encoded) { if (it.value == "\\/") "/" else it.value }
+    }
+
     // 两侧先约束节点/深度再编码，拒绝循环、非有限数及非字符串 map 键。
     fun json(value: Any?): Any {
         var nodes = 0
@@ -70,7 +77,7 @@ internal object CompatibilityScriptProtocol {
             }
         }
         return convert(value, 0).also {
-            val encoded = if (it is String) JSONObject.quote(it) else it.toString()
+            val encoded = encode(it)
             rejectUnless(encoded.toByteArray(Charsets.UTF_8).size <= MAX_BYTES, "input_too_large")
         }
     }

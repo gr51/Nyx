@@ -3,8 +3,22 @@ package app.nyx.nyx.compatibility
 
 import org.json.JSONObject
 
-internal fun compatibilityQuote(value: String): String = JSONObject.quote(value)
-    .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+internal fun compatibilityQuote(value: String): String {
+    val quoted = JSONObject.quote(value)
+    return buildString(quoted.length) {
+        for ((index, char) in quoted.withIndex()) {
+            val unpaired = when {
+                char.isHighSurrogate() -> !quoted[index + 1].isLowSurrogate()
+                char.isLowSurrogate() -> !quoted[index - 1].isHighSurrogate()
+                else -> false
+            }
+            // 保留 JSON 的原始 UTF-16 单元，不让 WebView 转码改变孤立代理项。
+            if (unpaired || char.code == 0x2028 || char.code == 0x2029) {
+                append("\\u").append(char.code.toString(16).padStart(4, '0'))
+            } else append(char)
+        }
+    }
+}
 
 internal fun compatibilityBootstrap(configuration: JSONObject): String = """
 (() => {

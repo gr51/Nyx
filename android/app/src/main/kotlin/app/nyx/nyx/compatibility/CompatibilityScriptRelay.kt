@@ -153,7 +153,12 @@ internal class CompatibilityScriptRelay(
         }
         if (!active) return
         var failure = reason ?: error
-        val safeValue = try { CompatibilityScriptProtocol.json(if (failure == null) value else null) } catch (_: Exception) {
+        val safeValue = try {
+            CompatibilityScriptProtocol.json(if (failure == null) value else null)
+        } catch (rejection: CompatibilityRejection) {
+            failure = if (rejection.code == "input_too_large") rejection.code else "host_failure"
+            JSONObject.NULL
+        } catch (_: Exception) {
             failure = "host_failure"; JSONObject.NULL
         }
         // JS routing retains its original private correlation id, never the native lease id.
@@ -163,7 +168,7 @@ internal class CompatibilityScriptRelay(
             .put("error", failure ?: JSONObject.NULL)
         try {
             view.evaluateJavascript("window.__nyxCompatibility.dispatch('scriptResult',JSON.parse(" +
-                compatibilityQuote(result.toString()) + "))", null)
+                compatibilityQuote(CompatibilityScriptProtocol.encode(result)) + "))", null)
         } catch (_: Exception) { /* Revocation already reached Dart; JS delivery is best effort. */ }
     }
 

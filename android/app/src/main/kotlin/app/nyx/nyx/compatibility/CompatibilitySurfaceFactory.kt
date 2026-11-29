@@ -447,7 +447,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         pending[result] = deadline
         main.postDelayed(deadline, 3000)
         val script = "window.__nyxCompatibility.dispatch(${compatibilityQuote(method)}," +
-            "JSON.parse(${compatibilityQuote(args.toString())}))"
+            "JSON.parse(${compatibilityQuote(CompatibilityScriptProtocol.encode(args))}))"
         try {
             view.evaluateJavascript(script) { raw ->
                 if (pending.remove(result) == null) {
