@@ -103,12 +103,14 @@ class LocalPluginRuntime {
     required this.isCurrent,
     required this.onStorage,
     this.readContext,
+    this.readState,
     this.onGeneration,
   });
   final PluginRuntimeConfiguration configuration;
   final bool Function() isCurrent;
   final Future<String?> Function(PluginStorageRequest) onStorage;
   final Map<String, Object?> Function()? readContext;
+  final Future<Map<String, String>> Function()? readState;
   final Future<String> Function(PluginGenerationRequest)? onGeneration;
   _PluginGenerationRun? _generation;
   final _state = ValueNotifier(PluginRuntimeState.detached);
@@ -153,6 +155,14 @@ class LocalPluginRuntime {
     failure = null;
     _state.value = PluginRuntimeState.loading;
     try {
+      // 重试和重新挂载都读取已发布状态，不复用创建实例时的旧快照。
+      final stateReader = readState;
+      final initialState =
+          configuration.capabilities.contains('storage.local') &&
+              stateReader != null
+          ? await stateReader().timeout(const Duration(seconds: 15))
+          : configuration.initialState;
+      if (!_live(run)) return;
       final snapshot = configuration.capabilities.contains('chat.read')
           ? readContext?.call()
           : null;
@@ -166,7 +176,7 @@ class LocalPluginRuntime {
             'contextJson': snapshot == null
                 ? configuration._contextJson
                 : jsonEncode(snapshot),
-            'initialState': configuration.initialState,
+            'initialState': initialState,
           })
           .timeout(const Duration(seconds: 15));
     } on Exception {

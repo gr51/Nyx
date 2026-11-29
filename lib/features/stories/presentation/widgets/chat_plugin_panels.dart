@@ -243,6 +243,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               readLease.isCurrent &&
               widget.model.isPluginGrantActive(token, grant),
           onStorage: (request) => _storage(scope, request),
+          readState: () => widget.states.read(scope),
           readContext: () {
             if (!_valid(generation)) return const {};
             final session = readLease.readSession();
