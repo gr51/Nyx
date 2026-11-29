@@ -13,6 +13,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 
@@ -38,26 +39,29 @@ final class TrashRestorerService {
           utf8.encode(jsonEncode(item.payload)),
           fileId: item.originalId,
         );
-        final loaded = await sessions.loadAll();
-        for (final current in loaded.sessions) {
-          if (current.id == item.originalId) {
-            return _sameJson(
+        bool matchesSnapshot(ChatSessionSnapshot current) =>
+            current.id == item.originalId &&
+            _sameJson(
               ChatSessionMapper.encode(current),
               ChatSessionMapper.encode(snapshot),
             );
-          }
+        final repository = sessions;
+        if (repository is ChatSessionRestore) {
+          // 目标检查与写入在会话仓储内串行，已有目标只能做幂等校验。
+          final restored = await (repository as ChatSessionRestore)
+              .restoreIfAbsent(snapshot);
+          return restored ||
+              (await sessions.loadAll()).sessions.any(matchesSnapshot);
         }
+        final loaded = await sessions.loadAll();
+        final existing = loaded.sessions
+            .where((current) => current.id == item.originalId)
+            .firstOrNull;
+        if (existing != null) return matchesSnapshot(existing);
         // 无法排除同 ID 损坏记录时，不冒险覆盖现存文档。
         if (loaded.hasUnreadableRecords) return false;
         await sessions.save(snapshot);
-        final saved = await sessions.loadAll();
-        return saved.sessions.any(
-          (current) => current.id == item.originalId &&
-              _sameJson(
-                ChatSessionMapper.encode(current),
-                ChatSessionMapper.encode(snapshot),
-              ),
-        );
+        return (await sessions.loadAll()).sessions.any(matchesSnapshot);
       case TrashItemCategory.character:
         final imported = RegExp(r'^import-[0-9a-f]{64}$');
         final created = RegExp(r'^[0-9a-f]{32}$');

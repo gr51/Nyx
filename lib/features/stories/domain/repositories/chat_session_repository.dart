@@ -21,6 +21,11 @@ abstract interface class ChatSessionGuardedWrite {
   });
 }
 
+/// 在会话写入队列中仅恢复不存在的目标；目标已存在则返回 false，不写入。
+abstract interface class ChatSessionRestore {
+  Future<bool> restoreIfAbsent(ChatSessionSnapshot snapshot);
+}
+
 /// Optional capability; in-memory read/write-only adapters need not delete.
 abstract interface class ChatSessionDeletion {
   Future<void> delete(

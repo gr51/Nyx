@@ -17,7 +17,8 @@ final class LocalChatSessionRepository
     implements
         ChatSessionRepository,
         ChatSessionDeletion,
-        ChatSessionGuardedWrite {
+        ChatSessionGuardedWrite,
+        ChatSessionRestore {
   const LocalChatSessionRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
     this.directoryName = ChatSessionFileStore.defaultDirectoryName,
@@ -121,6 +122,35 @@ final class LocalChatSessionRepository
           return;
         }
         await _fileStore.publish(pending, destination);
+      });
+    } on ChatSessionFailure {
+      rethrow;
+    } catch (_) {
+      throw const ChatSessionFailure(ChatSessionFailureKind.save);
+    }
+  }
+
+  @override
+  Future<bool> restoreIfAbsent(ChatSessionSnapshot snapshot) async {
+    try {
+      final bytes = ChatSessionMapper.encodeBytes(snapshot);
+      final store = _fileStore;
+      final documents = await store.documents(await _documentsDirectory());
+      final root = (await store.root(documents, create: true))!;
+      final destination = store.sessionFile(root, snapshot.id);
+      final name = '${snapshot.id}.json';
+      return await _enqueue(destination, () async {
+        Future<bool> absent() async {
+          await store.checkRoot(root);
+          return await store.childType(root, name) ==
+              FileSystemEntityType.notFound;
+        }
+
+        if (!await absent()) return false;
+        final pending = await store.stage(root, snapshot.id, bytes);
+        if (!await absent()) return false;
+        await store.publish(pending, destination);
+        return true;
       });
     } on ChatSessionFailure {
       rethrow;
