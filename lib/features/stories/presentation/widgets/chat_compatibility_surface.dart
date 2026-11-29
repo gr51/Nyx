@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
+import 'package:nyx/core/platform/compatibility/background_scripts.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -999,7 +1000,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final assets = await assetsFuture;
     await worldbookFuture;
     await storageFuture;
-    final backgroundScripts = await scriptsFuture;
+    final backgroundScriptSet = await scriptsFuture;
     final projection = _projection;
     if (!current() || projection == null || _surface != null) {
       scriptHost?.dispose();
@@ -1042,7 +1043,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       projection: projection,
       assets: assets,
       externalResourcesEnabled: _scripts,
-      backgroundScripts: backgroundScripts,
+      backgroundScriptSet: _scripts ? backgroundScriptSet : null,
       enabledScriptMethods: _scripts ? enabledNativeMethods : const {},
       isCurrent: surfaceCurrent,
       onAction: (action) => unawaited(_confirmAction(action)),
@@ -1088,26 +1089,40 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
   }
 
-  Future<List<String>> _loadBackgroundScripts(String characterId) async {
-    if (!_scripts || widget.characters is! CharacterPublicDataRepository) {
-      return const [];
-    }
+  Future<CompatibilityBackgroundScriptSet?> _loadBackgroundScripts(
+    String characterId,
+  ) async {
+    if (!_scripts) return null;
+    CharacterScriptInventory inventory;
     try {
+      if (widget.characters is! CharacterPublicDataRepository) {
+        return CompatibilityBackgroundScriptSet(const []);
+      }
       final data = await (widget.characters as CharacterPublicDataRepository)
           .loadPublicData(characterId)
           .timeout(chatCardDependencyMetadataTimeout);
-      if (data != null && data.containsKey('extensions')) {
-        final inventory = CharacterScriptInventory.extract({
-          'extensions': data['extensions'],
-        }, cardId: characterId);
-        final scripts = [
-          for (final script in inventory.scripts)
-            if (script.effectivelyEnabled) script.content,
-        ];
-        return scripts.length > 32 ? scripts.sublist(0, 32) : scripts;
+      if (!_scripts) return null;
+      if (data == null || !data.containsKey('extensions')) {
+        return CompatibilityBackgroundScriptSet(const []);
       }
-    } catch (_) {}
-    return const [];
+      inventory = CharacterScriptInventory.extract({
+        'extensions': data['extensions'],
+      }, cardId: characterId);
+    } catch (_) {
+      return CompatibilityBackgroundScriptSet(const []);
+    }
+    return CompatibilityBackgroundScriptSet([
+      for (final script in inventory.scripts)
+        if (script.effectivelyEnabled)
+          CompatibilityBackgroundScript(
+            id: script.identity.externalId,
+            content: script.content,
+            initialData: switch (script.metadata['data']) {
+              Map<String, Object?> data => data,
+              _ => const <String, Object?>{},
+            },
+          ),
+    ]);
   }
 
   bool _ownsAction(ChatSession session, CompatibilityAction action) {
