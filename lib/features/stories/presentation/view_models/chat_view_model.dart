@@ -53,6 +53,7 @@ import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
+import '../data/services/card_view_authorization_store.dart';
 import '../../domain/services/message_variable_update.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -962,9 +963,7 @@ final class ChatViewModel extends ChangeNotifier
       chatMetadata: {
         ...original.chatMetadata,
         'variables': VariableValues(stream.chatVariables).entries,
-        if (scopedVariables.isNotEmpty ||
-            original.chatMetadata.containsKey('scriptVariables'))
-          'scriptVariables': scopedVariables,
+        if (scopedVariables.isNotEmpty) 'scriptVariables': scopedVariables,
       },
     );
     return _publishCardScriptStream(
@@ -3141,15 +3140,11 @@ final class ChatViewModel extends ChangeNotifier
           },
           onComplete: () {
             if (_current(attempt)) {
-              final turnId = attempt.turnId;
               _consumeNativePluginEphemeral?.call(
                 _nativePromptSnapshots[attempt] ?? const [],
               );
               _attempt = null;
               _notify();
-              // Apply the card's variable update block once the reply is
-              // durable; failures leave the stored variables untouched.
-              if (turnId != null) unawaited(_applyMessageVariableUpdate(turnId));
             }
           },
           onFailure: (kind, status) {
@@ -3594,7 +3589,25 @@ final class ChatViewModel extends ChangeNotifier
     // 酒馆兼容卡由它自带的脚本（MVU bundle）更新变量；原生引擎只在卡没有
     // 自带运行时的时候接管，否则同一条回复的补丁会被应用两次。
     if (session.character.runtimeProtocol ==
-        CharacterCardRuntimeProtocol.tavernCompatibility) {
+            CharacterCardRuntimeProtocol.tavernCompatibility &&
+        CardViewAuthorizationStore.isAuthorized(
+          sessionId: session.id,
+          characterId: session.character.id,
+        )) {
+      // Only stand down when the card's own scripts are actually enabled.
+      return;
+    }
+    final expectedRevision = session.revision;
+    // _finish starts the durable save; wait for that revision before starting
+    // another guarded write so the CAS snapshot is the committed one.
+    for (var waited = 0;
+        waited < 40 && session.savedRevision < expectedRevision;
+        waited++) {
+      if (!identical(currentSession, session)) return;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    if (!identical(currentSession, session) ||
+        session.savedRevision < expectedRevision) {
       return;
     }
     final links = session.messageStream.turnLinks;
@@ -3709,7 +3722,11 @@ final class ChatViewModel extends ChangeNotifier
       session.draftRevision++;
       session.restoredTurnId = null;
     }
+    final turnId = attempt.turnId;
     _finish(attempt);
+    // Only a real persisted turn can carry a variable update. The narrator
+    // branch above never reaches here and has no turn link.
+    if (turnId != null) unawaited(_applyMessageVariableUpdate(turnId));
   }
 
   void _finish(ChatGenerationAttempt attempt) {

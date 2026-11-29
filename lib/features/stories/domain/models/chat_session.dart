@@ -73,7 +73,8 @@ final class ChatSession {
       failure = snapshot.failure {
     _messageStream = snapshot.messageStream;
     _variableBase = _messageStream!.chatVariables;
-    _turns.addAll(snapshot.turns);
+    _turns.addAll(_messageStream!.projectTurns());
+    _entries.addAll(_messageStream!.projectEntries());
     routingCursors = snapshot.routingCursors;
   }
 

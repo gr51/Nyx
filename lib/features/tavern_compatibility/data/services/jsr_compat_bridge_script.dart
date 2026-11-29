@@ -334,7 +334,7 @@ function nativeRequest(method, params) {
     case 'worldbook.characterNames': return ['resource.worldbook.characterNames', params];
     case 'worldbook.chatName': return ['resource.worldbook.chatName', params];
     case 'character.get': case 'persona.get': case 'preset.get': case 'session.resources':
-    case 'helper.version': case 'macro.substitute':
+    case 'helper.version': case 'macro.substitute': return [method, params];
     case 'events.subscribe': return ['event.subscribe', params];
     case 'events.unsubscribe': return ['event.unsubscribe', params];
     case 'events.emit': return ['event.emit', params];
@@ -681,9 +681,12 @@ function eventClearEvent(type) {
 function eventClearListener(listener) {
   for (const type of [...listeners.keys()]) eventRemoveListener(type, listener);
 }
+function clearChatScopedState(type) {
+  if (type === 'chat_id_changed') { prompts.clear(); reservations.clear(); }
+}
 async function dispatch(type, args, wait) {
   if (closed) return;
-  if (type === 'chat_id_changed') { prompts.clear(); reservations.clear(); }
+  clearChatScopedState(type);
   for (const entry of [...(listeners.get(type) ?? [])]) {
     if (closed) return;
     if (!(listeners.get(type) ?? []).includes(entry)) continue;
@@ -754,6 +757,7 @@ function eventDelivery(packet) {
   requireLive();
   const delivery = record(packet);
   const eventId = delivery.eventId, event = delivery.event;
+  clearChatScopedState(event);
   const target = delivery.listenerId, args = delivery.args;
   if (typeof eventId !== 'string' || !eventId || eventId.length > 128 ||
       typeof event !== 'string' || !event ||
@@ -1247,20 +1251,27 @@ Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
 // 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
+const nyxMethods = Object.freeze(new Set([
+  'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
+  'vars.replace','resource.worldbook.get','resource.worldbook.replace','resource.worldbook.entries',
+  'resource.worldbook.settings','resource.worldbook.character','resource.worldbook.names',
+  'resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
+  'commands.execute','generation.start','generation.raw','generation.cancel',
+  'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
+  'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
+]));
+const nyxSupports = method => typeof method === 'string' && nyxMethods.has(method) &&
+  own(nativeCapabilities, method) && nativeCapabilities[method] !== false;
 const nyxCall = (method, params = {}, options = {}) => {
   requireLive();
-  if (typeof method !== 'string' || !own(nativeCapabilities, method) ||
-      nativeCapabilities[method] === false) fail('unsupported');
+  if (!nyxSupports(method)) fail('unsupported');
   return bridge.request(method, clone(record(params)), options);
 };
 const nyx = Object.freeze({
   apiVersion: '1.0.0',
   protocol: config.abi,
   get capabilities() { return nativeCapabilities; },
-  supports(method) {
-    return typeof method === 'string' && own(nativeCapabilities, method) &&
-      nativeCapabilities[method] !== false;
-  },
+  supports: nyxSupports,
   call: nyxCall,
   flush: (options = {}) => nyxCall('state.persist', { revision: committed.revision }, options),
 });

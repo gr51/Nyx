@@ -1566,7 +1566,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     );
     String opId(String kind) => 'slash-$kind-${newOpaqueId()}';
 
-    Future<int?> commitVariables(
+    Future<int> commitVariables(
       int expectedRevision,
       Map<String, Object?> values,
     ) async {

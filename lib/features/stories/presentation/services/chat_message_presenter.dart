@@ -48,6 +48,7 @@ List<Widget> presentChatMessages({
     required ChatMessagePart part,
     required ChatMessageVisibility visibility,
     String? turnId,
+    String? compatibilityKey,
     String? speaker,
     String? statusLabel,
     ChatTurn? replyTurn,
@@ -83,9 +84,10 @@ List<Widget> presentChatMessages({
       sourceSwipeIndex: isUser ? null : replyTurn?.selectedReply,
       compatibilityMessageKey: sessionId == null || isUser
           ? null
-          : turnId == null
-          ? ChatDisplayText.openingKey(sessionId)
-          : ChatDisplayText.replyKey(sessionId, turnId),
+          : compatibilityKey ??
+          (turnId == null
+              ? ChatDisplayText.openingKey(sessionId)
+              : ChatDisplayText.replyKey(sessionId, turnId)),
       speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
@@ -318,6 +320,9 @@ List<Widget> presentChatMessages({
           message(
             key: ValueKey('row:${entry.record.id}'),
             part: ChatMessagePart.assistant,
+            compatibilityKey: sessionId == null
+                ? null
+                : ChatDisplayText.rowKey(sessionId, entry.record.id),
             visibility: entry.record.hidden
                 ? ChatMessageVisibility.hidden
                 : ChatMessageVisibility.visible,

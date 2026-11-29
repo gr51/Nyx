@@ -134,7 +134,8 @@ final class ChatMessageStream {
     }
     return List<ChatMessageStreamEntry>.unmodifiable([
       for (final record in messages)
-        ChatMessageStreamEntry(record: record, turn: links[record.id]),
+        if (record.id != openingMessageId)
+          ChatMessageStreamEntry(record: record, turn: links[record.id]),
     ]);
   }
 

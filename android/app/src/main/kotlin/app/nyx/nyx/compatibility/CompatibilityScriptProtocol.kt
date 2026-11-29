@@ -20,7 +20,9 @@ internal object CompatibilityScriptProtocol {
         // Canonical native business methods emitted by the compatibility runtime.
         "state.persist", "chat.messages.set", "chat.messages.create", "chat.messages.delete", "chat.messages.rotate",
         "vars.replace", "resource.worldbook.get", "resource.worldbook.replace", "resource.worldbook.entries",
-        "resource.worldbook.settings", "resource.worldbook.character", "commands.execute",
+        "resource.worldbook.settings", "resource.worldbook.character",
+        "resource.worldbook.names", "resource.worldbook.characterNames",
+        "resource.worldbook.chatName", "resource.worldbook.globalNames", "commands.execute",
         "generation.start", "generation.raw", "generation.cancel",
         "storage.entries.set", "storage.entries.remove", "storage.entries.clear", "storage.entries.reset",
         // Authenticated event adapter methods emitted by the compatibility runtime.
