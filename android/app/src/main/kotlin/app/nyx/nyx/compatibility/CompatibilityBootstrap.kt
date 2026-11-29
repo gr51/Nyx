@@ -364,7 +364,7 @@ ${compatibilityCardActions}
     frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');
     frame.style.height = slot.height + 'px';
-    slot.frame = frame; slot.loaded = false;
+    slot.frame = frame; slot.loaded = false; slot.transportReady = false;
     frame.addEventListener('load', () => {
       if (slot.frame !== frame || stopped) return;
       // 脚本帧的 load 也可能是浏览器错误页；只由子帧的 ready 握手解除期限。
@@ -414,7 +414,7 @@ ${compatibilityCardActions}
             args.event.length < 1 || args.event.length > 128 ||
             args.listenerId.length < 1 || args.listenerId.length > 128) return false;
         const slot = slots.get(args.id);
-        if (!slot || !slot.frame || !slot.loaded || !slot.frame.contentWindow || slot.url !== args.documentUrl) return false;
+        if (!slot || !slot.frame || !slot.transportReady || !slot.frame.contentWindow || slot.url !== args.documentUrl) return false;
         let encoded;
         try { encoded = JSON.stringify(args.args); } catch (_) { return false; }
         if (new TextEncoder().encode(encoded).length > 65536) return false;

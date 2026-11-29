@@ -59,7 +59,7 @@ internal val compatibilityScriptHost = """
     } catch (_) { return false; }
     scriptState = next; scriptStateRevision = nextRevision;
     for (const slot of slots.values()) {
-      if (slot.frame && slot.loaded && slot.url && slot.frame.contentWindow) {
+      if (slot.frame && slot.transportReady && slot.url && slot.frame.contentWindow) {
         scriptPost(slot, {kind: 'state', state: scriptState});
       }
     }
@@ -91,7 +91,8 @@ internal val compatibilityScriptHost = """
       restoreScroll(saved); return;
     }
     if (data.kind === 'ready') {
-      slot.loaded = true; clearTimeout(slot.deadline); dirty = true;
+      slot.loaded = true; slot.transportReady = true; clearTimeout(slot.deadline);
+      slot.issues.delete('load_failed'); dirty = true;
       scriptPost(slot, {kind: 'viewport', height: viewport});
       if (scriptState) scriptPost(slot, {kind: 'state', state: scriptState});
       return;
@@ -133,6 +134,11 @@ internal val compatibilityScriptHost = """
       ticket: slot.url, revision, childId: data.requestId, timer, expiresAt});
     try {
       if (window.prompt(initial.promptPrefix + encoded, '') !== 'accepted') throw 0;
+      // 注册可在模块尚未完成、DOMContentLoaded 前发生，不能用布局握手阻断后续事件投递。
+      if (!slot.transportReady) {
+        slot.transportReady = true;
+        if (scriptState) scriptPost(slot, {kind: 'state', state: scriptState});
+      }
     } catch (_) {
       scriptPending.delete(requestId); clearTimeout(timer); reject('unavailable');
     }
