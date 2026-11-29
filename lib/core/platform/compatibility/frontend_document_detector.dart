@@ -3,7 +3,8 @@ import 'dart:convert';
 
 import 'compatibility_failure.dart';
 
-const compatibilityMaxMessageBytes = 256 * 1024;
+// 完整的显示正则模板可超过 256 KiB；不扩大 Dart 的整条消息扫描预算。
+const compatibilityMaxMessageBytes = 1024 * 1024;
 const _maxCorpusBytes = 1024 * 1024;
 const _maxDocuments = 16;
 
