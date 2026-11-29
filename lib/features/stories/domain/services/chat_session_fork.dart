@@ -9,7 +9,9 @@ import '../models/chat_turn.dart';
 bool canForkTail(ChatSessionSnapshot source, String turnId) {
   final tail = source.turns.lastOrNull;
   return tail != null && tail.id == turnId && tail.status == ChatTurnStatus.complete &&
-      tail.userVisibility.includedInHistory && tail.assistantVisibility.includedInHistory &&
+      (tail.userVisibility.includedInHistory ||
+          source.messageStream.turnLinks.last.userMessageId == null) &&
+      tail.assistantVisibility.includedInHistory &&
       tail.assistantText.trim().isNotEmpty &&
       (source.worldbookTiming == null || source.worldbookTiming!.turnId == tail.id) &&
       !source.turns.any((turn) => turn.replies.any((reply) =>
@@ -47,7 +49,7 @@ ChatSessionSnapshot? forkChatSession(ChatSessionSnapshot source, {required Strin
     openingMessageId: messageIds[stream.openingMessageId],
     openingVisibility: stream.openingVisibility,
     turnLinks: [for (var i = 0; i < copied.length; i++) ChatTurnLink(state: copied[i],
-      userMessageId: messageIds[stream.turnLinks[i].userMessageId]!,
+      userMessageId: messageIds[stream.turnLinks[i].userMessageId],
       assistantMessageId: messageIds[stream.turnLinks[i].assistantMessageId]!)],
     chatMetadata: stream.chatMetadata, characterVariables: stream.characterVariables);
   return ChatSessionSnapshot(id: nextId('session'), character: source.character,

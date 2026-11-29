@@ -1905,7 +1905,8 @@ final class ChatViewModel extends ChangeNotifier
     final current = currentSession;
     if (!canSend || current == null || current.turns.isEmpty) return false;
     final turn = current.turns.last;
-    return turn.userVisibility.includedInHistory &&
+    return (turn.userVisibility.includedInHistory ||
+            current.messageStream.turnLinks.last.userMessageId == null) &&
         turn.assistantVisibility.includedInHistory &&
         turn.assistantText.isNotEmpty &&
         (turn.status == ChatTurnStatus.complete ||
@@ -1919,7 +1920,8 @@ final class ChatViewModel extends ChangeNotifier
     final turns = currentSession?.turns;
     if (turns == null || turns.isEmpty) return null;
     final last = turns.last;
-    if (!last.userVisibility.includedInHistory ||
+    if ((!last.userVisibility.includedInHistory &&
+            currentSession!.messageStream.turnLinks.last.userMessageId != null) ||
         !last.assistantVisibility.includedInHistory) {
       return null;
     }
@@ -2848,10 +2850,15 @@ final class ChatViewModel extends ChangeNotifier
     for (var index = stream.messages.length - 1; index > lastAssistant; index--) {
       final user = stream.messages[index];
       if (user.hidden || user.mes.trim().isEmpty) continue;
-      if (user.role != ChatMessageRole.user) return false;
-      return _start(session, user.mes, null, existingUser: user);
+      if (user.role == ChatMessageRole.user) {
+        return _start(session, user.mes, null, existingUser: user);
+      }
+      break;
     }
-    return false;
+    if (!stream.messages.any((row) => !row.hidden && row.mes.trim().isNotEmpty)) {
+      return false;
+    }
+    return _start(session, '', null, assistantOnly: true);
   }
 
   bool sendWithCurrentResources() {
@@ -2882,7 +2889,8 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final turn = current.turns.last;
-    return turn.userVisibility.includedInHistory &&
+    return (turn.userVisibility.includedInHistory ||
+            current.messageStream.turnLinks.last.userMessageId == null) &&
         turn.assistantVisibility.includedInHistory &&
         turn.status != ChatTurnStatus.generating &&
         (turn.assistantText.isEmpty ||
@@ -2997,6 +3005,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatTurn? target, {
     ChatGenerationMode mode = ChatGenerationMode.send,
     ChatMessageRecord? existingUser,
+    bool assistantOnly = false,
   }) {
     if (_disposed || _writesFrozen || _retiredAfterRestore) {
       return false;
@@ -3009,6 +3018,8 @@ final class ChatViewModel extends ChangeNotifier
       retryId: target?.id,
       mode: mode,
       existingUser: existingUser,
+      assistantOnly: assistantOnly ||
+          (target != null && session.messageStream.turnLinks.lastOrNull?.userMessageId == null),
       continuationPrefix: mode == ChatGenerationMode.continueReply
           ? target!.assistantText
           : '',
@@ -3091,7 +3102,7 @@ final class ChatViewModel extends ChangeNotifier
         previous,
         promptVariables: inputs.variables,
         // 卡片已保存的楼层已在规范消息流中，无需再次添加到请求末尾。
-        includeUserInput: attempt.existingUser == null,
+        includeUserInput: attempt.existingUser == null && !attempt.assistantOnly,
       );
       if (!_current(attempt)) return;
       if (attempt.isImpersonation) {
@@ -3199,7 +3210,10 @@ final class ChatViewModel extends ChangeNotifier
       if (previous == null) {
         pending = ChatTurn.withReplies(
           id: id,
-          userText: attempt.existingUser?.mes ?? compiled.userText,
+          userText: attempt.assistantOnly ? '' : (attempt.existingUser?.mes ?? compiled.userText),
+          userVisibility: attempt.assistantOnly
+              ? ChatMessageVisibility.deleted
+              : ChatMessageVisibility.visible,
           replies: [reply],
         );
       } else if (attempt.isRegeneration && previous.assistantText.isNotEmpty) {
@@ -3208,7 +3222,11 @@ final class ChatViewModel extends ChangeNotifier
         pending = previous.replaceReply(reply);
       }
       if (attempt.previousTurn == null) {
-        session.appendTurn(pending, existingUser: attempt.existingUser);
+        session.appendTurn(
+          pending,
+          existingUser: attempt.existingUser,
+          assistantOnly: attempt.assistantOnly,
+        );
       } else {
         attempt.replace((_) => pending);
       }
@@ -3257,6 +3275,10 @@ final class ChatViewModel extends ChangeNotifier
         session.restoredTurnId = null;
         attempt.restoreRevision = session.draftRevision;
       }
+      if (attempt.assistantOnly && previous == null) {
+        // 新回合不能继承旧回合的重试标记，但输入框原文不变。
+        session.restoredTurnId = null;
+      }
       session.changed(DateTime.now().toUtc());
       // Install the gate before save() notifies reentrant stop/switch listeners.
       final acceptance = Completer<bool>();
@@ -3271,7 +3293,7 @@ final class ChatViewModel extends ChangeNotifier
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
-      if (!attempt.isRegeneration && !attempt.isContinuation) {
+      if (!attempt.assistantOnly && !attempt.isRegeneration && !attempt.isContinuation) {
         _turnEventIdBySession[session.id] = attempt.turnId;
         _turnEventSerialBySession.update(
           session.id,
@@ -3482,11 +3504,11 @@ final class ChatViewModel extends ChangeNotifier
         .firstOrNull;
     final stopIndex = boundary == null
         ? stream.messages.length
-        : stream.indexOfId(boundary.userMessageId);
+        : stream.indexOfId(boundary.firstMessageId);
     final unfinished = <String>{
       for (final link in stream.turnLinks)
         if (link.state.status != ChatTurnStatus.complete) ...[
-          link.userMessageId,
+          ?link.userMessageId,
           link.assistantMessageId,
         ],
     };
@@ -3505,6 +3527,9 @@ final class ChatViewModel extends ChangeNotifier
           ),
       if (includeUserInput) history.last,
     ];
+    if (attempt.assistantOnly && messages.isEmpty) {
+      throw const ChatFailure(ChatFailureKind.request);
+    }
     final messageCount = stopIndex + (includeUserInput ? 1 : 0);
     var seed = messageCount;
     for (final unit in session.id.codeUnits) {
@@ -3589,6 +3614,14 @@ final class ChatViewModel extends ChangeNotifier
       }
     } else {
       attempt.replace((_) => attempt.previousTurn!);
+    }
+    if (attempt.assistantOnly &&
+        attempt.previousTurn == null &&
+        attempt.previousRestoredTurnId != null &&
+        session.draftRevision == attempt.draftRevision &&
+        session.restoredTurnId == null &&
+        session.turns.lastOrNull?.id == attempt.previousRestoredTurnId) {
+      session.restoredTurnId = attempt.previousRestoredTurnId;
     }
     if (!attempt.isRegeneration &&
         attempt.turnId != null &&

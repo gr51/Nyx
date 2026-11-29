@@ -24,8 +24,10 @@ final class ChatGenerationAttempt {
     this.mode = ChatGenerationMode.send,
     this.continuationPrefix = '',
     this.existingUser,
+    this.assistantOnly = false,
   }) : draftRevision = session.draftRevision,
        mayClearDraft =
+           !assistantOnly &&
            existingUser == null &&
            mode != ChatGenerationMode.regenerate &&
            mode != ChatGenerationMode.continueReply &&
@@ -40,6 +42,7 @@ final class ChatGenerationAttempt {
   /// What was typed. The turn keeps what the rules of the session made of it.
   final String text;
   final ChatMessageRecord? existingUser;
+  final bool assistantOnly;
   final String? retryId;
   final ChatGenerationMode mode;
   PromptGenerationMode get promptMode => switch (mode) {

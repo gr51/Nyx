@@ -75,7 +75,7 @@ abstract final class StChatStreamMapper {
           ?stream.openingMessageId,
         for (final link in stream.turnLinks) ...[
           if (link.state.userVisibility == ChatMessageVisibility.deleted)
-            link.userMessageId,
+            ?link.userMessageId,
           if (link.state.assistantVisibility == ChatMessageVisibility.deleted)
             link.assistantMessageId,
         ],

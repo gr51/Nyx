@@ -41,8 +41,8 @@ abstract final class ChatSessionMapper {
   static final safeId = RegExp(r'^session-[a-z0-9-]{1,96}$');
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
-  // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议。
-  static const currentVersion = 18;
+  // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议；v19: 独立助手回合。
+  static const currentVersion = 19;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -246,7 +246,9 @@ abstract final class ChatSessionMapper {
             _personaId.stringMatch(personaId) != personaId)) {
       _invalid();
     }
-    final stream = version >= 17 ? _StreamMapper.read(root) : null;
+    final stream = version >= 17
+        ? _StreamMapper.read(root, allowAssistantOnly: version >= 19)
+        : null;
     final v16 = version == 16 ? _V16Migration.read(root, character.name) : null;
     final entries = version < 16 ? root['turns'] : const <Object?>[];
     if (entries is! List) {
@@ -395,7 +397,11 @@ abstract final class ChatSessionMapper {
     );
   }
 
-  static ChatTurn _readTurn(Map<String, Object?> entry, int version) {
+  static ChatTurn _readTurn(
+    Map<String, Object?> entry,
+    int version, {
+    bool assistantOnly = false,
+  }) {
     final id = _text(entry, 'id', 160, nonempty: true);
     if (_turnId.stringMatch(id) != id) {
       _invalid();
@@ -417,7 +423,7 @@ abstract final class ChatSessionMapper {
         (assistantVisibility == ChatMessageVisibility.deleted &&
             reply.text.isNotEmpty) ||
         (reply.status == ChatTurnStatus.generating &&
-            (!userVisibility.includedInHistory ||
+            ((!assistantOnly && !userVisibility.includedInHistory) ||
                 !assistantVisibility.includedInHistory))) {
       _invalid();
     }

@@ -120,15 +120,16 @@ final class ChatCardStructuralPlan implements MessageApiProjectionPort {
       final user = positions[link.userMessageId];
       final assistant = positions[link.assistantMessageId];
       if (user == null && assistant == null) continue;
-      // Incomplete and interleaved pairs have no lossless legacy projection.
-      if (user == null || assistant == null || user >= assistant) {
+      // 有用户楼的回合仍不能拆对；独立助手回合则只以助手楼为边界。
+      if (assistant == null ||
+          (link.userMessageId != null && (user == null || user >= assistant))) {
         messageApiFail(MessageApiError.unavailable);
       }
       links.add(link);
     }
     links.sort(
       (a, b) =>
-          positions[a.userMessageId]!.compareTo(positions[b.userMessageId]!),
+          positions[a.firstMessageId]!.compareTo(positions[b.firstMessageId]!),
     );
     final opening = before.openingMessageId;
     final openingIndex = positions[opening];
@@ -136,7 +137,7 @@ final class ChatCardStructuralPlan implements MessageApiProjectionPort {
     for (final link in links) {
       // The session's real reconciliation always visits the opening first,
       // followed by the projected pairs in order. Unlinked rows may interleave.
-      if (positions[link.userMessageId]! <= last) {
+      if (positions[link.firstMessageId]! <= last) {
         messageApiFail(MessageApiError.unavailable);
       }
       last = positions[link.assistantMessageId]!;

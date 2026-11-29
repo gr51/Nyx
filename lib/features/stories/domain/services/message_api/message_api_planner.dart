@@ -336,12 +336,12 @@ final class MessageApiPlanner {
     // Reordering must not be made constructible by dropping existing UI pairs
     // or attaching their generation state to different stable messages.
     for (final old in before.turnLinks) {
-      final userExists = ids.contains(old.userMessageId);
       final assistantExists = ids.contains(old.assistantMessageId);
-      if (userExists != assistantExists) {
+      if (old.userMessageId != null &&
+          ids.contains(old.userMessageId) != assistantExists) {
         messageApiFail(MessageApiError.unavailable);
       }
-      if (userExists && assistantExists) {
+      if (assistantExists) {
         final next = links[old.state.id];
         if (next == null || next.userMessageId != old.userMessageId ||
             next.assistantMessageId != old.assistantMessageId) {

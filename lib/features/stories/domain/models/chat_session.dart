@@ -298,9 +298,17 @@ final class ChatSession {
     ));
   }
 
-  /// 追加待定回合；可将已保存的独立用户消息链接到新回复，而不重新写入该消息。
-  void appendTurn(ChatTurn turn, {ChatMessageRecord? existingUser}) {
+  /// 追加待定回合，可复用已有用户楼，或只追加助手楼，不合成用户消息。
+  void appendTurn(
+    ChatTurn turn, {
+    ChatMessageRecord? existingUser,
+    bool assistantOnly = false,
+  }) {
     final stream = messageStream;
+    if (assistantOnly && (existingUser != null || turn.userText.isNotEmpty ||
+        turn.userVisibility != ChatMessageVisibility.deleted)) {
+      throw StateError('invalid');
+    }
     if (existingUser != null &&
         (existingUser.role != ChatMessageRole.user ||
             existingUser.hidden ||
@@ -324,17 +332,18 @@ final class ChatSession {
         ...stream.messages,
         for (final message in fresh.messages)
           if (message.id != fresh.openingMessageId &&
-              (existingUser == null || message.id != link.userMessageId))
+              ((!assistantOnly && existingUser == null) ||
+                  message.id != link.userMessageId))
             message,
       ],
       turnLinks: [
         ...stream.turnLinks,
-        if (existingUser == null)
+        if (!assistantOnly && existingUser == null)
           link
         else
           ChatTurnLink(
             state: turn,
-            userMessageId: existingUser.id,
+            userMessageId: existingUser?.id,
             assistantMessageId: link.assistantMessageId,
           ),
       ],
@@ -397,7 +406,7 @@ final class ChatSession {
     // 计算插入点：第 index 个 link 的 user 记录之前；越界时追加尾部。
     final linkCount = stream.turnLinks.length;
     final anchor = index < linkCount
-        ? stream.indexOfId(stream.turnLinks[index].userMessageId)
+        ? stream.indexOfId(stream.turnLinks[index].firstMessageId)
         : stream.messages.length;
     final safeAnchor = anchor < 0 ? stream.messages.length : anchor;
     // 插入点按 user 记录位置：新 link 落在锚点之前的链接之后；越界时追加尾部。
@@ -405,7 +414,7 @@ final class ChatSession {
     var insertedDone = false;
     for (final link in stream.turnLinks) {
       if (!insertedDone &&
-          stream.indexOfId(link.userMessageId) >= safeAnchor) {
+          stream.indexOfId(link.firstMessageId) >= safeAnchor) {
         links.addAll(fresh.turnLinks);
         insertedDone = true;
       }

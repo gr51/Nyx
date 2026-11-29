@@ -37,7 +37,7 @@ ChatSessionSnapshot recoverChatSession(ChatSessionSnapshot snapshot) {
           status: ChatTurnStatus.stopped,
           failure: ChatFailureKind.interrupted,
         ).withRouting(turn.routing?.recoverInterrupted());
-        restoreDraft = snapshot.draft.isEmpty;
+        restoreDraft = turn.userVisibility.includedInHistory && snapshot.draft.isEmpty;
         draft = turn.userText;
         restoredTurnId = turn.id;
       }

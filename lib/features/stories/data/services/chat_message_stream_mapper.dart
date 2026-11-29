@@ -42,7 +42,7 @@ abstract final class _StreamMapper {
     }],
   };
 
-  static ChatMessageStream read(Map<String, Object?> root) {
+  static ChatMessageStream read(Map<String, Object?> root, {required bool allowAssistantOnly}) {
     final records = _list(root['messages'], ChatMessageStream.maxMessages);
     final messages = [for (final raw in records) _readMessage(raw)];
     final byId = {for (final message in messages) message.id: message};
@@ -57,11 +57,14 @@ abstract final class _StreamMapper {
         'userVisibility', 'assistantVisibility', 'routing', 'resources', 'sampling',
         if (hasReplyStates) 'replyStates',
       });
-      final user = byId[entry['userMessageId']];
+      final userId = entry['userMessageId'];
+      final user = byId[userId];
       final assistant = byId[entry['assistantMessageId']];
-      if (user == null || assistant == null) {
+      if (assistant == null ||
+          (userId == null ? !allowAssistantOnly : user == null)) {
         ChatSessionMapper._invalid();
       }
+      final userText = user?.mes ?? '';
       final ChatTurn turnState;
       if (hasReplyStates) {
         final rawStates = _list(entry['replyStates'], ChatTurn.maxReplies);
@@ -84,14 +87,14 @@ abstract final class _StreamMapper {
           for (var i = 0; i < rawStates.length; i++)
             _readReplyState(rawStates[i], assistant.swipes[i], assistantVis),
         ];
-        if ((userVis == ChatMessageVisibility.deleted && user.mes.isNotEmpty) ||
+        if ((userVis == ChatMessageVisibility.deleted && userText.isNotEmpty) ||
             (assistantVis == ChatMessageVisibility.deleted &&
                 (replies.length != 1 || replies.single.text.isNotEmpty))) {
           ChatSessionMapper._invalid();
         }
         turnState = ChatTurn.withReplies(
           id: id,
-          userText: user.mes,
+          userText: userText,
           replies: replies,
           selectedReply: assistant.swipeId,
           userVisibility: userVis,
@@ -99,12 +102,12 @@ abstract final class _StreamMapper {
         );
       } else {
         turnState = ChatSessionMapper._readTurn({
-          ...entry, 'userText': user.mes, 'assistantText': assistant.mes,
-        }, 15);
+          ...entry, 'userText': userText, 'assistantText': assistant.mes,
+        }, 15, assistantOnly: userId == null);
       }
       links.add(ChatTurnLink(
         state: turnState,
-        userMessageId: user.id,
+        userMessageId: user?.id,
         assistantMessageId: assistant.id,
       ));
     }

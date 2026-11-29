@@ -20,8 +20,9 @@ final class ChatTurnLink {
     );
 
   final ChatTurn state;
-  final String userMessageId;
+  final String? userMessageId;
   final String assistantMessageId;
+  String get firstMessageId => userMessageId ?? assistantMessageId;
 }
 
 /// One canonical row in display order. [turn] is null for rows that were never
@@ -84,17 +85,24 @@ final class ChatMessageStream {
     final turnIds = <String>{};
     var lastIndex = -1;
     for (final link in turnLinks) {
-      final user = byId[link.userMessageId];
+      final userId = link.userMessageId;
       final assistant = byId[link.assistantMessageId];
-      final userIndex = indexOfId(link.userMessageId);
       final assistantIndex = indexOfId(link.assistantMessageId);
-      if (!turnIds.add(link.state.id) || !used.add(link.userMessageId) ||
-          !used.add(link.assistantMessageId) || user == null || assistant == null ||
-          user.role != ChatMessageRole.user || assistant.role != ChatMessageRole.assistant ||
-          userIndex <= lastIndex || assistantIndex <= userIndex ||
-          !_matches(user, link.state.userVisibility) ||
-          !_matches(assistant, link.state.assistantVisibility)) {
+      if (!turnIds.add(link.state.id) || !used.add(link.assistantMessageId) ||
+          assistant == null || assistant.role != ChatMessageRole.assistant ||
+          assistantIndex <= lastIndex || !_matches(assistant, link.state.assistantVisibility)) {
         _invalid();
+      }
+      if (userId == null) {
+        if (link.state.userVisibility != ChatMessageVisibility.deleted) _invalid();
+      } else {
+        final user = byId[userId];
+        final userIndex = indexOfId(userId);
+        if (!used.add(userId) || user == null || user.role != ChatMessageRole.user ||
+            userIndex <= lastIndex || assistantIndex <= userIndex ||
+            !_matches(user, link.state.userVisibility)) {
+          _invalid();
+        }
       }
       lastIndex = assistantIndex;
     }
@@ -129,7 +137,7 @@ final class ChatMessageStream {
   List<ChatMessageStreamEntry> projectEntries() {
     final links = <String, ChatTurnLink>{};
     for (final link in turnLinks) {
-      links[link.userMessageId] = link;
+      if (link.userMessageId case final String id) links[id] = link;
       links[link.assistantMessageId] = link;
     }
     return List<ChatMessageStreamEntry>.unmodifiable([
@@ -140,14 +148,15 @@ final class ChatMessageStream {
   }
 
   ChatTurn _projectTurn(ChatTurnLink link) {
-    final user = messages[indexOfId(link.userMessageId)];
+    final userId = link.userMessageId;
+    final user = userId == null ? null : messages[indexOfId(userId)];
     final assistant = messages[indexOfId(link.assistantMessageId)];
     final states = link.state.replies;
     final aligned = states.length == assistant.swipes.length;
     // 旧链接可能只保存了选中候选的状态；其余正文不继承已有授权。
     return ChatTurn.withReplies(
       id: link.state.id,
-      userText: user.mes,
+      userText: user?.mes ?? '',
       replies: [
         for (final (index, text) in assistant.swipes.indexed)
           if (aligned)
@@ -211,7 +220,7 @@ final class ChatMessageStream {
     final links = <ChatTurnLink>[];
     final retained = <String>{};
     final oldBound = {?openingMessageId,
-      for (final link in turnLinks) ...[link.userMessageId, link.assistantMessageId]};
+      for (final link in turnLinks) ...[?link.userMessageId, link.assistantMessageId]};
     String merge(String freshId, String? oldId, ChatMessageVisibility visibility,
         ChatMessageVisibility? previousVisibility, {bool multiSwipe = false}) {
       final next = fresh.messages[fresh.indexOfId(freshId)];
@@ -245,8 +254,10 @@ final class ChatMessageStream {
     for (final link in fresh.turnLinks) {
       final old = linksByTurn[link.state.id];
       links.add(ChatTurnLink(state: link.state,
-        userMessageId: merge(link.userMessageId, old?.userMessageId,
-          link.state.userVisibility, old?.state.userVisibility),
+        userMessageId: old != null && old.userMessageId == null
+            ? null
+            : merge(link.userMessageId!, old?.userMessageId,
+                link.state.userVisibility, old?.state.userVisibility),
         assistantMessageId: merge(link.assistantMessageId, old?.assistantMessageId,
           link.state.assistantVisibility, old?.state.assistantVisibility,
           multiSwipe: true)));
