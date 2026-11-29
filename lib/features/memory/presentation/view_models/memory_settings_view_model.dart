@@ -11,6 +11,17 @@ import '../../domain/models/memory_settings.dart';
 import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
 
+enum _MemoryWriteScope { settings, entries }
+
+final class _MemoryWrite {
+  _MemoryWrite(this.scope, this.run, this.failure);
+
+  final _MemoryWriteScope scope;
+  final Future<void> Function() run;
+  final String failure;
+  bool failed = false;
+}
+
 final class MemorySettingsViewModel extends ChangeNotifier
     implements BackupWriterLifecycleOwner {
   MemorySettingsViewModel(this._repository, {this.sessionId});
@@ -20,16 +31,18 @@ final class MemorySettingsViewModel extends ChangeNotifier
   final MemoryRepository _repository;
   final String? sessionId;
   Future<void> _writes = Future<void>.value();
+  final _writeOwners = <_MemoryWriteScope, _MemoryWrite>{};
   bool _disposed = false;
   bool _paused = false;
   bool _retired = false;
   bool _loading = false;
   bool _hasData = false;
   bool _resetting = false;
+  bool _retrying = false;
   bool _hasSessionOverride = false;
-  String? _error;
-  Future<void> Function()? _pendingWrite;
-  String? _pendingFailure;
+  String? _loadError;
+  _MemoryWrite? get _pendingWrite =>
+      _writeOwners.values.where((write) => write.failed).firstOrNull;
   MemorySettings _settings = const MemorySettings();
   List<MemoryEntry> _entries = const [];
   MemorySummaryOperation? _summaryOperation;
@@ -53,11 +66,12 @@ final class MemorySettingsViewModel extends ChangeNotifier
       !_retired &&
       !_loading &&
       !_resetting &&
+      !_retrying &&
       !_savingSummary &&
-      _error == null;
+      error == null;
   bool get canEditInjection => _canEdit && showsInjectionSettings;
   bool get canEditEntries => _canEdit && isSession;
-  String? get error => _error;
+  String? get error => _pendingWrite?.failure ?? _loadError;
   bool get hasPendingRetry => _pendingWrite != null;
   MemorySettings get settings => _settings;
   List<MemoryEntry> get entries => _entries;
@@ -71,15 +85,22 @@ final class MemorySettingsViewModel extends ChangeNotifier
       canEditEntries && _summaryDraft != null && _summaryText.trim().isNotEmpty;
 
   Future<void> load() async {
-    if (_disposed || _retired || _loading || _resetting || _savingSummary) return;
+    if (_disposed ||
+        _retired ||
+        _loading ||
+        _resetting ||
+        _retrying ||
+        _savingSummary ||
+        hasPendingRetry) {
+      return;
+    }
     _loading = true;
-    _error = null;
-    _pendingWrite = null;
-    _pendingFailure = null;
+    _loadError = null;
     _notify();
     try {
       await _writes;
-      if (_disposed || _retired) return;
+      // 排队写入可能刚刚失败，不能用磁盘旧值覆盖待重试的编辑。
+      if (_disposed || _retired || hasPendingRetry) return;
       final id = sessionId;
       final repository = _repository;
       if (id == null) {
@@ -101,10 +122,9 @@ final class MemorySettingsViewModel extends ChangeNotifier
         }
       }
       _hasData = true;
-      _error = null;
     } catch (_) {
       _hasData = false;
-      _error = isSession ? '读取会话记忆失败。' : '读取记忆设置失败。';
+      _loadError = isSession ? '读取会话记忆失败。' : '读取记忆设置失败。';
     } finally {
       _loading = false;
       _notify();
@@ -131,8 +151,11 @@ final class MemorySettingsViewModel extends ChangeNotifier
     if (id == null) {
       _settings = next;
       final saved = _save(
-        () => repository.saveSettings(next),
-        '保存记忆设置失败。',
+        _MemoryWrite(
+          _MemoryWriteScope.settings,
+          () => repository.saveSettings(next),
+          '保存记忆设置失败。',
+        ),
       );
       _notify();
       await saved;
@@ -140,8 +163,14 @@ final class MemorySettingsViewModel extends ChangeNotifier
       _settings = next;
       _hasSessionOverride = true;
       final saved = _save(
-        () => repository.saveSessionInjectionSettings(id, next.injectionSettings),
-        '保存会话设置失败。',
+        _MemoryWrite(
+          _MemoryWriteScope.settings,
+          () => repository.saveSessionInjectionSettings(
+            id,
+            next.injectionSettings,
+          ),
+          '保存会话设置失败。',
+        ),
       );
       _notify();
       await saved;
@@ -159,15 +188,25 @@ final class MemorySettingsViewModel extends ChangeNotifier
     }
     _resetting = true;
     final saved = _save(
-      () => repository.saveSessionInjectionSettings(id, null),
-      '恢复默认设置失败。',
+      _MemoryWrite(
+        _MemoryWriteScope.settings,
+        () async {
+          await repository.saveSessionInjectionSettings(id, null);
+          if (_disposed || _retired) return;
+          // 回读与写入一起排队和重试，只更新注入设置，不覆盖条目编辑。
+          final defaults = _validated(await repository.loadSettings());
+          if (_disposed || _retired) return;
+          _settings = defaults;
+          _hasSessionOverride = false;
+        },
+        '恢复默认设置失败。',
+      ),
     );
     _notify();
-    await saved;
-    _resetting = false;
-    if (_error == null) {
-      await load();
-    } else {
+    try {
+      await saved;
+    } finally {
+      _resetting = false;
       _notify();
     }
   }
@@ -178,8 +217,11 @@ final class MemorySettingsViewModel extends ChangeNotifier
     final entries = List<MemoryEntry>.unmodifiable(next);
     _entries = entries;
     final saved = _save(
-      () => _repository.saveEntries(id, entries),
-      _entrySaveFailure,
+      _MemoryWrite(
+        _MemoryWriteScope.entries,
+        () => _repository.saveEntries(id, entries),
+        _entrySaveFailure,
+      ),
     );
     _notify();
     await saved;
@@ -252,7 +294,7 @@ final class MemorySettingsViewModel extends ChangeNotifier
     _notify();
     try {
       await _writes;
-      if (_error != null || !identical(_summaryOperation, operation)) return;
+      if (error != null || !identical(_summaryOperation, operation)) return;
       final next = List<MemoryEntry>.unmodifiable([entry, ..._entries]);
       final saved = await operation.saveEntries(next);
       if (!identical(_summaryOperation, operation)) return;
@@ -290,37 +332,43 @@ final class MemorySettingsViewModel extends ChangeNotifier
   }
 
   Future<void> retry() async {
-    final write = _pendingWrite;
-    final failure = _pendingFailure;
-    if (write == null || failure == null) {
-      await load();
-      return;
-    }
     if (_disposed ||
         _paused ||
         _retired ||
         _loading ||
         _resetting ||
-        _savingSummary) return;
-    _error = null;
-    _pendingWrite = null;
-    _pendingFailure = null;
-    final saved = _save(write, failure);
-    _notify();
-    await saved;
+        _retrying ||
+        _savingSummary) {
+      return;
+    }
+    final write = _pendingWrite;
+    if (write == null) {
+      if (_loadError != null) await load();
+      return;
+    }
+    _retrying = true;
+    try {
+      await _save(write);
+    } finally {
+      _retrying = false;
+      _notify();
+    }
   }
 
-  Future<void> _save(Future<void> Function() write, String failure) {
+  Future<void> _save(_MemoryWrite write) {
+    // 同类写入包含完整快照；旧任务不能覆盖最新任务的状态，异类失败各自保留。
+    _writeOwners[write.scope] = write;
     _writes = _writes.then((_) async {
       try {
-        await write();
-        _pendingWrite = null;
-        _pendingFailure = null;
+        await write.run();
+        if (identical(_writeOwners[write.scope], write)) {
+          _writeOwners.remove(write.scope);
+        }
       } catch (_) {
-        _pendingWrite = write;
-        _pendingFailure = failure;
-        _error = failure;
-        _notify();
+        if (identical(_writeOwners[write.scope], write)) {
+          write.failed = true;
+          _notify();
+        }
       }
     });
     return _writes;
