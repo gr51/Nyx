@@ -6,7 +6,7 @@ internal fun compatibilityScriptDocument(
     ticket: String,
     bridgeScript: String,
     stylesheet: String?,
-    backgroundScripts: List<String> = emptyList(),
+    backgroundModuleUrls: List<String> = emptyList(),
 ): String {
     val prelude = """
 (() => {
@@ -444,7 +444,10 @@ internal fun compatibilityScriptDocument(
   });
   let reported = false;
   const failed = () => { if (!reported && !closed) { reported = true; emit({kind: 'diagnostic', code: 'script_failed'}); } };
-  window.addEventListener('error', failed);
+  window.addEventListener('error', event => {
+    // 外部模块加载失败只派发到脚本节点，不会冒泡到 window。
+    if (event.target === window || event.target?.tagName === 'SCRIPT') failed();
+  }, true);
   window.addEventListener('unhandledrejection', failed);
   window.addEventListener('pagehide', close, {once: true});
   document.addEventListener('DOMContentLoaded', () => {
@@ -495,29 +498,15 @@ internal fun compatibilityScriptDocument(
   window.addEventListener('load', schedule); window.addEventListener('resize', schedule);
 })();
 """.trimIndent()
-    val moduleSyntax = Regex("(?m)^\\s*(?:import|export)\\b|\\bawait\\s+(?:/\\*[\\s\\S]*?\\*/\\s*)?(?:import\\s*\\(|waitFor\\b|waitGlobal\\w*\\b)")
-    fun script(source: String, module: Boolean = false) =
-        (if (module) "<script type='module'>" else "<script>") +
-        source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } +
-        "</script>"
+    fun script(source: String) = "<script>" +
+        source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
     val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    val background = backgroundScripts.joinToString("") { script(it, module = moduleSyntax.containsMatchIn(it)) }
-    val bodyReady = script("if (!document.body) { document.documentElement.appendChild(document.createElement('body')); }")
     val prefix = script(prelude) + script(bridgeScript) + link
-    // 位于整个作者 HTML 之前（doctype 之后），包括带事件属性的 html/head 标签之前。
+    // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
     val html = document.html.trim()
-    val doctype = Regex("^<!doctype\\s+html\\b[^>]*>", RegexOption.IGNORE_CASE).find(html)
-    val at = doctype?.range?.last?.plus(1) ?: 0
-    val withPrefix = html.substring(0, at) + prefix + html.substring(at)
-    if (background.isEmpty()) return withPrefix
-    // 后台脚本放在 </body> 之前注入，确保 document.head 和 document.body 已就绪且早于 DOMContentLoaded。
-    val closeBody = withPrefix.lastIndexOf("</body>", ignoreCase = true)
-    if (closeBody >= 0) {
-        return withPrefix.substring(0, closeBody) + background + withPrefix.substring(closeBody)
-    }
-    val closeHtml = withPrefix.lastIndexOf("</html>", ignoreCase = true)
-    if (closeHtml >= 0) {
-        return withPrefix.substring(0, closeHtml) + bodyReady + background + withPrefix.substring(closeHtml)
-    }
-    return withPrefix + bodyReady + background
+    val at = compatibilityHeadInsertionIndex(html)
+    val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
+    // 酒馆助手的后台脚本都是模块。独立响应不经过 HTML script tokenizer，也不把源码拼进各个文档。
+    val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
+    return html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
 }

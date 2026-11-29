@@ -30,7 +30,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
     val externalResourcesEnabled: Boolean
     val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
     val hostReadyPrompt = "nyx-card-ready:${UUID.randomUUID()}"
-    private val backgroundScripts: List<String>
+    private val backgroundScripts: List<ByteArray>
     private var bridgeScript: String
     private var documents: List<CompatibilityDocument>
     private var files: Map<String, ByteArray>
@@ -65,9 +65,14 @@ internal class CompatibilityResources(input: Map<*, *>) {
         val rawBackground = input["backgroundScripts"]
         backgroundScripts = if (rawBackground == null) emptyList() else {
             rejectUnless(rawBackground is List<*> && rawBackground.size <= 32, "input_too_large")
+            var totalBytes = 0L
             (rawBackground as List<*>).map { item ->
-                rejectUnless(item is String && item.length <= 16 * 1024 * 1024, "input_too_large")
-                item as String
+                rejectUnless(item is String && item.length <= MAX_BACKGROUND_SCRIPT_BYTES, "input_too_large")
+                val bytes = (item as String).toByteArray(Charsets.UTF_8)
+                totalBytes += bytes.size
+                rejectUnless(bytes.size <= MAX_BACKGROUND_SCRIPT_BYTES && totalBytes <= MAX_BACKGROUND_TOTAL_BYTES,
+                    "input_too_large")
+                bytes
             }
         }
         bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"] ?: "")
@@ -242,29 +247,39 @@ internal class CompatibilityResources(input: Map<*, *>) {
             }
             val ticket = tickets.values.firstOrNull { it.url == url }
             if (ticket != null && ticket.unused.compareAndSet(true, false)) {
+                val moduleUrls = backgroundScripts.indices.map { "${ticket.url}$BACKGROUND_SUFFIX$it.mjs" }
                 val html = if (scriptsEnabled) compatibilityScriptDocument(
                     ticket.document, ticket.url, bridgeScript,
                     if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
-                    backgroundScripts,
+                    moduleUrls,
                 ) else ticket.document.html
-                return response("text/html", html.toByteArray(Charsets.UTF_8), documentPolicy)
+                return response("text/html", html.toByteArray(Charsets.UTF_8), documentPolicy(moduleUrls))
+            }
+            val destination = request.requestHeaders.entries
+                .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+            val scriptRequest = scriptsEnabled && !request.isRedirect && (destination == null || destination == "script")
+            // 和文档位于相同目录以保留相对导入基址；只向当前已消费票据提供登记的模块。
+            if (url.startsWith("$origin/frame/") && url.endsWith(".mjs")) {
+                val base = url.substringBeforeLast(BACKGROUND_SUFFIX, "")
+                val index = url.substringAfterLast(BACKGROUND_SUFFIX).removeSuffix(".mjs").toIntOrNull()
+                val bytes = index?.let(backgroundScripts::getOrNull)
+                if (!scriptRequest || bytes == null || url != "$base$BACKGROUND_SUFFIX$index.mjs" ||
+                    tickets.values.none { it.url == base && !it.unused.get() }) return denied()
+                return response(SCRIPT_MIME, revocableScriptStream(bytes, scriptReadPermit), documentPolicy())
             }
             val script = scripts[url]
             if (script != null) {
-                val destination = request.requestHeaders.entries
-                    .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
-                if (!scriptsEnabled || request.isRedirect || tickets.values.none { !it.unused.get() } ||
-                    (destination != null && destination != "script")) return denied()
-                return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy)
+                if (!scriptRequest || tickets.values.none { !it.unused.get() }) return denied()
+                return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy())
             }
             val name = resolve(url)
             if (name != null) {
-                return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
+                return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy())
             }
             // 外链重定向仍逐跳校验；isRedirect 不能误拦 CDN 的合法子资源。
             if (externalResourcesEnabled && !request.isForMainFrame &&
                 url.startsWith("https://") && isAllowedExternalUrl(url, request.requestHeaders)) {
-                documentPolicy
+                documentPolicy()
             } else null
         }
         if (externalPolicy != null) {
@@ -436,12 +451,12 @@ internal class CompatibilityResources(input: Map<*, *>) {
     private val hostPolicy get() = commonPolicy + "script-src 'self'; style-src 'self'; " +
         "frame-src 'self'; frame-ancestors 'none'"
     // 离线资源仍精确匹配；显式开启外链后允许 HTTPS，eval/blob 仅在脚本与外链同时开启时允许。
-    private val documentPolicy get(): String {
+    private fun documentPolicy(moduleUrls: List<String> = emptyList()): String {
         val net = if (externalResourcesEnabled) " https:" else ""
         val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") + net
         val inline = if (scriptsEnabled) "'unsafe-inline'" else "'none'"
         val evalAndBlob = if (scriptsEnabled && externalResourcesEnabled) " 'unsafe-eval' blob:" else ""
-        val script = (if (scripts.isEmpty()) inline else "$inline ${scripts.keys.joinToString(" ")}") + evalAndBlob + net
+        val script = (listOf(inline) + scripts.keys + moduleUrls).joinToString(" ") + evalAndBlob + net
         val sandbox = if (scriptsEnabled) "allow-scripts" else "allow-same-origin"
         val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
@@ -516,6 +531,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
         const val ASSET_ORIGIN = "https://nyx-compat-assets.invalid"
         const val SCRIPT_ORIGIN = "https://nyx-compat-scripts.invalid"
         private const val SCRIPT_MIME = "text/javascript"
+        private const val BACKGROUND_SUFFIX = "-background-"
+        private const val MAX_BACKGROUND_SCRIPT_BYTES = 16 * 1024 * 1024
+        private const val MAX_BACKGROUND_TOTAL_BYTES = 32 * 1024 * 1024
         val identifier = Regex("[A-Za-z0-9_-]{1,128}")
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
         private val aliasPattern = Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./@+-]*")

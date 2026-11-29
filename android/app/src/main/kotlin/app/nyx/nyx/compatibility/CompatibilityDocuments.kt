@@ -1,5 +1,4 @@
-// 校验卡片文档和真实只读变量表，并限制资源与文档的总大小。
-// 校验动态文档批次及只读变量 JSON，给每次正文或回复切换生成独立的帧版本。
+// 校验卡片文档及只读变量表，并为脚本桥定位真正的 HTML 文档头。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONArray
@@ -36,7 +35,7 @@ internal fun compatibilityDocuments(raw: Any?): List<CompatibilityDocument> {
         bytes += htmlSize + variableSize
         rejectUnless(bytes <= MAX_DOCUMENT_BATCH_BYTES && variableSize <= MAX_VARIABLE_BYTES, "input_too_large")
         val trimmed = html.trim()
-        rejectUnless(completeStart.containsMatchIn(trimmed) && completeEnd.containsMatchIn(trimmed) &&
+        rejectUnless(completeStart.containsMatchIn(trimmed) && compatibilityDocumentEnd.containsMatchIn(trimmed) &&
             bodyOrHead.containsMatchIn(trimmed))
         val tables = try { JSONObject(variables) } catch (_: Exception) {
             throw CompatibilityRejection("invalid_input")
@@ -68,6 +67,23 @@ internal fun compatibilityInteger(value: Any?, minimum: Long): Long {
 
 private const val MAX_DOCUMENT_BATCH_BYTES = 8 * 1024 * 1024
 private const val MAX_VARIABLE_BYTES = 64 * 1024
-private val completeStart = Regex("^(?:<!doctype\\s+html\\b[^>]*>\\s*)?<html(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
-private val completeEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)
+// 标签属性里的 > 不结束起始标签，桥不能插进作者的引号属性中。
+private val completeStart = Regex("""^(?:<!doctype\s+html\b[^>]*>\s*)?<html(?=[\t\n\r\u000C />])(?:[^<>"']++|"[^"]*"|'[^']*')*+>""", RegexOption.IGNORE_CASE)
+internal val compatibilityDocumentEnd = Regex("</html\\s*>$", RegexOption.IGNORE_CASE)
 private val bodyOrHead = Regex("<(?:head|body)(?:\\s[^<>]*)?>", RegexOption.IGNORE_CASE)
+private val explicitHead = Regex("<head(?=[\\t\\n\\r\\u000C />])(?:[^<>\"']++|\"[^\"]*\"|'[^']*')*+>", RegexOption.IGNORE_CASE)
+
+internal fun compatibilityHeadInsertionIndex(html: String): Int {
+    val rootEnd = completeStart.find(html)?.range?.last?.plus(1) ?: return 0
+    var cursor = rootEnd
+    while (cursor < html.length) {
+        if (html[cursor] in " \t\n\r\u000C") {
+            cursor++
+        } else if (html.startsWith("<!--", cursor)) {
+            val end = html.indexOf("-->", cursor + 4)
+            if (end < 0) break
+            cursor = end + 3
+        } else break
+    }
+    return explicitHead.matchAt(html, cursor)?.range?.last?.plus(1) ?: rootEnd
+}
