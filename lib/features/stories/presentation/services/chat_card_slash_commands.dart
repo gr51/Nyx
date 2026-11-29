@@ -139,8 +139,8 @@ final class ChatCardSlashException implements Exception {
 /// * chat variables: `/getvar key`, `/setvar key=key text`,
 ///   `/addvar key=key number`, plus the `/getchavar` and `/setchavar` aliases.
 /// * shared scope: `/getglobalvar key` and `/setglobalvar key=key text`.
-/// * messages: `/send text` (real send owner, appends the user turn and starts
-///   generation), an adjacent `/send text | /trigger` pair (one atomic send and
+/// * messages: `/send text` (durably appends a user message without generation),
+///   an adjacent `/send text | /trigger` pair (one atomic send and
 ///   generation attempt), `/sys text` and `/sendas text` (structural append
 ///   without generation), `/del [index]` (last message by default).
 /// * generation: `/continue`, `/regenerate`, `/stop`.

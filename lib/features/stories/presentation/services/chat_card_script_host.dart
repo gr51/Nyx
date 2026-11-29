@@ -1797,10 +1797,30 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       generate: (_, kind) => run(kind),
       confirmEffect: (lease, effect) async =>
           _current(requestCurrent) && lease.isCurrent(),
-      sendMessage: (lease, effect) {
-        if (!_current(requestCurrent) || !lease.isCurrent()) return false;
-        return chat.send(effect.text);
-      },
+      sendMessage: structural
+          ? (lease, effect) async {
+              if (!_current(requestCurrent) ||
+                  !lease.isCurrent() ||
+                  session.revision != effect.expectedRevision) {
+                return false;
+              }
+              // 酒馆的独立 /send 仅追加用户消息；生成由 /trigger 发起。
+              final revision = await _commitStructural(
+                'chat.create',
+                {
+                  'messages': [
+                    <String, Object?>{'role': 'user', 'message': effect.text},
+                  ],
+                  'opId': opId('send'),
+                  'expectedRevision': effect.expectedRevision,
+                },
+                effect.expectedRevision,
+                request,
+                source,
+              );
+              return revision == effect.expectedRevision + 1;
+            }
+          : null,
       sendAndTrigger: sendAndTrigger,
       runTrigger: (lease, effect) {
         if (!_current(requestCurrent) || !lease.isCurrent()) {
