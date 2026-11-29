@@ -13,6 +13,7 @@ import 'package:nyx/features/personas/domain/models/persona.dart';
 import '../models/chat_message.dart';
 import '../models/chat_session_note.dart';
 import '../models/chat_turn.dart';
+import '../variables/mvu_patch_engine.dart';
 
 /// Where notes without an order of their own are sorted at a depth.
 const defaultNoteOrder = 100;
@@ -44,12 +45,12 @@ List<ChatMessage> buildChatHistory({
       );
     }
     if (turn.assistantVisibility.includedInHistory) {
-      history.add(
-        ChatMessage(
-          role: ChatMessageRole.assistant,
-          content: turn.assistantText,
-        ),
-      );
+      final text = MvuPatchEngine.stripMvuBlocks(turn.assistantText);
+      if (text.isNotEmpty) {
+        history.add(
+          ChatMessage(role: ChatMessageRole.assistant, content: text),
+        );
+      }
     }
   }
   history.add(

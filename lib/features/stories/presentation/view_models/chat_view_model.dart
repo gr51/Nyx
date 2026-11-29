@@ -28,7 +28,6 @@ import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/services/chat_turn_planner.dart';
 
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
-import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
@@ -53,8 +52,6 @@ import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
-import '../data/services/card_view_authorization_store.dart';
-import '../../domain/services/message_variable_update.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
@@ -831,62 +828,6 @@ final class ChatViewModel extends ChangeNotifier
       removeListener(checkLease);
       lease.revoke();
     }
-  }
-
-  /// Applies one MVU variable update block to the message that produced it.
-  ///
-  /// Only the variables move; the stored text keeps the raw block so replay and
-  /// export stay lossless. Rendering uses [MessageVariableUpdate.visibleText].
-  /// Returns the committed revision, or null when there is no valid block, the
-  /// update cannot be applied, or the durable owner refuses the write.
-  Future<int?> applyMessageVariableUpdate({
-    required String messageId,
-    required int swipeId,
-    required String text,
-    required bool Function() isCurrent,
-  }) async {
-    final update = MessageVariableUpdate.parse(text);
-    if (!update.hasPatch) return null;
-    final session = currentSession;
-    if (session == null || !isCurrent()) return null;
-    final stream = session.messageStream;
-    final index = stream.indexOfId(messageId);
-    final record = index < 0 ? null : stream.messageAt(index);
-    if (record == null || swipeId < 0 || swipeId >= record.variables.length) {
-      return null;
-    }
-    final applied = MessageVariableUpdate.apply(
-      record.variables[swipeId],
-      update.patches,
-    );
-    final failure = applied.failure;
-    if (failure != null) return null;
-    final variables = List<Map<String, Object?>>.of(record.variables);
-    variables[swipeId] = VariableValues(applied.values).entries;
-    final updated = ChatMessageRecord(
-      id: record.id,
-      role: record.role,
-      name: record.name,
-      hidden: record.hidden,
-      mes: record.mes,
-      createdAt: record.createdAt,
-      swipes: record.swipes,
-      swipeId: record.swipeId,
-      variables: variables,
-      swipeInfo: record.swipeInfo,
-      extra: record.extra,
-    );
-    final next = stream.copyWith(
-      messages: [
-        for (final item in stream.messages) item.id == record.id ? updated : item,
-      ],
-    );
-    return commitCardScriptStream(
-      next,
-      updates: [updated],
-      expectedRevision: session.revision,
-      isCurrent: isCurrent,
-    );
   }
 
   Future<void> saveNativeResourceOverrides(
@@ -3580,56 +3521,6 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
-  /// Applies one MVU block from a finished assistant reply to that message's
-  /// variable table. Runs after the turn is durable, so a failed or rejected
-  /// update never changes what the user sees as the reply.
-  Future<void> _applyMessageVariableUpdate(String turnId) async {
-    final session = currentSession;
-    if (session == null) return;
-    // 酒馆兼容卡由它自带的脚本（MVU bundle）更新变量；原生引擎只在卡没有
-    // 自带运行时的时候接管，否则同一条回复的补丁会被应用两次。
-    if (session.character.runtimeProtocol ==
-            CharacterCardRuntimeProtocol.tavernCompatibility &&
-        CardViewAuthorizationStore.isAuthorized(
-          sessionId: session.id,
-          characterId: session.character.id,
-        )) {
-      // Only stand down when the card's own scripts are actually enabled.
-      return;
-    }
-    final expectedRevision = session.revision;
-    // _finish starts the durable save; wait for that revision before starting
-    // another guarded write so the CAS snapshot is the committed one.
-    for (var waited = 0;
-        waited < 40 && session.savedRevision < expectedRevision;
-        waited++) {
-      if (!identical(currentSession, session)) return;
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    if (!identical(currentSession, session) ||
-        session.savedRevision < expectedRevision) {
-      return;
-    }
-    final links = session.messageStream.turnLinks;
-    final index = links.indexWhere((link) => link.state.id == turnId);
-    if (index < 0) return;
-    final stream = session.messageStream;
-    final message = stream.messageAt(
-      stream.indexOfId(links[index].assistantMessageId),
-    );
-    if (message == null || message.mes.trim().isEmpty) return;
-    try {
-      await applyMessageVariableUpdate(
-        messageId: message.id,
-        swipeId: message.swipeId,
-        text: message.mes,
-        isCurrent: () => identical(currentSession, session),
-      );
-    } on Object {
-      // A rejected update must not surface as a generation failure.
-    }
-  }
-
   void _saveBlocked(ChatGenerationAttempt attempt) {
     final session = attempt.session;
     attempt.rollbackAllocation();
@@ -3722,11 +3613,7 @@ final class ChatViewModel extends ChangeNotifier
       session.draftRevision++;
       session.restoredTurnId = null;
     }
-    final turnId = attempt.turnId;
     _finish(attempt);
-    // Only a real persisted turn can carry a variable update. The narrator
-    // branch above never reaches here and has no turn link.
-    if (turnId != null) unawaited(_applyMessageVariableUpdate(turnId));
   }
 
   void _finish(ChatGenerationAttempt attempt) {
