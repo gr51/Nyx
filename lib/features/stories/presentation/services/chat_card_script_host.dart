@@ -1660,6 +1660,27 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     }
 
     final structural = _enableStructuralWrites && confirmStructural != null;
+    bool sendAndTrigger(
+      CompatibilityScriptLease sourceLease,
+      ChatCardSlashSendAndTrigger effect,
+    ) {
+      _check(requestCurrent);
+      if (!sourceLease.isCurrent() ||
+          session.revision != effect.expectedRevision) {
+        return false;
+      }
+      if (_token == null) return false;
+      final token = _token!;
+      return chat.sendCardMessageAndGenerate(
+        effect.text,
+        isAuthorized: () =>
+            _current(requestCurrent) &&
+            sourceLease.isCurrent() &&
+            identical(chat.currentSession, session) &&
+            chat.isSettingsCurrent(token) &&
+            session.revision == effect.expectedRevision,
+      );
+    }
     Future<int?> append(
       int expectedRevision,
       ChatCardSlashSpeaker speaker,
@@ -1780,6 +1801,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         if (!_current(requestCurrent) || !lease.isCurrent()) return false;
         return chat.send(effect.text);
       },
+      sendAndTrigger: sendAndTrigger,
       runTrigger: (lease, effect) {
         if (!_current(requestCurrent) || !lease.isCurrent()) {
           throw StateError('revoked');

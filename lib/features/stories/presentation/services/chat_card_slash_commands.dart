@@ -80,6 +80,13 @@ final class ChatCardSlashSend extends ChatCardSlashEffect {
   final String text;
 }
 
+/// A confirmed send-and-trigger intent committed by one generation owner.
+final class ChatCardSlashSendAndTrigger extends ChatCardSlashEffect {
+  const ChatCardSlashSendAndTrigger(super.expectedRevision, this.text);
+
+  final String text;
+}
+
 final class ChatCardSlashTrigger extends ChatCardSlashEffect {
   const ChatCardSlashTrigger(super.expectedRevision);
 }
@@ -97,6 +104,11 @@ typedef ChatCardSlashSendMessage = FutureOr<bool> Function(
 typedef ChatCardSlashRunTrigger = FutureOr<String> Function(
   CompatibilityScriptLease lease,
   ChatCardSlashTrigger effect,
+);
+
+typedef ChatCardSlashSendAndTriggerRunner = FutureOr<bool> Function(
+  CompatibilityScriptLease lease,
+  ChatCardSlashSendAndTrigger effect,
 );
 
 enum ChatCardSlashError {
@@ -128,8 +140,9 @@ final class ChatCardSlashException implements Exception {
 ///   `/addvar key=key number`, plus the `/getchavar` and `/setchavar` aliases.
 /// * shared scope: `/getglobalvar key` and `/setglobalvar key=key text`.
 /// * messages: `/send text` (real send owner, appends the user turn and starts
-///   generation), `/sys text` and `/sendas text` (structural append without
-///   generation), `/del [index]` (last message by default).
+///   generation), an adjacent `/send text | /trigger` pair (one atomic send and
+///   generation attempt), `/sys text` and `/sendas text` (structural append
+///   without generation), `/del [index]` (last message by default).
 /// * generation: `/continue`, `/regenerate`, `/stop`.
 /// * durable state: `/flush`.
 /// * terminal value commands: `/pass [text]`, `/echo [text]`, `/comment [text]`
@@ -178,6 +191,7 @@ final class ChatCardSlashCommands {
     this.confirmEffect,
     this.sendMessage,
     this.runTrigger,
+    this.sendAndTrigger,
   });
 
   final bool Function() isAuthorized;
@@ -192,6 +206,7 @@ final class ChatCardSlashCommands {
   final ChatCardSlashConfirm? confirmEffect;
   final ChatCardSlashSendMessage? sendMessage;
   final ChatCardSlashRunTrigger? runTrigger;
+  final ChatCardSlashSendAndTriggerRunner? sendAndTrigger;
 
   Future<String> execute(
     String source, {
@@ -205,6 +220,7 @@ final class ChatCardSlashCommands {
 
     final snapshot = await _whileCurrent(lease, () => readChatVariables(lease));
     if (snapshot.revision < 0) _fail(ChatCardSlashError.invalidValue);
+    var currentRevision = snapshot.revision;
     // Keep untouched entries in the owner snapshot. Stage only the keys this
     // pipeline touches, so a read or an invalid pipeline cannot mutate it.
     final staged = <String, Object?>{};
@@ -246,6 +262,7 @@ final class ChatCardSlashCommands {
           break;
         case _Command.send:
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final effect = ChatCardSlashSend(snapshot.revision, text);
           await _confirm(lease, effect);
           if (!await _whileCurrent(lease, () => sendMessage!(lease, effect))) {
@@ -253,8 +270,40 @@ final class ChatCardSlashCommands {
           }
           _check(lease);
           return '';
+        case _Command.sendAndTrigger:
+          if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
+          if (staged.isNotEmpty) {
+            final committed = await _whileCurrent(
+              lease,
+              () => writeChatVariables(
+                lease,
+                currentRevision,
+                Map<String, Object?>.unmodifiable({
+                  ...snapshot.values,
+                  ...staged,
+                }),
+              ),
+            );
+            if (committed <= currentRevision) {
+              _fail(ChatCardSlashError.saveFailed);
+            }
+            currentRevision = committed;
+            staged.clear();
+          }
+          final effect = ChatCardSlashSendAndTrigger(currentRevision, text);
+          await _confirm(lease, effect);
+          if (!await _whileCurrent(
+            lease,
+            () => sendAndTrigger!(lease, effect),
+          )) {
+            _fail(ChatCardSlashError.saveFailed);
+          }
+          _check(lease);
+          return '';
         case _Command.sys:
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
         case _Command.sendas:
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
           final revision = await _whileCurrent(
             lease,
@@ -271,6 +320,7 @@ final class ChatCardSlashCommands {
           _check(lease);
           return '';
         case _Command.del:
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final revision = await _whileCurrent(
             lease,
             () => deleteMessage!(lease, snapshot.revision, step.index),
@@ -281,6 +331,7 @@ final class ChatCardSlashCommands {
         case _Command.continueReply:
         case _Command.regenerate:
         case _Command.stop:
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final accepted = await _whileCurrent(
             lease,
             () => generate!(
@@ -296,6 +347,7 @@ final class ChatCardSlashCommands {
           _check(lease);
           return '';
         case _Command.trigger:
+          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final effect = ChatCardSlashTrigger(snapshot.revision);
           await _confirm(lease, effect);
           final result = await _whileCurrent(
@@ -318,6 +370,7 @@ final class ChatCardSlashCommands {
       );
       if (committed <= revision) _fail(ChatCardSlashError.saveFailed);
       revision = committed;
+      currentRevision = committed;
     }
     if (flush) {
       final flushed = await _whileCurrent(
@@ -338,6 +391,7 @@ final class ChatCardSlashCommands {
     _Command.echo ||
     _Command.comment => true,
     _Command.send => confirmEffect != null && sendMessage != null,
+    _Command.sendAndTrigger => confirmEffect != null && sendAndTrigger != null,
     _Command.trigger => confirmEffect != null && runTrigger != null,
     _Command.getGlobal => readScopedVariables != null,
     _Command.setGlobal =>
@@ -423,6 +477,7 @@ enum _Command {
   getGlobal,
   setGlobal,
   send,
+  sendAndTrigger,
   trigger,
   pass,
   echo,
@@ -439,6 +494,7 @@ enum _Command {
   /// preceding staged variable write could never be committed.
   bool get isEffect =>
       this == send ||
+      this == sendAndTrigger ||
       this == trigger ||
       this == sys ||
       this == sendas ||
@@ -484,14 +540,39 @@ List<_Step> _parse(String source) {
   final steps = <_Step>[];
   var writes = false;
   var terminal = false;
-  for (final segment in _splitPipeline(source)) {
-    final step = _parseStep(segment, hasPipe: steps.isNotEmpty);
-    if (terminal || (step.command.isEffect && writes)) {
+  final segments = _splitPipeline(source);
+  for (var index = 0; index < segments.length; index++) {
+    final step = _parseStep(segments[index], hasPipe: index > 0);
+    final sendTriggerPair =
+        index > 0 &&
+        step.command == _Command.trigger &&
+        steps.isNotEmpty &&
+        steps.last.command == _Command.send;
+    if ((terminal && !sendTriggerPair) ||
+        (step.command.isEffect && writes && !sendTriggerPair)) {
       _fail(ChatCardSlashError.nonAtomic);
     }
     writes |= step.command.writes;
     terminal = step.command.isTerminal;
     steps.add(step);
+  }
+  if (steps.length >= 2 &&
+      steps[steps.length - 2].command == _Command.send &&
+      steps.last.command == _Command.trigger) {
+    final send = steps[steps.length - 2];
+    final trigger = steps.last;
+    steps
+      ..removeLast()
+      ..removeLast()
+      ..add((
+        command: _Command.sendAndTrigger,
+        key: null,
+        text: send.text,
+        index: null,
+      ));
+    if (trigger.key != null || trigger.text != null || trigger.index != null) {
+      _fail(ChatCardSlashError.invalidSyntax);
+    }
   }
   return steps;
 }

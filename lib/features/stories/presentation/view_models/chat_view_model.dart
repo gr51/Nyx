@@ -2822,6 +2822,15 @@ final class ChatViewModel extends ChangeNotifier
     return _start(session, text.trim(), null);
   }
 
+  /// Atomically starts one card-owned user turn and its generation attempt.
+  bool sendCardMessageAndGenerate(
+    String text, {
+    required bool Function() isAuthorized,
+  }) {
+    if (!canSend || text.trim().isEmpty || !isAuthorized()) return false;
+    return send(text);
+  }
+
   bool sendWithCurrentResources() {
     if (!canSend) return false;
     final text = draft.trim().isNotEmpty
