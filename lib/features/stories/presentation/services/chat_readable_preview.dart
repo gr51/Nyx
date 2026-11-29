@@ -83,16 +83,25 @@ Iterable<({int start, int end})> _cardFences(
 }
 
 /// 折叠完整 HTML 与明确的卡片片段，不改变围栏外正文及原始消息。
-String readableCharacterCardText(String source) {
+String readableInlineCardText(String source) => _readableCharacterCardText(source, '')
+    .replaceAll(_comment, '')
+    .replaceAll(_control, '')
+    .replaceAll(_markers, '')
+    .trim();
+
+String readableCharacterCardText(String source) =>
+    _readableCharacterCardText(source, embeddedCardText);
+
+String _readableCharacterCardText(String source, String replacement) {
   if (!source.contains('<')) return source;
-  if (_isDocument(source, 0, source.length)) return embeddedCardText;
+  if (_isDocument(source, 0, source.length)) return replacement;
   if (!source.contains('```') && !source.contains('~~~')) return source;
   var copied = 0;
   final output = StringBuffer();
   for (final block in _cardFences(source)) {
     output
       ..write(source.substring(copied, block.start))
-      ..write(embeddedCardText);
+      ..write(replacement);
     copied = block.end;
   }
   if (copied == 0) return source;
@@ -103,7 +112,7 @@ String readableCharacterCardText(String source) {
     r'^\s*<Gui>\s*([\s\S]*?)\s*</Gui>\s*$',
     caseSensitive: false,
   ).firstMatch(result);
-  return wrapped?[1] == embeddedCardText ? embeddedCardText : result;
+  return wrapped?[1] == replacement ? replacement : result;
 }
 
 final _control = RegExp(

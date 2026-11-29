@@ -39,14 +39,22 @@ final class JsrCompatBridgeScript {
     'generate.raw': false,
     'generate.cancel': false,
     'prompt.inject': false,
-    'slash.trigger': false,
+    'slash.trigger': 'partial',
     'worldbook.entries': 'partial',
     'worldbook.settings': 'partial',
     'worldbook.character': 'partial',
     'worldbook.get': 'partial',
+    'worldbook.replace': false,
     'worldbook.names': 'partial',
     'worldbook.characterNames': 'partial',
     'worldbook.chatName': 'partial',
+  };
+
+  /// 与 [cardHostCapabilities] 相同，但本应用已接通的会话世界书写入声明为可用。
+  /// 卡片只能改写当前会话选中的书；共享目录与全局默认仍被宿主拒绝。
+  static final cardHostCapabilitiesWithWorldbookWrites = <String, Object>{
+    ...cardHostCapabilities,
+    'worldbook.replace': 'partial',
   };
 
   /// Omitted capabilities remain unknown for existing generic transports.
@@ -59,11 +67,21 @@ final class JsrCompatBridgeScript {
     if (!RegExp(r'^\d+\.\d+\.\d+$').hasMatch(version)) {
       throw ArgumentError.value(version, 'version');
     }
+    final storage = initialState['localStorage'];
+    // Parsed as a JS literal on first boot: tuple keys retain "__proto__".
+    final state = storage is Map<String, String>
+        ? {
+            ...initialState,
+            'localStorage': [
+              for (final entry in storage.entries) [entry.key, entry.value],
+            ],
+          }
+        : initialState;
     final config =
         jsonEncode({
               'abi': protocolVersion,
               'version': '$version+nyx.compat.1',
-              'state': initialState,
+              'state': state,
               'hostCapabilities': hostCapabilities,
             })
             .replaceAll('<', r'\u003c')
@@ -96,7 +114,7 @@ const capabilityNames = [
   'state.flush','chat.set','chat.create','chat.delete','chat.rotate','vars.set','events.emit',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
   'worldbook.entries','worldbook.settings','worldbook.character',
-  'worldbook.get','worldbook.names','worldbook.characterNames','worldbook.chatName',
+  'worldbook.get','worldbook.replace','worldbook.names','worldbook.characterNames','worldbook.chatName',
   ...['global','character','preset','chat','message','script','extension'].flatMap(scope =>
     ['vars.read.' + scope,'vars.write.' + scope]),
 ];
@@ -162,7 +180,13 @@ function snapshot(value) {
     if (Number.isSafeInteger(floor) && floor >= 0) context.message_id = floor;
     else delete context.message_id;
   }
-  return { revision, messages: (value.messages ?? []).map(message), variables: record(value.variables ?? {}), context };
+  const next = { revision, messages: (value.messages ?? []).map(message), variables: record(value.variables ?? {}), context };
+  // Storage keys are opaque strings; the transport validates their values and
+  // copies them into a Map, so keys such as "constructor" remain literal data.
+  if (value.localStorage != null && typeof window.__nyxHydrateStorage === 'function') {
+    window.__nyxHydrateStorage(value.localStorage, value.localStorageState);
+  }
+  return next;
 }
 let state = snapshot(config.state), committed = clone(state), sequence = 0, mutation = 0;
 let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null;
@@ -701,39 +725,745 @@ function unsupportedWorldbookOperation() {
   requireLive();
   fail('unsupported');
 }
+function normalizeWorldbookPosition(pos) {
+  if (typeof pos === 'string') {
+    if (pos.startsWith('at_depth_as_')) {
+      const role = pos.slice('at_depth_as_'.length) || 'system';
+      return { type: 'at_depth', role };
+    }
+    return { type: pos };
+  }
+  return pos;
+}
+function compactWorldbookEntry(entry) {
+  if (!entry || typeof entry !== 'object') return entry;
+  const out = {};
+  if (entry.uid !== undefined) out.uid = entry.uid;
+  if (entry.name !== undefined) out.name = entry.name;
+  if (entry.comment !== undefined) out.comment = entry.comment;
+  if (entry.content !== undefined) out.content = entry.content;
+  if (entry.enabled !== undefined) out.enabled = Boolean(entry.enabled);
+  const keys = entry.keys ?? entry.key ?? entry.strategy?.keys;
+  if (Array.isArray(keys)) out.keys = clone(keys);
+  const type = entry.type ?? entry.strategy?.type;
+  if (typeof type === 'string') out.type = type;
+  if (entry.constant !== undefined) out.constant = Boolean(entry.constant);
+  if (entry.position !== undefined) out.position = normalizeWorldbookPosition(entry.position);
+  if (entry.depth !== undefined) out.depth = entry.depth;
+  if (entry.order !== undefined) out.order = entry.order;
+  return out;
+}
+async function replaceWorldbook(name, entries) {
+  requireCapability('worldbook.replace');
+  if (!validWorldbookName(name) || !Array.isArray(entries)) fail('invalid');
+  return request('worldbook.replace', { name, entries: entries.map(compactWorldbookEntry) });
+}
+async function updateWorldbookWith(name, updater, options) {
+  requireCapability('worldbook.replace');
+  if (typeof updater !== 'function') fail('invalid');
+  const current = await getWorldbook(name);
+  const updated = await updater(clone(current));
+  if (!Array.isArray(updated)) fail('invalid');
+  await replaceWorldbook(name, updated);
+  return updated;
+}
+function getCurrentCharPrimaryLorebook() {
+  try { return getCharWorldbookNames('current').primary ?? null; } catch (_) { return null; }
+}
+async function setLorebookEntries(name, patches) {
+  if (!validWorldbookName(name) || !Array.isArray(patches)) fail('invalid');
+  const current = await getWorldbook(name);
+  const byUid = new Map();
+  for (const patch of patches) {
+    if (patch && typeof patch === 'object' && patch.uid !== undefined) byUid.set(patch.uid, patch);
+  }
+  const next = current.map(entry => {
+    const patch = byUid.get(entry.uid);
+    if (!patch) return entry;
+    const merged = { ...entry };
+    if (patch.comment !== undefined) merged.name = patch.comment;
+    if (patch.name !== undefined) merged.name = patch.name;
+    if (patch.content !== undefined) merged.content = patch.content;
+    if (patch.enabled !== undefined) merged.enabled = Boolean(patch.enabled);
+    if (patch.keys !== undefined || patch.key !== undefined) merged.keys = clone(patch.keys ?? patch.key);
+    if (patch.type !== undefined) merged.type = patch.type;
+    if (patch.position !== undefined) merged.position = normalizeWorldbookPosition(patch.position);
+    if (patch.depth !== undefined) merged.depth = patch.depth;
+    if (patch.order !== undefined) merged.order = patch.order;
+    return merged;
+  });
+  await replaceWorldbook(name, next);
+  return next;
+}
+async function createLorebookEntries(name, newEntries) {
+  if (!validWorldbookName(name) || !Array.isArray(newEntries)) fail('invalid');
+  const current = await getWorldbook(name);
+  let maxUid = current.reduce((acc, item) => Math.max(acc, Number.isSafeInteger(item?.uid) ? item.uid : -1), -1);
+  const createdUids = [];
+  const next = [...current];
+  for (const raw of newEntries) {
+    if (!raw || typeof raw !== 'object') continue;
+    const uid = ++maxUid;
+    createdUids.push(uid);
+    next.push({
+      uid,
+      name: String(raw.name ?? raw.comment ?? ''),
+      comment: String(raw.comment ?? raw.name ?? ''),
+      content: String(raw.content ?? ''),
+      enabled: raw.enabled !== false,
+      keys: Array.isArray(raw.keys ?? raw.key) ? clone(raw.keys ?? raw.key) : [],
+      type: raw.type ?? (raw.constant ? 'constant' : 'selective'),
+      position: normalizeWorldbookPosition(raw.position),
+      depth: raw.depth,
+      order: raw.order,
+    });
+  }
+  await replaceWorldbook(name, next);
+  return { entries: next, new_uids: createdUids };
+}
+async function createLorebookEntry(name, fieldValues) {
+  const result = await createLorebookEntries(name, [fieldValues ?? {}]);
+  return result.new_uids[0] ?? 0;
+}
+async function deleteLorebookEntries(name, uids) {
+  if (!validWorldbookName(name) || !Array.isArray(uids)) fail('invalid');
+  const targets = new Set(uids);
+  const current = await getWorldbook(name);
+  const next = current.filter(entry => !targets.has(entry.uid));
+  const deleted = next.length !== current.length;
+  if (deleted) await replaceWorldbook(name, next);
+  return { entries: next, delete_occurred: deleted };
+}
+async function deleteLorebookEntry(name, uid) {
+  const result = await deleteLorebookEntries(name, [uid]);
+  return result.delete_occurred;
+}
+async function replaceLorebookEntries(name, entries) {
+  await replaceWorldbook(name, entries);
+}
+async function updateLorebookEntriesWith(name, updater) {
+  return updateWorldbookWith(name, updater);
+}
+async function createWorldbookEntries(name, newEntries) {
+  const result = await createLorebookEntries(name, newEntries);
+  const createdSet = new Set(result.new_uids);
+  return { worldbook: result.entries, new_entries: result.entries.filter(e => createdSet.has(e.uid)) };
+}
+async function deleteWorldbookEntries(name, predicate) {
+  if (typeof predicate !== 'function') fail('invalid');
+  const current = await getWorldbook(name);
+  const deleted = [], kept = [];
+  for (const entry of current) {
+    if (predicate(clone(entry))) deleted.push(entry); else kept.push(entry);
+  }
+  if (deleted.length) await replaceWorldbook(name, kept);
+  return { worldbook: kept, deleted_entries: deleted };
+}
+const sharedGlobals = new Map();
+function initializeGlobal(name, value) {
+  if (typeof name !== 'string' || !name) fail('invalid');
+  sharedGlobals.set(name, value);
+  try { window[name] = value; } catch (_) {}
+  void dispatch('global_' + name + '_initialized', [value], false);
+  return value;
+}
+function waitGlobalInitialized(name, timeoutMs = 8000) {
+  if (typeof name !== 'string' || !name) return Promise.reject(Object.assign(Error('invalid'), {code: 'invalid'}));
+  if (sharedGlobals.has(name) || window[name] !== undefined) {
+    return Promise.resolve(sharedGlobals.has(name) ? sharedGlobals.get(name) : window[name]);
+  }
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = val => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stop?.stop();
+      resolve(val);
+    };
+    const stop = eventOn('global_' + name + '_initialized', val => finish(val ?? window[name]));
+    const timer = setTimeout(() => finish(window[name]), Math.max(50, Number(timeoutMs) || 8000));
+  });
+}
+const getAllVariables = () => {
+  requireLive();
+  const merged = {};
+  for (const scope of ['global', 'character', 'chat']) {
+    if (state.variables[scope]) merge(merged, clone(state.variables[scope]));
+  }
+  const lastMsg = state.messages.length ? state.messages[state.messages.length - 1] : null;
+  if (lastMsg) merge(merged, clone(lastMsg.swipes_data[lastMsg.swipe_id] ?? {}));
+  return merged;
+};
+// 角色查询只使用当前快照，不读取角色库或编造未提供的卡片内容。
+const getCurrentCharacterName = () => { requireLive(); return state.context.characterName || null; };
+const getCurrentCharacterId = () => { requireLive(); return state.context.characterId ?? null; };
+function getCharData(name = 'current') {
+  requireLive();
+  if (name !== 'current' && name !== state.context.characterName && name !== state.context.characterId) return null;
+  const data = state.context.characterData;
+  if (data && typeof data === 'object') return clone(data);
+  const current = getCurrentCharacterName();
+  return current ? {name: current, data: {name: current, extensions: {world: getCurrentCharPrimaryLorebook()}}} : null;
+}
 const api = {
   getTavernHelperVersion: () => config.version,
+  getFrontendVersion: () => config.version,
+  getTavernVersion: () => '1.12.11+nyx',
   getNyxCapabilities: () => capabilities,
   getNyxCapabilityDetails: () => capabilityDetails,
   getNyxBridgeState: () => Object.freeze({
     lifecycle: closed ? 'closed' : fault ? 'failed' : 'ready', capabilities, capabilityDetails,
   }),
   getChatMessages, setChatMessages, createChatMessages, deleteChatMessages, rotateChatMessages,
-  getVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
+  getVariables, getAllVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
+  getCharData, getCurrentCharacterName, getCurrentCharacterId,
   eventOn, eventOnce, eventMakeFirst, eventMakeLast, eventEmit, eventEmitAndWait,
   eventRemoveListener, eventClearEvent, eventClearListener, eventClearAll, tavern_events, iframe_events,
+  initializeGlobal, waitGlobalInitialized,
   generate: input => generateUsing('generate.start',input), generateRaw: input => generateUsing('generate.raw',input),
-  stopGenerationById, injectPrompts, uninjectPrompts, substitudeMacros,
-  triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command }); },
+  stopGenerationById, stopAllGeneration: () => { for (const id of [...generations.keys()]) stopGenerationById(id); return true; },
+  injectPrompts, uninjectPrompts, substitudeMacros, substituteMacros: substitudeMacros,
+  triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
+  triggerSlashWithResult: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   getLorebookEntries: (name, options = {}) => request('worldbook.entries',{ name, options }),
   getLorebookSettings: () => request('worldbook.settings'),
   getCharLorebooks: (options = {}) => request('worldbook.character',{ options }),
+  getLorebooks: getWorldbookNames,
+  getCurrentCharPrimaryLorebook,
+  getChatLorebook: () => getChatWorldbookName('current'),
+  setLorebookEntries, createLorebookEntries, createLorebookEntry,
+  deleteLorebookEntries, deleteLorebookEntry, replaceLorebookEntries,
+  updateLorebookEntriesWith, updatelorebookEntriesWith: updateLorebookEntriesWith,
   getWorldbookNames, getCharWorldbookNames, getChatWorldbookName, getWorldbook,
   getGlobalWorldbookNames: unsupportedWorldbookOperation,
-  replaceWorldbook: async () => unsupportedWorldbookOperation(),
-  updateWorldbookWith: async () => unsupportedWorldbookOperation(),
+  replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
   getLastMessageId: () => state.messages.length-1,
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
+  getIframeName: () => 'TH-message--' + (state.context.message_id ?? Math.max(0, state.messages.length - 1)) + '--0',
+  getMessageId: name => {
+    const parts = String(name ?? '').split('--');
+    const id = Number(parts[1]);
+    return Number.isSafeInteger(id) && id >= 0 ? id : Math.max(0, state.messages.length - 1);
+  },
   getScriptId: () => state.context.script_id ?? fail('unavailable'),
+  errorCatched: fn => (...args) => { try { return fn(...args); } catch (e) { console.error(e); } },
 };
 Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
+if (!window.toastr) {
+  const logToast = () => {};
+  window.toastr = { info: logToast, success: logToast, warning: logToast, error: logToast, clear: logToast, remove: logToast };
+}
+let fallbackVue, fallbackLodash, fallbackZod;
+if (!window.Vue) {
+  const makeRef = v => ({ __v_isRef: true, value: v });
+  const noop = () => {};
+  const makeApp = () => {
+    const app = {
+      use() { return app; },
+      component() { return app; },
+      directive() { return app; },
+      provide() { return app; },
+      mount() { return {}; },
+      unmount: noop,
+      config: { globalProperties: {}, errorHandler: null },
+    };
+    return app;
+  };
+  window.Vue = {
+    version: '3.4.0-nyx-stub',
+    ref: makeRef,
+    shallowRef: makeRef,
+    reactive: v => v && typeof v === 'object' ? v : {},
+    shallowReactive: v => v && typeof v === 'object' ? v : {},
+    readonly: v => v,
+    toRef: (obj, key) => makeRef(obj?.[key]),
+    toRefs: obj => Object.fromEntries(Object.keys(obj ?? {}).map(k => [k, makeRef(obj[k])])),
+    unref: v => (v && v.__v_isRef) ? v.value : v,
+    isRef: v => Boolean(v && v.__v_isRef),
+    computed: fn => ({ __v_isRef: true, get value() { return typeof fn === 'function' ? fn() : fn?.get?.(); } }),
+    watch: () => noop,
+    watchEffect: () => noop,
+    nextTick: fn => Promise.resolve().then(() => typeof fn === 'function' ? fn() : undefined),
+    defineComponent: opts => opts,
+    createApp: makeApp,
+    h: () => null,
+    onMounted: noop,
+    onUnmounted: noop,
+    onBeforeUnmount: noop,
+    onUpdated: noop,
+    provide: noop,
+    inject: (_, d) => d,
+  };
+  fallbackVue = window.Vue;
+}
+if (!window._) {
+  const toPath = p => Array.isArray(p) ? p.map(String) : String(p ?? '').replace(/\[(?:(\d+)|["']([^"']+)["'])\]/g, (_, n, k) => '.' + (n ?? k)).split('.').filter(Boolean);
+  const wrapChain = val => ({
+    entries: () => wrapChain(val && typeof val === 'object' ? Object.entries(val) : []),
+    keys: () => wrapChain(val && typeof val === 'object' ? Object.keys(val) : []),
+    values: () => wrapChain(val && typeof val === 'object' ? Object.values(val) : []),
+    take: n => wrapChain(Array.isArray(val) ? val.slice(0, Math.max(0, Number(n) || 0)) : []),
+    slice: (a, b) => wrapChain(Array.isArray(val) ? val.slice(a, b) : []),
+    map: fn => wrapChain(Array.isArray(val) ? val.map(fn) : []),
+    filter: fn => wrapChain(Array.isArray(val) ? val.filter(fn) : []),
+    sortBy: fn => wrapChain(Array.isArray(val) ? [...val].sort((a, b) => {
+      const va = typeof fn === 'function' ? fn(a) : a?.[fn];
+      const vb = typeof fn === 'function' ? fn(b) : b?.[fn];
+      return va < vb ? -1 : va > vb ? 1 : 0;
+    }) : []),
+    fromPairs: () => wrapChain(Array.isArray(val) ? Object.fromEntries(val) : {}),
+    value: () => val,
+  });
+  const lodash = value => wrapChain(value);
+  Object.assign(lodash, {
+    get(obj, path, dflt) {
+      let cur = obj;
+      for (const k of toPath(path)) { if (cur == null || typeof cur !== 'object' || !own(cur, k)) return dflt; cur = cur[k]; }
+      return cur === undefined ? dflt : cur;
+    },
+    set(obj, path, val) {
+      if (!obj || typeof obj !== 'object') return obj;
+      const parts = toPath(path);
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) {
+        const k = parts[i];
+        if (['__proto__','prototype','constructor'].includes(k)) return obj;
+        if (!cur[k] || typeof cur[k] !== 'object') cur[k] = /^\d+$/.test(parts[i + 1]) ? [] : {};
+        cur = cur[k];
+      }
+      const last = parts[parts.length - 1];
+      if (last && !['__proto__','prototype','constructor'].includes(last)) cur[last] = val;
+      return obj;
+    },
+    has(obj, path) {
+      let cur = obj;
+      for (const k of toPath(path)) { if (cur == null || typeof cur !== 'object' || !own(cur, k)) return false; cur = cur[k]; }
+      return true;
+    },
+    unset(obj, path) {
+      const parts = toPath(path);
+      if (!parts.length) return true;
+      let cur = obj;
+      for (let i = 0; i < parts.length - 1; i++) { if (!cur || typeof cur !== 'object') return true; cur = cur[parts[i]]; }
+      const last = parts[parts.length - 1];
+      if (cur && typeof cur === 'object' && own(cur, last)) { delete cur[last]; return true; }
+      return false;
+    },
+    clamp(n, lower, upper) {
+      const num = Number(n);
+      if (upper === undefined) return Math.min(num, Number(lower));
+      return Math.min(Math.max(num, Number(lower)), Number(upper));
+    },
+    entries: v => (v && typeof v === 'object' ? Object.entries(v) : []),
+    keys: v => (v && typeof v === 'object' ? Object.keys(v) : []),
+    values: v => (v && typeof v === 'object' ? Object.values(v) : []),
+    take: (arr, n = 1) => (Array.isArray(arr) ? arr.slice(0, Math.max(0, Number(n) || 0)) : []),
+    cloneDeep: value => value === undefined ? undefined : clone(value),
+    merge: (target, ...sources) => { for (const src of sources) if (src && typeof src === 'object') merge(target, src); return target; },
+    isEqual: sameJson,
+    isPlainObject: v => Boolean(v) && typeof v === 'object' && !Array.isArray(v),
+    isArray: Array.isArray,
+    isEmpty: v => v == null || (typeof v === 'string' || Array.isArray(v) ? v.length === 0 : typeof v === 'object' ? Object.keys(v).length === 0 : false),
+    debounce(fn, wait = 0) { let t; return function(...a) { clearTimeout(t); t = setTimeout(() => fn.apply(this, a), wait); }; },
+  });
+  window._ = lodash;
+  fallbackLodash = lodash;
+}
+if (!window.z) {
+  const ok = data => ({ success: true, data });
+  const err = message => ({ success: false, error: new Error(message || 'validation failed') });
+  const makeSchema = check => {
+    const run = typeof check === 'function' ? check : v => ok(v);
+    const schema = {
+      safeParse(v) {
+        try { return run(v); } catch (e) { return { success: false, error: e }; }
+      },
+      parse(v) {
+        const res = schema.safeParse(v);
+        if (!res.success) throw res.error;
+        return res.data;
+      },
+      optional: () => makeSchema(v => v === undefined ? ok(undefined) : run(v)),
+      nullable: () => makeSchema(v => v === null ? ok(null) : run(v)),
+      default: d => makeSchema(v => v === undefined ? ok(typeof d === 'function' ? d() : clone(d)) : run(v)),
+      prefault: d => makeSchema(v => v === undefined ? run(typeof d === 'function' ? d() : clone(d)) : run(v)),
+      transform: fn => makeSchema(v => {
+        const res = run(v);
+        if (!res.success) return res;
+        try { return ok(fn(res.data)); } catch (e) { return { success: false, error: e }; }
+      }),
+      refine: (fn, msg) => makeSchema(v => {
+        const res = run(v);
+        if (!res.success) return res;
+        return fn(res.data) ? res : err(typeof msg === 'string' ? msg : 'refine failed');
+      }),
+      describe: () => schema,
+      strict: () => schema,
+      passthrough: () => schema,
+      catchall: () => schema,
+      min: () => schema,
+      max: () => schema,
+      int: () => schema,
+      nonempty: () => schema,
+      extend: () => schema,
+      partial: () => makeSchema(v => v && typeof v === 'object' && !Array.isArray(v) ? ok(v) : err('expected object')),
+      pick: () => schema,
+      omit: () => schema,
+      catch: d => makeSchema(v => { const r = run(v); return r.success ? r : ok(typeof d === 'function' ? d() : d); }),
+    };
+    return schema;
+  };
+  function ZodType() {}
+  const zObj = {
+    ZodType, ZodObject: ZodType, ZodString: ZodType, ZodNumber: ZodType,
+    ZodBoolean: ZodType, ZodArray: ZodType, ZodRecord: ZodType, ZodEnum: ZodType,
+    ZodOptional: ZodType, ZodDefault: ZodType, ZodNullable: ZodType,
+    string: () => makeSchema(v => typeof v === 'string' ? ok(v) : err('expected string')),
+    number: () => makeSchema(v => typeof v === 'number' && Number.isFinite(v) ? ok(v) : err('expected number')),
+    boolean: () => makeSchema(v => typeof v === 'boolean' ? ok(v) : err('expected boolean')),
+    object: shape => makeSchema(v => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return err('expected object');
+      if (!shape || typeof shape !== 'object') return ok(v);
+      const out = { ...v };
+      for (const [k, sub] of Object.entries(shape)) {
+        if (!sub || typeof sub.safeParse !== 'function') continue;
+        const res = sub.safeParse(v[k]);
+        if (!res.success) return res;
+        out[k] = res.data;
+      }
+      return ok(out);
+    }),
+    array: item => makeSchema(v => {
+      if (!Array.isArray(v)) return err('expected array');
+      if (!item || typeof item.safeParse !== 'function') return ok(v);
+      const out = [];
+      for (const el of v) {
+        const res = item.safeParse(el);
+        if (!res.success) return res;
+        out.push(res.data);
+      }
+      return ok(out);
+    }),
+    record: (kOrV, maybeV) => {
+      const valSchema = maybeV ?? kOrV;
+      return makeSchema(v => {
+        if (!v || typeof v !== 'object' || Array.isArray(v)) return err('expected record');
+        if (!valSchema || typeof valSchema.safeParse !== 'function') return ok(v);
+        const out = {};
+        for (const [k, val] of Object.entries(v)) {
+          const res = valSchema.safeParse(val);
+          if (!res.success) return res;
+          out[k] = res.data;
+        }
+        return ok(out);
+      });
+    },
+    union: schemas => makeSchema(v => {
+      if (!Array.isArray(schemas) || !schemas.length) return ok(v);
+      for (const s of schemas) {
+        if (s && typeof s.safeParse === 'function') {
+          const res = s.safeParse(v);
+          if (res.success) return res;
+        }
+      }
+      return err('union mismatch');
+    }),
+    preprocess: (fn, schema) => makeSchema(v => {
+      const next = typeof fn === 'function' ? fn(v) : v;
+      return schema && typeof schema.safeParse === 'function' ? schema.safeParse(next) : ok(next);
+    }),
+    enum: vals => makeSchema(v => Array.isArray(vals) && vals.includes(v) ? ok(v) : err('enum mismatch')),
+    literal: val => makeSchema(v => v === val ? ok(v) : err('literal mismatch')),
+    tuple: () => makeSchema(v => Array.isArray(v) ? ok(v) : err('expected tuple')),
+    any: () => makeSchema(),
+    unknown: () => makeSchema(),
+    null: () => makeSchema(v => v === null ? ok(null) : err('expected null')),
+    undefined: () => makeSchema(v => v === undefined ? ok(undefined) : err('expected undefined')),
+    void: () => makeSchema(v => v === undefined ? ok(undefined) : err('expected void')),
+    never: () => makeSchema(() => err('never')),
+    coerce: {
+      number: () => makeSchema(v => { const n = Number(v); return Number.isFinite(n) ? ok(n) : err('expected number'); }),
+      string: () => makeSchema(v => ok(String(v ?? ''))),
+      boolean: () => makeSchema(v => ok(Boolean(v))),
+      date: () => makeSchema(v => ok(new Date(v))),
+    },
+  };
+  zObj.z = zObj;
+  zObj.default = zObj;
+  window.z = zObj;
+  fallbackZod = zObj;
+}
+if (!window.jQuery && !window.$) {
+  const measureLoaded = () => {
+    window.__nyxRequestMeasure?.();
+    setTimeout(() => window.__nyxRequestMeasure?.(), 150);
+    setTimeout(() => window.__nyxRequestMeasure?.(), 600);
+  };
+  const reportLoadFailure = (target, url, err) => {
+    console.error('[Nyx $.load failed]', url, err);
+    if (closed) return;
+    try {
+      if (!target || typeof document.createElement !== 'function') return;
+      let notice = target.querySelector?.('[data-nyx-load-error]');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.setAttribute('data-nyx-load-error', '');
+        notice.setAttribute('role', 'alert');
+        notice.style.cssText = 'padding:10px;color:#a32727;background:#fff2f2;font:13px/1.5 sans-serif;white-space:normal';
+        target.appendChild(notice);
+      }
+      notice.textContent = '卡片加载失败：' + String(err?.message || err || '未知错误').slice(0, 160);
+    } catch (_) {}
+    measureLoaded();
+  };
+  const absolute = (value, base) => { try { return new URL(value, base).href; } catch (_) { return value; } };
+  const execScripts = async (nodes, target, base) => {
+    for (const old of nodes) {
+      requireLive();
+      const type = (old.getAttribute('type') || '').trim().toLowerCase();
+      if (type && !['module', 'importmap', 'text/javascript', 'application/javascript', 'text/ecmascript', 'application/ecmascript'].includes(type)) continue;
+      const s = document.createElement('script');
+      for (const attr of Array.from(old.attributes || [])) s.setAttribute(attr.name, attr.value);
+      const src = s.getAttribute('src');
+      if (src) s.setAttribute('src', absolute(src, base));
+      if (old.textContent) s.textContent = old.textContent;
+      const isModule = type === 'module';
+      // 动态 classic 脚本默认 async；逐个等待，确保依赖先于使用方执行。
+      if (src && !old.hasAttribute('async')) s.async = false;
+      let timer;
+      const loaded = new Promise((resolve, reject) => {
+        if (!src && !isModule) { resolve(); return; }
+        const finish = fn => value => { clearTimeout(timer); fn(value); };
+        s.addEventListener('load', finish(resolve), {once: true});
+        s.addEventListener('error', finish(() => reject(Error('脚本或模块加载失败：' + (src || 'inline module')))), {once: true});
+        timer = setTimeout(() => reject(Error('脚本或模块加载超时')), 45000);
+      });
+      let executionError;
+      const captureError = event => { if (event.target === window || event.error) executionError = event.error || Error(event.message || '脚本执行失败'); };
+      window.addEventListener?.('error', captureError);
+      try {
+        if (old.ownerDocument === document && document.contains(old) && old.parentNode) {
+          old.parentNode.replaceChild(s, old);
+        } else {
+          (target || document.head || document.body || document.documentElement)?.appendChild(s);
+        }
+        await loaded;
+        requireLive();
+        if (executionError) throw executionError;
+      } finally {
+        clearTimeout(timer);
+        window.removeEventListener?.('error', captureError);
+      }
+    }
+  };
+  const wrapEl = els => {
+    const list = els.filter(Boolean);
+    const obj = {
+      length: list.length,
+      0: list[0],
+      each(fn) { list.forEach((el, i) => fn.call(el, i, el)); return obj; },
+      not(sel) { return wrapEl(list.filter(el => typeof sel === 'string' ? !el.matches?.(sel) : el !== sel)); },
+      filter(sel) { return wrapEl(list.filter(el => typeof sel === 'string' ? el.matches?.(sel) : typeof sel === 'function' ? sel(el) : el === sel)); },
+      remove() { list.forEach(el => el.remove?.()); return obj; },
+      html(v) { if (v === undefined) return list[0]?.innerHTML ?? ''; list.forEach(el => { el.innerHTML = String(v); void execScripts(Array.from(el.querySelectorAll('script')), el, document.baseURI).catch(err => reportLoadFailure(el, document.baseURI, err)); }); return obj; },
+      text(v) { if (v === undefined) return list[0]?.textContent ?? ''; list.forEach(el => { el.textContent = String(v); }); return obj; },
+      append(v) { list.forEach(el => { if (typeof v === 'string') el.insertAdjacentHTML('beforeend', v); else if (v) el.appendChild(v); }); return obj; },
+      empty() { list.forEach(el => { el.innerHTML = ''; }); return obj; },
+      show() { list.forEach(el => { el.style.display = ''; }); return obj; },
+      hide() { list.forEach(el => { el.style.display = 'none'; }); return obj; },
+      addClass(c) { list.forEach(el => String(c).split(/\s+/).filter(Boolean).forEach(x => el.classList.add(x))); return obj; },
+      removeClass(c) { list.forEach(el => String(c).split(/\s+/).filter(Boolean).forEach(x => el.classList.remove(x))); return obj; },
+      toggleClass(c, f) { list.forEach(el => el.classList.toggle(c, f)); return obj; },
+      attr(k, v) { if (v === undefined) return list[0]?.getAttribute(k); list.forEach(el => el.setAttribute(k, String(v))); return obj; },
+      css(k, v) { if (typeof k === 'object') { list.forEach(el => Object.assign(el.style, k)); } else if (v === undefined) { return list[0] ? getComputedStyle(list[0])[k] : ''; } else { list.forEach(el => { el.style[k] = v; }); } return obj; },
+      on(ev, fn) { list.forEach(el => String(ev).split(/\s+/).filter(Boolean).forEach(e => el.addEventListener(e, fn))); return obj; },
+      off(ev, fn) { list.forEach(el => String(ev).split(/\s+/).filter(Boolean).forEach(e => el.removeEventListener(e, fn))); return obj; },
+      click(fn) { if (!fn) list.forEach(el => el.click?.()); else obj.on('click', fn); return obj; },
+      val(v) { if (v === undefined) return list[0]?.value ?? ''; list.forEach(el => { el.value = String(v); }); return obj; },
+      find(sel) { return wrapEl(list.flatMap(el => Array.from(el.querySelectorAll(sel)))); },
+      load(url, cb) {
+        const sourceUrl = String(url);
+        fetch(sourceUrl).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); }).then(async html => {
+          for (const el of list) {
+            if (el === document.body) {
+              const doc = new DOMParser().parseFromString(html, 'text/html');
+              const headScripts = [];
+              if (doc.head) {
+                for (const node of Array.from(doc.head.querySelectorAll('style, link[rel="stylesheet"]'))) {
+                  const live = document.importNode(node, true);
+                  if (live.getAttribute('href')) live.setAttribute('href', absolute(live.getAttribute('href'), sourceUrl));
+                  document.head?.appendChild(live);
+                }
+                for (const s of Array.from(doc.head.querySelectorAll('script'))) {
+                  headScripts.push(s);
+                }
+              }
+              el.innerHTML = doc.body ? doc.body.innerHTML : html;
+              for (const node of Array.from(el.querySelectorAll('[src], [href], [poster]'))) {
+                for (const key of ['src', 'href', 'poster']) {
+                  const value = node.getAttribute(key);
+                  if (value && !value.startsWith('#')) node.setAttribute(key, absolute(value, sourceUrl));
+                }
+              }
+              const scripts = [...headScripts, ...Array.from(el.querySelectorAll('script'))];
+              // 完整外链页面不能依赖不渲染/不校验的轻量占位库；仅按实际全局引用升级。
+              const source = scripts.map(s => s.textContent || '').join('\n');
+              const imports = [];
+              if (fallbackVue && window.Vue === fallbackVue && /\bVue\s*\./.test(source)) imports.push(
+                import('https://testingcf.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js').then(v => { requireLive(); if (window.Vue === fallbackVue) window.Vue = v; }));
+              if (fallbackLodash && window._ === fallbackLodash && /\b_\s*[.(]/.test(source)) imports.push(
+                import('https://testingcf.jsdelivr.net/npm/lodash@4.17.21/+esm').then(v => { requireLive(); if (window._ === fallbackLodash) window._ = v.default || v; }));
+              if (fallbackZod && window.z === fallbackZod && /\bz\s*\./.test(source)) imports.push(
+                import('https://testingcf.jsdelivr.net/npm/zod@4.1.12/+esm').then(v => { requireLive(); if (window.z === fallbackZod) window.z = v.z || v; }));
+              await Promise.all(imports);
+              // 只补发远端脚本新注册的 ready 回调，避免重跑当前文档已有的初始化监听器。
+              const addReady = document.addEventListener;
+              const loadedReady = function(type, listener, options) {
+                if (type === 'DOMContentLoaded' && document.readyState !== 'loading' && listener) {
+                  setTimeout(() => { if (!closed) {
+                    try { const event = new Event('DOMContentLoaded'); if (typeof listener === 'function') listener.call(document, event); else listener.handleEvent?.(event); }
+                    catch (err) { reportLoadFailure(el, sourceUrl, err); }
+                  } }, 0);
+                  return;
+                }
+                return addReady.call(this, type, listener, options);
+              };
+              document.addEventListener = loadedReady;
+              try { await execScripts(scripts, document.head || el, sourceUrl); }
+              finally { if (document.addEventListener === loadedReady) document.addEventListener = addReady; }
+            } else {
+              el.innerHTML = html;
+              await execScripts(Array.from(el.querySelectorAll('script')), el, sourceUrl);
+            }
+          }
+          requireLive();
+          measureLoaded();
+          if (typeof cb === 'function') cb(html, 'success');
+        }).catch(err => {
+          list.forEach(el => reportLoadFailure(el, sourceUrl, err));
+          if (typeof cb === 'function') cb('', 'error', err);
+        });
+        return obj;
+      },
+    };
+    return obj;
+  };
+  const jq = sel => {
+    if (typeof sel === 'function') {
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sel, { once: true });
+      else sel();
+      return;
+    }
+    if (typeof sel === 'string') {
+      if (sel.trim().startsWith('<')) {
+        const tpl = document.createElement('template');
+        tpl.innerHTML = sel.trim();
+        return wrapEl(Array.from(tpl.content.childNodes));
+      }
+      return wrapEl(Array.from(document.querySelectorAll(sel)));
+    }
+    if (sel && sel.nodeType) return wrapEl([sel]);
+    return wrapEl([]);
+  };
+  jq.ajax = opts => fetch(opts.url, { method: opts.method || opts.type || 'GET', body: opts.data }).then(r => r.text());
+  jq.get = (url, cb) => fetch(url).then(r => r.text()).then(t => { cb?.(t); return t; });
+  window.jQuery = window.$ = jq;
+}
+if (!window.SillyTavern) {
+  const eventSource = {
+    on: (type, fn) => eventOn(type, fn),
+    once: (type, fn) => eventOnce(type, fn),
+    off: (type, fn) => eventRemoveListener(type, fn),
+    removeListener: (type, fn) => eventRemoveListener(type, fn),
+    emit: (type, ...args) => dispatch(type, args, false),
+  };
+  const localVars = {
+    get: key => getVariables({ type: 'chat' })[key],
+    set: (key, val) => insertOrAssignVariables({ [key]: val }, { type: 'chat' }),
+    has: key => own(getVariables({ type: 'chat' }), key),
+    del: key => deleteVariable(key, { type: 'chat' }),
+  };
+  const getContext = () => ({
+    chatId: state.context.chatId ?? 'nyx-chat',
+    getCurrentChatId: () => state.context.chatId ?? 'nyx-chat',
+    characterId: state.context.characterId ?? state.context.characterName ?? 'nyx-char',
+    characters: [{ name: state.context.characterName ?? '', data: { extensions: { world: getCurrentCharPrimaryLorebook() } } }],
+    name1: state.context.userName ?? '',
+    name2: state.context.characterName ?? '',
+    chatMetadata: { variables: clone(state.variables.chat ?? {}), world_info: getCurrentCharPrimaryLorebook() },
+    extensionSettings: {},
+    eventSource,
+    eventTypes: tavern_events,
+    event_types: tavern_events,
+    variables: { local: localVars },
+    substituteParams: substitudeMacros,
+    saveChat: () => flush(),
+    saveMetadata: () => flush(),
+    saveMetadataDebounced: () => void flush().catch(() => {}),
+    executeSlashCommandsWithOptions: async text => ({ pipe: await api.triggerSlash(text), isError: false }),
+    getWorldInfoNames: getWorldbookNames,
+    isMobile: () => true,
+    chat: state.messages.map(m => ({
+      name: m.name,
+      is_user: m.role === 'user',
+      is_system: m.role === 'system',
+      mes: m.swipes[m.swipe_id] ?? '',
+      swipe_id: m.swipe_id,
+      swipes: m.swipes,
+      variables: m.swipes_data,
+    })),
+  });
+  window.SillyTavern = {
+    getContext,
+    getCurrentChatId: () => state.context.chatId ?? 'nyx-chat',
+    getCharacterId: () => state.context.characterId ?? state.context.characterName ?? 'nyx-char',
+    eventSource,
+    eventTypes: tavern_events,
+    event_types: tavern_events,
+    variables: { local: localVars },
+  };
+} else {
+  if (typeof window.SillyTavern.getCurrentChatId !== 'function') {
+    window.SillyTavern.getCurrentChatId = () => state.context.chatId ?? 'nyx-chat';
+  }
+}
+if (!window.Mvu) {
+  window.Mvu = {
+    events: Object.freeze({
+      VARIABLE_INITIALIZED: 'mag_variable_initialized',
+      VARIABLE_UPDATE_STARTED: 'mag_variable_update_started',
+      COMMAND_PARSED: 'mag_command_parsed',
+      VARIABLE_UPDATE_ENDED: 'mag_variable_update_ended',
+      BEFORE_MESSAGE_UPDATE: 'mag_before_message_update',
+    }),
+    getMvuData(option) {
+      const vars = getVariables(option ?? { type: 'message', message_id: 'latest' });
+      if (vars && typeof vars === 'object') {
+        if (vars.stat_data && typeof vars.stat_data === 'object') return vars;
+        return Object.assign({}, vars, { stat_data: {} });
+      }
+      return { stat_data: {} };
+    },
+    async replaceMvuData(data, option) {
+      replaceVariables(data, option ?? { type: 'message', message_id: 'latest' });
+      await flush();
+      return data;
+    },
+  };
+}
 const attachedFrames = new WeakSet();
 function attachFrame(frame) {
-  if (frame === window || attachedFrames.has(frame.document)) return;
-  attachedFrames.add(frame.document);
+  if (frame === window) return;
+  let frameDocument;
+  try { frameDocument = frame.document; } catch (_) { return; }
+  if (!frameDocument || attachedFrames.has(frameDocument)) return;
+  attachedFrames.add(frameDocument);
   const owned = new Map();
-  const cachedId = frame.frameElement?.id || frame.__TH_IFRAME_ID || frame.name || '';
+  let frameElement = null;
+  try { frameElement = frame.frameElement; } catch (_) {}
+  const cachedId = frameElement?.id || frame.__TH_IFRAME_ID || frame.name || '';
   if (cachedId) {
     frame.__TH_IFRAME_ID = cachedId;
     if (!frame.name) frame.name = cachedId;
@@ -749,7 +1479,7 @@ function attachFrame(frame) {
       set: () => {},
     });
   }
-  const frameName = () => frame.frameElement?.id || frame.__TH_IFRAME_ID || frame.name || '';
+  const frameName = () => { try { return frame.frameElement?.id || frame.__TH_IFRAME_ID || frame.name || ''; } catch (_) { return frame.__TH_IFRAME_ID || ''; } };
   const scriptId = () => {
     const parts = frameName().split('--');
     return parts[0] === 'TH-script' && parts.length >= 3 ? parts[parts.length-1] : api.getScriptId();
@@ -797,7 +1527,7 @@ function attachFrame(frame) {
   };
   Object.assign(frame,scoped); frame.TavernHelper = Object.assign(frame.TavernHelper ?? {},scoped);
   frame.__nyxCompatBridge = bridge;
-  const doc = frame.document;
+  const doc = frameDocument;
   let observer = null, scheduled = null, hidden = false, lastHeight = -1;
   const measure = () => {
     scheduled = null;

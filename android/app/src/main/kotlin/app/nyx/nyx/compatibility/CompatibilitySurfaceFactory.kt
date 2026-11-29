@@ -83,9 +83,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var sampling = false
     private var lastStatus: String? = null
     private var statusMonitor: Runnable? = null
+    private var pendingHostReady = false
     private var scriptRelay: CompatibilityScriptRelay? = null
     private var scriptStateRevision = -1L
-
     init {
         channel.setMethodCallHandler { call, result -> handle(call, result) }
         container.lifecycleChanged = ::updateLifecycle
@@ -204,14 +204,20 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         val current = resources ?: return
         if (disposed) return
         if (!container.visibleForRendering) {
-            // 离开页面后不保留采样和脚本；重新显示必须由上层显式提交新 generation。
-            if (web != null) {
-                trace(CompatibilityLifecycleEvent.SUSPENDED)
-                fail("unavailable")
+            // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，仅暂停状态轮询以保留卡片运行态。
+            statusMonitor?.let(main::removeCallbacks)
+            statusMonitor = null
+            return
+        }
+        if (web != null) {
+            if (!ready && pendingHostReady) {
+                pendingHostReady = false
+                completeReady(current, web!!)
+            } else if (ready && statusMonitor == null) {
+                monitorStatus(current, web!!)
             }
             return
         }
-        if (web != null) return
         if (!CompatibilityNativeStarts.acquire(CompatibilityHostKind.CARD, current.sessionId)) {
             trace(CompatibilityLifecycleEvent.START_BLOCKED)
             fail("unavailable")
@@ -220,15 +226,26 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         try { start(current) } catch (_: Exception) { fail() }
     }
 
+    private fun completeReady(current: CompatibilityResources, view: WebView) {
+        if (disposed || web !== view || resources !== current || ready) return
+        activationDeadline?.let(main::removeCallbacks)
+        activationDeadline = null
+        ready = true
+        trace(CompatibilityLifecycleEvent.READY)
+        state(current, "ready")
+        monitorStatus(current, view)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     @Suppress("DEPRECATION")
     private fun start(current: CompatibilityResources) {
         sampling = false
         lastStatus = null
+        pendingHostReady = false
         val view = WebView(container.context)
         web = view
         scriptRelay = CompatibilityScriptRelay(main, channel, current, view) {
-            !disposed && web === view && resources === current && container.visibleForRendering
+            !disposed && web === view && resources === current
         }
         view.settings.apply {
             javaScriptEnabled = true // 宿主始终为自有脚本；作者脚本仅在显式开启的不透明沙箱中执行。
@@ -253,7 +270,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         view.isHorizontalScrollBarEnabled = false
         view.overScrollMode = View.OVER_SCROLL_NEVER
         view.settings.useWideViewPort = true
-        view.settings.loadWithOverviewMode = true
+        view.settings.loadWithOverviewMode = false
         view.settings.setSupportZoom(false)
         view.isLongClickable = false
         view.setOnLongClickListener { true }
@@ -262,7 +279,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
                 callback.invoke(origin, false, false)
-            override fun onConsoleMessage(message: ConsoleMessage) = true
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    android.util.Log.w("NyxCardJS", "${message.message()} (${message.lineNumber()})")
+                }
+                return true
+            }
             override fun onJsAlert(v: WebView, url: String, message: String, result: JsResult): Boolean {
                 result.cancel()
                 return true
@@ -272,8 +294,23 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 return true
             }
             override fun onJsPrompt(v: WebView, url: String, message: String, default: String?, result: JsPromptResult): Boolean {
-                if (v === web && resources === current && scriptRelay?.accept(url, message) == true) result.confirm("accepted")
-                else result.cancel()
+                if (v !== web || resources !== current) {
+                    result.cancel()
+                } else if (url == current.page && message == current.hostReadyPrompt) {
+                    result.confirm("accepted")
+                    if (!ready) {
+                        if (container.visibleForRendering) {
+                            completeReady(current, v)
+                        } else {
+                            // 短暂离屏（如 Reparenting/弹层）后恢复可见时立即完成就绪握手。
+                            pendingHostReady = true
+                        }
+                    }
+                } else if (scriptRelay?.accept(url, message) == true) {
+                    result.confirm("accepted")
+                } else {
+                    result.cancel()
+                }
                 return true
             }
             override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -292,28 +329,6 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 if (v === web && resources === current && url != current.page) {
                     fail()
                 }
-            }
-            override fun onPageFinished(v: WebView, url: String) {
-                if (v !== web || resources !== current || ready || url != current.page) {
-                    return
-                }
-                try {
-                    view.evaluateJavascript("Boolean(window.__nyxCompatibility)") { raw ->
-                        if (v !== web || resources !== current || ready) {
-                            return@evaluateJavascript
-                        }
-                        if (raw == "true") {
-                            activationDeadline?.let(main::removeCallbacks)
-                            activationDeadline = null
-                            ready = true
-                            trace(CompatibilityLifecycleEvent.READY)
-                            state(current, "ready")
-                            monitorStatus(current, view)
-                        } else {
-                            fail()
-                        }
-                    }
-                } catch (_: Exception) { if (v === web && resources === current) fail() }
             }
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (v === web && resources === current && request.isForMainFrame) {
@@ -348,7 +363,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             override fun run() {
                 if (resources !== current || web !== view || !ready || disposed) return
                 sampleStatus(current)
-                if (resources === current && web === view && ready && !disposed) main.postDelayed(this, 400)
+                if (resources === current && web === view && ready && !disposed) main.postDelayed(this, 200)
             }
         }
         statusMonitor = monitor
@@ -447,7 +462,10 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                             val issue = issues.optString(issueIndex)
                             if (issue in setOf("missing_resource", "unsupported_document", "layout_overflow", "load_failed", "script_failed")) safeIssues.put(issue)
                         }
-                        reports.put(JSONObject().put("id", id).put("issues", safeIssues))
+                        val entry = JSONObject().put("id", id).put("issues", safeIssues)
+                        val height = frame.optDouble("height", Double.NaN)
+                        if (height.isFinite() && height in 1.0..32768.0) entry.put("height", height)
+                        reports.put(entry)
                     }
                     val encoded = reports.toString()
                     if (encoded != lastStatus) {
@@ -500,6 +518,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         if (view != null) trace(CompatibilityLifecycleEvent.DISPOSED)
         // 先撤销身份和资源，再完成结果/调用 WebView；重入与迟到回调均不能碰到新一代。
         ready = false
+        pendingHostReady = false
         sampling = false
         web = null
         resources = null

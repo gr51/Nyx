@@ -282,7 +282,7 @@ void main() {
     // 先关闭聊天文件菜单，不能向被弹层遮住的抽屉发送滚动手势。
     tester.state<NavigatorState>(find.byType(Navigator)).pop();
     await tester.pumpAndSettle();
-    // 常用资源已前置；回到上方验证可触达，不能要求懒加载列表同时保留屏外项。
+    // 作者注释已收纳入「更多资源」，在展开状态下直接可触达。
     await tester.scrollUntilVisible(
       find.text('作者注释'),
       -200,

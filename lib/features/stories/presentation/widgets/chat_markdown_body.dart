@@ -24,6 +24,7 @@ class ChatMarkdownBody extends StatefulWidget {
     this.useSemanticTones = true,
     this.collapseThreshold = 6000,
     this.collapseHtmlCard = false,
+    this.compatibilityMessageKey,
   }) : assert(collapseThreshold == null || collapseThreshold > 0),
        _detailsDepth = 0;
 
@@ -34,13 +35,15 @@ class ChatMarkdownBody extends StatefulWidget {
     required this._detailsDepth,
   }) : isStreaming = false,
        collapseThreshold = null,
-       collapseHtmlCard = false;
+       collapseHtmlCard = false,
+       compatibilityMessageKey = null;
 
   final String text;
   final TextStyle? style;
   final bool isStreaming;
   final bool useSemanticTones;
   final bool collapseHtmlCard;
+  final String? compatibilityMessageKey;
 
   /// 按 UTF-16 代码单元计数；设为 null 时仅折叠显式 details 块。
   final int? collapseThreshold;
@@ -75,13 +78,12 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
         match == null &&
         !widget.isStreaming &&
         widget.collapseHtmlCard) {
-      final inlineScope = ChatInlineCompatibilityScope.maybeOf(context);
-      final rawReadable = readableCharacterCardText(widget.text);
-      if (inlineScope != null && inlineScope.isActive) {
-        final readable = rawReadable
-            .replaceAll(embeddedCardText, '')
-            .replaceAll(RegExp(r'\n{3,}'), '\n\n')
-            .trim();
+      final messageKey = widget.compatibilityMessageKey;
+      final inlineCard = messageKey == null
+          ? null
+          : ChatInlineCompatibilityScope.maybeOf(context)?.cardFor(messageKey);
+      if (inlineCard != null) {
+        final readable = readableInlineCardText(widget.text);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -93,11 +95,11 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
                 useSemanticTones: widget.useSemanticTones,
                 detailsDepth: 0,
               ),
-            inlineScope.buildInlineCard(),
+            inlineCard,
           ],
         );
       }
-      final readable = rawReadable;
+      final readable = readableCharacterCardText(widget.text);
       if (readable != widget.text) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

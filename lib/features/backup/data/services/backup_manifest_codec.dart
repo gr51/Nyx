@@ -43,6 +43,22 @@ abstract final class BackupManifestCodec {
 
   static const _retiredCompatibilitySection = 'compatibility';
 
+  static int _minimumVersion(BackupSection section) => switch (section) {
+    BackupSection.characters ||
+    BackupSection.personas ||
+    BackupSection.sessions ||
+    BackupSection.resources ||
+    BackupSection.appearance ||
+    BackupSection.models ||
+    BackupSection.plugins ||
+    BackupSection.tables ||
+    BackupSection.rules => 1,
+    BackupSection.cardStorage ||
+    BackupSection.memory ||
+    BackupSection.globalVariables ||
+    BackupSection.customStyles => 2,
+  };
+
   static Map<String, Object?> _retiredSectionJson(List<BackupFileEntry> files) {
     final members = files
         .where(
@@ -62,7 +78,7 @@ abstract final class BackupManifestCodec {
       utf8.encode(
         jsonEncode({
           'format': BackupManifest.format,
-          'version': BackupManifest.version,
+          'version': manifest.archiveVersion,
           'createdAt': manifest.createdAt.toUtc().toIso8601String(),
           'sections': [
             for (final section in manifest.sections)
@@ -110,7 +126,7 @@ abstract final class BackupManifestCodec {
         'files',
       });
       if (root['version'] is! int ||
-          root['version'] != BackupManifest.version ||
+          (root['version'] != 1 && root['version'] != BackupManifest.version) ||
           root['createdAt'] is! String ||
           (root['createdAt'] as String).length > 32) {
         throw const FormatException();
@@ -171,6 +187,10 @@ abstract final class BackupManifestCodec {
         final section = BackupSection.values
             .where((value) => value.name == name)
             .firstOrNull;
+        if (section != null &&
+            (root['version'] as int) < _minimumVersion(section)) {
+          throw const FormatException('Section requires backup version 2');
+        }
         if ((!isRetired && section == null) ||
             name is! String ||
             !seen.add(name) ||
@@ -219,6 +239,7 @@ abstract final class BackupManifestCodec {
         sections: sections,
         files: files,
         containsRetiredCompatibility: containsRetiredCompatibility,
+        archiveVersion: root['version'] as int,
       );
     } on BackupFailure {
       rethrow;

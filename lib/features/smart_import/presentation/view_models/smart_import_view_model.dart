@@ -166,20 +166,10 @@ final class SmartImportViewModel extends ChangeNotifier {
           throw const ResourceCatalogException(ResourceCatalogIssue.invalid);
         }
         await catalog.append(pending.resources, expectedRevision: revision);
-        final adopter = PresetCompanionAdopter(catalog);
-        for (final preset in pending.resources.whereType<Preset>()) {
-          final document = preset.stSource?.document;
-          if (document == null) continue;
-          try {
-            await adopter.adoptRegexScripts(
-              presetId: preset.id,
-              presetName: preset.name,
-              presetBytes: utf8.encode(document),
-            );
-          } catch (_) {
-            // 预设已保存；附带正则收编失败不回滚，也不变成可重试的预设保存失败。
-          }
-        }
+        await adoptPresetCompanionRegexScripts(
+          catalog,
+          pending.resources.whereType<Preset>(),
+        );
         if (!_current(operation)) {
           return false;
         }

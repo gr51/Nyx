@@ -131,7 +131,7 @@ void main() {
 
   test('selecting a stored alternative does not emit', () {
     final session = model.currentSession!;
-    session.turns[0] = ChatTurn.withReplies(
+    session.updateTurn(session.turns.single.id, (_) => ChatTurn.withReplies(
       id: session.turns.single.id,
       userText: session.turns.single.userText,
       selectedReply: 0,
@@ -139,7 +139,7 @@ void main() {
         ChatReply(text: 'candidate a', status: ChatTurnStatus.complete),
         ChatReply(text: 'candidate b', status: ChatTurnStatus.complete),
       ],
-    );
+    ));
 
     expect(model.selectReply(session.turns.single.id, 1), isTrue);
     expect(model.completedReplySerial, 0);

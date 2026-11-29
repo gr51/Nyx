@@ -16,6 +16,7 @@ import '../../domain/models/chat_bookmark.dart';
 import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_reasoning_panel.dart';
+import 'chat_compatibility_surface.dart';
 import 'chat_search_text.dart';
 import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
@@ -36,10 +37,12 @@ class ChatDialogueMessage extends StatelessWidget {
     required this.isUser,
     this.sourceMessageId,
     this.sourceSwipeIndex,
+    this.compatibilityMessageKey,
     this.speaker,
     this.portrait,
     this.alternatives = const [],
     this.replyControls,
+    this.greetingControls,
     this.onRegenerate,
     this.onContinue,
     this.onDeleteReply,
@@ -66,10 +69,12 @@ class ChatDialogueMessage extends StatelessWidget {
   final bool isUser;
   final String? sourceMessageId;
   final int? sourceSwipeIndex;
+  final String? compatibilityMessageKey;
   final String? speaker;
   final ImageProvider<Object>? portrait;
   final List<String> alternatives;
   final ChatReplyControls? replyControls;
+  final Widget? greetingControls;
   final VoidCallback? onRegenerate;
   final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
@@ -121,9 +126,11 @@ class ChatDialogueMessage extends StatelessWidget {
           isUser: isUser,
           sourceMessageId: sourceMessageId,
           sourceSwipeIndex: sourceSwipeIndex,
+          compatibilityMessageKey: compatibilityMessageKey,
           speaker: speaker,
           portrait: portrait,
           onCopy: onCopy,
+          greetingControls: greetingControls,
           onEdit: onEdit,
           onHide: onHide,
           onFold: onFold,
@@ -198,6 +205,17 @@ class ChatDialogueMessage extends StatelessWidget {
     final customText = inheritsPalette ? style?.textColor : null;
     final customBorder = inheritsPalette ? style?.borderColor : null;
     final customRadius = appearance?.bubbleRadius == null ? style?.radius : null;
+    final hasInlineCard =
+        !searching &&
+        !isUser &&
+        !isHidden &&
+        !isFolded &&
+        !isStreaming &&
+        compatibilityMessageKey != null &&
+        ChatInlineCompatibilityScope.maybeOf(
+              context,
+            )?.cardFor(compatibilityMessageKey!) !=
+            null;
     final content = GestureDetector(
       onTap: hasInlineCard ? null : onToggleBatchSelect,
       onLongPress: hasInlineCard
@@ -265,6 +283,7 @@ class ChatDialogueMessage extends StatelessWidget {
                   ChatMarkdownBody(
                     body,
                     collapseHtmlCard: !isUser,
+                    compatibilityMessageKey: compatibilityMessageKey,
                     isStreaming: isStreaming,
                     useSemanticTones: !userBubble && customText == null,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -332,6 +351,7 @@ class ChatDialogueMessage extends StatelessWidget {
             onMore: () => showContextSheet(context),
           )
         : null;
+    final greetingBar = searching ? null : greetingControls;
     final interactiveContent = controls == null
         ? content
         : GalgameReplySwipe(
@@ -365,12 +385,14 @@ class ChatDialogueMessage extends StatelessWidget {
                       children: [
                         _speaker(theme, nyx),
                         interactiveContent,
-                        if (pager != null || quickActions != null)
+                        if (greetingBar != null ||
+                            pager != null ||
+                            quickActions != null)
                           Wrap(
                             spacing: 6,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [?pager, ?quickActions],
+                            children: [?greetingBar, ?pager, ?quickActions],
                           ),
                       ],
                     ),
@@ -396,12 +418,14 @@ class ChatDialogueMessage extends StatelessWidget {
                       ],
                     ),
                     interactiveContent,
-                    if (pager != null || quickActions != null)
+                    if (greetingBar != null ||
+                        pager != null ||
+                        quickActions != null)
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [?pager, ?quickActions],
+                        children: [?greetingBar, ?pager, ?quickActions],
                       ),
                   ],
                 ),
@@ -474,10 +498,9 @@ class ChatDialogueMessage extends StatelessWidget {
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 11,
-        ),
+        padding: hasInlineCard
+            ? const EdgeInsets.symmetric(horizontal: 6, vertical: 6)
+            : const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         child: interactiveContent,
       ),
     );
@@ -501,13 +524,20 @@ class ChatDialogueMessage extends StatelessWidget {
               : AlignmentDirectional.centerStart,
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: math.min(
-                nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0),
-                constraints.maxWidth * 0.90,
-              ),
+              maxWidth: hasInlineCard
+                  ? constraints.maxWidth
+                  : math.min(
+                      isUser
+                          ? nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0)
+                          : math.max(
+                              nyx.bubbleMaxWidth + (nyx.showAvatar ? 46 : 0),
+                              constraints.maxWidth * 0.96,
+                            ),
+                      constraints.maxWidth * (isUser ? 0.90 : 0.96),
+                    ),
             ),
             child: Row(
-              mainAxisSize: MainAxisSize.min,
+              mainAxisSize: hasInlineCard ? MainAxisSize.max : MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: nyx.showAvatar ? 10 : 0,
               children: [
@@ -520,6 +550,8 @@ class ChatDialogueMessage extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: atEnd
                         ? CrossAxisAlignment.end
+                        : hasInlineCard
+                        ? CrossAxisAlignment.stretch
                         : CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     spacing: 4,
@@ -527,12 +559,15 @@ class ChatDialogueMessage extends StatelessWidget {
                       if (nyx.showName && (speaker?.trim().isNotEmpty ?? false))
                         _speaker(theme, nyx),
                       bubbleSurface,
-                      if (pager != null || quickActions != null)
+                      if (greetingBar != null ||
+                          pager != null ||
+                          quickActions != null)
                         Wrap(
                           spacing: 6,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
+                            ?greetingBar,
                             ?pager,
                             ?quickActions,
                             PluginSlotHost(

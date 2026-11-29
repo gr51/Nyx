@@ -13,7 +13,8 @@ internal object CompatibilityScriptProtocol {
     fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
     // 固定词表只是传输上限；业务授权仍由 Dart 每个表面的可信构造参数控制。
     val methods = setOf("state.flush", "chat.set", "vars.set", "generate.start", "generate.raw", "generate.cancel", "slash.trigger",
-        "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get")
+        "worldbook.entries", "worldbook.settings", "worldbook.character", "worldbook.get", "worldbook.replace",
+        "storage.set", "storage.remove", "storage.clear", "storage.reset")
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
         "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied")
@@ -22,7 +23,7 @@ internal object CompatibilityScriptProtocol {
 
     fun bridgeScript(value: Any?): String {
         val script = value as? String ?: throw CompatibilityRejection("invalid_input")
-        rejectUnless(script.length <= 262144 && script.toByteArray(Charsets.UTF_8).size <= 262144, "input_too_large")
+        rejectUnless(script.length <= 2 * 1024 * 1024 && script.toByteArray(Charsets.UTF_8).size <= 2 * 1024 * 1024, "input_too_large")
         return script
     }
 

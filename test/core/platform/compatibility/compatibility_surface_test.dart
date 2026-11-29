@@ -616,7 +616,11 @@ void main() {
         return method;
       }, enabledScriptMethods: enabled);
       enabled.add('generate.start');
-      expect(host.enabledScriptMethods, {'generate.raw', 'generate.cancel'});
+      expect(host.enabledScriptMethods, {
+        'generate.raw',
+        'generate.cancel',
+        'slash.trigger',
+      });
       expect(
         () => host.enabledScriptMethods.add('generate.start'),
         throwsUnsupportedError,
@@ -625,13 +629,12 @@ void main() {
         'generate.start': 'generation.start',
         'generate.raw': 'generation.raw',
         'generate.cancel': 'generation.cancel',
+        'slash.trigger': 'slash.trigger',
       });
       await readyScriptSurface(host);
       for (final method in [
         'generate.start',
-        'slash.trigger',
         'events.emit',
-        'worldbook.replace',
         'unknown.method',
       ]) {
         await expectLater(
@@ -651,7 +654,13 @@ void main() {
       for (final method in [
         'generate.raw',
         'generate.cancel',
+        'slash.trigger',
         'worldbook.get',
+        'worldbook.replace',
+        'storage.set',
+        'storage.remove',
+        'storage.clear',
+        'storage.reset',
       ]) {
         expect(
           await native('scriptRequest', {
@@ -663,7 +672,17 @@ void main() {
           method,
         );
       }
-      expect(calls, ['generate.raw', 'generate.cancel', 'worldbook.get']);
+      expect(calls, [
+        'generate.raw',
+        'generate.cancel',
+        'slash.trigger',
+        'worldbook.get',
+        'worldbook.replace',
+        'storage.set',
+        'storage.remove',
+        'storage.clear',
+        'storage.reset',
+      ]);
     },
   );
 

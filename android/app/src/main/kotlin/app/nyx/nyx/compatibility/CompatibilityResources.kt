@@ -29,6 +29,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
     val scriptsEnabled: Boolean
     val externalResourcesEnabled: Boolean
     val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
+    val hostReadyPrompt = "nyx-card-ready:${UUID.randomUUID()}"
     private val backgroundScripts: List<String>
     private var bridgeScript: String
     private var documents: List<CompatibilityDocument>
@@ -63,9 +64,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
         rejectUnless(scriptsEnabled || (!input.containsKey("scriptAssets") && !input.containsKey("backgroundScripts")))
         val rawBackground = input["backgroundScripts"]
         backgroundScripts = if (rawBackground == null) emptyList() else {
-            rejectUnless(rawBackground is List<*> && rawBackground.size <= 8, "input_too_large")
+            rejectUnless(rawBackground is List<*> && rawBackground.size <= 32, "input_too_large")
             (rawBackground as List<*>).map { item ->
-                rejectUnless(item is String && item.length <= 262144, "input_too_large")
+                rejectUnless(item is String && item.length <= 16 * 1024 * 1024, "input_too_large")
                 item as String
             }
         }
@@ -193,6 +194,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
         .put("revision", revision).put("scriptsEnabled", scriptsEnabled)
         .put("externalResourcesEnabled", externalResourcesEnabled)
         .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")
+        .put("hostReadyPrompt", hostReadyPrompt)
         .put("frames", JSONArray().apply {
             for (document in documents) {
                 tickets[document.id]?.let { put(document.descriptor(it.url)) }
@@ -259,7 +261,8 @@ internal class CompatibilityResources(input: Map<*, *>) {
             if (name != null) {
                 return response(mime.getValue(name.substringAfterLast('.')), files.getValue(name), documentPolicy)
             }
-            if (externalResourcesEnabled && !request.isForMainFrame && !request.isRedirect &&
+            // 外链重定向仍逐跳校验；isRedirect 不能误拦 CDN 的合法子资源。
+            if (externalResourcesEnabled && !request.isForMainFrame &&
                 url.startsWith("https://") && isAllowedExternalUrl(url, request.requestHeaders)) {
                 documentPolicy
             } else null
@@ -271,7 +274,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
     }
 
     private fun isAllowedExternalUrl(url: String, headers: Map<String, String>?): Boolean {
-        if (url.length > 2048) return false
+        if (url.length > 16384) return false
         if (headers != null && headers.keys.any {
                 it.equals("Cookie", ignoreCase = true) || it.equals("Authorization", ignoreCase = true)
             }) return false
@@ -291,43 +294,128 @@ internal class CompatibilityResources(input: Map<*, *>) {
     }
 
     private fun fetchExternal(url: String, policy: String): WebResourceResponse? {
-        var conn: java.net.HttpURLConnection? = null
-        return try {
-            conn = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 8000
-                readTimeout = 15000
-                instanceFollowRedirects = false
-                useCaches = true
+        val permit = synchronized(this) {
+            if (closed || !externalResourcesEnabled) return null
+            scriptReadPermit
+        }
+        synchronized(externalCache) { externalCache[url] }?.let { cached ->
+            return response(cached.mimeType, revocableScriptStream(cached.bytes, permit), policy, cacheControl = "public, max-age=3600")
+        }
+        var currentUrl = url
+        for (hop in 0 until 6) {
+            if (!permit.get()) return null
+            if (!isAllowedExternalUrl(currentUrl, null)) {
+                android.util.Log.w("NyxCompatNet", "blocked url host")
+                return null
             }
-            val code = conn.responseCode
-            if (code != 200) return null
-            val rawType = conn.contentType?.substringBefore(';')?.trim()?.lowercase() ?: "application/octet-stream"
-            val allowed = rawType == "text/css" ||
-                rawType == "text/javascript" ||
-                rawType == "application/javascript" ||
-                rawType == "application/x-javascript" ||
-                rawType.startsWith("image/") ||
-                rawType.startsWith("font/") ||
-                rawType.startsWith("application/font-") ||
-                rawType == "application/octet-stream"
-            if (!allowed) return null
-            val maxBytes = 4 * 1024 * 1024
-            val out = java.io.ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            conn.inputStream.use { input ->
-                while (true) {
-                    val n = input.read(buf)
-                    if (n <= 0) break
-                    if (out.size() + n > maxBytes) return null
-                    out.write(buf, 0, n)
+            var conn: java.net.HttpURLConnection? = null
+            try {
+                conn = (java.net.URL(currentUrl).openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 25000
+                    instanceFollowRedirects = false
+                    useCaches = true
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+                    )
+                    setRequestProperty("Accept", "*/*")
                 }
+                val code = conn.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    val location = conn.getHeaderField("Location") ?: return null
+                    currentUrl = URI(currentUrl).resolve(location).toString()
+                    continue
+                }
+                if (code != 200) {
+                    val host = runCatching { URI(currentUrl).host }.getOrNull() ?: "?"
+                    android.util.Log.w("NyxCompatNet", "http $code host=$host")
+                    return null
+                }
+                val rawType = conn.contentType?.substringBefore(';')?.trim()?.lowercase()
+                    ?: inferExternalMime(currentUrl)
+                val allowed = rawType == "text/css" ||
+                    rawType == "text/html" ||
+                    rawType == "text/javascript" ||
+                    rawType == "application/javascript" ||
+                    rawType == "application/x-javascript" ||
+                    rawType == "application/json" ||
+                    rawType == "text/plain" ||
+                    rawType == "application/xml" ||
+                    rawType == "text/xml" ||
+                    rawType.startsWith("image/") ||
+                    rawType.startsWith("font/") ||
+                    rawType.startsWith("application/font-") ||
+                    rawType.startsWith("application/x-font-") ||
+                    rawType == "application/vnd.ms-fontobject" ||
+                    rawType == "application/octet-stream" ||
+                    rawType.startsWith("audio/") ||
+                    rawType.startsWith("video/")
+                if (!allowed) {
+                    val host = runCatching { URI(currentUrl).host }.getOrNull() ?: "?"
+                    android.util.Log.w("NyxCompatNet", "disallowed mime=$rawType host=$host")
+                    return null
+                }
+                val maxBytes = 8 * 1024 * 1024
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                conn.inputStream.use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        if (out.size() + n > maxBytes) return null
+                        out.write(buf, 0, n)
+                    }
+                }
+                val bytes = out.toByteArray()
+                if (!permit.get()) return null
+                val effectiveMime = if (rawType == "text/plain" || rawType == "application/octet-stream") {
+                    inferExternalMime(currentUrl).ifEmpty { rawType }
+                } else rawType
+                if (bytes.size <= 4 * 1024 * 1024) {
+                    synchronized(externalCache) {
+                        if (externalCache.size >= 128) {
+                            val oldest = externalCache.keys.firstOrNull()
+                            if (oldest != null) externalCache.remove(oldest)
+                        }
+                        externalCache[url] = CachedExternalResource(effectiveMime, bytes)
+                    }
+                }
+                return response(effectiveMime, revocableScriptStream(bytes, permit), policy, cacheControl = "public, max-age=3600")
+            } catch (err: Exception) {
+                val host = runCatching { URI(currentUrl).host }.getOrNull() ?: "?"
+                android.util.Log.w("NyxCompatNet", "fetch error host=$host type=${err.javaClass.simpleName}")
+                return null
+            } finally {
+                try { conn?.disconnect() } catch (_: Exception) {}
             }
-            response(rawType, out.toByteArray(), policy)
-        } catch (_: Exception) {
-            null
-        } finally {
-            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+        return null
+    }
+
+    private fun inferExternalMime(rawUrl: String): String {
+        val cleanPath = rawUrl.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            cleanPath.endsWith(".svg") -> "image/svg+xml"
+            cleanPath.endsWith(".woff2") -> "font/woff2"
+            cleanPath.endsWith(".woff") -> "font/woff"
+            cleanPath.endsWith(".ttf") -> "font/ttf"
+            cleanPath.endsWith(".otf") -> "font/otf"
+            cleanPath.endsWith(".eot") -> "application/vnd.ms-fontobject"
+            cleanPath.endsWith(".css") -> "text/css"
+            cleanPath.endsWith(".html") || cleanPath.endsWith(".htm") -> "text/html"
+            cleanPath.endsWith(".js") || cleanPath.endsWith(".mjs") ||
+                cleanPath.endsWith("/+esm") -> "text/javascript"
+            cleanPath.endsWith(".json") -> "application/json"
+            cleanPath.endsWith(".png") -> "image/png"
+            cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") -> "image/jpeg"
+            cleanPath.endsWith(".webp") -> "image/webp"
+            cleanPath.endsWith(".gif") -> "image/gif"
+            cleanPath.endsWith(".mp3") -> "audio/mpeg"
+            cleanPath.endsWith(".ogg") -> "audio/ogg"
+            cleanPath.endsWith(".wav") -> "audio/wav"
+            else -> ""
         }
     }
 
@@ -347,19 +435,21 @@ internal class CompatibilityResources(input: Map<*, *>) {
         "manifest-src 'none'; webrtc 'block'; "
     private val hostPolicy get() = commonPolicy + "script-src 'self'; style-src 'self'; " +
         "frame-src 'self'; frame-ancestors 'none'"
-    // 只放行内联脚本和清单中的路径；响应拦截仍执行精确匹配，不按 CSP 的路径规则归一化。
+    // 离线资源仍精确匹配；显式开启外链后允许 HTTPS，eval/blob 仅在脚本与外链同时开启时允许。
     private val documentPolicy get(): String {
         val net = if (externalResourcesEnabled) " https:" else ""
         val sources = "'self' $ASSET_ORIGIN " + aliases.keys.joinToString(" ") + net
         val inline = if (scriptsEnabled) "'unsafe-inline'" else "'none'"
-        val script = (if (scripts.isEmpty()) inline else "$inline ${scripts.keys.joinToString(" ")}") + net
+        val evalAndBlob = if (scriptsEnabled && externalResourcesEnabled) " 'unsafe-eval' blob:" else ""
+        val script = (if (scripts.isEmpty()) inline else "$inline ${scripts.keys.joinToString(" ")}") + evalAndBlob + net
         val sandbox = if (scriptsEnabled) "allow-scripts" else "allow-same-origin"
-        val connect = if (externalResourcesEnabled) "https:" else "'none'"
+        val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
+        val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
-            "object-src 'none'; media-src 'none'; base-uri 'none'; form-action 'none'; " +
+            "object-src 'none'; media-src $media; base-uri 'none'; form-action 'none'; " +
             "manifest-src 'none'; webrtc 'block'; " +
-            "script-src $script; script-src-elem $script; style-src 'unsafe-inline' $sources; " +
-            "img-src $sources data: blob:; font-src $sources data:; frame-src 'none'; child-src 'none'; frame-ancestors 'self'; " +
+            "script-src $script; script-src-elem $script; style-src 'unsafe-inline' $sources data:; " +
+            "img-src $sources data: blob:; font-src $sources data: blob:; frame-src 'none'; child-src 'none'; frame-ancestors 'self'; " +
             "navigate-to 'none'; sandbox $sandbox"
     }
 
@@ -389,16 +479,31 @@ internal class CompatibilityResources(input: Map<*, *>) {
             }
         }
 
-    private fun response(type: String, data: ByteArray, policy: String, code: Int = 200) =
-        response(type, data.inputStream(), policy, code)
+    private fun response(
+        type: String,
+        data: ByteArray,
+        policy: String,
+        code: Int = 200,
+        cacheControl: String = "no-store",
+    ) = response(type, data.inputStream(), policy, code, cacheControl)
 
-    private fun response(type: String, data: InputStream, policy: String, code: Int = 200) = WebResourceResponse(
-        type, if (type.startsWith("text/")) "utf-8" else null, code,
+    private fun response(
+        type: String,
+        data: InputStream,
+        policy: String,
+        code: Int = 200,
+        cacheControl: String = "no-store",
+    ) = WebResourceResponse(
+        type,
+        if (type.startsWith("text/") || type == "application/javascript" ||
+            type == "application/x-javascript" || type == "application/json" ||
+            type == "application/xml" || type == "image/svg+xml") "utf-8" else null,
+        code,
         if (code == 200) "OK" else "Forbidden",
         mapOf(
-            "Content-Security-Policy" to policy, "Cache-Control" to "no-store",
+            "Content-Security-Policy" to policy, "Cache-Control" to cacheControl,
             "Referrer-Policy" to "no-referrer", "X-Content-Type-Options" to "nosniff",
-            "X-DNS-Prefetch-Control" to "off", "Access-Control-Allow-Origin" to origin,
+            "X-DNS-Prefetch-Control" to "off", "Access-Control-Allow-Origin" to "*",
             "Permissions-Policy" to "camera=(), microphone=(), geolocation=(), usb=(), payment=(), display-capture=()",
         ), data,
     )
@@ -406,6 +511,8 @@ internal class CompatibilityResources(input: Map<*, *>) {
     private fun denied() = response("text/plain", byteArrayOf(), commonPolicy + "script-src 'none'", 403)
 
     companion object {
+        private class CachedExternalResource(val mimeType: String, val bytes: ByteArray)
+        private val externalCache = LinkedHashMap<String, CachedExternalResource>(32, 0.75f, true)
         const val ASSET_ORIGIN = "https://nyx-compat-assets.invalid"
         const val SCRIPT_ORIGIN = "https://nyx-compat-scripts.invalid"
         private const val SCRIPT_MIME = "text/javascript"
@@ -422,13 +529,14 @@ internal class CompatibilityResources(input: Map<*, *>) {
         )
         private val mime = mapOf("css" to "text/css", "png" to "image/png", "jpg" to "image/jpeg",
             "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp",
+            "svg" to "image/svg+xml", "ttf" to "font/ttf", "otf" to "font/otf",
             "woff" to "font/woff", "woff2" to "font/woff2")
         private val surfaceHtml = "<!doctype html><html><head><meta name='viewport' " +
             "content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/host.css'>" +
             "</head><body><main id='frames'></main><script src='/host.js'></script></body></html>"
         private val surfaceCss = "html,body{margin:0;background:transparent;width:100%;overflow-x:hidden;overflow-anchor:none}" +
             "main,section{width:100%;min-width:0}main{display:flex;flex-direction:column}" +
-            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:#fff}"
+            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:transparent}"
 
         private fun validAlias(url: String): Boolean {
             if (url.length > 512 || !aliasPattern.matches(url)) return false

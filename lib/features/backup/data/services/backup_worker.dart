@@ -7,15 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
 import 'package:nyx/core/storage/sqflite_document_store.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
-import 'package:nyx/features/appearance/data/services/appearance_backup_participant.dart';
-import 'package:nyx/features/chat_resources/data/services/resource_backup_participant.dart';
-import 'package:nyx/features/library/data/services/character_backup_participant.dart';
+import 'package:nyx/data/storage/app_storage_registry.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
-import 'package:nyx/features/personas/data/services/persona_backup_participant.dart';
-import 'package:nyx/features/plugins/data/services/plugin_backup_participant.dart';
-import 'package:nyx/features/rules/data/services/rule_backup_participant.dart';
-import 'package:nyx/features/stories/data/services/session_backup_participant.dart';
-import 'package:nyx/features/tables/data/services/table_backup_participant.dart';
 
 import '../../domain/backup_failure.dart';
 import '../../domain/backup_manifest.dart';
@@ -237,19 +230,11 @@ Future<void> _backupWorkerEntry(
     if (docs == null || resources == null) {
       throw const FileSystemException('Backup worker is not open');
     }
-    return [
-      CharacterBackupParticipant(docs),
-      PersonaBackupParticipant(docs),
-      SessionBackupParticipant(
-        docs,
-        bookmarkNames: await SessionBackupParticipant.listBookmarks(docs),
-      ),
-      ResourceBackupParticipant(docs),
-      AppearanceBackupParticipant(docs, resources),
-      PluginBackupParticipant(docs, resources),
-      TableBackupParticipant(sqlite!),
-      RuleBackupParticipant(sqlite!),
-    ];
+    return (await AppStorageRegistry.create(
+      documents: docs,
+      support: resources,
+      sqlite: sqlite!,
+    )).backupParticipants;
   }
 
   Future<Object?> execute(String operation, List<Object?> args) async {

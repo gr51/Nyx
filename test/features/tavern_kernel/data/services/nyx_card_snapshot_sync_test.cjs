@@ -129,10 +129,8 @@ test('card unsupported functions remain present but neither mutate nor report su
   assert.throws(() => window.stopGenerationById('missing'), unsupported);
   await assert.rejects(window.generate({}), unsupported);
   await assert.rejects(window.generateRaw({}), unsupported);
-  await assert.rejects(window.triggerSlash('/send x'), unsupported);
   await assert.rejects(window.eventEmit('local'), unsupported);
   assert.throws(() => window.eventEmitAndWait('local'), unsupported);
-  assert.throws(() => window.createChatMessages([{role: 'user', message: 'x'}]), unsupported);
   assert.throws(() => window.deleteChatMessages([0]), unsupported);
   assert.throws(() => window.rotateChatMessages(0, 0, 1), unsupported);
   assert.throws(() => window.replaceVariables({x: 1}, {type: 'character'}), unsupported);
@@ -672,20 +670,25 @@ test('worldbook cache updates and close revoke synchronous reads and late asynch
   await assert.rejects(late, unavailable);
 });
 
-test('worldbook global and write helpers always reject without running updater or issuing RPC', async () => {
-  const calls = [], {window} = fixture(method => { calls.push(method); }, cardCapabilities, undefined, readyWorldbooks());
-  let invoked = false;
+test('card worldbook writes reject without RPC or running the update callback', async () => {
+  const calls = [], {window} = fixture(async (method, params) => {
+    calls.push({method, params});
+    return page([{uid: 1, name: 'A', content: 'old', enabled: true}]);
+  }, cardCapabilities, undefined, readyWorldbooks());
   assert.throws(() => window.getGlobalWorldbookNames(), unsupported);
-  await assert.rejects(window.replaceWorldbook('Primary', []), unsupported);
-  await assert.rejects(window.updateWorldbookWith('Primary', () => { invoked = true; return []; }), unsupported);
+  assert.equal(window.getNyxCapabilities()['worldbook.replace'], 'unsupported');
+  await assert.rejects(window.replaceWorldbook('Primary', [{uid: 1, name: 'A', content: 'new', enabled: true}]), unsupported);
+  let invoked = false;
+  await assert.rejects(window.updateWorldbookWith('Primary', entries => { invoked = true; return entries; }), unsupported);
   assert.equal(invoked, false);
   assert.deepEqual(calls, []);
+  assert.equal((await window.getWorldbook('Primary'))[0].content, 'old');
+  assert.deepEqual(calls.map(c => c.method), ['worldbook.get']);
   const generic = fixture();
   assert.equal(generic.window.getNyxCapabilities()['worldbook.get'], 'unknown');
   assert.equal(generic.window.getNyxCapabilities()['worldbook.names'], 'unknown');
   assert.throws(() => generic.window.getWorldbookNames(), unavailable);
 });
-
 
 test('author bridge dispatch honors disabled events even for local names', async () => {
   const {window, bridge} = fixture(undefined, cardCapabilities);

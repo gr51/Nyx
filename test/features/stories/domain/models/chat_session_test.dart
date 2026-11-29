@@ -240,7 +240,7 @@ void main() {
 
     expect(session.selectOpening(1), isTrue);
     expect(session.opening, '');
-    session.turns.add(const ChatTurn(id: 'turn-1', userText: '你好'));
+    session.appendTurn(const ChatTurn(id: 'turn-1', userText: '你好'));
     expect(session.selectOpening(0), isFalse);
     expect(session.opening, '');
   });

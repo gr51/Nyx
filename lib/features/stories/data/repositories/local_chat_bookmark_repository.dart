@@ -3,15 +3,13 @@ import 'package:nyx/core/storage/atomic_document_file.dart';
 import '../../domain/models/chat_bookmark.dart';
 import '../../domain/repositories/chat_bookmark_repository.dart';
 import '../services/chat_bookmark_mapper.dart';
-import '../services/chat_session_mapper.dart';
 
 final class LocalChatBookmarkRepository implements ChatBookmarkRepository {
   const LocalChatBookmarkRepository({this.documentFactory});
   final AtomicDocumentFile Function(String fileName)? documentFactory;
 
   AtomicDocumentFile _document(String sessionId) {
-    if (!ChatSessionMapper.isSafeId(sessionId)) throw const FormatException('Invalid session');
-    final name = 'nyx-chat-bookmarks-v1-$sessionId.json';
+    final name = ChatBookmarkMapper.fileName(sessionId);
     return documentFactory?.call(name) ?? AtomicDocumentFile(fileName: name, maxBytes: ChatBookmarkMapper.maxBytes);
   }
 

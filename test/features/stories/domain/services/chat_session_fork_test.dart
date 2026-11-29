@@ -25,7 +25,7 @@ void main() {
   });
   test('fork only traceable tail and map timing identity without resetting it', () {
     final source = ChatSession.fromSnapshot(storageSnapshot());
-    source.turns.insert(0, const ChatTurn(id: 'turn-deleted', userText: '', assistantText: '',
+    source.insertTurn(0, const ChatTurn(id: 'turn-deleted', userText: '', assistantText: '',
       status: ChatTurnStatus.complete, userVisibility: ChatMessageVisibility.deleted,
       assistantVisibility: ChatMessageVisibility.deleted));
     final effect = WorldbookTimingState([const WorldbookTimedEffect(bookId: 'book', entryId: 'entry',

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -19,6 +20,7 @@ class MemorySettingsPage extends StatefulWidget {
   const MemorySettingsPage({
     super.key,
     this.repository,
+    this.registerBackupWriter,
     this.sessionId,
     this.sessionTitle,
     this.canGenerateSummary = false,
@@ -29,6 +31,8 @@ class MemorySettingsPage extends StatefulWidget {
   });
 
   final MemoryRepository? repository;
+  final VoidCallback Function(BackupWriterLifecycleOwner owner)?
+  registerBackupWriter;
   final String? sessionId;
   final String? sessionTitle;
   final bool canGenerateSummary;
@@ -43,6 +47,7 @@ class MemorySettingsPage extends StatefulWidget {
 
 class _MemorySettingsPageState extends State<MemorySettingsPage> {
   MemorySettingsViewModel? _model;
+  VoidCallback? _unregisterWriter;
   final _summaryPrompt = TextEditingController();
   bool _ltmPreview = false;
   int _shortContextTokens = 8192;
@@ -66,19 +71,28 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
   void didUpdateWidget(covariant MemorySettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.repository, widget.repository) ||
+        oldWidget.registerBackupWriter != widget.registerBackupWriter ||
         oldWidget.sessionId != widget.sessionId) {
       _bindModel();
     }
   }
 
   void _bindModel() {
-    _model?.dispose();
+    _releaseModel();
     final repository = widget.repository;
     if (repository == null) {
       _model = null;
       return;
     }
     final model = MemorySettingsViewModel(repository, sessionId: widget.sessionId);
+    try {
+      _unregisterWriter = widget.registerBackupWriter?.call(model);
+    } catch (_) {
+      // 冻结期间不能暴露一个未纳入备份事务的新写入者。
+      model.dispose();
+      _model = null;
+      rethrow;
+    }
     _model = model;
     if (!model.isSession) {
       model.addListener(() {
@@ -101,9 +115,24 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 
   @override
   void dispose() {
-    _model?.dispose();
+    _releaseModel();
     _summaryPrompt.dispose();
     super.dispose();
+  }
+
+  void _releaseModel() {
+    final model = _model;
+    final unregister = _unregisterWriter;
+    _model = null;
+    _unregisterWriter = null;
+    if (model == null) return;
+    model.dispose();
+    if (unregister == null) return;
+    // 页面消失不代表已接收的保存已结束；排空前仍由注册表持有此写入者。
+    unawaited(model.drainForBackup().then<void>(
+      (_) => unregister(),
+      onError: (Object _, StackTrace _) => unregister(),
+    ));
   }
 
   Future<void> _editEntry(

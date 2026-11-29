@@ -22,12 +22,9 @@ import 'package:nyx/features/personas/domain/repositories/persona_repository.dar
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
-import 'package:nyx/core/storage/sqflite_document_store.dart';
-import 'package:nyx/core/storage/sqlite_document_store.dart';
-import 'package:nyx/features/rules/data/repositories/sqlite_rule_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
-import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 import 'package:nyx/features/tavern_kernel/presentation/view_models/kernel_diagnostics_view_model.dart';
@@ -69,6 +66,7 @@ import '../widgets/chat_action_sheet.dart';
 import '../widgets/chat_batch_action_bar.dart';
 import '../widgets/chat_compatibility_surface.dart';
 import '../widgets/chat_conversation.dart';
+import '../widgets/chat_dialogue_message.dart';
 import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_header.dart';
@@ -123,6 +121,7 @@ class ChatPage extends StatefulWidget {
     this.sessionRepository,
     this.tableRepository,
     this.ruleRepository,
+    this.cardStorageRepository,
     this.globalVariableRepository,
     this.characterRepository,
     this.historyRepository,
@@ -184,6 +183,7 @@ class ChatPage extends StatefulWidget {
   final ChatSessionRepository? sessionRepository;
   final TableRepository? tableRepository;
   final RuleRepository? ruleRepository;
+  final CardStorageRepository? cardStorageRepository;
   final GlobalVariableRepository? globalVariableRepository;
   final CharacterRepository? characterRepository;
   final ChatHistoryRepository? historyRepository;
@@ -213,13 +213,11 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _cardSurfacesKey = GlobalKey<ChatCompatibilitySurfacePoolState>();
   final _historyKey = GlobalKey();
   final _sessionDrawerKey = GlobalKey();
   final _draft = TextEditingController();
   final _draftFocus = FocusNode();
-  SqliteDocumentStore? _sqliteStore;
-  SqliteTableRepository? _tableRepository;
-  SqliteRuleRepository? _ruleRepository;
   ChatNativePluginHost? _nativePluginHost;
   ChatViewModel? _model;
   VoidCallback? _unregisterBackupWriter;
@@ -434,8 +432,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
         memory: widget.memoryRepository,
-        tables: widget.tableRepository ?? _lazyTableRepository,
-        rules: widget.ruleRepository ?? _lazyRuleRepository,
+        tables: widget.tableRepository,
+        rules: widget.ruleRepository,
         globalVariables: widget.globalVariableRepository,
         initialCharacter: widget.initialCharacter,
         nativePluginPrompts: () =>
@@ -585,6 +583,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openSessionMemory() {
     final model = _model;
     final repo = widget.memoryRepository;
+    final tables = widget.tableRepository;
     final token = model?.captureSettings();
     if (model == null || repo == null || token == null) return;
     final session = model.currentSession!;
@@ -601,13 +600,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               listenable: model,
               builder: (context, _) => MemorySettingsPage(
                 repository: model.isSettingsCurrent(token) ? repo : null,
+                registerBackupWriter: widget.registerBackupWriter,
                 sessionId: token.sessionId,
                 sessionTitle: title,
                 canGenerateSummary: model.canGenerateMemorySummary(token),
                 onStartSummary: () => model.startMemorySummary(token),
-                tablesTabBuilder: model.isSettingsCurrent(token)
+                tablesTabBuilder:
+                    tables != null && model.isSettingsCurrent(token)
                     ? (_) => TablesPage(
-                        repository: _ensureTableRepository(),
+                        repository: tables,
                         sessionId: token.sessionId,
                         embedded: true,
                       )
@@ -877,6 +878,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _cardSurfacesKey.currentState?.releaseAll();
     _nativePluginHost?.dispose();
     _nativePluginHost = null;
     _unregisterBackupWriter?.call();
@@ -895,9 +897,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _bookmarks?.dispose();
     _draft.dispose();
     _draftFocus.dispose();
-    if (widget.tableRepository == null) unawaited(_tableRepository?.dispose());
-    if (widget.ruleRepository == null) unawaited(_ruleRepository?.dispose());
-    unawaited(_sqliteStore?.close());
     super.dispose();
   }
 
@@ -1036,23 +1035,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     await _afterDrawer(() => _model?.openSession(id));
   }
 
-  SqliteDocumentStore _ensureSqliteStore() =>
-      _sqliteStore ??= SqfliteDocumentStore();
-
-  TableRepository get _lazyTableRepository =>
-      widget.tableRepository ??
-      (_tableRepository ??= SqliteTableRepository(store: _ensureSqliteStore()));
-
-  TableRepository _ensureTableRepository() => _lazyTableRepository;
-
   void _syncNativePluginHost() {
     final model = _model;
     final sessionId = model?.sessionId;
     final states = widget.pluginStateRepository;
+    final tables = widget.tableRepository;
     final old = _nativePluginHost;
     if (model == null ||
         sessionId == null ||
         states == null ||
+        tables == null ||
         !_ready ||
         model.captureSettings() == null) {
       old?.dispose();
@@ -1075,7 +1067,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       model: model,
       sessionId: sessionId,
       states: states,
-      tables: _ensureTableRepository,
+      tables: () => tables,
       context: () => context,
       packages: widget.pluginPackageRepository,
       plugins: plugins,
@@ -1127,16 +1119,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  RuleRepository get _lazyRuleRepository =>
-      widget.ruleRepository ??
-      (_ruleRepository ??= SqliteRuleRepository(store: _ensureSqliteStore()));
-
-  RuleRepository _ensureRuleRepository() => _lazyRuleRepository;
-
   void _openSessionRules() {
     final sessionId = _model?.sessionId;
-    if (sessionId == null) return;
-    final repo = _ensureRuleRepository();
+    final repo = widget.ruleRepository;
+    if (sessionId == null || repo == null) return;
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => RulesPage(sessionId: sessionId, repository: repo),
@@ -1245,6 +1231,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _withRetainedCardSurfaces(
+    BuildContext context,
+    ChatViewModel? model,
+    List<Widget> messages,
+    Widget Function(ChatInlineCardBinding binding) buildConversation,
+  ) {
+    if (model == null) {
+      return buildConversation((sessionId: null, messageKey: null, card: null));
+    }
+    final layout = context.nyx.layoutMode;
+    final latest = messages.lastOrNull;
+    return ChatCompatibilitySurfacePool(
+      key: _cardSurfacesKey,
+      chat: model,
+      characters: widget.characterRepository,
+      display: _display,
+      active: !_batchSelecting && !_searchOpen && _bookmarks?.target == null,
+      inlineLayout: (layout, _nativePluginHost != null),
+      inlineMessageFilter:
+          layout == NyxLayoutMode.galgame && latest is ChatDialogueMessage
+          ? (messageKey) => latest.compatibilityMessageKey == messageKey
+          : null,
+      storageRepository: widget.cardStorageRepository,
+      readVariables: (session, keys) =>
+          widget.readCompatibilityVariables?.call(session) ??
+          model.readCompatibilityVariables(session, keys),
+      builder: (_, binding) => buildConversation(binding),
+    );
+  }
+
   Widget _buildChat(BuildContext context) {
     _syncNativePluginHost();
     final model = _model;
@@ -1287,39 +1303,58 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
     final openingIndex = model?.currentSession?.openingIndex ?? -1;
     final openingCount = model?.currentSession?.openingChoices.length ?? 0;
-    final conversationHeader = model?.canChangeOpening == true
-        ? Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              header,
-              ChatGreetingButton(
-                index: openingIndex,
-                count: openingCount,
-                onPrevious: openingIndex > 0
-                    ? () {
-                        final token = model!.captureSettings();
-                        if (token != null) {
-                          model.selectOpening(token, openingIndex - 1);
-                        }
-                      }
-                    : null,
-                onNext: openingIndex >= 0 && openingIndex + 1 < openingCount
-                    ? () {
-                        final token = model!.captureSettings();
-                        if (token != null) {
-                          model.selectOpening(token, openingIndex + 1);
-                        }
-                      }
-                    : null,
-                onPressed: () => ChatSessionSettingsRoutes.openGreeting(
-                  context: context,
-                  model: model!,
-                  defaults: _appearanceDefaults,
-                ),
-              ),
-            ],
+    final greetingControls = model?.canChangeOpening == true
+        ? ChatGreetingButton(
+            index: openingIndex,
+            count: openingCount,
+            onPrevious: openingIndex > 0
+                ? () {
+                    final token = model!.captureSettings();
+                    if (token != null) {
+                      model.selectOpening(token, openingIndex - 1);
+                    }
+                  }
+                : null,
+            onNext: openingIndex >= 0 && openingIndex + 1 < openingCount
+                ? () {
+                    final token = model!.captureSettings();
+                    if (token != null) {
+                      model.selectOpening(token, openingIndex + 1);
+                    }
+                  }
+                : null,
+            onPressed: () => ChatSessionSettingsRoutes.openGreeting(
+              context: context,
+              model: model!,
+              defaults: _appearanceDefaults,
+            ),
           )
-        : header;
+        : null;
+    final messages = presentChatMessages(
+      character: character,
+      opening:
+          model?.opening ??
+          (character == null
+              ? ''
+              : previewCharacterText(character, character.openingMessage)),
+      turns: model?.turns ?? const [],
+      fixtures: model == null ? widget.messages : const [],
+      display: _display,
+      sessionId: model?.sessionId,
+      generatingReasoning: model?.generatingReasoning,
+      onCopy: model == null ? null : _copyMessageText,
+      onEdit: model?.canEditMessages == true ? _editMessage : null,
+      openingVisibility:
+          model?.currentSession?.openingVisibility ??
+          ChatMessageVisibility.visible,
+      actions: model == null ? null : ChatMessageActions(context, model),
+      bookmarks: _bookmarks,
+      onBookmark: _bookmarks == null ? null : _toggleBookmark,
+      batchSelectedKeys: _batchSelecting ? _batchSelectedKeys : const {},
+      onSelectToHere: model?.canChangeModel == true ? _selectBatchToHere : null,
+      onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
+      openingControls: greetingControls,
+    );
     final page = Scaffold(
       key: _scaffoldKey,
       resizeToAvoidBottomInset: true,
@@ -1458,7 +1493,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         canPreviewPrompt: model?.canPreviewPrompt ?? false,
         onOpenTables: null,
-        onOpenRules: model?.sessionId == null ? null : _openSessionRules,
+        onOpenRules: model?.sessionId == null || widget.ruleRepository == null
+            ? null
+            : _openSessionRules,
         presetSummary: switch (model?.currentSession?.resources.presetMode) {
           ChatPresetMode.selected => '已指定',
           ChatPresetMode.none => '已关闭',
@@ -1526,121 +1563,83 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body: SafeArea(
         top: false,
         bottom: false,
-        child: _withNativePluginScope(
-          ChatConversation(
-            key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
-            header: conversationHeader,
-            searchOpen: _searchOpen,
-            bookmarkTarget: _bookmarks?.target,
-            bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
-            onCloseBookmark: _bookmarks?.closeNavigation,
-            onSearchQueryChanged: widget.onSearchQueryChanged,
-            onCloseSearch: _closeSearch,
-            wrapTranscript: (transcript, {required active}) {
-              final current = model?.currentSession;
-              if (model == null || current == null) return transcript;
-              final showSurface =
-                  active &&
-                  !_batchSelecting &&
-                  !_searchOpen &&
-                  _bookmarks?.target == null &&
-                  context.nyx.layoutMode != NyxLayoutMode.galgame &&
-                  (ModalRoute.isCurrentOf(context) ?? true);
-              return ChatCompatibilitySurface(
-                chat: model,
-                characters: widget.characterRepository,
-                display: _display,
-                fallback: transcript,
-                active: showSurface,
-                readVariables: (session, keys) =>
-                    widget.readCompatibilityVariables?.call(session) ??
-                    model.readCompatibilityVariables(session, keys),
-              );
-            },
-            messages: presentChatMessages(
-              character: character,
-              opening:
-                  model?.opening ??
-                  (character == null
-                      ? ''
-                      : previewCharacterText(
-                          character,
-                          character.openingMessage,
-                        )),
-              turns: model?.turns ?? const [],
-              fixtures: model == null ? widget.messages : const [],
-              display: _display,
-              sessionId: model?.sessionId,
-              generatingReasoning: model?.generatingReasoning,
-              onCopy: model == null ? null : _copyMessageText,
-              onEdit: model?.canEditMessages == true ? _editMessage : null,
-              openingVisibility:
-                  model?.currentSession?.openingVisibility ??
-                  ChatMessageVisibility.visible,
-              actions: model == null
-                  ? null
-                  : ChatMessageActions(context, model),
-              bookmarks: _bookmarks,
-              onBookmark: _bookmarks == null ? null : _toggleBookmark,
-              batchSelectedKeys: _batchSelecting
-                  ? _batchSelectedKeys
-                  : const {},
-              onSelectToHere: model?.canChangeModel == true
-                  ? _selectBatchToHere
+        child: _withRetainedCardSurfaces(
+          context,
+          model,
+          messages,
+          (binding) => _withNativePluginScope(
+            ChatConversation(
+              key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
+              header: header,
+              searchOpen: _searchOpen,
+              bookmarkTarget: _bookmarks?.target,
+              bookmarkRequest: _bookmarks?.navigationRequest ?? 0,
+              onCloseBookmark: _bookmarks?.closeNavigation,
+              onSearchQueryChanged: widget.onSearchQueryChanged,
+              onCloseSearch: _closeSearch,
+              wrapTranscript: (transcript, {required active}) {
+                // 展开编辑器时对话子树已 Offstage，继续保留楼层挂载。
+                return ChatInlineCompatibilityScope(
+                  messageKey: binding.messageKey,
+                  card: binding.card,
+                  child: transcript,
+                );
+              },
+              messages: messages,
+              emptyState: !_ready && status != null
+                  ? status
+                  : ChatEmptyState(
+                      onOpenCharacters: _openCharacters,
+                      onOpenImport: widget.onOpenImport,
+                      hasCharacter: character != null,
+                      onOpenHistory:
+                          model != null &&
+                              model.sessionId == null &&
+                              model.sessions.isNotEmpty
+                          ? _openHistory
+                          : null,
+                      greetingControls: greetingControls,
+                    ),
+              draftController: model == null ? widget.draftController : _draft,
+              draftFocusNode: model == null ? null : _draftFocus,
+              inputEnabled:
+                  _ready && !(model?.isCurrentSessionDeleting ?? false),
+              onOpenActions: () => _openComposerActions(context),
+              stageBackground: widget.stageBackground,
+              stageSprite: widget.stageSprite,
+              onSend: model == null ? widget.onSend : null,
+              onSubmit: model?.canSend == true ? model!.send : null,
+              onStop: model?.busy == true ? model!.stop : null,
+              status: _ready ? status : null,
+              bottomOverlay: _batchSelecting
+                  ? ChatBatchActionBar(
+                      selectedCount: _batchSelectedKeys.length,
+                      busy: _batchBusy,
+                      onHide: () =>
+                          _applyBatchVisibility(ChatMessageVisibility.hidden),
+                      onFold: () =>
+                          _applyBatchVisibility(ChatMessageVisibility.folded),
+                      onRestore: () =>
+                          _applyBatchVisibility(ChatMessageVisibility.visible),
+                      onDelete: () =>
+                          _applyBatchVisibility(ChatMessageVisibility.deleted),
+                      onCancel: _clearBatchSelection,
+                    )
                   : null,
-              onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
+              pluginPanel:
+                  model != null &&
+                      _ready &&
+                      widget.pluginPackageRepository != null &&
+                      widget.pluginStateRepository != null
+                  ? ChatPluginPanels(
+                      model: model,
+                      packages: widget.pluginPackageRepository!,
+                      states: widget.pluginStateRepository!,
+                      draft: _draft,
+                      onOpenSettings: _openSessionPlugins,
+                    )
+                  : null,
             ),
-            emptyState: !_ready && status != null
-                ? status
-                : ChatEmptyState(
-                    onOpenCharacters: _openCharacters,
-                    onOpenImport: widget.onOpenImport,
-                    hasCharacter: character != null,
-                    onOpenHistory:
-                        model != null &&
-                            model.sessionId == null &&
-                            model.sessions.isNotEmpty
-                        ? _openHistory
-                        : null,
-                  ),
-            draftController: model == null ? widget.draftController : _draft,
-            draftFocusNode: model == null ? null : _draftFocus,
-            inputEnabled: _ready && !(model?.isCurrentSessionDeleting ?? false),
-            onOpenActions: () => _openComposerActions(context),
-            stageBackground: widget.stageBackground,
-            stageSprite: widget.stageSprite,
-            onSend: model == null ? widget.onSend : null,
-            onSubmit: model?.canSend == true ? model!.send : null,
-            onStop: model?.busy == true ? model!.stop : null,
-            status: _ready ? status : null,
-            bottomOverlay: _batchSelecting
-                ? ChatBatchActionBar(
-                    selectedCount: _batchSelectedKeys.length,
-                    busy: _batchBusy,
-                    onHide: () =>
-                        _applyBatchVisibility(ChatMessageVisibility.hidden),
-                    onFold: () =>
-                        _applyBatchVisibility(ChatMessageVisibility.folded),
-                    onRestore: () =>
-                        _applyBatchVisibility(ChatMessageVisibility.visible),
-                    onDelete: () =>
-                        _applyBatchVisibility(ChatMessageVisibility.deleted),
-                    onCancel: _clearBatchSelection,
-                  )
-                : null,
-            pluginPanel:
-                model != null &&
-                    _ready &&
-                    widget.pluginPackageRepository != null &&
-                    widget.pluginStateRepository != null
-                ? ChatPluginPanels(
-                    model: model,
-                    packages: widget.pluginPackageRepository!,
-                    states: widget.pluginStateRepository!,
-                    draft: _draft,
-                    onOpenSettings: _openSessionPlugins,
-                  )
-                : null,
           ),
         ),
       ),

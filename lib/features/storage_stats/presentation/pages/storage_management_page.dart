@@ -76,13 +76,15 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
   }
 
   String _label(StorageCategory category) => switch (category) {
-    StorageCategory.sessions => '对话记录',
-    StorageCategory.charactersAndAvatars => '角色卡与立绘',
+    StorageCategory.sessions => '对话、记忆与变量',
+    StorageCategory.charactersAndAvatars => '角色、人设与立绘',
     StorageCategory.resourceCatalog => '世界书、预设与正则',
     StorageCategory.appearanceBackgrounds => '背景与外观素材',
     StorageCategory.plugins => '插件与状态',
     StorageCategory.trash => '回收站',
     StorageCategory.temporaryCache => '临时缓存',
+    StorageCategory.database => '表格、规则与卡片数据库',
+    StorageCategory.applicationState => '本机设置与用量记录',
   };
 
   IconData _icon(StorageCategory category) => switch (category) {
@@ -93,6 +95,8 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
     StorageCategory.plugins => Icons.extension_outlined,
     StorageCategory.trash => Icons.delete_outline_rounded,
     StorageCategory.temporaryCache => Icons.cleaning_services_outlined,
+    StorageCategory.database => Icons.storage_rounded,
+    StorageCategory.applicationState => Icons.settings_outlined,
   };
 
   @override

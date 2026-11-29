@@ -772,19 +772,4 @@ final class _Characters extends Fake
   @override
   Future<VariableDocumentOwner> openVariableOwner(String characterId) async =>
       owner;
-  @override
-  Future<VariableBinding> openVariableBinding({
-    required GlobalVariableRepository global,
-    required String characterId,
-    required String chatId,
-    required VariableWriteLease lease,
-    VariableDocumentOwner? chatOwner,
-  }) => VariableWriteAdapter.open(
-    global: global,
-    characterId: characterId,
-    chatId: chatId,
-    characterOwner: owner,
-    chatOwner: chatOwner,
-    lease: lease,
-  );
 }

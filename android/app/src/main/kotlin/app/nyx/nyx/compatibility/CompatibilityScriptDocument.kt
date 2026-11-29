@@ -13,11 +13,16 @@ internal fun compatibilityScriptDocument(
   'use strict';
   const ticket = ${compatibilityQuote(ticket)}, marker = 'nyx-card-v1';
   const parentWindow = window.parent, send = parentWindow.postMessage.bind(parentWindow);
+  // opaque sandbox 的真实父页只用于已捕获的传输；旧卡访问 parent 的 DOM/全局时使用本帧。
+  // Window.parent 是可替换属性，不增加 allow-same-origin，也不暴露宿主对象。
+  try { void parentWindow.document; } catch (_) {
+    try { Object.defineProperty(window, 'parent', {value: window, configurable: false, writable: false}); } catch (_) {}
+  }
   const now = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
   const timeoutMs = 30000;
   const pending = new Map(); let sequence = 0, closed = false, queued = 0, observer;
   let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1;
-  let rootScroll = false, layoutObserver, layoutTimer = 0;
+  let rootScroll = false, layoutObserver, layoutTimer = 0, clickTimer1 = 0, clickTimer2 = 0;
   const error = code => Object.assign(new Error(code), {code});
   const emit = value => send(Object.assign({marker, ticket}, value), '*');
   const cleanPending = (requestId, item) => {
@@ -32,9 +37,10 @@ internal fun compatibilityScriptDocument(
     observer && observer.disconnect();
     layoutObserver && layoutObserver.disconnect();
     if (layoutTimer) clearTimeout(layoutTimer);
+    if (clickTimer1) clearTimeout(clickTimer1);
+    if (clickTimer2) clearTimeout(clickTimer2);
+    if (formPersistTimer) clearTimeout(formPersistTimer);
     if (queued) cancelAnimationFrame(queued);
-    // Transport revocation also retires the public API before pagehide. Both
-    // close functions latch first, so bridge.close -> closeTransport cannot recurse.
     try { bridge.close?.(); } catch (_) { /* Transport is already closed and drained. */ }
   };
   const bridge = {closeTransport: close, request(method, params = {}, options) {
@@ -84,19 +90,266 @@ internal fun compatibilityScriptDocument(
   }};
   Object.defineProperty(window, '__nyxCompatBridge', {value: bridge, writable: false});
   Object.defineProperty(window, '__nyxCardMessageIndex', {value: ${document.messageIndex ?: "null"}, writable: false});
+  const storageBacking = new Map(), storageCommitted = new Map(), sessionBacking = new Map();
+  let storageEpoch = -1, storageRevision = 0, storageReady = false, storageNeedsReset = true, storageFault = null;
+  let storageTail = Promise.resolve(), storageQueued = 0, storageResetPromise = null;
+  const replaceStorage = (backing, entries) => {
+    backing.clear(); for (const [key, value] of entries) backing.set(key, value);
+  };
+  const storageEntries = entries => {
+    if (!entries || typeof entries !== 'object') throw error('invalid');
+    const result = Array.isArray(entries) ? entries : Object.entries(entries);
+    if (result.some(entry => !Array.isArray(entry) || entry.length !== 2 ||
+        typeof entry[0] !== 'string' || !entry[0] || typeof entry[1] !== 'string')) throw error('invalid');
+    return result;
+  };
+  const storageStatus = () => Object.freeze({epoch: storageEpoch, revision: storageRevision, ready: storageReady,
+    needsReset: storageNeedsReset, pending: storageQueued, error: storageFault?.code || null});
+  const requireStorage = epoch => {
+    if (closed) throw error('unavailable');
+    if (epoch !== storageEpoch) throw error('stale');
+    if (!storageReady || storageNeedsReset) throw error('storage_needs_reset');
+  };
+  const failStorage = reason => {
+    storageNeedsReset = true;
+    storageFault ??= reason?.code ? reason : error('host_failure');
+    replaceStorage(storageBacking, storageCommitted);
+  };
+  const applyStorage = (backing, op, key, value) => {
+    if (op === 'clear') backing.clear(); else if (op === 'remove') backing.delete(key); else backing.set(key, value);
+  };
+  const persistStorage = (op, key, value) => {
+    const epoch = storageEpoch;
+    requireStorage(epoch);
+    if (storageResetPromise) throw error('storage_needs_reset');
+    if (op !== 'clear' && !key) throw error('invalid');
+    if (storageQueued >= 64) throw error('busy');
+    applyStorage(storageBacking, op, key, value);
+    storageQueued++;
+    const work = storageTail.then(async () => {
+      requireStorage(epoch);
+      const params = Object.assign({expectedEpoch: epoch, expectedRevision: storageRevision},
+        op === 'clear' ? {} : op === 'remove' ? {key} : {key, value});
+      const ack = await bridge.request('storage.' + op, params);
+      requireStorage(epoch);
+      if (ack?.ok !== true || ack.revision !== storageRevision + 1) throw error('stale');
+      applyStorage(storageCommitted, op, key, value);
+      storageRevision = ack.revision;
+    });
+    // Observe every rejection immediately. The explicit flush/status API and
+    // subsequent synchronous writes expose failure until an authoritative reset.
+    storageTail = work.then(
+      () => { if (epoch === storageEpoch) storageQueued--; },
+      reason => { if (epoch === storageEpoch) { storageQueued--; failStorage(reason); } },
+    );
+  };
+  Object.defineProperty(window, '__nyxCardStorage', {value: Object.freeze({
+    get status() { return storageStatus(); },
+    async flush() {
+      const epoch = storageEpoch;
+      await (storageResetPromise || storageTail);
+      if (epoch !== storageEpoch) throw error('stale');
+      if (storageFault) throw storageFault;
+      requireStorage(epoch); return storageStatus();
+    },
+    reset() {
+      if (closed) return Promise.reject(error('unavailable'));
+      if (storageResetPromise) return storageResetPromise;
+      const epoch = storageEpoch;
+      const work = storageTail.then(async () => {
+        if (closed) throw error('unavailable');
+        if (epoch !== storageEpoch) throw error('stale');
+        storageNeedsReset = true;
+        const ack = await bridge.request('storage.reset', {expectedEpoch: epoch});
+        if (closed) throw error('unavailable');
+        if (epoch !== storageEpoch) throw error('stale');
+        if (!ack || !Number.isSafeInteger(ack.revision) || ack.revision < storageRevision ||
+            ack.ready !== true || ack.needsReset !== false) throw error('invalid');
+        const entries = storageEntries(ack.entries);
+        replaceStorage(storageCommitted, entries); replaceStorage(storageBacking, entries);
+        storageRevision = ack.revision; storageReady = true; storageNeedsReset = false; storageFault = null;
+        restoreFormSnapshot();
+        return storageStatus();
+      });
+      storageResetPromise = work.then(value => {
+        if (epoch === storageEpoch) storageResetPromise = null;
+        return value;
+      }, reason => {
+        if (epoch === storageEpoch) { storageResetPromise = null; failStorage(reason); }
+        throw reason;
+      });
+      return storageResetPromise;
+    },
+  }), writable: false});
+  const makeStorage = (backing, persistent) => {
+    const mutate = (op, key, value) => {
+      if (persistent) persistStorage(op, key, value); else applyStorage(backing, op, key, value);
+    };
+    return Object.freeze({
+      get length() { return backing.size; },
+      key(i) { const idx = Number(i); return Number.isInteger(idx) && idx >= 0 && idx < backing.size ? Array.from(backing.keys())[idx] : null; },
+      getItem(k) { const key = String(k); return backing.has(key) ? backing.get(key) : null; },
+      setItem(k, v) { mutate('set', String(k), String(v)); },
+      removeItem(k) { mutate('remove', String(k)); },
+      clear() { mutate('clear'); },
+    });
+  };
+  let formPersistTimer = 0;
+  const captureFormSnapshot = () => {
+    if (!document.body || typeof document.querySelectorAll !== 'function') return;
+    const fields = {};
+    for (const el of document.querySelectorAll('input[id], textarea[id], select[id]')) {
+      if (el.type === 'password' || el.type === 'file') continue;
+      if (el.type === 'checkbox' || el.type === 'radio') fields[el.id] = {c: Boolean(el.checked)};
+      else if (typeof el.value === 'string' && el.value.length <= 4096) fields[el.id] = {v: el.value};
+    }
+    if (Object.keys(fields).length > 0) {
+      try { window.localStorage.setItem('__nyx_form_state_v1', JSON.stringify(fields)); } catch (_) {}
+    }
+  };
+  const restoreFormSnapshot = () => {
+    if (!document.body || typeof document.getElementById !== 'function') return;
+    try {
+      const raw = window.localStorage.getItem('__nyx_form_state_v1');
+      if (!raw) return;
+      const fields = JSON.parse(raw);
+      if (!fields || typeof fields !== 'object') return;
+      for (const [id, state] of Object.entries(fields)) {
+        const el = document.getElementById(id);
+        if (!el || !state || typeof state !== 'object') continue;
+        if (Object.prototype.hasOwnProperty.call(state, 'c')) el.checked = Boolean(state.c);
+        else if (typeof state.v === 'string' && el.value !== state.v) el.value = state.v;
+      }
+    } catch (_) {}
+  };
+  Object.defineProperty(window, '__nyxHydrateStorage', {
+    value: (entries, state) => {
+      const epoch = state?.epoch ?? 0;
+      const revision = state?.revision ?? 0;
+      if (closed || !Number.isSafeInteger(epoch) || epoch < 0 || epoch < storageEpoch ||
+          !Number.isSafeInteger(revision) || revision < 0 ||
+          (epoch === storageEpoch && revision < storageRevision)) return;
+      const clean = storageEntries(entries);
+      if (epoch > storageEpoch) {
+        // Pinned frames may survive a host rebind; no queued work from the old
+        // epoch may update the next host or its local mirror.
+        storageEpoch = epoch; storageRevision = revision; storageReady = false;
+        storageNeedsReset = true; storageFault = null;
+        storageTail = Promise.resolve(); storageQueued = 0; storageResetPromise = null;
+        replaceStorage(storageCommitted, clean); replaceStorage(storageBacking, clean);
+      } else if (storageQueued || storageResetPromise || storageFault) return;
+      if (state && (state.ready !== true || state.needsReset !== false)) {
+        storageReady = state.ready === true; failStorage(error('storage_needs_reset')); return;
+      }
+      replaceStorage(storageCommitted, clean); replaceStorage(storageBacking, clean);
+      storageRevision = revision; storageReady = true; storageNeedsReset = false; storageFault = null;
+      if (document.body) restoreFormSnapshot();
+    },
+    writable: false,
+  });
+  try {
+    Object.defineProperty(window, 'localStorage', {value: makeStorage(storageBacking, true), configurable: true});
+    Object.defineProperty(window, 'sessionStorage', {value: makeStorage(sessionBacking, false), configurable: true});
+  } catch (_) {}
   for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCIceGatherer','WebTransport',
       'WebSocket','Worker','SharedWorker','open','PaymentRequest','PresentationRequest']) {
     try { Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false}); } catch (_) {}
   }
+  const repositionOverlays = () => {
+    if (!document.body || typeof document.querySelectorAll !== 'function') return;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 360;
+    const vh = Math.max(240, Math.min(8192, lastViewport || window.innerHeight || 600));
+    let hasFixedBottom = false;
+    const place = (el, key, value, priority = 'important') => {
+      if (el.style.getPropertyValue(key) !== value || el.style.getPropertyPriority?.(key) !== priority) {
+        el.style.setProperty(key, value, priority);
+      }
+    };
+    for (const el of document.querySelectorAll('.rvr-bubble-btn, .rvr-bubble-panel')) {
+      if (el.classList.contains('rvr-bubble-btn')) {
+        if (!el.dataset.nyxPlaced) {
+          el.dataset.nyxPlaced = '1';
+          el.style.setProperty('position', 'fixed', 'important');
+          el.style.setProperty('top', '10px', 'important');
+          el.style.setProperty('right', '12px', 'important');
+          el.style.setProperty('bottom', 'auto', 'important');
+          el.style.setProperty('left', 'auto', 'important');
+        }
+      } else if (el.classList.contains('rvr-bubble-panel') && el.classList.contains('open')) {
+        const maxH = Math.max(260, Math.floor(vh * 0.78));
+        place(el, 'max-height', maxH + 'px');
+        const w = el.offsetWidth || Math.min(460, vw - 24);
+        const h = Math.min(el.offsetHeight || maxH, maxH);
+        place(el, 'left', Math.max(8, Math.floor((vw - w) / 2)) + 'px');
+        place(el, 'top', Math.max(12, Math.floor((Math.min(window.innerHeight || vh, vh) - h) / 2)) + 'px');
+      }
+    }
+    if (document.body.children && typeof window.getComputedStyle === 'function') {
+      for (const el of document.body.children) {
+        const cs = window.getComputedStyle(el);
+        if (cs.position === 'fixed' && cs.display !== 'none' && cs.visibility !== 'hidden') {
+          const bottom = parseFloat(cs.bottom);
+          if (Number.isFinite(bottom) && bottom >= 0 && bottom <= 180 && el.offsetHeight > 0 && el.offsetHeight <= 120) {
+            hasFixedBottom = true;
+            break;
+          }
+        }
+      }
+    }
+    if (hasFixedBottom) {
+      place(document.body, 'padding-bottom', '72px', '');
+    } else if (document.body.style && document.body.style.paddingBottom === '72px') {
+      document.body.style.removeProperty('padding-bottom');
+    }
+  };
   const measure = () => {
     queued = 0; if (closed || !document.body) return;
+    repositionOverlays();
     const body = document.body, rect = body.getBoundingClientRect(), style = window.getComputedStyle(body);
     const pixel = value => Math.max(0, parseFloat(value) || 0);
-    // 根元素 scrollHeight 至少等于 iframe 视口，会把上次高度永久锁住；只测真实正文范围。
-    const natural = Math.max(body.scrollHeight, body.offsetHeight, rect.height) +
-      rect.top + window.scrollY + pixel(style.marginBottom);
-    const flowHeight = Math.max(body.offsetHeight, rect.height) - pixel(style.paddingTop) -
-      pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
+    let inspected = 0;
+    const flowBottom = (el, cs, er) => {
+      const bottom = er.bottom - rect.top + pixel(cs.marginBottom);
+      const reference = Math.max(240, lastViewport || lastHeight || window.innerHeight || 600);
+      // 只剥离随帧高度撑开的最小高度壳；固定尺寸的控件、滚动面板及作者 padding 保持原样。
+      if (!el.children?.length || pixel(cs.minHeight) < reference * 0.85 ||
+          (cs.overflowY && cs.overflowY !== 'visible') || ++inspected > 256) return bottom;
+      let end = er.top - rect.top + pixel(cs.paddingTop), found = false;
+      for (const child of el.children) {
+        if (++inspected > 256) return bottom;
+        if (/^(SCRIPT|STYLE|LINK|TEMPLATE)$/.test(child.tagName || '')) continue;
+        const computed = window.getComputedStyle(child);
+        if (computed.display === 'none' || computed.visibility === 'hidden' || /^(fixed|absolute)$/.test(computed.position)) continue;
+        const bounds = child.getBoundingClientRect();
+        if (!(bounds.height > 0)) continue;
+        found = true;
+        end = Math.max(end, flowBottom(child, computed, bounds));
+      }
+      return found ? Math.min(bottom, end + pixel(cs.paddingBottom) + pixel(cs.borderBottomWidth) + pixel(cs.marginBottom)) : bottom;
+    };
+    // 优先测量真实流式子节点边界（跳过 fixed/absolute 浮层与隐藏项），避免父容器或历史高度锁出底部大块空白。
+    let childMax = 0, visibleFlowCount = 0;
+    if (body.children && body.children.length > 0 && typeof window.getComputedStyle === 'function') {
+      for (const el of body.children) {
+        const tag = (el.tagName || '').toUpperCase();
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'TEMPLATE') continue;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || cs.position === 'fixed' || cs.position === 'absolute') continue;
+        const er = el.getBoundingClientRect();
+        const h = Math.max(er.height || 0, el.offsetHeight || 0);
+        if (h <= 0) continue;
+        visibleFlowCount++;
+        const bottom = flowBottom(el, cs, er);
+        if (bottom > childMax) childMax = bottom;
+      }
+    }
+    const bodyBox = Math.max(body.scrollHeight, body.offsetHeight, rect.height);
+    const effectiveBox = (visibleFlowCount > 0 && childMax > 0)
+      ? (childMax + pixel(style.paddingBottom))
+      : body.children ? pixel(style.paddingTop) + pixel(style.paddingBottom) : bodyBox;
+    const natural = effectiveBox + rect.top + window.scrollY + pixel(style.marginBottom);
+    const flowHeight = (visibleFlowCount > 0 && childMax > 0 ? childMax : Math.max(body.offsetHeight, rect.height)) -
+      pixel(style.paddingTop) - pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
     let positionedRoot = false;
     if (flowHeight <= 1 && document.createTreeWalker) {
       const walker = document.createTreeWalker(body, 1); let element, visited = 0;
@@ -159,10 +412,17 @@ internal fun compatibilityScriptDocument(
   window.addEventListener('pagehide', close, {once: true});
   document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('overflow', 'hidden', 'important');
-    if (document.body) document.body.style.setProperty('overflow', 'hidden', 'important');
+    // 固定根包含块为零，流式 body 仍按内容增长；百分比最小高度不再继承上一帧高度。
+    document.documentElement.style.setProperty('height', '0px', 'important');
+    document.documentElement.style.setProperty('min-height', '0', 'important');
+    document.documentElement.style.setProperty('background', 'transparent', 'important');
+    if (document.body) {
+      document.body.style.setProperty('overflow', 'hidden', 'important');
+      document.body.style.setProperty('height', 'auto', 'important');
+      document.body.style.setProperty('min-height', '0', 'important');
+    }
     if (window.ResizeObserver && document.body) { observer = new ResizeObserver(schedule); observer.observe(document.body); }
     if (window.MutationObserver && document.body) {
-      // 只观察布局信号，不读取文本；突发修改合并为至多每 100ms 一次测量。
       layoutObserver = new MutationObserver(() => {
         if (closed || layoutTimer) return;
         layoutTimer = setTimeout(() => { layoutTimer = 0; schedule(); }, 100);
@@ -170,21 +430,57 @@ internal fun compatibilityScriptDocument(
       layoutObserver.observe(document.body, {subtree: true, childList: true, characterData: true,
         attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open', 'width', 'height']});
     }
+    if (document.addEventListener) {
+      document.addEventListener('toggle', schedule, true);
+      document.addEventListener('load', schedule, true);
+      document.addEventListener('click', () => {
+        if (closed) return;
+        if (clickTimer1) clearTimeout(clickTimer1);
+        if (clickTimer2) clearTimeout(clickTimer2);
+        clickTimer1 = setTimeout(() => { clickTimer1 = 0; schedule(); }, 80);
+        clickTimer2 = setTimeout(() => { clickTimer2 = 0; schedule(); }, 300);
+      }, true);
+      const onFormChange = () => {
+        if (closed) return;
+        if (formPersistTimer) clearTimeout(formPersistTimer);
+        formPersistTimer = setTimeout(() => { formPersistTimer = 0; captureFormSnapshot(); }, 250);
+      };
+      document.addEventListener('input', onFormChange, true);
+      document.addEventListener('change', onFormChange, true);
+    }
+    restoreFormSnapshot();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(schedule).catch(() => {});
+    }
     emit({kind: 'ready'}); schedule();
   }, {once: true});
+  Object.defineProperty(window, '__nyxRequestMeasure', {value: schedule, writable: false});
   window.addEventListener('load', schedule); window.addEventListener('resize', schedule);
 })();
 """.trimIndent()
+    val moduleSyntax = Regex("(?m)^\\s*(?:import|export)\\b|\\bawait\\s+(?:/\\*[\\s\\S]*?\\*/\\s*)?(?:import\\s*\\(|waitFor\\b|waitGlobal\\w*\\b)")
     fun script(source: String, module: Boolean = false) =
         (if (module) "<script type='module'>" else "<script>") +
         source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } +
         "</script>"
     val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    val background = backgroundScripts.joinToString("") { script(it, module = true) }
-    val prefix = script(prelude) + script(bridgeScript) + background + link
+    val background = backgroundScripts.joinToString("") { script(it, module = moduleSyntax.containsMatchIn(it)) }
+    val bodyReady = script("if (!document.body) { document.documentElement.appendChild(document.createElement('body')); }")
+    val prefix = script(prelude) + script(bridgeScript) + link
     // 位于整个作者 HTML 之前（doctype 之后），包括带事件属性的 html/head 标签之前。
     val html = document.html.trim()
     val doctype = Regex("^<!doctype\\s+html\\b[^>]*>", RegexOption.IGNORE_CASE).find(html)
     val at = doctype?.range?.last?.plus(1) ?: 0
-    return html.substring(0, at) + prefix + html.substring(at)
+    val withPrefix = html.substring(0, at) + prefix + html.substring(at)
+    if (background.isEmpty()) return withPrefix
+    // 后台脚本放在 </body> 之前注入，确保 document.head 和 document.body 已就绪且早于 DOMContentLoaded。
+    val closeBody = withPrefix.lastIndexOf("</body>", ignoreCase = true)
+    if (closeBody >= 0) {
+        return withPrefix.substring(0, closeBody) + background + withPrefix.substring(closeBody)
+    }
+    val closeHtml = withPrefix.lastIndexOf("</html>", ignoreCase = true)
+    if (closeHtml >= 0) {
+        return withPrefix.substring(0, closeHtml) + bodyReady + background + withPrefix.substring(closeHtml)
+    }
+    return withPrefix + bodyReady + background
 }

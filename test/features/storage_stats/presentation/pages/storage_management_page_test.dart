@@ -10,7 +10,7 @@ void main() {
     final repository = _Storage();
     await tester.pumpWidget(MaterialApp(home: StorageManagementPage(repository: repository)));
     await tester.pumpAndSettle();
-    expect(find.text('对话记录'), findsOneWidget);
+    expect(find.text('对话、记忆与变量'), findsOneWidget);
     expect(find.text('临时缓存'), findsOneWidget);
     expect(find.text('酒馆兼容包'), findsNothing);
     expect(find.text('兼容必需依赖'), findsNothing);

@@ -142,6 +142,7 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
       },
     },
     prompt(message) {
+      if (message === 'ready-nonce') return 'accepted';
       assert.ok(message.startsWith(prefix));
       channel.push(JSON.parse(message.slice(prefix.length)));
       return 'accepted';
@@ -150,7 +151,7 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   // The browser supplies the real sender identity; author message bodies do not.
   // Each child gets its own opaque reference to the parent with that source bound.
   const parentConfig = {assets: [], stylesheet: null, revision: 1, scriptsEnabled: true,
-    promptPrefix: prefix, frames: frames.map(({index, ...frame}) => frame)};
+    promptPrefix: prefix, hostReadyPrompt: 'ready-nonce', frames: frames.map(({index, ...frame}) => frame)};
   vm.runInContext(parentSource
     .replace('${compatibilityQuote(configuration.toString())}', () => JSON.stringify(JSON.stringify(parentConfig)))
     .replace('${compatibilityScriptHost}', () => parentHost)

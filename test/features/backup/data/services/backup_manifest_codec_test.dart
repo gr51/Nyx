@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/backup/data/services/backup_limits.dart';
 import 'package:nyx/features/backup/data/services/backup_manifest_codec.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
+import 'package:nyx/features/backup/domain/backup_manifest.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 
 import '../../../../support/backup_fixture.dart';
@@ -17,11 +18,14 @@ void main() {
   final manifest = backupManifest({
     'sections/personas/nyx-personas.json': utf8.encode('{}'),
   });
+  final legacyManifest = backupManifest({
+    'sections/personas/nyx-personas.json': utf8.encode('{}'),
+  }, version: 1);
   List<int> encode(Map<String, dynamic> value) =>
       utf8.encode(jsonEncode(value));
 
   test('retired compatibility bytes roundtrip but never become selectable sections', () {
-    final raw = manifestJson(manifest);
+    final raw = manifestJson(legacyManifest);
     final retiredBytes = utf8.encode('{"opaque":"old metadata"}');
     (raw['files'] as List).add({
       'path': 'sections/compatibility/opaque.json',
@@ -34,6 +38,7 @@ void main() {
       'byteCount': retiredBytes.length,
     });
     final decoded = BackupManifestCodec.decode(encode(raw));
+    expect(decoded.archiveVersion, 1);
     expect(decoded.containsRetiredCompatibility, isTrue);
     expect(decoded.sections.map((section) => section.section), [
       BackupSection.personas,
@@ -46,6 +51,7 @@ void main() {
     final roundtrip = BackupManifestCodec.decode(
       BackupManifestCodec.encode(decoded),
     );
+    expect(roundtrip.archiveVersion, 1);
     expect(roundtrip.containsRetiredCompatibility, isTrue);
     expect(roundtrip.files.last.sha256, decoded.files.last.sha256);
     expect(roundtrip.sections.map((section) => section.section), [
@@ -60,7 +66,7 @@ void main() {
   test(
     'empty retired compatibility section roundtrips only as inert marker',
     () {
-      final raw = manifestJson(manifest);
+      final raw = manifestJson(legacyManifest);
       (raw['sections'] as List).add({
         'name': 'compatibility',
         'entryCount': 0,
@@ -241,7 +247,8 @@ void main() {
       () => BackupManifestCodec.decode(encode(other)),
       _fails(BackupFailureKind.notBackup),
     );
-    final newer = manifestJson(manifest)..['version'] = 2;
+    final newer = manifestJson(manifest)
+      ..['version'] = BackupManifest.version + 1;
     expect(
       () => BackupManifestCodec.decode(encode(newer)),
       _fails(BackupFailureKind.versionTooNew),
@@ -288,6 +295,56 @@ void main() {
       0,
     );
   });
+
+  test('legacy version keeps all original sections including explicit empties', () {
+    const original = {
+      BackupSection.characters,
+      BackupSection.personas,
+      BackupSection.sessions,
+      BackupSection.resources,
+      BackupSection.appearance,
+      BackupSection.models,
+      BackupSection.plugins,
+      BackupSection.tables,
+      BackupSection.rules,
+    };
+    final legacy = backupManifest({
+      'sections/personas/nyx-personas.json': utf8.encode('{}'),
+    }, sections: original, version: 1);
+    final decoded = BackupManifestCodec.decode(
+      BackupManifestCodec.encode(legacy),
+    );
+    expect(decoded.archiveVersion, 1);
+    expect(decoded.sections.map((section) => section.section).toSet(), original);
+    expect(decoded.files, hasLength(1));
+  });
+
+  for (final section in const [
+    BackupSection.cardStorage,
+    BackupSection.memory,
+    BackupSection.globalVariables,
+    BackupSection.customStyles,
+  ]) {
+    test('${section.name} requires v2 even when its section is empty', () {
+      for (final populated in [false, true]) {
+        final current = backupManifest(
+          {if (populated) 'sections/${section.name}/record': utf8.encode('{}')},
+          sections: {section},
+        );
+        final decoded = BackupManifestCodec.decode(
+          BackupManifestCodec.encode(current),
+        );
+        expect(decoded.archiveVersion, 2);
+        expect(decoded.sections.single.section, section);
+        expect(decoded.sections.single.entryCount, populated ? 1 : 0);
+        final legacy = manifestJson(current)..['version'] = 1;
+        expect(
+          () => BackupManifestCodec.decode(encode(legacy)),
+          _fails(BackupFailureKind.corrupted),
+        );
+      }
+    });
+  }
 
   test(
     'tables and rules partitions roundtrip with entries and explicit empties',

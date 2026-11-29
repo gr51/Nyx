@@ -273,13 +273,24 @@ final class ChatMessageStream {
     );
   }
 
-  ChatMessageStream copyWith({List<ChatMessageRecord>? messages,
-    List<ChatTurnLink>? turnLinks, Map<String, Object?>? chatMetadata,
-    Map<String, Object?>? characterVariables}) => ChatMessageStream(
-      messages: messages ?? this.messages, openingMessageId: openingMessageId,
-      openingVisibility: openingVisibility, turnLinks: turnLinks ?? this.turnLinks,
-      chatMetadata: chatMetadata ?? this.chatMetadata,
-      characterVariables: characterVariables ?? this.characterVariables);
+  ChatMessageStream copyWith({
+    List<ChatMessageRecord>? messages,
+    String? openingMessageId,
+    bool clearOpeningMessageId = false,
+    ChatMessageVisibility? openingVisibility,
+    List<ChatTurnLink>? turnLinks,
+    Map<String, Object?>? chatMetadata,
+    Map<String, Object?>? characterVariables,
+  }) => ChatMessageStream(
+    messages: messages ?? this.messages,
+    openingMessageId: clearOpeningMessageId
+        ? null
+        : (openingMessageId ?? this.openingMessageId),
+    openingVisibility: openingVisibility ?? this.openingVisibility,
+    turnLinks: turnLinks ?? this.turnLinks,
+    chatMetadata: chatMetadata ?? this.chatMetadata,
+    characterVariables: characterVariables ?? this.characterVariables,
+  );
 
   static bool _matches(ChatMessageRecord message, ChatMessageVisibility visibility) =>
       message.hidden == !visibility.includedInHistory &&

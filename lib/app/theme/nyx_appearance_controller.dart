@@ -126,7 +126,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         backgroundBlur: 0.0,
         bubbleRadius: 18.0,
         bubbleBlur: 0.0,
-        bubbleMaxWidth: 310.0,
+        bubbleMaxWidth: 380.0,
         messageSpacing: 12.0,
         bubbleAlignment: BubbleAlignment.bySpeaker,
         showAvatar: true,
@@ -319,8 +319,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   }
 
   void setBubbleMaxWidth(double value) {
-    if (!value.isFinite || value < 160 || value > 420) {
-      throw RangeError.range(value, 160, 420);
+    if (!value.isFinite || value < 160 || value > 560) {
+      throw RangeError.range(value, 160, 560);
     }
     _update(bubbleMaxWidth: value);
   }

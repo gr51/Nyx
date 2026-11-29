@@ -32,6 +32,15 @@ Future<ResourceCatalogSnapshot> loadResourceCatalog(
       ? ResourceCatalogSnapshot()
       : ResourceCatalogMapper.decode(bytes);
   if (!projectStPreset) return snapshot;
+  return projectResourceCatalogSnapshot(
+    snapshot,
+    characterId: characterId,
+    presetId: presetId,
+    useDefaultPreset: useDefaultPreset,
+    generationMode: generationMode,
+  );
+});
+
 Future<ResourceCatalogSnapshot> projectResourceCatalog(
   ResourceCatalogSnapshot snapshot, {
   String? characterId,
@@ -67,6 +76,13 @@ Future<ResourceCatalogSnapshot> projectResourceCatalog(
   );
 }
 
+ResourceCatalogSnapshot projectResourceCatalogSnapshot(
+  ResourceCatalogSnapshot snapshot, {
+  String? characterId,
+  String? presetId,
+  bool useDefaultPreset = true,
+  PromptGenerationMode? generationMode,
+}) {
   final targetPresetId = useDefaultPreset ? snapshot.defaultPresetId : presetId;
   if (targetPresetId == null) return snapshot;
   return ResourceCatalogSnapshot(
@@ -87,7 +103,7 @@ Future<ResourceCatalogSnapshot> projectResourceCatalog(
     regexRules: snapshot.regexRules,
     quickPhrases: snapshot.quickPhrases,
   );
-});
+}
 
 enum ResourceCatalogEditKind { create, update, delete, append, setDefault }
 
@@ -211,11 +227,13 @@ typedef ResourceCatalogEditResult = ({
 
 Future<ResourceCatalogEditResult> editResourceCatalog(
   Uint8List? before,
-  ResourceCatalogEdit edit,
-) => runResourceCatalogWork((before?.length ?? 0) + edit.inputSize, () {
-  final current = before == null
-      ? ResourceCatalogSnapshot()
-      : ResourceCatalogMapper.decode(before);
+  ResourceCatalogEdit edit, {
+  ResourceCatalogSnapshot? cachedCurrent,
+}) => runResourceCatalogWork((before?.length ?? 0) + edit.inputSize, () {
+  final current = cachedCurrent ??
+      (before == null
+          ? ResourceCatalogSnapshot()
+          : ResourceCatalogMapper.decode(before));
   if (current.revision >= ResourceCatalogLimits.revision) {
     throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
   }
@@ -235,14 +253,28 @@ Future<void> checkResourceCatalogPublication(
 ) => runResourceCatalogWork(
   (current?.length ?? 0) + (expected?.length ?? 0),
   () {
+    if (resourceCatalogBytesEqual(current, expected)) return;
     if (current != null) ResourceCatalogMapper.decode(current);
-    if (!_equal(current, expected)) _conflict();
+    _conflict();
   },
 );
 
-bool _equal(Uint8List? a, Uint8List? b) {
-  if (a == null || b == null) return a == null && b == null;
+bool resourceCatalogBytesEqual(Uint8List? a, Uint8List? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
   if (a.length != b.length) return false;
+  final fullWords = a.length >> 3;
+  if (fullWords > 0 && a.offsetInBytes % 8 == 0 && b.offsetInBytes % 8 == 0) {
+    final a64 = Uint64List.view(a.buffer, a.offsetInBytes, fullWords);
+    final b64 = Uint64List.view(b.buffer, b.offsetInBytes, fullWords);
+    for (var i = 0; i < fullWords; i++) {
+      if (a64[i] != b64[i]) return false;
+    }
+    for (var i = fullWords << 3; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
   for (var i = 0; i < a.length; i++) {
     if (a[i] != b[i]) return false;
   }

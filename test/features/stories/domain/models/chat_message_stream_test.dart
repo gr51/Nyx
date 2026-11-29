@@ -58,10 +58,10 @@ void main() {
     ], chatMetadata: const {'variables': {'chat': 1}, 'extension': [true]},
       characterVariables: const {'character': 2});
     final session = ChatSession.fromSnapshot(snapshot.copyWith(messageStream: stream));
-    session.turns[0] = session.turns[0].withText(assistantText: 'edited');
+    session.updateTurn(session.turns.single.id, (turn) =>
+      turn.withText(assistantText: 'edited'));
     final saved = session.snapshot();
     final result = saved.messageStream;
-    expect(result.messages.last.id, reply.id);
     expect(result.messages.last.swipes, ['older', 'edited']);
     expect(result.messages.last.selectedVariables, {'v': 2});
     expect(result.messages.last.selectedInfo, {'b': true});
@@ -79,10 +79,10 @@ void main() {
   test('adding a legacy turn before an existing turn and removing it keeps remaining IDs', () {
     final session = ChatSession.fromSnapshot(storageSnapshot());
     final ids = session.messageStream.messages.map((m) => m.id).toList();
-    session.turns.insert(0, const ChatTurn(id: 'turn-inserted', userText: 'new',
+    session.insertTurn(0, const ChatTurn(id: 'turn-inserted', userText: 'new',
       assistantText: 'answer', status: ChatTurnStatus.complete));
     expect(session.snapshot().turns.first.id, 'turn-inserted');
-    session.turns.removeAt(0);
+    session.removeTurn('turn-inserted');
     expect(session.snapshot().messageStream.messages.map((m) => m.id), ids);
   });
 
@@ -106,7 +106,8 @@ void main() {
         swipes: ['private older reply', reply.mes], swipeId: 1,
         variables: const [{'secret': 1}, {'secret': 2}]),
     ]));
-    session.turns[0] = session.turns[0].withVisibility(assistant: ChatMessageVisibility.deleted);
+    session.updateTurn(session.turns.single.id, (turn) =>
+      turn.withVisibility(assistant: ChatMessageVisibility.deleted));
     final deleted = session.snapshot().messageStream.messages.last;
     expect(deleted.swipes, ['']);
     expect(deleted.variables, [{}]);

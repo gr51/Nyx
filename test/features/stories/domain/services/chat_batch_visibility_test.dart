@@ -22,7 +22,7 @@ void main() {
     'applies visibility to selected message positions and keeps turn ids',
     () {
       final session = ChatSession(character, id: 's', now: now)
-        ..turns.addAll([
+        ..appendTurns([
           ChatTurn.withReplies(
             id: 'a',
             userText: 'u1',
@@ -66,7 +66,7 @@ void main() {
     () {
       final generating = const ChatTurn(id: 'g', userText: 'u');
       final session = ChatSession(character, id: 's', now: now)
-        ..turns.add(generating);
+        ..appendTurn(generating);
       final result = applyChatBatchVisibility(
         session: session,
         targets: const [
@@ -79,7 +79,7 @@ void main() {
         visibility: ChatMessageVisibility.deleted,
       );
       expect(result.opening, isEmpty);
-      expect(identical(result.turns.single, generating), isTrue);
+      expect(identical(result.turns.single, session.turns.single), isTrue);
     },
   );
 }

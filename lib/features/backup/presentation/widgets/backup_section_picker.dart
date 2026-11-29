@@ -14,6 +14,10 @@ String backupSectionLabel(BackupSection section) => switch (section) {
   BackupSection.plugins => '插件',
   BackupSection.tables => '结构化表格',
   BackupSection.rules => '原生规则与变量',
+  BackupSection.cardStorage => '卡片本地存储',
+  BackupSection.memory => '记忆与记忆设置',
+  BackupSection.globalVariables => '全局变量',
+  BackupSection.customStyles => '自定义气泡样式',
 };
 
 String backupByteLabel(int bytes) {

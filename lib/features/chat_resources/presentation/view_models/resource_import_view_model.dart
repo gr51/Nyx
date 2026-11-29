@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../data/services/preset_companion_adopter.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 
 final class ResourceImportViewModel extends ChangeNotifier {
@@ -47,10 +48,15 @@ final class ResourceImportViewModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      await repository.append([
+      final selectedDrafts = [
         for (final value in drafts)
           if (selected(value)) value,
-      ], expectedRevision: expectedRevision);
+      ];
+      await repository.append(selectedDrafts, expectedRevision: expectedRevision);
+      await adoptPresetCompanionRegexScripts(
+        repository,
+        selectedDrafts.whereType<Preset>(),
+      );
       return !_disposed;
     } on ResourceCatalogException catch (failure) {
       if (!_disposed) {

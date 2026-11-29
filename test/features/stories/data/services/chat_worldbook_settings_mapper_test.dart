@@ -36,11 +36,10 @@ void main() {
       backgroundImage: const BackgroundImageSelection.none(), lineHeight: 1.8, showAvatar: true);
     const sampling = SamplingParameters(temperature: 0.7, omitMaxTokens: true);
     final original = session.turns.single;
-    session.turns[0] = ChatTurn(id: original.id, userText: original.userText,
+    session.updateTurn(original.id, (turn) => ChatTurn(id: turn.id, userText: turn.userText,
       assistantText: original.assistantText, status: original.status,
       resourcePins: original.resourcePins, sampling: sampling).withVisibility(
-      assistant: ChatMessageVisibility.deleted,
-    );
+      assistant: ChatMessageVisibility.deleted,));
     final encoded = ChatSessionMapper.encodeBytes(session.snapshot());
     final restored = ChatSessionMapper.decode(encoded, fileId: session.id);
     expect(restored.worldbookTiming!.turnId, 'turn-1');

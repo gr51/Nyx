@@ -9,11 +9,12 @@ import 'sqlite_document_store.dart';
 
 final class SqfliteDocumentStore implements SqliteNamespaceStore {
   SqfliteDocumentStore({
-    this.fileName = 'nyx.sqlite',
+    this.fileName = defaultFileName,
     this.documentsDirectory = getApplicationDocumentsDirectory,
     this.singleInstance = true,
   });
 
+  static const defaultFileName = 'nyx.sqlite';
   final String fileName;
   final Future<Directory> Function() documentsDirectory;
   // 备份隔离区使用独立连接，关闭时不能影响界面层持有的连接。

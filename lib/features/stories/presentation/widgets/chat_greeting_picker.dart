@@ -22,62 +22,59 @@ class ChatGreetingButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final nyx = context.nyx;
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: colors.surface,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: nyx.border, width: 0.9),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (count > 1)
-                IconButton(
-                  tooltip: '上一条开场白',
-                  onPressed: onPrevious,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 36,
-                    height: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.chevron_left_rounded, size: 19),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surface.withValues(alpha: 0.92),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: nyx.border, width: 0.9),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (count > 1)
+              IconButton(
+                tooltip: '上一条开场白',
+                onPressed: onPrevious,
+                constraints: const BoxConstraints.tightFor(
+                  width: 34,
+                  height: 34,
                 ),
-              Flexible(
-                child: TextButton.icon(
-                  key: const Key('chat-greeting-picker'),
-                  onPressed: onPressed,
-                  icon: const Icon(Icons.waving_hand_outlined, size: 16),
-                  label: Text(
-                    index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(44, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.chevron_left_rounded, size: 18),
+              ),
+            Flexible(
+              child: TextButton.icon(
+                key: const Key('chat-greeting-picker'),
+                onPressed: onPressed,
+                icon: const Icon(Icons.waving_hand_outlined, size: 15),
+                label: Text(
+                  index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
                   ),
                 ),
               ),
-              if (count > 1)
-                IconButton(
-                  tooltip: '下一条开场白',
-                  onPressed: onNext,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 36,
-                    height: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.chevron_right_rounded, size: 19),
+            ),
+            if (count > 1)
+              IconButton(
+                tooltip: '下一条开场白',
+                onPressed: onNext,
+                constraints: const BoxConstraints.tightFor(
+                  width: 34,
+                  height: 34,
                 ),
-            ],
-          ),
+                padding: EdgeInsets.zero,
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+              ),
+          ],
         ),
       ),
     );

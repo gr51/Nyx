@@ -10,12 +10,13 @@ import '../../domain/repositories/custom_style_repository.dart';
 final class LocalCustomStyleRepository implements CustomStyleRepository {
   const LocalCustomStyleRepository({
     this.file = const AtomicDocumentFile(
-      fileName: 'nyx-custom-bubble-v1.css',
+      fileName: fileName,
       maxBytes: CustomStyleDocument.maxSourceLength,
       documentsDirectory: getApplicationSupportDirectory,
     ),
   });
 
+  static const fileName = 'nyx-custom-bubble-v1.css';
   final AtomicDocumentFile file;
 
   @override

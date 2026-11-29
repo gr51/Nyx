@@ -82,7 +82,7 @@ void main() {
             snapshot.turns.single.routing!.attempts.single.result,
           );
           const pending = ChatTurn(id: 'next-turn', userText: 'next question');
-          session.turns.add(pending);
+          session.appendTurn(pending);
           expect(
             session.historyFor(pending).map((message) => message.content),
             [

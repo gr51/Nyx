@@ -126,12 +126,9 @@ final class ChatGenerationAttempt {
   }
 
   void replace(ChatTurn Function(ChatTurn) update) {
-    final index = session.turns.indexWhere((turn) => turn.id == turnId);
-    if (index >= 0) {
-      session.turns[index] = update(session.turns[index]);
-    }
+    final id = turnId;
+    if (id != null) session.updateTurn(id, update);
   }
-
   void restoreDraft() {
     if (isRegeneration || isContinuation || isImpersonation) {
       return;

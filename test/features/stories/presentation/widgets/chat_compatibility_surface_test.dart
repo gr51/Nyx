@@ -1,10 +1,12 @@
-// 验证 Native 卡片提示与卡片/正文切换入口。
+// 验证进入卡片前的会话授权，以及不可显示文档的楼层内错误。
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_compatibility_surface.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_markdown_body.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
@@ -44,24 +46,32 @@ void main() {
     await generation.dispose();
   });
 
-  Future<void> pumpSurface(WidgetTester tester) => tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: ChatCompatibilitySurface(chat: chat, fallback: const Text('正文')),
+  Widget transcript(ChatViewModel model) => Column(
+    children: [
+      const Text('相邻楼层的正文'),
+      ChatMarkdownBody(
+        model.opening,
+        collapseHtmlCard: true,
+        compatibilityMessageKey: ChatDisplayText.openingKey(model.sessionId!),
       ),
-    ),
+    ],
   );
 
-  testWidgets('shows a clear HTML card banner by default', (tester) async {
-    await pumpSurface(tester);
-    expect(find.text('卡片'), findsOneWidget);
-    expect(find.text('发现 HTML 卡片'), findsOneWidget);
-    // 存在 HTML 时仍保留完整聊天列表，不能用卡片摘要替换全部正文。
-    expect(find.text('正文'), findsOneWidget);
-    expect(find.text('展开卡片视图'), findsOneWidget);
-    expect(find.textContaining('离线卡片预览'), findsOneWidget);
-    expect(find.textContaining('酒馆兼容模式'), findsNothing);
-  });
+  testWidgets('拒绝授权后仍可阅读聊天，不创建卡片视图', (tester) async {
+    await tester.pumpWidget(MaterialApp(home: Scaffold(
+      body: ChatCompatibilitySurface(chat: chat, fallback: transcript(chat)),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('启用卡片内置视图？'), findsOneWidget);
+    await tester.tap(find.text('保持原生'));
+    await tester.pumpAndSettle();
+    chat.setDraft('普通输入');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(PlatformViewLink), findsNothing);
+    expect(find.text('相邻楼层的正文'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('超大卡片保留正文并说明上限，不提供无效重试', (tester) async {
     final oversized = ChatViewModel(
@@ -76,33 +86,14 @@ void main() {
     await oversized.ready;
     await oversized.flush();
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: ChatCompatibilitySurface(
-      chat: oversized, fallback: const Text('原始聊天仍可访问'),
+      chat: oversized, fallback: transcript(oversized),
     ))));
-    await tester.tap(find.text('展开卡片视图'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('256 KiB'), findsOneWidget);
-    expect(find.textContaining('酒馆兼容模式'), findsNothing);
-    expect(find.text('重试'), findsNothing);
-    expect(find.text('原始聊天仍可访问'), findsOneWidget);
-    await tester.tap(find.text('返回正文'));
-    await tester.pumpAndSettle();
-    expect(find.text('原始聊天仍可访问'), findsOneWidget);
+    expect(find.text('卡片内容过长，无法显示。'), findsOneWidget);
+    expect(find.text('重试加载'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('相邻楼层的正文'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     oversized.dispose();
-  });
-
-  testWidgets(
-    'the primary action opens the card view and keeps the return label',
-    (tester) async {
-      await pumpSurface(tester);
-      await tester.tap(find.text('展开卡片视图'));
-      await tester.pumpAndSettle();
-      expect(find.text('返回正文'), findsOneWidget);
-
-      await tester.tap(find.text('返回正文'));
-      await tester.pumpAndSettle();
-      expect(find.text('卡片'), findsOneWidget);
-      expect(find.text('展开卡片视图'), findsOneWidget);
-    },
-  );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

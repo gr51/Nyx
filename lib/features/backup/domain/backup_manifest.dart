@@ -33,11 +33,14 @@ final class BackupManifest {
     required List<BackupSectionManifest> sections,
     required List<BackupFileEntry> files,
     this.containsRetiredCompatibility = false,
+    this.archiveVersion = version,
   }) : sections = List.unmodifiable(sections),
        files = List.unmodifiable(files);
 
   static const format = 'nyx-backup';
-  static const version = 1;
+  static const version = 2;
+
+  final int archiveVersion;
 
   final DateTime createdAt;
   final List<BackupSectionManifest> sections;

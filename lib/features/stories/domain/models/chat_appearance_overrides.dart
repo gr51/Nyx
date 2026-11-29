@@ -73,8 +73,8 @@ final class ChatAppearanceOverrides {
     if (bubbleMaxWidth != null &&
         (!bubbleMaxWidth!.isFinite ||
             bubbleMaxWidth! < 160 ||
-            bubbleMaxWidth! > 420)) {
-      throw RangeError.range(bubbleMaxWidth!, 160, 420, 'bubbleMaxWidth');
+            bubbleMaxWidth! > 560)) {
+      throw RangeError.range(bubbleMaxWidth!, 160, 560, 'bubbleMaxWidth');
     }
     if (messageSpacing != null &&
         (!messageSpacing!.isFinite ||

@@ -93,7 +93,9 @@ void main() {
       sessionPath: sessionBytes,
       retiredPath: retiredBytes,
     };
-    final raw = manifestJson(backupManifest({sessionPath: sessionBytes}));
+    final raw = manifestJson(
+      backupManifest({sessionPath: sessionBytes}, version: 1),
+    );
     (raw['files'] as List).add({
       'path': retiredPath,
       'bytes': retiredBytes.length,
@@ -105,6 +107,7 @@ void main() {
       'byteCount': retiredBytes.length,
     });
     final manifest = BackupManifestCodec.decode(utf8.encode(jsonEncode(raw)));
+    expect(manifest.archiveVersion, 1);
     platform.input = backupZip(contents, manifest: manifest);
     final preview = await repository.pickAndPreview();
     expect(preview!.availableSections, {BackupSection.sessions});

@@ -16,10 +16,11 @@ final class LocalBackgroundImageRepository
     this.pick = pickLocalDocument,
     this.store = const BackgroundImageStore(),
     this.document = const AtomicDocumentFile(
-      fileName: 'nyx-background-image.json',
+      fileName: fileName,
       maxBytes: BackgroundImageMapper.maxDocumentBytes,
     ),
   });
+  static const fileName = 'nyx-background-image.json';
   final PickLocalDocument pick;
   final BackgroundImageStore store;
   final AtomicDocumentFile document;

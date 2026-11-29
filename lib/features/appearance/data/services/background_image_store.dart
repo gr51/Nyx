@@ -15,6 +15,7 @@ final class BackgroundImageStore {
     this.supportDirectory = getApplicationSupportDirectory,
   });
 
+  static const directoryName = 'background-images-v1';
   static const _catalogEntryLimit = 4096;
   static const _assetNameLength = 79; // background- + SHA-256 + .png
   final Future<Directory> Function() supportDirectory;
@@ -30,7 +31,7 @@ final class BackgroundImageStore {
         FileSystemEntityType.directory) {
       throw const FileSystemException('Unavailable app storage');
     }
-    final root = Directory.fromUri(support.uri.resolve('background-images-v1'));
+    final root = Directory.fromUri(support.uri.resolve(directoryName));
     var type = await FileSystemEntity.type(root.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
       if (!create) return null;

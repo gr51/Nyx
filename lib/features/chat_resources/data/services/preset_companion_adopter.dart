@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_import.dart';
+import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/resource_compatibility_signals.dart';
 import 'st_preset_document.dart';
@@ -171,5 +172,30 @@ final class PresetCompanionAdopter {
       throw const ResourceImportException(ResourceImportIssue.unrecognized);
     }
     return scripts;
+  }
+}
+
+/// Best effort companion regex adoption shared by every preset import flow.
+/// Runs only after the presets themselves are already persisted: failures are
+/// swallowed so adoption never turns into a retryable import failure, rolls
+/// nothing back, and leaves adopted rules unselected — PRESET is a category,
+/// not an execution grant. Append semantics themselves stay untouched.
+Future<void> adoptPresetCompanionRegexScripts(
+  ResourceCatalogRepository catalog,
+  Iterable<Preset> presets,
+) async {
+  final adopter = PresetCompanionAdopter(catalog);
+  for (final preset in presets) {
+    final document = preset.stSource?.document;
+    if (document == null) continue;
+    try {
+      await adopter.adoptRegexScripts(
+        presetId: preset.id,
+        presetName: preset.name,
+        presetBytes: utf8.encode(document),
+      );
+    } catch (_) {
+      // 资源已保存；附带正则收编失败不回滚，也不变成可重试的导入失败。
+    }
   }
 }

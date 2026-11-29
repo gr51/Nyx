@@ -11,6 +11,7 @@ import '../features/plugins/plugin_package_fixture.dart';
 BackupManifest backupManifest(
   Map<String, List<int>> contents, {
   Set<BackupSection>? sections,
+  int version = BackupManifest.version,
 }) {
   final files = [
     for (final entry in contents.entries)
@@ -25,6 +26,7 @@ BackupManifest backupManifest(
   };
   return BackupManifest(
     createdAt: DateTime.utc(2026, 11, 26, 12, 34, 56),
+    archiveVersion: version,
     files: files,
     sections: [
       for (final section in included)

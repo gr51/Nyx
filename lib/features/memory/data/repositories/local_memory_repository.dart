@@ -13,7 +13,7 @@ final class LocalMemoryRepository implements SessionMemoryRepository {
   AtomicDocumentFile _document(String name) =>
       documentFactory?.call(name, MemoryMapper.maxBytes) ??
       AtomicDocumentFile(fileName: name, maxBytes: MemoryMapper.maxBytes);
-  AtomicDocumentFile get _settings => _document('nyx-memory-settings-v1.json');
+  AtomicDocumentFile get _settings => _document(MemoryMapper.settingsFileName);
 
   AtomicDocumentFile _sessionDocument(String sessionId) =>
       _document(MemoryMapper.sessionFileName(sessionId));

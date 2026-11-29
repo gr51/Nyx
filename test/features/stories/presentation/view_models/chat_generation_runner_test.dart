@@ -45,7 +45,7 @@ ChatGenerationAttempt _attempt() {
     ),
     id: 'session', now: DateTime.utc(2026),
   );
-  session.turns.add(ChatTurn(id: 'turn', userText: 'question', routing: ChatTurnRouting.fromPlan(plan)));
+  session.appendTurn(ChatTurn(id: 'turn', userText: 'question', routing: ChatTurnRouting.fromPlan(plan)));
   return ChatGenerationAttempt(session: session, text: 'question', retryId: null)
     ..turnId = 'turn'
     ..messages = const [ChatMessage(role: ChatMessageRole.user, content: 'question')]

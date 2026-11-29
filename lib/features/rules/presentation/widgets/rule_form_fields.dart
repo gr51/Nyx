@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
-
+import 'package:nyx/app/theme/nyx_theme.dart';
 class RuleFormFields {
   RuleFormFields();
 
@@ -44,20 +44,12 @@ class RuleFormFields {
     String Function(T)? itemLabel,
   }) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
-    child: DropdownButtonFormField<T>(
-      initialValue: selected,
-      isExpanded: true,
-      decoration: InputDecoration(labelText: label),
-      items: [
-        for (final item in values)
-          DropdownMenuItem(
-            value: item,
-            child: Text(itemLabel?.call(item) ?? item.name),
-          ),
-      ],
-      onChanged: (value) {
-        if (value != null) onChanged(value);
-      },
+    child: _RuleChoiceField<T>(
+      label: label,
+      selected: selected,
+      values: values,
+      onChanged: onChanged,
+      itemLabel: itemLabel,
     ),
   );
 
@@ -93,5 +85,140 @@ class RuleFormFields {
       throw FormatException('$label必须是有限数字');
     }
     return parsed;
+  }
+}
+
+class _RuleChoiceField<T extends Enum> extends StatelessWidget {
+  const _RuleChoiceField({
+    required this.label,
+    required this.selected,
+    required this.values,
+    required this.onChanged,
+    this.itemLabel,
+  });
+
+  final String label;
+  final T selected;
+  final List<T> values;
+  final ValueChanged<T> onChanged;
+  final String Function(T)? itemLabel;
+
+  String _textOf(T value) => itemLabel?.call(value) ?? value.name;
+
+  Future<void> _pick(BuildContext context) async {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    final picked = await showModalBottomSheet<T>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: theme.colorScheme.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+                child: Text(label, style: theme.textTheme.titleMedium),
+              ),
+              Container(
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: nyx.border.withValues(alpha: 0.7),
+                  ),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < values.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          color: nyx.border.withValues(alpha: 0.45),
+                        ),
+                      ListTile(
+                        dense: true,
+                        selected: values[i] == selected,
+                        selectedTileColor: nyx.accent.withValues(alpha: 0.10),
+                        title: Text(
+                          _textOf(values[i]),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: values[i] == selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: values[i] == selected
+                                ? nyx.accent
+                                : nyx.text,
+                          ),
+                        ),
+                        trailing: values[i] == selected
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 18,
+                                color: nyx.accent,
+                              )
+                            : null,
+                        onTap: () => Navigator.pop(sheetContext, values[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != selected) {
+      onChanged(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final nyx = context.nyx;
+    return InkWell(
+      onTap: () => _pick(context),
+      borderRadius: BorderRadius.circular(12),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: theme.colorScheme.surfaceContainerLowest,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: nyx.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide(color: nyx.border.withValues(alpha: 0.8)),
+          ),
+          suffixIcon: Icon(
+            Icons.unfold_more_rounded,
+            size: 18,
+            color: nyx.muted,
+          ),
+        ),
+        child: Text(
+          _textOf(selected),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(color: nyx.text),
+        ),
+      ),
+    );
   }
 }

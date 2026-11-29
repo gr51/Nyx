@@ -1,12 +1,13 @@
-// 显示当前会话的离线卡片，并把用户确认的回复或续写交给聊天宿主。
+// 连接当前会话的最新卡片楼层，并将确认后的回复操作交还聊天宿主。
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
@@ -19,6 +20,8 @@ import '../../domain/models/chat_message_visibility.dart';
 import '../../data/services/card_view_authorization_store.dart';
 import '../services/chat_card_script_host.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_turn.dart';
+import '../../domain/repositories/card_storage_repository.dart';
 import '../../domain/variables/variable_address.dart';
 import '../../domain/variables/variable_snapshot.dart';
 import '../view_models/chat_card_assets.dart';
@@ -28,25 +31,252 @@ import '../view_models/chat_variable_view.dart';
 import '../view_models/chat_view_model.dart';
 import 'chat_card_action_dialog.dart';
 
-/// 只能放入有界的会话消息区，不能为每条消息创建实例。
+/// 只把会话唯一的 WebView 挂到其所属楼层。
 class ChatInlineCompatibilityScope extends InheritedWidget {
   const ChatInlineCompatibilityScope({
     super.key,
-    required this.isActive,
-    required this.buildInlineCard,
+    required this.messageKey,
+    required this.card,
     required super.child,
   });
 
-  final bool isActive;
-  final Widget Function() buildInlineCard;
+  final String? messageKey;
+  final Widget? card;
 
-  static ChatInlineCompatibilityScope? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ChatInlineCompatibilityScope>();
+  static ChatInlineCompatibilityScope? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<ChatInlineCompatibilityScope>();
+
+  Widget? cardFor(String key) => messageKey == key ? card : null;
 
   @override
   bool updateShouldNotify(ChatInlineCompatibilityScope oldWidget) =>
-      isActive != oldWidget.isActive ||
-      buildInlineCard != oldWidget.buildInlineCard;
+      messageKey != oldWidget.messageKey || !identical(card, oldWidget.card);
+}
+
+typedef _InlineCardProjection = ({
+  String key,
+  CompatibilityProjection? projection,
+  CompatibilityIssue? issue,
+});
+
+/// 多会话保活表面池传给子页面的实时卡片绑定。
+typedef ChatInlineCardBinding = ({
+  String? sessionId,
+  String? messageKey,
+  Widget? card,
+});
+
+/// 在会话切换时保留最近 3 个活跃会话的卡片 WebView 实例，避免切走再切回整页重载。
+/// 切离的会话立刻注销脚本宿主并停放到离屏子树；切回时复用原 WebView 并重新绑定脚本宿主。
+class ChatCompatibilitySurfacePool extends StatefulWidget {
+  const ChatCompatibilitySurfacePool({
+    super.key,
+    required this.chat,
+    required this.builder,
+    this.characters,
+    this.active = true,
+    this.inlineLayout,
+    this.inlineMessageFilter,
+    this.display,
+    this.readVariables,
+    this.storageRepository,
+    this.maxRetainedSessions = 3,
+  });
+
+  final ChatViewModel chat;
+  final Widget Function(BuildContext context, ChatInlineCardBinding binding)
+  builder;
+  final CharacterRepository? characters;
+  final bool active;
+  final Object? inlineLayout;
+  final bool Function(String messageKey)? inlineMessageFilter;
+  final ChatDisplayText? display;
+  final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
+  readVariables;
+  final CardStorageRepository? storageRepository;
+  final int maxRetainedSessions;
+
+  @override
+  ChatCompatibilitySurfacePoolState createState() =>
+      ChatCompatibilitySurfacePoolState();
+}
+
+class ChatCompatibilitySurfacePoolState
+    extends State<ChatCompatibilitySurfacePool> {
+  final List<String> _lruSessionIds = <String>[];
+  final Map<String, ({String? messageKey, Widget? card})> _bindings = {};
+  final Map<String, GlobalKey<_ChatCompatibilitySurfaceState>> _hosts = {};
+  final Map<String, (String, Object)> _inlineSlots = {};
+  bool _released = false;
+
+  /// 页面关闭时先撤销全部 lease，再关闭模型和 SQLite。
+  void releaseAll() {
+    if (_released) return;
+    _released = true;
+    for (final key in _hosts.values) {
+      key.currentState?._dropSurface();
+    }
+    _bindings.clear();
+    _inlineSlots.clear();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.chat.addListener(_syncRetainedSessions);
+    _syncRetainedSessions(notify: false);
+  }
+
+  @override
+  void didUpdateWidget(ChatCompatibilitySurfacePool oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.chat, widget.chat)) {
+      oldWidget.chat.removeListener(_syncRetainedSessions);
+      widget.chat.addListener(_syncRetainedSessions);
+      for (final key in _hosts.values) {
+        key.currentState?._dropSurface();
+      }
+      _hosts.clear();
+      _inlineSlots.clear();
+      _lruSessionIds.clear();
+      _bindings.clear();
+    }
+    if (oldWidget.inlineLayout != widget.inlineLayout ||
+        (oldWidget.active && !widget.active)) {
+      _inlineSlots.clear();
+    }
+    _syncRetainedSessions(notify: false);
+  }
+
+  @override
+  void dispose() {
+    widget.chat.removeListener(_syncRetainedSessions);
+    releaseAll();
+    super.dispose();
+  }
+
+  void _syncRetainedSessions({bool notify = true}) {
+    if (_released) return;
+    final existingIds = {
+      for (final session in widget.chat.sessions) session.id,
+    };
+    var changed = false;
+    final beforeLen = _lruSessionIds.length;
+    _lruSessionIds.removeWhere((id) => !existingIds.contains(id));
+    if (_lruSessionIds.length != beforeLen) changed = true;
+    _bindings.removeWhere((id, _) => !existingIds.contains(id));
+
+    final current = widget.chat.currentSession;
+    if (current != null) {
+      final id = current.id;
+      if (_lruSessionIds.isEmpty || _lruSessionIds.last != id) {
+        _lruSessionIds.remove(id);
+        _lruSessionIds.add(id);
+        changed = true;
+      }
+      final cap = widget.maxRetainedSessions.clamp(1, 3);
+      while (_lruSessionIds.length > cap) {
+        final evicted = _lruSessionIds.removeAt(0);
+        _bindings.remove(evicted);
+        changed = true;
+      }
+    }
+    // 同步撤销被删除/淘汰的宿主，不等下一帧移除子树才释放 lease。
+    for (final id in _hosts.keys.toList()) {
+      if (_lruSessionIds.contains(id)) continue;
+      _hosts.remove(id)?.currentState?._dropSurface();
+    }
+    _inlineSlots.removeWhere((id, _) => !_lruSessionIds.contains(id));
+    if (changed && notify && mounted) setState(() {});
+  }
+
+  void _updateBinding(String sessionId, String? messageKey, Widget? card) {
+    if (!mounted || _released || !_lruSessionIds.contains(sessionId)) return;
+    final prev = _bindings[sessionId];
+    if (prev != null &&
+        prev.messageKey == messageKey &&
+        identical(prev.card, card)) {
+      return;
+    }
+    setState(() {
+      if (messageKey == null || card == null) {
+        _bindings.remove(sessionId);
+      } else {
+        _bindings[sessionId] = (messageKey: messageKey, card: card);
+      }
+    });
+  }
+
+  void _slotChanged(String sessionId, String key, Object owner, bool attached) {
+    if (!mounted || _released) return;
+    if (attached) {
+      if (sessionId != widget.chat.sessionId ||
+          identical(_inlineSlots[sessionId]?.$2, owner)) {
+        return;
+      }
+      setState(() => _inlineSlots[sessionId] = (key, owner));
+    } else if (identical(_inlineSlots[sessionId]?.$2, owner)) {
+      setState(() => _inlineSlots.remove(sessionId));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentId = widget.chat.sessionId;
+    final currentBinding = currentId == null ? null : _bindings[currentId];
+    final hasCurrentCard =
+        widget.active &&
+        currentBinding != null &&
+        currentBinding.messageKey != null &&
+        currentBinding.card != null &&
+        (widget.inlineMessageFilter?.call(currentBinding.messageKey!) ?? true);
+    final showCurrentInline =
+        hasCurrentCard &&
+        _inlineSlots[currentId]?.$1 == currentBinding.messageKey;
+    final binding = (
+      sessionId: currentId,
+      messageKey: hasCurrentCard ? currentBinding.messageKey : null,
+      card: hasCurrentCard
+          ? _InlineCardSlot(
+              key: ValueKey((currentId, currentBinding.messageKey)),
+              onMount: (owner, attached) => _slotChanged(
+                currentId!,
+                currentBinding.messageKey!,
+                owner,
+                attached,
+              ),
+              child: showCurrentInline
+                  ? currentBinding.card!
+                  : const SizedBox(height: 1),
+            )
+          : null,
+    );
+    final hosts = <Widget>[
+      for (final sessionId in _lruSessionIds)
+        ChatCompatibilitySurface(
+          key: _hosts.putIfAbsent(
+            sessionId,
+            GlobalKey<_ChatCompatibilitySurfaceState>.new,
+          ),
+          chat: widget.chat,
+          characters: widget.characters,
+          display: widget.display,
+          storageRepository: widget.storageRepository,
+          readVariables: widget.readVariables,
+          // 可见性只决定挂载位置，不撤销当前会话的写入权限。
+          active: widget.active,
+          targetSessionId: sessionId,
+          inlineMounted: showCurrentInline && sessionId == currentId,
+          onInlineCardChanged: (messageKey, card) =>
+              _updateBinding(sessionId, messageKey, card),
+          fallback: const SizedBox.shrink(),
+        ),
+    ];
+    return Stack(
+      fit: StackFit.expand,
+      children: [widget.builder(context, binding), ...hosts],
+    );
+  }
 }
 
 /// variables 和 messageVariables 必须由真实宿主传入；本组件不构造变量 owner。
@@ -57,25 +287,37 @@ class ChatCompatibilitySurface extends StatefulWidget {
     required this.fallback,
     this.characters,
     this.active = true,
+    this.targetSessionId,
+    this.inlineMounted = false,
+    this.onInlineCardChanged,
     this.display,
     this.readVariables,
     this.variables,
     this.messageVariables = const {},
-    this.renderDepth = 4,
+    this.storageRepository,
   });
 
   final ChatViewModel chat;
   final Widget fallback;
   final CharacterRepository? characters;
   final bool active;
+
+  /// 非空时该表面只绑定指定会话：切去其他会话后在后台保留 WebView 与 DOM，切回时重绑脚本宿主。
+  final String? targetSessionId;
+
+  /// 由外层多会话池传入：表示当前帧外层是否正在将本会话卡片挂入对话流，避免同一 GlobalKey 同帧双挂载。
+  final bool inlineMounted;
+
+  /// 配合 [targetSessionId] 使用：通知外层多会话池当前楼层 key 与卡片视图引用。
+  final void Function(String? messageKey, Widget? card)? onInlineCardChanged;
   final ChatDisplayText? display;
   final ChatCompatibilityVariables? Function(ChatSession, Set<String>)?
   readVariables;
   final VariableSnapshot? variables;
+  final CardStorageRepository? storageRepository;
 
   /// key 为 ChatDisplayText 的稳定消息 key；地址须与真实当前 swipe 对应。
   final Map<String, VariableAddress> messageVariables;
-  final int renderDepth;
 
   @override
   State<ChatCompatibilitySurface> createState() =>
@@ -86,12 +328,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     with WidgetsBindingObserver {
   CompatibilitySurface? _surface;
   ChatCardScriptHost? _scriptHost;
+  ChatSession? _scriptHostSession;
+  int? _viewId;
   int? _attachingActivation;
-  CompatibilityAssets? _dependencyAssets;
-  List<String>? _dependencyDocuments;
-  ChatCardDependencies? _dependencies;
-  int _dependencyScan = 0;
+  int _scriptRebindEpoch = 0;
   CompatibilityProjection? _projection;
+  String? _inlineMessageKey;
+  CompatibilityIssue? _projectionIssue;
   CompatibilityIssue? _failure;
   String? _sessionId;
   Timer? _refreshTimer;
@@ -99,22 +342,29 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   int _activation = 0;
   bool _cards = false;
   bool _scripts = false;
+  bool _preparingScriptHost = false;
   bool _authorizingScripts = false;
   bool _foreground = true;
-  bool _hasCandidates = false;
   bool _confirmingAction = false;
-  double? _viewport;
-
-  static final _scriptTag = RegExp(r'<script\b', caseSensitive: false);
-
-  bool get _enabled =>
-      widget.active &&
+  static const _minCardHeight = 1.0;
+  ValueNotifier<double> _cardHeight = ValueNotifier<double>(_minCardHeight);
+  bool _cardHeightMeasured = false;
+  double _viewportHeight = 460;
+  Map<String, Object?>? _lastScriptState;
+  Widget? _inlineView;
+  String? _publishedMessageKey;
+  Widget? _publishedCard;
+  bool get _isPinnedSession => widget.targetSessionId != null;
+  bool get _isSelectedSession =>
+      !_isPinnedSession || widget.chat.sessionId == widget.targetSessionId;
+  bool get _hostEnabled =>
+      _isSelectedSession &&
       _foreground &&
       _cards &&
-      _projection?.frames.isNotEmpty == true &&
+      _projection != null &&
       widget.chat.captureSettings() != null &&
       defaultTargetPlatform == TargetPlatform.android;
-
+  bool get _enabled => widget.active && _hostEnabled;
   @override
   void initState() {
     super.initState();
@@ -122,6 +372,11 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     widget.chat.addListener(_schedule);
     widget.display?.addListener(_schedule);
     _capture();
+    unawaited(
+      CardViewAuthorizationStore.ensureLoaded().then((_) {
+        if (mounted) setState(_capture);
+      }),
+    );
   }
 
   @override
@@ -131,7 +386,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       oldWidget.chat.removeListener(_schedule);
       widget.chat.addListener(_schedule);
       _dropSurface();
-    } else if (!identical(oldWidget.characters, widget.characters)) {
+    } else if (!identical(oldWidget.characters, widget.characters) ||
+        oldWidget.targetSessionId != widget.targetSessionId) {
       _dropSurface();
     }
     if (!identical(oldWidget.display, widget.display)) {
@@ -142,17 +398,53 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final height = MediaQuery.maybeSizeOf(context)?.height ?? 460.0;
+    final viewport = height.clamp(_minCardHeight, 8192.0).toDouble();
+    if (_viewportHeight == viewport) return;
+    _viewportHeight = viewport;
+    // 文档尚未回报真实高度时（脚本报错或首帧未测高）不能停在 1px：按视口兜底，
+    // 让卡片静态内容至少可见；真正测到高度后立即改用实测值。
+    if (!_cardHeightMeasured && _cardHeight.value <= _minCardHeight) {
+      _cardHeight.value = viewport;
+    }
+    final surface = _surface;
+    if (surface?.state.value == CompatibilitySurfaceState.ready) {
+      unawaited(surface!.setViewportHeight(viewport));
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _foreground = state == AppLifecycleState.resumed;
-    if (!_foreground) _dropSurface();
-    if (mounted) setState(_capture);
+    // 仅在真正退出或脱离引擎时释放；下拉通知栏/系统弹窗（inactive）和切后台（paused）保留 WebView 状态。
+    if (state == AppLifecycleState.detached) {
+      _foreground = false;
+      _dropSurface();
+      if (mounted) setState(_capture);
+    } else if (state == AppLifecycleState.resumed) {
+      _foreground = true;
+      final surface = _surface;
+      if (surface != null &&
+          _enabled &&
+          (!_scripts || (_scriptHost != null && !_preparingScriptHost))) {
+        unawaited(surface.syncScriptState());
+      } else if (mounted) {
+        setState(_capture);
+      }
+    }
   }
 
   void _schedule() {
     if (!mounted) return;
-    // 切会话、路由离开和移除文档先撤销旧资源；流式正文再合并小批更新。
-    if (_sessionId != widget.chat.sessionId || !widget.active) {
-      _dropSurface();
+    if (_isPinnedSession) {
+      // 后台驻留会话离开焦点时立即挂起脚本宿主但保留 WebView；切回本会话时立即恢复。
+      if (!_isSelectedSession || !widget.active || _scriptHost == null) {
+        setState(_capture);
+        return;
+      }
+    } else if (_sessionId != widget.chat.sessionId || !widget.active) {
+      // 独立组件模式下切会话、路由离开和移除文档先撤销旧资源。
       setState(_capture);
       return;
     }
@@ -162,151 +454,214 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     });
   }
 
-  void _capture() {
-    final session = widget.chat.currentSession;
-    if (_sessionId != session?.id) {
-      _dropSurface();
-      _sessionId = session?.id;
-      _cards = false;
-      _scripts = false;
-    }
-    if (session == null || widget.chat.loading || widget.chat.loadFailed) {
-      _projection = null;
-      _hasCandidates = false;
-      _dropSurface();
-      return;
-    }
-    try {
-      _projection = _project(session);
-      _failure = null;
-      _hasCandidates = _projection!.frames.isNotEmpty;
-      if (!_hasCandidates) {
-        _cards = false;
-      } else if (!_cards && _promptedSessionId != session.id) {
-        _promptedSessionId = session.id;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) unawaited(_promptBuiltInView(session.id));
-        });
-      }
-    } on CompatibilityException catch (error) {
-      _projection = null;
-      _failure = error.issue;
-      _hasCandidates = true;
-    }
-    if (!_enabled) {
-      _dropSurface();
-      return;
-    }
-    _refreshDependencies(session);
-    if (_surface case final surface?) {
-      final projection = _projection!;
-      unawaited(
-        surface.replaceProjection(projection).then((accepted) {
-          if (!mounted || !identical(surface, _surface)) return;
-          if (accepted) {
-            unawaited(surface.syncScriptState());
-            return;
-          }
-          setState(
-            () => _failure = surface.failure ?? CompatibilityIssue.failed,
-          );
-        }),
-      );
-    }
+  bool _isPinnedSurfaceLive(int activation) =>
+      mounted &&
+      _foreground &&
+      _cards &&
+      _projection != null &&
+      _activation == activation &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      widget.chat.sessions.any((s) => s.id == widget.targetSessionId);
+
+  void _pauseScriptHost() {
+    _scriptRebindEpoch++;
+    _preparingScriptHost = false;
+    _scriptHost?.dispose();
+    _scriptHost = null;
+    _scriptHostSession = null;
   }
 
-  CompatibilityProjection _project(ChatSession session) {
-    final lines = <({String key, String text, int swipe, bool visible})>[
-      if (session.openingVisibility != ChatMessageVisibility.deleted &&
-          session.openingText.isNotEmpty)
-        (
-          key: ChatDisplayText.openingKey(session.id),
-          text: session.openingText,
-          swipe: 0,
-          visible: session.openingVisibility == ChatMessageVisibility.visible,
-        ),
-      for (final turn in session.turns) ...[
-        if (turn.userVisibility != ChatMessageVisibility.deleted)
-          (
-            key: ChatDisplayText.userKey(session.id, turn.id),
-            text: turn.userText,
-            swipe: 0,
-            visible: turn.userVisibility == ChatMessageVisibility.visible,
-          ),
-        if (turn.assistantVisibility != ChatMessageVisibility.deleted)
-          (
-            key: ChatDisplayText.replyKey(session.id, turn.id),
-            text: turn.assistantText,
-            swipe: turn.selectedReply,
-            visible: turn.assistantVisibility == ChatMessageVisibility.visible,
-          ),
-      ],
-    ];
-    // 只读取真正可能挂载的 HTML 卡片变量，不因普通消息的流式重绘反复建表。
-    final depth = widget.renderDepth.clamp(0, 16).toInt();
-    final recent = [
-      for (final line in lines.skip(
-        lines.length > depth ? lines.length - depth : 0,
-      ))
-        (
-          key: line.key,
-          swipe: line.swipe,
-          text: !line.visible
-              ? ''
-              : widget.display?.of(line.key, line.text) ?? line.text,
-        ),
-    ];
-    final documents = <String, List<String>>{};
-    for (final line in recent) {
-      if (!line.text.contains('<')) continue;
-      final blocks = detectFrontendDocuments(
-        line.text,
-        extractFromMessage: true,
-      );
-      if (blocks.isNotEmpty) documents[line.key] = blocks;
+  void _capture() {
+    final session = widget.chat.currentSession;
+    if (_isPinnedSession) {
+      final targetId = widget.targetSessionId!;
+      if (session == null || session.id != targetId) {
+        // 切换到其他会话：立刻释放旧脚本宿主（撤销在途请求），但保留 WebView 实例等待切回。
+        _pauseScriptHost();
+        if (_surface == null && _attachingActivation == _activation) {
+          // 若尚未完成首次 WebView 挂载，取消本次未完成的挂载。
+          _dropSurface();
+        } else if (!widget.chat.sessions.any((s) => s.id == targetId)) {
+          // 目标会话已被删除，彻底释放资源。
+          _dropSurface();
+        }
+        return;
+      }
+      if (!_foreground ||
+          widget.chat.loading ||
+          widget.chat.loadFailed ||
+          widget.chat.captureSettings() == null ||
+          defaultTargetPlatform != TargetPlatform.android) {
+        _pauseScriptHost();
+        if (_attachingActivation == _activation || !_foreground) {
+          _dropSurface();
+        }
+        return;
+      }
+      if (!widget.active) return;
+      if (_sessionId != session.id) {
+        _dropSurface();
+        _sessionId = session.id;
+        _promptedSessionId = null;
+        _inlineMessageKey = null;
+        _failure = null;
+        _cards = false;
+        _scripts = false;
+      }
+    } else {
+      if (_sessionId != session?.id) {
+        _dropSurface();
+        _sessionId = session?.id;
+        _promptedSessionId = null;
+        _inlineMessageKey = null;
+        _failure = null;
+        _cards = false;
+        _scripts = false;
+      }
+      if (session == null ||
+          !widget.active ||
+          !_foreground ||
+          widget.chat.loading ||
+          widget.chat.loadFailed ||
+          widget.chat.captureSettings() == null ||
+          defaultTargetPlatform != TargetPlatform.android) {
+        _projection = null;
+        _projectionIssue = null;
+        if (_surface != null || _attachingActivation == _activation) {
+          _dropSurface();
+        }
+        return;
+      }
     }
-    final scoped = _scripts || documents.isEmpty
-        ? null
-        : widget.readVariables?.call(session, documents.keys.toSet());
-    final stream = session.messageStream;
-    final messageIds = <String, String>{
-      ChatDisplayText.openingKey(session.id): ?stream.openingMessageId,
-      for (final link in stream.turnLinks) ...{
-        ChatDisplayText.userKey(session.id, link.state.id): link.userMessageId,
-        ChatDisplayText.replyKey(session.id, link.state.id):
-            link.assistantMessageId,
-      },
-    };
-    final selectedSwipes = {
-      for (final record in stream.messages) record.id: record.swipeId,
-    };
-    return CompatibilityProjection(
-      renderDepth: widget.renderDepth,
-      messages: [
-        for (final line in recent)
-          if (documents[line.key] case final blocks?)
-            _message(
-              line.key,
-              selectedSwipes[messageIds[line.key]] ?? line.swipe,
-              blocks,
-              _scripts
-                  ? const {}
-                  : _tables(
-                      session,
-                      line.key,
-                      selectedSwipes[messageIds[line.key]] ?? line.swipe,
-                      scoped,
-                    ),
-              messageIndex: switch (messageIds[line.key]) {
-                final id? => switch (stream.indexOfId(id)) {
-                  final index when index >= 0 => index,
-                  _ => null,
-                },
-                null => null,
-              },
-            ),
-      ],
+    final card = _project(session);
+    final projection = card?.projection;
+    if (_inlineMessageKey != card?.key ||
+        (_failure != null &&
+            projection != null &&
+            _projection?.sameAs(projection) == false)) {
+      _dropSurface();
+      _failure = null;
+    }
+    _inlineMessageKey = card?.key;
+    _projection = projection;
+    _projectionIssue = card?.issue;
+    if (projection == null) {
+      if (_surface != null || _attachingActivation == _activation) {
+        _dropSurface();
+      }
+      return;
+    }
+    if (!_cards) {
+      final sessionId = session.id;
+      if (CardViewAuthorizationStore.isAuthorized(
+        sessionId: sessionId,
+        characterId: session.character.id,
+      )) {
+        _cards = true;
+        _scripts = true;
+        _promptedSessionId = sessionId;
+      } else if (_promptedSessionId != sessionId) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_promptBuiltInView(sessionId));
+        });
+      }
+    }
+    final surface = _surface;
+    if (!_enabled || _failure != null) return;
+    if (surface == null) {
+      if (_viewId case final id?) unawaited(_attach(id, _activation));
+      return;
+    }
+    if (_scriptHost != null && !identical(_scriptHostSession, session)) {
+      _pauseScriptHost();
+    }
+    if (_preparingScriptHost) {
+      return;
+    }
+    if (_scripts && _scriptHost == null) {
+      unawaited(_rebindScriptHost(surface, widget.chat, session, _activation));
+      return;
+    }
+    final epoch = _scriptRebindEpoch;
+    unawaited(
+      surface.replaceProjection(projection).then((accepted) {
+        if (!mounted ||
+            !identical(surface, _surface) ||
+            epoch != _scriptRebindEpoch) {
+          return;
+        }
+        if (accepted) unawaited(surface.syncScriptState());
+      }),
     );
+  }
+
+  _InlineCardProjection? _project(ChatSession session) {
+    for (final turn in session.turns.reversed) {
+      if (turn.assistantVisibility != ChatMessageVisibility.visible ||
+          turn.status == ChatTurnStatus.generating) {
+        continue;
+      }
+      final card = _projectMessage(
+        session,
+        ChatDisplayText.replyKey(session.id, turn.id),
+        turn.assistantText,
+        turnId: turn.id,
+        selection: turn.selectedReply,
+      );
+      if (card != null) return card;
+    }
+    if (session.openingVisibility != ChatMessageVisibility.visible) return null;
+    return _projectMessage(
+      session,
+      ChatDisplayText.openingKey(session.id),
+      session.openingText,
+    );
+  }
+
+  _InlineCardProjection? _projectMessage(
+    ChatSession session,
+    String key,
+    String rawText, {
+    String? turnId,
+    int selection = 0,
+  }) {
+    final text = widget.display?.of(key, rawText) ?? rawText;
+    if (!text.contains('<')) return null;
+    try {
+      final blocks = detectFrontendDocuments(text, extractFromMessage: true);
+      if (blocks.isEmpty) return null;
+      final stream = session.messageStream;
+      final messageId = turnId == null
+          ? stream.openingMessageId
+          : stream.turnLinks
+                .where((link) => link.state.id == turnId)
+                .firstOrNull
+                ?.assistantMessageId;
+      final index = messageId == null ? -1 : stream.indexOfId(messageId);
+      final swipe = index < 0 ? selection : stream.messages[index].swipeId;
+      final message = _message(
+        key,
+        swipe,
+        blocks,
+        _scripts
+            ? const {}
+            : _tables(
+                session,
+                key,
+                swipe,
+                widget.readVariables?.call(session, {key}),
+              ),
+        messageIndex: index < 0 ? null : index,
+      );
+      final projection = CompatibilityProjection(
+        messages: [message],
+        renderDepth: 1,
+      );
+      if (projection.frames.isEmpty) return null;
+      return (key: key, projection: projection, issue: null);
+    } on CompatibilityException catch (error) {
+      return (key: key, projection: null, issue: error.issue);
+    }
   }
 
   CompatibilityMessage _message(
@@ -379,13 +734,99 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     return encoded;
   }
 
+  ChatCardScriptHost _createScriptHost(
+    ChatViewModel chat,
+    ChatSession session,
+    int activation,
+  ) {
+    bool hostCurrent() =>
+        mounted &&
+        (_isPinnedSession ? _hostEnabled : _enabled) &&
+        _activation == activation &&
+        identical(chat, widget.chat) &&
+        identical(session, chat.currentSession);
+    return ChatCardScriptHost(
+      chat: chat,
+      isCurrent: hostCurrent,
+      isAuthorized: () => _scripts && _cards,
+      enableWorldbookWrites: true,
+      storageRepository: widget.storageRepository,
+      prepareTimeout: const Duration(seconds: 20),
+      onSlashSend: (text) async {
+        if (!mounted || !identical(chat, widget.chat)) return false;
+        return chat.send(text);
+      },
+      onSlashTrigger: () async {
+        if (!mounted || !identical(chat, widget.chat)) return false;
+        if (chat.canContinueLast) return chat.continueLast();
+        return chat.sendWithCurrentResources();
+      },
+      onResourcesChanged: () {
+        if (!hostCurrent()) return;
+        unawaited(
+          CardViewAuthorizationStore.revoke(
+            sessionId: session.id,
+            characterId: session.character.id,
+          ),
+        );
+        setState(() {
+          _cards = false;
+          _scripts = false;
+          _promptedSessionId = null;
+          _dropSurface();
+          _capture();
+        });
+      },
+    );
+  }
+  Future<void> _rebindScriptHost(
+    CompatibilitySurface surface,
+    ChatViewModel chat,
+    ChatSession session,
+    int activation,
+  ) async {
+    final epoch = ++_scriptRebindEpoch;
+    final host = _createScriptHost(chat, session, activation);
+    _scriptHost = host;
+    _scriptHostSession = session;
+    _preparingScriptHost = true;
+    await Future.wait([host.prepareWorldbooks(), host.prepareStorage()]);
+    if (!mounted ||
+        !identical(surface, _surface) ||
+        !identical(_scriptHost, host) ||
+        _scriptRebindEpoch != epoch ||
+        !_hostEnabled ||
+        _activation != activation ||
+        !identical(chat, widget.chat) ||
+        !identical(session, chat.currentSession)) {
+      host.dispose();
+      if (identical(_scriptHost, host)) {
+        _scriptHost = null;
+        _scriptHostSession = null;
+        _preparingScriptHost = false;
+      }
+      return;
+    }
+    _preparingScriptHost = false;
+    final projection = _projection;
+    if (projection != null) {
+      await surface.replaceProjection(projection);
+      if (!mounted ||
+          !identical(surface, _surface) ||
+          !identical(_scriptHost, host)) {
+        return;
+      }
+    }
+    unawaited(surface.syncScriptState());
+  }
+
   Future<void> _attach(int viewId, int activation) async {
     final chat = widget.chat;
     final session = chat.currentSession;
     if (session == null || _sessionId != session.id) return;
     bool current() =>
         mounted &&
-        _enabled &&
+        (_isPinnedSession ? _hostEnabled : _enabled) &&
         _activation == activation &&
         identical(chat, widget.chat) &&
         identical(session, chat.currentSession);
@@ -394,9 +835,17 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
     _attachingActivation = activation;
     try {
-      await _attachCurrent(viewId, chat, session, current);
+      await _attachCurrent(viewId, chat, session, activation, current);
     } finally {
       if (_attachingActivation == activation) _attachingActivation = null;
+    }
+    // 准备期间同一会话可能换了快照。沿用已创建的平台视图，用最新快照重试准备。
+    if (mounted &&
+        _activation == activation &&
+        _enabled &&
+        _surface == null &&
+        !identical(session, chat.currentSession)) {
+      unawaited(_attach(viewId, activation));
     }
   }
 
@@ -404,62 +853,56 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     int viewId,
     ChatViewModel chat,
     ChatSession session,
+    int activation,
     bool Function() current,
   ) async {
-    final assets = await loadChatCardAssets(
+    final scriptHost = _scripts
+        ? _createScriptHost(chat, session, activation)
+        : null;
+    _scriptHost = scriptHost;
+    _scriptHostSession = scriptHost == null ? null : session;
+    _preparingScriptHost = scriptHost != null;
+    final assetsFuture = loadChatCardAssets(
       widget.characters,
       session.character,
     );
-    if (!current() || _surface != null) return;
-    final scriptHost = _scripts
-        ? ChatCardScriptHost(
-            chat: chat,
-            isCurrent: current,
-            isAuthorized: () => _scripts && _cards,
-            onResourcesChanged: () {
-              if (!current()) return;
-              setState(() {
-                _scripts = false;
-                _dropSurface();
-                _capture();
-              });
-            },
-          )
-        : null;
-    _scriptHost = scriptHost;
-    _dependencyAssets = assets;
-    _refreshDependencies(session);
-    await scriptHost?.prepareWorldbooks();
+    final worldbookFuture =
+        scriptHost?.prepareWorldbooks() ?? Future<void>.value();
+    final storageFuture = scriptHost?.prepareStorage() ?? Future<void>.value();
+    final scriptsFuture = _loadBackgroundScripts(session.character.id);
+    final assets = await assetsFuture;
+    await worldbookFuture;
+    await storageFuture;
+    final backgroundScripts = await scriptsFuture;
     final projection = _projection;
     if (!current() || projection == null || _surface != null) {
       scriptHost?.dispose();
+      if (identical(_scriptHost, scriptHost)) {
+        _scriptHost = null;
+        _scriptHostSession = null;
+        _preparingScriptHost = false;
+      }
       return;
     }
-    var backgroundScripts = const <String>[];
-    if (_scripts && widget.characters is CharacterPublicDataRepository) {
-      try {
-        final data = await (widget.characters as CharacterPublicDataRepository)
-            .loadPublicData(session.character.id)
-            .timeout(chatCardDependencyMetadataTimeout);
-        if (data != null && data.containsKey('extensions')) {
-          final inventory = CharacterScriptInventory.extract({
-            'extensions': data['extensions'],
-          }, cardId: session.character.id);
-          backgroundScripts = [
-            for (final script in inventory.scripts)
-              if (script.effectivelyEnabled) script.content,
-          ];
-          if (backgroundScripts.length > 8) {
-            backgroundScripts = backgroundScripts.sublist(0, 8);
-          }
+    _preparingScriptHost = false;
+    Map<String, Object?> readScriptState() {
+      final host = _scriptHost;
+      if (host != null && !_preparingScriptHost) {
+        try {
+          return _lastScriptState = host.snapshot();
+        } on StateError {
+          if (!_isPinnedSession || _lastScriptState == null) rethrow;
         }
-      } catch (_) {}
+      }
+      // 同步可能跨过一次会话切换；只重用该 WebView 已公开的同会话快照。
+      // 请求仍要经过活跃宿主和 lease 校验，缓存不赋予后台会话写权限。
+      return _lastScriptState ?? (throw StateError('unavailable'));
     }
-    if (!current() || projection == null || _surface != null) {
-      scriptHost?.dispose();
-      return;
-    }
-    final activation = _activation;
+
+    // 绑定会话模式下允许 WebView 在后台驻留；脚本请求依然严格绑定当前激活的 _scriptHost。
+    bool surfaceCurrent() => _isPinnedSession
+        ? _isPinnedSurfaceLive(activation) && identical(chat, widget.chat)
+        : current();
     final surface = CompatibilitySurface(
       sessionId: session.id,
       epoch: activation,
@@ -467,30 +910,39 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       assets: assets,
       externalResourcesEnabled: _scripts,
       backgroundScripts: backgroundScripts,
-      isCurrent: current,
+      enabledScriptMethods: _scripts ? const {'slash.trigger'} : const {},
+      isCurrent: surfaceCurrent,
       onAction: (action) => unawaited(_confirmAction(action)),
-      buildBridgeScript: scriptHost == null
+      buildBridgeScript: !_scripts
           ? null
-          : () => const JsrCompatBridgeScript().generate(
-              initialState: scriptHost.snapshot(),
-              hostCapabilities: JsrCompatBridgeScript.cardHostCapabilities,
-            ),
-      readScriptState: scriptHost?.snapshot,
-      onLeasedScriptRequest: scriptHost == null
+          : () {
+              return const JsrCompatBridgeScript().generate(
+                initialState: readScriptState(),
+                hostCapabilities:
+                    JsrCompatBridgeScript.cardHostCapabilitiesWithWorldbookWrites,
+              );
+            },
+      readScriptState: _scripts ? readScriptState : null,
+      onLeasedScriptRequest: !_scripts
           ? null
-          : (frame, documentId, method, params, lease) =>
-                scriptHost.dispatchTrusted(
-                  method,
-                  params,
-                  request: ChatCardScriptRequestContext.fromLease(
-                    messageIndex: frame.messageIndex!,
-                    lease: lease,
-                  ),
+          : (frame, documentId, method, params, lease) {
+              final activeHost = _scriptHost;
+              if (activeHost == null) {
+                throw StateError('unavailable');
+              }
+              return activeHost.dispatchTrusted(
+                method,
+                params,
+                request: ChatCardScriptRequestContext.fromLease(
+                  messageIndex: frame.messageIndex!,
+                  lease: lease,
                 ),
+              );
+            },
     );
     _surface = surface;
     surface.state.addListener(_surfaceChanged);
-    surface.diagnosticRevision.addListener(_surfaceChanged);
+    surface.diagnosticRevision.addListener(_diagnosticsChanged);
     final accepted = await surface.attach(viewId);
     if (!mounted || !identical(surface, _surface)) return;
     if (!accepted) {
@@ -498,6 +950,28 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     } else if (surface.state.value == CompatibilitySurfaceState.ready) {
       _surfaceChanged();
     }
+  }
+
+  Future<List<String>> _loadBackgroundScripts(String characterId) async {
+    if (!_scripts || widget.characters is! CharacterPublicDataRepository) {
+      return const [];
+    }
+    try {
+      final data = await (widget.characters as CharacterPublicDataRepository)
+          .loadPublicData(characterId)
+          .timeout(chatCardDependencyMetadataTimeout);
+      if (data != null && data.containsKey('extensions')) {
+        final inventory = CharacterScriptInventory.extract({
+          'extensions': data['extensions'],
+        }, cardId: characterId);
+        final scripts = [
+          for (final script in inventory.scripts)
+            if (script.effectivelyEnabled) script.content,
+        ];
+        return scripts.length > 32 ? scripts.sublist(0, 32) : scripts;
+      }
+    } catch (_) {}
+    return const [];
   }
 
   bool _ownsAction(ChatSession session, CompatibilityAction action) {
@@ -511,7 +985,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           return false;
         }
       }
-      return _project(session).frames.any(frame.sameAs);
+      return _project(session)?.projection?.frames.any(frame.sameAs) ?? false;
     } on CompatibilityException {
       return false;
     }
@@ -553,11 +1027,6 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         _actionNotice(continuing ? '当前回复无法续写' : '当前无法发送回复');
         return;
       }
-      // 真实楼层、流式正文、停止和重试沿用原生会话，不把结果回填成 HTML 或执行脚本。
-      setState(() {
-        _cards = false;
-        _dropSurface();
-      });
     } finally {
       _confirmingAction = false;
     }
@@ -570,86 +1039,53 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   void _surfaceChanged() {
     final surface = _surface;
     if (!mounted || surface == null) return;
-    if (surface.state.value == CompatibilitySurfaceState.ready) {
-      if (_viewport case final height?) {
-        unawaited(surface.setViewportHeight(height));
-      }
-      if (_projection case final projection?) {
-        unawaited(surface.replaceProjection(projection));
-      }
+    switch (surface.state.value) {
+      case CompatibilitySurfaceState.ready:
+        unawaited(surface.setViewportHeight(_viewportHeight));
+        _diagnosticsChanged();
+      case CompatibilitySurfaceState.failed:
+        setState(() => _failure = surface.failure ?? CompatibilityIssue.failed);
+      default:
+        break;
     }
-    setState(() => _failure = surface.failure);
   }
 
-  void _refreshDependencies(ChatSession session) {
-    final assets = _dependencyAssets;
-    final projection = _projection;
-    if (assets == null || projection == null) return;
-    final documents = [for (final frame in projection.frames) frame.document];
-    if (listEquals(documents, _dependencyDocuments)) return;
-    _dependencyDocuments = documents;
-    _dependencies = null;
-    final scan = ++_dependencyScan;
-    unawaited(
-      Future<void>(() async {
-        if (!mounted || scan != _dependencyScan) return;
-        final report = await inspectChatCardDependencies(
-          projection: projection,
-          assets: assets,
-          character: session.character,
-          repository: widget.characters,
-        );
-        if (!mounted ||
-            scan != _dependencyScan ||
-            !identical(session, widget.chat.currentSession)) {
-          return;
-        }
-        setState(() => _dependencies = report);
-      }),
-    );
+  void _diagnosticsChanged() {
+    final surface = _surface;
+    if (!mounted || surface == null) return;
+    final heights = [
+      for (final doc in surface.documents)
+        if (doc.height != null && doc.height! > 0) doc.height!,
+    ];
+    if (heights.isEmpty) return;
+    _cardHeightMeasured = true;
+    final total = heights.fold<double>(0, (sum, value) => sum + value);
+    // 每帧已在原生侧限制到 32768；此处必须使用合计的实时高度，不能另截断或沿用旧峰值。
+    final next = total < _minCardHeight ? _minCardHeight : total;
+    if (next != _cardHeight.value) {
+      _cardHeight.value = next;
+    }
   }
-
-  Future<void> _showDependencyDetails(
-    ChatCardDependencies report,
-  ) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('卡片依赖检查'),
-      content: SingleChildScrollView(
-        child: Text(
-          [
-            '外链被阻止：${report.blockedCount}',
-            '缺少离线映射：${report.missingCount}',
-            '不支持的引用：${report.rejectedCount}',
-            if (report.scriptInventoryStatus ==
-                ChatCardScriptInventoryStatus.read)
-              '后台脚本：${report.backgroundScriptCount}（卡内标记启用 ${report.enabledScriptCount}）',
-            for (final notice in report.notices) notice.label,
-          ].join('\n'),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('关闭'),
-        ),
-      ],
-    ),
-  );
 
   void _dropSurface() {
     _activation++;
-    _dependencyScan++;
-    _dependencyAssets = null;
-    _dependencyDocuments = null;
-    _dependencies = null;
+    _scriptRebindEpoch++;
+    _preparingScriptHost = false;
+    _inlineView = null;
+    _viewId = null;
+    _lastScriptState = null;
+    _cardHeightMeasured = false;
+    // 旧卡片可能仍在同一帧的对话子树中，不能通知它在另一分支构建时重建。
+    _cardHeight.dispose();
+    _cardHeight = ValueNotifier<double>(_minCardHeight);
     _scriptHost?.dispose();
     _scriptHost = null;
+    _scriptHostSession = null;
     final surface = _surface;
     _surface = null;
     if (surface != null) {
       surface.state.removeListener(_surfaceChanged);
-      surface.diagnosticRevision.removeListener(_surfaceChanged);
+      surface.diagnosticRevision.removeListener(_diagnosticsChanged);
       surface.dispose();
     }
   }
@@ -660,26 +1096,25 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     _capture();
   });
 
-  void _toggle() => setState(() {
-    _cards = !_cards;
-    if (!_cards) {
-      _scripts = false;
-      _capture();
-    }
-  });
-
   Future<void> _promptBuiltInView(String sessionId) async {
     final chat = widget.chat;
+    final session = chat.currentSession;
     final token = chat.captureSettings();
     if (_authorizingScripts ||
         token == null ||
+        session == null ||
+        session.id != sessionId ||
         !mounted ||
+        !widget.active ||
         !_foreground ||
         _sessionId != sessionId ||
+        _promptedSessionId == sessionId ||
+        _projection == null ||
         _cards) {
       return;
     }
     _authorizingScripts = true;
+    _promptedSessionId = sessionId;
     try {
       final accepted = await showDialog<bool>(
         context: context,
@@ -708,57 +1143,14 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           !chat.isSettingsCurrent(token)) {
         return;
       }
-      setState(() {
-        _cards = true;
-        _scripts = true;
-        _dropSurface();
-        _capture();
-      });
-    } finally {
-      _authorizingScripts = false;
-    }
-  }
-  Future<void> _toggleScripts() async {
-    if (_scripts) {
-      setState(() {
-        _scripts = false;
-        _dropSurface();
-        _capture();
-      });
-
-      return;
-    }
-    final chat = widget.chat;
-    final token = chat.captureSettings();
-    if (_authorizingScripts || token == null) return;
-    _authorizingScripts = true;
-    try {
-      final accepted = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('运行此卡片的脚本与外链资源？'),
-          content: const Text('脚本可读取当前对话和变量，并请求修改会话内容；同时将允许加载卡片所需的 HTTPS 外部样式、图片与脚本资源。仅在此卡片视图开启时生效。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('运行脚本'),
-            ),
-          ],
+      unawaited(
+        CardViewAuthorizationStore.grant(
+          sessionId: sessionId,
+          characterId: session.character.id,
         ),
       );
-      if (accepted != true ||
-          !mounted ||
-          !_foreground ||
-          !_cards ||
-          !identical(chat, widget.chat) ||
-          !chat.isSettingsCurrent(token)) {
-        return;
-      }
       setState(() {
+        _cards = true;
         _scripts = true;
         _dropSurface();
         _capture();
@@ -775,45 +1167,237 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     widget.chat.removeListener(_schedule);
     widget.display?.removeListener(_schedule);
     _dropSurface();
+    _cardHeight.dispose();
     super.dispose();
   }
 
-  Widget _buildInlineAndroidView() => SizedBox(
-    height: 460,
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final activation = _activation;
-        final height = constraints.maxHeight.clamp(1.0, 8192.0).toDouble();
-        if (_viewport != height) {
-          _viewport = height;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _enabled && activation == _activation) {
-              unawaited(_surface?.setViewportHeight(height));
-            }
-          });
-        }
-        return AndroidView(
-          key: ValueKey(activation),
+  bool _scrollInsideCard(double offset) {
+    final surface = _surface;
+    if (surface == null) return false;
+    for (final document in surface.documents) {
+      final height = document.height ?? 0;
+      if (offset < height) {
+        // 普通流式内容交给聊天列表滚动；定位壳和原生上限以上的内容在文档内滚动。
+        return height >= 32768 ||
+            (height == _viewportHeight &&
+                document.issues.contains(
+                  CompatibilityDocumentIssue.layoutOverflow,
+                ));
+      }
+      offset -= height;
+    }
+    return false;
+  }
+
+  Widget _buildInlineAndroidView() {
+    final activation = _activation;
+    return _KeptInlineCard(
+      key: GlobalObjectKey(('nyx-inline-card', this, activation)),
+      child: ValueListenableBuilder<double>(
+        valueListenable: _cardHeight,
+        builder: (context, height, child) =>
+            SizedBox(width: double.infinity, height: height, child: child),
+        child: PlatformViewLink(
           viewType: compatibilitySurfaceViewType,
-          onPlatformViewCreated: (id) => _attach(id, activation),
-          gestureRecognizers: {
-            Factory<OneSequenceGestureRecognizer>(
-              () => EagerGestureRecognizer(),
-            ),
+          surfaceFactory: (context, controller) => AndroidViewSurface(
+            controller: controller as AndroidViewController,
+            gestureRecognizers: {
+              Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+              Factory<HorizontalDragGestureRecognizer>(
+                () => HorizontalDragGestureRecognizer(),
+              ),
+              Factory<_CardVerticalDragRecognizer>(
+                () => _CardVerticalDragRecognizer(_scrollInsideCard),
+              ),
+            },
+            hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+          ),
+          onCreatePlatformView: (params) {
+            final controller =
+                PlatformViewsService.initExpensiveAndroidView(
+                    id: params.id,
+                    viewType: compatibilitySurfaceViewType,
+                    layoutDirection: TextDirection.ltr,
+                    creationParamsCodec: const StandardMessageCodec(),
+                    onFocus: () => params.onFocusChanged(true),
+                  )
+                  ..addOnPlatformViewCreatedListener(
+                    params.onPlatformViewCreated,
+                  )
+                  ..addOnPlatformViewCreatedListener((id) {
+                    if (!mounted || activation != _activation) return;
+                    _viewId = id;
+                    unawaited(_attach(id, activation));
+                  })
+                  ..create();
+            return controller;
           },
-        );
-      },
-    ),
-  );
+        ),
+      ),
+    );
+  }
+
+  void _publishInlineCard(String? messageKey, Widget? card) {
+    final notify = widget.onInlineCardChanged;
+    if (notify == null) return;
+    if (_publishedMessageKey == messageKey && identical(_publishedCard, card)) {
+      return;
+    }
+    _publishedMessageKey = messageKey;
+    _publishedCard = card;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_publishedMessageKey == messageKey &&
+          identical(_publishedCard, card)) {
+        widget.onInlineCardChanged?.call(messageKey, card);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active || (!_hasCandidates && !_cards)) return widget.fallback;
-    final issue = _failure;
+    final messageKey = _inlineMessageKey;
+    final issue = _projectionIssue ?? _failure;
+    if (_isPinnedSession) {
+      final canShow =
+          widget.active &&
+          _isSelectedSession &&
+          _foreground &&
+          messageKey != null &&
+          (issue != null || _enabled);
+      final card = !canShow
+          ? null
+          : issue == null
+          ? (_inlineView ??= _buildInlineAndroidView())
+          : Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    issue == CompatibilityIssue.inputTooLarge
+                        ? '卡片内容过长，无法显示。'
+                        : '卡片未能加载。',
+                  ),
+                  if (_projectionIssue == null && _cards)
+                    TextButton(onPressed: _retry, child: const Text('重试加载')),
+                ],
+              ),
+            );
+      if (_isSelectedSession) {
+        _publishInlineCard(canShow ? messageKey : null, card);
+      }
+      // 处于其他会话或暂时隐藏时把已有卡片视图停放在离屏子树，保留 Android WebView 运行态；
+      // 若本帧外层尚未将卡片挂入对话流（!widget.inlineMounted），由本侧托管 GlobalKey，绝不同帧双挂载。
+      final parked = !widget.inlineMounted ? _inlineView : null;
+      if (parked == null) return const SizedBox.shrink();
+      return Positioned(
+        left: 0,
+        right: 0,
+        top: 0,
+        child: Offstage(
+          offstage: true,
+          child: TickerMode(enabled: false, child: parked),
+        ),
+      );
+    }
+    if (!widget.active || !_foreground || messageKey == null) {
+      return widget.fallback;
+    }
+    if (issue == null && !_enabled) return widget.fallback;
     return ChatInlineCompatibilityScope(
-      isActive: _enabled && issue == null,
-      buildInlineCard: _buildInlineAndroidView,
+      messageKey: messageKey,
+      card: issue == null
+          ? _inlineView ??= _buildInlineAndroidView()
+          : Semantics(
+              liveRegion: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    issue == CompatibilityIssue.inputTooLarge
+                        ? '卡片内容过长，无法显示。'
+                        : '卡片未能加载。',
+                  ),
+                  if (_projectionIssue == null && _cards)
+                    TextButton(onPressed: _retry, child: const Text('重试加载')),
+                ],
+              ),
+            ),
       child: widget.fallback,
     );
+  }
+}
+
+class _CardVerticalDragRecognizer extends VerticalDragGestureRecognizer {
+  _CardVerticalDragRecognizer(this.allowAt);
+
+  final bool Function(double offset) allowAt;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      allowAt(event.localPosition.dy) && super.isPointerAllowed(event);
+}
+
+/// 懒加载楼层尚未构建时，平台视图仍由保活池托管。
+class _InlineCardSlot extends StatefulWidget {
+  const _InlineCardSlot({
+    super.key,
+    required this.onMount,
+    required this.child,
+  });
+
+  final void Function(Object owner, bool attached) onMount;
+  final Widget child;
+
+  @override
+  State<_InlineCardSlot> createState() => _InlineCardSlotState();
+}
+
+class _InlineCardSlotState extends State<_InlineCardSlot>
+    with AutomaticKeepAliveClientMixin<_InlineCardSlot> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onMount(this, true);
+    });
+  }
+
+  @override
+  void dispose() {
+    final onMount = widget.onMount;
+    WidgetsBinding.instance.addPostFrameCallback((_) => onMount(this, false));
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
+class _KeptInlineCard extends StatefulWidget {
+  const _KeptInlineCard({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<_KeptInlineCard> createState() => _KeptInlineCardState();
+}
+
+class _KeptInlineCardState extends State<_KeptInlineCard>
+    with AutomaticKeepAliveClientMixin<_KeptInlineCard> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

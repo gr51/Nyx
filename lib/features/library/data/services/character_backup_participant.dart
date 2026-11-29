@@ -6,6 +6,7 @@ import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
+import '../repositories/local_character_repository.dart';
 import 'character_card_decoder.dart';
 import 'character_offline_assets.dart';
 import 'character_organization_mapper.dart';
@@ -15,12 +16,13 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
   CharacterBackupParticipant(this.documents);
   final Directory documents;
   static final _id = RegExp(r'^(import-[0-9a-f]{64}|[0-9a-f]{32})$');
-  static const _organization = 'nyx-character-organization.json';
+  static const _organization = LocalCharacterRepository.organizationFileName;
+  static const _characters = LocalCharacterRepository.directoryName;
   @override
   BackupSection get section => BackupSection.characters;
   @override
   List<BackupStorageArea> get areas => [
-    BackupStorageArea(archivePath: 'characters-v1', target: Directory('${documents.path}/characters-v1'), isDirectory: true),
+    BackupStorageArea(archivePath: _characters, target: Directory('${documents.path}/$_characters'), isDirectory: true),
     BackupStorageArea(archivePath: _organization, target: File('${documents.path}/$_organization'), isDirectory: false),
   ];
   @override
@@ -28,7 +30,7 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
     final parts = path.split('/');
     return path == _organization ||
         (parts.length == 3 &&
-            parts[0] == 'characters-v1' &&
+            parts[0] == _characters &&
             _id.stringMatch(parts[1]) == parts[1] &&
             (parts[2] == 'card.json' ||
                 parts[2] == characterOfflinePortraitName ||
@@ -42,7 +44,7 @@ final class CharacterBackupParticipant extends FileBackupParticipant {
     if (files.containsKey(_organization)) {
       return true;
     }
-    final marker = File('${files.values.first.parent.path}/library-removal.json');
+    final marker = File('${files.values.first.parent.path}/${LocalCharacterRepository.removalFileName}');
     final type = await FileSystemEntity.type(marker.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
       return true;

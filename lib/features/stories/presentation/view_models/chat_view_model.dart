@@ -17,7 +17,6 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/services/table_prompt_formatter.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_generation_host.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -42,7 +41,10 @@ import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
+import '../../application/chat_auxiliary_generation.dart';
+import '../../application/chat_plugin_generation_operation.dart';
 import '../../domain/models/chat_appearance_overrides.dart';
+import '../../domain/models/chat_auxiliary_generation_input.dart';
 import '../../domain/models/chat_character_overrides.dart';
 
 import '../../domain/models/chat_failure.dart';
@@ -74,6 +76,7 @@ import '../../domain/variables/variable_document_owner.dart';
 import '../../domain/variables/variable_snapshot.dart';
 import '../../domain/variables/variable_values.dart';
 import '../../domain/variables/variable_write_port.dart';
+import '../../data/services/variable_write_adapter.dart';
 import 'chat_prompt_preview_request.dart';
 import 'chat_shared_variable_reader.dart';
 import 'chat_variable_view.dart';
@@ -84,11 +87,11 @@ import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_session_fork.dart';
+import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
-import 'chat_plugin_generation.dart';
 import '../../domain/services/chat_request_byte_estimator.dart';
 import 'chat_message_edit.dart';
 import 'chat_message_target.dart';
@@ -101,7 +104,7 @@ import '../services/chat_opening_preparation.dart';
 part 'chat_card_generation_authorization.dart';
 
 final class ChatViewModel extends ChangeNotifier
-    implements BackupWriterLifecycleOwner {
+    implements BackupWriterLifecycleOwner, ChatSessionReadSource {
   ChatViewModel({
     required this._connections,
     required ChatGenerationRepository generation,
@@ -178,8 +181,9 @@ final class ChatViewModel extends ChangeNotifier
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
   ChatGenerationAttempt? _attempt;
-  ChatPluginGeneration? _pluginGeneration;
-  ChatCardGeneration? _cardGeneration;
+  ChatAuxiliaryGeneration? _pluginGeneration;
+  Future<String>? _pluginGenerationWork;
+  ChatAuxiliaryGeneration? _cardGeneration;
   Future<String>? _cardGenerationWork;
   ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
   final Map<String, Future<bool>> _acceptanceSaves = {};
@@ -199,6 +203,7 @@ final class ChatViewModel extends ChangeNotifier
   StreamSubscription<void>? _resourcePreviewChanges;
   CharacterCard? _pendingInitialCharacter;
   int _settingsEpoch = 0;
+  final _readActivations = Expando<({int epoch, Object identity})>();
   int _generationEpoch = 0;
   int _selectionEpoch = 0;
   String? characterSelectionError;
@@ -257,6 +262,26 @@ final class ChatViewModel extends ChangeNotifier
       token.epoch == _settingsEpoch &&
       token.sessionId == sessionId &&
       !_persistence.isDeleting(token.sessionId);
+
+  @override
+  ChatSessionReadLease? captureReadSession() {
+    final token = captureSettings();
+    final session = currentSession;
+    if (token == null || session == null) return null;
+    var activation = _readActivations[session];
+    if (activation == null || activation.epoch != token.epoch) {
+      activation = (epoch: token.epoch, identity: Object());
+      _readActivations[session] = activation;
+    }
+    return ChatSessionReadLease(
+      sessionId: session.id,
+      activation: activation.identity,
+      isCurrent: () =>
+          identical(currentSession, session) && isSettingsCurrent(token),
+      readSession: session.snapshot,
+      readVariables: () => _variableView(session).snapshot(),
+    );
+  }
 
   bool get canChangeModel =>
       captureSettings() != null &&
@@ -465,7 +490,9 @@ final class ChatViewModel extends ChangeNotifier
     }
     final current = captureMessage(target.part, target.turn?.id);
     return current != null &&
-        identical(current.turn, target.turn) &&
+        current.turn != null &&
+        target.turn != null &&
+        current.turn!.id == target.turn!.id &&
         current.visibility == target.visibility &&
         current.original == target.original;
   }
@@ -491,7 +518,7 @@ final class ChatViewModel extends ChangeNotifier
         if (index == session.turns.length - 1) session.failure = null;
       }
       // Keep physical turn identity for resource timing and future history links.
-      session.turns[index] = next;
+      session.updateTurn(next.id, (_) => next);
     }
     _changed(session, immediate: true);
     _notify();
@@ -524,9 +551,22 @@ final class ChatViewModel extends ChangeNotifier
     );
     session.openingVisibility = result.openingVisibility;
     session.opening = result.opening;
-    session.turns
-      ..clear()
-      ..addAll(result.turns);
+    // 通过流入口重建批处理后的回合列表，保留未捕获目标原有的流内数据。
+    for (final turn in result.turns) {
+      final existing = session.turns
+          .where((item) => item.id == turn.id)
+          .firstOrNull;
+      if (existing == null) {
+        session.appendTurn(turn);
+      } else {
+        session.updateTurn(turn.id, (_) => turn);
+      }
+    }
+    for (final turn in session.turns.toList()) {
+      if (!result.turns.any((item) => item.id == turn.id)) {
+        session.removeTurn(turn.id);
+      }
+    }
     if (visibility == ChatMessageVisibility.deleted) {
       if (targets.any((target) => target.turn?.id == session.restoredTurnId)) {
         session.restoredTurnId = null;
@@ -621,13 +661,11 @@ final class ChatViewModel extends ChangeNotifier
       if (edit.part == ChatMessagePart.opening) {
         session.opening = rewritten;
       } else {
-        final index = session.turns.indexOf(edit.turn!);
-        final turn = edit.turn!;
-        session.turns[index] = edit.part == ChatMessagePart.user
-            ? turn.withText(userText: rewritten)
-            : turn.replaceReply(
-                turn.replies[turn.selectedReply].withEditedText(rewritten),
-              );
+        session.updateTurn(edit.turn!.id, (current) => edit.part == ChatMessagePart.user
+            ? current.withText(userText: rewritten)
+            : current.replaceReply(
+                current.replies[current.selectedReply].withEditedText(rewritten),
+              ));
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
           session.restoredTurnId = null;
@@ -755,11 +793,14 @@ final class ChatViewModel extends ChangeNotifier
         if (repository == null || !session.character.isLibraryManaged) {
           throw StateError('当前角色没有变量持久化仓库');
         }
-        final binding = await repository.openVariableBinding(
+        final binding = await VariableWriteAdapter.open(
           global: global,
           characterId: session.character.id,
           chatId: sessionId,
           lease: lease,
+          characterOwner: await repository.openVariableOwner(
+            session.character.id,
+          ),
         );
         requireLease();
         final operation = VariableWriteOperation.issue(
@@ -1417,12 +1458,12 @@ final class ChatViewModel extends ChangeNotifier
       grant.capabilities.contains('chat.generate') &&
       isPluginGrantActive(token, grant) &&
       canChangeModel &&
-      _memorySummary == null;
+      _memorySummary == null &&
+      _pluginGenerationWork == null;
 
   ChatPluginGenerationOperation? startPluginGeneration({
     required ChatSessionSettingsToken token,
     required ChatPluginGrant grant,
-    required String instanceId,
     required int expectedRevision,
     required String input,
     List<ChatMessage>? rawMessages,
@@ -1431,7 +1472,6 @@ final class ChatViewModel extends ChangeNotifier
   }) => _startPluginGeneration(
     token: token,
     grant: grant,
-    instanceId: instanceId,
     expectedRevision: expectedRevision,
     input: input,
     rawMessages: rawMessages,
@@ -1448,29 +1488,27 @@ final class ChatViewModel extends ChangeNotifier
     required bool Function() isRendererCurrent,
   }) => _startPluginGeneration(
     token: token,
-    grant: _builtinTableGenerationGrant,
-    instanceId: 'table-extraction:${token.epoch}',
     expectedRevision: expectedRevision,
     input: input,
     rawMessages: [ChatMessage(role: ChatMessageRole.user, content: input)],
     isRendererCurrent: isRendererCurrent,
-    trustedBuiltin: true,
   );
 
   ChatPluginGenerationOperation? _startPluginGeneration({
     required ChatSessionSettingsToken token,
-    required ChatPluginGrant grant,
-    required String instanceId,
+    ChatPluginGrant? grant,
     required int expectedRevision,
     required String input,
     List<ChatMessage>? rawMessages,
     required bool Function() isRendererCurrent,
     void Function(String)? onDelta,
-    bool trustedBuiltin = false,
   }) {
     final session = currentSession;
-    final canGenerate = trustedBuiltin
-        ? isSettingsCurrent(token) && canChangeModel && _memorySummary == null
+    final canGenerate = grant == null
+        ? isSettingsCurrent(token) &&
+              canChangeModel &&
+              _memorySummary == null &&
+              _pluginGenerationWork == null
         : canStartPluginGeneration(token, grant);
     if (session == null ||
         session.revision != expectedRevision ||
@@ -1478,53 +1516,74 @@ final class ChatViewModel extends ChangeNotifier
         !isRendererCurrent()) {
       return null;
     }
-    final raw = rawMessages == null
-        ? null
-        : List<ChatMessage>.unmodifiable(rawMessages);
-    late final ChatPluginGeneration job;
-    bool current() =>
-        identical(_pluginGeneration, job) &&
+    final List<ChatMessage>? raw;
+    try {
+      raw = rawMessages == null
+          ? null
+          : ChatAuxiliaryGeneration.freezeRawMessages(rawMessages);
+    } on ChatFailure catch (failure) {
+      return ChatPluginGenerationOperation(
+        result: Future<String>.error(failure),
+        cancel: () {},
+      );
+    }
+    late final ChatAuxiliaryGeneration job;
+    bool authorityCurrent() =>
         identical(currentSession, session) &&
         session.revision == expectedRevision &&
-        (trustedBuiltin
+        (grant == null
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
         isRendererCurrent();
-    job = ChatPluginGeneration(
-      scope: KernelGenerationScope(
-        sessionId: session.id,
-        frameId: instanceId,
-        epoch: token.epoch,
-        capability: grant,
-        targetTurnId: session.turns.lastOrNull?.id ?? 'opening',
-      ),
+    bool current() =>
+        identical(_pluginGeneration, job) && authorityCurrent();
+    job = ChatAuxiliaryGeneration(
       revision: expectedRevision,
       repository: _runner.repository,
-      current: current,
+      isAuthorized: current,
       flush: () async =>
           session.dirty ? await _saveStable(session) : !session.saveFailed,
-      prepare: (includeHistory) => _prepareAuxiliaryGeneration(
+      prepare: () => _prepareAuxiliaryGeneration(
         session,
         revision: expectedRevision,
         input: input,
-        raw: includeHistory ? null : raw,
+        raw: raw,
         isCurrent: current,
       ),
+      rawMessages: raw,
     );
     _pluginGeneration = job;
     _generationEpoch++;
-    _notify();
-    final result = job.run(rawMessages: raw, onDelta: onDelta).whenComplete(() {
-      if (identical(_pluginGeneration, job)) {
-        _pluginGeneration = null;
-        _notify();
-      }
-    });
+    final work = Future<String>.microtask(() => job.run(onDelta: onDelta));
+    _pluginGenerationWork = work;
+    void releaseWork() {
+      if (identical(_pluginGenerationWork, work)) _pluginGenerationWork = null;
+    }
+
+    unawaited(
+      work.then<void>((_) => releaseWork(), onError: (Object _) {
+        releaseWork();
+      }),
+    );
+    final result = job.settle(work)
+        .whenComplete(() {
+          if (identical(_pluginGeneration, job)) {
+            _pluginGeneration = null;
+            _notify();
+          }
+        })
+        .then((text) {
+          if (job.isCancelled || !authorityCurrent()) {
+            throw const ChatFailure(ChatFailureKind.interrupted);
+          }
+          return text;
+        });
     late final Future<void> tracked;
     tracked = result
         .then<void>((_) {}, onError: (Object _) {})
         .whenComplete(() => _generationTasks.remove(tracked));
     _generationTasks.add(tracked);
+    _notify();
     return ChatPluginGenerationOperation(
       result: result,
       cancel: () {
@@ -1534,12 +1593,6 @@ final class ChatViewModel extends ChangeNotifier
       },
     );
   }
-
-  static final _builtinTableGenerationGrant = ChatPluginGrant(
-    id: 'nyx-table-extraction',
-    digest: '0' * 64,
-    capabilities: const {'chat.generate'},
-  );
 
   bool _cancelPluginGeneration() {
     final job = _pluginGeneration;
@@ -1574,18 +1627,7 @@ final class ChatViewModel extends ChangeNotifier
     }
     List<ChatMessage>? raw;
     if (rawMessages != null) {
-      if (rawMessages.isEmpty) throw const ChatFailure(ChatFailureKind.request);
-      if (rawMessages.length > ChatGenerationPromptPlanner.maxItems) {
-        throw const ChatFailure(ChatFailureKind.requestTooLarge);
-      }
-      raw = List.unmodifiable(rawMessages);
-      var bytes = 0;
-      for (final message in raw) {
-        bytes += ChatGenerationPromptPlanner.contentBytes(message.content);
-        if (bytes > ChatGenerationPromptPlanner.maxTotalBytes) {
-          throw const ChatFailure(ChatFailureKind.requestTooLarge);
-        }
-      }
+      raw = ChatAuxiliaryGeneration.freezeRawMessages(rawMessages);
     } else {
       ChatGenerationPromptPlanner.contentBytes(input!);
     }
@@ -1620,10 +1662,10 @@ final class ChatViewModel extends ChangeNotifier
     final session = authorization._session;
     final revision = authorization._revision;
     final raw = authorization._rawMessages;
-    late final ChatCardGeneration job;
+    late final ChatAuxiliaryGeneration job;
     bool current() =>
         identical(_cardGeneration, job) && authorization._isCurrent;
-    job = ChatCardGeneration(
+    job = ChatAuxiliaryGeneration(
       repository: _runner.repository,
       revision: revision,
       isAuthorized: current,
@@ -1659,12 +1701,7 @@ final class ChatViewModel extends ChangeNotifier
         releaseWork();
       }),
     );
-    final settled = Future.any<String>([
-      work,
-      job.cancelled.then<String>(
-        (_) => throw const ChatFailure(ChatFailureKind.interrupted),
-      ),
-    ]);
+    final settled = job.settle(work);
     final result = settled
         .whenComplete(() {
           authorization._unwatch();
@@ -2360,7 +2397,7 @@ final class ChatViewModel extends ChangeNotifier
     final summary = _memorySummary;
     if (summary != null && !summary.isCurrent()) _cancelMemorySummary();
     final plugin = _pluginGeneration;
-    if (plugin != null && !plugin.isCurrent(plugin.scope)) {
+    if (plugin != null && !plugin.isCurrent) {
       _cancelPluginGeneration();
     }
     final card = _cardGeneration;
@@ -2864,7 +2901,7 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final selected = previous.selectReply(index);
-    session.turns[session.turns.length - 1] = selected;
+    session.updateTurn(selected.id, (_) => selected);
     // Selection is now the source of the generation banner, including an
     // error left by an empty alternative that was discarded after failing.
     session.failure = selected.failure;
@@ -2943,7 +2980,9 @@ final class ChatViewModel extends ChangeNotifier
       if (earlierSave != null) await earlierSave;
       if (!_current(attempt)) return;
       if (previous != null &&
-          !identical(attempt.session.turns.lastOrNull, previous)) {
+          (attempt.session.turns.isEmpty ||
+              attempt.session.turns.last.id != previous.id ||
+              attempt.session.turns.last.selectedReply != previous.selectedReply)) {
         // A rollback can also restore a different candidate under the same turn ID.
         _attempt = null;
         _notify();
@@ -3100,7 +3139,7 @@ final class ChatViewModel extends ChangeNotifier
         pending = previous.replaceReply(reply);
       }
       if (attempt.previousTurn == null) {
-        session.turns.add(pending);
+        session.appendTurn(pending);
       } else {
         attempt.replace((_) => pending);
       }
@@ -3134,7 +3173,7 @@ final class ChatViewModel extends ChangeNotifier
         ).messages;
       } on ChatRequestBudgetExceeded {
         if (attempt.previousTurn == null) {
-          session.turns.removeWhere((t) => t.id == id);
+          session.removeTurn(id);
         } else {
           attempt.replace((_) => attempt.previousTurn!);
         }
@@ -3225,7 +3264,7 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
-  Future<KernelGenerationInput> _prepareAuxiliaryGeneration(
+  Future<ChatAuxiliaryGenerationInput> _prepareAuxiliaryGeneration(
     ChatSession session, {
     required int revision,
     required String input,
@@ -3268,7 +3307,7 @@ final class ChatViewModel extends ChangeNotifier
             (bytes != null && estimateChatRequestBytes(raw) > bytes)) {
           throw const ChatFailure(ChatFailureKind.requestTooLarge);
         }
-        return KernelGenerationInput(
+        return ChatAuxiliaryGenerationInput(
           revision: revision,
           plan: allocation.plan,
           messages: const [],
@@ -3304,7 +3343,7 @@ final class ChatViewModel extends ChangeNotifier
       final sampling = snapshot.samplingOverrides.apply(
         _resolveSampling(compiled.preset?.sampling),
       );
-      return KernelGenerationInput(
+      return ChatAuxiliaryGenerationInput(
         revision: revision,
         plan: allocation.plan,
         sampling: sampling,
@@ -3473,7 +3512,7 @@ final class ChatViewModel extends ChangeNotifier
       final index = session.turns.indexWhere(
         (turn) => turn.id == attempt.turnId,
       );
-      if (index >= 0) session.turns.removeAt(index);
+      if (index >= 0) session.removeTurn(attempt.turnId!);
     } else {
       attempt.replace((_) => attempt.previousTurn!);
     }

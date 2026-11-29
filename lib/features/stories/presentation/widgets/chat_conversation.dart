@@ -292,7 +292,6 @@ class _ChatConversationState extends State<ChatConversation> {
         status: widget.status,
       );
     }
-    final wrap = widget.wrapTranscript;
     final header = AnimatedOpacity(
       opacity: _immersiveReading ? 0.35 : 1,
       duration: NyxMotion.duration(context, NyxMotion.short),
@@ -300,7 +299,7 @@ class _ChatConversationState extends State<ChatConversation> {
       child: widget.header,
     );
     final transcript = ChatTranscript(
-      header: wrap == null ? header : const SizedBox.shrink(),
+      header: const SizedBox.shrink(),
       emptyState: widget.emptyState,
       status: widget.status,
       latestRequest: _latestRequest,
@@ -312,11 +311,10 @@ class _ChatConversationState extends State<ChatConversation> {
         }
       },
     );
-    if (wrap == null) return transcript;
     return Column(
       children: [
         header,
-        Expanded(child: wrap(transcript, active: !_expanded)),
+        Expanded(child: transcript),
       ],
     );
   }
@@ -329,9 +327,11 @@ class _ChatConversationState extends State<ChatConversation> {
         widget.messages.last is ChatDialogueMessage
         ? _latestDialogue()
         : null;
+    final wrap = widget.wrapTranscript;
+    Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
-      return NyxGalgameStage(
+      content = NyxGalgameStage(
         header: widget.header,
         speaker: turn.speakerLabel,
         speakerAvatar: turn.isUser
@@ -346,6 +346,11 @@ class _ChatConversationState extends State<ChatConversation> {
                 showZoomIcon: false,
               ),
         text: turn.textAt(index),
+        compatibilityMessageKey: turn.compatibilityMessageKey,
+        isUser: turn.isUser,
+        isHidden: turn.isHidden,
+        isFolded: turn.isFolded,
+        isStreaming: turn.isStreaming,
         reasoning:
             turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
             ? null
@@ -354,6 +359,7 @@ class _ChatConversationState extends State<ChatConversation> {
         replyCount: turn.replyCount,
         onPreviousReply: _replyStep(turn, -1),
         onNextReply: _replyStep(turn, 1),
+        greetingControls: turn.greetingControls,
         onOpenBacklog: _openBacklog,
         onEdit: turn.onEdit,
         onContinue: turn.onContinue,
@@ -377,38 +383,39 @@ class _ChatConversationState extends State<ChatConversation> {
         pluginPanel: widget.pluginPanel,
         bottomOverlay: widget.bottomOverlay,
       );
+    } else {
+      final messages = [
+        for (final message in widget.messages)
+          if (message is ChatDialogueMessage && message.replyControls == null)
+            message.withReply(_replyIndex(message))
+          else
+            message,
+      ];
+      content = Stack(
+        fit: StackFit.expand,
+        children: [
+          const AppearanceBackdrop(),
+          Column(
+            children: [
+              Expanded(child: _buildTranscript(messages)),
+              ?widget.pluginPanel,
+              widget.bottomOverlay ??
+                  ChatComposer(
+                    controller: _draft,
+                    editor: editor,
+                    onExpand: widget.allowExpand ? _openEditor : null,
+                    onOpenActions: widget.onOpenActions,
+                    onSend: widget.onSend,
+                    onSubmit: widget.onSubmit == null ? null : _submit,
+                    onStop: widget.onStop,
+                    inputEnabled: widget.inputEnabled,
+                  ),
+            ],
+          ),
+          const PluginSlotHost(slot: PluginSlotId.chatOverlay),
+        ],
+      );
     }
-
-    final messages = [
-      for (final message in widget.messages)
-        if (message is ChatDialogueMessage && message.replyControls == null)
-          message.withReply(_replyIndex(message))
-        else
-          message,
-    ];
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const AppearanceBackdrop(),
-        Column(
-          children: [
-            Expanded(child: _buildTranscript(messages)),
-            ?widget.pluginPanel,
-            widget.bottomOverlay ??
-                ChatComposer(
-                  controller: _draft,
-                  editor: editor,
-                  onExpand: widget.allowExpand ? _openEditor : null,
-                  onOpenActions: widget.onOpenActions,
-                  onSend: widget.onSend,
-                  onSubmit: widget.onSubmit == null ? null : _submit,
-                  onStop: widget.onStop,
-                  inputEnabled: widget.inputEnabled,
-                ),
-          ],
-        ),
-        const PluginSlotHost(slot: PluginSlotId.chatOverlay),
-      ],
-    );
+    return wrap == null ? content : wrap(content, active: !_expanded);
   }
 }

@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:nyx/core/storage/app_state_layout.dart';
 import 'package:path_provider/path_provider.dart';
 
 final class CardViewAuthorizationStore {
@@ -14,9 +15,7 @@ final class CardViewAuthorizationStore {
   static bool isAuthorized({
     required String sessionId,
     required String characterId,
-  }) =>
-      _authorized.contains('char:$characterId') ||
-      _authorized.contains('session:$sessionId');
+  }) => _authorized.contains('session:$sessionId');
 
   static Future<void> ensureLoaded() {
     if (_loaded) return Future.value();
@@ -31,16 +30,30 @@ final class CardViewAuthorizationStore {
     required String characterId,
   }) async {
     await ensureLoaded();
-    final addedChar = _authorized.add('char:$characterId');
     final addedSession = _authorized.add('session:$sessionId');
-    if (!addedChar && !addedSession) return;
+    if (!addedSession) return;
     await _save();
   }
 
+  static Future<void> revoke({
+    required String sessionId,
+    required String characterId,
+  }) async {
+    final removedSession = _authorized.remove('session:$sessionId');
+    final removedChar = _authorized.remove('char:$characterId');
+    if (!removedSession && !removedChar) return;
+    await _save();
+  }
+
+  static void resetForTest() {
+    _authorized.clear();
+    _loaded = true;
+    _loading = null;
+  }
   static Future<File?> _file() async {
     try {
       final docs = await getApplicationDocumentsDirectory();
-      final root = Directory.fromUri(docs.uri.resolve('app-state-v1/'));
+      final root = Directory.fromUri(docs.uri.resolve('$appStateDirectoryName/'));
       if (!await root.exists()) {
         await root.create(recursive: true);
       }

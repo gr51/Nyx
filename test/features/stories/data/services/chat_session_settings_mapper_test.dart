@@ -75,7 +75,7 @@ void main() {
     final value = session()
       ..modelTarget = _target
       ..appearanceOverrides = ChatAppearanceOverrides(readingSize: 18)
-      ..turns.add(const ChatTurn(id: 'turn-settings', userText: 'synthetic'));
+      ..appendTurn(const ChatTurn(id: 'turn-settings', userText: 'synthetic'));
     final restored = ChatSessionMapper.decode(
       ChatSessionMapper.encodeBytes(value.snapshot()),
       fileId: value.id,

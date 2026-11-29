@@ -8,12 +8,14 @@ class ChatEmptyState extends StatelessWidget {
     required this.onOpenImport,
     this.hasCharacter = false,
     this.onOpenHistory,
+    this.greetingControls,
   });
 
   final VoidCallback onOpenCharacters;
   final VoidCallback onOpenImport;
   final bool hasCharacter;
   final VoidCallback? onOpenHistory;
+  final Widget? greetingControls;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +60,10 @@ class ChatEmptyState extends StatelessWidget {
                   color: colors.onSurfaceVariant,
                 ),
               ),
+              if (greetingControls != null) ...[
+                const SizedBox(height: 14),
+                greetingControls!,
+              ],
               const SizedBox(height: 18),
               Wrap(
                 alignment: WrapAlignment.center,

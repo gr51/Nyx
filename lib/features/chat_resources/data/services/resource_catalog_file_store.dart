@@ -62,6 +62,20 @@ class ResourceCatalogFileStore {
     return bytes.takeBytes();
   }
 
+  Future<({int length, int modifiedMicros})?> stat(Directory directory) async {
+    final type = await _type(directory, fileName);
+    if (type == FileSystemEntityType.notFound) return null;
+    if (type != FileSystemEntityType.file) {
+      throw const ResourceCatalogException(ResourceCatalogIssue.corrupt);
+    }
+    final file = File.fromUri(directory.uri.resolve(fileName));
+    final info = await file.stat();
+    return (
+      length: info.size,
+      modifiedMicros: info.modified.microsecondsSinceEpoch,
+    );
+  }
+
   Future<void> publish(
     Directory directory,
     Uint8List? expectedBytes,

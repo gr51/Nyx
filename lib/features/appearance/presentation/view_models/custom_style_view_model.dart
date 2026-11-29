@@ -1,27 +1,35 @@
 // 管理共享气泡样式的已提交值，并为编辑器保留独立的类型化草稿预览。
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
 import '../../domain/models/custom_bubble_style.dart';
 import '../../domain/repositories/custom_style_repository.dart';
 
 enum CustomStyleLoadState { idle, loading, ready, failed }
 
-final class CustomStyleViewModel extends ChangeNotifier {
-  CustomStyleViewModel({required this._repository});
+final class CustomStyleViewModel extends ChangeNotifier
+    implements BackupWriterLifecycleOwner {
+  CustomStyleViewModel({required CustomStyleRepository repository})
+    : _repository = repository;
 
   final CustomStyleRepository _repository;
   CustomStyleDocument _document = CustomStyleDocument.empty;
   CustomStyleLoadState _loadState = CustomStyleLoadState.idle;
-  bool _isSaving = false;
+  Future<void>? _pendingSave;
   bool _disposed = false;
+  bool _paused = false;
+  bool _retired = false;
 
   CustomStyleDocument get document => _document;
   CustomBubbleStyle? get style => _document.style;
   CustomStyleLoadState get loadState => _loadState;
-  bool get isSaving => _isSaving;
+  bool get isSaving => _pendingSave != null;
+  bool get _inactive => _disposed || _retired;
 
   Future<void> load() async {
-    if (_disposed ||
+    if (_inactive ||
         _loadState == CustomStyleLoadState.loading ||
         _loadState == CustomStyleLoadState.ready) {
       return;
@@ -30,34 +38,57 @@ final class CustomStyleViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final document = await _repository.load();
-      if (_disposed) return;
+      if (_inactive) return;
       _document = document;
       _loadState = CustomStyleLoadState.ready;
     } catch (_) {
-      if (!_disposed) _loadState = CustomStyleLoadState.failed;
+      if (!_inactive) _loadState = CustomStyleLoadState.failed;
     } finally {
-      if (!_disposed) notifyListeners();
+      if (!_inactive) notifyListeners();
     }
   }
 
   Future<bool> save(CustomStyleDocument next) async {
-    if (_disposed || _isSaving || _loadState != CustomStyleLoadState.ready) {
+    if (_inactive || _paused || isSaving ||
+        _loadState != CustomStyleLoadState.ready) {
       return false;
     }
     if (next.source == _document.source) return true;
-    _isSaving = true;
-    notifyListeners();
+    final completion = Completer<void>();
+    _pendingSave = completion.future;
     try {
+      notifyListeners();
+      if (_inactive || _paused) return false;
       await _repository.save(next);
-      if (_disposed) return false;
+      if (_inactive) return false;
       _document = next;
       return true;
     } catch (_) {
       return false;
     } finally {
-      _isSaving = false;
-      if (!_disposed) notifyListeners();
+      _pendingSave = null;
+      completion.complete();
+      if (!_inactive) notifyListeners();
     }
+  }
+
+  @override
+  void pauseForBackup() => _paused = true;
+
+  @override
+  Future<void> drainForBackup() async {
+    await _pendingSave;
+  }
+
+  @override
+  Future<void> resumeAfterBackup() async {
+    if (!_inactive) _paused = false;
+  }
+
+  @override
+  void retireAfterRestore() {
+    _paused = true;
+    _retired = true;
   }
 
   @override

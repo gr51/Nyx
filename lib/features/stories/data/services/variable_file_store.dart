@@ -20,6 +20,13 @@ class VariableFileStore {
   final Future<Directory> Function() documentsDirectory;
   static final _queues = <String, Future<void>>{};
 
+  /// Producers must be paused first; drain every accepted variable transaction.
+  static Future<void> drainWrites() async {
+    while (_queues.isNotEmpty) {
+      await Future.wait(List<Future<void>>.of(_queues.values));
+    }
+  }
+
   Future<T> exclusive<T>(Future<T> Function(File file) action) async {
     final directory = await documentsDirectory();
     if (await FileSystemEntity.type(directory.path, followLinks: false) !=

@@ -60,7 +60,7 @@ internal class CompatibilityStartBudget(
 }
 
 internal object CompatibilityNativeStarts {
-    private val budget = CompatibilityStartBudget(SystemClock::elapsedRealtime)
+    private val budget = CompatibilityStartBudget(SystemClock::elapsedRealtime, limit = 16)
     fun acquire(kind: CompatibilityHostKind, sessionId: String) = budget.acquire("${kind.name}:$sessionId")
 }
 

@@ -1,7 +1,7 @@
 // 串行管理共享目录 CRUD，以资源和目录修订检查避免旧草稿覆盖新数据。
 import 'dart:async';
 import 'dart:io';
-
+import 'dart:typed_data';
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
@@ -26,13 +26,18 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   final ResourceCatalogFileStore _fileStore;
   final TrashRepository? trashRepository;
   static final _tails = <String, Future<void>>{};
+  static final _pending = <Future<void>>{};
+  static final _cache = <String, _CatalogCacheEntry>{};
 
   /// Call only after the shell has stopped catalog write scheduling.
   static Future<void> drainWrites() async {
-    while (_tails.isNotEmpty) {
-      await Future.wait(_tails.values.toList());
+    while (_pending.isNotEmpty) {
+      await Future.wait(_pending.toList());
     }
   }
+
+  /// Replaced files may happen to share the old metadata used by cache lookups.
+  static void invalidateAfterRestore() => _cache.clear();
 
   /// Every instance in this isolate shares a canonical per-file queue. This
   /// process owns the catalog; cross-isolate/process writers are not supported.
@@ -40,6 +45,9 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     Future<T> Function(Directory) action,
     ResourceCatalogIssue fallback,
   ) async {
+    final settled = Completer<void>();
+    // Enroll before resolving the path; an accepted edit may not be queued yet.
+    _pending.add(settled.future);
     try {
       final directory = await _fileStore.documents(await _directoryProvider());
       final key = Platform.isWindows
@@ -61,6 +69,9 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     } catch (_) {
       // Do not leak source text, file contents, paths or platform diagnostics.
       throw ResourceCatalogException(fallback);
+    } finally {
+      _pending.remove(settled.future);
+      settled.complete();
     }
   }
 
@@ -81,6 +92,9 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     generationMode: generationMode,
   );
 
+  String _cacheKey(Directory directory) =>
+      Platform.isWindows ? directory.path.toLowerCase() : directory.path;
+
   Future<ResourceCatalogSnapshot> _load({
     bool projectStPreset = false,
     String? characterId,
@@ -88,10 +102,27 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     bool useDefaultPreset = true,
     PromptGenerationMode? generationMode,
   }) => _run((directory) async {
-    final bytes = await _fileStore.read(directory);
-    return loadResourceCatalog(
-      bytes,
-      projectStPreset: projectStPreset,
+    final key = _cacheKey(directory);
+    final stat = await _fileStore.stat(directory);
+    final cached = _cache[key];
+    ResourceCatalogSnapshot base;
+    if (cached != null &&
+        cached.length == stat?.length &&
+        cached.modifiedMicros == stat?.modifiedMicros) {
+      base = cached.snapshot;
+    } else {
+      final bytes = await _fileStore.read(directory);
+      base = await loadResourceCatalog(bytes);
+      _cache[key] = _CatalogCacheEntry(
+        length: stat?.length,
+        modifiedMicros: stat?.modifiedMicros,
+        bytes: bytes,
+        snapshot: base,
+      );
+    }
+    if (!projectStPreset) return base;
+    return projectResourceCatalog(
+      base,
       characterId: characterId,
       presetId: presetId,
       useDefaultPreset: useDefaultPreset,
@@ -104,10 +135,30 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
     Future<void> Function(ResourceCatalogSnapshot)? beforePublish,
   }) async {
     final changed = await _run((directory) async {
+      final key = _cacheKey(directory);
+      final beforeStat = await _fileStore.stat(directory);
+      final cached = _cache[key];
+      _cache.remove(key);
       final before = await _fileStore.read(directory);
-      final result = await editResourceCatalog(before, edit);
+      final cacheMatches =
+          cached != null &&
+          cached.length == beforeStat?.length &&
+          cached.modifiedMicros == beforeStat?.modifiedMicros &&
+          resourceCatalogBytesEqual(cached.bytes, before);
+      final result = await editResourceCatalog(
+        before,
+        edit,
+        cachedCurrent: cacheMatches ? cached.snapshot : null,
+      );
       await beforePublish?.call(result.current);
       await _fileStore.publish(directory, before, result.bytes);
+      final afterStat = await _fileStore.stat(directory);
+      _cache[key] = _CatalogCacheEntry(
+        length: afterStat?.length,
+        modifiedMicros: afterStat?.modifiedMicros,
+        bytes: result.bytes,
+        snapshot: result.next,
+      );
       return result.next;
     }, ResourceCatalogIssue.save);
     notifyChanged();
@@ -188,6 +239,19 @@ final class LocalResourceCatalogRepository extends ResourceCatalogRepository {
   ];
   Never _conflict() =>
       throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
+}
+
+final class _CatalogCacheEntry {
+  const _CatalogCacheEntry({
+    required this.length,
+    required this.modifiedMicros,
+    required this.bytes,
+    required this.snapshot,
+  });
+  final int? length;
+  final int? modifiedMicros;
+  final Uint8List? bytes;
+  final ResourceCatalogSnapshot snapshot;
 }
 
 // Keep this closure outside the repository scope, just like catalog work.

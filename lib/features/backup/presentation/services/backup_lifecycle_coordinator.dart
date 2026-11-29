@@ -9,6 +9,7 @@ final class BackupLifecycleCoordinator {
   BackupLifecycleCoordinator({
     required this.reloadApplication,
     BackupWriterLifecycleRegistry? registry,
+    this.drainStorage,
   }) : registry = registry ?? BackupWriterLifecycleRegistry();
 
   final BackupWriterLifecycleRegistry registry;
@@ -17,6 +18,7 @@ final class BackupLifecycleCoordinator {
   /// before throwing. The registry retains them until their accepted I/O settles
   /// and retires them; a retry must not expose or reuse that discarded subtree.
   final BackupLifecycleAction reloadApplication;
+  final BackupLifecycleAction? drainStorage;
   Future<void>? _reloadInFlight;
   bool _reloaded = false;
 
@@ -34,7 +36,17 @@ final class BackupLifecycleCoordinator {
   Future<BackupWriterLease> quiesce() async {
     final lease = await registry.quiesce();
     _reloaded = false;
-    return lease;
+    try {
+      await drainStorage?.call();
+      return lease;
+    } catch (_) {
+      try {
+        await lease.release();
+      } catch (_) {
+        // The registry retains the lease so the shell can retry recovery.
+      }
+      rethrow;
+    }
   }
 
   /// Called by BackupViewModel.onRestored. Retained here so shell recovery after

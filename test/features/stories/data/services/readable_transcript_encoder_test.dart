@@ -12,9 +12,9 @@ void main() {
   test('hidden deleted and draft excluded, literal markup and macros remain', () {
     final session = ChatSession.fromSnapshot(storageSnapshot())..opening = 'raw {{char}} <div>'
       ..draft = 'private draft';
-    session.turns[0] = const ChatTurn(id: 'turn-one', userText: 'hidden secret',
+    session.updateTurn(session.turns.single.id, (_) => const ChatTurn(id: 'turn-one', userText: 'hidden secret',
       assistantText: '```\nvisible raw\n```', status: ChatTurnStatus.stopped,
-      userVisibility: ChatMessageVisibility.hidden, assistantVisibility: ChatMessageVisibility.folded);
+      userVisibility: ChatMessageVisibility.hidden, assistantVisibility: ChatMessageVisibility.folded));
     for (final format in ReadableTranscriptFormat.values) {
       final text = utf8.decode(ReadableTranscriptEncoder.encode(session.snapshot(), format));
       expect(text, contains('raw {{char}} <div>'));

@@ -6,18 +6,19 @@ import 'package:crypto/crypto.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_mapper.dart';
 import 'package:nyx/features/tavern_kernel/data/services/message_api_mapper.dart';
 
-import '../../domain/models/chat_resource_selection.dart';
-
 import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_reply.dart';
+import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/models/chat_message_stream.dart';
+import '../../domain/repositories/card_storage_repository.dart';
 import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/message_api/message_api_failure.dart';
 import '../../domain/services/message_api/message_api_patch.dart';
@@ -94,7 +95,12 @@ final class ChatCardScriptHost {
     this.onGenerationRequest,
     this._generationCoordinator,
     this._enableStructuralWrites = false,
+    this._enableWorldbookWrites = false,
     this.onResourcesChanged,
+    this.storageRepository,
+    this.onSlashSend,
+    this.onSlashTrigger,
+    this.prepareTimeout = const Duration(seconds: 5),
   }) : _session = chat.currentSession,
        _token = chat.captureSettings();
 
@@ -103,6 +109,18 @@ final class ChatCardScriptHost {
   final bool Function() _isAuthorized;
   final ChatSession? _session;
   final ChatSessionSettingsToken? _token;
+  final CardStorageRepository? storageRepository;
+  final Future<bool> Function(String text)? onSlashSend;
+  final Future<bool> Function()? onSlashTrigger;
+  final Duration prepareTimeout;
+  static int _nextStorageEpoch = 0;
+  final int _storageEpoch = ++_nextStorageEpoch;
+  Map<String, String> _localStorage = const {};
+  Future<void>? _storagePreparation;
+  Future<void> _storageWrites = Future<void>.value();
+  int _storageRevision = 0;
+  bool _storageReady = false;
+  bool _storageNeedsReset = true;
 
   /// Reserved for future approved UI wiring; never invoked by this host.
   final Future<Object?> Function(String method, Map<String, Object?> params)?
@@ -111,6 +129,7 @@ final class ChatCardScriptHost {
   /// Owned by this activation; [dispose] closes pending approvals and jobs.
   final ChatCardGenerationHost? _generationCoordinator;
   final bool _enableStructuralWrites;
+  final bool _enableWorldbookWrites;
   final _requests = <_CardScriptRequestLease>{};
   final _receipts = <(String, String), ({String digest, int revision})>{};
   bool _writing = false;
@@ -122,7 +141,30 @@ final class ChatCardScriptHost {
   ChatCardWorldbookReader? _worldbookReader;
   Future<void>? _worldbookPreparation;
   bool _worldbooksInvalidated = false;
+  int _worldbookUpdatesInFlight = 0;
   bool _listeningForSelection = false;
+  /// 从 nyx.sqlite 预读取当前会话的卡片 localStorage 快照，供首帧同步注入。
+  Future<void> prepareStorage() => _storagePreparation ??= _prepareStorage();
+
+  Future<void> _prepareStorage() async {
+    if (!_current()) return;
+    final repo = storageRepository;
+    final session = _session;
+    if (repo == null || session == null) return;
+    try {
+      final loaded = await repo
+          .readAll(session.id)
+          .timeout(const Duration(seconds: 3));
+      if (_current()) {
+        _localStorage = Map<String, String>.unmodifiable(loaded);
+        _storageReady = true;
+        _storageNeedsReset = false;
+      }
+    } on Object {
+      // 展示可以继续，写入必须等到权威读取成功，不能把读失败伪装为空表。
+      _storageNeedsReset = true;
+    }
+  }
 
   bool _current([bool Function()? requestCurrent]) {
     final token = _token;
@@ -144,10 +186,10 @@ final class ChatCardScriptHost {
 
   /// Preloads discovery only. A missing catalog, a failed read or a timeout
   /// cannot prevent an otherwise authorized card from loading.
-  Future<void> prepareWorldbooks() =>
-      _worldbookPreparation ??= _prepareWorldbooks();
+  Future<void> prepareWorldbooks({Duration? timeout}) =>
+      _worldbookPreparation ??= _prepareWorldbooks(timeout ?? prepareTimeout);
 
-  Future<void> _prepareWorldbooks() async {
+  Future<void> _prepareWorldbooks(Duration timeout) async {
     if (!_current()) return;
     final session = _session!;
     final repository = chat.resources;
@@ -174,7 +216,7 @@ final class ChatCardScriptHost {
         selection: selection,
         isCurrent: scopeCurrent,
         requestCurrent: () => pending,
-      ).timeout(const Duration(seconds: 5));
+      ).timeout(timeout);
       if (scopeCurrent()) _worldbookReader = reader;
     } on Object {
       // The detached catalog is optional. Do not publish partial or late data.
@@ -188,10 +230,34 @@ final class ChatCardScriptHost {
   }
 
   void _invalidateWorldbooks() {
-    if (!_current() || _worldbooksInvalidated) return;
+    if (!_current() || _worldbooksInvalidated || _worldbookUpdatesInFlight > 0) {
+      return;
+    }
     _worldbooksInvalidated = true;
     _worldbookReader = null;
     onResourcesChanged?.call();
+  }
+  Future<ChatCardWorldbookReader> _requireWorldbookReader(
+    bool Function() requestCurrent,
+  ) async {
+    _check(requestCurrent);
+    final existing = _worldbookReader;
+    if (existing != null &&
+        !_worldbooksInvalidated &&
+        _worldbookScopeCurrent?.call() == true) {
+      return existing;
+    }
+    if (_worldbookPreparation == null && !_worldbooksInvalidated) {
+      throw StateError('unavailable');
+    }
+    await _worldbookPreparation;
+    _check(requestCurrent);
+    if (_worldbooksInvalidated) throw StateError('stale');
+    final reader = _worldbookReader;
+    if (reader == null || _worldbookScopeCurrent?.call() != true) {
+      throw StateError('unavailable');
+    }
+    return reader;
   }
 
   /// Permanently ends this activation, including catalog observation and reads.
@@ -210,6 +276,13 @@ final class ChatCardScriptHost {
       _listeningForSelection = false;
       chat.removeListener(_checkWorldbookSelection);
     }
+  }
+
+  /// Revoke synchronously, then drain accepted persistence work before its owner
+  /// retires the repository. Queued work rechecks revocation before any IO.
+  Future<void> close() {
+    dispose();
+    return _storageWrites;
   }
 
   Map<String, Object?> _worldbookSnapshot() {
@@ -265,10 +338,7 @@ final class ChatCardScriptHost {
             (revision is! String || revision.length > 128))) {
       throw StateError('invalid');
     }
-    final reader = _worldbookReader;
-    if (reader == null || _worldbookScopeCurrent?.call() != true) {
-      throw StateError('unavailable');
-    }
+    final reader = await _requireWorldbookReader(requestCurrent);
     try {
       final Object entries = paged
           ? await reader.getWorldbookPage(
@@ -286,6 +356,182 @@ final class ChatCardScriptHost {
       return entries;
     } on KernelFailure catch (failure) {
       throw StateError(failure.code.name);
+    }
+  }
+
+  Future<Object?> _replaceWorldbook(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'name', 'entries'});
+    final name = params['name'];
+    final rawEntries = params['entries'];
+    if (name is! String ||
+        !ChatCardWorldbookReader.isValidName(name) ||
+        rawEntries is! List) {
+      throw StateError('invalid');
+    }
+    final reader = await _requireWorldbookReader(requestCurrent);
+    final book = reader.bookForName(name);
+    final repository = chat.resources;
+    if (book == null || repository == null) {
+      throw StateError('unavailable');
+    }
+    final baseline = KernelResourceDtoMapper.worldbookEntries(book);
+    final byUid = <int, Map<String, Object?>>{};
+    final unmatchedByName = <String, Map<String, Object?>>{};
+    final incomingList = <Map<String, Object?>>[];
+    for (final item in rawEntries) {
+      if (item is! Map) continue;
+      final map = Map<String, Object?>.from(item);
+      incomingList.add(map);
+      final rawUid = map['uid'];
+      final int? uid = rawUid is int
+          ? rawUid
+          : (rawUid is num && rawUid.isFinite && rawUid == rawUid.truncateToDouble()
+                ? rawUid.toInt()
+                : null);
+      if (uid != null) {
+        byUid[uid] = map;
+      } else {
+        final title = map['name'] ?? map['comment'];
+        if (title is String && title.isNotEmpty) {
+          unmatchedByName.putIfAbsent(title, () => map);
+        }
+      }
+    }
+    var changed = false;
+    final matchedIncoming = Set<Map<String, Object?>>.identity();
+    final updatedEntries = <WorldbookEntry>[];
+    for (var i = 0; i < book.entries.length; i++) {
+      final old = book.entries[i];
+      final uid = baseline[i]['uid'] as int;
+      final incoming = byUid[uid] ?? unmatchedByName[old.name];
+      if (incoming == null) {
+        changed = true;
+        continue;
+      }
+      matchedIncoming.add(incoming);
+      var next = old;
+      final nextEnabled = incoming['enabled'];
+      if (nextEnabled is bool && nextEnabled != next.enabled) {
+        next = next.copyWith(enabled: nextEnabled);
+        changed = true;
+      }
+      final nextContent = incoming['content'];
+      if (nextContent is String) {
+        final cleanContent = nextContent.replaceAll('\u0000', '');
+        if (cleanContent != next.content) {
+          next = next.copyWith(content: cleanContent);
+          changed = true;
+        }
+      }
+      final nextTitle = incoming['name'] ?? incoming['comment'];
+      if (nextTitle is String) {
+        final cleanTitle = nextTitle.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
+        final boundedTitle = cleanTitle.length > 96 ? cleanTitle.substring(0, 96) : cleanTitle;
+        if (boundedTitle.isNotEmpty && boundedTitle != next.name) {
+          next = next.copyWith(name: boundedTitle);
+          changed = true;
+        }
+      }
+      final rawKeys = incoming['keys'] ?? incoming['key'];
+      if (rawKeys is List) {
+        final dedup = <String>[];
+        for (final k in rawKeys) {
+          if (k is! String) continue;
+          final clean = k.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
+          if (clean.isNotEmpty && clean.length <= 256 && !dedup.contains(clean)) {
+            dedup.add(clean);
+          }
+        }
+        if (dedup.join('\u0000') != next.keys.join('\u0000')) {
+          next = next.copyWith(keys: dedup);
+          changed = true;
+        }
+      }
+      final rawType = incoming['type'];
+      if (rawType is String) {
+        final isConstant = rawType == 'constant';
+        if (isConstant != next.constant) {
+          next = next.copyWith(constant: isConstant);
+          changed = true;
+        }
+      }
+      updatedEntries.add(next);
+    }
+    for (final incoming in incomingList) {
+      if (matchedIncoming.contains(incoming)) continue;
+      final title = incoming['name'] ?? incoming['comment'];
+      final content = incoming['content'];
+      if (content is! String && title is! String) continue;
+      final rawTitle = title is String
+          ? title.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim()
+          : '';
+      final safeTitle = rawTitle.length > 96 ? rawTitle.substring(0, 96) : rawTitle;
+      final rawKeys = incoming['keys'] ?? incoming['key'];
+      final dedupKeys = <String>[];
+      if (rawKeys is List) {
+        for (final k in rawKeys) {
+          if (k is! String) continue;
+          final clean = k.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim();
+          if (clean.isNotEmpty && clean.length <= 256 && !dedupKeys.contains(clean)) {
+            dedupKeys.add(clean);
+          }
+        }
+      }
+      final rawPos = incoming['position'];
+      final posType = rawPos is Map ? rawPos['type'] : rawPos;
+      final position = switch (posType) {
+        'after_character_definition' => WorldbookPosition.afterCharacter,
+        'before_example_messages' => WorldbookPosition.examplesTop,
+        'after_example_messages' => WorldbookPosition.examplesBottom,
+        'at_depth' => WorldbookPosition.atDepth,
+        _ => WorldbookPosition.beforeCharacter,
+      };
+      final rawOrder = incoming['order'] ?? (rawPos is Map ? rawPos['order'] : null);
+      final rawDepth = incoming['depth'] ?? (rawPos is Map ? rawPos['depth'] : null);
+      final safeOrder = rawOrder is num && rawOrder.isFinite
+          ? rawOrder.toInt().clamp(0, WorldbookEntry.maxOrder)
+          : WorldbookEntry.defaultOrder;
+      final safeDepth = rawDepth is num && rawDepth.isFinite
+          ? rawDepth.toInt().clamp(0, WorldbookEntry.maxDepth)
+          : WorldbookEntry.defaultDepth;
+      updatedEntries.add(
+        WorldbookEntry(
+          id: 'wb-card-${newOpaqueId()}',
+          name: safeTitle,
+          keys: dedupKeys,
+          content: content is String ? content.replaceAll('\u0000', '') : '',
+          constant: incoming['type'] == 'constant' || incoming['constant'] == true,
+          enabled: incoming['enabled'] != false,
+          order: safeOrder,
+          position: position,
+          depth: safeDepth,
+        ),
+      );
+      changed = true;
+    }
+    if (!changed) return {'updated': false};
+    final updatedBook = book.copyWith(entries: updatedEntries);
+    _worldbookUpdatesInFlight++;
+    try {
+      final snapshot = await repository.update(updatedBook);
+      _check(requestCurrent);
+      final saved = snapshot.worldbooks
+          .where((candidate) => candidate.id == book.id)
+          .firstOrNull;
+      if (saved != null) {
+        reader.replaceCachedBook(name, saved);
+      }
+      return {'updated': true};
+    } on StateError {
+      rethrow;
+    } on Object {
+      throw StateError('unavailable');
+    } finally {
+      await Future<void>(() {});
+      _worldbookUpdatesInFlight--;
     }
   }
 
@@ -317,7 +563,16 @@ final class ChatCardScriptHost {
       // Use the persisted table, not a derived MVU projection that would be
       // replayed twice when a script replaces the chat table.
       'variables': {'chat': stream.chatVariables, 'character': ?character},
+      'localStorage': Map<String, String>.of(_localStorage),
+      'localStorageState': {
+        'epoch': _storageEpoch,
+        'revision': _storageRevision,
+        'ready': _storageReady,
+        'needsReset': _storageNeedsReset,
+      },
       'context': {
+        'chatId': session.id,
+        'characterId': session.character.id,
         'userName': session.macros.userName,
         'characterName': session.character.name,
         'worldbooks': _worldbookSnapshot(),
@@ -496,19 +751,255 @@ final class ChatCardScriptHost {
       case 'worldbook.get':
         if (requestCurrent == null) throw StateError('unavailable');
         return _getWorldbook(_safe(params), requestCurrent);
+      case 'worldbook.replace':
+        if (requestCurrent == null || !_enableWorldbookWrites) {
+          throw StateError('unavailable');
+        }
+        return _replaceWorldbook(params, requestCurrent);
       case 'worldbook.entries':
       case 'worldbook.character':
       case 'worldbook.settings':
         return _readWorldbooks(method, _safe(params), requestCurrent);
+      case 'storage.set':
+      case 'storage.remove':
+      case 'storage.clear':
+      case 'storage.reset':
+        return _handleStorage(method, params, requestCurrent);
+      case 'slash.trigger':
+        if (requestCurrent == null ||
+            (onSlashSend == null && onSlashTrigger == null)) {
+          throw StateError('unavailable');
+        }
+        return _handleSlashTrigger(
+          _safe(params),
+          messageIndex,
+          documentId,
+          requestCurrent,
+        );
       case 'generate.start':
       case 'generate.raw':
       case 'generate.cancel':
-      case 'slash.trigger':
         // A supplied callback is not UI approval or end-to-end cancellation.
         throw StateError('unavailable');
       default:
         throw StateError('unavailable');
     }
+  }
+
+  Future<Object?> _handleStorage(
+    String method,
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) {
+    if (requestCurrent == null) throw StateError('unavailable');
+    final frozen = Map<String, Object?>.of(params);
+    final next = _storageWrites.then(
+      (_) => _writeStorage(method, frozen, requestCurrent),
+    );
+    _storageWrites = next.then<void>((_) {}, onError: (Object _) {});
+    return next;
+  }
+
+  Future<Object?> _writeStorage(
+    String method,
+    Map<String, Object?> params,
+    bool Function()? requestCurrent,
+  ) async {
+    _check(requestCurrent);
+    final epoch = params['expectedEpoch'];
+    if (epoch is! int || epoch != _storageEpoch) throw StateError('stale');
+    await prepareStorage();
+    _check(requestCurrent);
+    final session = _session!;
+    final repo = storageRepository;
+    if (repo == null) throw StateError('unavailable');
+    if (method == 'storage.reset') {
+      _keys(params, const {'expectedEpoch'});
+      // A reset is serialized after all earlier writes, including a write whose
+      // reply was lost. Never unlock using the old in-memory table.
+      _storageNeedsReset = true;
+      try {
+        final loaded = await repo.readAll(session.id);
+        _check(requestCurrent);
+        _localStorage = Map<String, String>.unmodifiable(loaded);
+        _storageRevision++;
+        _storageReady = true;
+        _storageNeedsReset = false;
+        return {
+          'entries': Map<String, String>.of(_localStorage),
+          'revision': _storageRevision,
+          'ready': true,
+          'needsReset': false,
+        };
+      } on Object {
+        _storageNeedsReset = true;
+        rethrow;
+      }
+    }
+    if (!_storageReady || _storageNeedsReset) {
+      throw StateError('storage_needs_reset');
+    }
+    final revision = params['expectedRevision'];
+    if (revision is! int || revision != _storageRevision) {
+      throw StateError('stale');
+    }
+    final map = Map<String, String>.of(_localStorage);
+    final Future<void> Function() persist;
+    switch (method) {
+      case 'storage.set':
+        _keys(params, const {'key', 'value', 'expectedEpoch', 'expectedRevision'});
+        final key = params['key'];
+        final value = params['value'];
+        if (key is! String || value is! String || key.isEmpty) {
+          throw StateError('invalid');
+        }
+        map[key] = value;
+        persist = () => repo.setItem(session.id, key, value);
+      case 'storage.remove':
+        _keys(params, const {'key', 'expectedEpoch', 'expectedRevision'});
+        final key = params['key'];
+        if (key is! String || key.isEmpty) throw StateError('invalid');
+        map.remove(key);
+        persist = () => repo.removeItem(session.id, key);
+      case 'storage.clear':
+        _keys(params, const {'expectedEpoch', 'expectedRevision'});
+        map.clear();
+        persist = () => repo.clear(session.id);
+      default:
+        throw StateError('unavailable');
+    }
+    try {
+      await persist();
+      _check(requestCurrent);
+      _localStorage = Map<String, String>.unmodifiable(map);
+      _storageRevision++;
+      return {'ok': true, 'revision': _storageRevision};
+    } on Object {
+      // Persistence may have committed before cancellation/error. Freeze the
+      // mirror until reset reads the actual store instead of guessing rollback.
+      _storageNeedsReset = true;
+      rethrow;
+    }
+  }
+
+  Future<Object?> _handleSlashTrigger(
+    Map<String, Object?> params,
+    int sourceIndex,
+    String documentId,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'command'});
+    final raw = params['command'];
+    if (raw is! String || raw.trim().isEmpty || raw.length > 65536) {
+      throw StateError('invalid');
+    }
+    final segments = _splitSlashPipeline(raw);
+    final stagedVars = <String, Object?>{};
+    String? sendText;
+    var wantsTrigger = false;
+    var pipe = '';
+    final session = _session!;
+    final currentVars = Map<String, Object?>.of(
+      session.messageStream.chatVariables,
+    );
+    for (final segment in segments) {
+      final trimmed = segment.trim();
+      if (trimmed.isEmpty) continue;
+      final match = RegExp(r'^/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$')
+          .firstMatch(trimmed);
+      if (match == null) continue;
+      final cmd = match.group(1)!.toLowerCase();
+      final rest = (match.group(2) ?? '').trim();
+      switch (cmd) {
+        case 'setvar' || 'setchatvar':
+          final kv = _parseSetVar(rest);
+          if (kv != null) {
+            final val = kv.$2 == '{{pipe}}' ? pipe : kv.$2;
+            stagedVars[kv.$1] = val;
+            currentVars[kv.$1] = val;
+            pipe = val;
+          }
+        case 'getvar' || 'getchatvar':
+          final key = _unquote(rest.replaceFirst(RegExp(r'^key='), '').trim());
+          final v = currentVars[key];
+          pipe = v == null ? '' : v.toString();
+        case 'pass' || 'return' || 'echo':
+          pipe = rest.isEmpty ? pipe : _unquote(rest);
+        case 'send' || 'sendas' || 'sys':
+          final text = rest.isEmpty ? pipe : rest.replaceAll(r'\|', '|');
+          if (text.trim().isNotEmpty) sendText = text.trim();
+        case 'trigger':
+          wantsTrigger = true;
+      }
+    }
+    if (stagedVars.isNotEmpty) {
+      final stream = session.messageStream;
+      final next = stream.copyWith(
+        chatMetadata: {...stream.chatMetadata, 'variables': currentVars},
+      );
+      await chat.commitCardScriptStream(
+        next,
+        expectedRevision: session.revision,
+        isCurrent: () => _current(requestCurrent),
+      );
+      _check(requestCurrent);
+    }
+    if (sendText != null) {
+      final sender = onSlashSend;
+      if (sender == null) throw StateError('unavailable');
+      await sender(sendText);
+      return '';
+    }
+    if (wantsTrigger) {
+      final trigger = onSlashTrigger;
+      if (trigger == null) throw StateError('unavailable');
+      await trigger();
+      return '';
+    }
+    return pipe;
+  }
+
+  static List<String> _splitSlashPipeline(String source) {
+    final segments = <String>[];
+    var start = 0;
+    var inQuote = false;
+    for (var i = 0; i < source.length; i++) {
+      final ch = source[i];
+      if (ch == r'\' && i + 1 < source.length) {
+        i++;
+        continue;
+      }
+      if (ch == '"') {
+        inQuote = !inQuote;
+      } else if (ch == '|' && !inQuote) {
+        segments.add(source.substring(start, i));
+        if (i + 1 < source.length && source[i + 1] == '|') i++;
+        start = i + 1;
+      }
+    }
+    segments.add(source.substring(start));
+    return segments;
+  }
+
+  static (String, String)? _parseSetVar(String rest) {
+    final keyMatch = RegExp(r'^key=(?:"([^"\\]*)"|(\S+))(?:\s+([\s\S]*))?$')
+        .firstMatch(rest);
+    if (keyMatch == null) return null;
+    final key = (keyMatch.group(1) ?? keyMatch.group(2) ?? '').trim();
+    if (key.isEmpty) return null;
+    var val = (keyMatch.group(3) ?? '').trim();
+    if (val.startsWith('value=')) val = val.substring('value='.length);
+    return (key, _unquote(val));
+  }
+
+  static String _unquote(String raw) {
+    if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+      return raw
+          .substring(1, raw.length - 1)
+          .replaceAll(r'\"', '"')
+          .replaceAll(r'\|', '|');
+    }
+    return raw.replaceAll(r'\|', '|');
   }
 
   Future<Object?> _readWorldbooks(
@@ -566,14 +1057,55 @@ final class ChatCardScriptHost {
     }
     final repository = chat.resources;
     if (repository == null) throw StateError('unavailable');
+    if (_worldbooksInvalidated || _worldbookScopeCurrent?.call() == false) {
+      throw StateError('stale');
+    }
     try {
+      if (_worldbookPreparation != null) {
+        await _worldbookPreparation;
+        _check(requestCurrent);
+        if (_worldbooksInvalidated || _worldbookScopeCurrent?.call() != true) {
+          throw StateError('stale');
+        }
+      }
+      final cachedReader =
+          _worldbookReader != null && _worldbookScopeCurrent?.call() == true
+          ? _worldbookReader
+          : null;
+      if (cachedReader != null && method == 'worldbook.entries') {
+        final book = cachedReader.bookForName(params['name'] as String);
+        if (book != null) {
+          final entries = _lorebookEntries(book);
+          await Future<void>(() {});
+          _check(requestCurrent);
+          if (_worldbookScopeCurrent?.call() != true) throw StateError('stale');
+          final filter = options['filter'];
+          if (filter is Map<String, Object?>) {
+            return ChatCardWorldbookReader.copyEntries(
+              entries
+                  .where(
+                    (entry) => filter.entries.every(
+                      (condition) =>
+                          entry.containsKey(condition.key) &&
+                          jsonEncode(_canonical(entry[condition.key])) ==
+                              jsonEncode(_canonical(condition.value)),
+                    ),
+                  )
+                  .toList(),
+            );
+          }
+          return ChatCardWorldbookReader.copyEntries(entries);
+        }
+      }
       final catalog = await repository.loadForCharacter(
         characterId: session.character.id,
         presetId: selection.presetId,
         useDefaultPreset: selection.presetMode == ChatPresetMode.inherit,
       );
+      await Future<void>(() {});
       _check(requestCurrent);
-      if (session.resources != selection ||
+      if (_worldbooksInvalidated ||
+          session.resources != selection ||
           session.worldbookSettings != settings) {
         throw StateError('stale');
       }
@@ -605,7 +1137,7 @@ final class ChatCardScriptHost {
       final entries = _lorebookEntries(matches.single);
       final filter = options['filter'];
       if (filter is Map<String, Object?>) {
-        return KernelProtocol.copyJson(
+        return ChatCardWorldbookReader.copyEntries(
           entries
               .where(
                 (entry) => filter.entries.every(
@@ -618,7 +1150,7 @@ final class ChatCardScriptHost {
               .toList(),
         );
       }
-      return KernelProtocol.copyJson(entries);
+      return ChatCardWorldbookReader.copyEntries(entries);
     } on StateError {
       rethrow;
     } on Object {
@@ -1163,8 +1695,7 @@ final class ChatCardScriptHost {
 final class _CardScriptRequestLease {
   _CardScriptRequestLease(this._native, this._activationCurrent)
     : _lifetime = _native.deadline.difference(DateTime.now()) {
-    _timer = Timer(_lifetime, revoke);
-    // The native signal may be document long. Drop its reference to a
+    _timer = Timer(_lifetime.isNegative ? Duration.zero : _lifetime, revoke);
     // finished request and its host without waiting for the document to end.
     void Function()? notify = revoke;
     _detach = () => notify = null;

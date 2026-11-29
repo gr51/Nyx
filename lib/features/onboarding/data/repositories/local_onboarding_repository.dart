@@ -1,6 +1,7 @@
 // 在应用文档目录中读取并原子写入首次引导完成标记。
 import 'dart:io';
 
+import 'package:nyx/core/storage/app_state_layout.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../domain/repositories/onboarding_repository.dart';
@@ -16,7 +17,7 @@ final class LocalOnboardingRepository implements OnboardingRepository {
 
   Future<Directory> _root() async {
     final documents = await _documentsDirectory();
-    return Directory.fromUri(documents.uri.resolve('app-state-v1/'));
+    return Directory.fromUri(documents.uri.resolve('$appStateDirectoryName/'));
   }
 
   File _marker(Directory directory) =>

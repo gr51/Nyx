@@ -20,8 +20,9 @@ import 'chat_appearance_overrides.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
-import 'chat_message_visibility.dart';
+import 'chat_message_record.dart';
 import 'chat_message_stream.dart';
+import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_reply.dart';
 import 'chat_request_budget.dart';
@@ -72,7 +73,7 @@ final class ChatSession {
       failure = snapshot.failure {
     _messageStream = snapshot.messageStream;
     _variableBase = _messageStream!.chatVariables;
-    turns.addAll(snapshot.turns);
+    _turns.addAll(snapshot.turns);
     routingCursors = snapshot.routingCursors;
   }
 
@@ -97,7 +98,8 @@ final class ChatSession {
   WorldbookTimingCheckpoint? worldbookTiming;
   ChatWorldbookSettings worldbookSettings;
   List<ChatPluginGrant> pluginGrants = const [];
-  final List<ChatTurn> turns = [];
+  final List<ChatTurn> _turns = [];
+  List<ChatTurn> get turns => List.unmodifiable(_turns);
   ChatMessageStream? _messageStream;
   Map<String, Object?> _variableBase = const {};
   final _mvu = ChatMvuState();
@@ -120,7 +122,9 @@ final class ChatSession {
 
   /// 把本次成功生成的片段和正文放进同一文档；保留旧授权，不跨越中断或导入的前缀。
   void releaseReplyVariables(ChatTurn completed, {required String prefix}) {
-    if (!identical(turns.lastOrNull, completed) ||
+    if (turns.isEmpty ||
+        turns.last.id != completed.id ||
+        turns.last.selectedReply != completed.selectedReply ||
         completed.status != ChatTurnStatus.complete) {
       return;
     }
@@ -142,29 +146,66 @@ final class ChatSession {
     )) {
       return;
     }
-    turns[turns.length - 1] = completed.replaceReply(
+    updateTurn(turns.last.id, (_) => completed.replaceReply(
       selected.withMvuRanges([...ranges, range]),
-    );
+    ));
   }
 
-  /// The persistent stream, reconciled with edits made through the legacy UI.
+  /// 唯一消息流真相：无 stream 时从只读 turns 投影构造，绝不双向缝合。
   ChatMessageStream get messageStream {
-    final previous = _messageStream;
-    return _messageStream = previous == null
-        ? ChatMessageStream.fromTurns(
-            opening: opening,
-            openingVisibility: openingVisibility,
-            turns: turns,
-            characterName: character.name,
-            createdAt: createdAt,
-          )
-        : previous.reconcile(
-            opening: opening,
-            openingVisibility: openingVisibility,
-            turns: turns,
-            characterName: character.name,
-            createdAt: createdAt,
-          );
+    final stored = _messageStream;
+    if (stored == null) {
+      return _messageStream = ChatMessageStream.fromTurns(
+        opening: opening,
+        openingVisibility: openingVisibility,
+        turns: turns,
+        characterName: character.name,
+        createdAt: createdAt,
+      );
+    }
+    // 旧 UI 合同直接改 opening/openingVisibility；同步进已物化 stream 的开场记录。
+    final openingRecord = stored.opening;
+    final isDeleted = openingVisibility == ChatMessageVisibility.deleted;
+    final isHidden = !openingVisibility.includedInHistory;
+    final targetMes = isDeleted ? '' : opening;
+    if (openingRecord == null) {
+      if (opening.isEmpty && openingVisibility == ChatMessageVisibility.visible) {
+        return stored;
+      }
+      final record = ChatMessageRecord(
+        id: 'msg-opening',
+        role: ChatMessageRole.assistant,
+        name: character.name,
+        hidden: isHidden,
+        mes: targetMes,
+        createdAt: createdAt,
+      );
+      return _messageStream = stored.copyWith(
+        messages: [record, ...stored.messages],
+        openingMessageId: record.id,
+        openingVisibility: openingVisibility,
+      );
+    }
+    final becameDeleted =
+        isDeleted && stored.openingVisibility != ChatMessageVisibility.deleted;
+    final needsOpeningSync =
+        stored.openingVisibility != openingVisibility ||
+        openingRecord.hidden != isHidden ||
+        openingRecord.mes != targetMes;
+    if (!needsOpeningSync) return stored;
+    return _messageStream = stored.copyWith(
+      openingVisibility: openingVisibility,
+      messages: [
+        for (final record in stored.messages)
+          record.id == stored.openingMessageId
+              ? record.withLegacyText(
+                  targetMes,
+                  hidden: isHidden,
+                  deleted: becameDeleted || isDeleted,
+                )
+              : record,
+      ],
+    );
   }
 
   /// Replaces canonical messages and refreshes the compatibility projection.
@@ -176,10 +217,175 @@ final class ChatSession {
     _messageStream = stream;
     opening = stream.opening?.mes ?? '';
     openingVisibility = stream.openingVisibility;
-    turns
+    _turns
       ..clear()
       ..addAll(stream.projectTurns());
     _openingText = null;
+  }
+
+  void updateTurn(String turnId, ChatTurn Function(ChatTurn) mutation) {
+    final stream = messageStream;
+    final index = stream.turnLinks.indexWhere((link) => link.state.id == turnId);
+    if (index == -1) return;
+
+    final link = stream.turnLinks[index];
+    // 传入完整投影（含正文），而非 link.state 里被剥空文本的骨架。
+    final currentTurn = turns[index];
+    final updatedTurn = mutation(currentTurn);
+
+    final eraseUser =
+        updatedTurn.userVisibility == ChatMessageVisibility.deleted &&
+        link.state.userVisibility != ChatMessageVisibility.deleted;
+    final eraseAssistant =
+        updatedTurn.assistantVisibility == ChatMessageVisibility.deleted &&
+        link.state.assistantVisibility != ChatMessageVisibility.deleted;
+
+    final userHidden = !updatedTurn.userVisibility.includedInHistory;
+    final assistantHidden = !updatedTurn.assistantVisibility.includedInHistory;
+    final userText = eraseUser ? '' : updatedTurn.userText;
+    final swipes = eraseAssistant
+        ? const ['']
+        : [for (final reply in updatedTurn.replies) reply.text];
+    final swipeId = eraseAssistant ? 0 : updatedTurn.selectedReply;
+
+    final messages = <ChatMessageRecord>[
+      for (final record in stream.messages)
+        if (record.id == link.userMessageId)
+          record.withLegacyText(
+            userText,
+            hidden: userHidden,
+            deleted: eraseUser,
+          )
+        else if (record.id == link.assistantMessageId)
+          ChatMessageRecord(
+            id: record.id,
+            role: record.role,
+            name: record.name,
+            hidden: assistantHidden,
+            mes: swipes[swipeId],
+            createdAt: record.createdAt,
+            swipes: swipes,
+            swipeId: swipeId,
+            variables: eraseAssistant
+                ? const []
+                : record.variables.take(swipes.length).toList(),
+            swipeInfo: eraseAssistant
+                ? const []
+                : record.swipeInfo.take(swipes.length).toList(),
+            extra: record.extra,
+          )
+        else
+          record,
+    ];
+    final currentLinks = List<ChatTurnLink>.of(stream.turnLinks);
+    currentLinks[index] = ChatTurnLink(
+      state: updatedTurn,
+      userMessageId: link.userMessageId,
+      assistantMessageId: link.assistantMessageId,
+    );
+    replaceMessageStream(stream.copyWith(
+      messages: messages,
+      turnLinks: currentLinks,
+    ));
+  }
+
+  /// 通过唯一的 stream 写入口追加一个待定回合；调用方仍拥有修订与保存调度。
+  void appendTurn(ChatTurn turn) {
+    final stream = messageStream;
+    final fresh = ChatMessageStream.fromTurns(
+      opening: '',
+      openingVisibility: stream.openingVisibility,
+      turns: [turn],
+      characterName: character.name,
+      createdAt: createdAt,
+    );
+    // 取 fresh 中除开场白外的 user/assistant 记录，按 stream 现有消息之后追加。
+    final appended = fresh.messages
+        .where((message) => message.id != fresh.openingMessageId)
+        .toList();
+    replaceMessageStream(stream.copyWith(
+      messages: [...stream.messages, ...appended],
+      turnLinks: [...stream.turnLinks, ...fresh.turnLinks],
+    ));
+  }
+
+  void removeTurn(String turnId) {
+    final stream = messageStream;
+    final link = stream.turnLinks
+        .firstWhere((item) => item.state.id == turnId, orElse: () => throw StateError('stale'));
+    final messages = [
+      for (final message in stream.messages)
+        if (message.id != link.userMessageId && message.id != link.assistantMessageId) message,
+    ];
+    replaceMessageStream(stream.copyWith(
+      messages: messages,
+      turnLinks: [
+        for (final item in stream.turnLinks)
+          if (item.state.id != turnId) item,
+      ],
+    ));
+  }
+
+  /// 通过唯一的 stream 写入口追加多个回合；调用方仍拥有修订与保存调度。
+  void appendTurns(Iterable<ChatTurn> added) {
+    var stream = messageStream;
+    for (final turn in added) {
+      final fresh = ChatMessageStream.fromTurns(
+        opening: '',
+        openingVisibility: stream.openingVisibility,
+        turns: [turn],
+        characterName: character.name,
+        createdAt: createdAt,
+      );
+      final appended = fresh.messages
+          .where((message) => message.id != fresh.openingMessageId)
+          .toList();
+      stream = stream.copyWith(
+        messages: [...stream.messages, ...appended],
+        turnLinks: [...stream.turnLinks, ...fresh.turnLinks],
+      );
+    }
+    replaceMessageStream(stream);
+  }
+
+  void insertTurn(int index, ChatTurn turn) {
+    final stream = messageStream;
+    final fresh = ChatMessageStream.fromTurns(
+      opening: '',
+      openingVisibility: stream.openingVisibility,
+      turns: [turn],
+      characterName: character.name,
+      createdAt: createdAt,
+    );
+    final inserted = fresh.messages
+        .where((message) => message.id != fresh.openingMessageId)
+        .toList();
+    // 计算插入点：第 index 个 link 的 user 记录之前；越界时追加尾部。
+    final linkCount = stream.turnLinks.length;
+    final anchor = index < linkCount
+        ? stream.indexOfId(stream.turnLinks[index].userMessageId)
+        : stream.messages.length;
+    final safeAnchor = anchor < 0 ? stream.messages.length : anchor;
+    // 插入点按 user 记录位置：新 link 落在锚点之前的链接之后；越界时追加尾部。
+    final links = <ChatTurnLink>[];
+    var insertedDone = false;
+    for (final link in stream.turnLinks) {
+      if (!insertedDone &&
+          stream.indexOfId(link.userMessageId) >= safeAnchor) {
+        links.addAll(fresh.turnLinks);
+        insertedDone = true;
+      }
+      links.add(link);
+    }
+    if (!insertedDone) links.addAll(fresh.turnLinks);
+    replaceMessageStream(stream.copyWith(
+      messages: [
+        ...stream.messages.take(safeAnchor),
+        ...inserted,
+        ...stream.messages.skip(safeAnchor),
+      ],
+      turnLinks: links,
+    ));
   }
 
   List<ChatRoutingCursor> routingCursors = const [];

@@ -1,5 +1,8 @@
 // 管理工坊与会话记忆设置、条目写入和待用户确认的摘要草稿。
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 
@@ -8,7 +11,8 @@ import '../../domain/models/memory_settings.dart';
 import '../../domain/models/memory_summary_draft.dart';
 import '../../domain/repositories/memory_repository.dart';
 
-final class MemorySettingsViewModel extends ChangeNotifier {
+final class MemorySettingsViewModel extends ChangeNotifier
+    implements BackupWriterLifecycleOwner {
   MemorySettingsViewModel(this._repository, {this.sessionId});
 
   static const _entrySaveFailure = '保存会话记忆条目失败。';
@@ -17,6 +21,8 @@ final class MemorySettingsViewModel extends ChangeNotifier {
   final String? sessionId;
   Future<void> _writes = Future<void>.value();
   bool _disposed = false;
+  bool _paused = false;
+  bool _retired = false;
   bool _loading = false;
   bool _hasData = false;
   bool _resetting = false;
@@ -32,6 +38,7 @@ final class MemorySettingsViewModel extends ChangeNotifier {
   String? _summaryError;
   ChatFailureKind? _summaryFailure;
   bool _savingSummary = false;
+  Future<void>? _summarySave;
 
   bool get isSession => sessionId != null;
   bool get loading => _loading;
@@ -40,8 +47,14 @@ final class MemorySettingsViewModel extends ChangeNotifier {
   bool get showsInjectionSettings =>
       !isSession || _repository is SessionMemoryRepository;
   bool get _canEdit =>
-      _hasData && !_disposed && !_loading && !_resetting &&
-      !_savingSummary && _error == null;
+      _hasData &&
+      !_disposed &&
+      !_paused &&
+      !_retired &&
+      !_loading &&
+      !_resetting &&
+      !_savingSummary &&
+      _error == null;
   bool get canEditInjection => _canEdit && showsInjectionSettings;
   bool get canEditEntries => _canEdit && isSession;
   String? get error => _error;
@@ -58,7 +71,7 @@ final class MemorySettingsViewModel extends ChangeNotifier {
       canEditEntries && _summaryDraft != null && _summaryText.trim().isNotEmpty;
 
   Future<void> load() async {
-    if (_disposed || _loading || _resetting || _savingSummary) return;
+    if (_disposed || _retired || _loading || _resetting || _savingSummary) return;
     _loading = true;
     _error = null;
     _pendingWrite = null;
@@ -66,7 +79,7 @@ final class MemorySettingsViewModel extends ChangeNotifier {
     _notify();
     try {
       await _writes;
-      if (_disposed) return;
+      if (_disposed || _retired) return;
       final id = sessionId;
       final repository = _repository;
       if (id == null) {
@@ -233,6 +246,8 @@ final class MemorySettingsViewModel extends ChangeNotifier {
     }
 
     _savingSummary = true;
+    final settled = Completer<void>();
+    _summarySave = settled.future;
     _summaryError = null;
     _notify();
     try {
@@ -253,6 +268,8 @@ final class MemorySettingsViewModel extends ChangeNotifier {
       }
     } finally {
       _savingSummary = false;
+      _summarySave = null;
+      settled.complete();
       _notify();
     }
   }
@@ -279,7 +296,12 @@ final class MemorySettingsViewModel extends ChangeNotifier {
       await load();
       return;
     }
-    if (_disposed || _loading || _resetting || _savingSummary) return;
+    if (_disposed ||
+        _paused ||
+        _retired ||
+        _loading ||
+        _resetting ||
+        _savingSummary) return;
     _error = null;
     _pendingWrite = null;
     _pendingFailure = null;
@@ -302,6 +324,38 @@ final class MemorySettingsViewModel extends ChangeNotifier {
       }
     });
     return _writes;
+  }
+
+  @override
+  void pauseForBackup() {
+    _paused = true;
+    _clearSummary();
+    _notify();
+  }
+
+  @override
+  Future<void> drainForBackup() async {
+    // 摘要保存不经过普通设置队列，必须一起等到已接收的写入结束。
+    await Future.wait<void>([_writes, ?_summarySave]);
+    if (_pendingWrite != null) {
+      throw StateError('记忆设置仍有未保存的修改');
+    }
+  }
+
+  @override
+  Future<void> resumeAfterBackup() async {
+    if (_retired) throw StateError('记忆设置写入者已经退役');
+    if (_disposed) return;
+    _paused = false;
+    _notify();
+  }
+
+  @override
+  void retireAfterRestore() {
+    _paused = true;
+    _retired = true;
+    _clearSummary();
+    _notify();
   }
 
   void _notify() {

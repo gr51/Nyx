@@ -9,11 +9,12 @@ import '../services/persona_library_mapper.dart';
 final class LocalPersonaRepository implements PersonaRepository {
   const LocalPersonaRepository({
     this.file = const AtomicDocumentFile(
-      fileName: 'nyx-personas.json',
+      fileName: fileName,
       maxBytes: PersonaLibraryMapper.maxBytes,
     ),
   });
 
+  static const fileName = 'nyx-personas.json';
   final AtomicDocumentFile file;
 
   @override

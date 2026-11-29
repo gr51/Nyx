@@ -11,6 +11,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
@@ -19,6 +20,7 @@ import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
+import 'package:nyx/features/stories/presentation/services/chat_message_presenter.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_compatibility_surface.dart';
 
@@ -45,6 +47,7 @@ void main() {
   late ChatViewModel chat;
 
   setUp(() async {
+    CardViewAuthorizationStore.resetForTest();
     platform = _PlatformBridge()..install();
     resources = MemoryResourceCatalogRepository(
       ResourceCatalogSnapshot(
@@ -166,27 +169,34 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: ChatCompatibilitySurface(
-            chat: chat,
-            characters: characters,
-            fallback: const Text('Native body'),
+          body: ListenableBuilder(
+            listenable: chat,
+            builder: (context, _) => ChatCompatibilitySurface(
+              chat: chat,
+              characters: characters,
+              fallback: ListView(children: [
+                const Text('Native body'),
+                ...presentChatMessages(
+                  character: chat.currentSession?.character,
+                  opening: chat.opening,
+                  turns: chat.turns,
+                  sessionId: chat.sessionId,
+                ),
+              ]),
+            ),
           ),
         ),
       ),
     );
-    await tester.tap(find.text('展开卡片视图'));
     await tester.pumpAndSettle();
     expect(chat.captureSettings(), isNotNull);
     expect(defaultTargetPlatform, TargetPlatform.android);
-    expect(find.byType(AndroidView), findsOneWidget);
-    expect(platform.starts, isNotEmpty);
+    expect(find.byType(PlatformViewLink), findsNothing);
     expect(platform.scriptStarts, isEmpty);
   }
 
   Future<void> authorize(WidgetTester tester) async {
-    await tester.tap(find.text('开启卡片脚本'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('运行脚本'));
+    await tester.tap(find.text('允许并进入'));
     await tester.pumpAndSettle();
   }
 
@@ -217,41 +227,30 @@ void main() {
       expect(books['names'], ['Selected']);
       expect((books['names'] as List).toSet(), hasLength(1));
       expect(books['character'], {'primary': 'Selected', 'additional': []});
-      expect(find.text('停止脚本'), findsOneWidget);
+      expect(find.text('查看卡片源码'), findsNothing);
       await unmount(tester);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
 
-  for (final change in ['关闭卡片', '切换会话']) {
-    testWidgets(
-      '$change prevents a late prepared script surface from mounting',
-      (tester) async {
-        await mount(tester);
-        final gate = Completer<ResourceCatalogSnapshot>();
-        resources.loadBarrier = gate.future;
-        await authorize(tester);
-        expect(platform.scriptStarts, isEmpty);
-        if (change == '关闭卡片') {
-          await tester.tap(find.text('返回正文'));
-        } else {
-          final previous = chat.sessionId;
-          chat.openSession('other-session');
-          expect(chat.sessionId, 'other-session');
-          expect(chat.sessionId, isNot(previous));
-        }
-        await tester.pumpAndSettle();
-        final starts = platform.starts.length;
-        gate.complete(resources.catalog);
-        await tester.pumpAndSettle();
-        expect(platform.scriptStarts, isEmpty);
-        expect(platform.starts, hasLength(starts));
-        expect(find.text('Native body'), findsOneWidget);
-        await unmount(tester);
-      },
-      variant: TargetPlatformVariant.only(TargetPlatform.android),
-    );
-  }
+  testWidgets(
+    '切换会话撤销仍在准备的卡片',
+    (tester) async {
+      await mount(tester);
+      final gate = Completer<ResourceCatalogSnapshot>();
+      resources.loadBarrier = gate.future;
+      await authorize(tester);
+      expect(platform.scriptStarts, isEmpty);
+      chat.openSession('other-session');
+      await tester.pumpAndSettle();
+      gate.complete(resources.catalog);
+      await tester.pumpAndSettle();
+      expect(platform.starts, isEmpty);
+      expect(find.text('Native body'), findsOneWidget);
+      await unmount(tester);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 
   testWidgets(
     'resource change stops current scripts and requires explicit authorization again',
@@ -263,8 +262,7 @@ void main() {
       resources.notifyChanged();
       await tester.pumpAndSettle();
       expect(platform.stops, greaterThan(stops));
-      expect(find.text('开启卡片脚本'), findsOneWidget);
-      expect(find.text('停止脚本'), findsNothing);
+      expect(find.text('允许并进入'), findsOneWidget);
       expect(platform.scriptStarts, hasLength(1));
       await authorize(tester);
       expect(platform.scriptStarts, hasLength(2));
@@ -313,40 +311,31 @@ void main() {
   );
 
   testWidgets(
-    'opening and user projection use canonical swipe even with identical HTML',
+    '同一楼层切换到相同 HTML 的开场白时保留单个 WebView',
     (tester) async {
+      await tester.binding.setSurfaceSize(const Size(800, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       chat.openSession('swipes-session');
       await mount(tester);
+      await authorize(tester);
+      expect(find.byType(PlatformViewLink), findsOneWidget);
       final original = (platform.starts.single['frames'] as List).cast<Map>();
-      expect(original.map((f) => f['messageIndex']), [1, 2]);
-      expect(original.map((f) => f['selection']), [1, 1]);
-      expect(original[0]['document'], original[1]['document']);
+      expect(original.map((f) => f['messageIndex']), [1]);
+      expect(original.map((f) => f['selection']), [1]);
       await chat.selectNativeSwipe(chat.sessionId!, 'msg-opening', 0);
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
       final openingChanged = (platform.projections.last['frames'] as List)
           .cast<Map>();
-      expect(openingChanged.map((f) => f['selection']), [0, 1]);
+      expect(openingChanged.map((f) => f['selection']), [0]);
       expect(openingChanged.map((f) => f['id']), original.map((f) => f['id']));
       expect(
         openingChanged.map((f) => f['document']),
         original.map((f) => f['document']),
       );
-      await chat.selectNativeSwipe(chat.sessionId!, 'msg-user', 0);
-      await tester.pump(const Duration(milliseconds: 100));
-      await tester.pumpAndSettle();
-      final userChanged = (platform.projections.last['frames'] as List)
-          .cast<Map>();
-      expect(userChanged.map((f) => f['selection']), [0, 0]);
-      expect(userChanged.map((f) => f['messageIndex']), [1, 2]);
-      expect(
-        chat.currentSession!.messageStream.messageAt(1)!.selectedVariables,
-        {'candidate': 0},
-      );
-      expect(
-        chat.currentSession!.messageStream.messageAt(2)!.selectedVariables,
-        {'candidate': 0},
-      );
+      expect(platform.starts, hasLength(1));
+      expect(platform.channels, hasLength(1));
+      expect(find.text('Ordinary reply', findRichText: true), findsOneWidget);
       await unmount(tester);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -356,27 +345,39 @@ void main() {
     'failed metadata remains diagnostic and does not hide native body',
     (tester) async {
       await mount(tester, characters: _UnreadableMetadata());
-      expect(find.byKey(const Key('card-dependency-details')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('card-dependency-details')));
-      await tester.pumpAndSettle();
-      expect(find.text('卡片依赖检查'), findsOneWidget);
-      expect(find.textContaining('暂时无法读取后台脚本清单'), findsOneWidget);
-      await tester.tap(find.text('关闭'));
-      await tester.pumpAndSettle();
+      expect(find.text('查看缺失依赖'), findsNothing);
       resources.failLoad = true;
       await authorize(tester);
       expect(
         _worldbooks(platform.scriptStarts.single)['status'],
         'unavailable',
       );
-      await tester.tap(find.text('返回正文'));
-      await tester.pumpAndSettle();
       expect(find.text('Native body'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await unmount(tester);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets('卡片启动失败在原楼层显示，输入草稿不会抹掉重试入口', (tester) async {
+    await mount(tester);
+    await authorize(tester);
+    await platform.signal(platform.starts.single, 'failed');
+    await tester.pumpAndSettle();
+    expect(find.text('卡片未能加载。'), findsOneWidget);
+    expect(find.text('查看卡片源码'), findsNothing);
+    chat.setDraft('继续输入');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('重试加载'), findsOneWidget);
+    expect(platform.starts, hasLength(1));
+    await tester.tap(find.text('重试加载'));
+    await tester.pumpAndSettle();
+    expect(find.text('卡片未能加载。'), findsNothing);
+    expect(find.byType(PlatformViewLink), findsOneWidget);
+    expect(find.text('Native body'), findsOneWidget);
+    await unmount(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
 
 Map _worldbooks(Map<String, Object?> start) {
@@ -446,19 +447,7 @@ final class _PlatformBridge {
           final start = Map<String, Object?>.from(call.arguments as Map);
           starts.add(start);
           owners[start] = channel;
-          scheduleMicrotask(
-            () => messenger.handlePlatformMessage(
-              channel.name,
-              channel.codec.encodeMethodCall(
-                MethodCall('state', {
-                  for (final key in ['sessionId', 'epoch', 'generation'])
-                    key: start[key],
-                  'state': 'ready',
-                }),
-              ),
-              (_) {},
-            ),
-          );
+          scheduleMicrotask(() => unawaited(signal(start, 'ready')));
         } else if (call.method == 'syncProjection') {
           projections.add(Map<String, Object?>.from(call.arguments as Map));
         } else if (call.method == 'stop') {
@@ -468,6 +457,18 @@ final class _PlatformBridge {
       });
       return id + 1000;
     });
+  }
+
+  Future<void> signal(Map<String, Object?> start, String state) async {
+    final channel = owners[start]!;
+    await messenger.handlePlatformMessage(
+      channel.name,
+      channel.codec.encodeMethodCall(MethodCall('state', {
+        for (final key in ['sessionId', 'epoch', 'generation']) key: start[key],
+        'state': state,
+      })),
+      (_) {},
+    );
   }
 
   Future<Object?> request(

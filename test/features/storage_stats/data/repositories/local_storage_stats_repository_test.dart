@@ -81,6 +81,110 @@ void main() {
     expect(snapshot.totalBytes, 51);
   });
 
+  test('counts registered sidecars and the shared SQLite files exactly once', () async {
+    final registered = <StorageCategory, Map<String, String>>{
+      StorageCategory.sessions: {
+        '${documents.path}/nyx-memory-settings-v1.json': 'settings',
+        '${documents.path}/nyx-session-memory-v1-session-one.json': 'memory',
+        '${documents.path}/global-variables-v1.json': 'vars',
+      },
+      StorageCategory.charactersAndAvatars: {
+        '${documents.path}/nyx-personas.json': 'persona',
+        '${documents.path}/nyx-test-characters-v1/example/card.json': 'debug',
+      },
+      StorageCategory.appearanceBackgrounds: {
+        '${support.path}/nyx-custom-bubble-v1.css': 'css',
+      },
+      StorageCategory.database: {
+        '${documents.path}/nyx.sqlite': 'db',
+        '${documents.path}/nyx.sqlite-wal': 'wal',
+        '${documents.path}/nyx.sqlite-shm': 'shm',
+        '${documents.path}/nyx.sqlite-journal': 'journal',
+      },
+      StorageCategory.applicationState: {
+        '${documents.path}/nyx-usage-v1.json': 'usage',
+        '${documents.path}/app-state-v1/onboarding-completed': 'onboarding',
+        '${documents.path}/app-state-v1/card-view-authorizations.json':
+            'authorization',
+      },
+    };
+    for (final entries in registered.values) {
+      for (final entry in entries.entries) {
+        _file(entry.key, entry.value);
+      }
+    }
+    _file('${documents.path}/nyx.sqlite-backup', 'unregistered database copy');
+    _file('${documents.path}/global-variables-v1.pending', 'uncommitted');
+    _file('${documents.path}/nyx-session-memory-v1-invalid%name.json', 'ignored');
+    _file('${support.path}/unrelated.css', 'unregistered');
+
+    final snapshot = await repository.scan();
+    for (final category in StorageCategory.values) {
+      final entries = registered[category] ?? const <String, String>{};
+      _expectUsage(
+        snapshot,
+        category,
+        files: entries.length,
+        bytes: entries.values.fold(0, (sum, value) => sum + value.length),
+      );
+    }
+    _expectUsage(snapshot, StorageCategory.database, files: 4, bytes: 15);
+    expect(snapshot.totalFiles, 13);
+    expect(snapshot.totalBytes, 76);
+  });
+
+  for (final missingDocuments in [false, true]) {
+    test('scans remaining areas when ${missingDocuments ? 'documents' : 'support'} is absent', () async {
+      _file('${documents.path}/nyx-appearance.json', 'ap');
+      _file('${documents.path}/nyx-background-image.json', 'bg');
+      _file('${documents.path}/plugin-session-state-v1/state.json', 'state');
+      _file('${support.path}/background-images-v1/background.png', 'image');
+      _file('${support.path}/nyx-custom-bubble-v1.css', 'css');
+      _file('${support.path}/plugins-v1/plugin/file', 'plugin');
+      final partial = _repository(
+        documents: missingDocuments
+            ? Directory('${root.path}/missing-documents')
+            : documents,
+        support: missingDocuments
+            ? support
+            : Directory('${root.path}/missing-support'),
+        cache: cache,
+      );
+
+      final snapshot = await partial.scan();
+      _expectUsage(
+        snapshot,
+        StorageCategory.appearanceBackgrounds,
+        files: 2,
+        bytes: missingDocuments ? 8 : 4,
+      );
+      _expectUsage(
+        snapshot,
+        StorageCategory.plugins,
+        files: 1,
+        bytes: missingDocuments ? 6 : 5,
+      );
+      expect(snapshot.totalFiles, 3);
+      expect(snapshot.totalBytes, missingDocuments ? 14 : 9);
+    });
+  }
+
+  test('does not recurse into directories impersonating registered files', () async {
+    for (final path in [
+      '${documents.path}/nyx.sqlite',
+      '${documents.path}/nyx-personas.json',
+      '${documents.path}/global-variables-v1.json',
+      '${documents.path}/nyx-memory-settings-v1.json',
+      '${support.path}/nyx-custom-bubble-v1.css',
+    ]) {
+      _file('$path/hidden.bin', 'not a registered file');
+    }
+
+    final snapshot = await repository.scan();
+    expect(snapshot.totalFiles, 0);
+    expect(snapshot.totalBytes, 0);
+  });
+
   test(
     'clears only cache contents and preserves every user-data root',
     () async {

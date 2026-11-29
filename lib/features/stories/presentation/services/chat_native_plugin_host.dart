@@ -463,7 +463,6 @@ final class ChatNativePluginHost
         : model.startPluginGeneration(
             token: token,
             grant: grant,
-            instanceId: 'native:${access.pluginId}',
             expectedRevision: revision,
             input: prompt,
             rawMessages: [

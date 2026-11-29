@@ -4,12 +4,13 @@ import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
+import 'resource_catalog_file_store.dart';
 import 'resource_catalog_mapper.dart';
 
 final class ResourceBackupParticipant extends FileBackupParticipant {
   ResourceBackupParticipant(this.documents);
   final Directory documents;
-  static const fileName = 'chat-resource-catalog.json';
+  static const fileName = ResourceCatalogFileStore.fileName;
   @override
   BackupSection get section => BackupSection.resources;
   @override

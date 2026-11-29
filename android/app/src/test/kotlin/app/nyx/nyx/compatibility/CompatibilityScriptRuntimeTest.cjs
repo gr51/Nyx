@@ -154,10 +154,10 @@ const worldbookRequest = prompts.at(-1);
 assert.equal(worldbookRequest.method, 'worldbook.get');
 assert.deepEqual(worldbookRequest.params, {name: 'Selected'});
 assert.equal(context.api.scriptResult({...worldbookRequest, ok: true, value: [{uid: 1}]}), true);
-const beforeWorldbookWrite = prompts.length;
 send(a, {requestId: 901, method: 'worldbook.replace', params: {name: 'Selected', entries: []}});
-assert.equal(prompts.length, beforeWorldbookWrite);
-assert.equal(postsA.at(-1).error, 'unavailable');
+const worldbookWriteRequest = prompts.at(-1);
+assert.equal(worldbookWriteRequest.method, 'worldbook.replace');
+assert.equal(context.api.scriptResult({...worldbookWriteRequest, ok: true, value: {updated: true}}), true);
 
 
 const documentSource = read('CompatibilityScriptDocument');
@@ -220,14 +220,80 @@ const timeoutRequest = childPosts.at(-1);
 [...childTimers.values()][0]();
 assert.equal(childPosts.at(-1).requestId, timeoutRequest.requestId);
 assert.equal(childPosts.at(-1).reason, 'timeout');
-const revoked = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
-childEvents.pagehide();
-assert.equal(childPosts.at(-1).kind, 'cancel'); assert.equal(childPosts.at(-1).reason, 'closed');
-const closedPosts = childPosts.length;
-childEvents.pagehide();
-assert.equal(childPosts.length, closedPosts, 'duplicate pagehide cannot emit a second revocation');
-childEvents.message({source: parentWindow, data: {...timeoutRequest, kind: 'result', ok: true, value: 'late'}});
-assert.equal(childTimers.size, 0, 'late reply cannot resurrect timed-out child work');
+const storageAndClose = async () => {
+  const api = childWindow.__nyxCardStorage, local = childWindow.localStorage;
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const hydrate = (entries, epoch, revision) =>
+    childWindow.__nyxHydrateStorage(entries, {epoch, revision, ready: true, needsReset: false});
+  const reply = (request, result) => childEvents.message({source: parentWindow,
+    data: {...request, kind: 'result', ...result}});
+  hydrate([['keep', 'saved'], ['__proto__', 'literal']], 1, 0);
+  assert.equal(local.getItem('__proto__'), 'literal');
+  local.setItem('first', 'new');
+  local.removeItem('keep');
+  assert.equal(local.getItem('first'), 'new', 'reads see the synchronous optimistic table');
+  assert.equal(local.getItem('keep'), null);
+  await tick();
+  const first = childPosts.at(-1);
+  assert.equal(first.method, 'storage.set');
+  assert.equal(first.params.expectedEpoch, 1);
+  assert.equal(first.params.expectedRevision, 0);
+  assert.equal(api.status.pending, 2);
+  const failedFlush = assert.rejects(api.flush(), {code: 'unavailable'});
+  reply(first, {ok: false, error: 'unavailable'});
+  await failedFlush;
+  assert.equal(local.getItem('keep'), 'saved');
+  assert.equal(local.getItem('first'), null);
+  assert.equal(childPosts.at(-1), first, 'queued mutation never reaches transport after failure');
+  assert.throws(() => local.clear(), {code: 'storage_needs_reset'});
+  const reset = api.reset();
+  await tick();
+  const resetRequest = childPosts.at(-1);
+  assert.equal(resetRequest.method, 'storage.reset');
+  assert.equal(resetRequest.params.expectedEpoch, 1);
+  reply(resetRequest, {ok: true, value: {
+    entries: {}, revision: 2, ready: true, needsReset: false}});
+  assert.equal((await reset).revision, 2);
+  assert.equal(local.getItem('keep'), null, 'empty authoritative snapshot deletes old keys');
+  local.setItem('committed', 'restored');
+  const cleanReset = api.reset();
+  assert.throws(() => local.clear(), {code: 'storage_needs_reset'});
+  await tick();
+  const write = childPosts.at(-1);
+  assert.equal(write.method, 'storage.set', 'reset drains writes already queued');
+  assert.equal(write.params.expectedRevision, 2);
+  reply(write, {ok: true, value: {ok: true, revision: 3}});
+  await tick();
+  const followingReset = childPosts.at(-1);
+  assert.equal(followingReset.method, 'storage.reset');
+  reply(followingReset, {ok: true, value: {
+    entries: {committed: 'restored'}, revision: 4, ready: true, needsReset: false}});
+  await cleanReset;
+  assert.equal((await api.flush()).revision, 4);
+  local.setItem('old-epoch', 'pending');
+  await tick();
+  const oldWrite = childPosts.at(-1);
+  const staleFlush = assert.rejects(api.flush(), {code: 'stale'});
+  hydrate({current: 'new host'}, 2, 0);
+  reply(oldWrite, {ok: true, value: {ok: true, revision: 5}});
+  await staleFlush;
+  hydrate({old: 'stale host'}, 1, 6);
+  assert.equal(local.getItem('old-epoch'), null);
+  assert.equal(local.getItem('old'), null);
+  assert.equal(local.getItem('current'), 'new host');
+  assert.equal(api.status.epoch, 2);
+  assert.equal(api.status.needsReset, false);
+
+  const revoked = childWindow.__nyxCompatBridge.request('state.flush', {}).catch(error => error.code);
+  childEvents.pagehide();
+  assert.equal(childPosts.at(-1).kind, 'cancel'); assert.equal(childPosts.at(-1).reason, 'closed');
+  const closedPosts = childPosts.length;
+  childEvents.pagehide();
+  assert.equal(childPosts.length, closedPosts, 'duplicate pagehide cannot emit a second revocation');
+  reply(timeoutRequest, {ok: true, value: 'late'});
+  assert.equal(childTimers.size, 0, 'late reply cannot resurrect timed-out child work');
+  return revoked;
+};
 
 // 原生资源与 WebView 仍保留独立安全边界；这里是源码契约检查，不冒充设备 CSP 测试。
 const resources = read('CompatibilityResources'), native = read('CompatibilitySurfaceFactory'), relay = read('CompatibilityScriptRelay');
@@ -255,8 +321,9 @@ assert.match(protocol, /REVOKED_EVENT = "scriptRequestRevoked"/);
 assert.match(protocol, /revocationReasons = setOf\("cancelled", "timeout", "stale", "unavailable", "closed"\)/);
 const nativeMethods = protocol.match(/val methods = setOf\([\s\S]*?\)/)[0];
 assert.match(nativeMethods, /"worldbook\.get"/);
+assert.match(nativeMethods, /"storage\.reset"/);
 assert.match(nativeMethods, /"generate\.start", "generate\.raw", "generate\.cancel"/);
-assert.doesNotMatch(nativeMethods, /worldbook\.(replace|update|delete|create)/);
+assert.doesNotMatch(nativeMethods, /worldbook\.(update|delete|create)/);
 assert.match(protocol, /methods\.intersect\(trusted\)/);
 assert.match(relay, /method in enabledMethods/);
 assert.match(relay, /"remainingTimeoutMs" to remaining/);
@@ -274,7 +341,7 @@ assert.doesNotMatch(stateHandler, /current\.replace|scriptRelay\?\.revoke/, 'sta
 assert.match(stateHandler, /current\.updateBridgeScript\(bridgeScript\)/);
 assert.doesNotMatch(projectionSync, /syncScriptState/, 'snapshot sync remains separate from projection revision updates');
 assert.match(bootstrap, /if \(scriptsEnabled\)/);
-Promise.all([result, revoked, cancelResult, timedOut]).then(([value, error, cancellation, timeout]) => {
+Promise.all([result, storageAndClose(), cancelResult, timedOut]).then(([value, error, cancellation, timeout]) => {
   assert.equal(value, null); assert.equal(error, 'unavailable');
   assert.equal(cancellation, 'cancelled'); assert.equal(timeout, 'timeout');
   console.log('CompatibilityScriptRuntimeTest: source contracts and host/child isolation checks passed');

@@ -1,19 +1,18 @@
 // 以同一角色锁保存卡片、托管素材和变量，协调编辑、导入、删除与读出。
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
-
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
-import '../../../stories/data/services/variable_write_adapter.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/variables/global_variable_repository.dart';
-import '../../../stories/domain/variables/variable_binding.dart';
 import '../../../stories/domain/variables/variable_document_owner.dart';
+import '../services/character_variable_document.dart';
+import '../services/character_variable_document_owner.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
 import '../../domain/models/character_import_draft.dart';
@@ -22,6 +21,7 @@ import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../../domain/repositories/character_variable_repository.dart';
 import '../services/character_card_decoder.dart';
+import '../services/character_variable_document_owner.dart';
 import '../services/character_card_document_editor.dart';
 import '../services/character_card_encoder.dart';
 import '../services/character_card_package_encoder.dart';
@@ -29,14 +29,11 @@ import '../services/character_offline_assets.dart';
 import '../services/character_offline_image.dart';
 import '../services/character_organization_mapper.dart';
 import '../services/character_organization_store.dart';
-import '../services/character_variable_document.dart';
-import '../services/character_variable_document_owner.dart';
 
 final class LocalCharacterRepository
     implements
         CharacterRepository,
         RestorableCharacterRepository,
-        CharacterVariableRepository,
         CharacterFormatExportRepository,
         CharacterOfflineAssetRepository,
         CharacterPublicDataRepository {
@@ -46,15 +43,21 @@ final class LocalCharacterRepository
     this.trashRepository,
   });
 
+  static const directoryName = 'characters-v1';
+  static const organizationFileName = 'nyx-character-organization.json';
+  static const removalFileName = 'library-removal.json';
   static const _portraitFileName = characterOfflinePortraitName;
   static final _importId = RegExp(r'^import-[0-9a-f]{64}$');
   static final _createdId = RegExp(r'^[0-9a-f]{32}$');
+  static final _publicDataCache = <String, _PublicDataCacheEntry>{};
+
+  /// Backup publication replaces files outside this repository's write path.
+  static void invalidateAfterRestore() => _publicDataCache.clear();
   bool _validId(String id) =>
       _importId.stringMatch(id) == id || _createdId.stringMatch(id) == id;
   final Future<Directory> Function() _documentsDirectory;
   final SaveLocalDocument _saveDocument;
   final TrashRepository? trashRepository;
-
   @override
   Future<VariableDocumentOwner> openVariableOwner(String characterId) async {
     if (!_validId(characterId)) {
@@ -67,27 +70,6 @@ final class LocalCharacterRepository
     );
     await owner.load();
     return owner;
-  }
-
-  @override
-  Future<VariableBinding> openVariableBinding({
-    required GlobalVariableRepository global,
-    required String characterId,
-    required String chatId,
-    required VariableWriteLease lease,
-    VariableDocumentOwner? chatOwner,
-  }) async {
-    if (!lease.isActive) {
-      throw const ChatSessionFailure(ChatSessionFailureKind.load);
-    }
-    return VariableWriteAdapter.open(
-      global: global,
-      characterId: characterId,
-      chatId: chatId,
-      lease: lease,
-      characterOwner: await openVariableOwner(characterId),
-      chatOwner: chatOwner,
-    );
   }
 
   Future<T> _variableTransaction<T>(
@@ -345,26 +327,37 @@ final class LocalCharacterRepository
       return await _exclusive(characterId, (directory) async {
         if (await _type(directory) != FileSystemEntityType.directory ||
             (await _removalState(directory))?.single == 49) {
+          _publicDataCache.remove(directory.path);
           return null;
+        }
+        final file = _document(directory);
+        final stat = await file.stat();
+        if (stat.type != FileSystemEntityType.file) {
+          _publicDataCache.remove(directory.path);
+          return null;
+        }
+        final cacheKey = directory.path;
+        final cached = _publicDataCache[cacheKey];
+        if (cached != null &&
+            cached.size == stat.size &&
+            cached.modifiedMicros == stat.modified.microsecondsSinceEpoch) {
+          return cached.data;
         }
         final source = await _storage(directory).read();
         if (source == null) return null;
-        final card = decodeCharacterDocument(source, id: characterId);
-        final exported = encodeCharacterCardExport(
-          card,
-          sourceDocument: source,
+        final data = source.length >= 64 * 1024
+            ? await Isolate.run(() => _extractPublicData(source))
+            : _extractPublicData(source);
+        if (data == null) return null;
+        if (_publicDataCache.length >= 32) {
+          _publicDataCache.remove(_publicDataCache.keys.first);
+        }
+        _publicDataCache[cacheKey] = _PublicDataCacheEntry(
+          size: stat.size,
+          modifiedMicros: stat.modified.microsecondsSinceEpoch,
+          data: data,
         );
-        final root =
-            jsonDecode(utf8.decode(exported.bytes)) as Map<String, dynamic>;
-        final fields = card.format == CharacterCardFormat.v1
-            ? root
-            : root['data'] as Map<String, dynamic>;
-        return <String, Object?>{
-          if (fields['extensions'] is Map<String, dynamic>)
-            'extensions': fields['extensions'],
-          if (fields['character_book'] is Map<String, dynamic>)
-            'character_book': fields['character_book'],
-        };
+        return data;
       });
     } on DocumentTooLargeException {
       return null;
@@ -397,7 +390,7 @@ final class LocalCharacterRepository
 
   CharacterOrganizationStore get _organization => CharacterOrganizationStore(
     AtomicDocumentFile(
-      fileName: 'nyx-character-organization.json',
+      fileName: organizationFileName,
       maxBytes: CharacterOrganizationMapper.maxBytes,
       documentsDirectory: _documentsDirectory,
     ),
@@ -418,7 +411,7 @@ final class LocalCharacterRepository
     final documents = await _documentsDirectory();
     await _checkDirectory(documents);
     // 不把尾分隔符交给 lstat，避免目录链接被当作其目标目录。
-    final root = Directory.fromUri(documents.uri.resolve('characters-v1'));
+    final root = Directory.fromUri(documents.uri.resolve(directoryName));
     if (create && await _type(root) == FileSystemEntityType.notFound) {
       await root.create();
     }
@@ -459,11 +452,12 @@ final class LocalCharacterRepository
     Future<T> Function(Directory) action,
   ) async {
     if (!_validId(id)) throw ArgumentError.value(id, 'id');
-    final root = await _root(create: true);
+    late final Directory root;
     return AtomicDocumentFile(
       fileName: '$id.lock',
       maxBytes: 1,
-      documentsDirectory: () async => root,
+      // Enter AtomicDocumentFile's drain tracking before resolving the path.
+      documentsDirectory: () async => root = await _root(create: true),
     ).exclusive(() async {
       await _checkDirectory(root);
       final directory = Directory.fromUri(root.uri.resolve(id));
@@ -542,7 +536,7 @@ final class LocalCharacterRepository
   }
 
   AtomicDocumentFile _removalFile(Directory directory) => AtomicDocumentFile(
-    fileName: 'library-removal.json',
+    fileName: removalFileName,
     maxBytes: 1,
     documentsDirectory: () async {
       await _checkDirectory(directory);
@@ -843,4 +837,31 @@ final class LocalCharacterRepository
 
   File _portrait(Directory directory) =>
       File.fromUri(directory.uri.resolve(_portraitFileName));
+}
+
+final class _PublicDataCacheEntry {
+  const _PublicDataCacheEntry({
+    required this.size,
+    required this.modifiedMicros,
+    required this.data,
+  });
+  final int size;
+  final int modifiedMicros;
+  final Map<String, Object?> data;
+}
+
+Map<String, Object?>? _extractPublicData(Uint8List source) {
+  final root = jsonDecode(utf8.decode(source));
+  if (root is! Map<String, dynamic>) return null;
+  final spec = root['spec'];
+  final fields = (spec == 'chara_card_v2' || spec == 'chara_card_v3')
+      ? root['data']
+      : root;
+  if (fields is! Map<String, dynamic>) return null;
+  return <String, Object?>{
+    if (fields['extensions'] is Map<String, dynamic>)
+      'extensions': fields['extensions'],
+    if (fields['character_book'] is Map<String, dynamic>)
+      'character_book': fields['character_book'],
+  };
 }

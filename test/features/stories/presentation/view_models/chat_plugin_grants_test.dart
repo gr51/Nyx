@@ -32,8 +32,8 @@ void main() {
   test('授权保持不可变、冷恢复与中断恢复透传，精确摘要不自动绑定改版', () {
     final session =
         ChatSession(_card, id: 'session-plugin', now: DateTime.utc(2026))
-          ..pluginGrants = [_grant]
-          ..turns.add(const ChatTurn(id: 'turn-plugin', userText: '合成输入'));
+          ..pluginGrants = [_grant];
+    session.appendTurn(const ChatTurn(id: 'turn-plugin', userText: '合成输入'));
     final bytes = ChatSessionMapper.encodeBytes(session.snapshot());
     final restored = ChatSessionMapper.decode(bytes, fileId: session.id);
     expect(restored.pluginGrants, [_grant]);

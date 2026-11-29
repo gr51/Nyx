@@ -4,12 +4,13 @@ import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/repositories/persona_repository.dart';
+import '../repositories/local_persona_repository.dart';
 import 'persona_library_mapper.dart';
 
 final class PersonaBackupParticipant extends FileBackupParticipant {
   PersonaBackupParticipant(this.documents);
   final Directory documents;
-  static const fileName = 'nyx-personas.json';
+  static const fileName = LocalPersonaRepository.fileName;
   @override
   BackupSection get section => BackupSection.personas;
   @override

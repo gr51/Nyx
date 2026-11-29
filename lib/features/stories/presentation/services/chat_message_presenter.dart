@@ -30,6 +30,7 @@ List<Widget> presentChatMessages({
   Set<String> batchSelectedKeys = const {},
   void Function(ChatMessagePart part, String? turnId)? onSelectToHere,
   void Function(ChatMessagePart part, String? turnId)? onToggleBatchSelect,
+  Widget? openingControls,
 }) {
   String shown(String Function(String sessionId) key, String text) =>
       display == null || sessionId == null
@@ -45,6 +46,7 @@ List<Widget> presentChatMessages({
     String? speaker,
     String? statusLabel,
     ChatTurn? replyTurn,
+    Widget? greetingControls,
     bool isLatest = false,
     bool editable = true,
     bool isStreaming = false,
@@ -74,6 +76,11 @@ List<Widget> presentChatMessages({
       isUser: isUser,
       sourceMessageId: isUser ? null : turnId,
       sourceSwipeIndex: isUser ? null : replyTurn?.selectedReply,
+      compatibilityMessageKey: sessionId == null || isUser
+          ? null
+          : turnId == null
+          ? ChatDisplayText.openingKey(sessionId)
+          : ChatDisplayText.replyKey(sessionId, turnId),
       speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
@@ -107,6 +114,7 @@ List<Widget> presentChatMessages({
                   : null,
             )
           : null,
+      greetingControls: greetingControls,
       onRegenerate:
           target != null &&
               actions != null &&
@@ -198,6 +206,7 @@ List<Widget> presentChatMessages({
         speaker: character.name,
         body: shown(ChatDisplayText.openingKey, opening),
         isUser: false,
+        greetingControls: openingControls,
       ),
     ...fixtures,
     for (final turn in turns) ...[

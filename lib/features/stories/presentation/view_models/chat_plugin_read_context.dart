@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:nyx/core/platform/local_plugin_runtime.dart'
     show localPluginMaxContextUnits;
 
-import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/variables/mvu_patch_engine.dart';
 
@@ -20,7 +20,7 @@ String pluginAssistantText(ChatTurn turn) =>
         : '';
 
 Map<String, Object?> buildPluginChatContext(
-  ChatSession session, {
+  ChatSessionSnapshot session, {
   required bool dark,
 }) {
   final context = <String, Object?>{

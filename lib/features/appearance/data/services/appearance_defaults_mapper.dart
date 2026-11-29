@@ -83,7 +83,7 @@ abstract final class AppearanceDefaultsMapper {
       bubbleBlur: legacyBubble ? 0.0 : _number(json['bubbleBlur'], 0, 24),
       bubbleMaxWidth: legacyBubble
           ? 310.0
-          : _number(json['bubbleMaxWidth'], 160, 420),
+          : _number(json['bubbleMaxWidth'], 160, 560),
       messageSpacing: legacyBubble
           ? 12.0
           : _number(json['messageSpacing'], 0, 32),
@@ -153,7 +153,7 @@ abstract final class AppearanceDefaultsMapper {
       'backgroundBlur': _number(value.backgroundBlur, 0, 20),
       'bubbleRadius': _number(value.bubbleRadius, 4, 26),
       'bubbleBlur': _number(value.bubbleBlur, 0, 24),
-      'bubbleMaxWidth': _number(value.bubbleMaxWidth, 160, 420),
+      'bubbleMaxWidth': _number(value.bubbleMaxWidth, 160, 560),
       'messageSpacing': _number(value.messageSpacing, 0, 32),
       'bubbleAlignment': value.bubbleAlignment.name,
       'showAvatar': value.showAvatar,

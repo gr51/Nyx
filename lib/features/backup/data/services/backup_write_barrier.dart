@@ -6,6 +6,7 @@ import 'package:nyx/features/model_settings/data/services/model_configuration_wr
 import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/data/services/plugin_package_storage.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
+import 'package:nyx/features/stories/data/services/variable_file_store.dart';
 
 abstract final class BackupWriteBarrier {
   /// First stop chat generation, autosave timers, imports, background imports,
@@ -16,6 +17,7 @@ abstract final class BackupWriteBarrier {
   }) async {
     await Future.wait([
       AtomicDocumentFile.drainWrites(),
+      VariableFileStore.drainWrites(),
       LocalChatSessionRepository.drainWrites(),
       LocalResourceCatalogRepository.drainWrites(),
       PluginPackageStorage.drainWrites(),

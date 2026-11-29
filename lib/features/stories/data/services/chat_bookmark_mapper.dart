@@ -9,7 +9,23 @@ abstract final class ChatBookmarkMapper {
   static const maxBytes = 512 * 1024;
   static const maxBookmarks = 2049;
   static const namespace = 'nyx.chat-message-bookmarks';
+  static const _filePrefix = 'nyx-chat-bookmarks-v1-';
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
+
+  static String fileName(String sessionId) {
+    if (!ChatSessionMapper.isSafeId(sessionId)) {
+      throw const FormatException('Invalid session');
+    }
+    return '$_filePrefix$sessionId.json';
+  }
+
+  static String? sessionIdFromFileName(String name) {
+    if (!name.startsWith(_filePrefix) || !name.endsWith('.json')) {
+      return null;
+    }
+    final id = name.substring(_filePrefix.length, name.length - 5);
+    return ChatSessionMapper.isSafeId(id) ? id : null;
+  }
 
   static void check(ChatBookmark bookmark) {
     if (!ChatSessionMapper.isSafeId(bookmark.sessionId) ||

@@ -6,6 +6,20 @@ import 'package:nyx/features/tavern_kernel/data/services/jsr_compat_bridge_scrip
 
 void main() {
   group('JsrCompatBridgeScript', () {
+    test('卡片首帧配置保留 localStorage 任意字符串键', () {
+      final script = const JsrCompatBridgeScript().generate(
+        initialState: {
+          'localStorage': <String, String>{'__proto__': 'literal'},
+        },
+      );
+      final config = jsonDecode(
+        script.substring(script.lastIndexOf('})(') + 3, script.length - 2),
+      ) as Map<String, dynamic>;
+      expect(config['state']['localStorage'], [
+        ['__proto__', 'literal'],
+      ]);
+    });
+
     test('所有要求的助手入口都位于公开 API 并发布到 window 与 TavernHelper', () {
       final script = const JsrCompatBridgeScript().generate();
       final api = RegExp(r'const api = \{([\s\S]*?)\n\};')
@@ -93,6 +107,7 @@ void main() {
       expect(capabilities['state.flush'], isTrue);
       for (final name in [
         'chat.set',
+        'slash.trigger',
         'worldbook.entries',
         'worldbook.settings',
         'worldbook.character',
@@ -107,12 +122,12 @@ void main() {
         'chat.create',
         'chat.delete',
         'chat.rotate',
+        'worldbook.replace',
         'generate.start',
         'generate.raw',
         'generate.cancel',
         'prompt.inject',
         'events.emit',
-        'slash.trigger',
         'vars.write.character',
         'vars.read.global',
       ]) {
@@ -123,7 +138,7 @@ void main() {
       expect(card, contains('getNyxBridgeState: () => Object.freeze'));
     });
 
-    test('世界书只读缓存入口使用当前作用域且写入入口明确拒绝', () {
+    test('世界书读写缓存入口使用当前作用域并拒绝全局世界书写入', () {
       final script = const JsrCompatBridgeScript().generate();
       expect(script, contains("request('worldbook.get', {"));
       expect(
@@ -141,13 +156,7 @@ void main() {
         script,
         contains('getGlobalWorldbookNames: unsupportedWorldbookOperation'),
       );
-      expect(
-        script,
-        contains(
-          'updateWorldbookWith: async () => unsupportedWorldbookOperation()',
-        ),
-      );
-      expect(script, isNot(contains("request('worldbook.replace'")));
+      expect(script, contains("request('worldbook.replace'"));
     });
 
     test('读取冲突校验与可选取消信号留在桥内且不伪造生成生命周期', () {

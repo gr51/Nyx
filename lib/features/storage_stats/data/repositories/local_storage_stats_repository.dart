@@ -1,6 +1,7 @@
 // 安全扫描应用私有目录，并将缓存删除严格限制在不与用户数据重叠的缓存树。
 import 'dart:io';
 
+import 'package:nyx/data/storage/app_storage_registry.dart';
 import 'package:nyx/features/storage_stats/domain/models/storage_usage.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:path_provider/path_provider.dart';
@@ -60,71 +61,19 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       for (final category in StorageCategory.values) category: _Counter(),
     };
     final budget = _TraversalBudget();
-    if (documents != null) {
-      final sessions = totals[StorageCategory.sessions]!;
+    final registry = await AppStorageRegistry.create(
+      documents: documents,
+      support: support,
+      visitDocumentEntry: () => budget.visit(1),
+    );
+    for (final registration in registry.storageAreas) {
       await _scanPath(
-        Directory.fromUri(documents.uri.resolve('chat-sessions-v1/')),
-        sessions,
+        registration.area.target,
+        totals[registration.category]!,
         budget,
-      );
-      await _scanRootFiles(
-        documents,
-        sessions,
-        budget,
-        (name) =>
-            name == 'chat-history-organization-v1.json' ||
-            (name.startsWith('nyx-chat-bookmarks-v1-') &&
-                name.endsWith('.json')),
-      );
-
-      await _scanPath(
-        Directory.fromUri(documents.uri.resolve('characters-v1/')),
-        totals[StorageCategory.charactersAndAvatars]!,
-        budget,
-      );
-      await _scanPath(
-        File.fromUri(documents.uri.resolve('nyx-character-organization.json')),
-        totals[StorageCategory.charactersAndAvatars]!,
-        budget,
-      );
-      await _scanPath(
-        File.fromUri(documents.uri.resolve('chat-resource-catalog.json')),
-        totals[StorageCategory.resourceCatalog]!,
-        budget,
-      );
-
-      final appearance = totals[StorageCategory.appearanceBackgrounds]!;
-      for (final name in const [
-        'nyx-appearance.json',
-        'nyx-background-image.json',
-      ]) {
-        await _scanPath(
-          File.fromUri(documents.uri.resolve(name)),
-          appearance,
-          budget,
-        );
-      }
-      await _scanPath(
-        File.fromUri(documents.uri.resolve('nyx-trash-v1.json')),
-        totals[StorageCategory.trash]!,
-        budget,
-      );
-      await _scanPath(
-        Directory.fromUri(documents.uri.resolve('plugin-session-state-v1/')),
-        totals[StorageCategory.plugins]!,
-        budget,
-      );
-    }
-    if (support != null) {
-      await _scanPath(
-        Directory.fromUri(support.uri.resolve('background-images-v1/')),
-        totals[StorageCategory.appearanceBackgrounds]!,
-        budget,
-      );
-      await _scanPath(
-        Directory.fromUri(support.uri.resolve('plugins-v1/')),
-        totals[StorageCategory.plugins]!,
-        budget,
+        expectedType: registration.area.isDirectory
+            ? FileSystemEntityType.directory
+            : FileSystemEntityType.file,
       );
     }
     if (cache != null) {
@@ -302,6 +251,7 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
     _TraversalBudget budget, {
     int depth = 0,
     bool requiredRoot = false,
+    FileSystemEntityType? expectedType,
   }) async {
     budget.visit(depth);
     try {
@@ -312,6 +262,7 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
           entity.path,
         );
       }
+      if (expectedType != null && expectedType != type) return;
       if (type == FileSystemEntityType.file) {
         counter.add(await File(entity.path).length());
       } else if (type == FileSystemEntityType.directory) {
@@ -327,28 +278,6 @@ final class LocalStorageStatsRepository implements StorageStatsRepository {
       if (requiredRoot || !_isMissing(error)) rethrow;
     }
     // Symlinks and special files are deliberately excluded from usage totals.
-  }
-
-  static Future<void> _scanRootFiles(
-    Directory root,
-    _Counter counter,
-    _TraversalBudget budget,
-    bool Function(String name) include,
-  ) async {
-    budget.visit(0);
-    await for (final child in root.list(followLinks: false)) {
-      budget.visit(1);
-      final name = child.uri.pathSegments.last;
-      if (!include(name)) continue;
-      try {
-        final type = await FileSystemEntity.type(child.path, followLinks: false);
-        if (type == FileSystemEntityType.file) {
-          counter.add(await File(child.path).length());
-        }
-      } on FileSystemException catch (error) {
-        if (!_isMissing(error)) rethrow;
-      }
-    }
   }
 
   static bool _isMissing(FileSystemException error) =>

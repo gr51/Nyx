@@ -40,7 +40,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.backgroundBlur = 0.0,
     this.bubbleRadius = 18,
     this.bubbleBlur = 0.0,
-    this.bubbleMaxWidth = 310.0,
+    this.bubbleMaxWidth = 380.0,
     this.messageSpacing = 12.0,
     this.bubbleAlignment = BubbleAlignment.bySpeaker,
     this.showAvatar = true,

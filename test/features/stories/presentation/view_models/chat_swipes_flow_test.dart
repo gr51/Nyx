@@ -48,10 +48,10 @@ void main() {
 
   void alternatives({int selected = 0, int count = 3}) {
     final session = model.currentSession!;
-    session.turns[0] = ChatTurn.withReplies(id: session.turns.single.id,
+    session.updateTurn(session.turns.single.id, (turn) => ChatTurn.withReplies(id: turn.id,
       userText: session.turns.single.userText, selectedReply: selected, replies: [
         for (var i = 0; i < count; i++) ChatReply(text: 'reply-$i', status: ChatTurnStatus.complete),
-      ]);
+      ]));
   }
 
   test('regenerate enters busy synchronously and persists before any request', () async {
@@ -173,8 +173,8 @@ void main() {
   test('empty in-place regeneration preserves the slot and every draft field', () async {
     final session = model.currentSession!;
     final id = session.turns.single.id;
-    session.turns[0] = ChatTurn(id: id, userText: 'saved',
-      status: ChatTurnStatus.failed, failure: ChatFailureKind.timeout);
+    session.updateTurn(session.turns.single.id, (_) => ChatTurn(id: id, userText: 'saved',
+      status: ChatTurnStatus.failed, failure: ChatFailureKind.timeout));
     session.draft = 'saved';
     session.restoredTurnId = id;
     final revision = session.draftRevision;
@@ -208,8 +208,8 @@ void main() {
   test('successful regeneration releases the restored draft v16 kept while generating', () async {
     final session = model.currentSession!;
     final id = session.turns.single.id;
-    session.turns[0] = ChatTurn(id: id, userText: 'saved',
-      status: ChatTurnStatus.stopped, failure: ChatFailureKind.interrupted);
+    session.updateTurn(session.turns.single.id, (_) => ChatTurn(id: id, userText: 'saved',
+      status: ChatTurnStatus.stopped, failure: ChatFailureKind.interrupted));
     session.draft = 'saved';
     session.restoredTurnId = id;
     final revision = session.draftRevision;
@@ -243,8 +243,8 @@ void main() {
   test('successful regeneration keeps a draft typed after the restore', () async {
     final session = model.currentSession!;
     final id = session.turns.single.id;
-    session.turns[0] = ChatTurn(id: id, userText: 'saved',
-      status: ChatTurnStatus.stopped, failure: ChatFailureKind.interrupted);
+    session.updateTurn(session.turns.single.id, (_) => ChatTurn(id: id, userText: 'saved',
+      status: ChatTurnStatus.stopped, failure: ChatFailureKind.interrupted));
     session.draft = 'saved';
     session.restoredTurnId = id;
     model.setDraft('saved and more');
@@ -308,8 +308,8 @@ void main() {
   test('switch updates reply failure banner and retryable selection', () {
     alternatives();
     final session = model.currentSession!;
-    session.turns[0] = session.turns.single.replaceReply(ChatReply(text: 'partial',
-      status: ChatTurnStatus.failed, failure: ChatFailureKind.timeout), 1);
+    session.updateTurn(session.turns.single.id, (turn) => turn.replaceReply(ChatReply(text: 'partial',
+      status: ChatTurnStatus.failed, failure: ChatFailureKind.timeout), 1));
     expect(model.selectReply(session.turns.single.id, 1), isTrue);
     expect(model.failure, ChatFailureKind.timeout);
     expect(model.retryableTurn, isNotNull);
@@ -335,7 +335,7 @@ void main() {
     expect(model.canRegenerate, isFalse);
     expect(model.regenerateLast(), isFalse);
     final session = model.currentSession!;
-    session.turns[0] = session.turns.single.replaceReply(ChatReply(status: ChatTurnStatus.stopped));
+    session.updateTurn(session.turns.single.id, (turn) => turn.replaceReply(ChatReply(status: ChatTurnStatus.stopped)));
     expect(model.canRegenerate, isTrue);
     model.regenerateLast();
     await _tick();
@@ -347,16 +347,17 @@ void main() {
     alternatives();
     final session = model.currentSession!;
     final earlier = session.turns.single;
-    session.turns.add(const ChatTurn(id: 'turn-tail', userText: 'next',
+    session.appendTurn(const ChatTurn(id: 'turn-tail', userText: 'next',
       assistantText: 'tail', status: ChatTurnStatus.complete));
     expect(model.canSelectReply(earlier.id), isFalse);
     expect(model.deleteReply(model.captureMessage(ChatMessagePart.assistant, earlier.id)!), isFalse);
-    session.turns[1] = session.turns.last.withVisibility(user: ChatMessageVisibility.hidden);
+    session.updateTurn(session.turns.last.id, (turn) => turn.withVisibility(user: ChatMessageVisibility.hidden));
     expect(model.canRegenerate, isFalse);
-    session.turns[1] = session.turns.last.withVisibility(assistant: ChatMessageVisibility.deleted);
+    session.updateTurn(session.turns.last.id, (turn) => turn.withVisibility(assistant: ChatMessageVisibility.deleted));
     expect(model.canRegenerate, isFalse);
     expect(model.canSelectReply('turn-tail'), isFalse);
-    expect(session.turns.first, same(earlier));
+    expect(session.turns.first.id, earlier.id);
+    expect(session.turns.first.replies, earlier.replies);
   });
 
   test('assistant edit changes only selected alternative and tombstone collapses all', () async {

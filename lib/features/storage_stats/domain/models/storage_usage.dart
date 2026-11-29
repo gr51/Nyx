@@ -7,6 +7,8 @@ enum StorageCategory {
   plugins,
   trash,
   temporaryCache,
+  database,
+  applicationState,
 }
 
 final class StorageUsage {

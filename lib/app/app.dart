@@ -72,9 +72,11 @@ import 'package:nyx/features/stories/domain/repositories/chat_transfer_repositor
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
+import 'package:nyx/features/backup/data/services/backup_write_barrier.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
@@ -88,11 +90,11 @@ import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
-import 'routes.dart';
-
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 
+import 'data/chat_persistence_owner.dart';
+import 'routes.dart';
 import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
@@ -117,6 +119,7 @@ class NyxApp extends StatefulWidget {
     this.chatSessionRepository,
     this.tableRepository,
     this.ruleRepository,
+    this.cardStorageRepository,
     this.globalVariableRepository = const LocalGlobalVariableRepository(),
     this.resourceRepository,
     this.resourceExportRepository,
@@ -153,6 +156,7 @@ class NyxApp extends StatefulWidget {
   final ChatSessionRepository? chatSessionRepository;
   final TableRepository? tableRepository;
   final RuleRepository? ruleRepository;
+  final CardStorageRepository? cardStorageRepository;
   final GlobalVariableRepository globalVariableRepository;
   final ResourceCatalogRepository? resourceRepository;
   final ResourceExportRepository? resourceExportRepository;
@@ -188,9 +192,10 @@ class _NyxAppState extends State<NyxApp> {
   late BackgroundImageViewModel _backgroundImages = BackgroundImageViewModel(
     widget.backgroundImageRepository,
   );
-  late final _customStyle = CustomStyleViewModel(
+  late CustomStyleViewModel _customStyle = CustomStyleViewModel(
     repository: widget.customStyleRepository,
   );
+  late ChatPersistenceOwner _chatPersistence = _createChatPersistence();
   late final _characters = widget.characterRepository ??
       LocalCharacterRepository(trashRepository: _trashRepository);
   late final _sessions = widget.chatSessionRepository ??
@@ -225,7 +230,10 @@ class _NyxAppState extends State<NyxApp> {
   late final UsageStatsRepository _usageStatsRepository =
       widget.usageStatsRepository ?? LocalUsageStatsRepository();
   late final BackupLifecycleCoordinator _backupLifecycle =
-      BackupLifecycleCoordinator(reloadApplication: _reloadAfterBackupRestore);
+      BackupLifecycleCoordinator(
+        reloadApplication: _reloadAfterBackupRestore,
+        drainStorage: _drainBackupStorage,
+      );
   late final BackupViewModel _backupViewModel = BackupViewModel(
     repository: _backupRepository,
     quiesce: _backupLifecycle.quiesce,
@@ -234,7 +242,21 @@ class _NyxAppState extends State<NyxApp> {
   );
   VoidCallback? _unregisterAppearanceWriter;
   VoidCallback? _unregisterBackgroundWriter;
+  VoidCallback? _unregisterCustomStyleWriter;
+  VoidCallback? _unregisterChatPersistence;
   late final Future<void> _entranceReady;
+  Future<void>? _initialResourceSeed;
+
+  ChatPersistenceOwner _createChatPersistence() => ChatPersistenceOwner(
+    tables: widget.tableRepository,
+    rules: widget.ruleRepository,
+    cardStorage: widget.cardStorageRepository,
+  );
+
+  Future<void> _drainBackupStorage() async {
+    await _initialResourceSeed;
+    await BackupWriteBarrier.drain();
+  }
 
   OnboardingViewModel _createOnboarding() => OnboardingViewModel(
     repository: widget.onboardingRepository,
@@ -252,6 +274,8 @@ class _NyxAppState extends State<NyxApp> {
     super.initState();
     _unregisterAppearanceWriter = _backupLifecycle.register(_appearance);
     _unregisterBackgroundWriter = _backupLifecycle.register(_backgroundImages);
+    _unregisterCustomStyleWriter = _backupLifecycle.register(_customStyle);
+    _unregisterChatPersistence = _backupLifecycle.register(_chatPersistence);
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
     _entranceReady = Future.wait<void>([
       _onboarding.load(),
@@ -261,64 +285,93 @@ class _NyxAppState extends State<NyxApp> {
       ?widget.entranceReady,
     ]).then<void>((_) {});
     if (widget.resourceRepository == null) {
-      unawaited(
-        NyxDefaultResources.seedIfEmpty(
+      _initialResourceSeed = NyxDefaultResources.seedIfEmpty(
           _resources.load,
           _resources.append,
           _resources.setDefaultPreset,
-        ).catchError((Object _) => null),
-      );
+        ).then<void>((_) {}, onError: (Object _, StackTrace _) {});
     }
   }
 
   Future<void> _reloadAfterBackupRestore() async {
+    // 旧仓库已退役；先排空并关闭共享连接，再暴露恢复后的仓库。
+    await _chatPersistence.close();
+    if (!mounted) return;
+    LocalResourceCatalogRepository.invalidateAfterRestore();
+    LocalCharacterRepository.invalidateAfterRestore();
+    final nextPersistence = _createChatPersistence();
     final nextAppearance = NyxAppearanceController(
       repository: widget.appearanceRepository,
     );
     final nextBackgrounds = BackgroundImageViewModel(
       widget.backgroundImageRepository,
     );
+    final nextCustomStyle = CustomStyleViewModel(
+      repository: widget.customStyleRepository,
+    );
     final nextOnboarding = _createOnboarding();
-    final unregisterNextAppearance = _backupLifecycle.register(nextAppearance);
-    final unregisterNextBackground = _backupLifecycle.register(nextBackgrounds);
+    VoidCallback? unregisterNextAppearance;
+    VoidCallback? unregisterNextBackground;
+    VoidCallback? unregisterNextCustomStyle;
+    VoidCallback? unregisterNextPersistence;
+
+    Future<void> discardReplacement() async {
+      unregisterNextAppearance?.call();
+      unregisterNextBackground?.call();
+      unregisterNextCustomStyle?.call();
+      unregisterNextPersistence?.call();
+      nextOnboarding.dispose();
+      nextAppearance.dispose();
+      nextBackgrounds.dispose();
+      nextCustomStyle.dispose();
+      await nextPersistence.close();
+    }
+
     try {
+      unregisterNextAppearance = _backupLifecycle.register(nextAppearance);
+      unregisterNextBackground = _backupLifecycle.register(nextBackgrounds);
+      unregisterNextCustomStyle = _backupLifecycle.register(nextCustomStyle);
+      unregisterNextPersistence = _backupLifecycle.register(nextPersistence);
       await Future.wait<void>([
         nextOnboarding.load(),
         nextAppearance.ready,
         nextBackgrounds.ready,
+        nextCustomStyle.load(),
       ]);
     } catch (_) {
-      unregisterNextAppearance();
-      unregisterNextBackground();
-      nextOnboarding.dispose();
-      nextAppearance.dispose();
-      nextBackgrounds.dispose();
+      await discardReplacement();
       rethrow;
     }
     if (!mounted) {
-      unregisterNextAppearance();
-      unregisterNextBackground();
-      nextOnboarding.dispose();
-      nextAppearance.dispose();
-      nextBackgrounds.dispose();
+      await discardReplacement();
       return;
     }
     final oldAppearance = _appearance;
     final oldBackgrounds = _backgroundImages;
+    final oldCustomStyle = _customStyle;
     final oldOnboarding = _onboarding;
     _unregisterAppearanceWriter?.call();
     _unregisterBackgroundWriter?.call();
+    _unregisterCustomStyleWriter?.call();
+    _unregisterChatPersistence?.call();
     _unregisterAppearanceWriter = unregisterNextAppearance;
     _unregisterBackgroundWriter = unregisterNextBackground;
+    _unregisterCustomStyleWriter = unregisterNextCustomStyle;
+    _unregisterChatPersistence = unregisterNextPersistence;
     setState(() {
       _appearance = nextAppearance;
       _backgroundImages = nextBackgrounds;
+      _customStyle = nextCustomStyle;
+      _chatPersistence = nextPersistence;
       _onboarding = nextOnboarding;
       _shellEpoch++;
     });
     oldOnboarding.dispose();
     oldAppearance.dispose();
     oldBackgrounds.dispose();
+    oldCustomStyle.dispose();
+    // 新子树在这一帧注册写入者；等待后才能释放恢复租约。
+    await WidgetsBinding.instance.endOfFrame;
   }
 
   void _closeBackupPage() {
@@ -335,11 +388,14 @@ class _NyxAppState extends State<NyxApp> {
   void dispose() {
     _unregisterAppearanceWriter?.call();
     _unregisterBackgroundWriter?.call();
+    _unregisterCustomStyleWriter?.call();
+    _unregisterChatPersistence?.call();
     _backupViewModel.dispose();
     _onboarding.dispose();
     _appearance.dispose();
     _backgroundImages.dispose();
     _customStyle.dispose();
+    unawaited(_chatPersistence.close().catchError((Object _, StackTrace _) {}));
     _kernelDiagnostics.dispose();
     _ownRegex?.close();
     super.dispose();
@@ -539,8 +595,9 @@ class _NyxAppState extends State<NyxApp> {
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
         sessions: _sessions,
-        tables: widget.tableRepository,
-        rules: widget.ruleRepository,
+        tables: _chatPersistence.tables,
+        rules: _chatPersistence.rules,
+        cardStorage: _chatPersistence.cardStorage,
         globalVariables: widget.globalVariableRepository,
         history: _history,
         bookmarks: widget.bookmarkRepository,
@@ -580,6 +637,7 @@ class _NyxAppState extends State<NyxApp> {
           backupViewModel: _backupViewModel,
           onCloseBackup: _closeBackupPage,
           memoryRepository: _memoryRepository,
+          registerBackupWriter: _backupLifecycle.register,
           trashRepository: _trashRepository,
           storageStatsRepository: _storageStatsRepository,
           usageStatsRepository: _usageStatsRepository,
@@ -623,8 +681,9 @@ class _NyxHome extends StatelessWidget {
     required this.connections,
     required this.generation,
     required this.sessions,
-    this.tables,
-    this.rules,
+    required this.tables,
+    required this.rules,
+    required this.cardStorage,
     required this.globalVariables,
     required this.history,
     required this.bookmarks,
@@ -652,8 +711,9 @@ class _NyxHome extends StatelessWidget {
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
   final ChatSessionRepository sessions;
-  final TableRepository? tables;
-  final RuleRepository? rules;
+  final TableRepository tables;
+  final RuleRepository rules;
+  final CardStorageRepository cardStorage;
   final GlobalVariableRepository globalVariables;
   final ChatHistoryRepository history;
   final ChatBookmarkRepository? bookmarks;
@@ -727,6 +787,7 @@ class _NyxHome extends StatelessWidget {
     sessionRepository: sessions,
     tableRepository: tables,
     ruleRepository: rules,
+    cardStorageRepository: cardStorage,
     globalVariableRepository: globalVariables,
     historyRepository: history,
     bookmarkRepository: bookmarks,

@@ -13,7 +13,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   const initial = JSON.parse(${compatibilityQuote(configuration.toString())});
   const root = document.getElementById('frames'), slots = new Map();
   const assets = new Set(initial.assets), stylesheet = initial.stylesheet;
-  let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1));
+  let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1)), hasHostViewport = false;
   let queued = 0, dirty = true, stopped = false, following = false;
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
                      'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
@@ -103,8 +103,12 @@ ${compatibilityScriptHost}
       }
       const rect = body.getBoundingClientRect(), style = win.getComputedStyle(body);
       const pixel = value => Math.max(0, parseFloat(value) || 0);
-      const natural = Math.ceil(Math.max(body.scrollHeight, body.offsetHeight, rect.height) +
-        rect.top + win.scrollY + pixel(style.marginBottom));
+      const flowBox = Math.max(body.offsetHeight, rect.height);
+      const top = rect.top + win.scrollY, margin = pixel(style.marginBottom);
+      // Quirks mode can report the old iframe viewport as body.scrollHeight.
+      const scrollBox = doc.compatMode === 'BackCompat' && body.scrollHeight <= win.innerHeight
+        ? flowBox : body.scrollHeight;
+      const natural = Math.ceil(Math.max(scrollBox, flowBox) + top + margin);
       const flowHeight = Math.max(body.offsetHeight, rect.height) - pixel(style.paddingTop) -
         pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
       let positionedRoot = false;
@@ -129,7 +133,7 @@ ${compatibilityScriptHost}
         body.style.setProperty('overflow', rootScroll ? 'visible' : 'hidden', 'important');
         slot.rootScroll = rootScroll;
       }
-      if (natural > 32768 || html.scrollWidth > slot.frame.clientWidth + 2)
+      if (natural > height || html.scrollWidth > slot.frame.clientWidth + 2)
         issue(slot, 'layout_overflow');
       if (height !== slot.height) {
         slot.frame.style.height = height + 'px'; slot.height = height; dirty = true;
@@ -345,7 +349,6 @@ ${compatibilityCardActions}
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');
-    slot.height = Math.max(1, Math.min(32768, viewport));
     frame.style.height = slot.height + 'px';
     slot.frame = frame; slot.loaded = false;
     frame.addEventListener('load', () => {
@@ -379,7 +382,8 @@ ${compatibilityCardActions}
     return true;
   };
   const resize = () => {
-    viewport = Math.max(1, Math.min(8192, window.innerHeight || 1)); schedule();
+    if (!hasHostViewport) viewport = Math.max(1, Math.min(8192, window.innerHeight || 1));
+    schedule();
   };
   window.addEventListener('resize', resize);
   Object.defineProperty(window, '__nyxCompatibility', {value: Object.freeze({
@@ -396,13 +400,14 @@ ${compatibilityCardActions}
       }
       if (method === 'setViewportHeight') {
         if (!Number.isFinite(args.height) || args.height < 1 || args.height > 8192) return false;
-        viewport = args.height; schedule(); return true;
+        hasHostViewport = true; viewport = args.height; schedule(); return true;
       }
       if (method === 'readStatus') {
         const action = scriptsEnabled ? null : takeCardAction();
         if (!dirty && !action) return null;
         const frames = dirty ? Array.from(slots.values()).map(slot => ({
-          id: slot.id, url: slot.url, issues: Array.from(slot.issues), height: slot.height
+          id: slot.id, url: slot.url, issues: Array.from(slot.issues),
+          ...(slot.loaded || !scriptsEnabled ? {height: slot.height} : {})
         })) : null;
         dirty = false;
         return {revision, frames, action};
@@ -419,5 +424,7 @@ ${compatibilityCardActions}
     }
   })});
   sync(initial);
+  // 宿主桥已安装；不要等作者 iframe 的图片、样式或模块加载完毕。
+  window.prompt(initial.hostReadyPrompt, '');
 })();
 """.trimIndent()

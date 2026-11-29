@@ -19,15 +19,15 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await model.set(bookmark, added: true);
     expect(model.navigate(bookmark), isTrue);
-    session.turns[0] = session.turns[0].withVisibility(assistant: ChatMessageVisibility.folded);
+    session.updateTurn(session.turns.single.id, (turn) => turn.withVisibility(assistant: ChatMessageVisibility.folded));
     model.show(session);
     expect(model.exists(bookmark), isTrue);
-    session.turns[0] = session.turns[0].withVisibility(assistant: ChatMessageVisibility.hidden);
+    session.updateTurn(session.turns.single.id, (turn) => turn.withVisibility(assistant: ChatMessageVisibility.hidden));
     model.show(session);
     expect(model.target, isNull);
     expect(model.navigate(bookmark), isFalse);
     expect(model.label(bookmark), '消息不可用');
-    session.turns[0] = session.turns[0].withVisibility(assistant: ChatMessageVisibility.deleted);
+    session.updateTurn(session.turns.single.id, (turn) => turn.withVisibility(assistant: ChatMessageVisibility.deleted));
     expect(model.exists(bookmark), isFalse);
     await model.set(bookmark, added: false);
     expect(model.bookmarks, isEmpty);

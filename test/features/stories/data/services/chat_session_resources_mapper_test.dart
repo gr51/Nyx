@@ -31,7 +31,7 @@ ChatSession _session() =>
         regexRuleIds: ['rule-a'],
         quickPhraseIds: ['phrase-a'],
       )
-      ..turns.add(
+      ..appendTurn(
         const ChatTurn(
           id: 'turn-resource',
           userText: 'raw',

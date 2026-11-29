@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/core/storage/repository_operation_gate.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -17,12 +19,13 @@ typedef _SessionTables = ({int? revision, List<TableDocument> tables});
 typedef _UndoReceipt = ({TableDocument before, int afterRevision});
 
 final class SqliteTableRepository
-    implements TableRepository, TableUndoRepository {
+    implements TableRepository, TableUndoRepository, BackupWriterLifecycleOwner {
   SqliteTableRepository({
-    required this._store,
+    required SqliteDocumentStore store,
     DateTime Function()? now,
     String Function()? newRowId,
-  }) : _now = now ?? DateTime.now,
+  }) : _store = store,
+       _now = now ?? DateTime.now,
        _newRowId = newRowId ?? newOpaqueId;
 
   static const namespace = 'tables_v1';
@@ -33,6 +36,8 @@ final class SqliteTableRepository
   final String Function() _newRowId;
   final _events = StreamController<TableChangeEvent>.broadcast();
   final _undo = <(String, String), _UndoReceipt>{};
+  final _operations = RepositoryOperationGate();
+  Future<void>? _disposing;
 
   String _key(String sessionId) {
     validateTableId(sessionId, '会话 ID');
@@ -215,7 +220,15 @@ final class SqliteTableRepository
   }
 
   @override
-  Future<List<TableDocument>> listTables(String sessionId) async {
+  Future<List<TableDocument>> listTables(String sessionId) => _operations.run(
+    () => _listTables(sessionId, cleanOrphans: !_operations.paused),
+    writes: false,
+  );
+
+  Future<List<TableDocument>> _listTables(
+    String sessionId, {
+    required bool cleanOrphans,
+  }) async {
     final tables = (await _read(sessionId)).tables;
     _undo.removeWhere((key, _) => key.$1 == sessionId);
     try {
@@ -229,7 +242,7 @@ final class SqliteTableRepository
       }
       // 当前接口没有整表删除；备份恢复等外部删除后清理遗留回执。
       final store = _store;
-      if (store is SqliteNamespaceStore) {
+      if (cleanOrphans && store is SqliteNamespaceStore) {
         final prefix = '${_key(sessionId)}:';
         final keys = {
           for (final table in tables) _undoKey(sessionId, table.tableId),
@@ -255,9 +268,19 @@ final class SqliteTableRepository
   }
 
   @override
-  Future<TableDocument?> getTable(String sessionId, String tableId) async {
+  Future<TableDocument?> getTable(String sessionId, String tableId) =>
+      _operations.run(
+        () => _getTable(sessionId, tableId, cleanOrphans: !_operations.paused),
+        writes: false,
+      );
+
+  Future<TableDocument?> _getTable(
+    String sessionId,
+    String tableId, {
+    required bool cleanOrphans,
+  }) async {
     validateTableId(tableId, '表 ID');
-    for (final table in await listTables(sessionId)) {
+    for (final table in await _listTables(sessionId, cleanOrphans: cleanOrphans)) {
       if (table.tableId == tableId) return table;
     }
     return null;
@@ -265,6 +288,11 @@ final class SqliteTableRepository
 
   @override
   Future<TableDocument> createTable(
+    String sessionId,
+    TableSchema schema,
+  ) => _operations.run(() => _createTable(sessionId, schema));
+
+  Future<TableDocument> _createTable(
     String sessionId,
     TableSchema schema,
   ) async {
@@ -381,6 +409,16 @@ final class SqliteTableRepository
     Iterable<TableBatchOp> operations,
     int expectedRevision,
     TableChangeKind kind,
+  ) => _operations.run(
+    () => _applyAccepted(sessionId, tableId, operations, expectedRevision, kind),
+  );
+
+  Future<TableDocument> _applyAccepted(
+    String sessionId,
+    String tableId,
+    Iterable<TableBatchOp> operations,
+    int expectedRevision,
+    TableChangeKind kind,
   ) async {
     validateTableId(tableId, '表 ID');
     if (expectedRevision < 1) throw const FormatException('修订号无效');
@@ -487,6 +525,7 @@ final class SqliteTableRepository
 
   @override
   bool canUndoCommit(String sessionId, String tableId, int revision) =>
+      !_operations.retired &&
       _undo[(sessionId, tableId)]?.afterRevision == revision;
 
   @override
@@ -494,7 +533,15 @@ final class SqliteTableRepository
     String sessionId,
     String tableId, {
     required int expectedRevision,
-  }) async {
+  }) => _operations.run(
+    () => _undoLastCommit(sessionId, tableId, expectedRevision),
+  );
+
+  Future<TableDocument> _undoLastCommit(
+    String sessionId,
+    String tableId,
+    int expectedRevision,
+  ) async {
     final cached = _undo[(sessionId, tableId)];
     final record = await _readUndo(sessionId, tableId);
     if (record == null) {
@@ -556,8 +603,12 @@ final class SqliteTableRepository
     String sessionId,
     String tableId,
     TableQuery query,
-  ) async {
-    final table = await getTable(sessionId, tableId);
+  ) => _operations.run(() async {
+    final table = await _getTable(
+      sessionId,
+      tableId,
+      cleanOrphans: !_operations.paused,
+    );
     if (table == null) {
       throw const TableRepositoryException(
         TableRepositoryIssue.notFound,
@@ -565,10 +616,11 @@ final class SqliteTableRepository
       );
     }
     return query.apply(table);
-  }
+  }, writes: false);
 
   @override
   Stream<TableChangeEvent> watchChanges(String sessionId, {String? tableId}) {
+    if (_operations.retired) throw StateError('表格仓库已关闭');
     validateTableId(sessionId, '会话 ID');
     if (tableId != null) validateTableId(tableId, '表 ID');
     return _events.stream.where(
@@ -584,6 +636,11 @@ final class SqliteTableRepository
 
   @override
   Future<List<TableDocument>> importAllForSession(
+    String sessionId,
+    Iterable<TableDocument> tables,
+  ) => _operations.run(() => _importAllForSession(sessionId, tables));
+
+  Future<List<TableDocument>> _importAllForSession(
     String sessionId,
     Iterable<TableDocument> tables,
   ) async {
@@ -651,6 +708,29 @@ final class SqliteTableRepository
     affectedRowIds: ids,
   );
 
-  /// 释放订阅；底层存储由注入方管理。
-  Future<void> dispose() => _events.close();
+  @override
+  void pauseForBackup() => _operations.pause();
+
+  @override
+  Future<void> drainForBackup() => _operations.drain();
+
+  @override
+  Future<void> resumeAfterBackup() async => _operations.resume();
+
+  @override
+  void retireAfterRestore() => _operations.retire();
+
+  /// 等待已接受的事务和回执清理；底层存储由注入方管理。
+  Future<void> dispose() => _disposing ??= _dispose();
+
+  Future<void> _dispose() async {
+    retireAfterRestore();
+    try {
+      await _operations.drain(reportFailures: false);
+    } finally {
+      _undo.clear();
+      // 订阅暂停不能延迟底层连接的关闭。
+      unawaited(_events.close());
+    }
+  }
 }

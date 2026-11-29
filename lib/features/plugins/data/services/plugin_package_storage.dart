@@ -22,6 +22,7 @@ final class PluginPackageStorage {
     this.maxBytes = 128 * 1024 * 1024,
     this.maxInstalled = 64,
   }) : _privateDirectory = privateDirectory ?? getApplicationSupportDirectory;
+  static const directoryName = 'plugins-v1';
   final PluginPrivateDirectory _privateDirectory;
   final int maxBytes;
   final int maxInstalled;
@@ -43,7 +44,7 @@ final class PluginPackageStorage {
     if (supportType == FileSystemEntityType.notFound && create) {
       await support.create(recursive: true);
     } else if (supportType == FileSystemEntityType.notFound) {
-      return Directory('${support.path}/plugins-v1');
+      return Directory('${support.path}/$directoryName');
     } else if (supportType != FileSystemEntityType.directory) {
       _fail('storage', '插件私有目录不安全');
     }
@@ -52,7 +53,7 @@ final class PluginPackageStorage {
       _fail('storage', '插件私有目录不安全');
     }
     final supportCanonical = await support.resolveSymbolicLinks();
-    final root = Directory('${support.path}/plugins-v1');
+    final root = Directory('${support.path}/$directoryName');
     await _directory(root, create: create);
     if (await FileSystemEntity.type(root.path, followLinks: false) ==
         FileSystemEntityType.directory) {

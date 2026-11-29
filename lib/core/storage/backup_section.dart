@@ -8,7 +8,11 @@ enum BackupSection {
   models,
   plugins,
   tables,
-  rules;
+  rules,
+  cardStorage,
+  memory,
+  globalVariables,
+  customStyles;
 
   String get wireName => name;
 }

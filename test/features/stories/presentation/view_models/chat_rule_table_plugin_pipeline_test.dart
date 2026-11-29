@@ -294,7 +294,6 @@ void main() {
       final operation = f.model.startPluginGeneration(
         token: token,
         grant: grant,
-        instanceId: 'isolated-renderer',
         expectedRevision: f.model.currentSession!.revision,
         input: '独立推演',
         isRendererCurrent: () => true,

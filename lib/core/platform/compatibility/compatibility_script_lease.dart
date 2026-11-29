@@ -250,7 +250,13 @@ final class CompatibilityScriptLeaseRegistry {
       if (!job.outcome.isCompleted) {
         job.outcome.complete((value: value, failed: false));
       }
-    } catch (_) {
+    } catch (error) {
+      assert(() {
+        // 仅调试构建输出方法名和异常类型，不打印用户文本。
+        // ignore: avoid_print
+        print('NyxScriptLease error: ${error.runtimeType} ${error is StateError ? error.message.split(':').first : ''}');
+        return true;
+      }());
       if (!job.outcome.isCompleted) {
         job.outcome.complete((value: null, failed: true));
       }
@@ -258,7 +264,6 @@ final class CompatibilityScriptLeaseRegistry {
       _budget._working--;
     }
   }
-
   void revoke(
     CompatibilityScriptIdentity identity,
     CompatibilityScriptRevocation reason,

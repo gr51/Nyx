@@ -120,7 +120,7 @@ final class CharacterScriptInventory {
 
   /// Total UTF-8 text budget for all keys and string values in `scripts`.
   /// Collection sizes and node count bound data that does not consume text.
-  static const maxTotalTextBytes = 2 * 1024 * 1024;
+  static const maxTotalTextBytes = 100 * 1024 * 1024;
 
   /// Reads the public `extensions.tavern_helper.scripts` path from a flat card
   /// map or the `data` of a tagged V2/V3 document. [cardId] is the caller's

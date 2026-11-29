@@ -101,7 +101,7 @@ abstract final class ChatAppearanceMapper {
       backgroundBlur: (blur as num?)?.toDouble(),
       bubbleRadius: _number(value['bubbleRadius'], 4, 26),
       bubbleBlur: _number(value['bubbleBlur'], 0, 24),
-      bubbleMaxWidth: _number(value['bubbleMaxWidth'], 160, 420),
+      bubbleMaxWidth: _number(value['bubbleMaxWidth'], 160, 560),
       messageSpacing: _number(value['messageSpacing'], 0, 32),
       bubbleAlignment: _readEnum(
         value,

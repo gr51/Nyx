@@ -6,8 +6,10 @@ import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import '../../domain/models/chat_session_failure.dart';
+import '../repositories/local_chat_history_repository.dart';
 import 'chat_bookmark_mapper.dart';
 import 'chat_history_mapper.dart';
+import 'chat_session_file_store.dart';
 import 'chat_session_mapper.dart';
 
 final class SessionBackupParticipant extends FileBackupParticipant {
@@ -15,15 +17,8 @@ final class SessionBackupParticipant extends FileBackupParticipant {
     : bookmarkNames = List.unmodifiable(bookmarkNames);
   final Directory documents;
   final List<String> bookmarkNames;
-  static const _history = 'chat-history-organization-v1.json';
-  static const _prefix = 'nyx-chat-bookmarks-v1-';
-  static String? bookmarkId(String name) {
-    if (!name.startsWith(_prefix) || !name.endsWith('.json')) {
-      return null;
-    }
-    final id = name.substring(_prefix.length, name.length - 5);
-    return ChatSessionMapper.isSafeId(id) ? id : null;
-  }
+  static const _history = LocalChatHistoryRepository.fileName;
+  static const _sessions = ChatSessionFileStore.defaultDirectoryName;
   static Future<List<String>> listBookmarks(Directory documents) async {
     final result = <String>[];
     var visited = 0;
@@ -31,8 +26,9 @@ final class SessionBackupParticipant extends FileBackupParticipant {
       if (++visited > 60000) {
         throw const BackupFailure(BackupFailureKind.limitExceeded);
       }
+      if (entry is! File) continue;
       final name = entry.uri.pathSegments.last;
-      if (bookmarkId(name) != null && entry is File) {
+      if (ChatBookmarkMapper.sessionIdFromFileName(name) != null) {
         result.add(name);
       }
     }
@@ -42,17 +38,17 @@ final class SessionBackupParticipant extends FileBackupParticipant {
   BackupSection get section => BackupSection.sessions;
   @override
   List<BackupStorageArea> get areas => [
-    BackupStorageArea(archivePath: 'chat-sessions-v1', target: Directory('${documents.path}/chat-sessions-v1'), isDirectory: true),
+    BackupStorageArea(archivePath: _sessions, target: Directory('${documents.path}/$_sessions'), isDirectory: true),
     BackupStorageArea(archivePath: _history, target: File('${documents.path}/$_history'), isDirectory: false),
     for (final name in bookmarkNames) BackupStorageArea(archivePath: name, target: File('${documents.path}/$name'), isDirectory: false),
   ];
   @override
   bool accepts(String path) {
-    if (path == _history || bookmarkId(path) != null) {
+    if (path == _history || ChatBookmarkMapper.sessionIdFromFileName(path) != null) {
       return true;
     }
     final parts = path.split('/');
-    return parts.length == 2 && parts[0] == 'chat-sessions-v1' && parts[1].endsWith('.json') &&
+    return parts.length == 2 && parts[0] == _sessions && parts[1].endsWith('.json') &&
       ChatSessionMapper.isSafeId(parts[1].substring(0, parts[1].length - 5));
   }
   @override
@@ -79,7 +75,7 @@ final class SessionBackupParticipant extends FileBackupParticipant {
     final file = files.values.single;
     if (path == _history) {
       ChatHistoryMapper.decode(await readBackupJsonFile(file, ChatHistoryMapper.maxBytes));
-    } else if (bookmarkId(path) case final id?) {
+    } else if (ChatBookmarkMapper.sessionIdFromFileName(path) case final id?) {
       ChatBookmarkMapper.decode(await readBackupJsonFile(file, ChatBookmarkMapper.maxBytes), id);
     } else {
       final name = path.split('/').last;

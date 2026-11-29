@@ -135,7 +135,16 @@ class CurrentSessionDrawer extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
                 children: [
-                  if (!hasSession)
+                  if (hasSession) ...[
+                    AppearanceQuickControls(
+                      onOpen: _afterClose(context, onOpenAppearance),
+                      onSelectTheme: onSelectTheme,
+                      onLayoutChanged: onLayoutChanged,
+                      onReadingSizeChanged: onReadingSizeChanged,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  if (!hasSession) ...[
                     Container(
                       padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
@@ -164,7 +173,8 @@ class CurrentSessionDrawer extends StatelessWidget {
                         ],
                       ),
                     ),
-                  const SizedBox(height: 16),
+                    const SizedBox(height: 16),
+                  ],
                   _DrawerSectionLabel('当前配置'),
                   const SizedBox(height: 6),
                   _DrawerCardGroup(
@@ -244,24 +254,6 @@ class CurrentSessionDrawer extends StatelessWidget {
                           trailingValue: worldbookSummary,
                           onTap: _afterClose(context, onOpenLorebooks),
                         ),
-                        if (onOpenSessionMemory case final memory?)
-                          _DrawerEntryTile(
-                            tileKey: const Key('current-session-memory'),
-                            icon: Icons.psychology_outlined,
-                            title: '长期记忆',
-                            subtitle: '摘要条目、注入策略与记忆表格',
-                            onTap: _afterClose(context, memory),
-                          ),
-                        if (onOpenSessionNote case final note?)
-                          _DrawerEntryTile(
-                            tileKey: const Key('current-session-note'),
-                            icon: Icons.sticky_note_2_outlined,
-                            title: '作者注释',
-                            subtitle: sessionNoteEnabled
-                                ? '仅此会话 · 已启用'
-                                : '按深度注入剧情或文风提示',
-                            onTap: _afterClose(context, note),
-                          ),
                         if (onOpenBookmarks case final open?)
                           _DrawerEntryTile(
                             icon: Icons.bookmark_border_rounded,
@@ -277,22 +269,7 @@ class CurrentSessionDrawer extends StatelessWidget {
                             subtitle: '对话表格提取、审阅与注入',
                             onTap: _afterClose(context, open),
                           ),
-                        if (onOpenRules case final open?)
-                          _DrawerEntryTile(
-                            tileKey: const Key('current-session-rules'),
-                            icon: Icons.rule_rounded,
-                            title: '对话规则与变量',
-                            subtitle: '触发条件、状态变量与脚本兼容',
-                            onTap: _afterClose(context, open),
-                          ),
                       ],
-                    ),
-                    const SizedBox(height: 12),
-                    AppearanceQuickControls(
-                      onOpen: _afterClose(context, onOpenAppearance),
-                      onSelectTheme: onSelectTheme,
-                      onLayoutChanged: onLayoutChanged,
-                      onReadingSizeChanged: onReadingSizeChanged,
                     ),
                     const SizedBox(height: 12),
                     _DrawerCardGroup(
@@ -319,12 +296,38 @@ class CurrentSessionDrawer extends StatelessWidget {
                               style: theme.textTheme.titleSmall,
                             ),
                             subtitle: Text(
-                              '聊天文件、提示词、正则与高级参数',
+                              '记忆、注释、规则、聊天文件与高级参数',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
                             ),
                             children: [
+                              if (onOpenSessionMemory case final memory?)
+                                _DrawerEntryTile(
+                                  tileKey: const Key('current-session-memory'),
+                                  icon: Icons.psychology_outlined,
+                                  title: '长期记忆',
+                                  subtitle: '摘要条目、注入策略与记忆表格',
+                                  onTap: _afterClose(context, memory),
+                                ),
+                              if (onOpenSessionNote case final note?)
+                                _DrawerEntryTile(
+                                  tileKey: const Key('current-session-note'),
+                                  icon: Icons.sticky_note_2_outlined,
+                                  title: '作者注释',
+                                  subtitle: sessionNoteEnabled
+                                      ? '仅此会话 · 已启用'
+                                      : '按深度注入剧情或文风提示',
+                                  onTap: _afterClose(context, note),
+                                ),
+                              if (onOpenRules case final open?)
+                                _DrawerEntryTile(
+                                  tileKey: const Key('current-session-rules'),
+                                  icon: Icons.rule_rounded,
+                                  title: '对话规则与变量',
+                                  subtitle: '触发条件、状态变量与脚本兼容',
+                                  onTap: _afterClose(context, open),
+                                ),
                               ?transferActions,
                               if (onOpenCharacterOverrides case final open?)
                                 _DrawerEntryTile(

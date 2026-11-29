@@ -139,7 +139,7 @@ void main() {
         id: local.id, name: 'Latest', description: '', tags: const [],
         openingMessage: 'changed', source: TestCharacterSource.imported);
     final old = ChatSession(local, id: 'session-source', now: DateTime.utc(2026));
-    old.turns.add(const ChatTurn(id: 'turn-source', userText: 'question',
+    old.appendTurn(const ChatTurn(id: 'turn-source', userText: 'question',
         assistantText: 'answer', status: ChatTurnStatus.complete));
     storage.records[old.id] = old.snapshot();
     final guarded = ChatViewModel(connections: connections, generation: transport,
@@ -392,7 +392,7 @@ void main() {
       id: 'session-stored',
       now: DateTime.utc(2026),
     );
-    session.turns.add(
+    session.appendTurn(
       const ChatTurn(
         id: 'turn-1',
         userText: 'old',

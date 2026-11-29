@@ -54,8 +54,9 @@ function events(target = {}) {
   return target;
 }
 
-function harness({enabled = true, promptResult = 'accepted', enabledMethods} = {}) {
+function harness({enabled = true, promptResult = 'accepted', enabledMethods, initialFrames = []} = {}) {
   const hostClock = clock(), queue = [], prompts = [], frames = [], children = [];
+  const readySignals = [];
   const root = element('section');
   function element(tag) {
     const node = events({tag, style: {setProperty() {}}, children: [], isConnected: true});
@@ -78,13 +79,18 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods} = {
     return node;
   }
   const hostWindow = events({scrollY: 0, innerHeight: 600, scrollTo() {}, prompt(value) {
+    if (value === 'test-host-ready') {
+      readySignals.push({frames: frames.length, bridge: typeof hostWindow.__nyxCompatibility?.dispatch});
+      return 'accepted';
+    }
     assert.ok(value.startsWith('test-prefix:'));
     prompts.push(JSON.parse(value.slice('test-prefix:'.length)));
     if (promptResult instanceof Error) throw promptResult;
     return promptResult;
   }});
   hostWindow.top = hostWindow;
-  const config = {scriptsEnabled: enabled, promptPrefix: 'test-prefix:', frames: [], assets: [], revision: 1, enabledMethods};
+  const config = {scriptsEnabled: enabled, promptPrefix: 'test-prefix:', hostReadyPrompt: 'test-host-ready',
+    frames: initialFrames, assets: [], revision: 1, enabledMethods};
   const script = bootstrapSource
     .replace('${compatibilityQuote(configuration.toString())}', JSON.stringify(JSON.stringify(config)))
     .replace('${compatibilityScriptHost}', () => hostSource)
@@ -135,7 +141,7 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods} = {
     drain();
     return child;
   }
-  return {hostClock, prompts, attach, drain, dispatch,
+  return {hostClock, prompts, attach, drain, dispatch, readySignals,
     requests: () => prompts.filter(item => item.kind !== 'cancel'),
     cancellations: () => prompts.filter(item => item.kind === 'cancel'),
     reply(request, extra = {}) {
@@ -145,6 +151,15 @@ function harness({enabled = true, promptResult = 'accepted', enabledMethods} = {
     },
   };
 }
+
+test('host accepts projection changes while the first author frame is still loading', () => {
+  const initial = {id: 'opening', url: 'pending-card', variables: {}};
+  const host = harness({initialFrames: [initial]});
+  assert.deepEqual(host.readySignals, [{frames: 1, bridge: 'function'}]);
+  assert.equal(host.dispatch('syncProjection', {revision: 2,
+    frames: [{...initial, url: 'new-greeting'}]}), true);
+  assert.equal(host.dispatch('readStatus', {}).frames[0].url, 'new-greeting');
+});
 
 // 立即注册拒绝观察器，测试不会把预期的撤销误报为 unhandledRejection。
 function request(child, method = 'state.flush', params = {}) {
@@ -402,12 +417,12 @@ test('unknown method reports unavailable instead of synthetic success', async ()
 test('trusted per-surface method set only forwards known requested methods', async () => {
   const h = harness({enabledMethods: ['generate.raw', 'generate.cancel', 'worldbook.get', 'worldbook.replace']});
   const a = h.attach('a');
-  const denied = ['generate.start', 'slash.trigger', 'events.emit', 'worldbook.replace'];
+  const denied = ['generate.start', 'slash.trigger', 'events.emit', 'worldbook.delete'];
   const rejected = denied.map(method => request(a, method, {enabledMethods: [method]}));
   h.drain();
   await Promise.all(rejected.map(item => failed(item, 'unavailable')));
   assert.equal(h.prompts.length, 0, 'denied calls do not cross into the native host');
-  const allowed = ['generate.raw', 'generate.cancel', 'worldbook.get'];
+  const allowed = ['generate.raw', 'generate.cancel', 'worldbook.get', 'worldbook.replace'];
   const accepted = allowed.map(method => request(a, method));
   h.drain();
   assert.deepEqual(h.requests().map(req => req.method), allowed);

@@ -7,22 +7,30 @@ import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_failure.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
+import '../repositories/local_plugin_session_state_repository.dart';
 import 'plugin_archive_validator.dart';
 import 'plugin_installation_receipt.dart';
 import 'plugin_manifest_codec.dart';
+import 'plugin_package_storage.dart';
 import 'plugin_session_state_codec.dart';
 import 'plugin_version_index.dart';
 
 final class PluginBackupParticipant extends FileBackupParticipant {
   PluginBackupParticipant(this.documents, this.support);
   final Directory documents, support;
-  static final _state = RegExp(r'^plugin-session-state-v1/[0-9a-f]{64}\.json$');
+  static const _packages = PluginPackageStorage.directoryName;
+  static const _sessionState = LocalPluginSessionStateRepository.directoryName;
+  static final _state = RegExp('^$_sessionState/' r'[0-9a-f]{64}\.json$');
   @override
   BackupSection get section => BackupSection.plugins;
   @override
-  List<BackupStorageArea> get areas => [
-    BackupStorageArea(archivePath: 'plugins-v1', target: Directory('${support.path}/plugins-v1'), isDirectory: true),
-    BackupStorageArea(archivePath: 'plugin-session-state-v1', target: Directory('${documents.path}/plugin-session-state-v1'), isDirectory: true),
+  List<BackupStorageArea> get areas => areasFor(documents, support);
+
+  static List<BackupStorageArea> areasFor(Directory? documents, Directory? support) => [
+    if (support != null)
+      BackupStorageArea(archivePath: _packages, target: Directory('${support.path}/$_packages'), isDirectory: true),
+    if (documents != null)
+      BackupStorageArea(archivePath: _sessionState, target: Directory('${documents.path}/$_sessionState'), isDirectory: true),
   ];
   @override
   bool accepts(String path) {
@@ -31,14 +39,14 @@ final class PluginBackupParticipant extends FileBackupParticipant {
     }
     final parts = path.split('/');
     return parts.length >= 3 &&
-        parts[0] == 'plugins-v1' &&
+        parts[0] == _packages &&
         PluginManifestCodec.validId(parts[1]) &&
         (parts.length == 3
             ? parts[2] == PluginVersionIndex.filename
             : PluginManifestCodec.validDigest(parts[2]));
   }
   @override
-  String recordKey(String path) => path.startsWith('plugins-v1/') ? path.split('/').take(2).join('/') : path;
+  String recordKey(String path) => path.startsWith('$_packages/') ? path.split('/').take(2).join('/') : path;
   @override
   Future<void> validateRecord(Map<String, File> files) async {
     try {
@@ -61,7 +69,7 @@ final class PluginBackupParticipant extends FileBackupParticipant {
         pluginId: raw['pluginId'] as String, digest: raw['digest'] as String);
       PluginSessionStateCodec.decode(bytes, scope);
       final hash = sha256.convert(utf8.encode('${scope.sessionId}\n${scope.pluginId}\n${scope.digest}'));
-      if (files.keys.single != 'plugin-session-state-v1/$hash.json') {
+      if (files.keys.single != '$_sessionState/$hash.json') {
         throw const FormatException('Plugin state filename mismatch');
       }
       return;
@@ -151,7 +159,7 @@ final class PluginBackupParticipant extends FileBackupParticipant {
     final installed = <String>{};
     var total = 0;
     for (final entry in files.entries) {
-      if (entry.key.startsWith('plugins-v1/')) {
+      if (entry.key.startsWith('$_packages/')) {
         installed.add(entry.key.split('/')[1]);
         total += await entry.value.length();
       }

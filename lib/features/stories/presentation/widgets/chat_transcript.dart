@@ -162,9 +162,9 @@ class _ChatTranscriptState extends State<ChatTranscript> {
                 else
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
-                      context.nyx.layoutMode == NyxLayoutMode.novel ? 20 : 16,
+                      context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
                       16,
-                      context.nyx.layoutMode == NyxLayoutMode.novel ? 20 : 16,
+                      context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
                       24,
                     ),
                     sliver: SliverList.separated(

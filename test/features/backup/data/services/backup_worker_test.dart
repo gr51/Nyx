@@ -32,7 +32,7 @@ void main() {
         retiredPath: retiredBytes,
       };
       final raw = manifestJson(
-        backupManifest({sessionPath: contents[sessionPath]!}),
+        backupManifest({sessionPath: contents[sessionPath]!}, version: 1),
       );
       (raw['files'] as List).add({
         'path': retiredPath,
@@ -56,6 +56,7 @@ void main() {
         ),
       );
       final extracted = await worker.extract(archive.path, stage);
+      expect(extracted.archiveVersion, 1);
       expect(extracted.containsRetiredCompatibility, isTrue);
       expect(
         extracted.files.map((file) => file.sha256).toList(),

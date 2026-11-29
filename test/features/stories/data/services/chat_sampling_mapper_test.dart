@@ -25,8 +25,8 @@ void main() {
   test('turn cloning preserves frozen sampling and v14 stays legacy', () {
     const sampling = SamplingParameters(temperature: 0.4, omitMaxTokens: true);
     final session = ChatSession.fromSnapshot(storageSnapshot());
-    session.turns[0] = ChatTurn(id: session.turns.single.id, userText: 'question',
-      assistantText: 'answer', status: ChatTurnStatus.complete, sampling: sampling);
+    session.updateTurn(session.turns.single.id, (turn) => ChatTurn(id: turn.id, userText: 'question',
+      assistantText: 'answer', status: ChatTurnStatus.complete, sampling: sampling));
     session.samplingOverrides = ChatSamplingMapper.read({'maxTokens': null});
     final current = ChatSessionMapper.encode(session.snapshot());
     final restored = ChatSessionMapper.decode(utf8.encode(jsonEncode(current)), fileId: session.id);

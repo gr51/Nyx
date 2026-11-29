@@ -58,9 +58,11 @@ class CompatibilityDocumentStatus {
   const CompatibilityDocumentStatus({
     required this.messageId,
     this.issues = const [],
+    this.height,
   });
   final String messageId;
   final List<CompatibilityDocumentIssue> issues;
+  final double? height;
 }
 
 class CompatibilityFrameMeasurement {
@@ -132,6 +134,7 @@ class CompatibilitySurface {
     'generate.start': 'generation.start',
     'generate.raw': 'generation.raw',
     'generate.cancel': 'generation.cancel',
+    'slash.trigger': 'slash.trigger',
   };
   final Set<String> enabledScriptMethods;
 
@@ -140,7 +143,7 @@ class CompatibilitySurface {
       (onScriptRequest != null || onLeasedScriptRequest != null);
   String _bridgeSource() {
     final value = buildBridgeScript!();
-    const limit = 256 * 1024;
+    const limit = 2 * 1024 * 1024;
     if (value.isEmpty ||
         value.length > limit ||
         utf8.encode(value).length > limit) {
@@ -456,9 +459,17 @@ class CompatibilitySurface {
           }
           final id = frame['id'] as String;
           if (!_knownFrame(id)) continue;
+          final rawHeight = frame['height'];
+          final height = rawHeight is num &&
+                  rawHeight.isFinite &&
+                  rawHeight >= 1 &&
+                  rawHeight <= 32768
+              ? rawHeight.toDouble()
+              : null;
           next.add(
             CompatibilityDocumentStatus(
               messageId: id,
+              height: height,
               issues: List.unmodifiable([
                 for (final issue in frame['issues'] as List)
                   if (issue == 'missing_resource')
@@ -494,8 +505,13 @@ class CompatibilitySurface {
     'vars.set',
     'worldbook.entries',
     'worldbook.get',
+    'worldbook.replace',
     'worldbook.settings',
     'worldbook.character',
+    'storage.set',
+    'storage.remove',
+    'storage.clear',
+    'storage.reset',
   };
 
   void _scriptRequestRevoked(Map<Object?, Object?> value) {

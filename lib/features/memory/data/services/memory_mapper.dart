@@ -11,6 +11,8 @@ import '../../domain/repositories/memory_repository.dart';
 abstract final class MemoryMapper {
   static const maxBytes = 2 * 1024 * 1024;
   static const maxEntries = 4096;
+  static const settingsFileName = 'nyx-memory-settings-v1.json';
+  static const _sessionFilePrefix = 'nyx-session-memory-v1-';
 
   static const _settingsNamespace = 'nyx.memory-settings';
   static const _entriesNamespace = 'nyx.session-memory';
@@ -201,7 +203,15 @@ abstract final class MemoryMapper {
   static String sessionFileName(String sessionId) {
     _validateSessionId(sessionId);
     // 保持已发布的文件名；升级只改文档内的 version。
-    return 'nyx-session-memory-v1-$sessionId.json';
+    return '$_sessionFilePrefix$sessionId.json';
+  }
+
+  static String? sessionIdFromFileName(String name) {
+    if (!name.startsWith(_sessionFilePrefix) || !name.endsWith('.json')) {
+      return null;
+    }
+    final id = name.substring(_sessionFilePrefix.length, name.length - 5);
+    return isValidMemorySessionId(id) ? id : null;
   }
 
   static void _validateSettings(MemorySettings value) {

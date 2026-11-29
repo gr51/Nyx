@@ -1,4 +1,5 @@
 // 将当前会话选中的世界书投影为角色卡脚本可读取的现代契约。
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
@@ -22,6 +23,7 @@ final class ChatCardWorldbookReader {
     this._chatNames,
     this._isCurrent,
     this._revisions,
+    this._activation,
   );
 
   final Map<String, Worldbook> _books;
@@ -29,10 +31,35 @@ final class ChatCardWorldbookReader {
   final List<String?> _chatNames;
   final bool Function() _isCurrent;
   final Map<String, String> _revisions;
+  final String _activation;
+  int _cacheBump = 0;
   bool _revoked = false;
-
   static const maxPageEntries = 64;
   static const maxBookEntries = 1000;
+  static const maxLegacyReadBytes = 1024 * 1024;
+
+  /// Flat legacy reads use the card transport budget. Each entry
+  /// still has the strict JSON boundary; modern pages retain their 256 KiB cap.
+  static List<Object?> copyEntries(List<Object?> entries) {
+    if (entries.length > maxBookEntries) KernelProtocol.fail(KernelError.limit);
+    final copied = <Object?>[];
+    var bytes = 2;
+    try {
+      for (final entry in entries) {
+        // Bound depth/nodes before encoding.
+        final value = KernelProtocol.copyJson(entry);
+        bytes +=
+            utf8.encode(jsonEncode(value)).length + (copied.isEmpty ? 0 : 1);
+        if (bytes > maxLegacyReadBytes) KernelProtocol.fail(KernelError.limit);
+        copied.add(value);
+      }
+    } on KernelFailure {
+      rethrow;
+    } on Object {
+      KernelProtocol.fail(KernelError.invalid);
+    }
+    return List<Object?>.unmodifiable(copied);
+  }
 
   /// Mirrors the public reader's name boundary, including generated aliases.
   static bool isValidName(String name) =>
@@ -114,11 +141,12 @@ final class ChatCardWorldbookReader {
             'wb1-$activation-$index-${catalog.revision}-${entry.value.revision}',
     };
     final reader = ChatCardWorldbookReader._(
-      byName,
+      Map<String, Worldbook>.of(byName),
       namesById[primaryId],
       [for (final id in selection.worldbookIds) namesById[id]],
       isCurrent,
-      Map.unmodifiable(revisions),
+      Map<String, String>.of(revisions),
+      activation,
     );
     reader._check(requestCurrent);
     return reader;
@@ -185,6 +213,18 @@ final class ChatCardWorldbookReader {
     return entries;
   }
 
+  Worldbook? bookForName(String name) {
+    _check();
+    return _books[name];
+  }
+
+  void replaceCachedBook(String name, Worldbook book) {
+    _check();
+    if (!_books.containsKey(name)) return;
+    _books[name] = book;
+    _cacheBump++;
+    _revisions[name] = 'wb1-$_activation-u$_cacheBump-${book.revision}';
+  }
   /// Internal transport page. The revision is scoped to this reader activation,
   /// the selected book and its frozen catalog; it is never a session revision.
   /// Every page, including its envelope, retains the existing JSON budget.

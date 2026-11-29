@@ -11,11 +11,12 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_package_reposito
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
 
+import '../../application/chat_plugin_generation_operation.dart';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_plugin_grant.dart';
 import '../../domain/models/chat_turn.dart';
-import '../view_models/chat_plugin_generation.dart';
+import '../../domain/services/chat_session_read_source.dart';
 import '../view_models/chat_plugin_read_context.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
@@ -66,6 +67,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   static const _maxDraft = 100000;
 
   ChatSessionSettingsToken? _token;
+  ChatSessionReadLease? _readLease;
   List<ChatPluginGrant> _grants = const [];
   List<_PluginEntry> _entries = const [];
   _PluginGenerationConsent? _consent;
@@ -148,6 +150,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   void _sync({bool force = false, bool notify = true}) {
     final model = widget.model;
     final token = _foreground && _routeCurrent ? model.captureSettings() : null;
+    final readLease = token == null ? null : model.captureReadSession();
     final grants = token == null
         ? const <ChatPluginGrant>[]
         : [
@@ -159,23 +162,28 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     if (!force &&
         token?.sessionId == _token?.sessionId &&
         token?.epoch == _token?.epoch &&
+        identical(readLease?.activation, _readLease?.activation) &&
         listEquals(grants, _grants)) {
       return;
     }
     _consent?.resolve(false);
     _release(_entries);
     _token = token;
+    _readLease = readLease;
     _grants = grants;
     _entries = const [];
     _selected = 0;
     final generation = ++_generation;
-    if (grants.isNotEmpty) unawaited(_load(generation, token!, grants));
+    if (grants.isNotEmpty && readLease != null) {
+      unawaited(_load(generation, token!, readLease, grants));
+    }
     if (notify && mounted) setState(() {});
   }
 
   Future<void> _load(
     int generation,
     ChatSessionSettingsToken token,
+    ChatSessionReadLease readLease,
     List<ChatPluginGrant> grants,
   ) async {
     final entries = <_PluginEntry>[];
@@ -184,7 +192,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       installed = await widget.packages.listInstalled();
     } catch (_) {}
     for (final grant in grants) {
-      if (!_valid(generation)) break;
+      if (!_valid(generation) || !readLease.isCurrent) break;
       var name = grant.id;
       LocalPluginRuntime? runtime;
       try {
@@ -214,7 +222,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         final state = grant.capabilities.contains('storage.local')
             ? await widget.states.read(scope)
             : const <String, String>{};
-        if (!_valid(generation)) break;
+        if (!_valid(generation) || !readLease.isCurrent) break;
         final created = LocalPluginRuntime(
           configuration: PluginRuntimeConfiguration(
             sessionId: token.sessionId,
@@ -232,11 +240,13 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
           ),
           isCurrent: () =>
               _valid(generation) &&
+              readLease.isCurrent &&
               widget.model.isPluginGrantActive(token, grant),
           onStorage: (request) => _storage(scope, request),
           readContext: () {
-            final session = widget.model.currentSession;
-            if (session == null || session.id != token.sessionId) return const {};
+            if (!_valid(generation)) return const {};
+            final session = readLease.readSession();
+            if (session == null) return const {};
             return buildPluginChatContext(session, dark: _dark);
           },
           onGeneration: (request) => _generate(
@@ -258,7 +268,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       }
       entries.add(_PluginEntry(grant, name, runtime));
     }
-    if (!_valid(generation)) {
+    if (!_valid(generation) || !readLease.isCurrent) {
       _release(entries);
       return;
     }
@@ -300,7 +310,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     operation = model.startPluginGeneration(
       token: token,
       grant: grant,
-      instanceId: '${grant.id}:$generation',
       expectedRevision: revision,
       input: request.spec.userInput,
       rawMessages: raw?.map((prompt) => ChatMessage(

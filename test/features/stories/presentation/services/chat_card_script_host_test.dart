@@ -27,6 +27,54 @@ import '../../../../support/memory_model_connection_repository.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('开场白 MVU 写入并 flush 后按新修订替换正文且保留其他消息', () async {
+    final f = await _fixture();
+    final request = _context(messageIndex: 0);
+    final before = f.model.currentSession!.messageStream;
+    final variables = {
+      'stat_data': {'姓名': '林霜', '难度': '标准'},
+    };
+    expect(
+      await f.host.dispatchTrusted('vars.set', {
+        'opId': 'opening-vars',
+        'expectedRevision': 1,
+        'target': {'type': 'message', 'message_id': 0, 'swipe_id': 0},
+        'variables': variables,
+      }, request: request),
+      {'revision': 2},
+    );
+    expect(
+      await f.host.dispatchTrusted('state.flush', {
+        'revision': 2,
+      }, request: request),
+      {'revision': 2},
+    );
+    final patch = {
+      'opId': 'opening-text',
+      'expectedRevision': 2,
+      'messages': [
+        {'message_id': 0, 'message': '旅途从这里开始。'},
+      ],
+      'options': {'refresh': 'all'},
+    };
+    expect(await f.host.dispatchTrusted('chat.set', patch, request: request), {
+      'revision': 3,
+    });
+    // 重复回执不能再次保存或因旧 expectedRevision 被误判 stale。
+    expect(await f.host.dispatchTrusted('chat.set', patch, request: request), {
+      'revision': 3,
+    });
+    final stored = f.repository.memory.records['session-card']!;
+    expect(stored.opening, '旅途从这里开始。');
+    expect(stored.messageStream.opening!.id, 'msg-opening');
+    expect(stored.messageStream.opening!.selectedVariables, variables);
+    expect(
+      stored.messageStream.messages.skip(1).map((record) => record.swipes),
+      before.messages.skip(1).map((record) => record.swipes),
+    );
+    expect(f.repository.guardedWrites, 2);
+  });
+
   test(
     'trusted context does not enable structural or generation owners',
     () async {
@@ -437,6 +485,8 @@ void main() {
         'character': {},
       });
       expect(snapshot['context'], {
+        'chatId': 'session-card',
+        'characterId': 'synthetic-character',
         'userName': 'User',
         'characterName': '合成角色',
         'worldbooks': {

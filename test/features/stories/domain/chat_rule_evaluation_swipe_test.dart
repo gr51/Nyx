@@ -78,7 +78,7 @@ void main() {
     expect(_rootVariables(session)['affection'], 100);
 
     for (var restore = 0; restore < 2; restore++) {
-      session.turns[0] = session.turns[0].selectReply(0);
+      session.updateTurn(session.turns[0].id, (turn) => turn.selectReply(0));
       final unchanged = ChatSessionMapper.encode(session.snapshot());
       final swipe0 = _before(session, _pack);
       expect(session.projectedChatVariables()['affection'], 20);
@@ -96,7 +96,7 @@ void main() {
         reason: '提示预览不能改写会话规则状态',
       );
 
-      session.turns[0] = session.turns[0].selectReply(1);
+      session.updateTurn(session.turns[0].id, (turn) => turn.selectReply(1));
       final swipe1 = _before(session, _pack);
       expect(session.projectedChatVariables()['affection'], 140);
       expect(swipe1.before.variables['affection'], 100);
@@ -145,13 +145,13 @@ void main() {
     _finish(session, '下一回合');
     next.complete(session, session.turns.last);
     expect(_rootVariables(session), {'beforeCount': 2, 'completeCount': 2});
-    session.turns[0] = session.turns[0].selectReply(0);
+    session.updateTurn(session.turns[0].id, (turn) => turn.selectReply(0));
     expect(
       _before(session, _counterPack).before.variables['completeCount'],
       1,
       reason: '较早轮切换候选后，不沿用另一条历史路径的后续结算',
     );
-    session.turns[0] = session.turns[0].selectReply(1);
+    session.updateTurn(session.turns[0].id, (turn) => turn.selectReply(1));
     expect(_before(session, _counterPack).before.variables['completeCount'], 2);
   });
 
@@ -215,7 +215,7 @@ void main() {
     second.complete(session, session.turns.last);
     expect(_before(session, _turnTime).before.variables['turnCount'], 3);
     expect(_before(session, _turnTime).before.variables['elapsedMinutes'], 25);
-    session.turns[0] = session.turns[0].selectReply(0);
+    session.updateTurn(session.turns[0].id, (turn) => turn.selectReply(0));
     expect(_before(session, _turnTime).before.variables['turnCount'], 3);
     expect(_before(session, _turnTime).before.variables['elapsedMinutes'], 15);
   });
@@ -314,12 +314,11 @@ Map<String, Object?> _rootVariables(ChatSession session) =>
         as Map<String, Object?>;
 
 void _begin(ChatSession session, String turnId) =>
-    session.turns.add(ChatTurn(id: turnId, userText: '继续旅途'));
+    session.appendTurn(ChatTurn(id: turnId, userText: '继续旅途'));
 
 void _regenerate(ChatSession session) {
-  session.turns[session.turns.length - 1] = session.turns.last.appendReply(
-    const ChatReply(),
-  );
+  final last = session.turns.last;
+  session.updateTurn(last.id, (turn) => turn.appendReply(const ChatReply()));
 }
 
 void _finish(ChatSession session, String text) {
@@ -327,6 +326,6 @@ void _finish(ChatSession session, String text) {
     text: text,
     status: ChatTurnStatus.complete,
   );
-  session.turns[session.turns.length - 1] = turn;
+  session.updateTurn(turn.id, (_) => turn);
   session.releaseReplyVariables(turn, prefix: '');
 }
