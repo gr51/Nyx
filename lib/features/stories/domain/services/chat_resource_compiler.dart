@@ -9,9 +9,8 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_character_filter.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibility.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
-import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
-
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/worldbook_activation.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
@@ -48,8 +47,12 @@ final class ChatResourceCompileResult {
     this.preset,
     this.lore = const ActivatedLore.none(),
     this.timing = const WorldbookTimingState.empty(),
+    Iterable<String> unappliedTokenBudgetBookIds = const [],
     List<RegexRule> rules = const [],
   }) : pins = List.unmodifiable(pins),
+       unappliedTokenBudgetBookIds = Set.unmodifiable(
+         unappliedTokenBudgetBookIds,
+       ),
        rules = List.unmodifiable(rules);
 
   final List<ChatResourcePin> pins;
@@ -60,6 +63,9 @@ final class ChatResourceCompileResult {
   /// Text of the activated worldbook entries, sorted by where it is sent.
   final ActivatedLore lore;
   final WorldbookTimingState timing;
+
+  /// Books with a token budget that had no tokenizer for this candidate.
+  final Set<String> unappliedTokenBudgetBookIds;
 
   /// The rules switched on, in the order they run. Running them is left to
   /// the caller, for matching may not be done in passing.
@@ -116,6 +122,7 @@ final class ChatResourceCompiler {
     int? messageCount,
     WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
     PromptGenerationMode generationMode = PromptGenerationMode.normal,
+    WorldbookTokenizer? tokenizer,
   }) {
     if (messages.isEmpty || messages.last.role != ChatMessageRole.user) {
       throw const ChatResourceCompileException(
@@ -125,12 +132,7 @@ final class ChatResourceCompiler {
     }
     final activation = evaluateWorldbooks(
       books: resources.whereType<Worldbook>().toList(),
-      messages: [
-        for (final message in messages)
-          macros == null
-              ? message.content
-              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
-      ],
+      messages: _scanMessages(messages, macros),
       sources: _matchSources(macros),
       character: character,
       expand: macros == null ? null : (text) => expandMacros(
@@ -142,6 +144,7 @@ final class ChatResourceCompiler {
       timing: timing,
       settings: worldbookSettings,
       generationMode: generationMode,
+      tokenizer: tokenizer,
       messageCount: messageCount,
     );
     return _compiled(resources, activation);
@@ -160,6 +163,7 @@ final class ChatResourceCompiler {
     PromptGenerationMode generationMode = PromptGenerationMode.normal,
     bool hasCurrentUserMessage = true,
     RegexMatcher? regexMatcher,
+    WorldbookTokenizer? tokenizer,
   }) async {
     if (hasCurrentUserMessage &&
         (messages.isEmpty || messages.last.role != ChatMessageRole.user)) {
@@ -170,12 +174,7 @@ final class ChatResourceCompiler {
     }
     final activation = await evaluateWorldbooksAsync(
       books: resources.whereType<Worldbook>().toList(),
-      messages: [
-        for (final message in messages)
-          macros == null
-              ? message.content
-              : '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
-      ],
+      messages: _scanMessages(messages, macros),
       sources: _matchSources(macros),
       character: character,
       expand: macros == null ? null : (text) => expandMacros(
@@ -188,10 +187,23 @@ final class ChatResourceCompiler {
       messageCount: messageCount,
       settings: worldbookSettings,
       generationMode: generationMode,
+      tokenizer: tokenizer,
       regexMatcher: regexMatcher,
     );
     return _compiled(resources, activation);
   }
+
+  // 旁白/system 没有角色发言者，不添加角色名，避免误激活角色名关键词。
+  List<String> _scanMessages(
+    List<ChatMessage> messages,
+    MacroContext? macros,
+  ) => [
+    for (final message in messages)
+      if (macros == null || message.role == ChatMessageRole.system)
+        message.content
+      else
+        '${message.role == ChatMessageRole.user ? macros.userName : macros.charName}: ${message.content}',
+  ];
 
   Map<WorldbookMatchSource, String> _matchSources(MacroContext? macros) => {
     for (final source in WorldbookMatchSource.values)
@@ -213,6 +225,7 @@ final class ChatResourceCompiler {
       preset: resources.whereType<Preset>().firstOrNull,
       lore: activation.lore,
       timing: activation.timing,
+      unappliedTokenBudgetBookIds: activation.unappliedTokenBudgetBookIds,
       rules: rulesOf(resources),
       pins: [
         for (final resource in resources)

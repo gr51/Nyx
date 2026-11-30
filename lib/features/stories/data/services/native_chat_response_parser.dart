@@ -5,6 +5,7 @@ import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
+import 'chat_response_usage.dart';
 
 final class NativeChatResponseParser {
   NativeChatResponseParser(
@@ -13,18 +14,21 @@ final class NativeChatResponseParser {
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
+    this.usage,
   }) : assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0),
        assert(maxReasoningBytes > 0);
 
   final ModelProtocol protocol;
+  final ChatResponseUsage? usage;
   final int maxResponseBytes, maxEventBytes, maxContentBytes, maxReasoningBytes;
   final _line = <int>[];
   final _data = StringBuffer();
   int _total = 0, _event = 0, _content = 0, _reasoning = 0;
   bool _cr = false, _done = false, _firstLine = true, _hasData = false;
   String? _eventType;
+  ChatFinishReason? _finishReason;
 
   Iterable<ChatGenerationEvent> add(List<int> bytes) sync* {
     if (_done) return;
@@ -80,6 +84,10 @@ final class NativeChatResponseParser {
     // EOF never dispatches a half event, but malformed trailing UTF-8 is still
     // a protocol failure rather than a diagnostic containing response bytes.
     if (_line.isNotEmpty) _decodeLine();
+    if (_finishReason case final reason?) {
+      yield _finish(reason);
+      return;
+    }
     throw const ChatFailure(ChatFailureKind.interrupted);
   }
 
@@ -113,11 +121,13 @@ final class NativeChatResponseParser {
     }
     if (text.trim().isEmpty) return;
     if (text.trim() == '[DONE]') {
-      yield _finish(ChatFinishReason.stop);
+      yield _finish(_finishReason ?? ChatFinishReason.stop);
       return;
     }
     final value = _nativeObject(jsonDecode(text));
     _checkNativeError(value);
+    usage?.observe(value);
+    if (_finishReason != null) return;
     final payload = switch (protocol) {
       ModelProtocol.openAiChat => throw const ChatFailure(
         ChatFailureKind.unsupportedResponse,
@@ -141,7 +151,12 @@ final class NativeChatResponseParser {
       yield ChatTextDelta(payload.content);
     }
     if (payload.finish case final reason?) {
-      yield _finish(reason);
+      if (usage != null && protocol == ModelProtocol.geminiGenerateContent) {
+        // Gemini 可在候选结束后另发一条只有用量的事件。
+        _finishReason = reason;
+      } else {
+        yield _finish(reason);
+      }
     }
   }
 
@@ -161,10 +176,15 @@ final class NativeChatJsonParser {
   final int maxContentBytes, maxReasoningBytes;
 
   /// The transport owns the complete response byte limit, as for OpenAI JSON.
-  List<ChatGenerationEvent> parse(List<int> bytes, ModelProtocol protocol) {
+  List<ChatGenerationEvent> parse(
+    List<int> bytes,
+    ModelProtocol protocol, {
+    ChatResponseUsage? usage,
+  }) {
     try {
       final value = _nativeObject(jsonDecode(utf8.decode(bytes)));
       _checkNativeError(value);
+      usage?.observe(value, completeResponse: true);
       final payload = switch (protocol) {
         ModelProtocol.openAiChat => throw const ChatFailure(
           ChatFailureKind.unsupportedResponse,

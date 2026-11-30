@@ -164,6 +164,7 @@ final class ChatCardStructuralPlan implements MessageApiProjectionPort {
           a.createdAt.isAtSameMomentAs(b.createdAt) &&
           a.swipeId == b.swipeId &&
           _sameOpaque(a.swipes, b.swipes) &&
+          _sameOpaque(a.candidateIds, b.candidateIds) &&
           _sameOpaque(a.variables, b.variables) &&
           _sameOpaque(a.swipeInfo, b.swipeInfo) &&
           _sameOpaque(a.extra, b.extra));

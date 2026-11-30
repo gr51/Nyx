@@ -1,4 +1,4 @@
-// 冻结规则提示并按选中回复路径保存变量结算、完成事件及去重状态。
+// 冻结规则提示并按规范消息流的选中候选路径保存变量结算与去重状态。
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -7,9 +7,11 @@ import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
 import 'package:nyx/features/rules/domain/services/rule_engine.dart';
 
-import '../models/chat_session.dart';
+import '../models/chat_message.dart';
 import '../models/chat_message_record.dart';
+import '../models/chat_message_stream.dart';
 import '../models/chat_message_visibility.dart';
+import '../models/chat_session.dart';
 import '../models/chat_turn.dart';
 import '../variables/variable_address.dart';
 import '../variables/variable_snapshot.dart';
@@ -42,15 +44,12 @@ final class ChatRuleEvaluation {
     required String text,
     int swipeIndex = 0,
   }) {
-    final state = _selectedState(session);
+    final state = _selectedState(session.messageStream);
     final sources = snapshot.values[VariableAddress.chat(session.id)]?.entries
         ?? const <String, Object?>{};
     final overrides = _applicableOverrides(state, sources);
     final once = _readOnce(state);
-    final context = <String, Object?>{
-      ...?snapshot.values[VariableAddress.chat(session.id)]?.entries,
-      ...overrides,
-    };
+    final context = <String, Object?>{...sources, ...overrides};
     final frozenPack = pack.frozenCopy();
     final result = _engine.evaluate(
       pack: frozenPack,
@@ -65,8 +64,18 @@ final class ChatRuleEvaluation {
       _changes(overrides, context, result.variables),
       {...once, ...result.newlyEmittedOnceIds}, sources,
       session.turns.lastOrNull?.id,
-      _selectedState(session, endBefore: session.turns.length - 1),
+      _selectedState(session.messageStream,
+        endBefore: session.turns.length - 1),
       text, swipeIndex);
+  }
+
+  /// 当前候选路径的只读变量视图；外部变量写入优先于已经失效的规则覆盖。
+  static Map<String, Object?> projectedVariables(ChatSession session) {
+    final sources = session.projectedChatVariables();
+    return Map.unmodifiable({
+      ...sources,
+      ..._applicableOverrides(_selectedState(session.messageStream), sources),
+    });
   }
 
   VariableSnapshot promptSnapshot(VariableSnapshot original, String sessionId) =>
@@ -99,17 +108,21 @@ final class ChatRuleEvaluation {
     final turnIndex = session.turns.indexWhere((item) => item.id == turn.id);
     if (turnIndex < 0) return;
     final current = session.turns[turnIndex];
-    if (current.selectedReply != turn.selectedReply ||
-        current.assistantText != turn.assistantText ||
+    if (current.assistantText != turn.assistantText ||
+        current.assistantVisibility == ChatMessageVisibility.deleted ||
         current.status != ChatTurnStatus.complete) {
       return;
     }
     final link = stream.turnLinks[turnIndex];
     final message = stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
-    final path = _pathThrough(session, turnIndex);
+    final candidateId = turn.assistantCandidateIds[turn.selectedReply];
+    final candidateIndex = message.swipeId;
+    if (message.candidateIds[candidateIndex] != candidateId) return;
+    final paths = _pathsThrough(session, stream, turnIndex);
     final existing = _asMap(message.selectedInfo[metadataKey]);
     // 同一候选的完成回调即使换了求值器实例也不能再次结算。
-    if (existing['path'] == path) return;
+    if (existing['path'] == paths.canonical || existing['path'] == paths.legacy) return;
+    final path = paths.canonical;
 
     var acceptedOverrides = _overrides;
     var acceptedOnce = _onceIds;
@@ -141,14 +154,14 @@ final class ChatRuleEvaluation {
       event: RuleTriggerEvent.afterReply,
       context: RuleExecutionContext(
         variables: context, messageText: turn.assistantText,
-        swipeIndex: turn.selectedReply, emittedOnceIds: acceptedOnce,
+        swipeIndex: candidateIndex, emittedOnceIds: acceptedOnce,
         eventPayload: {
           'turnCompleted': true,
           'expireTemporaryBuffs': true,
           ...eventPayload,
           'turnId': turn.id,
           'messageId': message.id,
-          'swipeIndex': turn.selectedReply,
+          'swipeIndex': candidateIndex,
         },
       ),
     );
@@ -169,11 +182,12 @@ final class ChatRuleEvaluation {
     final updated = ChatMessageRecord(
       id: message.id, role: message.role, name: message.name,
       hidden: message.hidden, mes: message.mes, createdAt: message.createdAt,
-      swipes: message.swipes, swipeId: message.swipeId,
+      swipes: message.swipes, candidateIds: message.candidateIds,
+      swipeId: message.swipeId,
       variables: message.variables, extra: message.extra,
       swipeInfo: [
         for (final (index, info) in message.swipeInfo.indexed)
-          if (index == turn.selectedReply) {...info, metadataKey: branch}
+          if (index == candidateIndex) {...info, metadataKey: branch}
           else info,
       ],
     );
@@ -218,34 +232,112 @@ final class ChatRuleEvaluation {
     };
   }
 
-  static Map<String, Object?> _selectedState(ChatSession session, {int? endBefore}) {
-    final stream = session.messageStream;
+  /// Replays branch state in canonical stream order. Turn projections remain
+  /// useful for MVU ranges, but they must not define which messages exist.
+  static Map<String, Object?> _selectedState(
+    ChatMessageStream stream, {int? endBefore, String? boundaryTurnId},
+  ) {
     final root = _asMap(stream.chatMetadata[metadataKey]);
+    // Metadata written before the stream branch format remains authoritative.
     if (root['branchVersion'] != 1) return root;
     var state = _asMap(root['legacy']);
+    final boundary = boundaryTurnId ?? (endBefore == null || endBefore < 0 ||
+            endBefore >= stream.turnLinks.length
+        ? null : stream.turnLinks[endBefore].state.id);
+    final projected = {for (final link in stream.turnLinks) link.state.id: link.state};
     var path = '';
-    for (final (index, turn) in session.turns.indexed) {
-      if (endBefore != null && index >= endBefore) break;
-      path = _nextPath(path, turn);
-      if (turn.assistantVisibility == ChatMessageVisibility.deleted) continue;
-      final link = stream.turnLinks[index];
-      final message = stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
-      final candidate = _asMap(message.selectedInfo[metadataKey]);
-      // 较早轮切换候选后，不继承基于另一条历史路径结算的后续覆盖。
-      if (candidate['path'] == path) state = candidate;
+    var legacyPath = '';
+    for (final entry in stream.projectEntries()) {
+      final link = entry.turn;
+      if (boundary != null && link?.state.id == boundary &&
+          link?.assistantMessageId == entry.record.id) {
+        break;
+      }
+      final paths = _advancePaths(path, legacyPath, entry, projected);
+      path = paths.canonical;
+      legacyPath = paths.legacy;
+      if (entry.record.role != ChatMessageRole.assistant ||
+          (link != null && link.state.assistantVisibility ==
+              ChatMessageVisibility.deleted)) {
+        continue;
+      }
+      final candidate = _asMap(entry.record.selectedInfo[metadataKey]);
+      // 旧 branchVersion=1 记录使用槽号路径；新记录使用稳定候选 ID。
+      if (candidate['path'] == path || candidate['path'] == legacyPath) {
+        state = candidate;
+      }
     }
     return state;
   }
 
-  static String _pathThrough(ChatSession session, int end) {
-    var path = '';
-    for (var index = 0; index <= end; index++) {
-      path = _nextPath(path, session.turns[index]);
+  /// Returns the path at a turn's canonical assistant message, including any
+  /// independent stream entries that precede it.
+  static ({String canonical, String legacy}) _pathsThrough(
+    ChatSession session, ChatMessageStream stream, int end,
+  ) {
+    final target = session.turns[end].id;
+    final projected = {for (final turn in session.turns) turn.id: turn};
+    var paths = (canonical: '', legacy: '');
+    for (final entry in stream.projectEntries()) {
+      final link = entry.turn;
+      paths = _advancePaths(paths.canonical, paths.legacy, entry, projected);
+      if (link?.state.id == target &&
+          link?.assistantMessageId == entry.record.id) {
+        return paths;
+      }
     }
-    return path;
+    return paths;
   }
 
-  static String _nextPath(String parent, ChatTurn turn) => sha256.convert(
+  static ({String canonical, String legacy}) _advancePaths(
+    String canonicalParent,
+    String legacyParent,
+    ChatMessageStreamEntry entry,
+    Map<String, ChatTurn> projected,
+  ) {
+    final link = entry.turn;
+    if (link == null) {
+      // Legacy branchVersion=1 never hashed independent records; keep that
+      // replay path intact while the canonical path now includes the record.
+      return (
+        canonical: _nextMessagePath(canonicalParent, entry.record),
+        legacy: legacyParent,
+      );
+    }
+    if (link.assistantMessageId != entry.record.id) {
+      return (canonical: canonicalParent, legacy: legacyParent);
+    }
+    final turn = projected[link.state.id] ?? link.state;
+    return (
+      canonical: _nextPath(canonicalParent, turn, entry.record),
+      legacy: _nextLegacyPath(legacyParent, turn),
+    );
+  }
+
+  static String _nextPath(
+    String parent,
+    ChatTurn turn,
+    ChatMessageRecord message,
+  ) {
+    final candidateId = message.candidateIds[message.swipeId];
+    final migratedPrefix = 'candidate-${message.id}-';
+    // 旧规则路径使用迁移时的槽号；从稳定 ID 读取原槽，避免候选移动后重算身份。
+    final legacySlot = candidateId.startsWith(migratedPrefix)
+        ? int.tryParse(candidateId.substring(migratedPrefix.length))
+        : null;
+    final Object identity = legacySlot != null &&
+            legacySlot >= 0 && legacySlot < ChatTurn.maxReplies &&
+            candidateId == '$migratedPrefix$legacySlot'
+        ? legacySlot : candidateId;
+    return sha256.convert(utf8.encode(jsonEncode([
+      parent, turn.id, identity, message.mes,
+      turn.assistantVisibility.name,
+      [for (final range in turn.replies[turn.selectedReply].mvuRanges)
+        [range.start, range.end]],
+    ]))).toString();
+  }
+
+  static String _nextLegacyPath(String parent, ChatTurn turn) => sha256.convert(
     utf8.encode(jsonEncode([
       parent, turn.id, turn.selectedReply, turn.assistantText,
       turn.assistantVisibility.name,
@@ -253,6 +345,14 @@ final class ChatRuleEvaluation {
         [range.start, range.end]],
     ])),
   ).toString();
+
+  static String _nextMessagePath(String parent, ChatMessageRecord message) {
+    final candidateId = message.candidateIds[message.swipeId];
+    return sha256.convert(utf8.encode(jsonEncode([
+      parent, 'message', message.id, message.role.name, candidateId,
+      message.mes, message.hidden,
+    ]))).toString();
+  }
 
   static Map<String, Object?> _changes(Map<String, Object?> previous,
       Map<String, Object?> input, Map<String, Object?> output) => {

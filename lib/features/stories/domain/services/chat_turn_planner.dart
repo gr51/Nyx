@@ -15,7 +15,9 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_scan_setting
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
+import 'package:nyx/features/chat_resources/domain/services/worldbook_tokenizer.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -31,14 +33,24 @@ final class ChatTurnPlan {
     this.preset,
     this.lore = const ActivatedLore.none(),
     this.timing = const WorldbookTimingState.empty(),
+    Iterable<String> unappliedTokenBudgetBookIds = const [],
     List<RegexRule> rules = const [],
   }) : messages = List.unmodifiable(messages),
        pins = List.unmodifiable(pins),
+       unappliedTokenBudgetBookIds = Set.unmodifiable(
+         unappliedTokenBudgetBookIds,
+       ),
        rules = List.unmodifiable(rules);
 
   /// A turn that uses no resources: [messages] go out as they are.
   ChatTurnPlan.plain(List<ChatMessage> messages)
-    : this(messages: messages, userText: messages.last.content, pins: const []);
+    : this(
+        messages: messages,
+        userText: messages.lastOrNull?.role == ChatMessageRole.user
+            ? messages.last.content
+            : '',
+        pins: const [],
+      );
 
   /// The conversation as it is to be sent.
   final List<ChatMessage> messages;
@@ -54,6 +66,9 @@ final class ChatTurnPlan {
   /// Worldbook text as it is to be sent.
   final ActivatedLore lore;
   final WorldbookTimingState timing;
+
+  /// 本候选缺少匹配分词器、未应用精确 token 预算的书籍 ID。
+  final Set<String> unappliedTokenBudgetBookIds;
 
   /// The rules of this turn, for the reply once it arrives.
   final List<RegexRule> rules;
@@ -94,7 +109,16 @@ final class ChatTurnPlanner {
     int? messageCount,
     WorldbookScanSettings worldbookSettings = const WorldbookScanSettings(),
     PromptGenerationMode generationMode = PromptGenerationMode.normal,
+    WorldbookTokenizer? tokenizer,
   }) async {
+    // 在改写前核验当前输入，避免把非用户尾消息改写后伪装成用户消息。
+    if (hasCurrentUserMessage &&
+        (messages.isEmpty || messages.last.role != ChatMessageRole.user)) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.invalid,
+        'Messages must end in the current user prompt',
+      );
+    }
     const compiler = ChatResourceCompiler();
     final resources = compiler.resolve(
       catalog: catalog,
@@ -136,6 +160,7 @@ final class ChatTurnPlanner {
         timing: timing,
         worldbookSettings: worldbookSettings,
         generationMode: generationMode,
+        tokenizer: tokenizer,
         hasCurrentUserMessage: hasCurrentUserMessage,
         regexMatcher: _matcher,
         messageCount: messageCount,
@@ -198,6 +223,7 @@ final class ChatTurnPlanner {
         userText: hasCurrentUserMessage ? kept.last.content : '',
         pins: compiled.pins,
         timing: compiled.timing,
+        unappliedTokenBudgetBookIds: compiled.unappliedTokenBudgetBookIds,
         preset: compiled.preset,
         lore: ActivatedLore(
           before: present(before),
@@ -231,8 +257,8 @@ final class ChatTurnPlanner {
     }
   }
 
-  /// A finished reply as [rules] have it kept. A reply is never lost to a
-  /// rule: where one cannot be applied, or leaves nothing, [text] stays.
+  /// 失败由生成 owner 标记为资源处理失败并保留已接收正文，不伪装成改写成功。
+  /// 合法规则仅得到空白时仍保留正文，避免删除完整回复。
   Future<String> reply(
     String text,
     List<RegexRule> rules, {
@@ -249,7 +275,10 @@ final class ChatTurnPlanner {
       );
       return rewritten.trim().isEmpty ? text : rewritten;
     } on RegexFailure {
-      return text;
+      throw const ChatFailure(
+        ChatFailureKind.resourceProcessing,
+        phase: ChatFailurePhase.responseAccepted,
+      );
     }
   }
 }

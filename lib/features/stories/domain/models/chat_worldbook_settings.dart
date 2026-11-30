@@ -21,7 +21,7 @@ final class ChatWorldbookSettings {
       );
     }
     return ChatWorldbookSettings._(
-      scanDepth == activationDefaults.scanDepth ? null : scanDepth,
+      scanDepth,
       characterBudget == activationDefaults.budget ? null : characterBudget,
     );
   }
@@ -38,8 +38,9 @@ final class ChatWorldbookSettings {
   final int? scanDepth;
   final int? characterBudget;
 
+  /// 会话预算始终按 UTF-16 计量；书级词元预算在激活时独立检查。
   WorldbookScanSettings get effective => WorldbookScanSettings(
-    scanDepth: scanDepth ?? activationDefaults.scanDepth,
+    scanDepthOverride: scanDepth,
     budget: characterBudget ?? activationDefaults.budget,
     tokenEstimator: worldbookCharacterBudgetCost,
   );

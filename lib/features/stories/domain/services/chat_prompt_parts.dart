@@ -11,6 +11,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_message_stream.dart';
 import '../models/chat_session_note.dart';
 import '../models/chat_turn.dart';
 import '../variables/mvu_patch_engine.dart';
@@ -25,13 +26,43 @@ final _exampleSeparator = RegExp('<START>', caseSensitive: false);
 /// prompt, 1 precedes it. [text] is final and not empty.
 typedef DepthNote = ({int depth, int order, PromptRole role, String text});
 
-/// The conversation as sent: greeting, completed turns before [pending], and
-/// the prompt being answered last. Unfinished replies are left out.
+/// 规范流按存储顺序保留独立 system/旁白行；旧调用方可继续提供 turns。
+/// 目标回合之前只纳入完整回复，隐藏/删除不发送，助手正文剥离 MVU 指令块。
 List<ChatMessage> buildChatHistory({
   required String opening,
   required List<ChatTurn> turns,
   required ChatTurn pending,
+  ChatMessageStream? messageStream,
 }) {
+  if (messageStream != null) {
+    final target = messageStream.turnLinks
+        .where((link) => link.state.id == pending.id)
+        .firstOrNull;
+    final stop = target == null
+        ? messageStream.messages.length
+        : messageStream.indexOfId(target.firstMessageId);
+    final unfinished = <String>{
+      for (final link in messageStream.turnLinks)
+        if (link.state.status != ChatTurnStatus.complete) ...[
+          ?link.userMessageId,
+          link.assistantMessageId,
+        ],
+    };
+    final history = <ChatMessage>[];
+    for (final record in messageStream.messages.take(stop)) {
+      if (record.hidden || unfinished.contains(record.id)) continue;
+      final content = record.id == messageStream.openingMessageId
+          ? opening
+          : record.role == ChatMessageRole.assistant
+          ? MvuPatchEngine.stripMvuBlocks(record.mes)
+          : record.mes;
+      if (content.isNotEmpty) {
+        history.add(ChatMessage(role: record.role, content: content));
+      }
+    }
+    history.add(ChatMessage(role: ChatMessageRole.user, content: pending.userText));
+    return history;
+  }
   final history = <ChatMessage>[
     if (opening.trim().isNotEmpty)
       ChatMessage(role: ChatMessageRole.assistant, content: opening),

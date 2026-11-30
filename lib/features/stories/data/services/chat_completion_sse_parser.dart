@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
+import 'chat_response_usage.dart';
 
 /// Incremental, bounded parsing of a single OpenAI-compatible text choice.
 ///
@@ -15,6 +16,7 @@ final class ChatCompletionSseParser {
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
+    this.usage,
   }) : assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0),
@@ -24,6 +26,7 @@ final class ChatCompletionSseParser {
   final int maxEventBytes;
   final int maxContentBytes;
   final int maxReasoningBytes;
+  final ChatResponseUsage? usage;
 
   final _line = <int>[];
   final _data = StringBuffer();
@@ -38,6 +41,7 @@ final class ChatCompletionSseParser {
   bool _closed = false;
   bool _complete = false;
   String? _eventType;
+  ChatFinishReason? _finishReason;
 
   bool get isComplete => _complete;
 
@@ -88,6 +92,10 @@ final class ChatCompletionSseParser {
     // Validate a trailing partial UTF-8 sequence, but do not dispatch an SSE
     // event missing its blank-line terminator (even an unterminated [DONE]).
     if (_line.isNotEmpty) _decodeLine();
+    if (_finishReason case final reason?) {
+      yield _finish(reason);
+      return;
+    }
     throw const ChatFailure(ChatFailureKind.interrupted);
   }
 
@@ -122,7 +130,7 @@ final class ChatCompletionSseParser {
     }
     if (!hasData || data.trim().isEmpty) return;
     if (data.trim() == '[DONE]') {
-      yield _finish(ChatFinishReason.stop);
+      yield _finish(_finishReason ?? ChatFinishReason.stop);
       return;
     }
 
@@ -139,7 +147,10 @@ final class ChatCompletionSseParser {
     if (decoded['error'] != null) {
       throw const ChatFailure(ChatFailureKind.request);
     }
+    usage?.observe(decoded);
+    if (_finishReason != null) return;
     final choices = decoded['choices'];
+    if (choices == null && decoded['usage'] is Map) return;
     if (choices is! List) {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
     }
@@ -168,7 +179,7 @@ final class ChatCompletionSseParser {
     };
     final delta = choice['delta'];
     if (delta == null && reason != null) {
-      yield _finish(reason);
+      yield* _finishChoice(reason);
       return;
     }
     if (delta is! Map<String, dynamic>) {
@@ -226,7 +237,16 @@ final class ChatCompletionSseParser {
     for (final text in texts) {
       if (text.isNotEmpty) yield ChatTextDelta(text);
     }
-    if (reason != null) yield _finish(reason);
+    if (reason != null) yield* _finishChoice(reason);
+  }
+
+  Iterable<ChatGenerationEvent> _finishChoice(ChatFinishReason reason) sync* {
+    if (usage == null) {
+      yield _finish(reason);
+    } else {
+      // OpenAI 的 usage 尾包在 finish_reason 之后、[DONE] 之前。
+      _finishReason = reason;
+    }
   }
 
   ChatCompleted _finish(ChatFinishReason reason) {

@@ -1,4 +1,4 @@
-// 串行执行冻结候选并统一取消与总期限，只允许已确认非成功响应触发备用。
+// 逐候选准备并发送请求，统一取消与总期限，仅在已确认的响应拒绝后启用备用。
 import 'dart:async';
 
 import 'package:nyx/domain/models/sampling_parameters.dart';
@@ -16,11 +16,15 @@ final class ChatRouteExecutor {
   const ChatRouteExecutor(this.repository);
   final ChatGenerationRepository repository;
 
+  /// [prepareMessages] 可按候选的连接和分词器重建即将发送的消息。
+  /// 准备时间计入路由总期限；准备失败不会触发备用。
   ChatGeneration generate({
     required ModelExecutionPlan plan,
     required List<ChatMessage> messages,
     required bool Function() isCurrent,
     required void Function(List<ChatRouteAttempt>) onAttempts,
+    Future<List<ChatMessage>> Function(ModelExecutionCandidate candidate)?
+        prepareMessages,
     SamplingParameters sampling = const SamplingParameters(),
   }) => _RoutedGeneration(
     repository,
@@ -29,6 +33,7 @@ final class ChatRouteExecutor {
     sampling,
     isCurrent,
     onAttempts,
+    prepareMessages,
   );
 }
 
@@ -40,6 +45,7 @@ final class _RoutedGeneration implements ChatGeneration {
     this._sampling,
     this._isCurrent,
     this._onAttempts,
+    this._prepareMessages,
   ) : _messages = List.unmodifiable(messages) {
     _controller = StreamController<ChatGenerationEvent>(
       sync: true,
@@ -66,6 +72,8 @@ final class _RoutedGeneration implements ChatGeneration {
   final SamplingParameters _sampling;
   final bool Function() _isCurrent;
   final void Function(List<ChatRouteAttempt>) _onAttempts;
+  final Future<List<ChatMessage>> Function(ModelExecutionCandidate)?
+      _prepareMessages;
   final List<ChatRouteAttempt> _attempts = [];
   final Set<ModelReference> _tried = {};
   final Stopwatch _elapsed = Stopwatch();
@@ -128,11 +136,60 @@ final class _RoutedGeneration implements ChatGeneration {
       ),
     );
     _publish();
-    if (!_active || identity != _identity) return;
+    if (!_readyToSend(identity)) return;
+    final prepare = _prepareMessages;
+    if (prepare == null) {
+      _send(identity, candidate, _messages);
+    } else {
+      unawaited(_prepareAndSend(identity, candidate, prepare));
+    }
+  }
+
+  bool _readyToSend(int identity) {
+    if (_ended || identity != _identity) return false;
+    if (!_isCurrent()) {
+      cancel();
+      return false;
+    }
+    if (_ended || identity != _identity) return false;
+    if (_elapsed.elapsed >= _plan.timeout) {
+      _timeout();
+      return false;
+    }
+    return true;
+  }
+
+  Future<void> _prepareAndSend(
+    int identity,
+    ModelExecutionCandidate candidate,
+    Future<List<ChatMessage>> Function(ModelExecutionCandidate) prepare,
+  ) async {
+    final List<ChatMessage> messages;
+    try {
+      final prepared = await prepare(candidate);
+      if (!_readyToSend(identity)) return;
+      messages = List.unmodifiable(prepared);
+    } catch (error) {
+      if (!_readyToSend(identity)) return;
+      _finishFailure(
+        error is ChatFailure
+            ? error.atPhase(ChatFailurePhase.beforeResponse)
+            : const ChatFailure(ChatFailureKind.resourceProcessing),
+      );
+      return;
+    }
+    if (_readyToSend(identity)) _send(identity, candidate, messages);
+  }
+
+  void _send(
+    int identity,
+    ModelExecutionCandidate candidate,
+    List<ChatMessage> messages,
+  ) {
     try {
       final operation = _repository.generate(
         connection: candidate.connection,
-        messages: _messages,
+        messages: messages,
         sampling: _sampling,
       );
       if (!_active || identity != _identity) {

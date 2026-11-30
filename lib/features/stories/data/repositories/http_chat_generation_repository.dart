@@ -1,6 +1,7 @@
 // 使用独立 HTTP 客户端执行可取消、有界的流式或完整 JSON 生成，并在输出前分离开头思考块。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:nyx/core/network/streaming_http_transport.dart';
@@ -8,6 +9,10 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
 import 'package:nyx/features/model_settings/domain/models/model_protocol.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_generation_quota.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
+import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
+import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
@@ -16,6 +21,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
 import '../services/chat_completion_json_parser.dart';
 import '../services/chat_completion_sse_parser.dart';
+import '../services/chat_response_usage.dart';
 import '../services/native_chat_protocol_codec.dart';
 import '../services/native_chat_response_parser.dart';
 
@@ -24,12 +30,14 @@ final class HttpChatGenerationRepository
     implements
         ChatGenerationRepository,
         ChatGenerationDefaults,
-        ChatGenerationByteLimit {
+        ChatGenerationByteLimit,
+        PluginModelGenerationPort {
   /// Provide either [clientFactory] for the default package:http adapter or
   /// [transportFactory] to create a fresh transport for each generation.
   const HttpChatGenerationRepository({
     HttpClientFactory? clientFactory,
     StreamingHttpTransport Function()? transportFactory,
+    this.usageStatsRepository,
     this.headerTimeout = const Duration(seconds: 90),
     this.startTimeout = const Duration(minutes: 5),
     this.idleTimeout = const Duration(seconds: 90),
@@ -59,6 +67,7 @@ final class HttpChatGenerationRepository
 
   final HttpClientFactory? _clientFactory;
   final StreamingHttpTransport Function()? _transportFactory;
+  final UsageStatsRepository? usageStatsRepository;
   final Duration headerTimeout;
   final Duration startTimeout;
   final Duration idleTimeout;
@@ -80,6 +89,20 @@ final class HttpChatGenerationRepository
     required List<ChatMessage> messages,
     SamplingParameters sampling = const SamplingParameters(),
   }) => _HttpChatGeneration(this, connection, messages, sampling);
+
+  @override
+  ChatGeneration generateForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _HttpChatGeneration(
+    this,
+    connection,
+    messages,
+    sampling,
+    pluginScope: scope,
+  );
 }
 
 final class _HttpChatGeneration implements ChatGeneration {
@@ -87,11 +110,13 @@ final class _HttpChatGeneration implements ChatGeneration {
     this._settings,
     this._connection,
     List<ChatMessage> messages,
-    this._sampling,
-  )
+    this._sampling, {
+    PluginModelGenerationScope? pluginScope,
+  })
     // Even empty messages need more than 29 JSON bytes each. Check before
     // copying a caller's potentially huge list; strings themselves stay shared.
-    : _messages = messages.length > _settings.maxRequestBytes ~/ 29
+    : _pluginScope = pluginScope,
+      _messages = messages.length > _settings.maxRequestBytes ~/ 29
           ? null
           : List<ChatMessage>.unmodifiable(messages) {
     _controller = StreamController<ChatGenerationEvent>(
@@ -118,6 +143,13 @@ final class _HttpChatGeneration implements ChatGeneration {
   final ModelConnection _connection;
   final List<ChatMessage>? _messages;
   final SamplingParameters _sampling;
+  final PluginModelGenerationScope? _pluginScope;
+  PluginGenerationQuotaLease? _pluginLease;
+  late final _usage =
+      _settings.usageStatsRepository != null || _pluginScope != null
+      ? ChatResponseUsage(_connection.protocol)
+      : null;
+  ({String modelId, Stopwatch duration})? _requestTiming;
   late final _splitter = ChatReasoningSplitter(
     maxInputCodeUnits: _settings.maxContentBytes,
   );
@@ -142,6 +174,7 @@ final class _HttpChatGeneration implements ChatGeneration {
   bool _outputClosed = false;
   bool _responseAccepted = false;
   bool _generationStarted = false;
+  bool _completed = false;
 
   @override
   Stream<ChatGenerationEvent> get events => _controller.stream;
@@ -170,6 +203,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       }
       final bytes = _encodeRequest(connection, messages);
       final url = NativeChatProtocolCodec.endpoint(connection, stream: true);
+      _pluginLease = _pluginScope?.acquire();
       final transport =
           _settings._transportFactory?.call() ??
           PackageHttpStreamingTransport(
@@ -183,13 +217,20 @@ final class _HttpChatGeneration implements ChatGeneration {
       _transport = transport;
       _headersTimer = Timer(_settings.headerTimeout, _timeout);
       _totalTimer = Timer(_settings.totalTimeout, _timeout);
+      final headers = {
+        'Accept': 'text/event-stream',
+        'Content-Type': 'application/json; charset=utf-8',
+        ...NativeChatProtocolCodec.headers(connection),
+      };
+      if (_settings.usageStatsRepository != null) {
+        _requestTiming = (
+          modelId: connection.modelId,
+          duration: Stopwatch()..start(),
+        );
+      }
       final response = await transport.post(
         url,
-        headers: {
-          'Accept': 'text/event-stream',
-          'Content-Type': 'application/json; charset=utf-8',
-          ...NativeChatProtocolCodec.headers(connection),
-        },
+        headers: headers,
         bodyBytes: bytes,
       );
       _headersTimer?.cancel();
@@ -210,12 +251,11 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (failure != null ||
           (response.contentLength ?? 0) > _settings.maxResponseBytes ||
           !isJson && !isSse) {
-        // 仅记录脱敏后的状态码与域名，便于定位上游限流或代理异常。
-        // ignore: avoid_print
-        print(
-          'NyxHttpGen fail: host=${url.host} status=${response.statusCode} '
-          'kind=${(failure ?? ChatFailureKind.invalidResponse).name} '
-          'retryAfter=${response.headers['retry-after'] ?? '-'}',
+        // 只记录固定失败分类与状态码，不输出端点或服务商返回的原始请求头。
+        developer.log(
+          'HTTP generation failed: status=${response.statusCode} '
+          'kind=${(failure ?? ChatFailureKind.invalidResponse).name}',
+          name: 'Nyx.generation',
         );
         throw ChatFailure(
           failure ??
@@ -242,6 +282,7 @@ final class _HttpChatGeneration implements ChatGeneration {
       } else {
         if (connection.protocol == ModelProtocol.openAiChat) {
           _parser = ChatCompletionSseParser(
+            usage: _usage,
             maxResponseBytes: _settings.maxResponseBytes,
             maxEventBytes: _settings.maxEventBytes,
             maxContentBytes: _settings.maxContentBytes,
@@ -261,6 +302,7 @@ final class _HttpChatGeneration implements ChatGeneration {
         } else {
           _nativeParser = NativeChatResponseParser(
             connection.protocol,
+            usage: _usage,
             maxResponseBytes: _settings.maxResponseBytes,
             maxEventBytes: _settings.maxEventBytes,
             maxContentBytes: _settings.maxContentBytes,
@@ -279,6 +321,9 @@ final class _HttpChatGeneration implements ChatGeneration {
           );
         }
       }
+    } on PluginGenerationQuotaException {
+      // 本地配额不携带 HTTP 状态码，路由不会因此尝试备用模型。
+      _fail(const ChatFailure(ChatFailureKind.rateLimited));
     } on ChatFailure catch (failure) {
       _fail(failure);
     } catch (_) {
@@ -319,6 +364,9 @@ final class _HttpChatGeneration implements ChatGeneration {
       json({'role': message.role.value, 'content': message.content});
     }
     sink.add(utf8.encode('],"stream":true'));
+    if (_usage != null && !connection.extraBody.containsKey('stream_options')) {
+      sink.add(utf8.encode(',"stream_options":{"include_usage":true}'));
+    }
     if (connection.reasoningEffort != ReasoningEffort.auto) {
       sink.add(utf8.encode(',"reasoning_effort":'));
       json(connection.reasoningEffort.name);
@@ -378,11 +426,11 @@ final class _HttpChatGeneration implements ChatGeneration {
           ? ChatCompletionJsonParser(
               maxContentBytes: _settings.maxContentBytes,
               maxReasoningBytes: _settings.maxReasoningBytes,
-            ).parse(responseBytes)
+            ).parse(responseBytes, usage: _usage)
           : NativeChatJsonParser(
               maxContentBytes: _settings.maxContentBytes,
               maxReasoningBytes: _settings.maxReasoningBytes,
-            ).parse(responseBytes, _connection.protocol);
+            ).parse(responseBytes, _connection.protocol, usage: _usage);
       _pending = _separate(events).iterator;
       _pump();
     } on ChatFailure catch (failure) {
@@ -460,11 +508,13 @@ final class _HttpChatGeneration implements ChatGeneration {
         final event = iterator.current;
         _emitting = true;
         try {
+          // 监听者可能在收到完成事件时同步取消订阅，先定案统计结果。
+          _completed = event is ChatCompleted;
           _addEvent(event);
         } finally {
           _emitting = false;
         }
-        if (event is ChatCompleted) _stop();
+        if (_completed) _stop();
       }
     } on ChatFailure catch (failure) {
       _fail(failure);
@@ -514,6 +564,28 @@ final class _HttpChatGeneration implements ChatGeneration {
   void _stop() {
     if (_stopped) return;
     _stopped = true;
+    if (_requestTiming case (:final modelId, :final duration)) {
+      duration.stop();
+      final usage = _usage!;
+      unawaited(
+        _recordUsage(
+          UsageRecord.reported(
+            timestamp: DateTime.now(),
+            modelId: modelId,
+            protocol: switch (usage.protocol) {
+              ModelProtocol.openAiChat => UsageProtocol.openAi,
+              ModelProtocol.anthropicMessages => UsageProtocol.anthropic,
+              ModelProtocol.geminiGenerateContent => UsageProtocol.gemini,
+            },
+            inputTokens: usage.inputTokens,
+            outputTokens: usage.outputTokens,
+            totalTokens: usage.totalTokens,
+            durationMilliseconds: duration.elapsedMilliseconds,
+            success: _completed,
+          ),
+        ),
+      );
+    }
     _pending = null;
     _parser = null;
     _nativeParser = null;
@@ -531,6 +603,19 @@ final class _HttpChatGeneration implements ChatGeneration {
       transport?.close();
     } catch (_) {
       // A cleanup diagnostic must not leak or prevent stream completion.
+    } finally {
+      final pluginLease = _pluginLease;
+      _pluginLease = null;
+      pluginLease?.finish(reportedTotalTokens: _usage?.totalTokens);
+    }
+  }
+
+  Future<void> _recordUsage(UsageRecord record) async {
+    try {
+      await _settings.usageStatsRepository!.record(record);
+    } catch (_) {
+      // 本地统计写入失败不能改变生成结果，也不能泄漏请求数据。
+      developer.log('无法写入用量账本', name: 'Nyx.usage');
     }
   }
 

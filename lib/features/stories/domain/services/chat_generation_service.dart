@@ -29,18 +29,20 @@ final class ChatGenerationService {
   static const maxConcurrent = 16;
   bool _disposed = false;
 
-  /// Validation is synchronous and atomic. Accepted requests freeze prompts
-  /// and consume once injections immediately, even if cancelled before listen.
-  /// The selected route is only supplied by the trusted host, never the DTO.
-  /// [messages] is trusted assembled session/preset history, with an independent
-  /// 1 MiB content bound; external options retain their smaller input budgets.
-  /// A raw request without a history marker never reads or budgets [messages].
+  /// 外部选项和注入同步校验并冻结，接受后立即消费 once 注入。
+  /// [prepareMessages] 存在且请求使用历史时，按候选异步准备可信历史，
+  /// 初始 [messages] 不参与校验或发送，候选结果独立接受 1 MiB 内容校验。
+  /// 无回调时仍同步校验和冻结 [messages]，外部选项保持较小输入预算。
+  /// raw 请求没有历史标记时既不读取 [messages]，也不调用准备回调。
+  /// 执行计划仅由可信宿主提供，不接受 DTO 指定的路由。
   ChatManagedGeneration start({
     required String targetTurnId,
     required ModelExecutionPlan plan,
     required List<ChatMessage> messages,
     required bool Function() isCurrent,
     required void Function(List<ChatRouteAttempt>) onAttempts,
+    Future<List<ChatMessage>> Function(ModelExecutionCandidate candidate)?
+        prepareMessages,
     ChatGenerationRequest? request,
     SamplingParameters sampling = const SamplingParameters(),
   }) {
@@ -55,8 +57,15 @@ final class ChatGenerationService {
     }
     final options = request ?? ChatGenerationRequest();
     final registered = injections.snapshot(targetTurnId);
-    final prepared = const ChatGenerationPromptPlanner().assemble(
-      messages: messages,
+    final prompts = options.orderedPrompts;
+    final usesHistory = prompts == null || prompts.any((prompt) => prompt.isHistory);
+    final candidatePreparation = usesHistory ? prepareMessages : null;
+    const planner = ChatGenerationPromptPlanner();
+    final prepared = planner.assemble(
+      // 延迟历史仅以空内容校验外部选项和注入；此占位消息不会交给执行器。
+      messages: candidatePreparation == null
+          ? messages
+          : const [ChatMessage(role: ChatMessageRole.user, content: '')],
       request: options,
       registered: registered,
       trustedHistory: true,
@@ -71,7 +80,24 @@ final class ChatGenerationService {
       id,
       () => ChatRouteExecutor(repository).generate(
         plan: plan,
-        messages: prepared,
+        messages: candidatePreparation == null ? prepared : const [],
+        prepareMessages: candidatePreparation == null
+            ? null
+            : (candidate) async {
+                if (operation.isEnded || !operation._checkCurrent()) {
+                  throw const ChatFailure(ChatFailureKind.interrupted);
+                }
+                final candidateMessages = await candidatePreparation(candidate);
+                if (operation.isEnded || !operation._checkCurrent()) {
+                  throw const ChatFailure(ChatFailureKind.interrupted);
+                }
+                return planner.assemble(
+                  messages: candidateMessages,
+                  request: options,
+                  registered: registered,
+                  trustedHistory: true,
+                );
+              },
         sampling: _sampling(sampling, options.customApi?.sampling),
         isCurrent: operation._checkCurrent,
         onAttempts: (attempts) {

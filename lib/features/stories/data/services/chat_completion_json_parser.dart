@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_generation_event.dart';
+import 'chat_response_usage.dart';
 
 /// Parses one complete OpenAI-compatible text choice returned as JSON.
 ///
@@ -19,7 +20,10 @@ final class ChatCompletionJsonParser {
   final int maxContentBytes;
   final int maxReasoningBytes;
 
-  List<ChatGenerationEvent> parse(List<int> bytes) {
+  List<ChatGenerationEvent> parse(
+    List<int> bytes, {
+    ChatResponseUsage? usage,
+  }) {
     final Object? decoded;
     try {
       decoded = jsonDecode(utf8.decode(bytes));
@@ -33,6 +37,7 @@ final class ChatCompletionJsonParser {
       throw const ChatFailure(ChatFailureKind.request);
     }
 
+    usage?.observe(decoded);
     final choices = decoded['choices'];
     if (choices is! List || choices.isEmpty) {
       throw const ChatFailure(ChatFailureKind.invalidResponse);
