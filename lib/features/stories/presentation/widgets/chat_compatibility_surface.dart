@@ -825,11 +825,15 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final host = _scriptHost;
     if (!_scripts || host == null) return;
     unawaited(
-      host.dispatchHostEvent(event, args).then<void>((_) {}, onError: (Object _) {}),
+      host
+          .dispatchHostEvent(event, args)
+          .then<void>((_) {}, onError: (Object _) {}),
     );
   }
 
-  Future<void> _deliverScriptEvent(ChatCardEventTransportDelivery delivery) async {
+  Future<void> _deliverScriptEvent(
+    ChatCardEventTransportDelivery delivery,
+  ) async {
     final surface = _surface;
     final document = delivery.document;
     if (surface == null || !delivery.isCurrent()) {
@@ -884,14 +888,16 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       eventTransport: _deliverScriptEvent,
       eventEpoch: activation,
       enableStructuralWrites: true,
-      confirmStructural: (proposal, {required isCurrent, required revoked}) async {
-        // 已授权的卡片脚本与酒馆一致静默改写消息；成员、顺序与 revision
-        // 仍由结构性写入 owner 在提交边界重新校验。
-        return mounted && isCurrent() && scriptCurrent();
-      },
-      confirmWorldbookReplace: (proposal, {required isCurrent, required revoked}) async {
-        return mounted && isCurrent() && scriptCurrent();
-      },
+      confirmStructural:
+          (proposal, {required isCurrent, required revoked}) async {
+            // 已授权的卡片脚本与酒馆一致静默改写消息；成员、顺序与 revision
+            // 仍由结构性写入 owner 在提交边界重新校验。
+            return mounted && isCurrent() && scriptCurrent();
+          },
+      confirmWorldbookReplace:
+          (proposal, {required isCurrent, required revoked}) async {
+            return mounted && isCurrent() && scriptCurrent();
+          },
       readScopedVariables: (scope) async {
         if (!scriptCurrent()) throw StateError('unavailable');
         switch (scope) {
@@ -908,7 +914,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         }
       },
       writeScopedVariables:
-          (scope, values, {
+          (
+            scope,
+            values, {
             required opId,
             required expectedRevision,
             required isCurrent,
@@ -950,6 +958,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       },
     );
   }
+
   Future<void> _rebindScriptHost(
     CompatibilitySurface surface,
     ChatViewModel chat,
@@ -1165,18 +1174,22 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     } catch (_) {
       return CompatibilityBackgroundScriptSet(const []);
     }
-    return CompatibilityBackgroundScriptSet([
-      for (final script in inventory.scripts)
-        if (script.effectivelyEnabled)
-          CompatibilityBackgroundScript(
-            id: script.identity.externalId,
-            content: script.content,
-            initialData: switch (script.metadata['data']) {
-              Map<String, Object?> data => data,
-              _ => const <String, Object?>{},
-            },
-          ),
-    ]);
+    try {
+      return CompatibilityBackgroundScriptSet([
+        for (final script in inventory.scripts)
+          if (script.effectivelyEnabled)
+            CompatibilityBackgroundScript(
+              id: script.identity.externalId,
+              content: script.content,
+              initialData: switch (script.metadata['data']) {
+                Map<String, Object?> data => data,
+                _ => const <String, Object?>{},
+              },
+            ),
+      ]);
+    } on CompatibilityException {
+      return CompatibilityBackgroundScriptSet(const []);
+    }
   }
 
   bool _ownsAction(ChatSession session, CompatibilityAction action) {

@@ -220,17 +220,21 @@ final class ChatNativePluginHost
     }
     if (!isCurrent) return;
     final accepted = model.acceptedTurnSerial;
+    final acceptedId = model.acceptedTurnId;
     final completed = model.completedReplySerial;
+    final completedId = model.completedReplyTurnId;
     if (accepted != _accepted) {
       _accepted = accepted;
       eventBus.publish('chat.message.accepted', sessionId, {
         'serial': accepted,
+        if (acceptedId != null) 'turnId': acceptedId,
       });
     }
     if (completed != _completed) {
       _completed = completed;
       eventBus.publish('chat.reply.completed', sessionId, {
         'serial': completed,
+        if (completedId != null) 'turnId': completedId,
       });
     }
   }
@@ -630,7 +634,12 @@ final class ChatNativePluginHost
       case NyxVariableScope.swipe:
         final target = _boundPluginMessage(stream);
         if (target == null) throw StateError('当前会话没有可绑定的消息或 swipe');
-        await model.replaceNativeMessageVariables(sessionId, target.id, safe);
+        await model.replaceNativeMessageVariables(
+          sessionId,
+          target.id,
+          safe,
+          isCurrent: () => isCurrent && access.isCurrent,
+        );
         _check(access);
         return;
     }
@@ -712,6 +721,7 @@ final class ChatNativePluginHost
       sessionId,
       message,
       beforeIndex: beforeIndex,
+      isCurrent: () => isCurrent && access.isCurrent,
     );
     _check(access);
     return result;
@@ -728,6 +738,7 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       message,
+      isCurrent: () => isCurrent && access.isCurrent,
     );
     _check(access);
     return result;
@@ -736,7 +747,11 @@ final class ChatNativePluginHost
   @override
   Future<void> deleteMessage(NyxPluginAccess access, String messageId) async {
     _require(access, 'chat.write');
-    await model.deleteNativeMessage(sessionId, messageId);
+    await model.deleteNativeMessage(
+      sessionId,
+      messageId,
+      isCurrent: () => isCurrent && access.isCurrent,
+    );
     _check(access);
   }
 
@@ -747,7 +762,12 @@ final class ChatNativePluginHost
     bool hidden,
   ) async {
     _require(access, 'chat.write');
-    await model.setNativeMessageHidden(sessionId, messageId, hidden);
+    await model.setNativeMessageHidden(
+      sessionId,
+      messageId,
+      hidden,
+      isCurrent: () => isCurrent && access.isCurrent,
+    );
     _check(access);
   }
 
@@ -758,7 +778,12 @@ final class ChatNativePluginHost
     int swipeIndex,
   ) async {
     _require(access, 'chat.write');
-    await model.selectNativeSwipe(sessionId, messageId, swipeIndex);
+    await model.selectNativeSwipe(
+      sessionId,
+      messageId,
+      swipeIndex,
+      isCurrent: () => isCurrent && access.isCurrent,
+    );
     _check(access);
   }
 
@@ -769,7 +794,12 @@ final class ChatNativePluginHost
     String text,
   ) async {
     _require(access, 'chat.write');
-    await model.addNativeSwipe(sessionId, messageId, text);
+    await model.addNativeSwipe(
+      sessionId,
+      messageId,
+      text,
+      isCurrent: () => isCurrent && access.isCurrent,
+    );
     _check(access);
   }
 

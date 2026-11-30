@@ -285,25 +285,34 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   }) async {
     final model = widget.model;
     final revision = model.currentSession?.revision;
-    bool current() => _valid(generation) && _foreground &&
-        (_route?.isCurrent ?? true) && request.isCurrent() &&
-        _selected < _entries.length && _entries[_selected].grant == grant &&
+    bool current() =>
+        _valid(generation) &&
+        _foreground &&
+        (_route?.isCurrent ?? true) &&
+        request.isCurrent() &&
+        _selected < _entries.length &&
+        _entries[_selected].grant == grant &&
         model.currentSession?.revision == revision &&
         model.isPluginGrantActive(token, grant);
-    if (revision == null || !current() || _consent != null ||
+    if (revision == null ||
+        !current() ||
+        _consent != null ||
         !model.canStartPluginGeneration(token, grant)) {
       throw PlatformException(code: 'generation_unavailable');
     }
     final consent = _PluginGenerationConsent(name, request, current);
     ChatPluginGenerationOperation? operation;
-    unawaited(request.cancelled.then((_) {
-      consent.resolve(false);
-      operation?.cancel();
-    }));
+    unawaited(
+      request.cancelled.then((_) {
+        consent.resolve(false);
+        operation?.cancel();
+      }),
+    );
     final messenger = ScaffoldMessenger.maybeOf(context);
     setState(() => _consent = consent);
     final approved = await consent.decision.future;
-    if (mounted && identical(_consent, consent)) setState(() => _consent = null);
+    if (mounted && identical(_consent, consent))
+      setState(() => _consent = null);
     if (!current()) throw PlatformException(code: 'generation_cancelled');
     if (!approved) throw PlatformException(code: 'generation_denied');
 
@@ -313,14 +322,20 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       grant: grant,
       expectedRevision: revision,
       input: request.spec.userInput,
-      rawMessages: raw?.map((prompt) => ChatMessage(
-        role: ChatMessageRole.values.byName(prompt.role), content: prompt.content,
-      )).toList(growable: false),
+      rawMessages: raw
+          ?.map(
+            (prompt) => ChatMessage(
+              role: ChatMessageRole.values.byName(prompt.role),
+              content: prompt.content,
+            ),
+          )
+          .toList(growable: false),
       isRendererCurrent: current,
       onDelta: request.spec.stream ? request.publishDelta : null,
     );
     final running = operation;
-    if (running == null) throw PlatformException(code: 'generation_unavailable');
+    if (running == null)
+      throw PlatformException(code: 'generation_unavailable');
     try {
       return await running.result;
     } on ChatFailure catch (failure) {
@@ -346,7 +361,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     PluginStateScope scope,
     PluginStorageRequest request,
   ) async {
-    if (request.operation == 'get') return widget.states.get(scope, request.key);
+    if (request.operation == 'get')
+      return widget.states.get(scope, request.key);
     await widget.states.set(
       scope,
       request.key,

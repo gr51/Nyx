@@ -261,7 +261,6 @@ final class ChatCardSlashCommands {
           break;
         case _Command.send:
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
-          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final effect = ChatCardSlashSend(snapshot.revision, text);
           await _confirm(lease, effect);
           if (!await _whileCurrent(lease, () => sendMessage!(lease, effect))) {
@@ -282,7 +281,6 @@ final class ChatCardSlashCommands {
           _check(lease);
           return '';
         case _Command.sys:
-          if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
         case _Command.sendas:
           if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           if (text.trim().isEmpty) _fail(ChatCardSlashError.invalidValue);
@@ -315,14 +313,11 @@ final class ChatCardSlashCommands {
           if (staged.isNotEmpty) _fail(ChatCardSlashError.nonAtomic);
           final accepted = await _whileCurrent(
             lease,
-            () => generate!(
-              lease,
-              switch (step.command) {
-                _Command.continueReply => ChatCardSlashGeneration.continueLast,
-                _Command.regenerate => ChatCardSlashGeneration.regenerate,
-                _ => ChatCardSlashGeneration.stop,
-              },
-            ),
+            () => generate!(lease, switch (step.command) {
+              _Command.continueReply => ChatCardSlashGeneration.continueLast,
+              _Command.regenerate => ChatCardSlashGeneration.regenerate,
+              _ => ChatCardSlashGeneration.stop,
+            }),
           );
           if (!accepted) _fail(ChatCardSlashError.unavailable);
           _check(lease);
@@ -386,10 +381,7 @@ final class ChatCardSlashCommands {
 
   /// Reads one key from the injected `global` scope. The whole scope is read
   /// per step so a preceding `/setglobalvar` in the same pipeline is visible.
-  Future<String> _readGlobal(
-    CompatibilityScriptLease lease,
-    String key,
-  ) async {
+  Future<String> _readGlobal(CompatibilityScriptLease lease, String key) async {
     final values = await _whileCurrent(
       lease,
       () => readScopedVariables!(lease, 'global'),

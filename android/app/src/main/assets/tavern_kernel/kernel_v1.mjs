@@ -350,7 +350,6 @@ export function createKernel({transport, frameId, features = FEATURES, timers = 
     }
     if (message.kind === 'state.snapshot' || message.kind === 'state.patch') {
       if (!agreed.includes('chat.read.v1')) { return false; }
-      resourceSnapshot = null;
       const patch = message.kind === 'state.patch';
       keys(message, ['abi', 'kind', 'frameId', 'revision', 'messages', 'variables', 'checksum',
         ...(patch ? ['baseRevision', 'opId'] : [])]);
