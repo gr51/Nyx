@@ -209,6 +209,8 @@ final class ChatViewModel extends ChangeNotifier
   int _selectionEpoch = 0;
   String? characterSelectionError;
   bool _editingMessage = false;
+  ChatSession? _nativeMessageWriteSession;
+  String? _pendingNativeMessageDraft;
   bool _committingCardScript = false;
   bool _savingSessionSettings = false;
   final Map<String, int> _turnEventSerialBySession = {};
@@ -671,11 +673,16 @@ final class ChatViewModel extends ChangeNotifier
       if (edit.part == ChatMessagePart.opening) {
         session.opening = rewritten;
       } else {
-        session.updateTurn(edit.turn!.id, (current) => edit.part == ChatMessagePart.user
-            ? current.withText(userText: rewritten)
-            : current.replaceReply(
-                current.replies[current.selectedReply].withEditedText(rewritten),
-              ));
+        session.updateTurn(
+          edit.turn!.id,
+          (current) => edit.part == ChatMessagePart.user
+              ? current.withText(userText: rewritten)
+              : current.replaceReply(
+                  current.replies[current.selectedReply].withEditedText(
+                    rewritten,
+                  ),
+                ),
+        );
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
           session.restoredTurnId = null;
@@ -1052,13 +1059,75 @@ final class ChatViewModel extends ChangeNotifier
 
   Future<void> _saveNativeStream(
     String sessionId,
-    ChatMessageStream stream,
-  ) async {
-    if (!canManageSession(sessionId)) throw StateError('当前会话暂时无法编辑消息');
+    ChatMessageStream stream, {
+    bool clearRestoredTurn = false,
+    bool Function()? isCurrent,
+  }) async {
+    final token = captureSettings();
+    if (token == null ||
+        token.sessionId != sessionId ||
+        !canManageSession(sessionId) ||
+        _catalog.repository is! ChatSessionGuardedWrite ||
+        isCurrent?.call() == false) {
+      throw StateError('当前会话暂时无法编辑消息');
+    }
     final session = currentSession!;
-    session.replaceMessageStream(stream);
-    session.changed(DateTime.now().toUtc());
-    if (!await _trackWrite(_persistence.save(session))) {
+    final expectedRevision = session.revision;
+    final restoredTurnId = clearRestoredTurn ? null : session.restoredTurnId;
+    final candidate = ChatSession.fromSnapshot(session.snapshot())
+      ..replaceMessageStream(stream)
+      ..restoredTurnId = restoredTurnId
+      ..changed(DateTime.now().toUtc());
+    final snapshot = candidate.snapshot();
+    bool ownsSession() =>
+        !_retiredAfterRestore && identical(_catalog.find(sessionId), session);
+    bool current() =>
+        !_disposeStarted &&
+        isSettingsCurrent(token) &&
+        ownsSession() &&
+        identical(currentSession, session) &&
+        session.revision == expectedRevision &&
+        isCurrent?.call() != false;
+
+    _nativeMessageWriteSession = session;
+    _editingMessage = true;
+    Future<bool> publish() async {
+      try {
+        final saved = await _persistence.saveGuarded(
+          session,
+          snapshot,
+          expectedRevision: expectedRevision,
+          isCurrent: current,
+        );
+        final active = current();
+        // 已受理的系统重命名不能撤销。只同步原目录中的旧会话对象，
+        // 不能把写入结果发布到新会话，也不能给失效租约返回成功。
+        if (saved && ownsSession() && session.revision == expectedRevision) {
+          session.replaceMessageStream(stream);
+          session.restoredTurnId = restoredTurnId;
+          session.revision = snapshot.revision;
+          session.updatedAt = snapshot.updatedAt;
+          session.savedRevision = snapshot.revision;
+          session.saveFailed = false;
+          _previewEpoch++;
+        }
+        return saved && active;
+      } finally {
+        final pendingDraft = _pendingNativeMessageDraft;
+        _nativeMessageWriteSession = null;
+        _pendingNativeMessageDraft = null;
+        _editingMessage = false;
+        if (pendingDraft != null && ownsSession()) {
+          session.draft = pendingDraft;
+          session.draftRevision++;
+          session.restoredTurnId = null;
+          _changed(session, immediate: _disposed);
+        }
+        _notify();
+      }
+    }
+
+    if (!await _trackWrite(publish(), reportFailure: false)) {
       throw StateError('无法保存会话消息');
     }
   }
@@ -1067,6 +1136,7 @@ final class ChatViewModel extends ChangeNotifier
     String sessionId,
     NyxPluginMessage message, {
     int? beforeIndex,
+    bool Function()? isCurrent,
   }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId || !canEditMessages) {
@@ -1094,7 +1164,11 @@ final class ChatViewModel extends ChangeNotifier
       'beforeIndex',
     );
     final messages = [...stream.messages]..insert(index, record);
-    await _saveNativeStream(sessionId, stream.copyWith(messages: messages));
+    await _saveNativeStream(
+      sessionId,
+      stream.copyWith(messages: messages),
+      isCurrent: isCurrent,
+    );
     return NyxPluginMessage(
       id: id,
       role: role.value,
@@ -1108,8 +1182,9 @@ final class ChatViewModel extends ChangeNotifier
   Future<NyxPluginMessage> updateNativeMessage(
     String sessionId,
     String id,
-    NyxPluginMessage message,
-  ) async {
+    NyxPluginMessage message, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1140,7 +1215,11 @@ final class ChatViewModel extends ChangeNotifier
       swipeInfo: old.swipeInfo.take(texts.length).toList(),
       extra: old.extra,
     );
-    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+    await _saveNativeStream(
+      sessionId,
+      _replaceNativeRecord(stream, updated),
+      isCurrent: isCurrent,
+    );
     return NyxPluginMessage(
       id: id,
       role: updated.role.value,
@@ -1151,7 +1230,11 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
-  Future<void> deleteNativeMessage(String sessionId, String id) async {
+  Future<void> deleteNativeMessage(
+    String sessionId,
+    String id, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1166,11 +1249,6 @@ final class ChatViewModel extends ChangeNotifier
           (link) => link.userMessageId == id || link.assistantMessageId == id,
         )
         .firstOrNull;
-    if (removedLink != null && session.restoredTurnId == removedLink.state.id) {
-      // 删除一侧楼层后，另一侧正文仍留在有序消息流，但不再构成可重试回合。
-      if (!canManageSession(sessionId)) throw StateError('当前会话暂时无法编辑消息');
-      session.restoredTurnId = null;
-    }
     await _saveNativeStream(
       sessionId,
       ChatMessageStream(
@@ -1185,14 +1263,19 @@ final class ChatViewModel extends ChangeNotifier
         chatMetadata: stream.chatMetadata,
         characterVariables: stream.characterVariables,
       ),
+      // 消息删除和失效的重试关联必须在同一份快照提交。
+      clearRestoredTurn:
+          removedLink != null && session.restoredTurnId == removedLink.state.id,
+      isCurrent: isCurrent,
     );
   }
 
   Future<void> setNativeMessageHidden(
     String sessionId,
     String id,
-    bool hidden,
-  ) async {
+    bool hidden, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1213,7 +1296,11 @@ final class ChatViewModel extends ChangeNotifier
       swipeInfo: old.swipeInfo,
       extra: old.extra,
     );
-    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+    await _saveNativeStream(
+      sessionId,
+      _replaceNativeRecord(stream, updated),
+      isCurrent: isCurrent,
+    );
   }
 
   ChatMessageStream _replaceNativeRecord(
@@ -1282,7 +1369,12 @@ final class ChatViewModel extends ChangeNotifier
     );
   }
 
-  Future<void> selectNativeSwipe(String sessionId, String id, int index) async {
+  Future<void> selectNativeSwipe(
+    String sessionId,
+    String id,
+    int index, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1298,10 +1390,16 @@ final class ChatViewModel extends ChangeNotifier
           for (final item in stream.messages) item.id == id ? selected : item,
         ],
       ),
+      isCurrent: isCurrent,
     );
   }
 
-  Future<void> addNativeSwipe(String sessionId, String id, String text) async {
+  Future<void> addNativeSwipe(
+    String sessionId,
+    String id,
+    String text, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1327,14 +1425,19 @@ final class ChatViewModel extends ChangeNotifier
       swipeInfo: [...old.swipeInfo, const {}],
       extra: old.extra,
     );
-    await _saveNativeStream(sessionId, _replaceNativeRecord(stream, updated));
+    await _saveNativeStream(
+      sessionId,
+      _replaceNativeRecord(stream, updated),
+      isCurrent: isCurrent,
+    );
   }
 
   Future<void> replaceNativeMessageVariables(
     String sessionId,
     String messageId,
-    Map<String, Object?> values,
-  ) async {
+    Map<String, Object?> values, {
+    bool Function()? isCurrent,
+  }) async {
     final session = currentSession;
     if (session == null || session.id != sessionId) {
       throw StateError('当前会话身份已失效');
@@ -1368,6 +1471,7 @@ final class ChatViewModel extends ChangeNotifier
             item.id == messageId ? updated : item,
         ],
       ),
+      isCurrent: isCurrent,
     );
   }
 
@@ -1558,8 +1662,7 @@ final class ChatViewModel extends ChangeNotifier
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
         isRendererCurrent();
-    bool current() =>
-        identical(_pluginGeneration, job) && authorityCurrent();
+    bool current() => identical(_pluginGeneration, job) && authorityCurrent();
     job = ChatAuxiliaryGeneration(
       revision: expectedRevision,
       repository: _runner.repository,
@@ -1584,11 +1687,15 @@ final class ChatViewModel extends ChangeNotifier
     }
 
     unawaited(
-      work.then<void>((_) => releaseWork(), onError: (Object _) {
-        releaseWork();
-      }),
+      work.then<void>(
+        (_) => releaseWork(),
+        onError: (Object _) {
+          releaseWork();
+        },
+      ),
     );
-    final result = job.settle(work)
+    final result = job
+        .settle(work)
         .whenComplete(() {
           if (identical(_pluginGeneration, job)) {
             _pluginGeneration = null;
@@ -1724,9 +1831,12 @@ final class ChatViewModel extends ChangeNotifier
     }
 
     unawaited(
-      work.then<void>((_) => releaseWork(), onError: (Object _) {
-        releaseWork();
-      }),
+      work.then<void>(
+        (_) => releaseWork(),
+        onError: (Object _) {
+          releaseWork();
+        },
+      ),
     );
     final settled = job.settle(work);
     final result = settled
@@ -1830,6 +1940,8 @@ final class ChatViewModel extends ChangeNotifier
 
   bool get canChangeAppearance =>
       !_committingCardScript &&
+      (_nativeMessageWriteSession == null ||
+          !identical(currentSession, _nativeMessageWriteSession)) &&
       captureSettings() != null &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
@@ -1865,7 +1977,12 @@ final class ChatViewModel extends ChangeNotifier
 
   /// Whether the personas could not be read, so none can be chosen.
   bool get personasUnavailable => _personas.failed;
-  String get draft => currentSession?.draft ?? _unselectedDraft;
+  String get draft =>
+      (identical(currentSession, _nativeMessageWriteSession)
+          ? _pendingNativeMessageDraft
+          : null) ??
+      currentSession?.draft ??
+      _unselectedDraft;
   List<ChatTurn> get turns => List.unmodifiable(currentSession?.turns ?? []);
   List<ChatSession> get sessions => _catalog.sessions;
   bool get loading => _catalog.loading;
@@ -1971,6 +2088,16 @@ final class ChatViewModel extends ChangeNotifier
         await selectCharacter(initialCharacter);
       }
     }
+  }
+
+  /// 仅合并回收站恢复的会话，不替换当前会话对象或重走启动加载。
+  Future<bool> refreshRestoredSessions() {
+    bool canApply() => !_disposed && !_writesFrozen && !_retiredAfterRestore;
+    if (!canApply()) return Future<bool>.value(false);
+    return _catalog.refreshRestoredSessions(
+      canApply: canApply,
+      onAdded: (session) => _personas.apply([session]),
+    );
   }
 
   Future<void> loadSessions() {
@@ -2453,6 +2580,20 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   void setDraft(String value) {
+    // Native message publication keeps the persisted owner revision frozen,
+    // but typing remains visible and is applied only to this captured session.
+    if (_nativeMessageWriteSession != null &&
+        identical(currentSession, _nativeMessageWriteSession) &&
+        !_disposed &&
+        !_writesFrozen &&
+        !_retiredAfterRestore &&
+        _catalog.ready) {
+      if (value != draft) {
+        _pendingNativeMessageDraft = value;
+        _notify();
+      }
+      return;
+    }
     if (_committingCardScript ||
         _disposed ||
         _writesFrozen ||
@@ -2720,14 +2861,25 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     final rules = await _characterScopedRegexRules(selected);
-    bool current() => !_disposed && !_writesFrozen && !_retiredAfterRestore &&
-        _catalog.ready && request == _selectionEpoch;
+    bool current() =>
+        !_disposed &&
+        !_writesFrozen &&
+        !_retiredAfterRestore &&
+        _catalog.ready &&
+        request == _selectionEpoch;
     if (!current()) return;
-    final next = _catalog.create(selected,
-      characterRegexRuleIds: rules.map((rule) => rule.id), publish: false);
+    final next = _catalog.create(
+      selected,
+      characterRegexRuleIds: rules.map((rule) => rule.id),
+      publish: false,
+    );
     _personas.apply([next]);
     try {
-      await prepareChatOpening(session: next, rules: rules, matcher: _regexMatcher);
+      await prepareChatOpening(
+        session: next,
+        rules: rules,
+        matcher: _regexMatcher,
+      );
     } on Object {
       if (current()) {
         characterSelectionError = '无法处理开场正则，请检查规则后重试。';
@@ -2816,7 +2968,8 @@ final class ChatViewModel extends ChangeNotifier
     return _start(session, text.trim(), null);
   }
 
-  /// Atomically starts one card-owned user turn and its generation attempt.
+  /// Atomically starts a card-owned user turn with one generation attempt.
+  /// There is no observable idle gap in which a separate `/trigger` can race.
   bool sendCardMessageAndGenerate(
     String text, {
     required bool Function() isAuthorized,
@@ -3048,7 +3201,8 @@ final class ChatViewModel extends ChangeNotifier
       if (previous != null &&
           (attempt.session.turns.isEmpty ||
               attempt.session.turns.last.id != previous.id ||
-              attempt.session.turns.last.selectedReply != previous.selectedReply)) {
+              attempt.session.turns.last.selectedReply !=
+                  previous.selectedReply)) {
         // A rollback can also restore a different candidate under the same turn ID.
         _attempt = null;
         _notify();
