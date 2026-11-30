@@ -1,15 +1,11 @@
 // 统一提供无缺口表单外部标签、聚焦光晕搜索栏、语义提示横幅与空态卡片，避免各功能页重复样式。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// Crisp external label above a soft-filled field, eliminating floating-label notches.
 class NyxFieldLabel extends StatelessWidget {
-  const NyxFieldLabel(
-    this.label, {
-    super.key,
-    this.required = false,
-  });
+  const NyxFieldLabel(this.label, {super.key, this.required = false});
 
   final String label;
   final bool required;
@@ -19,7 +15,7 @@ class NyxFieldLabel extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final style = theme.textTheme.labelMedium?.copyWith(
-      color: context.nyx.muted,
+      color: NyxSurfaceTokens.of(theme).muted,
       fontWeight: FontWeight.w600,
     );
     return Padding(
@@ -85,8 +81,9 @@ class _NyxSearchCapsuleState extends State<NyxSearchCapsule> {
 
   @override
   Widget build(BuildContext context) {
-    final nyx = context.nyx;
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final nyx = NyxSurfaceTokens.of(theme);
+    final colors = theme.colorScheme;
     final isDark = nyx.brightness == Brightness.dark;
     final hasText =
         widget.hasQuery ?? (widget.controller?.text.isNotEmpty ?? false);
@@ -180,7 +177,7 @@ class NyxEmptyStateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final nyx = context.nyx;
+    final nyx = NyxSurfaceTokens.of(theme);
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),

@@ -2,7 +2,7 @@
 import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 
 /// The speaker tab and frosted panel used by the stage and its local preview.
 class GalgameDialogueBox extends StatelessWidget {
@@ -27,8 +27,8 @@ class GalgameDialogueBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nyx = context.nyx;
     final theme = Theme.of(context);
+    final nyx = NyxSurfaceTokens.of(theme);
     final sigma = blur ?? nyx.blurSigma;
     const corners = BorderRadius.only(
       topRight: Radius.circular(16),

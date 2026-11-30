@@ -1,21 +1,22 @@
-// 定义应用主题令牌、配色预设及阅读布局和字号常量。
+// 将应用外观适配为 Material 主题扩展，并保留共享主题令牌的旧导入路径。
 import 'dart:ui' show lerpDouble;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/nyx_theme_tokens.dart';
 import '../../features/appearance/domain/models/appearance_defaults.dart';
 
-enum NyxLayoutMode { bubble, novel, galgame }
-
-const nyxDefaultReadingSize = 14.5;
-const nyxMinReadingSize = 12.0;
-const nyxMaxReadingSize = 19.0;
-const nyxReadingSizeStep = 0.5;
-
-enum NyxThemePresetId { paperInk, darkStar, parchment, indigoMist }
+export '../../core/theme/nyx_theme_tokens.dart'
+    show
+        NyxLayoutMode,
+        NyxThemePresetId,
+        nyxDefaultReadingSize,
+        nyxMinReadingSize,
+        nyxMaxReadingSize,
+        nyxReadingSizeStep;
 
 /// Theme values from the supplied Nyx Dart prototype.
-class NyxTheme extends ThemeExtension<NyxTheme> {
+class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
   const NyxTheme({
     required this.presetId,
     required this.name,
@@ -49,7 +50,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     this.readingFont = ReadingFont.system,
     this.composerStyle = defaultComposerStyle,
     this.glassDegradeOnLowPerf = defaultGlassDegradeOnLowPerf,
-    this.blurSigma = 10,
+    this.blurSigma = NyxSurfaceTokens.defaultBlurSigma,
     this.htmlPassthrough = true,
     this.customCss = '',
     this.customJs = '',
@@ -57,14 +58,23 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
 
   final NyxThemePresetId presetId;
   final String name;
+  @override
   final Brightness brightness;
+  @override
   final Color bg;
+  @override
   final Color surface;
+  @override
   final Color surfaceAlt;
+  @override
   final Color text;
+  @override
   final Color muted;
+  @override
   final Color border;
+  @override
   final Color accent;
+  @override
   final Color accentText;
   final Color bubbleAi;
   final Color bubbleUser;
@@ -95,6 +105,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     ReadingFont.serif => 'serif',
     ReadingFont.monospace => 'monospace',
   };
+  @override
   final double blurSigma;
   final bool htmlPassthrough;
   final String customCss;
@@ -104,14 +115,14 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     presetId: NyxThemePresetId.paperInk,
     name: '纸墨星芒',
     brightness: Brightness.light,
-    bg: Color(0xFFF7F7F8),
-    surface: Color(0xFFFFFFFF),
-    surfaceAlt: Color(0xFFF0F0F3),
-    text: Color(0xFF111114),
-    muted: Color(0xFF64646D),
-    border: Color(0xFFE5E5EA),
-    accent: Color(0xFF111114),
-    accentText: Color(0xFFFFFFFF),
+    bg: NyxBasePalette.paperInkBg,
+    surface: NyxBasePalette.paperInkSurface,
+    surfaceAlt: NyxBasePalette.paperInkSurfaceAlt,
+    text: NyxBasePalette.paperInkText,
+    muted: NyxBasePalette.paperInkMuted,
+    border: NyxBasePalette.paperInkBorder,
+    accent: NyxBasePalette.paperInkAccent,
+    accentText: NyxBasePalette.paperInkAccentText,
     bubbleAi: Color(0xFFFFFFFF),
     bubbleUser: Color(0xFF141418),
     bubbleUserText: Color(0xFFFFFFFF),
@@ -123,14 +134,14 @@ class NyxTheme extends ThemeExtension<NyxTheme> {
     presetId: NyxThemePresetId.darkStar,
     name: '暗夜星穹',
     brightness: Brightness.dark,
-    bg: Color(0xFF0A0A0C),
-    surface: Color(0xFF151519),
-    surfaceAlt: Color(0xFF1D1D24),
-    text: Color(0xFFF2F2F5),
-    muted: Color(0xFF8E8E98),
-    border: Color(0xFF26262F),
-    accent: Color(0xFFF2F2F5),
-    accentText: Color(0xFF0A0A0C),
+    bg: NyxBasePalette.darkStarBg,
+    surface: NyxBasePalette.darkStarSurface,
+    surfaceAlt: NyxBasePalette.darkStarSurfaceAlt,
+    text: NyxBasePalette.darkStarText,
+    muted: NyxBasePalette.darkStarMuted,
+    border: NyxBasePalette.darkStarBorder,
+    accent: NyxBasePalette.darkStarAccent,
+    accentText: NyxBasePalette.darkStarAccentText,
     bubbleAi: Color(0xFF151519),
     bubbleUser: Color(0xFF25252E),
     bubbleUserText: Color(0xFFF2F2F5),

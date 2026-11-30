@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 OverlayEntry? _activeNoticeEntry;
@@ -16,7 +16,7 @@ void hideCurrentNyxNotice() {
   }
 }
 
-/// Shows a top-aligned notice styled from the caller's [NyxTheme].
+/// Shows a top-aligned notice styled from the caller's theme.
 void showNyxNotice(
   BuildContext context,
   String message, {
@@ -32,11 +32,7 @@ void showNyxNotice(
     context,
     const Duration(milliseconds: 200),
   );
-  final nyx =
-      theme.extension<NyxTheme>() ??
-      (theme.brightness == Brightness.dark
-          ? NyxTheme.darkStar
-          : NyxTheme.paperInk);
+  final nyx = NyxSurfaceTokens.of(theme);
   if (overlay == null) {
     ScaffoldMessenger.maybeOf(context)
       ?..hideCurrentSnackBar()
@@ -98,7 +94,7 @@ class _NyxTopNoticeHost extends StatefulWidget {
   });
 
   final ThemeData theme;
-  final NyxTheme nyx;
+  final NyxSurfaceTokens nyx;
   final String message;
   final String? actionLabel;
   final VoidCallback? onAction;
