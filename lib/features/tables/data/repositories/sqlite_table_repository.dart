@@ -5,9 +5,11 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/storage/repository_operation_gate.dart';
+import 'package:nyx/core/storage/sqlite_document_batch.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
+import '../../domain/models/table_approval.dart';
 import '../../domain/models/table_batch.dart';
 import '../../domain/models/table_query.dart';
 import '../../domain/models/table_row.dart';
@@ -16,10 +18,18 @@ import '../../domain/repositories/table_repository.dart';
 import '../../domain/services/table_exchange_codec.dart';
 
 typedef _SessionTables = ({int? revision, List<TableDocument> tables});
-typedef _UndoReceipt = ({TableDocument before, int afterRevision});
+typedef _UndoReceipt = ({
+  TableDocument before,
+  int afterRevision,
+  String? afterDigest,
+});
 
 final class SqliteTableRepository
-    implements TableRepository, TableUndoRepository, BackupWriterLifecycleOwner {
+    implements
+        TableRepository,
+        TableApprovalRepository,
+        TableUndoRepository,
+        BackupWriterLifecycleOwner {
   SqliteTableRepository({
     required SqliteDocumentStore store,
     DateTime Function()? now,
@@ -37,12 +47,36 @@ final class SqliteTableRepository
   final _events = StreamController<TableChangeEvent>.broadcast();
   final _undo = <(String, String), _UndoReceipt>{};
   final _operations = RepositoryOperationGate();
+  final _sessionOperations = <String, Future<void>>{};
   Future<void>? _disposing;
+
+  Future<T> _run<T>(
+    String sessionId,
+    FutureOr<T> Function() action, {
+    bool writes = true,
+  }) => _operations.run(() {
+    final previous = _sessionOperations[sessionId] ?? Future<void>.value();
+    final operation = previous
+        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+        .then((_) => action());
+    final tail = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _sessionOperations[sessionId] = tail;
+    unawaited(tail.then((_) {
+      if (identical(_sessionOperations[sessionId], tail)) {
+        _sessionOperations.remove(sessionId);
+      }
+    }));
+    return operation;
+  }, writes: writes);
 
   String _key(String sessionId) {
     validateTableId(sessionId, '会话 ID');
     return 'session:${sha256.convert(utf8.encode(sessionId))}';
   }
+
+  String _tableDigest(TableDocument table) => sha256
+      .convert(utf8.encode(jsonEncode(_codec.encodeDocument(table.sessionId, [table]))))
+      .toString();
 
   String _undoKey(String sessionId, String tableId) {
     validateTableId(tableId, '表 ID');
@@ -55,9 +89,16 @@ final class SqliteTableRepository
       document['before'],
       expectedSessionId: sessionId,
     );
+    final format = document['format'];
+    final digest = document['afterDigest'];
+    final validFormat =
+        (format == 'tables-undo@1' && document.length == 3 && digest == null) ||
+        (format == 'tables-undo@2' &&
+            document.length == 4 &&
+            digest is String &&
+            RegExp(r'^[a-f0-9]{64}$').stringMatch(digest) == digest);
     if (record.revision < 1 ||
-        document.length != 3 ||
-        document['format'] != 'tables-undo@1' ||
+        !validFormat ||
         before.length != 1 ||
         document['afterRevision'] is! int ||
         document['afterRevision'] != before.single.revision + 1 ||
@@ -67,6 +108,7 @@ final class SqliteTableRepository
     return (
       before: before.single,
       afterRevision: before.single.revision + 1,
+      afterDigest: digest as String?,
     );
   }
 
@@ -185,42 +227,143 @@ final class SqliteTableRepository
     String sessionId,
     _SessionTables previous,
     List<TableDocument> tables,
-    Iterable<TableChangeEvent> events,
-  ) async {
+    Iterable<TableChangeEvent> events, {
+    bool Function()? canPublish,
+  }) async {
     final document = _codec.encodeDocument(sessionId, tables);
     try {
-      // 这里的 CAS 使用会话文档修订号，能发现读取快照之后发生的任何写入。
-      await _store.write(
-        namespace: namespace,
-        key: _key(sessionId),
-        document: document,
-        expectedRevision: previous.revision,
-      );
-    } on SqliteStoreException catch (error) {
-      switch (error.issue) {
-        case SqliteStoreIssue.conflict:
-          throw const TableRepositoryException(
-            TableRepositoryIssue.conflict,
-            '会话表格已变更，请刷新后重试',
-          );
-        case SqliteStoreIssue.invalidInput:
-          throw const FormatException('会话表格总大小不能超过 1 MiB');
-        case SqliteStoreIssue.unavailable:
+      // 审批条件在存储事务内与会话表格文档的 CAS 一同核对。
+      final store = _store;
+      if (canPublish != null) {
+        if (store is! SqliteGuardedDocumentStore) {
           throw const TableRepositoryException(
             TableRepositoryIssue.unavailable,
-            '无法保存会话表格',
+            '当前存储不支持安全审批',
           );
+        }
+        await store.writeGuarded(
+          namespace: namespace,
+          key: _key(sessionId),
+          document: document,
+          expectedRevision: previous.revision,
+          canPublish: canPublish,
+        );
+      } else {
+        await store.write(
+          namespace: namespace,
+          key: _key(sessionId),
+          document: document,
+          expectedRevision: previous.revision,
+        );
       }
+    } on SqliteDocumentWriteRejected {
+      throw _staleApproval;
+    } on SqliteStoreException catch (error) {
+      _throwCommitError(error);
     }
-    if (!_events.isClosed) {
-      for (final event in events) {
-        _events.add(event);
+    _publish(events);
+  }
+
+  Future<void> _commitTableAndUndo(
+    String sessionId,
+    _SessionTables previous,
+    List<TableDocument> tables,
+    TableDocument before,
+    TableDocument after,
+    SqliteRecord? oldReceipt, {
+    bool Function()? canPublish,
+  }) async {
+    final store = _store;
+    final tableKey = _key(sessionId);
+    if (store is! SqliteAtomicBatchStore) {
+      // 旧文档存储继续可用，但显式保留其非原子兼容语义。
+      await _commit(sessionId, previous, tables, const [], canPublish: canPublish);
+      final undoKey = _undoKey(sessionId, after.tableId);
+      try {
+        await _replaceUndo(undoKey, oldReceipt, {
+          'format': 'tables-undo@2',
+          'before': _codec.encodeDocument(sessionId, [before]),
+          'afterRevision': after.revision,
+          'afterDigest': _tableDigest(after),
+        });
+      } on TableRepositoryException {
+        // 旧存储无法把回执和表格放进同一事务，不能回滚已提交的表格。
+        _undo.remove((sessionId, after.tableId));
       }
+      return;
+    }
+    final undoKey = _undoKey(sessionId, after.tableId);
+    final tableRecord = SqliteRecord(
+      namespace: namespace,
+      key: tableKey,
+      document: _codec.encodeDocument(sessionId, tables),
+      revision: (previous.revision ?? 0) + 1,
+      updatedAt: _now().toUtc(),
+    );
+    final receiptRecord = SqliteRecord(
+      namespace: _undoNamespace,
+      key: undoKey,
+      document: {
+        'format': 'tables-undo@2',
+        'before': _codec.encodeDocument(sessionId, [before]),
+        'afterRevision': after.revision,
+        'afterDigest': _tableDigest(after),
+      },
+      revision: (oldReceipt?.revision ?? 0) + 1,
+      updatedAt: _now().toUtc(),
+    );
+    try {
+      await store.applyDocumentBatch(
+        expected: [
+          SqliteDocumentExpectation(
+            namespace: namespace,
+            key: tableKey,
+            revision: previous.revision,
+          ),
+          SqliteDocumentExpectation(
+            namespace: _undoNamespace,
+            key: undoKey,
+            revision: oldReceipt?.revision,
+          ),
+        ],
+        upserts: [tableRecord, receiptRecord],
+        deletes: const [],
+        canPublish: canPublish,
+      );
+    } on SqliteDocumentWriteRejected {
+      throw _staleApproval;
+    } on SqliteStoreException catch (error) {
+      _throwCommitError(error);
+    }
+  }
+
+  Never _throwCommitError(SqliteStoreException error) {
+    switch (error.issue) {
+      case SqliteStoreIssue.conflict:
+        throw const TableRepositoryException(
+          TableRepositoryIssue.conflict,
+          '会话表格已变更，请刷新后重试',
+        );
+      case SqliteStoreIssue.invalidInput:
+        throw const FormatException('会话表格总大小不能超过 1 MiB');
+      case SqliteStoreIssue.unavailable:
+        throw const TableRepositoryException(
+          TableRepositoryIssue.unavailable,
+          '无法保存会话表格',
+        );
+    }
+  }
+
+  void _publish(Iterable<TableChangeEvent> events) {
+    if (_events.isClosed) return;
+    for (final event in events) {
+      _events.add(event);
     }
   }
 
   @override
-  Future<List<TableDocument>> listTables(String sessionId) => _operations.run(
+  Future<List<TableDocument>> listTables(String sessionId) => _run(
+    sessionId,
     () => _listTables(sessionId, cleanOrphans: !_operations.paused),
     writes: false,
   );
@@ -233,11 +376,16 @@ final class SqliteTableRepository
     _undo.removeWhere((key, _) => key.$1 == sessionId);
     try {
       for (final table in tables) {
+        final key = (sessionId, table.tableId);
+        final cached = _undo[key];
+        if (cached?.afterRevision == table.revision) continue;
         final record = await _readUndo(sessionId, table.tableId);
         if (record == null) continue;
         final receipt = _decodeUndo(record, sessionId);
-        if (receipt.afterRevision == table.revision) {
-          _undo[(sessionId, table.tableId)] = receipt;
+        final digest = _tableDigest(table);
+        if (receipt.afterRevision == table.revision &&
+            (receipt.afterDigest == null || receipt.afterDigest == digest)) {
+          _undo[key] = receipt;
         }
       }
       // 当前接口没有整表删除；备份恢复等外部删除后清理遗留回执。
@@ -269,7 +417,8 @@ final class SqliteTableRepository
 
   @override
   Future<TableDocument?> getTable(String sessionId, String tableId) =>
-      _operations.run(
+      _run(
+        sessionId,
         () => _getTable(sessionId, tableId, cleanOrphans: !_operations.paused),
         writes: false,
       );
@@ -290,7 +439,7 @@ final class SqliteTableRepository
   Future<TableDocument> createTable(
     String sessionId,
     TableSchema schema,
-  ) => _operations.run(() => _createTable(sessionId, schema));
+  ) => _run(sessionId, () => _createTable(sessionId, schema));
 
   Future<TableDocument> _createTable(
     String sessionId,
@@ -403,13 +552,43 @@ final class SqliteTableRepository
     TableChangeKind.batch,
   );
 
+  @override
+  Future<TableDocument> approveDraft(
+    TableExtractionDraft draft, {
+    required TableApprovalGuard guard,
+  }) => _run(draft.sessionId, () {
+    bool canPublish() =>
+        !_operations.retired && guard.isCurrentFor(draft);
+    if (!canPublish()) throw _staleApproval;
+    if (_store is! SqliteGuardedDocumentStore) {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.unavailable,
+        '当前存储不支持安全审批',
+      );
+    }
+    return _applyAccepted(
+      draft.sessionId,
+      draft.tableId,
+      draft.operations,
+      draft.expectedRevision,
+      TableChangeKind.batch,
+      canPublish: canPublish,
+    );
+  });
+
+  static const _staleApproval = TableRepositoryException(
+    TableRepositoryIssue.approvalStale,
+    '来源、会话或授权已变更，请重新提取后审阅',
+  );
+
   Future<TableDocument> _apply(
     String sessionId,
     String tableId,
     Iterable<TableBatchOp> operations,
     int expectedRevision,
     TableChangeKind kind,
-  ) => _operations.run(
+  ) => _run(
+    sessionId,
     () => _applyAccepted(sessionId, tableId, operations, expectedRevision, kind),
   );
 
@@ -418,8 +597,9 @@ final class SqliteTableRepository
     String tableId,
     Iterable<TableBatchOp> operations,
     int expectedRevision,
-    TableChangeKind kind,
-  ) async {
+    TableChangeKind kind, {
+    bool Function()? canPublish,
+  }) async {
     validateTableId(tableId, '表 ID');
     if (expectedRevision < 1) throw const FormatException('修订号无效');
     final batch = List<TableBatchOp>.of(operations);
@@ -434,6 +614,7 @@ final class SqliteTableRepository
       );
     }
     final current = previous.tables[index];
+    if (canPublish != null && !canPublish()) throw _staleApproval;
     if (batch.isEmpty) return current;
     final schema = current.schema;
     final rows = {for (final row in current.rows) row.rowId: row};
@@ -483,6 +664,7 @@ final class SqliteTableRepository
       affected.add(rowId);
       changed = true;
     }
+    if (canPublish != null && !canPublish()) throw _staleApproval;
     if (!changed) return current;
     final next = TableDocument(
       sessionId: sessionId,
@@ -498,28 +680,23 @@ final class SqliteTableRepository
         SqliteDocumentStore.maxDocumentBytes) {
       throw const FormatException('会话表格总大小不能超过 1 MiB');
     }
-    final undoKey = _undoKey(sessionId, tableId);
     final oldReceipt = await _readUndo(sessionId, tableId);
-    // 先持久化有界单步快照；仅在表格修订推进后该回执才可消费。
-    final pendingReceipt = await _replaceUndo(undoKey, oldReceipt, {
-      'format': 'tables-undo@1',
-      'before': _codec.encodeDocument(sessionId, [current]),
-      'afterRevision': next.revision,
-    });
-    try {
-      await _commit(sessionId, previous, tables, [_event(next, kind, affected)]);
-    } on Object {
-      try {
-        await _replaceUndo(undoKey, pendingReceipt, oldReceipt?.document);
-      } on TableRepositoryException {
-        // 不能覆盖并发提交的回执；修订校验也会拒绝未提交的快照。
-      }
-      rethrow;
-    }
-    _undo[(sessionId, tableId)] = (
+    final receipt = (
       before: current,
       afterRevision: next.revision,
+      afterDigest: _tableDigest(next),
     );
+    await _commitTableAndUndo(
+      sessionId,
+      previous,
+      tables,
+      current,
+      next,
+      oldReceipt,
+      canPublish: canPublish,
+    );
+    _undo[(sessionId, tableId)] = receipt;
+    _publish([_event(next, kind, affected)]);
     return next;
   }
 
@@ -533,7 +710,8 @@ final class SqliteTableRepository
     String sessionId,
     String tableId, {
     required int expectedRevision,
-  }) => _operations.run(
+  }) => _run(
+    sessionId,
     () => _undoLastCommit(sessionId, tableId, expectedRevision),
   );
 
@@ -565,7 +743,9 @@ final class SqliteTableRepository
       (table) => table.tableId == tableId,
     );
     if (index < 0 ||
-        (cached != null && cached.afterRevision != receipt.afterRevision) ||
+        (cached != null &&
+            (cached.afterRevision != receipt.afterRevision ||
+                cached.afterDigest != receipt.afterDigest)) ||
         previous.tables[index].revision != expectedRevision ||
         expectedRevision != receipt.afterRevision) {
       throw const TableRepositoryException(
@@ -574,6 +754,13 @@ final class SqliteTableRepository
       );
     }
     final current = previous.tables[index];
+    if (receipt.afterDigest != null &&
+        receipt.afterDigest != _tableDigest(current)) {
+      throw const TableRepositoryException(
+        TableRepositoryIssue.conflict,
+        '表格提交内容已变更，无法安全撤销',
+      );
+    }
     final restored = TableDocument(
       sessionId: sessionId,
       tableId: tableId,
@@ -582,14 +769,49 @@ final class SqliteTableRepository
       revision: current.revision + 1,
     );
     final tables = List<TableDocument>.of(previous.tables)..[index] = restored;
-    await _commit(sessionId, previous, tables, [
+    final store = _store;
+    if (store is SqliteAtomicBatchStore) {
+      try {
+        await store.applyDocumentBatch(
+          expected: [
+            SqliteDocumentExpectation(
+              namespace: namespace,
+              key: _key(sessionId),
+              revision: previous.revision,
+            ),
+            SqliteDocumentExpectation(
+              namespace: _undoNamespace,
+              key: record.key,
+              revision: record.revision,
+            ),
+          ],
+          upserts: [
+            SqliteRecord(
+              namespace: namespace,
+              key: _key(sessionId),
+              document: _codec.encodeDocument(sessionId, tables),
+              revision: (previous.revision ?? 0) + 1,
+              updatedAt: _now().toUtc(),
+            ),
+          ],
+          deletes: [
+            SqliteDocumentKey(namespace: _undoNamespace, key: record.key),
+          ],
+        );
+      } on SqliteStoreException catch (error) {
+        _throwCommitError(error);
+      }
+    } else {
+      await _commit(sessionId, previous, tables, const []);
+      await _replaceUndo(record.key, record, null);
+    }
+    _undo.remove((sessionId, tableId));
+    _publish([
       _event(restored, TableChangeKind.undone, [
         ...current.rows.map((row) => row.rowId),
         ...restored.rows.map((row) => row.rowId),
       ]),
     ]);
-    _undo.remove((sessionId, tableId));
-    await _replaceUndo(record.key, record, null);
     return restored;
   }
 
@@ -603,7 +825,7 @@ final class SqliteTableRepository
     String sessionId,
     String tableId,
     TableQuery query,
-  ) => _operations.run(() async {
+  ) => _run(sessionId, () async {
     final table = await _getTable(
       sessionId,
       tableId,
@@ -638,7 +860,7 @@ final class SqliteTableRepository
   Future<List<TableDocument>> importAllForSession(
     String sessionId,
     Iterable<TableDocument> tables,
-  ) => _operations.run(() => _importAllForSession(sessionId, tables));
+  ) => _run(sessionId, () => _importAllForSession(sessionId, tables));
 
   Future<List<TableDocument>> _importAllForSession(
     String sessionId,

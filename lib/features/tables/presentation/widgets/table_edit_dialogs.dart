@@ -175,7 +175,8 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                 for (final preset in TablePresetSchemas.all)
                   ActionChip(
                     label: Text(preset.name),
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: VisualDensity.standard,
+                    materialTapTargetSize: MaterialTapTargetSize.padded,
                     onPressed: _saving ? null : () => _applyPreset(preset),
                   ),
               ],
@@ -202,7 +203,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                         suffixIcon: _columns.length == 1
                             ? null
                             : IconButton(
-                                tooltip: '移除列',
+                                tooltip: '移除第 ${_columns.indexOf(column) + 1} 列',
                                 onPressed: _saving
                                     ? null
                                     : () {
@@ -312,7 +313,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
                 ),
               ),
             ],
-            if (_error case final error?) _DialogError(error),
+            _DialogError(_error),
           ],
         ),
       ),
@@ -473,7 +474,7 @@ class _TableRowEditorState extends State<_TableRowEditor> {
         suffixIcon: input.required
             ? null
             : IconButton(
-                tooltip: '清空值',
+                tooltip: '清空${column.name}的值',
                 onPressed: _saving || !input.hasValue
                     ? null
                     : () => setState(() {
@@ -505,7 +506,7 @@ class _TableRowEditorState extends State<_TableRowEditor> {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _field(input),
               ),
-            if (_error case final error?) _DialogError(error),
+            _DialogError(_error),
           ],
         ),
       ),
@@ -555,11 +556,16 @@ final class _CellInput {
 class _DialogError extends StatelessWidget {
   const _DialogError(this.message);
 
-  final String message;
+  final String? message;
 
   @override
-  Widget build(BuildContext context) => Text(
-    message,
-    style: TextStyle(color: Theme.of(context).colorScheme.error),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: message == null
+        ? const SizedBox.shrink()
+        : Text(
+            message!,
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
   );
 }

@@ -22,6 +22,9 @@ final class TableExtractionService {
     required String text,
     required String sourceMessageId,
     required int sourceSwipeIndex,
+    String? sourceCandidateValue,
+    String? sourceCandidateId,
+    int? sourceSessionRevision,
     String? draftId,
   }) {
     snapshot.validate();
@@ -86,6 +89,9 @@ final class TableExtractionService {
       expectedRevision: snapshot.revision,
       sourceMessageId: sourceMessageId,
       sourceSwipeIndex: sourceSwipeIndex,
+      sourceCandidateValue: sourceCandidateValue ?? text,
+      sourceCandidateId: sourceCandidateId,
+      sourceSessionRevision: sourceSessionRevision,
       operations: rows.map(insert),
     );
     preview(snapshot, draft);

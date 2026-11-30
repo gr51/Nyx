@@ -1,4 +1,5 @@
 // 定义行记录、已提交表格快照以及绑定候选版本的提取草稿。
+import 'table_approval.dart';
 import 'table_batch.dart';
 import 'table_schema.dart';
 
@@ -77,6 +78,10 @@ final class TableExtractionDraft {
     required Iterable<TableBatchOp> operations,
     this.sourceMessageId,
     this.sourceSwipeIndex,
+    this.sourceCandidateValue,
+    this.sourceCandidateId,
+    this.sourceSessionRevision,
+    this.approvalGuard,
   }) : operations = List.unmodifiable(
          operations.map(
            (op) =>
@@ -94,6 +99,20 @@ final class TableExtractionDraft {
     validateTableId(sessionId, '会话 ID');
     validateTableId(tableId, '表 ID');
     validateTableSource(sourceMessageId, sourceSwipeIndex);
+    if ((sourceCandidateValue != null ||
+            sourceCandidateId != null ||
+            sourceSessionRevision != null) &&
+        (sourceMessageId == null || sourceSwipeIndex == null)) {
+      throw const FormatException('候选信息缺少来源坐标');
+    }
+    if (sourceCandidateId case final id?) {
+      if (id.trim().isEmpty || id.length > 224) {
+        throw const FormatException('来源候选 ID 无效');
+      }
+    }
+    if (sourceSessionRevision case final revision? when revision < 0) {
+      throw const FormatException('来源会话修订号无效');
+    }
     if (expectedRevision < 1 || this.operations.isEmpty) {
       throw const FormatException('草稿缺少操作或有效修订号');
     }
@@ -106,6 +125,18 @@ final class TableExtractionDraft {
   final List<TableBatchOp> operations;
   final String? sourceMessageId;
   final int? sourceSwipeIndex;
+
+  /// 提取依据的原始候选正文。
+  final String? sourceCandidateValue;
+
+  /// 同一候选移动后仍使用此身份；旧草稿使用原下标。
+  final String? sourceCandidateId;
+
+  /// 读取来源时的聊天会话修订，与 [expectedRevision] 的表格修订独立。
+  final int? sourceSessionRevision;
+
+  /// 由读取来源的宿主捕获，不参与导入导出或持久化。
+  final TableApprovalGuard? approvalGuard;
 }
 
 void validateTableSource(String? messageId, int? swipeIndex) {

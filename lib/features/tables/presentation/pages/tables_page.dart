@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 
+import '../../domain/models/table_approval.dart';
 import '../../domain/models/table_row.dart';
 import '../../domain/models/table_schema.dart';
 import '../../domain/repositories/table_repository.dart';
@@ -20,6 +21,7 @@ class TablesPage extends StatefulWidget {
     required this.repository,
     required this.sessionId,
     this.extractor,
+    this.captureApprovalGuard,
     this.onJumpToMessageId,
     this.sourceChanges,
     this.embedded = false,
@@ -28,6 +30,8 @@ class TablesPage extends StatefulWidget {
   final TableRepository repository;
   final String sessionId;
   final TableExtractor? extractor;
+  final TableApprovalGuard? Function(TableDocument snapshot)?
+  captureApprovalGuard;
   final ValueChanged<String>? onJumpToMessageId;
   final Stream<TableSourceChange>? sourceChanges;
   final bool embedded;
@@ -52,6 +56,8 @@ class _TablesPageState extends State<TablesPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.sessionId != widget.sessionId ||
         !identical(oldWidget.repository, widget.repository) ||
+        !identical(oldWidget.extractor, widget.extractor) ||
+        !identical(oldWidget.captureApprovalGuard, widget.captureApprovalGuard) ||
         !identical(oldWidget.sourceChanges, widget.sourceChanges)) {
       _model.dispose();
       _bindModel();
@@ -63,10 +69,8 @@ class _TablesPageState extends State<TablesPage> {
       widget.repository,
       sessionId: widget.sessionId,
       sourceChanges: widget.sourceChanges,
-      extractor: (table) async {
-        final extract = widget.extractor;
-        return extract == null ? null : await extract(table);
-      },
+      extractor: widget.extractor,
+      captureApprovalGuard: widget.captureApprovalGuard,
     );
     unawaited(_model.load());
   }

@@ -119,16 +119,20 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
                     icon: const Icon(Icons.link),
                     label: const Text('来源消息'),
                   ),
-                if (error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      error,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
+                Semantics(
+                  liveRegion: true,
+                  child: error == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            error,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                ),
                 Expanded(
                   child: ListView.separated(
                     itemCount: steps.length,

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
+import '../../domain/models/table_approval.dart';
 import '../../domain/models/table_batch.dart';
 import '../../domain/models/table_query.dart';
 import '../../domain/models/table_row.dart';
@@ -15,6 +16,8 @@ typedef TableExtractionResult = ({
   Iterable<TableBatchOp> operations,
   String? sourceMessageId,
   int? sourceSwipeIndex,
+  String? sourceCandidateId,
+  int? sourceSessionRevision,
 });
 
 /// 提取器生成候选操作；提交由审阅流程负责。
@@ -29,9 +32,10 @@ final class TablesViewModel extends ChangeNotifier {
   TablesViewModel(
     this._repository, {
     required this.sessionId,
-    this._extractor,
+    TableExtractor? extractor,
+    this.captureApprovalGuard,
     Stream<TableSourceChange>? sourceChanges,
-  }) {
+  }) : _extractor = extractor {
     _changes = _repository.watchChanges(sessionId).listen((_) {
       if (_writing) {
         _refreshPending = true;
@@ -51,6 +55,7 @@ final class TablesViewModel extends ChangeNotifier {
   static const _codec = TableExchangeCodec();
   final TableRepository _repository;
   final TableExtractor? _extractor;
+  final TableApprovalGuard? Function(TableDocument snapshot)? captureApprovalGuard;
   final String sessionId;
   late final StreamSubscription<TableChangeEvent> _changes;
   late final StreamSubscription<TableSourceChange>? _sourceChanges;
@@ -80,7 +85,8 @@ final class TablesViewModel extends ChangeNotifier {
   bool get extracting => _extracting;
   String? get readError => _readError;
   String? get actionError => _actionError;
-  bool get canExtract => _extractor != null && selectedTable != null;
+  bool get canExtract =>
+      _extractor != null && captureApprovalGuard != null && selectedTable != null;
   bool get canUndoLastCommit {
     final table = selectedTable;
     final repository = _repository;
@@ -220,8 +226,15 @@ final class TablesViewModel extends ChangeNotifier {
     final sourceTick = _sourceTick;
     notifyListeners();
     try {
+      final guard = captureApprovalGuard?.call(snapshot);
+      if (guard == null) {
+        throw const FormatException('当前会话无法核对表格来源，请重新打开后再提取');
+      }
       final result = await extractor(snapshot);
       if (_disposed || result == null) return;
+      if (result.sourceSessionRevision != guard.expected.sessionRevision) {
+        throw const FormatException('来源会话已变化，请重新提取');
+      }
       final operations = List<TableBatchOp>.of(result.operations);
       if (operations.isEmpty) return;
       enqueueDraft(
@@ -233,8 +246,16 @@ final class TablesViewModel extends ChangeNotifier {
           operations: operations,
           sourceMessageId: result.sourceMessageId,
           sourceSwipeIndex: result.sourceSwipeIndex,
+          sourceCandidateValue: guard.expected.source?.candidateValue,
+          sourceCandidateId: result.sourceCandidateId,
+          sourceSessionRevision: result.sourceSessionRevision,
+          approvalGuard: guard,
         ),
-        sourceChanged: _sourceChangedSince(result, sourceTick),
+        sourceChanged: _sourceChangedSince(
+          result,
+          sourceTick,
+          stable: result.sourceCandidateId != null,
+        ),
       );
     } on Object catch (error) {
       if (!_disposed) _actionError = _message(error, '无法提取表格数据');
@@ -244,12 +265,17 @@ final class TablesViewModel extends ChangeNotifier {
     }
   }
 
-  bool _sourceChangedSince(TableExtractionResult result, int tick) {
+  bool _sourceChangedSince(
+    TableExtractionResult result,
+    int tick, {
+    required bool stable,
+  }) {
     final source = result.sourceMessageId;
     if (source == null) return false;
     final selection = _sourceSwipes[source];
     return (_sourceEdits[source] ?? 0) > tick ||
-        (selection != null &&
+        (!stable &&
+            selection != null &&
             selection.tick > tick &&
             selection.swipe != result.sourceSwipeIndex);
   }
@@ -266,6 +292,10 @@ final class TablesViewModel extends ChangeNotifier {
           existing.expectedRevision == draft.expectedRevision &&
           existing.sourceMessageId == draft.sourceMessageId &&
           existing.sourceSwipeIndex == draft.sourceSwipeIndex &&
+          existing.sourceCandidateValue == draft.sourceCandidateValue &&
+          existing.sourceCandidateId == draft.sourceCandidateId &&
+          existing.sourceSessionRevision == draft.sourceSessionRevision &&
+          existing.approvalGuard?.expected == draft.approvalGuard?.expected &&
           existing.operations.length == draft.operations.length &&
           Iterable<int>.generate(draft.operations.length).every((index) {
             final a = existing.operations[index];
@@ -284,7 +314,10 @@ final class TablesViewModel extends ChangeNotifier {
           existing.tableId == draft.tableId &&
           existing.sourceMessageId != null &&
           existing.sourceMessageId == draft.sourceMessageId &&
-          existing.sourceSwipeIndex != draft.sourceSwipeIndex) {
+          (existing.sourceCandidateId == null
+              ? existing.sourceSwipeIndex != draft.sourceSwipeIndex
+              : draft.sourceCandidateId != null &&
+                    existing.sourceCandidateId != draft.sourceCandidateId)) {
         _staleDraftIds.add(entry.key);
       }
     }
@@ -293,7 +326,12 @@ final class TablesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool isDraftStale(String draftId) => _staleDraftIds.contains(draftId);
+  bool isDraftStale(String draftId) {
+    if (_staleDraftIds.contains(draftId)) return true;
+    final draft = _drafts[draftId];
+    final guard = draft?.approvalGuard;
+    return draft != null && guard != null && !guard.isCurrentFor(draft);
+  }
 
   /// 将受消息编辑或换稿影响的提取标为待复核，保留原始来源坐标。
   void markSourceChanged(String messageId, {int? activeSwipeIndex}) {
@@ -307,11 +345,13 @@ final class TablesViewModel extends ChangeNotifier {
     var changed = false;
     for (final entry in _drafts.entries) {
       final draft = entry.value;
-      if (draft.sourceMessageId == messageId &&
-          (activeSwipeIndex == null ||
+      if (draft.sourceMessageId != messageId) continue;
+      if (activeSwipeIndex == null ||
+          (draft.sourceCandidateId == null &&
               draft.sourceSwipeIndex != activeSwipeIndex)) {
         changed |= _staleDraftIds.add(entry.key);
       }
+      changed |= isDraftStale(entry.key);
     }
     if (changed) notifyListeners();
   }
@@ -330,12 +370,27 @@ final class TablesViewModel extends ChangeNotifier {
       if (isDraftStale(draftId)) {
         throw const FormatException('来源已变更，请重新提取');
       }
-      await _repository.applyBatch(
-        sessionId,
-        draft.tableId,
-        draft.operations,
-        expectedRevision: draft.expectedRevision,
-      );
+      final repository = _repository;
+      final guard = draft.approvalGuard;
+      if (repository is! TableApprovalRepository || guard == null) {
+        throw const FormatException('当前会话无法核对表格来源，请重新提取');
+      }
+      try {
+        await (repository as TableApprovalRepository).approveDraft(
+          draft,
+          guard: guard.withLease(
+            () =>
+                !_disposed &&
+                !isDraftStale(draftId) &&
+                identical(_drafts[draftId], draft),
+          ),
+        );
+      } on TableRepositoryException catch (error) {
+        if (error.issue == TableRepositoryIssue.approvalStale) {
+          _staleDraftIds.add(draftId);
+        }
+        rethrow;
+      }
       _drafts.remove(draftId);
       _staleDraftIds.remove(draftId);
     });

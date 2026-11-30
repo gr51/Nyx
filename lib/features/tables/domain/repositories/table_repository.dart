@@ -1,10 +1,11 @@
 // 声明会话表格的读写、批量事务、冲突与变更订阅边界。
+import '../models/table_approval.dart';
 import '../models/table_batch.dart';
 import '../models/table_query.dart';
 import '../models/table_row.dart';
 import '../models/table_schema.dart';
 
-enum TableRepositoryIssue { conflict, notFound, unavailable }
+enum TableRepositoryIssue { conflict, notFound, unavailable, approvalStale }
 
 final class TableRepositoryException implements Exception {
   const TableRepositoryException(this.issue, this.message);
@@ -80,6 +81,14 @@ abstract interface class TableRepository {
     String sessionId,
     Iterable<TableDocument> tables,
   );
+}
+
+/// 草稿审批必须由仓库把来源、会话修订与租约带到最终 CAS 事务。
+abstract interface class TableApprovalRepository {
+  Future<TableDocument> approveDraft(
+    TableExtractionDraft draft, {
+    required TableApprovalGuard guard,
+  });
 }
 
 /// 可选能力：仅在目标修订仍匹配时撤销最近一次提交。
