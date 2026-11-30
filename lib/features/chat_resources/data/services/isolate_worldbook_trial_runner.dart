@@ -3,12 +3,25 @@ import 'dart:async';
 import 'dart:isolate';
 
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_book_setting.dart';
 import '../../domain/models/worldbook_character_filter.dart';
+import '../../domain/services/worldbook_activation.dart';
 import '../../domain/services/worldbook_trial.dart';
+import '../../domain/services/regex_matcher.dart';
+import '../../domain/services/regex_pattern.dart';
+import 'worldbook_json.dart';
 
 final class IsolateWorldbookTrialRunner implements WorldbookCharacterTrialRunner {
-  IsolateWorldbookTrialRunner({this.timeout = const Duration(seconds: 2)});
+  IsolateWorldbookTrialRunner({
+    this.timeout = const Duration(seconds: 2),
+    this.scanSettings = WorldbookTrial.settings,
+    this.tokenizer,
+  });
   final Duration timeout;
+  final WorldbookScanSettings scanSettings;
+
+  /// 沿用生产的空值哨兵，未明确匹配实际模型时不注入分词器。
+  final WorldbookTokenizer? tokenizer;
   _TrialJob? _active;
   bool _closed = false;
 
@@ -25,7 +38,7 @@ final class IsolateWorldbookTrialRunner implements WorldbookCharacterTrialRunner
       );
     }
     final job = _active = _TrialJob(timeout);
-    unawaited(job.start(book, sample, character));
+    unawaited(job.start(book, sample, character, scanSettings, tokenizer));
     return job.result.future.whenComplete(() {
       if (identical(_active, job)) _active = null;
     });
@@ -71,11 +84,13 @@ final class _TrialJob {
     Worldbook book,
     String sample,
     WorldbookCharacterContext? character,
+    WorldbookScanSettings scanSettings,
+    WorldbookTokenizer? tokenizer,
   ) async {
     try {
       final worker = await Isolate.spawn(
         _evaluate,
-        (_replies.sendPort, book, sample, character),
+        (_replies.sendPort, book, sample, character, scanSettings, tokenizer),
         onError: _replies.sendPort,
         onExit: _replies.sendPort,
         debugName: 'nyx-worldbook-trial',
@@ -104,15 +119,70 @@ final class _TrialJob {
   }
 }
 
-void _evaluate((SendPort, Worldbook, String, WorldbookCharacterContext?) request) {
-  final (replies, book, sample, character) = request;
+void _evaluate(
+  (
+    SendPort,
+    Worldbook,
+    String,
+    WorldbookCharacterContext?,
+    WorldbookScanSettings,
+    WorldbookTokenizer?,
+  ) request,
+) async {
+  final (replies, book, sample, character, scanSettings, tokenizer) = request;
   Object response;
   try {
-    response = WorldbookTrial.evaluate(book, sample, character: character);
+    final bookSettings = book.source?.bookSettings ??
+        const WorldbookBookSettings.defaults();
+    response = await WorldbookTrial.evaluateAsync(
+      book,
+      sample,
+      regexMatcher: const _TrialRegexMatcher(),
+      character: character,
+      scanSettings: scanSettings,
+      tokenizer: tokenizer,
+      unappliedBookSettings: unappliedWorldbookSettings(
+        book.source,
+        appliedSettings: bookSettings.copyWith(
+          scanDepth: () => scanSettings.scanDepthOverride?.clamp(
+            0, WorldbookBookSettings.maxScanDepth,
+          ).toInt() ?? bookSettings.scanDepth,
+          tokenBudget: () => tokenizer == null ? null : bookSettings.tokenBudget,
+        ),
+      ),
+    );
   } on WorldbookTrialFailure catch (failure) {
     response = failure.kind;
+  } on RegexFailure catch (failure) {
+    response = failure.kind == RegexFailureKind.invalid
+        ? WorldbookTrialFailureKind.invalidBook
+        : WorldbookTrialFailureKind.timeout;
   } catch (_) {
     response = WorldbookTrialFailureKind.unavailable;
   }
   Isolate.exit(replies, response);
+}
+
+/// 只在可由父级超时/取消直接终止的专用试算 isolate 内调用，不再衍生子 isolate。
+final class _TrialRegexMatcher implements RegexMatcher {
+  const _TrialRegexMatcher();
+
+  @override
+  Future<List<List<RegexHit>>> find(
+    RegexPattern pattern,
+    List<String> texts,
+  ) async {
+    try {
+      final expression = pattern.compile();
+      return [
+        for (final text in texts)
+          findRegexHits(expression, text, global: pattern.global),
+      ];
+    } on RegexPatternProblem catch (problem) {
+      throw RegexFailure(RegexFailureKind.invalid, patternProblem: problem);
+    } catch (_) {
+      // 与生产匹配器一致，正则引擎无法完成执行时按匹配超时反馈。
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
+  }
 }

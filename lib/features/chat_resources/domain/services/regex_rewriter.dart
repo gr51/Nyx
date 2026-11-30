@@ -98,17 +98,12 @@ final class RegexRewriter {
         final found = await _matcher.find(_pattern(rule, macros), [
           for (final index in targets) texts[index],
         ]);
-        final trims = [
-          for (final trim in rule.trimStrings)
-            if (trim.isNotEmpty)
-              macros == null ? trim : expandMacros(trim, macros),
-        ];
         for (final (position, index) in targets.indexed) {
           texts[index] = _replace(
             texts[index],
             found[position],
             rule.replacement,
-            trims,
+            rule.trimStrings,
             macros,
             rule.literalReplacement,
           );
@@ -211,12 +206,12 @@ final class RegexRewriter {
       if (literalReplacement) {
         output.write(template);
       } else if (macros == null) {
-        _writeGroups(output, template, hit, trims);
+        _writeGroups(output, template, hit, trims, null);
       } else {
         // Macros can shrink a piece to fit the remaining output budget, but
         // expandMacros leaves inputs above the full limit unchanged.
         final piece = _RewriteBuffer();
-        _writeGroups(piece, template, hit, trims);
+        _writeGroups(piece, template, hit, trims, macros);
         output.write(expandMacros(piece.toString(), macros));
       }
       index = hit.end;
@@ -230,6 +225,7 @@ final class RegexRewriter {
     String template,
     RegexHit hit,
     List<String> trims,
+    MacroContext? macros,
   ) {
     var index = 0;
     for (final reference in _reference.allMatches(template)) {
@@ -238,11 +234,14 @@ final class RegexRewriter {
       final captured = number == null
           ? hit.named[reference[2]]
           : _numbered(hit, number);
-      if (captured != null) {
-        final trimmed = trims.fold(
-          captured,
-          (value, trim) => value.replaceAll(trim, ''),
-        );
+      if (captured != null && captured.isNotEmpty) {
+        var trimmed = captured;
+        for (final trim in trims) {
+          final expanded = macros == null ? trim : expandMacros(trim, macros);
+          if (expanded.isNotEmpty) {
+            trimmed = trimmed.replaceAll(expanded, '');
+          }
+        }
         output.write(trimmed);
       }
       index = reference.end;

@@ -10,11 +10,12 @@ final class ResourceBackupPreview {
   final List<CatalogResource> resources;
 }
 
-enum ResourceBackupIssue { empty, invalid, tooLarge, conflict, load, save }
+enum ResourceBackupIssue { empty, invalid, tooLarge, conflict, load, save, cleanup }
 
 final class ResourceBackupException implements Exception {
-  const ResourceBackupException(this.issue);
+  const ResourceBackupException(this.issue, {this.exportSaved = false});
   final ResourceBackupIssue issue;
+  final bool exportSaved;
 }
 
 abstract interface class ResourceBackupService {

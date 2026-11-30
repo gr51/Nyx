@@ -1,5 +1,6 @@
-// 管理备份与恢复预览状态，确认后才调用一次原子追加，失败保留预览。
+// 管理备份与恢复预览状态，确认后原子追加，普通失败保留预览，冲突后重新选择。
 import 'package:flutter/foundation.dart';
+import 'package:nyx/core/platform/local_document_port.dart';
 
 import '../../domain/repositories/resource_backup_service.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
@@ -19,7 +20,18 @@ final class ResourceBackupViewModel extends ChangeNotifier {
   Future<void> confirm() => _run(() async {
     final value = preview;
     if (value == null) return;
-    await service.append(value);
+    try {
+      await service.append(value);
+    } catch (failure) {
+      if (!_disposed &&
+          ((failure is ResourceCatalogException &&
+                  failure.issue == ResourceCatalogIssue.conflict) ||
+              (failure is ResourceBackupException &&
+                  failure.issue == ResourceBackupIssue.conflict))) {
+        preview = null;
+      }
+      rethrow;
+    }
     if (!_disposed) preview = null;
   });
   void discard() {
@@ -35,6 +47,7 @@ final class ResourceBackupViewModel extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
+      if (_disposed) return;
       await action();
     } on ResourceCatalogException catch (failure) {
       if (!_disposed) {
@@ -47,11 +60,37 @@ final class ResourceBackupViewModel extends ChangeNotifier {
           _ => '无法读写资源，请重试。',
         };
       }
+    } on LocalDocumentSaveException catch (failure) {
+      if (!_disposed) {
+        error = failure.recovery == LocalDocumentRecovery.reviewDestination
+            ? '请核对刚才选择的导出文件，仅删除已确认不完整的副本，再换新文件名重试。'
+            : switch (failure.issue) {
+                LocalDocumentSaveIssue.busy => '文档选择器正忙，请稍后重试。',
+                LocalDocumentSaveIssue.unavailable => '文档导出暂不可用，请重试。',
+                LocalDocumentSaveIssue.failed => '无法导出资源包，请重试。',
+              };
+      }
+    } on BackupDocumentException catch (failure) {
+      if (!_disposed) {
+        error = failure.recovery == LocalDocumentRecovery.reviewDestination
+            ? '请核对刚才选择的导出文件，仅删除已确认不完整的副本，再换新文件名重试。'
+            : switch (failure.issue) {
+                BackupDocumentIssue.tooLarge => '资源包内容超出导出大小限制。',
+                BackupDocumentIssue.busy => '文档选择器正忙，请稍后重试。',
+                BackupDocumentIssue.unavailable => '文档导出暂不可用，请重试。',
+                BackupDocumentIssue.failed => '无法导出资源包，请重试。',
+              };
+      }
     } on ResourceBackupException catch (failure) {
       if (!_disposed) {
-        error = failure.issue == ResourceBackupIssue.empty
-            ? '没有可备份或恢复的资源。'
-            : '无法处理资源包，请重试。';
+        error = switch (failure.issue) {
+          ResourceBackupIssue.empty => '没有可备份或恢复的资源。',
+          ResourceBackupIssue.conflict => '目录已变化，请重新选择备份文件。',
+          ResourceBackupIssue.cleanup => failure.exportSaved
+              ? '资源包已导出，但应用缓存中的临时副本未能清理。无需重复导出，请在系统应用设置中清理缓存。'
+              : '导出已取消，但应用缓存中的临时副本未能清理。请在系统应用设置中清理缓存。',
+          _ => '无法处理资源包，请重试。',
+        };
       }
     } catch (_) {
       if (!_disposed) error = '无法处理资源包，请重试。';

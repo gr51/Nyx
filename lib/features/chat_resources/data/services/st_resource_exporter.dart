@@ -38,7 +38,7 @@ Uint8List exportStResource(CatalogResource resource) {
 
 String stResourceExportFilename(CatalogResource resource) {
   final safe = resource.name
-      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
+      .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f\x7f-\x9f]'), '_')
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll(RegExp(r'^\.+'), '')
       .trim();

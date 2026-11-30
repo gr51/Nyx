@@ -32,9 +32,9 @@ final class IsolateRegexMatcher implements RegexMatcher {
     List<String> texts,
   ) async {
     if (_closed) throw const RegexFailure(RegexFailureKind.timeout);
+    final worker = await _getWorker();
     final Object? reply;
     try {
-      final worker = _worker ??= await _Worker.spawn();
       reply = await worker
           .ask([
             pattern.source,
@@ -46,12 +46,14 @@ final class IsolateRegexMatcher implements RegexMatcher {
             texts,
           ])
           .timeout(timeout);
-    } catch (_) {
-      // Whether it ran out of time or could not start, it is not asked again.
-      _worker?.kill();
-      _worker = null;
+    } on TimeoutException {
+      // A timed-out match cannot safely reuse its worker.
+      worker.kill();
+      if (identical(_worker, worker)) _worker = null;
       throw const RegexFailure(RegexFailureKind.timeout);
     }
+    // 回复可能先完成，而 close 在 await 恢复前关闭了匹配器。
+    if (_closed) throw const RegexFailure(RegexFailureKind.timeout);
     if (reply is! List) {
       if (reply == _invalid) throw const RegexFailure(RegexFailureKind.invalid);
       _worker?.kill();
@@ -76,6 +78,32 @@ final class IsolateRegexMatcher implements RegexMatcher {
     ];
   }
 
+  Future<_Worker> _getWorker() async {
+    final worker = _worker;
+    if (worker != null) return worker;
+
+    // 在启动前取得所有权，让 close 也能结束尚未握手的请求。
+    final starting = _worker = _Worker();
+    try {
+      await starting.start(timeout);
+    } on TimeoutException {
+      starting.kill();
+      if (identical(_worker, starting)) _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    } catch (_) {
+      starting.kill();
+      if (identical(_worker, starting)) _worker = null;
+      // 端口将无法启动也定义为 timeout，不能向消费者泄露 isolate 异常。
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
+    if (_closed) {
+      starting.kill();
+      if (identical(_worker, starting)) _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
+    return starting;
+  }
+
   /// Ends the worker; later requests fail.
   void close() {
     _closed = true;
@@ -88,46 +116,75 @@ const _invalid = 'invalid';
 const _failed = 'failed';
 
 final class _Worker {
-  _Worker(this._isolate, this._replies);
-
-  final Isolate _isolate;
-  final ReceivePort _replies;
-  late final SendPort _requests;
-  Completer<Object?>? _pending;
-
-  static Future<_Worker> spawn() async {
-    final replies = ReceivePort();
-    final Isolate isolate;
-    try {
-      isolate = await Isolate.spawn(
-        _serve,
-        replies.sendPort,
-        debugName: 'nyx-regex',
-      );
-    } catch (_) {
-      replies.close();
-      rethrow;
-    }
-    final worker = _Worker(isolate, replies);
-    final ready = worker._pending = Completer<Object?>();
-    replies.listen((message) {
-      final pending = worker._pending;
-      worker._pending = null;
+  _Worker() {
+    _pending = _ready;
+    _replies.listen((message) {
+      final pending = _pending;
+      _pending = null;
       pending?.complete(message);
     });
-    worker._requests = await ready.future as SendPort;
-    return worker;
+  }
+
+  Isolate? _isolate;
+  final _replies = ReceivePort();
+  final _ready = Completer<Object?>();
+  late final SendPort _requests;
+  Completer<Object?>? _pending;
+  bool _killed = false;
+
+  Future<void> start(Duration timeout) async {
+    unawaited(_spawn());
+    try {
+      final ready = await _ready.future.timeout(timeout);
+      if (ready is! SendPort) {
+        throw const RegexFailure(RegexFailureKind.timeout);
+      }
+      _requests = ready;
+    } on TimeoutException {
+      kill();
+      rethrow;
+    } catch (_) {
+      kill();
+      rethrow;
+    }
+  }
+
+  Future<void> _spawn() async {
+    try {
+      final isolate = await Isolate.spawn(
+        _serve,
+        _replies.sendPort,
+        debugName: 'nyx-regex',
+      );
+      // 关闭或超时可能先于 spawn 返回，迟到的句柄也必须终止。
+      if (_killed) {
+        isolate.kill(priority: Isolate.immediate);
+      } else {
+        _isolate = isolate;
+      }
+    } catch (error, stackTrace) {
+      if (!_ready.isCompleted) _ready.completeError(error, stackTrace);
+      kill();
+    }
   }
 
   Future<Object?> ask(List<Object?> request) {
+    if (_killed) return Future.value(_failed);
     final pending = _pending = Completer<Object?>();
     _requests.send(request);
     return pending.future;
   }
 
   void kill() {
-    _isolate.kill(priority: Isolate.immediate);
+    if (_killed) return;
+    _killed = true;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
     _replies.close();
+    if (!_ready.isCompleted) _ready.complete(_failed);
+    final pending = _pending;
+    _pending = null;
+    if (pending != null && !pending.isCompleted) pending.complete(_failed);
   }
 }
 

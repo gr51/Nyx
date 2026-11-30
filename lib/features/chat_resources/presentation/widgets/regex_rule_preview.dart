@@ -59,6 +59,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
 
   /// What the last attempt came to; null while there is nothing to try.
   ({String text, bool failed})? _outcome;
+  var _retryable = false;
 
   @override
   void initState() {
@@ -78,7 +79,20 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
   void _schedule() {
     _attempt++;
     _resting?.cancel();
+    setState(() {
+      _outcome = null;
+      _retryable = false;
+    });
     _resting = Timer(RegexRulePreview.pause, _try);
+  }
+
+  void _retry() {
+    _resting?.cancel();
+    setState(() {
+      _outcome = null;
+      _retryable = false;
+    });
+    unawaited(_try());
   }
 
   void _chooseMode(_RegexPreviewMode value) {
@@ -94,6 +108,7 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
     final stage = isEdit ? RegexStage.message : _stage;
     final depth = isEdit ? null : int.tryParse(_depth.text);
     ({String text, bool failed})? outcome;
+    var retryable = false;
     if (sample.isNotEmpty && rule.pattern.isNotEmpty) {
       if (!isEdit &&
           (depth == null ||
@@ -132,17 +147,24 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
                 final problem? => regexPatternProblemMessage(problem),
                 null => '不是有效的正则表达式',
               },
-              RegexFailureKind.timeout => '匹配超时，查找式可能过于复杂',
-              RegexFailureKind.tooLarge => '结果过长',
+              RegexFailureKind.timeout => '匹配超时或暂不可用，请重试或简化查找式',
+              RegexFailureKind.tooLarge => '结果过长，请缩短示例文本或替换内容',
             },
             failed: true,
           );
+          retryable = failure.kind == RegexFailureKind.timeout;
+        } catch (_) {
+          outcome = (text: '预览执行失败，请重试', failed: true);
+          retryable = true;
         }
       }
     }
-    // Only the latest attempt speaks for what is typed now.
+    // 仅发布当前输入的最新结果，执行失败不沿用上一次的预览。
     if (!mounted || attempt != _attempt) return;
-    setState(() => _outcome = outcome);
+    setState(() {
+      _outcome = outcome;
+      _retryable = retryable;
+    });
   }
 
   @override
@@ -241,12 +263,23 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
                     liveRegion: true,
                     label: outcome.failed ? null : '改写结果',
                     child: outcome.failed
-                        ? Text(
-                            outcome.text,
-                            key: const Key('regex-preview-note'),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                outcome.text,
+                                key: const Key('regex-preview-note'),
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              if (_retryable)
+                                TextButton(
+                                  key: const Key('regex-preview-retry'),
+                                  onPressed: _retry,
+                                  child: const Text('重试'),
+                                ),
+                            ],
                           )
                         : DecoratedBox(
                             decoration: BoxDecoration(

@@ -1,4 +1,6 @@
-// 独立收编已保存角色携带的世界书和正则，分别报告丢失且不回滚角色。
+// 仅收编旧角色卡的酒馆世界书和正则，原生卡扩展及引用不进入兼容收编。
+import 'package:nyx/features/library/data/services/character_card_decoder.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 
 import '../../domain/models/character_resource_adoption.dart';
@@ -26,6 +28,13 @@ final class CharacterResourceAdopter {
   final AdoptCharacterResource regex;
 
   Future<CharacterResourceAdoption> adopt(CharacterImportDraft draft) async {
+    if (draft.card.format == CharacterCardFormat.nyxCard) {
+      return (worldbookLost: false, regexLost: false);
+    }
+    // 以原始文档再次约束入口，避免模型格式与信封不一致时误收编扩展。
+    if (!_isLegacyCardDocument(draft)) {
+      return (worldbookLost: draft.card.hasLorebook, regexLost: true);
+    }
     var worldbookLost = false;
     if (draft.card.hasLorebook) {
       worldbookLost = !await _attempt(worldbook, draft);
@@ -47,5 +56,18 @@ final class CharacterResourceAdopter {
     } catch (_) {
       return false;
     }
+  }
+}
+
+bool _isLegacyCardDocument(CharacterImportDraft draft) {
+  try {
+    final card = decodeCharacterDocument(
+      draft.sourceDocument,
+      id: draft.card.id,
+    );
+    return card.format != CharacterCardFormat.nyxCard &&
+        card.format == draft.card.format;
+  } on CharacterImportException {
+    return false;
   }
 }

@@ -54,6 +54,16 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
       _draft.initial.runOnEdit ||
       _draft.initial.macroMode != RegexMacroMode.none;
 
+  // 离开确认比较原始输入，避免无效深度、名称空白或空剔除行被规则映射吞掉。
+  bool get _hasChanges =>
+      _draft.choices.value != _draft.initial ||
+      _draft.name.text != _draft.initial.name ||
+      _draft.pattern.text != _draft.initial.pattern ||
+      _draft.replacement.text != _draft.initial.replacement ||
+      _draft.trimStrings.text != _draft.initial.trimStrings.join('\n') ||
+      _draft.minDepth.text != '${_draft.initial.minDepth ?? ''}' ||
+      _draft.maxDepth.text != '${_draft.initial.maxDepth ?? ''}';
+
   @override
   void dispose() {
     _draft.dispose();
@@ -76,7 +86,7 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
   Widget build(BuildContext context) => DraftPageScaffold(
     title: widget.rule == null ? '新建正则' : '编辑正则',
     changes: _draft.changes,
-    hasChanges: () => _draft.value != _draft.initial,
+    hasChanges: () => _hasChanges,
     busy: saving,
     error: saveError,
     onSave: _save,
