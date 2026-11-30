@@ -1,8 +1,14 @@
 // 配置 Android 应用模块的 Flutter 插件、标识、SDK、编译目标与构建类型。
 plugins {
     id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    id("org.jetbrains.kotlin.android")
+    // Flutter 插件在 Android 与 Kotlin 插件之后应用。
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+dependencies {
+    // WebHost 目标 API 需要 AndroidX WebKit ProfileStore / WebMessageListener 能力。
+    implementation("androidx.webkit:webkit:1.15.0")
 }
 
 android {
