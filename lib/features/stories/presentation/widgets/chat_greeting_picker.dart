@@ -38,27 +38,34 @@ class ChatGreetingButton extends StatelessWidget {
                 tooltip: '上一条开场白',
                 onPressed: onPrevious,
                 constraints: const BoxConstraints.tightFor(
-                  width: 34,
-                  height: 34,
+                  width: 48,
+                  height: 48,
                 ),
+                visualDensity: VisualDensity.standard,
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.chevron_left_rounded, size: 18),
               ),
             Flexible(
-              child: TextButton.icon(
-                key: const Key('chat-greeting-picker'),
-                onPressed: onPressed,
-                icon: const Icon(Icons.waving_hand_outlined, size: 15),
-                label: Text(
-                  index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(44, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(999),
+              child: Tooltip(
+                message: '选择开场白',
+                excludeFromSemantics: true,
+                child: TextButton.icon(
+                  key: const Key('chat-greeting-picker'),
+                  onPressed: onPressed,
+                  icon: const Icon(Icons.waving_hand_outlined, size: 15),
+                  label: Text(
+                    index < 0 ? '选择开场白' : '开场白 ${index + 1} / $count',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    visualDensity: VisualDensity.standard,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
                   ),
                 ),
               ),
@@ -68,9 +75,10 @@ class ChatGreetingButton extends StatelessWidget {
                 tooltip: '下一条开场白',
                 onPressed: onNext,
                 constraints: const BoxConstraints.tightFor(
-                  width: 34,
-                  height: 34,
+                  width: 48,
+                  height: 48,
                 ),
+                visualDensity: VisualDensity.standard,
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.chevron_right_rounded, size: 18),
               ),
@@ -113,8 +121,13 @@ class ChatGreetingPicker extends StatelessWidget {
                 ),
               ),
               IconButton(
-                tooltip: '关闭',
+                tooltip: '关闭开场白选择',
                 onPressed: () => Navigator.of(context).pop(),
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                visualDensity: VisualDensity.standard,
                 icon: const Icon(Icons.close_rounded),
               ),
             ],

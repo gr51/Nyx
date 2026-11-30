@@ -1,6 +1,7 @@
 // 渲染三种聊天输入区样式，承载草稿与快捷操作，并按外观配置跳过玻璃模糊。
 import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -9,11 +10,64 @@ import 'package:nyx/features/appearance/presentation/widgets/background_image_sc
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
+import '../view_models/chat_input_state.dart';
+
+/// 将会话快照缩减为输入权限，草稿和菜单变化不触发整块输入区重建。
+class ChatInputStateBuilder extends StatefulWidget {
+  const ChatInputStateBuilder({
+    super.key,
+    this.inputState,
+    required this.builder,
+  });
+
+  final ValueListenable<ChatInputState>? inputState;
+  final Widget Function(BuildContext context, ChatInputControls? controls) builder;
+
+  @override
+  State<ChatInputStateBuilder> createState() => _ChatInputStateBuilderState();
+}
+
+class _ChatInputStateBuilderState extends State<ChatInputStateBuilder> {
+  ChatInputControls? _controls;
+
+  @override
+  void initState() {
+    super.initState();
+    _controls = widget.inputState?.value.controls;
+    widget.inputState?.addListener(_onInputChanged);
+  }
+
+  @override
+  void didUpdateWidget(ChatInputStateBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.inputState, widget.inputState)) return;
+    oldWidget.inputState?.removeListener(_onInputChanged);
+    _controls = widget.inputState?.value.controls;
+    widget.inputState?.addListener(_onInputChanged);
+  }
+
+  void _onInputChanged() {
+    final next = widget.inputState?.value.controls;
+    if (_controls == next) return;
+    setState(() => _controls = next);
+  }
+
+  @override
+  void dispose() {
+    widget.inputState?.removeListener(_onInputChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _controls);
+}
+
 class ChatComposer extends StatefulWidget {
   const ChatComposer({
     super.key,
     required this.onOpenActions,
     required this.controller,
+    this.inputState,
     this.onSend,
     this.onSubmit,
     this.onStop,
@@ -24,6 +78,9 @@ class ChatComposer extends StatefulWidget {
 
   final VoidCallback onOpenActions;
   final TextEditingController controller;
+
+  /// 有状态源时以快照权限为准；回调始终传递真实发送和停止入口。
+  final ValueListenable<ChatInputState>? inputState;
   final ValueChanged<String>? onSend;
   final bool Function(String)? onSubmit;
   final VoidCallback? onStop;
@@ -38,8 +95,15 @@ class ChatComposer extends StatefulWidget {
 class _ChatComposerState extends State<ChatComposer> {
   bool _focused = false;
 
+  bool get _inputEnabled =>
+      widget.inputState?.value.inputEnabled ?? widget.inputEnabled;
+  bool get _canStop =>
+      widget.inputState?.value.canStop ?? (widget.onStop != null);
   bool get _canSend =>
-      widget.inputEnabled && (widget.onSubmit != null || widget.onSend != null);
+      _inputEnabled &&
+      !_canStop &&
+      (widget.inputState?.value.canSend ?? true) &&
+      (widget.onSubmit != null || widget.onSend != null);
 
   void _submit() {
     final text = widget.controller.text.trim();
@@ -54,8 +118,26 @@ class _ChatComposerState extends State<ChatComposer> {
     }
   }
 
+  void _stop() {
+    // 同一帧内快照也可能已切换，不能仅凭旧按钮仍显示停止来调用入口。
+    if (_canStop) widget.onStop?.call();
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ChatInputStateBuilder(
+    inputState: widget.inputState,
+    builder: (context, controls) => _buildComposer(context, controls),
+  );
+
+  Widget _buildComposer(BuildContext context, ChatInputControls? controls) {
+    final inputEnabled = controls?.inputEnabled ?? widget.inputEnabled;
+    final canStop = controls?.canStop ?? (widget.onStop != null);
+    final canSend =
+        inputEnabled &&
+        !canStop &&
+        (controls?.canSend ?? true) &&
+        (widget.onSubmit != null || widget.onSend != null);
+    final onStop = canStop && widget.onStop != null ? _stop : null;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
@@ -88,7 +170,7 @@ class _ChatComposerState extends State<ChatComposer> {
         : TextFieldTapRegion(
             child: _ComposerButton(
               tooltip: '展开草稿编辑器',
-              onPressed: widget.inputEnabled ? widget.onExpand : null,
+              onPressed: inputEnabled ? widget.onExpand : null,
               background: Colors.transparent,
               foreground: colors.onSurfaceVariant,
               icon: Icons.open_in_full_rounded,
@@ -196,7 +278,7 @@ class _ChatComposerState extends State<ChatComposer> {
                       const SizedBox(width: 4),
                       Expanded(
                         key: const ValueKey('composer-editor'),
-                        child: widget.editor ?? _buildEditor(theme),
+                        child: widget.editor ?? _buildEditor(theme, inputEnabled),
                       ),
                       if (!toolbar && expandButton != null) ...[
                         const SizedBox(width: 2),
@@ -207,17 +289,17 @@ class _ChatComposerState extends State<ChatComposer> {
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: widget.controller,
                         builder: (context, draft, child) => _ComposerButton(
-                          tooltip: widget.onStop != null
+                          tooltip: canStop
                               ? '停止生成'
-                              : (_canSend ? '发送' : '发送（暂不可用）'),
+                              : (canSend ? '发送' : '发送（暂不可用）'),
                           onPressed:
-                              widget.onStop ??
-                              (_canSend && draft.text.trim().isNotEmpty
+                              onStop ??
+                              (canSend && draft.text.trim().isNotEmpty
                                   ? _submit
                                   : null),
                           background: colors.primary,
                           foreground: colors.onPrimary,
-                          icon: widget.onStop != null
+                          icon: canStop
                               ? Icons.stop_rounded
                               : Icons.arrow_upward_rounded,
                         ),
@@ -253,13 +335,13 @@ class _ChatComposerState extends State<ChatComposer> {
     );
   }
 
-  Widget _buildEditor(ThemeData theme) {
+  Widget _buildEditor(ThemeData theme, bool inputEnabled) {
     final colors = theme.colorScheme;
     return Semantics(
       label: '消息',
       child: TextField(
         controller: widget.controller,
-        enabled: widget.inputEnabled,
+        enabled: inputEnabled,
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
         minLines: 1,

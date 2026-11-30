@@ -17,12 +17,16 @@ class ChatHeader extends StatelessWidget {
     this.subtitle = '未选择角色',
     this.portrait,
     this.progress,
+    this.diagnosticCount = 0,
+    this.onShowDiagnostics,
   });
 
   final String title;
   final String subtitle;
   final Widget? portrait;
   final double? progress;
+  final int diagnosticCount;
+  final VoidCallback? onShowDiagnostics;
   final VoidCallback onOpenHistory;
   final VoidCallback onOpenSessionContext;
 
@@ -97,6 +101,12 @@ class ChatHeader extends StatelessWidget {
                   ),
                 ),
                 const PluginSlotHost(slot: PluginSlotId.chatAppBarActions),
+                if (diagnosticCount > 0 && onShowDiagnostics != null)
+                  _HeaderButton(
+                    tooltip: 'NyxCard 有 $diagnosticCount 项状态栏未显示',
+                    icon: Icons.warning_amber_rounded,
+                    onPressed: onShowDiagnostics!,
+                  ),
                 _HeaderButton(
                   tooltip: '打开当前会话侧栏',
                   icon: Icons.view_sidebar_outlined,

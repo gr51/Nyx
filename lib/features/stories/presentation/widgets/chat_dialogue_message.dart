@@ -13,6 +13,7 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../../domain/models/chat_bookmark.dart';
+import '../../domain/models/chat_session.dart';
 import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_reasoning_panel.dart';
@@ -28,6 +29,24 @@ typedef ChatReplyControls = ({
   VoidCallback? previous,
   VoidCallback? next,
 });
+
+/// 为消息槽位提供真实会话；避免从显示正文和候选索引反推表格提取来源。
+class ChatMessageSourceScope extends InheritedWidget {
+  const ChatMessageSourceScope({
+    super.key,
+    required this.readSession,
+    required super.child,
+  });
+
+  final ChatSession? Function() readSession;
+
+  static ChatMessageSourceScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatMessageSourceScope>();
+
+  @override
+  bool updateShouldNotify(ChatMessageSourceScope oldWidget) =>
+      oldWidget.readSession != readSession;
+}
 
 /// A conversation turn. Alternatives are additional versions of [body].
 class ChatDialogueMessage extends StatelessWidget {
@@ -184,6 +203,45 @@ class ChatDialogueMessage extends StatelessWidget {
           action();
         };
 
+  Map<String, Object?> _pluginContext(BuildContext context) {
+    final data = <String, Object?>{
+      'isUser': isUser,
+      'body': body,
+      'rawText': body,
+    };
+    final scope = ChatMessageSourceScope.maybeOf(context);
+    if (scope == null) {
+      return {
+        ...data,
+        if (sourceMessageId != null) 'sourceMessageId': sourceMessageId,
+        if (sourceSwipeIndex != null) 'sourceSwipeIndex': sourceSwipeIndex,
+      };
+    }
+    final session = scope.readSession();
+    final turnId = sourceMessageId;
+    if (session == null || turnId == null || isUser || isHidden ||
+        isFolded || isStreaming) {
+      return data;
+    }
+    final stream = session.messageStream;
+    final link = stream.turnLinks.where((item) => item.state.id == turnId)
+        .firstOrNull;
+    if (link == null) return data;
+    final record = stream.messageAt(stream.indexOfId(link.assistantMessageId));
+    if (record == null || record.hidden) return data;
+    final swipeId = record.swipeId;
+    final candidateId = record.candidateIdAt(swipeId);
+    if (candidateId == null) return data;
+    return {
+      ...data,
+      'rawText': record.mes,
+      'sourceMessageId': record.id,
+      'sourceSwipeIndex': swipeId,
+      'sourceCandidateId': candidateId,
+      'sourceSessionRevision': session.revision,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -192,6 +250,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final searching =
         context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
         null;
+    final pluginContext = _pluginContext(context);
     final userBubble = isUser && !novel;
     final style = nyx.layoutMode == NyxLayoutMode.bubble
         ? CustomStyleScope.maybeOf(context)?.style
@@ -580,29 +639,13 @@ class ChatDialogueMessage extends StatelessWidget {
                             ?quickActions,
                             PluginSlotHost(
                               slot: PluginSlotId.messageActionMenu,
-                              contextData: {
-                                'isUser': isUser,
-                                'body': body,
-                                'rawText': body,
-                                if (sourceMessageId != null)
-                                  'sourceMessageId': sourceMessageId,
-                                if (sourceSwipeIndex != null)
-                                  'sourceSwipeIndex': sourceSwipeIndex,
-                              },
+                              contextData: pluginContext,
                             ),
                           ],
                         ),
                       PluginSlotHost(
                         slot: PluginSlotId.messageAfterContent,
-                        contextData: {
-                          'isUser': isUser,
-                          'body': body,
-                          'rawText': body,
-                          if (sourceMessageId != null)
-                            'sourceMessageId': sourceMessageId,
-                          if (sourceSwipeIndex != null)
-                            'sourceSwipeIndex': sourceSwipeIndex,
-                        },
+                        contextData: pluginContext,
                       ),
                     ],
                   ),
@@ -699,11 +742,11 @@ class _QuickIconAction extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
     padding: EdgeInsets.zero,
-    visualDensity: VisualDensity.compact,
+    visualDensity: VisualDensity.standard,
     style: IconButton.styleFrom(
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      tapTargetSize: MaterialTapTargetSize.padded,
       foregroundColor: color,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),

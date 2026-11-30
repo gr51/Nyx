@@ -48,7 +48,7 @@ class _ChatWorldbookSettingsDialogState extends State<ChatWorldbookSettingsDialo
               PromptNumberField(
                 key: const Key('worldbook-settings-depth'),
                 controller: _depth, max: ChatWorldbookSettings.maxScanDepth, optional: true,
-                label: '扫描最近消息数', helper: '留空默认 2 条；0 不扫描关键词；词条深度优先',
+                label: '扫描最近消息数', helper: '留空继承书级设置，未设置时扫描 2 条；词条深度优先',
               ),
               const SizedBox(height: 16),
               PromptNumberField(

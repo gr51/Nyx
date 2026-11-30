@@ -11,6 +11,8 @@ class ChatSessionNotePage extends StatefulWidget {
     required this.onSave, required this.canSave});
   final ChatSessionNote initial;
   final Future<String?> Function(ChatSessionNote) onSave;
+
+  /// 当前会话是否允许提交草稿。
   final bool canSave;
   @override
   State<ChatSessionNotePage> createState() => _ChatSessionNotePageState();
@@ -34,7 +36,10 @@ class _ChatSessionNotePageState extends State<ChatSessionNotePage> {
     listenable: _model,
     builder: (context, _) => DraftPageScaffold(
       title: '作者注释', changes: _model, hasChanges: () => _model.hasChanges,
-      busy: _model.saving, saveEnabled: widget.canSave, error: _model.error,
+      busy: _model.saving,
+      saveEnabled: widget.canSave,
+      saveLabel: _model.saving ? '保存中…' : '保存',
+      error: _model.error,
       onSave: _save,
       body: ListView(padding: const EdgeInsets.all(20), children: [
         SwitchListTile.adaptive(contentPadding: EdgeInsets.zero,

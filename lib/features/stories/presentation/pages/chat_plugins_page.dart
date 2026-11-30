@@ -2,9 +2,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 
 import '../../domain/models/chat_plugin_grant.dart';
+import '../widgets/chat_plugin_generation_settings.dart';
 
 class ChatPluginsPage extends StatefulWidget {
   const ChatPluginsPage({
@@ -13,6 +15,9 @@ class ChatPluginsPage extends StatefulWidget {
     required this.grants,
     required this.canChange,
     required this.onChanged,
+    required this.generationPolicy,
+    required this.canChangeGeneration,
+    required this.onGenerationModeChanged,
   });
 
   final PluginPackageRepository repository;
@@ -21,6 +26,12 @@ class ChatPluginsPage extends StatefulWidget {
 
   /// 授权落盘成功才返回 true；失败时会话保持原授权。
   final Future<bool> Function(List<ChatPluginGrant>) onChanged;
+  final PluginSessionPolicy? generationPolicy;
+  final bool canChangeGeneration;
+  final Future<bool> Function(
+    PluginGenerationMode mode, {
+    required PluginGenerationMode expected,
+  }) onGenerationModeChanged;
 
   @override
   State<ChatPluginsPage> createState() => _ChatPluginsPageState();
@@ -52,7 +63,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     digest: value.digest,
     capabilities: [
       for (final item in value.grantedCapabilities)
-        if (value.manifest.capabilities.contains(item)) item.id,
+        if (value.manifest.capabilities.contains(item) &&
+            ChatPluginGrant.supportedCapabilities.contains(item.id))
+          item.id,
     ],
   );
 
@@ -93,52 +106,73 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     final installed = _installed;
     final enabled = widget.canChange && !_saving;
     final installedIds = {for (final value in installed ?? const []) value.manifest.id};
-    return Scaffold(
-      appBar: AppBar(title: const Text('会话插件')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          children: [
-            if (_loadFailed)
-              ListTile(
-                title: const Text('未能读取已安装插件'),
-                trailing: TextButton(
-                  onPressed: _load,
-                  child: const Text('重试'),
-                ),
-              )
-            else if (installed == null)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else ...[
-              if (installed.isEmpty && widget.grants.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('暂无插件，可在工坊安装'),
-                ),
-              for (final grant in widget.grants)
-                if (!installedIds.contains(grant.id))
-                  ListTile(
-                    key: ValueKey('chat-plugin-missing-${grant.id}'),
-                    title: const Text('插件已卸载'),
-                    subtitle: Text(grant.id),
-                    trailing: IconButton(
-                      tooltip: '移除授权',
-                      onPressed: enabled
-                          ? () => _apply([
-                              for (final other in widget.grants)
-                                if (other.id != grant.id) other,
-                            ])
-                          : null,
-                      icon: const Icon(Icons.link_off_rounded),
+    return Theme(
+      data: Theme.of(context).copyWith(
+        materialTapTargetSize: MaterialTapTargetSize.padded,
+        visualDensity: VisualDensity.standard,
+      ),
+      child: Scaffold(
+        appBar: AppBar(title: const Text('会话插件')),
+        body: SafeArea(
+          top: false,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            children: [
+              ChatPluginGenerationSettings(
+                policy: widget.generationPolicy,
+                enabled: widget.canChangeGeneration &&
+                    !_saving &&
+                    widget.generationPolicy != null,
+                onChanged: widget.onGenerationModeChanged,
+              ),
+              if (_loadFailed)
+                ListTile(
+                  minTileHeight: kMinInteractiveDimension,
+                  title: const Text('未能读取已安装插件'),
+                  trailing: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size.square(kMinInteractiveDimension),
                     ),
+                    onPressed: _load,
+                    child: const Text('重试'),
                   ),
-              for (final value in installed) _tile(value, enabled),
+                )
+              else if (installed == null)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else ...[
+                if (installed.isEmpty && widget.grants.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Text('暂无插件，可在工坊安装'),
+                  ),
+                for (final grant in widget.grants)
+                  if (!installedIds.contains(grant.id))
+                    ListTile(
+                      key: ValueKey('chat-plugin-missing-${grant.id}'),
+                      minTileHeight: kMinInteractiveDimension,
+                      title: const Text('插件已卸载'),
+                      subtitle: Text(grant.id),
+                      trailing: IconButton(
+                        tooltip: '移除授权',
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size.square(kMinInteractiveDimension),
+                        ),
+                        onPressed: enabled
+                            ? () => _apply([
+                                for (final other in widget.grants)
+                                  if (other.id != grant.id) other,
+                              ])
+                            : null,
+                        icon: const Icon(Icons.link_off_rounded),
+                      ),
+                    ),
+                for (final value in installed) _tile(value, enabled),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -156,6 +190,8 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     ].join('、');
     return SwitchListTile(
       key: ValueKey('chat-plugin-${manifest.id}'),
+      minTileHeight: kMinInteractiveDimension,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
       title: Text(manifest.name),
       subtitle: Text(
         !runnable

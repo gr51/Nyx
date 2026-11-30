@@ -6,6 +6,12 @@ import 'package:nyx/domain/models/sampling_parameters.dart';
 import '../../domain/models/chat_sampling_overrides.dart';
 import '../view_models/chat_sampling_draft.dart';
 
+String _modeLabel(ChatSamplingMode mode) => switch (mode) {
+  ChatSamplingMode.inherit => '沿用预设',
+  ChatSamplingMode.value => '自定',
+  ChatSamplingMode.omit => '不发送',
+};
+
 class ChatSamplingPage extends StatefulWidget {
   const ChatSamplingPage({
     super.key,
@@ -27,6 +33,19 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
   late final _controllers = {
     for (final field in ChatSamplingField.values)
       field: TextEditingController(text: _draft.text[field]),
+  };
+  late final _modeSegments = {
+    for (final field in ChatSamplingField.values)
+      field: [
+        for (final mode in ChatSamplingMode.values)
+          ButtonSegment(
+            value: mode,
+            label: Text(
+              _modeLabel(mode),
+              semanticsLabel: '${_fieldLabel(field)}，${_modeLabel(mode)}',
+            ),
+          ),
+      ],
   };
   bool _saving = false;
   bool _failed = false;
@@ -162,28 +181,44 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
           body: Column(
             children: [
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                  children: [
-                    for (final field in ChatSamplingField.values) ...[
-                      _SamplingFieldCard(
-                        label: _fieldLabel(field),
-                        mode: _draft.modes[field]!,
-                        editable: editable,
-                        sliderValue: _sliderValue(field),
-                        sliderSpec: _sliderSpec(field),
-                        controller: _controllers[field]!,
-                        errorText: _fieldError(field),
-                        isInt: field == ChatSamplingField.maxTokens,
-                        onModeChanged: (mode) => _selectMode(field, mode),
-                        onSliderChanged: (v) => _slideValue(field, v),
-                        onTextChanged: (v) => _draft.edit(field, v),
-                        mutedColor: nyx.muted,
-                        accentColor: colors.primary,
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ],
+                child: FocusTraversalGroup(
+                  policy: WidgetOrderTraversalPolicy(),
+                  // 五张参数卡片始终挂载，Tab 可遍历屏幕外的控件。
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final field in ChatSamplingField.values) ...[
+                          _SamplingFieldCard(
+                            label: _fieldLabel(field),
+                            mode: _draft.modes[field]!,
+                            modeSegments: _modeSegments[field]!,
+                            editable: editable,
+                            sliderValue: _sliderValue(field),
+                            sliderSpec: _sliderSpec(field),
+                            formatSliderValue: (value) =>
+                                _formatValue(field, value),
+                            controller: _controllers[field]!,
+                            errorText: _fieldError(field),
+                            isInt: field == ChatSamplingField.maxTokens,
+                            onModeChanged: (mode) => _selectMode(field, mode),
+                            onSliderChanged: (v) => _slideValue(field, v),
+                            onTextChanged: (v) => _draft.edit(field, v),
+                            onKeyboardStep: (direction) {
+                              final (min, max, divisions, _) = _sliderSpec(field);
+                              final step = (max - min) / divisions;
+                              final next = (_sliderValue(field) + step * direction)
+                                  .clamp(min, max)
+                                  .toDouble();
+                              _slideValue(field, next);
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
               DecoratedBox(
@@ -246,37 +281,38 @@ class _SamplingFieldCard extends StatelessWidget {
   const _SamplingFieldCard({
     required this.label,
     required this.mode,
+    required this.modeSegments,
     required this.editable,
     required this.sliderValue,
     required this.sliderSpec,
+    required this.formatSliderValue,
     required this.controller,
     required this.errorText,
     required this.isInt,
     required this.onModeChanged,
     required this.onSliderChanged,
     required this.onTextChanged,
-    required this.mutedColor,
-    required this.accentColor,
+    required this.onKeyboardStep,
   });
 
   final String label;
   final ChatSamplingMode mode;
+  final List<ButtonSegment<ChatSamplingMode>> modeSegments;
   final bool editable;
   final double sliderValue;
   final (double min, double max, int divisions, double defaultValue) sliderSpec;
+  final String Function(double) formatSliderValue;
   final TextEditingController controller;
   final String? errorText;
   final bool isInt;
   final ValueChanged<ChatSamplingMode> onModeChanged;
   final ValueChanged<double> onSliderChanged;
   final ValueChanged<String> onTextChanged;
-  final Color mutedColor;
-  final Color accentColor;
+  final ValueChanged<double> onKeyboardStep;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final statusLabel = switch (mode) {
       ChatSamplingMode.inherit => '沿用预设',
       ChatSamplingMode.omit => '不发送',
@@ -290,98 +326,93 @@ class _SamplingFieldCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           spacing: 10,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(label, style: theme.textTheme.titleSmall),
-                ),
-                Text(
-                  statusLabel,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: mode == ChatSamplingMode.value
-                        ? accentColor
-                        : mutedColor,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
+            Text(label, style: theme.textTheme.titleSmall),
+            Text(
+              statusLabel,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
             SegmentedButton<ChatSamplingMode>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: ChatSamplingMode.inherit,
-                  label: Text('沿用预设'),
-                ),
-                ButtonSegment(
-                  value: ChatSamplingMode.value,
-                  label: Text('自定'),
-                ),
-                ButtonSegment(
-                  value: ChatSamplingMode.omit,
-                  label: Text('不发送'),
-                ),
-              ],
+              segments: modeSegments,
               selected: {mode},
               onSelectionChanged: editable
                   ? (selection) {
                       if (selection.isNotEmpty) onModeChanged(selection.first);
                     }
                   : null,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              style: const ButtonStyle(
+                minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                visualDensity: VisualDensity.standard,
+                tapTargetSize: MaterialTapTargetSize.padded,
               ),
             ),
             if (mode == ChatSamplingMode.value) ...[
+              Slider(
+                value: sliderValue,
+                min: sliderSpec.$1,
+                max: sliderSpec.$2,
+                divisions: sliderSpec.$3,
+                label: label,
+                semanticFormatterCallback: formatSliderValue,
+                onChanged: editable ? onSliderChanged : null,
+              ),
               Row(
                 children: [
-                  Expanded(
-                    child: Slider(
-                      value: sliderValue,
-                      min: sliderSpec.$1,
-                      max: sliderSpec.$2,
-                      divisions: sliderSpec.$3,
-                      onChanged: editable ? onSliderChanged : null,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: 84,
-                    child: TextField(
-                      controller: controller,
-                      enabled: editable,
-                      textAlign: TextAlign.center,
-                      keyboardType: TextInputType.numberWithOptions(
-                        decimal: !isInt,
-                        signed: sliderSpec.$1 < 0,
-                      ),
-                      onChanged: onTextChanged,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                      decoration: InputDecoration(
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 8,
+                  Semantics(
+                    label: '$label，当前值',
+                    child: SizedBox(
+                      width: 84,
+                      child: TextField(
+                        controller: controller,
+                        enabled: editable,
+                        textAlign: TextAlign.center,
+                        keyboardType: TextInputType.numberWithOptions(
+                          decimal: !isInt,
+                          signed: sliderSpec.$1 < 0,
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                        onChanged: onTextChanged,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          errorText: errorText,
                         ),
                       ),
                     ),
                   ),
+                  if (mode == ChatSamplingMode.value)
+                    const SizedBox(width: 8),
+                  if (mode == ChatSamplingMode.value) ...[
+                    IconButton(
+                      tooltip: '$label 减小',
+                      onPressed: editable && sliderValue > sliderSpec.$1
+                          ? () => onKeyboardStep(-1)
+                          : null,
+                      onLongPress: editable ? () => onKeyboardStep(-1) : null,
+                      icon: const Icon(Icons.remove_rounded),
+                    ),
+                    IconButton(
+                      tooltip: '$label 增大',
+                      onPressed: editable && sliderValue < sliderSpec.$2
+                          ? () => onKeyboardStep(1)
+                          : null,
+                      onLongPress: editable ? () => onKeyboardStep(1) : null,
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
                 ],
               ),
-              if (errorText case final error?)
-                Text(
-                  error,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.error,
-                  ),
-                ),
             ],
           ],
         ),

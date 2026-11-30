@@ -4,15 +4,18 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/compatibility/android_compatibility_view.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_action.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
+import 'package:nyx/core/platform/compatibility/compatibility_dependency_inventory.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
 import 'package:nyx/core/platform/compatibility/background_scripts.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
+import 'package:nyx/core/platform/web_host_port.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
@@ -334,7 +337,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   CompatibilitySurface? _surface;
   ChatCardScriptHost? _scriptHost;
   ChatSession? _scriptHostSession;
-  int? _viewId;
+  WebHostPort? _viewHost;
   int? _attachingActivation;
   int _scriptRebindEpoch = 0;
   CompatibilityProjection? _projection;
@@ -362,6 +365,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   Widget? _inlineView;
   String? _publishedMessageKey;
   Widget? _publishedCard;
+  CompatibilityAssets? _dependencyAssets;
+  List<String> _dependencyDocuments = const [];
+  CompatibilityBackgroundScriptSet? _dependencyScripts;
+  CompatibilityDependencyInventory? _dependencyInventory;
+  String? _backgroundScriptNotice;
+  final _cardNotices = ValueNotifier<List<String>>(const []);
+  bool _noticeUpdateScheduled = false;
   bool get _isPinnedSession => widget.targetSessionId != null;
   bool get _isSelectedSession =>
       !_isPinnedSession || widget.chat.sessionId == widget.targetSessionId;
@@ -381,9 +391,14 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     widget.display?.addListener(_schedule);
     _capture();
     unawaited(
-      CardViewAuthorizationStore.ensureLoaded().then((_) {
-        if (mounted) setState(_capture);
-      }),
+      CardViewAuthorizationStore.ensureLoaded().then<void>(
+        (_) {
+          if (mounted) setState(_capture);
+        },
+        onError: (Object _, StackTrace __) {
+          if (mounted) showNyxNotice(context, '无法读取卡片授权', isError: true);
+        },
+      ),
     );
   }
 
@@ -584,6 +599,14 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         return;
       }
     }
+    if (session.character.format == CharacterCardFormat.nyxCard) {
+      // 声明式原生卡始终由 Flutter 呈现，不为正文或保留扩展创建 WebView。
+      _projection = null;
+      _projectionIssue = null;
+      _inlineMessageKey = null;
+      _dropSurface();
+      return;
+    }
     final protocol = session.character.runtimeProtocol;
     if (_runtimeProtocol != protocol) {
       _dropSurface();
@@ -594,9 +617,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       _failure = null;
     }
     final tavern = protocol == CharacterCardRuntimeProtocol.tavernCompatibility;
-    if (!tavern &&
-        !CardViewAuthorizationStore.isLoaded &&
-        session.character.hasEmbeddedScripts) {
+    if (!CardViewAuthorizationStore.isLoaded &&
+        (tavern || session.character.hasEmbeddedScripts)) {
       // 等待本地会话授权表就绪后再挂载视图，避免旧会话在授权读出前先落入无脚本沙箱。
       return;
     }
@@ -652,8 +674,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
     final surface = _surface;
     if (!_enabled || _failure != null) return;
+    _inspectRuntimeDependencies(projection);
     if (surface == null) {
-      if (_viewId case final id?) unawaited(_attach(id, _activation));
+      if (_viewHost case final host?) unawaited(_attach(host, _activation));
       return;
     }
     if (_scriptHost != null && !identical(_scriptHostSession, session)) {
@@ -941,22 +964,35 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       storageRepository: widget.storageRepository,
       prepareTimeout: const Duration(seconds: 20),
       onResourcesChanged: () {
-        if (!hostCurrent()) return;
-        unawaited(
-          CardViewAuthorizationStore.revoke(
-            sessionId: session.id,
-            characterId: session.character.id,
-          ),
-        );
-        setState(() {
-          _cards = false;
-          _scripts = false;
-          _promptedSessionId = null;
-          _dropSurface();
-          _capture();
-        });
+        if (hostCurrent()) unawaited(_onCardResourcesChanged(session));
       },
     );
+  }
+
+  Future<void> _onCardResourcesChanged(ChatSession session) async {
+    final revoke = CardViewAuthorizationStore.revoke(
+      sessionId: session.id,
+      characterId: session.character.id,
+    );
+    setState(() {
+      _cards = false;
+      _scripts = false;
+      _promptedSessionId = session.id;
+      _dropSurface();
+    });
+    try {
+      await revoke;
+    } catch (_) {
+      if (mounted && _sessionId == session.id) {
+        showNyxNotice(context, '卡片授权撤销未保存', isError: true);
+      }
+      return;
+    }
+    if (!mounted || _sessionId != session.id) return;
+    setState(() {
+      _promptedSessionId = null;
+      _capture();
+    });
   }
 
   Future<void> _rebindScriptHost(
@@ -1003,7 +1039,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     unawaited(surface.syncScriptState());
   }
 
-  Future<void> _attach(int viewId, int activation) async {
+  Future<void> _attach(WebHostPort viewHost, int activation) async {
     final chat = widget.chat;
     final session = chat.currentSession;
     if (session == null || _sessionId != session.id) return;
@@ -1020,7 +1056,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
     _attachingActivation = activation;
     try {
-      await _attachCurrent(viewId, chat, session, activation, current);
+      await _attachCurrent(viewHost, chat, session, activation, current);
     } finally {
       if (_attachingActivation == activation) _attachingActivation = null;
     }
@@ -1030,12 +1066,12 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         _enabled &&
         _surface == null &&
         !identical(session, chat.currentSession)) {
-      unawaited(_attach(viewId, activation));
+      unawaited(_attach(viewHost, activation));
     }
   }
 
   Future<void> _attachCurrent(
-    int viewId,
+    WebHostPort viewHost,
     ChatViewModel chat,
     ChatSession session,
     int activation,
@@ -1050,17 +1086,21 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final assetsFuture = loadChatCardAssets(
       widget.characters,
       session.character,
+      includeBundledScripts: scriptHost != null,
     );
     final worldbookFuture =
         scriptHost?.prepareWorldbooks() ?? Future<void>.value();
     final storageFuture = scriptHost?.prepareStorage() ?? Future<void>.value();
-    final scriptsFuture = _loadBackgroundScripts(session.character.id);
+    final scriptsFuture = _loadBackgroundScripts(session.character);
     final assets = await assetsFuture;
     await worldbookFuture;
     await storageFuture;
     CompatibilityBackgroundScriptSet? backgroundScriptSet;
+    String? backgroundScriptNotice;
     try {
-      backgroundScriptSet = await scriptsFuture;
+      final loaded = await scriptsFuture;
+      backgroundScriptSet = loaded.scripts;
+      backgroundScriptNotice = loaded.notice;
     } on CompatibilityException catch (error) {
       if (scriptHost != null && identical(_scriptHost, scriptHost)) {
         _pauseScriptHost();
@@ -1081,6 +1121,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       return;
     }
     _preparingScriptHost = false;
+    _dependencyAssets = assets;
+    _dependencyScripts = _scripts ? backgroundScriptSet : null;
+    _backgroundScriptNotice = backgroundScriptNotice;
+    _inspectRuntimeDependencies(projection);
     Map<String, Object?> readScriptState() {
       final host = _scriptHost;
       if (host != null && !_preparingScriptHost) {
@@ -1154,7 +1198,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     surface.state.addListener(_surfaceChanged);
     surface.diagnosticRevision.addListener(_diagnosticsChanged);
     surface.backgroundStatusRevision.addListener(_backgroundScriptsChanged);
-    final accepted = await surface.attach(viewId);
+    final accepted = await surface.attachHost(viewHost);
     if (!mounted || !identical(surface, _surface)) return;
     if (!accepted) {
       setState(() => _failure = surface.failure ?? CompatibilityIssue.failed);
@@ -1163,41 +1207,232 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
   }
 
-  Future<CompatibilityBackgroundScriptSet?> _loadBackgroundScripts(
-    String characterId,
-  ) async {
-    if (!_scripts) return null;
+  Future<({CompatibilityBackgroundScriptSet? scripts, String? notice})>
+  _loadBackgroundScripts(CharacterCard character) async {
+    if (!_scripts) return (scripts: null, notice: null);
     CharacterScriptInventory inventory;
     try {
       if (widget.characters is! CharacterPublicDataRepository) {
-        return CompatibilityBackgroundScriptSet(const []);
+        return (
+          scripts: CompatibilityBackgroundScriptSet(const []),
+          notice: character.hasEmbeddedScripts ? '无法读取角色后台脚本，部分交互未启动。' : null,
+        );
       }
       final data = await (widget.characters as CharacterPublicDataRepository)
-          .loadPublicData(characterId)
+          .loadPublicData(character.id)
           .timeout(chatCardDependencyMetadataTimeout);
-      if (!_scripts) return null;
+      if (!_scripts) return (scripts: null, notice: null);
       if (data == null || !data.containsKey('extensions')) {
-        return CompatibilityBackgroundScriptSet(const []);
+        return (
+          scripts: CompatibilityBackgroundScriptSet(const []),
+          notice: character.hasEmbeddedScripts ? '角色后台脚本数据缺失，部分交互未启动。' : null,
+        );
       }
       inventory = CharacterScriptInventory.extract({
         'extensions': data['extensions'],
-      }, cardId: characterId);
+      }, cardId: character.id);
+      return (
+        scripts: CompatibilityBackgroundScriptSet([
+          for (final script in inventory.scripts)
+            if (script.effectivelyEnabled)
+              CompatibilityBackgroundScript(
+                id: script.identity.externalId,
+                content: script.content,
+                initialData: switch (script.metadata['data']) {
+                  Map<String, Object?> data => data,
+                  _ => const <String, Object?>{},
+                },
+              ),
+        ]),
+        notice: null,
+      );
+    } on CharacterScriptInventoryException {
+      return (
+        scripts: CompatibilityBackgroundScriptSet(const []),
+        notice: '角色后台脚本清单无法读取或超出上限，部分交互未启动。',
+      );
+    } on CompatibilityException catch (error) {
+      return (
+        scripts: CompatibilityBackgroundScriptSet(const []),
+        notice: error.issue == CompatibilityIssue.inputTooLarge
+            ? '角色后台脚本或初始数据超出运行上限，部分交互未启动。'
+            : '角色后台脚本标识或初始数据无效，部分交互未启动。',
+      );
     } catch (_) {
-      return CompatibilityBackgroundScriptSet(const []);
+      return (
+        scripts: CompatibilityBackgroundScriptSet(const []),
+        notice: '角色后台脚本读取失败，可重试加载。',
+      );
     }
-    return CompatibilityBackgroundScriptSet([
-      for (final script in inventory.scripts)
-        if (script.effectivelyEnabled)
-          CompatibilityBackgroundScript(
-            id: script.identity.externalId,
-            content: script.content,
-            initialData: switch (script.metadata['data']) {
-              Map<String, Object?> data => data,
-              _ => const <String, Object?>{},
-            },
-          ),
-    ]);
   }
+
+  void _inspectRuntimeDependencies(CompatibilityProjection projection) {
+    final assets = _dependencyAssets;
+    if (assets == null) return;
+    final documents = [for (final frame in projection.frames) frame.document];
+    if (listEquals(documents, _dependencyDocuments)) return;
+    _dependencyDocuments = documents;
+    // 输入就是本次实际挂载的文档、素材和启用脚本，不另读一份角色清单。
+    try {
+      _dependencyInventory = CompatibilityDependencyInventory.inspectSources(
+        documents: documents,
+        scripts:
+            _dependencyScripts?.scripts.map((script) => script.content) ??
+            const <String>[],
+        assets: assets,
+      );
+    } catch (_) {
+      // 诊断失败不能阻止卡片加载，也不输出作者源码。
+      _dependencyInventory = null;
+    }
+    _scheduleCardNotices();
+  }
+
+  List<String> _readCardNotices() {
+    final notices = <String>{
+      if (_backgroundScriptNotice case final notice?) notice,
+    };
+    final surface = _surface;
+    final issues = {
+      for (final document in surface?.documents ??
+          const <CompatibilityDocumentStatus>[])
+        ...document.issues,
+    };
+    for (final issue in issues) {
+      notices.add(switch (issue) {
+        CompatibilityDocumentIssue.missingResource => _scripts
+            ? '卡片有资源未能加载。'
+            : '卡片缺少离线资源。',
+        CompatibilityDocumentIssue.unsupportedDocument =>
+          '卡片使用了当前视图不支持的脚本或嵌套页面。',
+        CompatibilityDocumentIssue.layoutOverflow => '卡片布局超出显示范围。',
+        CompatibilityDocumentIssue.loadFailed => '卡片文档加载失败。',
+        CompatibilityDocumentIssue.scriptFailed => '卡片脚本执行失败。',
+      });
+    }
+    final statuses = surface?.backgroundScriptStatuses.values ??
+        const <CompatibilityBackgroundScriptStatus>[];
+    final failed = statuses
+        .where((status) => status == CompatibilityBackgroundScriptStatus.failed)
+        .length;
+    final timedOut = statuses
+        .where((status) => status == CompatibilityBackgroundScriptStatus.timeout)
+        .length;
+    if (failed > 0) notices.add('后台脚本执行失败：$failed 项。');
+    if (timedOut > 0) notices.add('后台脚本启动超时：$timedOut 项。');
+
+    final inventory = _dependencyInventory;
+    final counts =
+        <(CompatibilityDependencyKind, CompatibilityDependencyReason), int>{};
+    for (final dependency in inventory?.dependencies ??
+        const <CompatibilityDependency>[]) {
+      if (dependency.status == CompatibilityDependencyStatus.registeredOffline ||
+          (_scripts &&
+              dependency.status == CompatibilityDependencyStatus.blockedNetwork)) {
+        continue;
+      }
+      final key = (dependency.kind, dependency.reason);
+      counts.update(key, (count) => count + 1, ifAbsent: () => 1);
+    }
+    for (final entry in counts.entries) {
+      final (kind, reason) = entry.key;
+      final label = switch (kind) {
+        CompatibilityDependencyKind.scriptSource => '脚本',
+        CompatibilityDependencyKind.stylesheet => '样式',
+        CompatibilityDependencyKind.moduleImport => '模块',
+      };
+      final count = entry.value;
+      notices.add(switch (reason) {
+        CompatibilityDependencyReason.networkNotAllowed =>
+          '离线模式无法加载外部$label：$count 项。',
+        CompatibilityDependencyReason.unregisteredResource =>
+          '缺少本地登记的$label：$count 项。',
+        CompatibilityDependencyReason.relativeBaseRequired =>
+          '静态盘点未确定相对${label}引用的基址：$count 项。',
+        CompatibilityDependencyReason.bareModuleSpecifier =>
+          '静态盘点未解析的裸模块名：$count 项。',
+        _ => '静态盘点无法确认的${label}引用：$count 项。',
+      });
+    }
+    if (inventory != null && !inventory.isComplete) {
+      notices.add('部分语法或内容超出静态盘点范围。');
+    } else if (inventory == null && _dependencyAssets != null) {
+      notices.add('静态依赖盘点未完成。');
+    }
+    return List.unmodifiable(notices);
+  }
+
+  void _scheduleCardNotices() {
+    if (_noticeUpdateScheduled) return;
+    _noticeUpdateScheduled = true;
+    // _capture 也会在父树构建时执行；延后通知保活的楼层，避免跨分支构建。
+    scheduleMicrotask(() {
+      _noticeUpdateScheduled = false;
+      if (!mounted) return;
+      final notices = _readCardNotices();
+      if (!listEquals(notices, _cardNotices.value)) _cardNotices.value = notices;
+    });
+  }
+
+  bool get _canRetryCardNotices =>
+      _backgroundScriptNotice != null ||
+      (_surface?.backgroundScriptStatuses.values.any(
+            (status) => status != CompatibilityBackgroundScriptStatus.ready,
+          ) ??
+          false) ||
+      (_surface?.documents.any(
+            (document) => document.issues.any(
+              (issue) =>
+                  issue == CompatibilityDocumentIssue.loadFailed ||
+                  issue == CompatibilityDocumentIssue.scriptFailed ||
+                  issue == CompatibilityDocumentIssue.missingResource,
+            ),
+          ) ??
+          false);
+
+  Widget _buildCardNotices({bool allowRetry = true}) =>
+      ValueListenableBuilder<List<String>>(
+        valueListenable: _cardNotices,
+        builder: (context, notices, _) {
+          if (notices.isEmpty) return const SizedBox.shrink();
+          return TextButton(
+            onPressed: () async {
+              final activation = _activation;
+              final retry = await showDialog<bool>(
+                context: context,
+                builder: (context) => AlertDialog(
+                  title: const Text('卡片兼容诊断'),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [for (final notice in notices) Text(notice)],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('关闭'),
+                    ),
+                    if (allowRetry && _canRetryCardNotices)
+                      TextButton(
+                        onPressed: () => Navigator.pop(context, true),
+                        child: const Text('重试加载'),
+                      ),
+                  ],
+                ),
+              );
+              if (retry == true &&
+                  mounted &&
+                  activation == _activation &&
+                  _enabled) {
+                _retry();
+              }
+            },
+            child: Text('${notices.first} 查看详情'),
+          );
+        },
+      );
 
   bool _ownsAction(ChatSession session, CompatibilityAction action) {
     final frame = action.frame;
@@ -1281,28 +1516,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   }
 
   void _backgroundScriptsChanged() {
-    if (!mounted) return;
-    final failed = _surface?.backgroundScriptStatuses.values.any(
-      (status) =>
-          status == CompatibilityBackgroundScriptStatus.failed ||
-          status == CompatibilityBackgroundScriptStatus.timeout,
-    );
-    if (failed == true) {
-      setState(() => _failure = CompatibilityIssue.failed);
-    } else if (_failure == CompatibilityIssue.failed &&
-        _surface?.state.value == CompatibilitySurfaceState.ready) {
-      setState(() {
-        _failure = null;
-        _capture();
-      });
-    } else {
-      setState(_capture);
-    }
+    if (mounted) _scheduleCardNotices();
   }
 
   void _diagnosticsChanged() {
     final surface = _surface;
     if (!mounted || surface == null) return;
+    _scheduleCardNotices();
     final heights = [
       for (final doc in surface.documents)
         if (doc.height != null && doc.height! > 0) doc.height!,
@@ -1322,8 +1542,14 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     _scriptRebindEpoch++;
     _preparingScriptHost = false;
     _inlineView = null;
-    _viewId = null;
+    _viewHost = null;
     _lastScriptState = null;
+    _dependencyAssets = null;
+    _dependencyDocuments = const [];
+    _dependencyScripts = null;
+    _dependencyInventory = null;
+    _backgroundScriptNotice = null;
+    _scheduleCardNotices();
     _cardHeightMeasured = false;
     // 旧卡片可能仍在同一帧的对话子树中，不能通知它在另一分支构建时重建。
     _cardHeight.dispose();
@@ -1354,6 +1580,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final chat = widget.chat;
     final session = chat.currentSession;
     final token = chat.captureSettings();
+    if (!CardViewAuthorizationStore.isLoaded) return;
     if (_authorizingScripts ||
         token == null ||
         session == null ||
@@ -1404,12 +1631,28 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           !chat.isSettingsCurrent(token)) {
         return;
       }
-      unawaited(
-        CardViewAuthorizationStore.grant(
+      try {
+        await CardViewAuthorizationStore.grant(
           sessionId: sessionId,
           characterId: session.character.id,
-        ),
-      );
+        );
+      } catch (_) {
+        if (mounted && _sessionId == sessionId) {
+          showNyxNotice(context, '卡片授权未保存，请重新打开会话', isError: true);
+        }
+        return;
+      }
+      if (!mounted ||
+          !_foreground ||
+          _sessionId != sessionId ||
+          !identical(chat, widget.chat) ||
+          !chat.isSettingsCurrent(token) ||
+          !CardViewAuthorizationStore.isAuthorized(
+            sessionId: sessionId,
+            characterId: session.character.id,
+          )) {
+        return;
+      }
       setState(() {
         _cards = true;
         _scripts = true;
@@ -1429,6 +1672,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     widget.display?.removeListener(_schedule);
     _dropSurface();
     _cardHeight.dispose();
+    _cardNotices.dispose();
     super.dispose();
   }
 
@@ -1454,46 +1698,33 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final activation = _activation;
     return _KeptInlineCard(
       key: GlobalObjectKey(('nyx-inline-card', this, activation)),
-      child: ValueListenableBuilder<double>(
-        valueListenable: _cardHeight,
-        builder: (context, height, child) =>
-            SizedBox(width: double.infinity, height: height, child: child),
-        child: PlatformViewLink(
-          viewType: compatibilitySurfaceViewType,
-          surfaceFactory: (context, controller) => AndroidViewSurface(
-            controller: controller as AndroidViewController,
-            gestureRecognizers: {
-              Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
-              Factory<HorizontalDragGestureRecognizer>(
-                () => HorizontalDragGestureRecognizer(),
-              ),
-              Factory<_CardVerticalDragRecognizer>(
-                () => _CardVerticalDragRecognizer(_scrollInsideCard),
-              ),
-            },
-            hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ValueListenableBuilder<double>(
+            valueListenable: _cardHeight,
+            builder: (context, height, child) =>
+                SizedBox(width: double.infinity, height: height, child: child),
+            child: AndroidCompatibilityView(
+              gestureRecognizers: {
+                Factory<TapGestureRecognizer>(() => TapGestureRecognizer()),
+                Factory<HorizontalDragGestureRecognizer>(
+                  () => HorizontalDragGestureRecognizer(),
+                ),
+                Factory<_CardVerticalDragRecognizer>(
+                  () => _CardVerticalDragRecognizer(_scrollInsideCard),
+                ),
+              },
+              onHostCreated: (host) {
+                if (!mounted || activation != _activation) return;
+                _viewHost = host;
+                unawaited(_attach(host, activation));
+              },
+            ),
           ),
-          onCreatePlatformView: (params) {
-            final controller =
-                PlatformViewsService.initExpensiveAndroidView(
-                    id: params.id,
-                    viewType: compatibilitySurfaceViewType,
-                    layoutDirection: TextDirection.ltr,
-                    creationParamsCodec: const StandardMessageCodec(),
-                    onFocus: () => params.onFocusChanged(true),
-                  )
-                  ..addOnPlatformViewCreatedListener(
-                    params.onPlatformViewCreated,
-                  )
-                  ..addOnPlatformViewCreatedListener((id) {
-                    if (!mounted || activation != _activation) return;
-                    _viewId = id;
-                    unawaited(_attach(id, activation));
-                  })
-                  ..create();
-            return controller;
-          },
-        ),
+          _buildCardNotices(),
+        ],
       ),
     );
   }
@@ -1540,6 +1771,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
                         ? '卡片内容过长，无法显示。'
                         : '卡片未能加载。',
                   ),
+                  _buildCardNotices(allowRetry: false),
                   if (_projectionIssue == null && _cards)
                     TextButton(onPressed: _retry, child: const Text('重试加载')),
                 ],
@@ -1580,6 +1812,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
                         ? '卡片内容过长，无法显示。'
                         : '卡片未能加载。',
                   ),
+                  _buildCardNotices(allowRetry: false),
                   if (_projectionIssue == null && _cards)
                     TextButton(onPressed: _retry, child: const Text('重试加载')),
                 ],

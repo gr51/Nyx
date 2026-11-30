@@ -52,11 +52,18 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
     _sync();
   }
 
-  void _sync() => _search.replaceMessages([
+  // 使用渲染记录本身的顺序与键，独立消息同样参与搜索和定位。
+  void _sync() => _search.replaceRows([
     for (final message in widget.messages)
-      message is ChatDialogueMessage && !message.isHidden && !message.isFolded
-          ? message.body
-          : '',
+      (
+        id: message.key,
+        text:
+            message is ChatDialogueMessage &&
+                !message.isHidden &&
+                !message.isFolded
+            ? message.body
+            : '',
+      ),
   ]);
 
   @override
@@ -72,7 +79,9 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
     listenable: _search,
     builder: (context, _) {
       final match = _search.current;
-      final target = match?.message ?? 0;
+      final location = _search.location;
+      final highlight = location?.match;
+      final target = location?.message ?? 0;
       return Column(
         children: [
           widget.header,
@@ -97,7 +106,8 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
             child: widget.messages.isEmpty
                 ? widget.emptyState
                 : CustomScrollView(
-                    key: ValueKey((_search.query, target)),
+                    // 同一消息插删前序行时，保留视口而不按新下标重建。
+                    key: ValueKey((_search.query, location?.id ?? target)),
                     primary: false,
                     center: _center,
                     slivers: [
@@ -112,8 +122,8 @@ class _ChatSearchTranscriptState extends State<ChatSearchTranscript> {
                         itemBuilder: (context, index) {
                           final messageIndex = target + index;
                           final child = _message(messageIndex);
-                          return match?.message == messageIndex
-                              ? ChatSearchScope(match: match!, child: child)
+                          return highlight?.message == messageIndex
+                              ? ChatSearchScope(match: highlight!, child: child)
                               : child;
                         },
                       ),

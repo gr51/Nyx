@@ -1,8 +1,10 @@
 // 组装三种聊天排版与有界消息兼容面，保留独立输入区、原生滚动和正文操作。
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
+import '../view_models/chat_input_state.dart';
 import 'chat_composer.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
@@ -37,6 +39,8 @@ class ChatConversation extends StatefulWidget {
     this.onSearchQueryChanged,
     this.draftController,
     this.draftFocusNode,
+    this.inputState,
+    this.displayState,
     this.stageBackground,
     this.stageSprite,
     this.onSend,
@@ -62,6 +66,8 @@ class ChatConversation extends StatefulWidget {
   final VoidCallback onOpenActions;
   final TextEditingController? draftController;
   final FocusNode? draftFocusNode;
+  final ValueListenable<ChatInputState>? inputState;
+  final ValueListenable<ChatDisplayState>? displayState;
   final ImageProvider? stageBackground;
   final ImageProvider? stageSprite;
   final ValueChanged<String>? onSend;
@@ -132,21 +138,30 @@ class _ChatConversationState extends State<ChatConversation> {
     super.dispose();
   }
 
+  bool get _inputEnabled =>
+      widget.inputState?.value.inputEnabled ?? widget.inputEnabled;
+
+  bool get _canStop => widget.inputState?.value.canStop ?? (widget.onStop != null);
+
+  bool get _canSend => _inputEnabled && !_canStop &&
+      (widget.inputState?.value.canSend ?? true);
+
   bool _submit(String text) {
+    if (!_canSend) return false;
     final accepted = widget.onSubmit?.call(text) ?? false;
     if (accepted && mounted) setState(() => _latestRequest++);
     return accepted;
   }
 
   void _openEditor() {
-    if (_expanded || !widget.inputEnabled) return;
+    if (_expanded || !_inputEnabled) return;
     final history = LocalHistoryEntry(onRemove: _editorRemoved);
     _editorHistory = history;
     ModalRoute.of(context)?.addLocalHistoryEntry(history);
     setState(() => _expanded = true);
     if (!_draftFocus.hasFocus) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _expanded && widget.inputEnabled) {
+        if (mounted && _expanded && _inputEnabled) {
           _draftFocus.requestFocus();
         }
       });
@@ -166,8 +181,12 @@ class _ChatConversationState extends State<ChatConversation> {
     setState(() => _expanded = false);
   }
 
+  void _stop() {
+    if (_canStop) widget.onStop?.call();
+  }
+
   void _sendExpanded() {
-    if (!widget.inputEnabled || widget.onStop != null) return;
+    if (!_canSend) return;
     final text = _draft.text.trim();
     if (text.isEmpty) return;
     if (widget.onSubmit != null) {
@@ -232,12 +251,15 @@ class _ChatConversationState extends State<ChatConversation> {
 
   @override
   Widget build(BuildContext context) {
-    final editor = ChatDraftField(
-      key: _editorKey,
-      controller: _draft,
-      focusNode: _draftFocus,
-      enabled: widget.inputEnabled,
-      expanded: _expanded,
+    final editor = ChatInputStateBuilder(
+      inputState: widget.inputState,
+      builder: (context, controls) => ChatDraftField(
+        key: _editorKey,
+        controller: _draft,
+        focusNode: _draftFocus,
+        enabled: controls?.inputEnabled ?? widget.inputEnabled,
+        expanded: _expanded,
+      ),
     );
     return Stack(
       fit: StackFit.expand,
@@ -255,23 +277,38 @@ class _ChatConversationState extends State<ChatConversation> {
           ),
         ),
         if (_expanded)
-          ChatExpandedDraftEditor(
-            editor: editor,
-            controller: _draft,
-            onClose: _closeEditor,
-            onSend:
-                widget.inputEnabled &&
-                    (widget.onSubmit != null || widget.onSend != null)
-                ? _sendExpanded
-                : null,
-            onStop: widget.onStop,
-            status: widget.status,
+          ChatInputStateBuilder(
+            inputState: widget.inputState,
+            builder: (context, _) => ChatExpandedDraftEditor(
+              editor: editor,
+              controller: _draft,
+              onClose: _closeEditor,
+              onSend: _canSend && (widget.onSubmit != null || widget.onSend != null)
+                  ? _sendExpanded
+                  : null,
+              onStop: _canStop && widget.onStop != null ? _stop : null,
+              status: widget.status,
+            ),
           ),
       ],
     );
   }
 
   Widget _buildTranscript(List<Widget> messages) {
+    final displayState = widget.displayState;
+    if (displayState != null) {
+      return ValueListenableBuilder<ChatDisplayState>(
+        valueListenable: displayState,
+        builder: (context, state, _) => _buildTranscriptContent(messages, state),
+      );
+    }
+    return _buildTranscriptContent(messages, null);
+  }
+
+  Widget _buildTranscriptContent(
+    List<Widget> messages,
+    ChatDisplayState? state,
+  ) {
     if (widget.searchOpen) {
       return ChatSearchTranscript(
         header: widget.header,
@@ -305,7 +342,7 @@ class _ChatConversationState extends State<ChatConversation> {
       latestRequest: _latestRequest,
       messages: messages,
       onImmersiveChanged: (value) {
-        if (!mounted || _draftFocus.hasFocus || widget.onStop != null) return;
+        if (!mounted || _draftFocus.hasFocus || _canStop) return;
         if (_immersiveReading != value) {
           setState(() => _immersiveReading = value);
         }
@@ -329,61 +366,78 @@ class _ChatConversationState extends State<ChatConversation> {
         ? _latestDialogue()
         : null;
     final wrap = widget.wrapTranscript;
+    final hud = widget.searchOpen || widget.bookmarkTarget != null
+        ? null
+        : const ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: 120),
+            child: SingleChildScrollView(
+              primary: false,
+              child: PluginSlotHost(slot: PluginSlotId.chatStatusHud),
+            ),
+          );
     Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
-      content = NyxGalgameStage(
-        header: widget.header,
-        speaker: turn.speakerLabel,
-        speakerAvatar: turn.isUser
-            ? PersonaAvatar(name: turn.speakerLabel, size: 40)
-            : CharacterPortrait(
-                name: turn.speakerLabel,
-                image: turn.portrait,
-                width: 40,
-                height: 40,
-                radius: 20,
-                canOpen: false,
-                showZoomIcon: false,
-              ),
-        text: turn.textAt(index),
-        compatibilityMessageKey: turn.compatibilityMessageKey,
-        isUser: turn.isUser,
-        isHidden: turn.isHidden,
-        isFolded: turn.isFolded,
-        isStreaming: turn.isStreaming,
-        reasoning:
-            turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
-            ? null
-            : turn.reasoning,
-        replyIndex: index,
-        replyCount: turn.replyCount,
-        onPreviousReply: _replyStep(turn, -1),
-        onNextReply: _replyStep(turn, 1),
-        greetingControls: turn.greetingControls,
-        onOpenBacklog: _openBacklog,
-        onEdit: turn.onEdit,
-        onContinue: turn.onContinue,
-        onCopy: turn.onCopy,
-        onMessageActions: () => turn.showContextSheet(context),
-        onReveal: turn.onReveal,
-        background: widget.stageBackground,
-        sprite: widget.stageSprite,
-        draft: _draft,
-        draftEditor: editor,
-        draftFocus: _draftFocus,
-        keepReplyOpen: _expanded || _draftFocus.hasFocus,
-        onExpandDraft: widget.allowExpand ? _openEditor : null,
-        onOpenActions: widget.onOpenActions,
-        onSend: widget.onSend,
-        onSubmit: widget.onSubmit == null ? null : _submit,
-        onStop: widget.onStop,
-        inputEnabled: widget.inputEnabled,
-        messageId: _turnId(turn),
-        status: widget.status,
-        statusLabel: turn.statusLabel,
-        pluginPanel: widget.pluginPanel,
-        bottomOverlay: widget.bottomOverlay,
+      content = ChatInputStateBuilder(
+        inputState: widget.inputState,
+        builder: (context, _) => NyxGalgameStage(
+          header: widget.header,
+          speaker: turn.speakerLabel,
+          speakerAvatar: turn.isUser
+              ? PersonaAvatar(name: turn.speakerLabel, size: 40)
+              : CharacterPortrait(
+                  name: turn.speakerLabel,
+                  image: turn.portrait,
+                  width: 40,
+                  height: 40,
+                  radius: 20,
+                  canOpen: false,
+                  showZoomIcon: false,
+                ),
+          text: turn.textAt(index),
+          compatibilityMessageKey: turn.compatibilityMessageKey,
+          isUser: turn.isUser,
+          isHidden: turn.isHidden,
+          isFolded: turn.isFolded,
+          isStreaming: turn.isStreaming,
+          reasoning:
+              turn.isUser || !turn.isStreaming || turn.isHidden || turn.isFolded
+              ? null
+              : turn.reasoning,
+          replyIndex: index,
+          replyCount: turn.replyCount,
+          onPreviousReply: _replyStep(turn, -1),
+          onNextReply: _replyStep(turn, 1),
+          greetingControls: turn.greetingControls,
+          onOpenBacklog: _openBacklog,
+          onEdit: turn.onEdit,
+          onContinue: turn.onContinue,
+          onCopy: turn.onCopy,
+          onMessageActions: () => turn.showContextSheet(context),
+          onReveal: turn.onReveal,
+          background: widget.stageBackground,
+          sprite: widget.stageSprite,
+          draft: _draft,
+          draftEditor: editor,
+          draftFocus: _draftFocus,
+          keepReplyOpen: _expanded || _draftFocus.hasFocus,
+          onExpandDraft: widget.allowExpand ? _openEditor : null,
+          onOpenActions: widget.onOpenActions,
+          onSend: _canSend ? widget.onSend : null,
+          onSubmit: _canSend && widget.onSubmit != null ? _submit : null,
+          onStop: _canStop && widget.onStop != null ? _stop : null,
+          inputEnabled: _inputEnabled,
+          messageId: _turnId(turn),
+          status: widget.status,
+          statusLabel: turn.statusLabel,
+          pluginPanel: hud == null
+              ? widget.pluginPanel
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [hud, ?widget.pluginPanel],
+                ),
+          bottomOverlay: widget.bottomOverlay,
+        ),
       );
     } else {
       final messages = [
@@ -400,11 +454,13 @@ class _ChatConversationState extends State<ChatConversation> {
           Column(
             children: [
               Expanded(child: _buildTranscript(messages)),
+              ?hud,
               ?widget.pluginPanel,
               widget.bottomOverlay ??
                   ChatComposer(
                     controller: _draft,
                     editor: editor,
+                    inputState: widget.inputState,
                     onExpand: widget.allowExpand ? _openEditor : null,
                     onOpenActions: widget.onOpenActions,
                     onSend: widget.onSend,
