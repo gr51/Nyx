@@ -9,6 +9,7 @@ import android.net.http.SslError
 import android.os.Message
 import android.view.View
 import android.webkit.*
+import app.nyx.nyx.webview.NyxWebViewCore
 import java.io.ByteArrayInputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,7 +34,6 @@ internal class KernelRootDocument {
 }
 
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
-@Suppress("DEPRECATION")
 internal fun configureKernelWebView(context: Context, view: WebView, document: KernelRootDocument,
     bridge: KernelJsonBridge, onFailure: (Boolean, Boolean?) -> Unit,
 ) {
@@ -41,28 +41,13 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
         // 拦截回调可能在 IO 线程：先同步撤销桥的文档资格，再让宿主在 UI 线程销毁。
         if (document.revoke() || rendererGone) onFailure(rendererGone, didCrash)
     }
+    NyxWebViewCore.applyLockedSettings(view)
     view.settings.apply {
         javaScriptEnabled = true // 仅运行本 APK 的固定 ES modules，不加载卡片或扩展源码。
-        allowFileAccess = false
-        allowContentAccess = false
-        allowFileAccessFromFileURLs = false
-        allowUniversalAccessFromFileURLs = false
-        blockNetworkLoads = true
         blockNetworkImage = true
         loadsImagesAutomatically = false
-        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        cacheMode = WebSettings.LOAD_NO_CACHE
-        domStorageEnabled = false
-        databaseEnabled = false
-        setGeolocationEnabled(false)
-        javaScriptCanOpenWindowsAutomatically = false
         setSupportMultipleWindows(true)
-        mediaPlaybackRequiresUserGesture = true
-        saveFormData = false
     }
-    // 不清理或改变其他 WebView 的全局 cookie、缓存、timer 或调试设置。
-    CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
-    view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
     view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     view.isFocusable = false
     view.isLongClickable = false
@@ -92,7 +77,7 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
         }
         override fun onShowCustomView(view: View, callback: CustomViewCallback) { callback.onCustomViewHidden() }
     }
-    view.webViewClient = object : WebViewClient() {
+    view.webViewClient = object : NyxWebViewCore.RendererAwareClient() {
         override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse {
             val name = document.asset(request)
             if (name == null) {
@@ -142,8 +127,8 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
             handler.cancel(); reject()
         }
         override fun onReceivedClientCertRequest(v: WebView, request: ClientCertRequest) { request.cancel(); reject() }
-        override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-            reject(rendererGone = true, didCrash = detail.didCrash()); return true
+        override fun onRendererGone(view: WebView, didCrash: Boolean) {
+            reject(rendererGone = true, didCrash = didCrash)
         }
     }
     // 此桥绝不复用到卡片 surface、iframe 或插件 WebView。
