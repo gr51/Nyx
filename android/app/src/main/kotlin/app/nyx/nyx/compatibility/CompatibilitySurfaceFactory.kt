@@ -10,20 +10,17 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import android.webkit.ConsoleMessage
-import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import app.nyx.nyx.webview.NyxWebViewCore
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
@@ -420,25 +417,11 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         scriptRelay = CompatibilityScriptRelay(main, channel, current, view) {
             !disposed && web === view && resources === current
         }
+        NyxWebViewCore.applyLockedSettings(view)
         view.settings.apply {
             javaScriptEnabled = true // 宿主始终为自有脚本；作者脚本仅在显式开启的不透明沙箱中执行。
-            allowFileAccess = false
-            allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
-            blockNetworkLoads = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            cacheMode = WebSettings.LOAD_NO_CACHE
-            domStorageEnabled = false
-            databaseEnabled = false
-            setGeolocationEnabled(false)
-            javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true)
-            mediaPlaybackRequiresUserGesture = true
-            saveFormData = false
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
-        view.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         view.setBackgroundColor(0)
         view.isHorizontalScrollBarEnabled = false
         view.overScrollMode = View.OVER_SCROLL_NEVER
@@ -491,7 +474,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 return true
             }
         }
-        view.webViewClient = object : WebViewClient() {
+        view.webViewClient = object : NyxWebViewCore.RendererAwareClient() {
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest) = current.serve(request)
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame || request.method != "GET" ||
@@ -511,12 +494,11 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, error: android.webkit.WebResourceResponse) {
                 if (v === web && resources === current && request.isForMainFrame) fail()
             }
-            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (v === web && resources === current) {
-                    trace(CompatibilityLifecycleEvent.RENDERER_GONE, detail.didCrash())
-                    fail("renderer_gone", rendererGone = true, didCrash = detail.didCrash())
+            override fun onRendererGone(view: WebView, didCrash: Boolean) {
+                if (view === web && resources === current) {
+                    trace(CompatibilityLifecycleEvent.RENDERER_GONE, didCrash)
+                    fail("renderer_gone", rendererGone = true, didCrash = didCrash)
                 }
-                return true
             }
         }
         // 不注册 addJavascriptInterface；没有可供任意子 frame 调用的原生桥。

@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.Message
 import android.webkit.*
 import android.widget.FrameLayout
+import app.nyx.nyx.webview.NyxWebViewCore
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.*
 import io.flutter.plugin.platform.PlatformView
@@ -93,25 +94,11 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
         fun rejectNavigation() { if (web === view) fail("navigation_denied") }
         resources = r
         web = view
+        NyxWebViewCore.applyLockedSettings(view)
         view.settings.apply {
             javaScriptEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            allowFileAccessFromFileURLs = false
-            allowUniversalAccessFromFileURLs = false
-            blockNetworkLoads = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            cacheMode = WebSettings.LOAD_NO_CACHE
-            domStorageEnabled = false
-            databaseEnabled = false
-            setGeolocationEnabled(false)
-            javaScriptCanOpenWindowsAutomatically = false
             setSupportMultipleWindows(true) // 新窗口只到 onCreateWindow，默认拒绝。
-            mediaPlaybackRequiresUserGesture = true
-            saveFormData = false
         }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
-        view.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         view.setBackgroundColor(0) // 透出会话面板底色，插件按上下文主题自行着色。
         view.isLongClickable = false
         view.setOnLongClickListener { true }
@@ -135,7 +122,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                 callback.onCustomViewHidden()
             }
         }
-        view.webViewClient = object : WebViewClient() {
+        view.webViewClient = object : NyxWebViewCore.RendererAwareClient() {
             override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest) = r.serve(request)
             // 无主帧及 header 信息的旧回调一律拒绝，不回退到系统网络栈。
             @Suppress("OVERRIDE_DEPRECATION")
@@ -173,9 +160,8 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                 request.cancel()
                 if (v === web) fail("load_failed")
             }
-            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                if (v === web) fail("renderer_gone", rendererGone = true)
-                return true
+            override fun onRendererGone(view: WebView, didCrash: Boolean) {
+                if (view === web) fail("renderer_gone", rendererGone = true)
             }
         }
         val messages = PluginJsonBridge(main) { m ->
