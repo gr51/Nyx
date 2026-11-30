@@ -46,6 +46,18 @@ final class PromptMacroVariableResolver implements MacroVariableResolver {
       case 'getvar':
       case 'getglobalvar':
         return current();
+      case 'get_chat_variable':
+      case 'get_global_variable':
+        // The base still owns scope access, metadata filtering and path reads.
+        // Only plain keys share the literal-key overlay; never alias paths.
+        final persisted = _base?.resolve(name, arguments);
+        if (persisted == null ||
+            key.startsWith(r'$') ||
+            key.contains(RegExp(r'[.\[\]\\]'))) {
+          return persisted;
+        }
+        return (name == 'get_global_variable' ? _global : _local)[key] ??
+            persisted;
       case 'setvar':
       case 'setglobalvar':
         return _set(values, key, arguments[1]) ? '' : null;
@@ -105,14 +117,17 @@ final class PromptMacroVariableResolver implements MacroVariableResolver {
     return result.isFinite ? _formatNumber(result) : null;
   }
 
-  static num? _number(String text) {
+  static double? _number(String text) {
     final clean = text.trim();
     if (clean.isEmpty) return 0;
-    final value = num.tryParse(clean);
+    // Match the store's IEEE-754 arithmetic instead of overflowing native ints.
+    final value = num.tryParse(clean)?.toDouble();
     return value != null && value.isFinite ? value : null;
   }
 
-  static String _formatNumber(num value) => value == value.truncateToDouble()
+  // Convert only safe integral values; larger finite doubles keep their value.
+  static String _formatNumber(double value) =>
+      value.abs() <= 0x1fffffffffffff && value == value.truncateToDouble()
       ? value.toInt().toString()
       : value.toString();
 
