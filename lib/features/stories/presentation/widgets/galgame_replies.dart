@@ -67,7 +67,23 @@ class GalgameReplySwipe extends StatefulWidget {
 }
 
 class _GalgameReplySwipeState extends State<GalgameReplySwipe> {
-  double _distance = 0;
+  double? _distance;
+
+  @override
+  void didUpdateWidget(GalgameReplySwipe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onPrevious != oldWidget.onPrevious ||
+        widget.onNext != oldWidget.onNext) {
+      // 同一舞台可复用到另一条消息，旧手势不能翻动新回复。
+      _distance = null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _distance = null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -76,18 +92,26 @@ class _GalgameReplySwipeState extends State<GalgameReplySwipe> {
     return GestureDetector(
       excludeFromSemantics: true,
       behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (_) => _distance = 0,
-      onHorizontalDragUpdate: (details) =>
-          _distance += details.primaryDelta ?? 0,
-      onHorizontalDragEnd: (_) {
-        final forward = direction == TextDirection.ltr ? -_distance : _distance;
-        if (forward >= 36 && widget.onNext != null) {
-          HapticFeedback.selectionClick();
-          widget.onNext!();
-        } else if (forward <= -36 && widget.onPrevious != null) {
-          HapticFeedback.selectionClick();
-          widget.onPrevious!();
+      onHorizontalDragDown: (_) => _distance = 0,
+      onHorizontalDragUpdate: (details) {
+        if (_distance case final distance?) {
+          _distance = distance + (details.primaryDelta ?? 0);
         }
+      },
+      onHorizontalDragCancel: () => _distance = null,
+      onHorizontalDragEnd: (_) {
+        final distance = _distance;
+        _distance = null;
+        if (distance == null) return;
+        final forward = direction == TextDirection.ltr ? -distance : distance;
+        final step = forward >= 36
+            ? widget.onNext
+            : forward <= -36
+            ? widget.onPrevious
+            : null;
+        if (step == null) return;
+        HapticFeedback.selectionClick();
+        step();
       },
       child: widget.child,
     );
