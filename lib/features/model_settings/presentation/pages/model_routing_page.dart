@@ -1,10 +1,10 @@
-// 组装跨供应商路由编辑，提供拖动和按钮排序以及显式手动模型选择。
+// 组装工坊路由编辑表单，说明选路策略并提供成员选择与排序。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/services/model_configuration_validation.dart';
 import '../view_models/model_routing_view_model.dart';
 import '../widgets/model_catalog_dialog.dart';
 import '../widgets/model_choices.dart';
@@ -122,26 +122,36 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                       onPressed: _model.saving ? null : _reload,
                       child: const Text('重新读取'),
                     ),
-                  const NyxFieldLabel('名称', required: true),
                   TextField(
                     key: const Key('routing-name'),
                     controller: _model.name,
                     focusNode: _nameFocus,
                     enabled: !_model.saving,
                     decoration: InputDecoration(
-                      hintText: '填写路由组名称',
+                      label: const Text('路由名称 *', semanticsLabel: '路由名称，必填'),
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
                       errorText: _model.nameError,
                       errorMaxLines: 4,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  const NyxFieldLabel('策略'),
                   DropdownButtonFormField<ModelRoutingStrategy>(
-                    key: ValueKey('routing-strategy-${_model.strategy.name}'),
+                    key: const Key('routing-strategy'),
                     initialValue: _model.strategy,
+                    isDense: false,
                     isExpanded: true,
                     borderRadius: BorderRadius.circular(14),
                     icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    decoration: InputDecoration(
+                      labelText: '路由策略',
+                      helperText: switch (_model.strategy) {
+                        ModelRoutingStrategy.manual => '点选下方要使用的模型。',
+                        ModelRoutingStrategy.roundRobin => '新回合按列表顺序轮换模型。',
+                        ModelRoutingStrategy.ordered =>
+                          '从首位开始，遇到限流或部分服务错误时依次尝试备用模型。',
+                      },
+                      helperMaxLines: 4,
+                    ),
                     items: [
                       for (final strategy in ModelRoutingStrategy.values)
                         DropdownMenuItem(
@@ -157,19 +167,20 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                   ),
                   if (_model.strategy == ModelRoutingStrategy.ordered) ...[
                     const SizedBox(height: 20),
-                    const NyxFieldLabel('最多请求'),
                     DropdownButtonFormField<int>(
-                      key: ValueKey(
-                        'routing-attempts-${_model.maxAttempts}-${_model.attemptsLimit}',
-                      ),
+                      key: const Key('routing-attempts'),
                       initialValue: _model.maxAttempts,
+                      isDense: false,
                       isExpanded: true,
                       borderRadius: BorderRadius.circular(14),
                       icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                      decoration: InputDecoration(
-                        errorText: _model.attemptsError,
+                      decoration: const InputDecoration(
+                        labelText: '最多请求次数',
+                        helperText: '含首次请求，备用请求也可能计费。',
+                        helperMaxLines: 4,
                         errorMaxLines: 4,
                       ),
+                      forceErrorText: _model.attemptsError,
                       items: [
                         for (var i = 1; i <= _model.attemptsLimit; i++)
                           DropdownMenuItem(value: i, child: Text('$i')),
@@ -180,65 +191,51 @@ class _ModelRoutingPageState extends State<ModelRoutingPage> {
                               if (value != null) _model.setMaxAttempts(value);
                             },
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Icon(
-                            Icons.info_outline_rounded,
-                            size: 15,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
+                  ],
+                  const SizedBox(height: 24),
+                  OverflowBar(
+                    alignment: MainAxisAlignment.spaceBetween,
+                    spacing: 8,
+                    overflowSpacing: 4,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 2,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              '路由成员',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '备用请求也可能计费',
-                            style: Theme.of(context).textTheme.bodySmall
+                          Text(
+                            '${_model.members.length}/${ModelConfigurationValidation.maxMembers}',
+                            semanticsLabel:
+                                '已添加 ${_model.members.length} 个模型，上限 ${ModelConfigurationValidation.maxMembers} 个',
+                            style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(
                                   color: Theme.of(context)
                                       .colorScheme
                                       .onSurfaceVariant,
                                 ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 24),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 2,
-                          children: [
-                            Text(
-                              '模型',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            Text(
-                              '${_model.members.length}/8',
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                          ],
-                        ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
                       TextButton.icon(
                         key: const Key('routing-add-members'),
-                        onPressed: _model.saving ? null : _add,
+                        onPressed: _model.saving ||
+                                _model.members.length >=
+                                    ModelConfigurationValidation.maxMembers
+                            ? null
+                            : _add,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size.square(
+                            kMinInteractiveDimension,
+                          ),
+                          visualDensity: VisualDensity.standard,
+                        ),
                         icon: const Icon(Icons.add_rounded, size: 18),
                         label: const Text('添加成员'),
                       ),

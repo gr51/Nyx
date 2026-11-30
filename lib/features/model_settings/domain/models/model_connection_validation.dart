@@ -1,6 +1,7 @@
 // 统一规范化模型连接字段与自定义请求参数，限制不安全配置并冻结参数。
 import 'model_connection.dart';
 import 'model_connection_failure.dart';
+import 'model_protocol.dart';
 import 'model_request_parameters_validation.dart';
 
 /// Validation shared by the form, encrypted persistence and model discovery.
@@ -73,9 +74,19 @@ abstract final class ModelConnectionValidation {
     }
   }
 
-  static Uri modelsUri(String baseUrl) {
+  static Uri modelsUri(
+    String baseUrl, {
+    ModelProtocol protocol = ModelProtocol.openAiChat,
+  }) {
     final normalized = normalizeBaseUrl(baseUrl);
-    return Uri.parse('$normalized/models');
+    final path = Uri.parse(normalized).path;
+    final version = switch (protocol) {
+      ModelProtocol.openAiChat => '',
+      ModelProtocol.anthropicMessages => path.endsWith('/v1') ? '' : '/v1',
+      ModelProtocol.geminiGenerateContent =>
+        path.endsWith('/v1beta') || path.endsWith('/v1') ? '' : '/v1beta',
+    };
+    return Uri.parse('$normalized$version/models');
   }
 
   /// Untrusted portable configurations cannot opt into local network access.

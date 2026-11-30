@@ -96,6 +96,7 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
   @override
   void dispose() {
     widget.provider?.removeListener(_changed);
+    widget.provider?.cancelCatalogFetch();
     _search.dispose();
     _manual.dispose();
     super.dispose();

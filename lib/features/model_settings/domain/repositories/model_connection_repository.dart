@@ -1,5 +1,6 @@
 // 定义模型配置目录的纯读取、版本化提交与显式模型发现接口。
 import '../models/model_configuration.dart';
+import '../models/model_protocol.dart';
 
 abstract interface class ModelConnectionRepository {
   /// Pure read; never resolves a group, advances rotation or accesses network.
@@ -15,6 +16,32 @@ abstract interface class ModelConnectionRepository {
   Future<List<String>> fetchModels({
     required String baseUrl,
     required String apiKey,
+    Map<String, String> headers = const {},
+  });
+}
+
+/// 按供应商协议发现模型，不影响仅提供通用目录的仓库。
+abstract interface class ModelProtocolCatalogRepository {
+  Future<List<String>> fetchModelsForProtocol({
+    required String baseUrl,
+    required String apiKey,
+    required ModelProtocol protocol,
+    Map<String, String> headers = const {},
+  });
+}
+
+/// 单次目录发现的独立生命周期；关闭会中止传输，且可重复调用。
+abstract interface class ModelCatalogRequest {
+  Future<List<String>> get result;
+  void close();
+}
+
+/// 可选的主动取消能力，保留原有仓库与协议目录接口的调用契约。
+abstract interface class ModelCancellableCatalogRepository {
+  ModelCatalogRequest startModelCatalog({
+    required String baseUrl,
+    required String apiKey,
+    required ModelProtocol protocol,
     Map<String, String> headers = const {},
   });
 }

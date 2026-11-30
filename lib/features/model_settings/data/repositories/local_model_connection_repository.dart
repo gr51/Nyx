@@ -3,11 +3,16 @@ import 'package:http/http.dart' as http;
 import 'package:nyx/core/platform/secure_value_store.dart';
 
 import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_protocol.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../services/model_catalog_client.dart';
 import '../services/model_configuration_store.dart';
 
-final class LocalModelConnectionRepository implements ModelContextBudgetReader {
+final class LocalModelConnectionRepository
+    implements
+        ModelContextBudgetReader,
+        ModelProtocolCatalogRepository,
+        ModelCancellableCatalogRepository {
   const LocalModelConnectionRepository({
     this._secureStore = const FlutterSecureValueStore(),
     this._clientFactory,
@@ -38,8 +43,34 @@ final class LocalModelConnectionRepository implements ModelContextBudgetReader {
     required String baseUrl,
     required String apiKey,
     Map<String, String> headers = const {},
+  }) => fetchModelsForProtocol(
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    protocol: ModelProtocol.openAiChat,
+    headers: headers,
+  );
+
+  @override
+  Future<List<String>> fetchModelsForProtocol({
+    required String baseUrl,
+    required String apiKey,
+    required ModelProtocol protocol,
+    Map<String, String> headers = const {},
+  }) => startModelCatalog(
+    baseUrl: baseUrl,
+    apiKey: apiKey,
+    headers: headers,
+    protocol: protocol,
+  ).result;
+
+  @override
+  ModelCatalogRequest startModelCatalog({
+    required String baseUrl,
+    required String apiKey,
+    required ModelProtocol protocol,
+    Map<String, String> headers = const {},
   }) => ModelCatalogClient(
     clientFactory: _clientFactory,
     requestTimeout: _requestTimeout,
-  ).fetch(baseUrl: baseUrl, apiKey: apiKey, headers: headers);
+  ).start(baseUrl: baseUrl, apiKey: apiKey, headers: headers, protocol: protocol);
 }

@@ -93,6 +93,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
   ModelRequestParametersFailureKind? _extraBodyErrorKind;
   int _endpointRevision = 0;
   int? _fetchingRevision;
+  Object? _catalogFetchToken;
+  ModelCatalogRequest? _catalogRequest;
   bool _disposed = false, _assigning = false, _saving = false, _showKey = false;
   String? nameError,
       addressError,
@@ -156,18 +158,14 @@ final class ModelProviderViewModel extends ChangeNotifier {
     _target = _base.currentTarget;
     _original = _last = _input;
     _originalModels = [..._modelIds];
-    _endpointRevision++;
-    _catalog = null;
-    catalogError = null;
+    _invalidateCatalog();
     _assigning = false;
   }
 
   void _edit() {
     if (_disposed || _assigning || _last == _input) return;
     if (_last.$2 != baseUrl.text || _last.$3 != apiKey.text) {
-      _endpointRevision++;
-      _catalog = null;
-      catalogError = null;
+      _invalidateCatalog();
     }
     nameError = addressError = keyError = saveError = null;
     _last = _input;
@@ -207,9 +205,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
   void setProtocol(ModelProtocol value) {
     if (_disposed || saving || _protocol == value) return;
     _protocol = value;
-    _endpointRevision++;
-    _catalog = null;
-    catalogError = null;
+    _invalidateCatalog();
     saveError = null;
     notifyListeners();
   }
@@ -245,9 +241,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
         _modelIds = merged.toList();
       }
     }
-    _endpointRevision++;
-    _catalog = null;
-    catalogError = null;
+    _invalidateCatalog();
     nameError = addressError = modelsError = saveError = null;
     _last = _input;
     _assigning = false;
@@ -271,8 +265,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       final normalized = ModelRequestParametersValidation.normalizeHeaders(next);
       if (!_sameHeaders(_headers, normalized)) {
         _headers = normalized;
-        _endpointRevision++;
-        _catalog = null;
+        _invalidateCatalog();
       }
       _headerErrorKind = null;
       catalogError = null;
@@ -430,6 +423,36 @@ final class ModelProviderViewModel extends ChangeNotifier {
     return address == null || key == null ? null : (address, key);
   }
 
+  void _cancelCatalogRequest() {
+    final request = _catalogRequest;
+    _catalogRequest = null;
+    _catalogFetchToken = null;
+    _fetchingRevision = null;
+    _closeCatalogRequest(request);
+  }
+
+  static void _closeCatalogRequest(ModelCatalogRequest? request) {
+    try {
+      request?.close();
+    } catch (_) {
+      // 仓库清理异常可能带凭据，不用于界面反馈。
+    }
+  }
+
+  void _invalidateCatalog() {
+    _cancelCatalogRequest();
+    _endpointRevision++;
+    _catalog = null;
+    catalogError = null;
+  }
+
+  /// 目录选择器关闭时可取消当前请求，已取得的目录保留供下次打开。
+  void cancelCatalogFetch() {
+    if (_disposed || _catalogFetchToken == null) return;
+    _cancelCatalogRequest();
+    notifyListeners();
+  }
+
   Future<void> fetchModels({bool refresh = false}) async {
     if (_disposed || saving || fetching || (!refresh && hasCatalog)) return;
     if (_headerErrorKind != null) {
@@ -444,20 +467,57 @@ final class ModelProviderViewModel extends ChangeNotifier {
       return;
     }
     final revision = _endpointRevision;
+    final protocol = _protocol;
+    final headers = Map<String, String>.of(_headers);
+    final catalog = repository;
+    final token = Object();
+    _catalogFetchToken = token;
     _fetchingRevision = revision;
     catalogError = null;
     notifyListeners();
+    bool current() =>
+        !_disposed &&
+        identical(_catalogFetchToken, token) &&
+        revision == _endpointRevision;
+    ModelCatalogRequest? request;
     try {
-      final items = await repository.fetchModels(
-        baseUrl: endpoint.$1,
-        apiKey: endpoint.$2,
-        headers: _headers,
-      );
-      if (!_disposed && revision == _endpointRevision) {
+      // 通知监听器可能同步修改连接或关闭页面，此时不再发出请求。
+      if (!current()) return;
+      final Future<List<String>> pending;
+      if (catalog is ModelCancellableCatalogRepository) {
+        request = (catalog as ModelCancellableCatalogRepository).startModelCatalog(
+          baseUrl: endpoint.$1,
+          apiKey: endpoint.$2,
+          protocol: protocol,
+          headers: headers,
+        );
+        if (current()) {
+          _catalogRequest = request;
+        } else {
+          _closeCatalogRequest(request);
+        }
+        pending = request.result;
+      } else if (catalog is ModelProtocolCatalogRepository) {
+        pending = (catalog as ModelProtocolCatalogRepository)
+            .fetchModelsForProtocol(
+              baseUrl: endpoint.$1,
+              apiKey: endpoint.$2,
+              protocol: protocol,
+              headers: headers,
+            );
+      } else {
+        pending = catalog.fetchModels(
+          baseUrl: endpoint.$1,
+          apiKey: endpoint.$2,
+          headers: headers,
+        );
+      }
+      final items = await pending;
+      if (current()) {
         _catalog = List.unmodifiable(items);
       }
     } catch (error) {
-      if (!_disposed && revision == _endpointRevision) {
+      if (current()) {
         catalogError =
             (error is ModelConnectionFailure
                     ? error
@@ -467,7 +527,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
                 .message;
       }
     } finally {
-      if (!_disposed && _fetchingRevision == revision) {
+      if (identical(_catalogRequest, request)) _catalogRequest = null;
+      _closeCatalogRequest(request);
+      if (current()) {
+        _catalogFetchToken = null;
         _fetchingRevision = null;
         notifyListeners();
       }
@@ -598,6 +661,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _cancelCatalogRequest();
     name.dispose();
     baseUrl.dispose();
     apiKey.dispose();

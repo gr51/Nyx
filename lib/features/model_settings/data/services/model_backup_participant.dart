@@ -1,4 +1,4 @@
-// 生成无凭据模型快照，并通过现有串行提交路径恢复及回滚加密配置。
+// 生成无凭据模型备份，并协调加密配置的发布、持久回滚和终态清理。
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -8,9 +8,12 @@ import 'package:nyx/features/backup/domain/backup_failure.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_usage.dart';
 import '../../domain/models/model_configuration.dart';
+import '../../domain/models/model_configuration_failure.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
 import 'model_configuration_exchange.dart';
+import 'model_configuration_mapper.dart';
+import 'model_configuration_revision.dart';
 import 'model_configuration_store.dart';
 
 final class ModelBackupParticipant implements BackupSectionParticipant {
@@ -105,6 +108,22 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
     }
   }
 
+  /// 调用方先持久记录发布意图，再暂存并发布模型配置。
+  Future<void> publishRecoverable(
+    ModelConfiguration backup,
+    String transactionId,
+  ) => store.publishRecovery(
+    transactionId,
+    (previous) => retainCredentials(backup, previous),
+  );
+
+  Future<void> recoverRollback(String transactionId) =>
+      store.rollbackRecovery(transactionId);
+
+  /// 提交或回滚决议持久化后，释放安全存储中的快照。
+  Future<void> finalizeRecovery(String transactionId) =>
+      store.clearRecovery(transactionId);
+
   /// Applies already decoded credential-free backup bytes through the normal
   /// serial store and returns a revision-checked rollback handle.
   Future<BackupCommit> replaceConfiguration(ModelConfiguration backup) async {
@@ -121,19 +140,27 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
   ) async {
     final previous = await store.load();
     final desired = retainCredentials(backup, previous);
-    final commit = _ModelCommit(store, previous);
+    final expected = ModelConfigurationRevision.next(desired, previous);
     try {
-      await store.commit(desired, expectedRevision: previous.revision);
+      final published = await store.commit(
+        desired,
+        expectedRevision: previous.revision,
+      );
+      return _ModelCommit(store, previous, published);
     } catch (error, stackTrace) {
+      if (error is! ModelConfigurationFailure ||
+          error.kind != ModelConfigurationFailureKind.save) {
+        Error.throwWithStackTrace(error, stackTrace);
+      }
+      // 写入确认失败时只回滚本次预期版本，不能覆盖排队期间产生的新配置。
+      final commit = _ModelCommit(store, previous, expected);
       try {
-        // A failed acknowledgement may still have reached encrypted storage.
         await commit.rollback();
       } catch (_) {
         throw BackupCommitFailure(commit);
       }
       Error.throwWithStackTrace(error, stackTrace);
     }
-    return commit;
   }
   @override
   Future<BackupSectionUsage> measure() async => BackupSectionUsage(section: section, entryCount: 1, byteCount: (await snapshot()).length);
@@ -143,14 +170,62 @@ Future<List<int>> _encodeSnapshot(ModelConfiguration configuration) =>
     Isolate.run(() => utf8.encode(ModelConfigurationExchange.encodeBackup(configuration)));
 
 final class _ModelCommit implements BackupCommit {
-  const _ModelCommit(this.store, this.previous);
+  _ModelCommit(
+    this.store,
+    ModelConfiguration previous,
+    ModelConfiguration published,
+  ) : _snapshots = (previous: previous, published: published);
+
   final ModelConfigurationStore store;
-  final ModelConfiguration previous;
+  ({ModelConfiguration previous, ModelConfiguration published})? _snapshots;
+  Future<void>? _rollbackAttempt;
+  bool _rollbackDecided = false;
+  bool _rollingBack = false;
+
   @override
-  Future<void> rollback() async {
-    final current = await store.load();
-    await store.commit(previous, expectedRevision: current.revision);
+  Future<void> rollback() {
+    final snapshots = _snapshots;
+    if (snapshots == null) return Future<void>.value();
+    if (_rollingBack) return _rollbackAttempt!;
+    // 在首次异步读取前锁定回滚方向；失败后允许重试，但不能改作提交。
+    _rollbackDecided = true;
+    _rollingBack = true;
+    return _rollbackAttempt = _rollback(
+      snapshots.previous,
+      snapshots.published,
+    ).whenComplete(() {
+      _rollingBack = false;
+    });
   }
+
+  Future<void> _rollback(
+    ModelConfiguration previous,
+    ModelConfiguration published,
+  ) async {
+    final current = await store.load();
+    final record = ModelConfigurationMapper.encode(current);
+    if (record == ModelConfigurationMapper.encode(previous) ||
+        record == ModelConfigurationMapper.encode(
+          ModelConfigurationRevision.next(previous, published),
+        )) {
+      // 发布尚未落盘，或上次回滚已落盘但确认失败，均不重复写入。
+      _snapshots = null;
+      return;
+    }
+    if (record != ModelConfigurationMapper.encode(published)) {
+      throw const ModelConfigurationFailure(
+        ModelConfigurationFailureKind.conflict,
+      );
+    }
+    await store.commit(previous, expectedRevision: published.revision);
+    _snapshots = null;
+  }
+
   @override
-  Future<void> finalizeCommit() async {}
+  Future<void> finalizeCommit() {
+    if (_rollbackDecided) return _rollbackAttempt!;
+    // 提交决议同步生效并释放含凭据的内存快照，后续回滚成为空操作。
+    _snapshots = null;
+    return Future<void>.value();
+  }
 }

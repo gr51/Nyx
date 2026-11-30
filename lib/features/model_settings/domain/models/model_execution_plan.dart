@@ -1,4 +1,7 @@
-// 冻结一次发送的目标与具体连接候选，后续配置改动不重定向该请求。
+// 冻结一次发送的连接候选及匹配的精确世界书分词器，避免后续配置改动重定向请求。
+import 'package:nyx/features/chat_resources/domain/services/worldbook_tokenizer.dart';
+
+import '../services/model_worldbook_tokenizers.dart';
 import 'model_connection.dart';
 import 'model_connection_validation.dart';
 import 'model_reference.dart';
@@ -9,9 +12,23 @@ final class ModelExecutionCandidate {
   const ModelExecutionCandidate({
     required this.reference,
     required this.connection,
+    this.tokenizerBinding,
   });
   final ModelReference reference;
   final ModelConnection connection;
+
+  /// 仅属于该候选的运行期绑定，不进入配置、会话持久化或脚本协议。
+  final ModelWorldbookTokenizerBinding? tokenizerBinding;
+
+  /// null 明确表示该实际连接未支持精确世界书 token budget。
+  /// 手动构造或复制候选也必须重新匹配完整连接，禁止复用其他模型的计数器。
+  WorldbookTokenizer? get worldbookTokenizer {
+    final binding = tokenizerBinding;
+    return binding != null && binding.matches(reference, connection)
+        ? binding
+        : null;
+  }
+
   @override
   String toString() => 'ModelExecutionCandidate(<redacted>)';
 }
@@ -31,6 +48,7 @@ final class ModelExecutionPlan {
              connection: ModelConnectionValidation.normalize(
                candidate.connection,
              ),
+             tokenizerBinding: candidate.tokenizerBinding,
            ),
        ]);
   final ModelTarget target;
