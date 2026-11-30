@@ -1058,7 +1058,18 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final assets = await assetsFuture;
     await worldbookFuture;
     await storageFuture;
-    final backgroundScriptSet = await scriptsFuture;
+    CompatibilityBackgroundScriptSet? backgroundScriptSet;
+    try {
+      backgroundScriptSet = await scriptsFuture;
+    } on CompatibilityException catch (error) {
+      if (scriptHost != null && identical(_scriptHost, scriptHost)) {
+        _pauseScriptHost();
+      }
+      if (mounted && current() && _activation == activation) {
+        setState(() => _failure = error.issue);
+      }
+      return;
+    }
     final projection = _projection;
     if (!current() || projection == null || _surface != null) {
       scriptHost?.dispose();
@@ -1174,22 +1185,18 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     } catch (_) {
       return CompatibilityBackgroundScriptSet(const []);
     }
-    try {
-      return CompatibilityBackgroundScriptSet([
-        for (final script in inventory.scripts)
-          if (script.effectivelyEnabled)
-            CompatibilityBackgroundScript(
-              id: script.identity.externalId,
-              content: script.content,
-              initialData: switch (script.metadata['data']) {
-                Map<String, Object?> data => data,
-                _ => const <String, Object?>{},
-              },
-            ),
-      ]);
-    } on CompatibilityException {
-      return CompatibilityBackgroundScriptSet(const []);
-    }
+    return CompatibilityBackgroundScriptSet([
+      for (final script in inventory.scripts)
+        if (script.effectivelyEnabled)
+          CompatibilityBackgroundScript(
+            id: script.identity.externalId,
+            content: script.content,
+            initialData: switch (script.metadata['data']) {
+              Map<String, Object?> data => data,
+              _ => const <String, Object?>{},
+            },
+          ),
+    ]);
   }
 
   bool _ownsAction(ChatSession session, CompatibilityAction action) {
