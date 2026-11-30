@@ -55,29 +55,33 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     return true;
   }
 
-  var totalExamples = 0;
+  // 对完整逻辑历史求值一次；候选布局只删传输消息，不重新抽随机值或执行宏。
+  PreparedPresetRequest prepare({bool includeExampleHeading = true}) =>
+      preparePresetRequest(
+        preset: preset,
+        character: character,
+        history: history,
+        macros: macros,
+        persona: persona,
+        sessionNote: sessionNote,
+        characterOverrides: characterOverrides,
+        lore: lore,
+        memoryNote: memoryNote,
+        extraNotes: extraNotes,
+        extraSystemText: extraSystemText,
+        templateVariables: templateVariables,
+        variables: variables,
+        includeExampleHeading: includeExampleHeading,
+      );
+  final prepared = prepare();
+  final totalExamples = prepared.exampleBlockCount;
+  PreparedPresetRequest? withoutExampleHeading;
   List<ChatMessage> build(List<ChatMessage> slice, {int? keepExamples}) {
-    final assembled = assemblePresetRequest(
-      preset: preset,
-      character: character,
-      history: slice,
-      macros: macros,
-      persona: persona,
-      sessionNote: sessionNote,
-      characterOverrides: characterOverrides,
-      lore: lore,
-      memoryNote: memoryNote,
-      extraNotes: extraNotes,
-      extraSystemText: extraSystemText,
-      templateVariables: templateVariables,
-      variables: variables,
-      exampleBlockLimit: keepExamples,
-      onExampleBlockCount: keepExamples == null
-          ? (count) {
-              totalExamples = count;
-            }
-          : null,
-    );
+    // 零示例是独立语义变体：不执行不会发送的标题，之后仍只做冻结布局。
+    final source = keepExamples == 0 && totalExamples > 0
+        ? (withoutExampleHeading ??= prepare(includeExampleHeading: false))
+        : prepared;
+    final assembled = source.layout(slice, keepExamples);
     return trailing.isEmpty ? assembled : [...assembled, ...trailing];
   }
 

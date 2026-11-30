@@ -45,13 +45,53 @@ List<ChatMessage> assemblePresetRequest({
   int? exampleBlockLimit,
   void Function(int count)? onExampleBlockCount,
 }) {
+  final prepared = preparePresetRequest(
+    preset: preset,
+    character: character,
+    history: history,
+    macros: macros,
+    persona: persona,
+    sessionNote: sessionNote,
+    characterOverrides: characterOverrides,
+    lore: lore,
+    memoryNote: memoryNote,
+    extraNotes: extraNotes,
+    extraSystemText: extraSystemText,
+    templateVariables: templateVariables,
+    variables: variables,
+    examplesOverride: examplesOverride,
+    includeExampleHeading: exampleBlockLimit == null || exampleBlockLimit > 0,
+  );
+  onExampleBlockCount?.call(prepared.exampleBlockCount);
+  return prepared.layout(history, exampleBlockLimit);
+}
+
+/// Fully evaluates one request against its unpruned logical history. Budget
+/// candidates only replace transmitted history/example blocks; macro values,
+/// random choices, and temporary variable writes remain frozen across them.
+PreparedPresetRequest preparePresetRequest({
+  required Preset preset,
+  required CharacterCard character,
+  required List<ChatMessage> history,
+  MacroContext? macros,
+  Persona? persona,
+  ChatSessionNote sessionNote = const ChatSessionNote(),
+  ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides(),
+  ActivatedLore lore = const ActivatedLore.none(),
+  DepthNote? memoryNote,
+  List<DepthNote> extraNotes = const [],
+  String? extraSystemText,
+  Map<String, Object?>? templateVariables,
+  MacroVariableResolver? variables,
+  List<String>? examplesOverride,
+  bool includeExampleHeading = true,
+}) {
   final context = withHistoryMacros(
     macros ?? characterMacros(character),
     history,
   );
   final outlets = lore.outletValues;
-  // 预设的 setvar/addvar 是顺序装配的一部分，不授予持久化写权限。
-  // 每次预算重拼都从只读基线重建，避免累加值随候选请求次数变化。
+  // 每个装配变体持有独立覆盖层；候选布局不重复求值或写入持久化存储。
   final promptVariables = PromptMacroVariableResolver(variables);
   String expand(String text) => expandMacros(
     text,
@@ -99,31 +139,35 @@ List<ChatMessage> assemblePresetRequest({
   final notes = <DepthNote>[];
   final before = <_Part>[];
   final after = <_Part>[];
+  final exampleParts = <_Part>[];
+  var examplePosition = -1;
+  var exampleBeforeHistory = false;
+  var exampleBlockCount = 0;
+  var newChat = '';
   var parts = before;
   for (final prompt in prompts) {
     switch (prompt.slot) {
       case PresetSlot.history:
+        newChat = expand(preset.newChatPrompt);
         parts = after;
       case PresetSlot.examples:
-        final heading = expand(preset.newExampleChatPrompt);
-        final blocks =
-            examplesOverride ??
-            [
-              ...lore.examplesTop.expand(exampleBlocks),
-              ...exampleBlocks(expand(character.messageExample)),
-              ...lore.examplesBottom.expand(exampleBlocks),
-            ];
-        onExampleBlockCount?.call(blocks.length);
-        // 在此槽位按顺序求值后才裁剪，不能在预设赋值前单独展开示例。
-        final selected = exampleBlockLimit == null
-            ? blocks
-            : blocks.take(exampleBlockLimit < 0 ? 0 : exampleBlockLimit);
-        for (final block in selected) {
-          parts.add((
-            role: messageRole(prompt.role),
-            text: heading.isEmpty ? block : '$heading\n$block',
-            joins: false,
-          ));
+        examplePosition = parts.length;
+        exampleBeforeHistory = identical(parts, before);
+        final blocks = examplesOverride ?? [
+          ...lore.examplesTop.expand(exampleBlocks),
+          ...exampleBlocks(expand(character.messageExample)),
+          ...lore.examplesBottom.expand(exampleBlocks),
+        ];
+        exampleBlockCount = blocks.length;
+        if (blocks.isNotEmpty && includeExampleHeading) {
+          final heading = expand(preset.newExampleChatPrompt);
+          for (final block in blocks) {
+            exampleParts.add((
+              role: messageRole(prompt.role),
+              text: heading.isEmpty ? block : '$heading\n$block',
+              joins: false,
+            ));
+          }
         }
       default:
         final text = textOf(prompt);
@@ -151,23 +195,41 @@ List<ChatMessage> assemblePresetRequest({
       extraNotes: extraNotes,
     ),
   );
-  final newChat = expand(preset.newChatPrompt);
-  final sequence = [
-    ...before,
-    // 外部贡献已经完成格式化，不能再次执行宏或模板。
-    if (extraSystemText != null && extraSystemText.trim().isNotEmpty)
-      (role: ChatMessageRole.system, text: extraSystemText, joins: true),
-    // Marks where the real conversation begins; never merged into a neighbour.
-    if (newChat.isNotEmpty)
-      (role: ChatMessageRole.system, text: newChat, joins: false),
-    for (final message in injectAtDepth(history, notes))
-      (role: message.role, text: message.content, joins: true),
-    ...after,
-  ];
-  return List.unmodifiable(
-    preset.squashSystemMessages ? _squashed(sequence) : sequence.map(_message),
+
+  return (
+    exampleBlockCount: exampleBlockCount,
+    layout: (List<ChatMessage> candidateHistory, [int? keepExamples]) {
+      final selectedExamples = keepExamples == null
+          ? exampleParts
+          : exampleParts.take(keepExamples < 0 ? 0 : keepExamples).toList();
+      final leading = <_Part>[...before];
+      final trailing = <_Part>[...after];
+      if (examplePosition >= 0) {
+        final destination = exampleBeforeHistory ? leading : trailing;
+        destination.insertAll(examplePosition, selectedExamples);
+      }
+      final sequence = <_Part>[
+        ...leading,
+        // 外部贡献已经完成格式化，不能再次执行宏或模板。
+        if (extraSystemText != null && extraSystemText.trim().isNotEmpty)
+          (role: ChatMessageRole.system, text: extraSystemText, joins: true),
+        if (newChat.isNotEmpty)
+          (role: ChatMessageRole.system, text: newChat, joins: false),
+        for (final message in injectAtDepth(candidateHistory, notes))
+          (role: message.role, text: message.content, joins: true),
+        ...trailing,
+      ];
+      return List.unmodifiable(
+        preset.squashSystemMessages ? _squashed(sequence) : sequence.map(_message),
+      );
+    },
   );
 }
+
+typedef PreparedPresetRequest = ({
+  int exampleBlockCount,
+  List<ChatMessage> Function(List<ChatMessage>, [int?]) layout,
+});
 
 /// Joins neighbouring system messages with a line break.
 Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {
