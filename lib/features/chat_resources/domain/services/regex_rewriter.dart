@@ -204,39 +204,50 @@ final class RegexRewriter {
     final template = literalReplacement
         ? replacement
         : replacement.replaceAll(_wholeMatch, r'$0');
-    final output = StringBuffer();
+    final output = _RewriteBuffer();
     var index = 0;
     for (final hit in hits) {
-      var piece = literalReplacement
-          ? template
-          : template.replaceAllMapped(_reference, (reference) {
-              final number = reference[1];
-              final captured = number == null
-                  ? hit.named[reference[2]]
-                  : _numbered(hit, number);
-              if (captured == null) return '';
-              return trims.fold(
-                captured,
-                (value, trim) => value.replaceAll(trim, ''),
-              );
-            });
-      // After the groups are in, so what was captured may hold macros too.
-      if (macros != null && !literalReplacement) {
-        piece = expandMacros(piece, macros);
+      output.writeSlice(text, index, hit.start);
+      if (literalReplacement) {
+        output.write(template);
+      } else if (macros == null) {
+        _writeGroups(output, template, hit, trims);
+      } else {
+        // Macros can shrink a piece to fit the remaining output budget, but
+        // expandMacros leaves inputs above the full limit unchanged.
+        final piece = _RewriteBuffer();
+        _writeGroups(piece, template, hit, trims);
+        output.write(expandMacros(piece.toString(), macros));
       }
-      output
-        ..write(text.substring(index, hit.start))
-        ..write(piece);
       index = hit.end;
-      if (output.length > maxResultLength) {
-        throw const RegexFailure(RegexFailureKind.tooLarge);
-      }
     }
-    output.write(text.substring(index));
-    if (output.length > maxResultLength) {
-      throw const RegexFailure(RegexFailureKind.tooLarge);
-    }
+    output.writeSlice(text, index, text.length);
     return output.toString();
+  }
+
+  static void _writeGroups(
+    _RewriteBuffer output,
+    String template,
+    RegexHit hit,
+    List<String> trims,
+  ) {
+    var index = 0;
+    for (final reference in _reference.allMatches(template)) {
+      output.writeSlice(template, index, reference.start);
+      final number = reference[1];
+      final captured = number == null
+          ? hit.named[reference[2]]
+          : _numbered(hit, number);
+      if (captured != null) {
+        final trimmed = trims.fold(
+          captured,
+          (value, trim) => value.replaceAll(trim, ''),
+        );
+        output.write(trimmed);
+      }
+      index = reference.end;
+    }
+    output.writeSlice(template, index, template.length);
   }
 
   static String? _numbered(RegexHit hit, String number) {
@@ -245,4 +256,28 @@ final class RegexRewriter {
         ? null
         : hit.groups[index];
   }
+}
+
+/// Checks the budget before copying a slice or appending a capture.
+final class _RewriteBuffer {
+  final _buffer = StringBuffer();
+
+  void write(String value) {
+    _requireRoom(value.length);
+    _buffer.write(value);
+  }
+
+  void writeSlice(String source, int start, int end) {
+    _requireRoom(end - start);
+    if (start != end) _buffer.write(source.substring(start, end));
+  }
+
+  void _requireRoom(int length) {
+    if (length > RegexRewriter.maxResultLength - _buffer.length) {
+      throw const RegexFailure(RegexFailureKind.tooLarge);
+    }
+  }
+
+  @override
+  String toString() => _buffer.toString();
 }
