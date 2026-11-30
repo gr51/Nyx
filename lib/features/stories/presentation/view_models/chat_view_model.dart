@@ -87,7 +87,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
-import '../../domain/services/chat_session_fork.dart';
+import 'chat_branch_controller.dart';
 import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
@@ -2493,30 +2493,24 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
-  bool canForkMessage(ChatMessageTarget target) =>
-      target.part == ChatMessagePart.assistant &&
-      target.turn != null &&
-      identical(target.turn, currentSession?.turns.lastOrNull) &&
-      isMessageCurrent(target) &&
-      canForkTail(currentSession!.snapshot(), target.turn!.id);
+  late final _branches = ChatBranchController(
+    currentSession: () => currentSession,
+    isMessageCurrent: isMessageCurrent,
+    nextId: _catalog.nextId,
+    accept: (token, snapshot, {required int expectedRevision}) =>
+        _acceptNewSession(
+          token,
+          snapshot,
+          expectedRevision: expectedRevision,
+          useLatestCharacter: false,
+        ),
+  );
 
-  Future<bool> forkMessage(ChatMessageTarget target) async {
-    if (!canForkMessage(target)) return false;
-    final source = currentSession!.snapshot();
-    final fork = forkChatSession(
-      source,
-      turnId: target.turn!.id,
-      nextId: _catalog.nextId,
-      now: DateTime.now().toUtc(),
-    );
-    if (fork == null) return false;
-    return _acceptNewSession(
-      target.session,
-      fork,
-      expectedRevision: source.revision,
-      useLatestCharacter: false,
-    );
-  }
+  bool canForkMessage(ChatMessageTarget target) =>
+      _branches.canForkMessage(target);
+
+  Future<bool> forkMessage(ChatMessageTarget target) =>
+      _branches.forkMessage(target);
 
   Future<bool> importSession(
     ChatSessionSettingsToken token,
