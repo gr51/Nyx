@@ -1,11 +1,22 @@
-// 展示本地请求与估算 Token 用量统计及原生自绘按日柱状图，绝不包含对话正文或凭据。
+// 展示本地请求与服务商报告的 Token 用量，提供按日柱状图与读屏汇总。
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
+import 'package:nyx/features/usage_stats/presentation/view_models/usage_stats_view_model.dart';
+
+// 汇总不保留各字段的缺报数；不完整汇总中的零不能确认为实际零。
+String _reportedCountLabel(
+  UsageTotals usage,
+  int count,
+  String Function(int) format,
+) => count > 0 || usage.completeUsageCount == usage.requestCount
+    ? format(count)
+    : '未确认';
 
 class UsageStatsPage extends StatefulWidget {
   const UsageStatsPage({super.key, required this.repository});
@@ -17,38 +28,31 @@ class UsageStatsPage extends StatefulWidget {
 }
 
 class _UsageStatsPageState extends State<UsageStatsPage> {
-  UsagePeriod _period = UsagePeriod.last7Days;
-  UsageSummary? _summary;
-  bool _loading = true;
-  String? _error;
-  int _loadRevision = 0;
+  late final UsageStatsViewModel _model;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_load());
+    _model = UsageStatsViewModel(repository: widget.repository);
+    _model.addListener(_onModelChanged);
+    unawaited(_model.load());
   }
 
-  Future<void> _load() async {
-    final revision = ++_loadRevision;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final summary = await widget.repository.summarize(period: _period);
-      if (!mounted || revision != _loadRevision) return;
-      setState(() {
-        _summary = summary;
-        _loading = false;
-      });
-    } catch (_) {
-      if (!mounted || revision != _loadRevision) return;
-      setState(() {
-        _loading = false;
-        _error = '读取失败，请重试';
-      });
+  @override
+  void didUpdateWidget(covariant UsageStatsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.repository, widget.repository)) {
+      _model.replaceRepository(widget.repository);
     }
+  }
+
+  void _onModelChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _model.removeListener(_onModelChanged);
+    _model.dispose();
+    super.dispose();
   }
 
   String _periodLabel(UsagePeriod period) => switch (period) {
@@ -74,7 +78,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final summary = _summary;
+    final summary = _model.summary;
     return NyxPageScaffold(
       title: '用量统计',
       body: ListView(
@@ -92,20 +96,18 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                     label: Text(_periodLabel(period)),
                   ),
               ],
-              selected: {_period},
-              onSelectionChanged: (selection) {
-                setState(() => _period = selection.first);
-                unawaited(_load());
-              },
+              selected: {_model.period},
+              onSelectionChanged: (selection) =>
+                  _model.selectPeriod(selection.first),
             ),
           ),
           const SizedBox(height: 16),
-          if (_loading)
+          if (_model.loading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 40),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null)
+          else if (_model.error != null)
             Card(
               color: colors.errorContainer,
               child: Padding(
@@ -114,13 +116,13 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                   children: [
                     Expanded(
                       child: Text(
-                        _error!,
+                        _model.error!,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onErrorContainer,
                         ),
                       ),
                     ),
-                    TextButton(onPressed: _load, child: const Text('重试')),
+                    TextButton(onPressed: _model.load, child: const Text('重试')),
                   ],
                 ),
               ),
@@ -136,12 +138,14 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                         '成功率 ${(summary.successRate * 100).toStringAsFixed(0)}%',
                   ),
                   _MetricCard(
-                    title: '估算 Token',
-                    value: _formatCount(
-                      summary.inputTokens + summary.outputTokens,
+                    title: '已报告 Token',
+                    value: _reportedCountLabel(
+                      summary,
+                      summary.reportedTotalTokens,
+                      _formatCount,
                     ),
                     subtitle:
-                        '入 ${_formatCount(summary.inputTokens)} · 出 ${_formatCount(summary.outputTokens)}',
+                        '入 ${_reportedCountLabel(summary, summary.reportedInputTokens, _formatCount)} · 出 ${_reportedCountLabel(summary, summary.reportedOutputTokens, _formatCount)}',
                   ),
                 ];
                 if (constraints.maxWidth < 400 ||
@@ -171,7 +175,20 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('按日 Token 趋势', style: theme.textTheme.titleSmall),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        '请求日已报告 Token（UTC）',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '上段输入 · 下段输出 · ？计数不完整',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     if (summary.daily.isEmpty)
                       Padding(
@@ -190,7 +207,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                           final textScaler = MediaQuery.textScalerOf(context);
                           final width = math.max(
                             constraints.maxWidth,
-                            summary.daily.length * textScaler.scale(36),
+                            summary.daily.length * textScaler.scale(80),
                           );
                           final chart = SizedBox(
                             width: width,
@@ -224,13 +241,15 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            Text(
-              'Token 为估算值',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.onSurfaceVariant,
+            if (summary.completeUsageCount < summary.requestCount) ...[
+              const SizedBox(height: 12),
+              Text(
+                '${summary.requestCount - summary.completeUsageCount} 次请求缺少输入或输出计数',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
               ),
-            ),
+            ],
           ],
         ],
       ),
@@ -316,7 +335,10 @@ class _DailyUsageBarPainter extends CustomPainter {
 
     final maxTotal = items.fold<int>(
       1,
-      (peak, item) => math.max(peak, item.inputTokens + item.outputTokens),
+      (peak, item) => math.max(
+        peak,
+        item.reportedInputTokens + item.reportedOutputTokens,
+      ),
     );
     final slotWidth = size.width / items.length;
     final barWidth = math.min(22.0, slotWidth * 0.56);
@@ -325,11 +347,11 @@ class _DailyUsageBarPainter extends CustomPainter {
 
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
-      final total = item.inputTokens + item.outputTokens;
-      final totalHeight = (total / maxTotal) * (chartHeight - 8);
+      final total = item.reportedInputTokens + item.reportedOutputTokens;
+      final totalHeight = (total / maxTotal) * (chartHeight - 20);
       final outputHeight = total == 0
           ? 0.0
-          : (item.outputTokens / total) * totalHeight;
+          : (item.reportedOutputTokens / total) * totalHeight;
       final inputHeight = totalHeight - outputHeight;
       final left = i * slotWidth + (slotWidth - barWidth) / 2;
 
@@ -362,10 +384,26 @@ class _DailyUsageBarPainter extends CustomPainter {
         );
       }
 
+      if (item.completeUsageCount < item.requestCount) {
+        final marker = TextPainter(
+          text: TextSpan(text: '？', style: labelStyle),
+          textDirection: TextDirection.ltr,
+          textScaler: textScaler,
+        )..layout(maxWidth: slotWidth);
+        marker.paint(
+          canvas,
+          Offset(
+            i * slotWidth + (slotWidth - marker.width) / 2,
+            math.max(0.0, baselineY - totalHeight - marker.height - 2),
+          ),
+        );
+        marker.dispose();
+      }
+
       final showLabel =
           items.length <= 7 || i == 0 || i == items.length - 1 || i.isEven;
       if (showLabel) {
-        final text = '${item.day.month}/${item.day.day}';
+        final text = '${item.day.year}/${item.day.month}/${item.day.day}';
         final painter = TextPainter(
           text: TextSpan(text: text, style: labelStyle),
           textDirection: TextDirection.ltr,
@@ -385,6 +423,42 @@ class _DailyUsageBarPainter extends CustomPainter {
       }
     }
   }
+
+  @override
+  SemanticsBuilderCallback get semanticsBuilder => (size) {
+    if (daily.isEmpty || size.isEmpty) return const [];
+    final slotWidth = size.width / daily.length;
+
+    return [
+      for (final (index, usage) in daily.indexed)
+        CustomPainterSemantics(
+          key: ValueKey(usage.day),
+          rect: Rect.fromLTWH(index * slotWidth, 0, slotWidth, size.height),
+          properties: SemanticsProperties(
+            label: _describeDay(usage),
+            textDirection: TextDirection.ltr,
+          ),
+        ),
+    ];
+  };
+
+  static String _describeDay(DailyUsage usage) {
+    final day = usage.day;
+    final missing = usage.requestCount - usage.completeUsageCount;
+    String countLabel(int count) =>
+        _reportedCountLabel(usage, count, (value) => '$value');
+
+    return '${day.year} 年 ${day.month} 月 ${day.day} 日，UTC。'
+        '请求 ${usage.requestCount} 次，成功 ${usage.successCount} 次。'
+        '已报告 Token：输入 ${countLabel(usage.reportedInputTokens)}，'
+        '输出 ${countLabel(usage.reportedOutputTokens)}，'
+        '总量 ${countLabel(usage.reportedTotalTokens)}。'
+        '${missing > 0 ? '$missing 次请求缺少输入或输出计数。' : ''}';
+  }
+
+  @override
+  bool shouldRebuildSemantics(_DailyUsageBarPainter oldDelegate) =>
+      oldDelegate.daily != daily;
 
   @override
   bool shouldRepaint(_DailyUsageBarPainter oldDelegate) =>
