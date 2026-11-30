@@ -351,6 +351,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   bool _preparingScriptHost = false;
   bool _authorizingScripts = false;
   bool _foreground = true;
+  bool _appVisible = true;
   bool _confirmingAction = false;
   static const _minCardHeight = 1.0;
   ValueNotifier<double> _cardHeight = ValueNotifier<double>(_minCardHeight);
@@ -424,13 +425,21 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 仅在真正退出或脱离引擎时释放；下拉通知栏/系统弹窗（inactive）和切后台（paused）保留 WebView 状态。
-    if (state == AppLifecycleState.detached) {
+    // 脚本后台文档跟随前台授权休眠；消息 WebView 仍保留状态。
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _appVisible = false;
+      unawaited(_setBackgroundScriptsActive(false));
+    } else if (state == AppLifecycleState.detached) {
+      _appVisible = false;
       _foreground = false;
       _dropSurface();
       if (mounted) setState(_capture);
     } else if (state == AppLifecycleState.resumed) {
+      _appVisible = true;
       _foreground = true;
+      unawaited(_syncBackgroundScriptsForCurrentVisibility());
       final surface = _surface;
       if (surface != null &&
           _enabled &&
@@ -446,7 +455,11 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     if (!mounted) return;
     if (_isPinnedSession) {
       // 后台驻留会话离开焦点时立即挂起脚本宿主但保留 WebView；切回本会话时立即恢复。
-      if (!_isSelectedSession || !widget.active || _scriptHost == null) {
+      if (!_isSelectedSession || !widget.active) {
+        setState(_capture);
+        return;
+      }
+      if (_scriptHost == null) {
         setState(_capture);
         return;
       }
@@ -470,7 +483,34 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       defaultTargetPlatform == TargetPlatform.android &&
       widget.chat.sessions.any((s) => s.id == widget.targetSessionId);
 
+  Future<void> _setBackgroundScriptsActive(bool active) async {
+    final surface = _surface;
+    if (surface == null || !_scripts) return;
+    final accepted = await surface.setBackgroundScriptsActive(active);
+    if (active &&
+        !accepted &&
+        mounted &&
+        identical(surface, _surface) &&
+        _appVisible &&
+        _enabled) {
+      setState(() => _failure = CompatibilityIssue.unavailable);
+    }
+  }
+
+  Future<void> _syncBackgroundScriptsForCurrentVisibility() async {
+    final surface = _surface;
+    if (surface == null || !_scripts) return;
+    final shouldRun =
+        _hostEnabled &&
+        _appVisible &&
+        (!_isPinnedSession || (widget.active && _isSelectedSession)) &&
+        _scriptHost != null &&
+        !_preparingScriptHost;
+    await _setBackgroundScriptsActive(shouldRun);
+  }
+
   void _pauseScriptHost() {
+    unawaited(_setBackgroundScriptsActive(false));
     _scriptRebindEpoch++;
     _preparingScriptHost = false;
     _scriptHost?.dispose();
@@ -506,7 +546,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         }
         return;
       }
-      if (!widget.active) return;
+      if (!widget.active) {
+        _pauseScriptHost();
+        return;
+      }
       if (_sessionId != session.id) {
         _dropSurface();
         _sessionId = session.id;
@@ -817,7 +860,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   ) {
     bool hostCurrent() =>
         mounted &&
-        (_isPinnedSession ? _hostEnabled : _enabled) &&
+        (_isPinnedSession
+            ? (_hostEnabled && widget.active && _appVisible)
+            : _enabled) &&
         _activation == activation &&
         identical(chat, widget.chat) &&
         identical(session, chat.currentSession);
@@ -922,6 +967,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         !identical(_scriptHost, host) ||
         _scriptRebindEpoch != epoch ||
         !_hostEnabled ||
+        (_isPinnedSession && (!widget.active || !_appVisible)) ||
         _activation != activation ||
         !identical(chat, widget.chat) ||
         !identical(session, chat.currentSession)) {
@@ -944,6 +990,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       }
     }
     _dispatchHostLifecycle('chat_id_changed', [session.id]);
+    unawaited(_syncBackgroundScriptsForCurrentVisibility());
     unawaited(surface.syncScriptState());
   }
 
@@ -953,7 +1000,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     if (session == null || _sessionId != session.id) return;
     bool current() =>
         mounted &&
-        (_isPinnedSession ? _hostEnabled : _enabled) &&
+        (_isPinnedSession
+            ? (_hostEnabled && widget.active && _appVisible)
+            : _enabled) &&
         _activation == activation &&
         identical(chat, widget.chat) &&
         identical(session, chat.currentSession);
@@ -1044,6 +1093,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       assets: assets,
       externalResourcesEnabled: _scripts,
       backgroundScriptSet: _scripts ? backgroundScriptSet : null,
+      backgroundScriptsInitiallyActive:
+          _appVisible && (!_isPinnedSession || widget.active),
+      isBackgroundScriptsVisible: () =>
+          _appVisible && (!_isPinnedSession || widget.active),
       enabledScriptMethods: _scripts ? enabledNativeMethods : const {},
       isCurrent: surfaceCurrent,
       onAction: (action) => unawaited(_confirmAction(action)),
@@ -1080,6 +1133,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     _surface = surface;
     surface.state.addListener(_surfaceChanged);
     surface.diagnosticRevision.addListener(_diagnosticsChanged);
+    surface.backgroundStatusRevision.addListener(_backgroundScriptsChanged);
     final accepted = await surface.attach(viewId);
     if (!mounted || !identical(surface, _surface)) return;
     if (!accepted) {
@@ -1206,6 +1260,26 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
   }
 
+  void _backgroundScriptsChanged() {
+    if (!mounted) return;
+    final failed = _surface?.backgroundScriptStatuses.values.any(
+      (status) =>
+          status == CompatibilityBackgroundScriptStatus.failed ||
+          status == CompatibilityBackgroundScriptStatus.timeout,
+    );
+    if (failed == true) {
+      setState(() => _failure = CompatibilityIssue.failed);
+    } else if (_failure == CompatibilityIssue.failed &&
+        _surface?.state.value == CompatibilitySurfaceState.ready) {
+      setState(() {
+        _failure = null;
+        _capture();
+      });
+    } else {
+      setState(_capture);
+    }
+  }
+
   void _diagnosticsChanged() {
     final surface = _surface;
     if (!mounted || surface == null) return;
@@ -1243,6 +1317,9 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     if (surface != null) {
       surface.state.removeListener(_surfaceChanged);
       surface.diagnosticRevision.removeListener(_diagnosticsChanged);
+      surface.backgroundStatusRevision.removeListener(
+        _backgroundScriptsChanged,
+      );
       surface.dispose();
     }
   }
