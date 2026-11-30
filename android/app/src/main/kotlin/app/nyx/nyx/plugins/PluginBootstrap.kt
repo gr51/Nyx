@@ -12,15 +12,36 @@ internal fun pluginBootstrap(config: JSONObject) = """
   if (window !== window.top || window.__nyxReceive) return;
   const cfg = JSON.parse(${jsString(config.toString())});
   let closed = false;
+  let transportSequence = 0;
+  const wireRequests = new Map();
   const send = (method, capability, fields = {}) => {
     if (closed) throw new Error('plugin_closed');
+    if (wireRequests.size >= 32 || !Number.isSafeInteger(transportSequence + 1))
+      throw new Error('request_busy');
+    const params = {
+      ...fields, method, capability, sessionId: cfg.sessionId, instanceId: cfg.instanceId,
+      sessionEpoch: cfg.sessionEpoch, run: cfg.run, epoch: cfg.epoch,
+      generation: cfg.generationId, documentLeaseId: cfg.documentLeaseId
+    };
+    const requestId = cfg.documentLeaseId + ':' + (++transportSequence);
     const packet = JSON.stringify({
-      sessionId: cfg.sessionId, instanceId: cfg.instanceId, sessionEpoch: cfg.sessionEpoch, run: cfg.run,
-      method, capability, ...fields
+      sessionId: cfg.sessionId, epoch: cfg.epoch, generation: cfg.generationId,
+      requestId, method: 'plugin.request', params
     });
     if (packet.length > 65536 || new TextEncoder().encode(packet).length > 65536)
       throw new Error('request_too_large');
-    NyxBridge.post(packet);
+    const request = {id: fields.id, timer: null};
+    wireRequests.set(requestId, request);
+    request.timer = setTimeout(() => {
+      if (!wireRequests.delete(requestId)) return;
+      completeHostReply({kind:'reply', id:request.id, ok:false, error:'host_timeout'});
+    }, 31000);
+    try { NyxBridge.postMessage(packet); }
+    catch (error) {
+      clearTimeout(request.timer);
+      wireRequests.delete(requestId);
+      throw error;
+    }
   };
   // 不依赖资源请求回调去拦截实时通信或弹窗。CSP 同时禁用子文档与 worker。
   for (const key of ['RTCPeerConnection','webkitRTCPeerConnection','RTCIceGatherer',
@@ -30,6 +51,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
   const pending = new Map(), listeners = new Map(), deltaListeners = new Set();
   let sequence = 0;
   let generation = null;
+  const transfers = new Map();
   const generate = (method, config = {}) => new Promise((resolve, reject) => {
     if (generation) { reject(new Error('generation_busy')); return; }
     if (!config || typeof config !== 'object' || Array.isArray(config)) {
@@ -40,8 +62,9 @@ internal fun pluginBootstrap(config: JSONObject) = """
       reject(new Error('invalid_parameters')); return;
     }
     const id = ++sequence;
-    send(method, 'chat.generate', {id, config: params});
     generation = {id, label, resolve, reject};
+    try { send(method, 'chat.generate', {id, config: params}); }
+    catch (error) { generation = null; reject(error); }
   });
   const stopGeneration = (matchLabel, label) => {
     if (!generation || (matchLabel && generation.label !== label)) return false;
@@ -58,36 +81,94 @@ internal fun pluginBootstrap(config: JSONObject) = """
     try { send(operation, 'storage.local', {id, key, value}); }
     catch (error) { pending.delete(id); reject(error); }
   });
+  const completeHostReply = msg => {
+    if (closed || !msg || msg.kind !== 'reply') return;
+    if (generation && msg.id === generation.id) {
+      const task = generation;
+      generation = null;
+      transfers.clear();
+      if (msg.ok) task.resolve(msg.value);
+      else task.reject(new Error(msg.error || 'generation_failed'));
+      return;
+    }
+    const task = pending.get(msg.id); if (!task) return;
+    pending.delete(msg.id);
+    if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
+  };
   Object.defineProperty(window, '__nyxReceive', {value: msg => {
     if (closed) return;
-    if (msg.kind === 'generationDelta' && generation && msg.id === generation.id) {
+    if (msg.kind === 'generationChunk' && generation && msg.id === generation.id &&
+        Number.isSafeInteger(msg.transfer) && Number.isSafeInteger(msg.index) &&
+        typeof msg.value === 'string' && msg.value.length <= 16384) {
+      let transfer = transfers.get(msg.transfer);
+      if (!transfer) {
+        if (transfers.size >= 8) return;
+        transfer = {next: 0, text: '', id: msg.id}; transfers.set(msg.transfer, transfer);
+      }
+      if (transfer.id !== msg.id || transfer.next !== msg.index || transfer.text.length + msg.value.length > 1024 * 1024) {
+        transfers.delete(msg.transfer); return;
+      }
+      transfer.next++; transfer.text += msg.value;
+      if (msg.final === true) {
+        transfers.delete(msg.transfer);
+        completeHostReply({kind:'reply', id:msg.id, ok:true, value:transfer.text});
+      }
+    } else if (msg.kind === 'generationDelta' && generation && msg.id === generation.id) {
       const label = generation.label;
       for (const fn of [...deltaListeners]) {
         Promise.resolve().then(() => fn(msg.text, label)).catch(() => {});
       }
     } else if (msg.kind === 'reply') {
-      if (generation && msg.id === generation.id) {
-        const task = generation;
-        generation = null;
-        if (msg.ok) task.resolve(msg.value);
-        else task.reject(new Error(msg.error || 'generation_failed'));
-        return;
-      }
-      const task = pending.get(msg.id); if (!task) return;
-      pending.delete(msg.id);
-      if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
+      completeHostReply(msg);
     } else if (msg.kind === 'event') {
       for (const fn of [...(listeners.get(msg.name) || [])]) {
         Promise.resolve().then(() => fn(msg.payload)).catch(() => send('failed','ui.render'));
       }
     }
   }});
+  // postWebMessage 的目标 origin 由原生精确指定；原生消息没有页面 window 作为 source。
+  const receiveHostPush = event => {
+    if (closed || !event.isTrusted || event.source !== null ||
+        !['', 'null', location.origin].includes(event.origin)) return;
+    try {
+      const pushed = typeof event.data === 'string' ? JSON.parse(event.data) : null;
+      if (pushed && pushed.sessionId === cfg.sessionId && pushed.epoch === cfg.epoch &&
+          pushed.generation === cfg.generationId && pushed.documentLeaseId === cfg.documentLeaseId &&
+          typeof pushed.requestId === 'string' && pushed.payload) window.__nyxReceive(pushed.payload);
+    } catch (_) {}
+  };
+  addEventListener('message', receiveHostPush);
+  NyxBridge.onmessage = event => {
+    try {
+      const reply = JSON.parse(event.data);
+      if (closed || !reply || reply.sessionId !== cfg.sessionId || reply.epoch !== cfg.epoch ||
+          reply.generation !== cfg.generationId || typeof reply.requestId !== 'string') return;
+      const request = wireRequests.get(reply.requestId);
+      if (!request) return;
+      wireRequests.delete(reply.requestId);
+      clearTimeout(request.timer);
+      if (reply.ok !== true) {
+        completeHostReply({kind:'reply', id:request.id, ok:false,
+          error: typeof reply.error === 'string' ? reply.error : 'host_failure'});
+        return;
+      }
+      const operation = reply.result;
+      if (operation && operation.accepted === true) return;
+      if (operation && operation.kind === 'reply' && operation.id === request.id)
+        completeHostReply(operation);
+      else completeHostReply({kind:'reply', id:request.id, ok:false, error:'host_failure'});
+    } catch (_) {}
+  };
   Object.defineProperty(window, '__nyxDispose', {value: () => {
     if (closed) return;
     closed = true;
     const error = new Error('plugin_closed');
     if (generation) { generation.reject(error); generation = null; }
     for (const task of pending.values()) task.reject(error);
+    for (const request of wireRequests.values()) clearTimeout(request.timer);
+    wireRequests.clear(); transfers.clear();
+    removeEventListener('message', receiveHostPush);
+    NyxBridge.onmessage = null;
     pending.clear(); listeners.clear(); deltaListeners.clear();
   }});
   const ctx = {root: document.getElementById('panel')};

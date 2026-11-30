@@ -20,6 +20,9 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.widget.FrameLayout
+import app.nyx.nyx.webview.NyxWebHostView
+import app.nyx.nyx.webview.NyxWebMessageBridge
+import app.nyx.nyx.webview.NyxWebProfileLease
 import app.nyx.nyx.webview.NyxWebViewCore
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
@@ -75,13 +78,44 @@ private object CompatibilityLeases {
     }
 }
 
+// 统一处理宿主提示的身份判定、就绪握手与业务回执，不改变业务桥的授权规则。
+private class CompatibilityPromptInteraction(
+    private val isCurrent: (WebView) -> Boolean,
+    private val page: String,
+    private val readyPrompt: String,
+    private val onReady: (WebView) -> Unit,
+    private val accept: (String, String) -> Boolean,
+) {
+    fun handle(view: WebView, url: String, message: String, result: JsPromptResult): Boolean {
+        if (!isCurrent(view)) {
+            result.cancel()
+        } else if (readyPrompt.isNotEmpty() && url == page && message == readyPrompt) {
+            result.cancel()
+            // 仅明确不支持现代消息桥时启用旧握手；两种就绪通道互斥。
+            onReady(view)
+        } else if (accept(url, message)) {
+            result.confirm("accepted")
+        } else {
+            result.cancel()
+        }
+        return true
+    }
+}
+
 private class CompatibilityPlatformView(context: Context, private val channel: MethodChannel) : PlatformView {
     private val container = CompatibilityViewContainer(context)
     private val main = Handler(Looper.getMainLooper())
-    private var web: WebView? = null
-    private var resources: CompatibilityResources? = null
+    @Volatile private var web: WebView? = null
+    @Volatile private var webOwner: NyxWebHostView? = null
+    @Volatile private var resourceOwner: NyxWebHostView? = null
+    private var messageBridge: NyxWebMessageBridge? = null
+    private var bridgeTransport = "prompt"
+    private var surfaceMount = 0L
+    @Volatile private var surfaceScope: Triple<String, Long, Long>? = null
+    @Volatile private var resources: CompatibilityResources? = null
     private var ready = false
-    private var disposed = false
+    @Volatile private var disposed = false
+    private var projectionUpdating = false
     private val generations = CompatibilityGenerationFence()
     private val diagnostics = CompatibilityLifecycleDiagnostics(CompatibilityHostKind.CARD)
     private val pending = mutableMapOf<MethodChannel.Result, Runnable>()
@@ -93,6 +127,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var pausedForVisibility = false
     private var scriptRelay: CompatibilityScriptRelay? = null
     private var scriptStateRevision = -1L
+    private var scriptStateUpdating = false
     private var backgroundWanted = false
     private var backgroundMounted = false
     private var backgroundApplied = false
@@ -108,6 +143,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         try {
             rejectUnless(!disposed, "unavailable")
             val input = call.arguments as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
+            if (web != null && webOwner?.view !== web && call.method != "start" && call.method != "stop") {
+                fail("unavailable")
+                throw CompatibilityRejection("unavailable")
+            }
+            if (projectionUpdating && call.method !in setOf("start", "stop", "getCapabilities"))
+                throw CompatibilityRejection("busy")
             when (call.method) {
                 "getCapabilities" -> {
                     rejectUnless(input.isEmpty())
@@ -117,7 +158,22 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 }
                 "start" -> {
                     rejectUnless(Build.VERSION.SDK_INT >= 26, "unavailable")
-                    val next = CompatibilityResources(input)
+                    val rawSession = input["sessionId"] as? String ?: throw CompatibilityRejection("invalid_input")
+                    val rawEpoch = compatibilityInteger(input["epoch"], 0)
+                    val rawGeneration = compatibilityInteger(input["generation"], 1)
+                    if (!generations.allows(rawSession, rawEpoch, rawGeneration))
+                        throw CompatibilityRejection("invalid_input")
+                    val nextMount = Math.addExact(surfaceMount, 1L)
+                    val nextScope = Triple(rawSession, rawEpoch, rawGeneration)
+                    val startSnapshot = LinkedHashMap(input)
+                    val next = CompatibilityResources(startSnapshot, nextMount) { id, epoch, generation ->
+                        val owner = resourceOwner
+                        !disposed && owner != null && owner.view != null &&
+                            webOwner === owner && web === owner.view && resources?.let { current ->
+                                current.sessionId == id && current.epoch == epoch && current.generation == generation
+                            } == true && surfaceScope == nextScope
+                    }
+                    // start 尚未创建 owner 时仅允许构造候选资源；不可对候选下发可读授权。
                     if (!generations.allows(next.sessionId, next.epoch, next.generation)) {
                         next.close()
                         throw CompatibilityRejection("invalid_input")
@@ -128,7 +184,10 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     }
                     stop(releaseLease = false)
                     generations.accept(next.sessionId, next.epoch, next.generation)
+                    surfaceMount = nextMount
+                    surfaceScope = nextScope
                     resources = next
+                    resourceOwner = null
                     backgroundWanted = false
                     scriptStateRevision = -1L
                     trace(CompatibilityLifecycleEvent.START_ACCEPTED)
@@ -163,13 +222,16 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     }
                     val keys = setOf("sessionId", "epoch", "generation", "revision", "frames")
                     rejectUnless(input.keys.containsAll(keys) && input.keys.all { it in keys || it == "bridgeScript" })
-                    rejectUnless(pending.size < 16, "busy")
+                    rejectUnless(pending.size < 16 && !scriptStateUpdating, "busy")
                     val revision = compatibilityInteger(input["revision"], 2)
                     if (input.containsKey("bridgeScript")) current.updateBridgeScript(input["bridgeScript"])
                     scriptRelay?.revoke("stale")
                     val config = current.replace(input["frames"], revision)
+                    projectionUpdating = true
                     lastStatus = null
-                    evaluate(current, "syncProjection", config, result)
+                    evaluate(current, "syncProjection", config, result) {
+                        updateLifecycle()
+                    }
                 }
                 "syncScriptState" -> {
                     val current = resources
@@ -179,7 +241,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     }
                     val keys = setOf("sessionId", "epoch", "generation", "state", "bridgeScript")
                     rejectUnless(input.keys == keys && current.scriptsEnabled && ready, "unavailable")
-                    rejectUnless(pending.size < 16, "busy")
+                    rejectUnless(pending.size < 16 && !scriptStateUpdating, "busy")
                     val rawState = input["state"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
                     val stateRevision = compatibilityInteger(rawState["revision"], 0)
                     rejectUnless(stateRevision >= scriptStateRevision, "stale")
@@ -187,10 +249,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                         ?: throw CompatibilityRejection("invalid_input")
                     val bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"])
                     rejectUnless(bridgeScript.isNotBlank())
-                    // Only trusted Dart-generated source is retained for future frames. Existing frames receive data only.
-                    current.updateBridgeScript(bridgeScript)
-                    scriptStateRevision = stateRevision
-                    evaluate(current, "syncScriptState", JSONObject().put("state", snapshot), result)
+                    scriptStateUpdating = true
+                    // 状态修订只在同代 JavaScript 明确接受后发布，false/超时会结束失配宿主。
+                    evaluate(current, "syncScriptState", JSONObject().put("state", snapshot), result) {
+                        current.updateBridgeScript(bridgeScript)
+                        scriptStateRevision = stateRevision
+                    }
                 }
                 "scriptEvent" -> {
                     val current = resources
@@ -217,6 +281,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                             value.none { it.code < 32 || it.code == 127 })
                         return value
                     }
+                    val documentLeaseId = field("documentLeaseId")
+                    val documentMount = scriptRelay?.documentMount(frameId, documentUrl, revision, documentLeaseId)
+                    if (documentMount == null) {
+                        result.success(false)
+                        return
+                    }
                     val eventId = field("eventId")
                     val event = field("event")
                     val listenerId = field("listenerId")
@@ -224,7 +294,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     rejectUnless(args.size <= 64)
                     val payloadArgs = CompatibilityScriptProtocol.json(args) as? JSONArray
                         ?: throw CompatibilityRejection("invalid_input")
-                    val payload = JSONObject()
+                    val payload = JSONObject().put("sessionId", current.sessionId)
+                        .put("epoch", current.epoch).put("generation", current.generation)
+                        .put("mount", documentMount).put("documentLeaseId", documentLeaseId)
                         .put("id", frameId)
                         .put("revision", revision)
                         .put("documentUrl", documentUrl)
@@ -276,23 +348,20 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
 
     private fun updateLifecycle() {
         val current = resources ?: return
+        if (projectionUpdating) return
         if (disposed) return
         if (!container.visibleForRendering) {
             // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，暂停轮询并休眠离屏渲染以保留状态且释放瓦片缓存。
             statusMonitor?.let(main::removeCallbacks)
             statusMonitor = null
+            webOwner?.setActive(false)
             syncBackground(current)
-            if (!pausedForVisibility && web != null) {
-                pausedForVisibility = true
-                runCatching { web?.onPause() }
-            }
+            pausedForVisibility = web != null
             return
         }
-        if (pausedForVisibility && web != null) {
-            pausedForVisibility = false
-            runCatching { web?.onResume() }
-        }
         if (web != null) {
+            webOwner?.setActive(true)
+            pausedForVisibility = false
             if (!ready && pendingHostReady) {
                 pendingHostReady = false
                 completeReady(current, web!!)
@@ -307,11 +376,22 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             fail("unavailable")
             return
         }
-        try { start(current) } catch (_: Exception) { fail() }
+        try {
+            start(current)
+        } catch (error: CompatibilityRejection) {
+            fail(error.code)
+        } catch (_: Exception) {
+            fail()
+        }
+    }
+
+    private fun hostCurrent(current: CompatibilityResources, view: WebView): Boolean {
+        val owner = webOwner ?: return false
+        return !disposed && resources === current && web === view && resourceOwner === owner && owner.view === view
     }
 
     private fun completeReady(current: CompatibilityResources, view: WebView) {
-        if (disposed || web !== view || resources !== current || ready) return
+        if (!hostCurrent(current, view) || view.url != current.page || ready) return
         activationDeadline?.let(main::removeCallbacks)
         activationDeadline = null
         ready = true
@@ -326,7 +406,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             finishBackgroundCommand("unavailable")
             return
         }
-        val view = web ?: run {
+        val view = web?.takeIf { hostCurrent(current, it) } ?: run {
             finishBackgroundCommand("unavailable")
             return
         }
@@ -357,7 +437,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             }
             val args = compatibilityQuote(JSONObject().put("frames", frames).toString())
             view.evaluateJavascript("window.__nyxCompatibility.dispatch('setBackgroundFrames',JSON.parse($args))") { raw ->
-                if (resources !== current || web !== view || backgroundCommand !== deadline) return@evaluateJavascript
+                if (!hostCurrent(current, view) || backgroundCommand !== deadline) return@evaluateJavascript
                 backgroundCommand = null
                 main.removeCallbacks(deadline)
                 if (raw != "true") {
@@ -412,16 +492,59 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         lastStatus = null
         pendingHostReady = false
         CompatibilitySurfaceFactory.ensureWholeDocumentDraw()
-        val view = WebView(container.context)
+        // 每次实例使用有限长度的独立 Profile 名称，避免最长会话 ID 超限及失败残留复用。
+        val profile = NyxWebProfileLease.acquire("nyx-card-${java.util.UUID.randomUUID()}")
+            ?: throw CompatibilityRejection("web_profile_unavailable")
+        var host: NyxWebHostView? = null
+        val view = NyxWebHostView.create(container.context, profile) { configured ->
+            host = NyxWebHostView.forView(configured)
+            configured.settings.apply {
+                javaScriptEnabled = true // 宿主自有脚本；作者脚本仅在显式开启的不透明沙箱中执行。
+                setSupportMultipleWindows(true)
+            }
+        }.let { owner ->
+            host = owner
+            owner.view ?: throw CompatibilityRejection("unavailable")
+        }
+        webOwner = host
+        resourceOwner = host
         web = view
-        scriptRelay = CompatibilityScriptRelay(main, channel, current, view) {
-            !disposed && web === view && resources === current
+        val activeOwner = checkNotNull(host)
+        fun hostCurrent() = !disposed && web === view && resources === current &&
+            webOwner === activeOwner && resourceOwner === activeOwner && activeOwner.view === view
+        scriptRelay = CompatibilityScriptRelay(main, channel, current, view) { hostCurrent() && !projectionUpdating }
+        val bridgeResult = NyxWebMessageBridge.install(
+            view, "NyxCompatibilityMessages", current.sessionId, current.epoch, current.generation,
+            setOf(current.origin), setOf("host.ready", "script.request", "script.cancel"),
+            isSessionCurrent = { id, epoch, generation -> hostCurrent() &&
+                current.sessionId == id && current.epoch == epoch && current.generation == generation },
+            onRequest = { request, reply ->
+                if (request.method == "host.ready") {
+                    if (request.requestId != "ready-${current.surfaceMount}" ||
+                        request.params.keys().asSequence().toSet() != setOf("mount") ||
+                        runCatching { compatibilityInteger(request.params.get("mount"), 1) }.getOrNull() != current.surfaceMount) {
+                        reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
+                    } else {
+                        if (container.visibleForRendering) completeReady(current, view) else pendingHostReady = true
+                        reply.success("{}")
+                    }
+                } else if (request.method == "script.request" || request.method == "script.cancel") {
+                    if (scriptRelay?.acceptBridge(request, reply) != true)
+                        reply.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
+                } else reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
+            },
+        )
+        when (bridgeResult) {
+            is NyxWebMessageBridge.InstallResult.Installed -> {
+                messageBridge = bridgeResult.bridge
+                bridgeTransport = "web-message"
+            }
+            is NyxWebMessageBridge.InstallResult.Failed -> when (bridgeResult.reason) {
+                NyxWebMessageBridge.InstallFailure.UNSUPPORTED -> bridgeTransport = "prompt"
+                else -> throw CompatibilityRejection("unavailable")
+            }
         }
-        NyxWebViewCore.applyLockedSettings(view)
-        view.settings.apply {
-            javaScriptEnabled = true // 宿主始终为自有脚本；作者脚本仅在显式开启的不透明沙箱中执行。
-            setSupportMultipleWindows(true)
-        }
+        current.setNativeTransport(bridgeTransport, current.surfaceMount)
         view.setBackgroundColor(0)
         view.isHorizontalScrollBarEnabled = false
         view.overScrollMode = View.OVER_SCROLL_NEVER
@@ -431,6 +554,25 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         view.isLongClickable = false
         view.setOnLongClickListener { true }
         view.setDownloadListener { _, _, _, _, _ -> }
+        val promptInteraction = CompatibilityPromptInteraction(
+            isCurrent = { it === view && hostCurrent() && view.url == current.page },
+            page = current.page,
+            readyPrompt = if (bridgeTransport == "prompt") current.hostReadyPrompt else "",
+            onReady = { readyView ->
+                if (!ready) {
+                    if (container.visibleForRendering) {
+                        completeReady(current, readyView)
+                    } else {
+                        // 短暂离屏（如 Reparenting/弹层）后恢复可见时立即完成就绪握手。
+                        pendingHostReady = true
+                    }
+                }
+            },
+            accept = { url, message ->
+                backgroundPrompt(current, url, message) ||
+                    (bridgeTransport == "prompt" && scriptRelay?.accept(url, message) == true)
+            },
+        )
         view.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) = request.deny()
             override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) =
@@ -449,26 +591,8 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                 result.cancel()
                 return true
             }
-            override fun onJsPrompt(v: WebView, url: String, message: String, default: String?, result: JsPromptResult): Boolean {
-                if (v !== web || resources !== current) {
-                    result.cancel()
-                } else if (url == current.page && message == current.hostReadyPrompt) {
-                    result.confirm("accepted")
-                    if (!ready) {
-                        if (container.visibleForRendering) {
-                            completeReady(current, v)
-                        } else {
-                            // 短暂离屏（如 Reparenting/弹层）后恢复可见时立即完成就绪握手。
-                            pendingHostReady = true
-                        }
-                    }
-                } else if (backgroundPrompt(current, url, message) || scriptRelay?.accept(url, message) == true) {
-                    result.confirm("accepted")
-                } else {
-                    result.cancel()
-                }
-                return true
-            }
+            override fun onJsPrompt(v: WebView, url: String, message: String, default: String?, result: JsPromptResult): Boolean =
+                promptInteraction.handle(v, url, message, result)
             override fun onShowFileChooser(v: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 callback.onReceiveValue(null)
                 return true
@@ -516,40 +640,52 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         statusMonitor?.let(main::removeCallbacks)
         val monitor = object : Runnable {
             override fun run() {
-                if (resources !== current || web !== view || !ready || disposed) return
+                if (!hostCurrent(current, view) || !ready) return
                 sampleStatus(current)
-                if (resources === current && web === view && ready && !disposed) main.postDelayed(this, 200)
+                if (hostCurrent(current, view) && ready) main.postDelayed(this, 200)
             }
         }
         statusMonitor = monitor
         main.post(monitor)
     }
 
-    private fun evaluate(current: CompatibilityResources, method: String, args: JSONObject, result: MethodChannel.Result) {
+    private fun evaluate(current: CompatibilityResources, method: String, args: JSONObject,
+                         result: MethodChannel.Result, onAccepted: (() -> Unit)? = null) {
         val view = web
+        val expectedRevision = current.revision
+        val synchronizing = method == "syncProjection" || method == "syncScriptState"
         val frameId = args.optString("id").takeIf { it.isNotEmpty() }
         val frameToken = frameId?.let { current.frameToken(it) }
-        if (view == null || pending.size >= 16) {
+        if (view == null || webOwner?.view !== view || resources !== current || pending.size >= 16) {
+            if (synchronizing && resources === current) fail()
             result.error("busy", "Compatibility operation unavailable", null)
             return
         }
         val deadline = Runnable {
             if (pending.remove(result) != null) {
+                if (synchronizing && resources === current && web === view) fail()
                 result.error("failed", "Compatibility operation timed out", null)
             }
         }
         pending[result] = deadline
-        main.postDelayed(deadline, 3000)
-        val script = "window.__nyxCompatibility.dispatch(${compatibilityQuote(method)}," +
-            "JSON.parse(${compatibilityQuote(CompatibilityScriptProtocol.encode(args))}))"
+        if (!main.postDelayed(deadline, 3000)) {
+            pending.remove(result)
+            if (synchronizing && resources === current) fail()
+            result.error("unavailable", "Compatibility operation unavailable", null)
+            return
+        }
         try {
+            val script = "window.__nyxCompatibility.dispatch(${compatibilityQuote(method)}," +
+                "JSON.parse(${compatibilityQuote(CompatibilityScriptProtocol.encode(args))}))"
             view.evaluateJavascript(script) { raw ->
                 if (pending.remove(result) == null) {
                     return@evaluateJavascript
                 }
                 main.removeCallbacks(deadline)
-                if (view !== web || resources !== current || !ready ||
+                if (view !== web || webOwner?.view !== view || resources !== current || !ready ||
+                    current.revision != expectedRevision ||
                     (frameId != null && current.frameToken(frameId) !== frameToken)) {
+                    if (synchronizing && resources === current && web === view) fail()
                     result.success(null)
                     return@evaluateJavascript
                 }
@@ -568,14 +704,27 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                         }
                         else -> throw CompatibilityRejection("failed")
                     }
+                    if (synchronizing) {
+                        if (value != true) {
+                            fail()
+                            result.success(false)
+                            return@evaluateJavascript
+                        }
+                        if (method == "syncProjection") projectionUpdating = false
+                        if (method == "syncScriptState") scriptStateUpdating = false
+                        // 接受回调可能协调生命周期，必须先解除同步中的重入门。
+                        onAccepted?.invoke()
+                    }
                     result.success(value)
                 } catch (_: Exception) {
+                    if (synchronizing && resources === current) fail()
                     result.error("failed", "Compatibility result rejected", null)
                 }
             }
         } catch (_: Exception) {
             if (pending.remove(result) != null) {
                 main.removeCallbacks(deadline)
+                if (synchronizing && resources === current) fail()
                 result.error("failed", "Compatibility operation failed", null)
             }
         }
@@ -589,12 +738,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
 
     private fun sampleStatus(current: CompatibilityResources) {
         if (sampling || resources !== current || !ready) return
-        val view = web ?: return
+        val view = web?.takeIf { hostCurrent(current, it) } ?: return
         sampling = true
         val script = "window.__nyxCompatibility.dispatch('readStatus',{})"
         try {
             view.evaluateJavascript(script) { raw ->
-                if (resources !== current || web !== view || !ready) return@evaluateJavascript
+                if (!hostCurrent(current, view) || !ready) return@evaluateJavascript
                 sampling = false
                 if (raw == null || raw.length > 32768) return@evaluateJavascript
                 try {
@@ -657,17 +806,21 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private fun fail(reason: String = "failed", rendererGone: Boolean = false, didCrash: Boolean? = null) {
         val current = resources ?: return
         if (!rendererGone) trace(CompatibilityLifecycleEvent.LOAD_FAILED)
-        stop(rendererGone = rendererGone)
+        stop()
         state(current, reason, didCrash)
     }
 
-    private fun stop(releaseLease: Boolean = true, rendererGone: Boolean = false) {
+    private fun stop(releaseLease: Boolean = true) {
         activationDeadline?.let(main::removeCallbacks)
         activationDeadline = null
         statusMonitor?.let(main::removeCallbacks)
         statusMonitor = null
         val previous = resources
         val view = web
+        val retiringOwner = webOwner
+        val retiringResourceOwner = resourceOwner
+        // 先关闭跨线程资源与消息准入，随后才触发可能重入的撤销回调。
+        resourceOwner = null
         backgroundWanted = false
         backgroundMounted = false
         backgroundApplied = false
@@ -679,15 +832,24 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         scriptRelay?.close()
         scriptRelay = null
         if (view != null) trace(CompatibilityLifecycleEvent.DISPOSED)
+        val retiringBridge = messageBridge
+        messageBridge = null
+        bridgeTransport = "prompt"
+        if (retiringBridge != null) runCatching { retiringBridge.unbind() }
         // 先撤销身份和资源，再完成结果/调用 WebView；重入与迟到回调均不能碰到新一代。
         ready = false
         pendingHostReady = false
         pausedForVisibility = false
         sampling = false
         web = null
+        webOwner = null
+        resourceOwner = null
+        surfaceScope = null
         resources = null
         previous?.close()
         scriptStateRevision = -1L
+        scriptStateUpdating = false
+        projectionUpdating = false
         if (previous != null) {
             if (releaseLease) CompatibilityLeases.release(previous.sessionId, this)
             for (ticket in revokedBackground) reportBackground(previous, ticket, "revoked")
@@ -701,14 +863,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             main.removeCallbacks(deadline)
             runCatching { result.success(null) }
         }
-        if (view != null) {
-            container.removeView(view)
-            if (!rendererGone) {
-                runCatching { view.stopLoading() }
-                runCatching { view.onPause() }
-            }
-            runCatching { view.destroy() }
-        }
+        // renderer 回调内 owner 已封闭，dispose 幂等返回，最终仍由该 owner 的 finally 销毁。
+        runCatching { retiringOwner?.dispose() }
+        if (retiringResourceOwner !== retiringOwner) runCatching { retiringResourceOwner?.dispose() }
     }
 
     private fun trace(event: CompatibilityLifecycleEvent, didCrash: Boolean? = null) {

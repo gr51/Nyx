@@ -26,10 +26,84 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   if (window !== window.top) return;
   const initial = JSON.parse(${compatibilityQuote(configuration.toString())});
   const root = document.getElementById('frames'), slots = new Map();
-  let frameOrder = [];
+  let stopped = false;
+  // 安装结果由可信原生配置给出；对象缺失或发送失败不能降级为第二条通道。
+  const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxCompatibilityMessages : null;
+  const nativeReplies = new Map(), nativeMaxBytes = 262144;
+  const nativeFits = raw => typeof raw === 'string' && raw.length <= nativeMaxBytes &&
+    new TextEncoder().encode(raw).length <= nativeMaxBytes;
+  const nativeForget = requestId => nativeReplies.delete(requestId);
+  const nativeSend = (method, params, requestId, onReply) => {
+    if ((stopped && method !== 'script.cancel') || !nativeBridge ||
+        typeof nativeBridge.postMessage !== 'function' ||
+        !['host.ready', 'script.request', 'script.cancel'].includes(method) ||
+        typeof requestId !== 'string' || !/^[A-Za-z][A-Za-z0-9_.:-]{0,95}$/.test(requestId) ||
+        !params || typeof params !== 'object' || Array.isArray(params) ||
+        nativeReplies.has(requestId) || (typeof onReply === 'function' && nativeReplies.size >= 32)) return false;
+    let raw;
+    try {
+      const nested = JSON.stringify(params);
+      if (!nativeFits(nested)) return false;
+      raw = JSON.stringify({sessionId: initial.sessionId, epoch: initial.epoch,
+        generation: initial.generation, requestId, method, params: JSON.parse(nested)});
+      if (!nativeFits(raw)) return false;
+    } catch (_) { return false; }
+    if (typeof onReply === 'function') nativeReplies.set(requestId, onReply);
+    try { nativeBridge.postMessage(raw); return true; }
+    catch (_) { nativeForget(requestId); return false; }
+  };
+  const nativeReceive = event => {
+    if (stopped) return;
+    let reply;
+    try {
+      if (!event || !nativeFits(event.data)) return;
+      reply = JSON.parse(event.data);
+    } catch (_) { return; }
+    if (!reply || typeof reply !== 'object' || Array.isArray(reply) ||
+        reply.sessionId !== initial.sessionId || reply.epoch !== initial.epoch ||
+        reply.generation !== initial.generation || typeof reply.requestId !== 'string' ||
+        typeof reply.ok !== 'boolean') return;
+    const keys = Object.keys(reply), expected = ['sessionId','epoch','generation','requestId','ok', reply.ok ? 'result' : 'error'];
+    if (keys.length !== expected.length || expected.some(key => !Object.prototype.hasOwnProperty.call(reply, key)) ||
+        (reply.ok ? !reply.result || typeof reply.result !== 'object' || Array.isArray(reply.result) : typeof reply.error !== 'string')) return;
+    const callback = nativeReplies.get(reply.requestId);
+    if (!callback) return;
+    nativeForget(reply.requestId);
+    try { callback(reply); } catch (_) { /* 关联已一次性取走，回调失败不能复活请求。 */ }
+  };
+  if (nativeBridge && typeof nativeBridge.postMessage === 'function') nativeBridge.onmessage = nativeReceive;
+  const nativeClose = () => {
+    nativeReplies.clear();
+    if (nativeBridge) try { nativeBridge.onmessage = null; } catch (_) {}
+  };
+  let frameOrder = [], mountSequence = 0;
+  // 代次由可信顶层签发，URL 仅定位当前文档；子帧不能自行延长旧 mount。
+  const mountedSlot = event => Array.from(slots.values()).find(slot =>
+    slot.frame && slot.frame.isConnected && event.source === slot.frame.contentWindow);
+  const mountMessage = event => {
+    const slot = mountedSlot(event), data = event.data;
+    if (!slot || !data || data.marker !== 'nyx-card-v1') return;
+    if (event.origin !== 'null' || data.ticket !== slot.url ||
+        data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
+        data.generation !== initial.generation || stopped) {
+      event.stopImmediatePropagation(); return;
+    }
+    if (data.kind === 'mount') {
+      event.stopImmediatePropagation();
+      if (data.mount !== undefined || !Number.isSafeInteger(slot.mount) || slot.mount < 1) return;
+      slot.frame.contentWindow.postMessage({marker: 'nyx-card-v1', ticket: slot.url,
+        sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
+        kind: 'mount', mount: slot.mount}, '*');
+      return;
+    }
+    if (!Number.isSafeInteger(slot.mount) || slot.mount < 1 || data.mount !== slot.mount)
+      event.stopImmediatePropagation();
+  };
+  // 先于业务监听器校验 WindowProxy 与 mount，保留现有请求/文档租约分发。
+  window.addEventListener('message', mountMessage);
   const assets = new Set(initial.assets), stylesheet = initial.stylesheet;
   let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1)), hasHostViewport = false;
-  let queued = 0, dirty = true, stopped = false, following = false;
+  let queued = 0, dirty = true, following = false;
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
                      'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
     Object.defineProperty(window, key, {value: undefined, configurable: false, writable: false});
@@ -86,7 +160,7 @@ ${compatibilityScriptHost}
     let anchor = null, offset = 0;
     for (const slot of slots.values()) {
       const rect = slot.anchor.getBoundingClientRect();
-      // CSS order 可与 Map 插入次序不同；按真实视觉位置选择仍可见的最上方锚点。
+      // 按实际 DOM 位置保留可见锚点，重排后仍维持阅读位置。
       if (rect.bottom > 0 && (!anchor || rect.top < offset)) { anchor = slot.anchor; offset = rect.top; }
     }
     return {top, anchor, offset, following};
@@ -334,7 +408,9 @@ ${compatibilityCardActions}
   const destroy = id => {
     const slot = slots.get(id);
     if (!slot || !slot.frame) return false;
+    if (pendingAction && pendingAction.slot === slot) pendingAction = null;
     if (scriptsEnabled) { scriptReject(slot, 'unavailable'); scriptPost(slot, {kind: 'revoke'}); }
+    slot.mount = null;
     slot.observer && slot.observer.disconnect(); slot.observer = null;
     clearTimeout(slot.deadline);
     try {
@@ -350,15 +426,20 @@ ${compatibilityCardActions}
     slot.variables = null; dirty = true;
     return true;
   };
-  const create = entry => {
+  const create = (entry, before = null) => {
     let slot = slots.get(entry.id);
     if (!slot) {
-      const anchor = document.createElement('section'); root.appendChild(anchor);
+      const anchor = document.createElement('section'); root.insertBefore(anchor, before);
       slot = {id: entry.id, anchor, frame: null}; slots.set(entry.id, slot);
     }
     destroy(entry.id);
     slot.url = entry.url; slot.variables = deepFreeze(entry.variables);
     slot.issues = new Set(); slot.height = 1; slot.viewport = null; slot.rootScroll = false;
+    // 在创建可导航文档前签发代次；load 和重复握手都不能改变当前授权。
+    if (mountSequence >= Number.MAX_SAFE_INTEGER) {
+      slot.mount = null; issue(slot, 'unsupported_document'); return false;
+    }
+    slot.mount = ++mountSequence;
     const frame = document.createElement('iframe');
     frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts' : 'allow-same-origin');
     frame.setAttribute('referrerpolicy', 'no-referrer');
@@ -383,16 +464,46 @@ ${compatibilityCardActions}
     return true;
   };
   const sync = config => {
-    if (config.revision !== revision) scriptReject(null, 'stale');
-    const saved = scrollState(), ids = new Set(config.frames.map(frame => frame.id));
-    for (const [id, slot] of slots) if (!ids.has(id)) {
-      destroy(id); slot.anchor.remove(); slots.delete(id);
-    }
-    config.frames.forEach((entry, order) => {
-      if (!slots.has(entry.id) || slots.get(entry.id).url !== entry.url || !slots.get(entry.id).frame) create(entry);
-      // DOM 重新挂载会重启 iframe 导航，已消费的一次性文档票据会拒绝第二次请求。
-      slots.get(entry.id).anchor.style.order = String(order);
+    const entries = new Map(config.frames.map(entry => [entry.id, entry]));
+    const retained = config.frames.filter(entry => {
+      const slot = slots.get(entry.id);
+      return slot && slot.frame && slot.url === entry.url;
     });
+    const retainedSlots = new Set(retained.map(entry => slots.get(entry.id)));
+    const actual = Array.from(root.children).map(anchor =>
+      Array.from(retainedSlots).find(slot => slot.anchor === anchor)).filter(Boolean);
+    const needsMove = retained.some((entry, index) => actual[index] !== slots.get(entry.id));
+    // insertBefore 会卸载已有 iframe 的文档；旧 WebView 不得以重载旧票据假装保留 realm。
+    if (needsMove && typeof root.moveBefore !== 'function') {
+      for (const slot of retainedSlots) issue(slot, 'unsupported_document');
+      return false;
+    }
+    if (config.revision !== revision) scriptReject(null, 'stale');
+    const saved = scrollState();
+    for (const [id, slot] of slots) {
+      const entry = entries.get(id);
+      if (!entry) {
+        destroy(id); slot.anchor.remove(); slots.delete(id);
+      } else if (!slot.frame || slot.url !== entry.url) {
+        // 仅空 anchor 可以用普通 DOM 插入；新文档随后获得全新 mount。
+        destroy(id); slot.anchor.remove();
+      }
+    }
+    for (let order = 0; order < config.frames.length; order++) {
+      const entry = config.frames[order], next = root.children[order] || null;
+      let slot = slots.get(entry.id);
+      if (!slot) {
+        create(entry, next);
+        continue;
+      }
+      if (next !== slot.anchor) {
+        if (slot.frame) {
+          try { root.moveBefore(slot.anchor, next); }
+          catch (_) { issue(slot, 'unsupported_document'); return false; }
+        } else root.insertBefore(slot.anchor, next);
+      }
+      if (!slot.frame) create(entry);
+    }
     frameOrder = config.frames.map(entry => entry.id);
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();
     return true;
@@ -410,7 +521,9 @@ ${compatibilityBackgroundHost}
       if (method === 'scriptResult') return scriptResult(args);
       if (method === 'syncScriptState') return syncScriptState(args);
       if (method === 'deliverScriptEvent') {
-        if (!scriptsEnabled || !args || args.revision !== revision || typeof args.id !== 'string' ||
+        if (!scriptsEnabled || !args || args.revision !== revision ||
+            args.sessionId !== initial.sessionId || args.epoch !== initial.epoch || args.generation !== initial.generation ||
+            typeof args.id !== 'string' ||
             typeof args.documentUrl !== 'string' || typeof args.eventId !== 'string' ||
             typeof args.event !== 'string' || typeof args.listenerId !== 'string' ||
             !Array.isArray(args.args) || args.args.length > 64) return false;
@@ -418,7 +531,8 @@ ${compatibilityBackgroundHost}
             args.event.length < 1 || args.event.length > 128 ||
             args.listenerId.length < 1 || args.listenerId.length > 128) return false;
         const slot = slots.get(args.id);
-        if (!slot || !slot.frame || !slot.transportReady || !slot.frame.contentWindow || slot.url !== args.documentUrl) return false;
+        if (!slot || !slot.frame || !slot.transportReady || !slot.frame.contentWindow ||
+            slot.url !== args.documentUrl || !Number.isSafeInteger(args.mount) || args.mount !== slot.mount) return false;
         let encoded;
         try { encoded = JSON.stringify(args.args); } catch (_) { return false; }
         if (new TextEncoder().encode(encoded).length > 65536) return false;
@@ -450,17 +564,20 @@ ${compatibilityBackgroundHost}
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);
         for (const id of slots.keys()) destroy(id);
-        slots.clear(); root.replaceChildren(); clearBackground();
+        slots.clear(); root.replaceChildren(); clearBackground(); nativeClose();
         window.removeEventListener('message', backgroundMessage);
         window.removeEventListener('resize', resize); window.removeEventListener('scroll', onScroll);
         window.removeEventListener('message', scriptMessage);
+        window.removeEventListener('message', mountMessage);
         return true;
       }
       return null;
     }
   })});
   sync(initial);
-  // 宿主桥已安装；不要等作者 iframe 的图片、样式或模块加载完毕。
-  window.prompt(initial.hostReadyPrompt, '');
+  // 现代桥与明确 Unsupported 的旧通道互斥；不等作者 iframe 的资源加载。
+  if (initial.nativeTransport === 'web-message' && Number.isSafeInteger(initial.mount) && initial.mount > 0)
+    nativeSend('host.ready', {mount: initial.mount}, 'ready-' + initial.mount);
+  else if (initial.nativeTransport === 'prompt') window.prompt(initial.hostReadyPrompt, '');
 })();
 """.trimIndent()

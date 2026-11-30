@@ -9,12 +9,14 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import app.nyx.nyx.webview.NyxWebHostView
+import app.nyx.nyx.webview.NyxWebProfileLease
 import android.widget.FrameLayout
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformView
 import org.json.JSONObject
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -33,7 +35,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
 
     private enum class Event { CREATED, LOAD_STARTED, READY, CLOSE_REQUESTED, DESTROY_REQUESTED, RENDERER_GONE }
     private enum class CloseReason {
-        DART_CLOSE, ACTIVITY_SUSPEND, DISPOSE, ACTIVATION_TIMEOUT, SECURITY_REJECT,
+        DART_CLOSE, DISPOSE, ACTIVATION_TIMEOUT, SECURITY_REJECT,
         BRIDGE_FAILURE, RENDERER_GONE, BUSY, FAILURE,
     }
 
@@ -65,8 +67,9 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         }
     }
 
-    private class Run(val scope: KernelScope, val features: List<String>, val web: WebView,
-        val startResult: Reply) {
+    private class Run(val scope: KernelScope, val features: List<String>, val owner: NyxWebHostView,
+        val web: WebView, val startResult: Reply) {
+        val generation = serial.incrementAndGet()
         val document = KernelRootDocument()
         val sends = mutableMapOf<Reply, Runnable>()
         val closeWaiters = mutableListOf<Reply>()
@@ -76,6 +79,8 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         var ready = false
         var revoked = false
         var destroyed = false
+        var reclaiming = false
+        var destructionFailed = false
         var rendererGone = false
     }
 
@@ -84,7 +89,8 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         trace(Event.CREATED)
     }
 
-    private fun isCurrent(value: Run) = !disposed && run === value && !value.revoked && value.document.isActive()
+    private fun isCurrent(value: Run) = !disposed && run === value && !value.revoked &&
+        value.document.isActive() && value.owner.view === value.web
 
     private fun handle(call: MethodCall, delegate: MethodChannel.Result) {
         val result = Reply(delegate)
@@ -120,24 +126,30 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         val scope = KernelScope.parse(input)
         val features = KernelAssetPolicy.capabilities(input["features"])
         history.accept(scope)
-        val view = WebView(container.context)
-        val next = Run(scope, features, view, result)
+        val profile = if (NyxWebProfileLease.isSupported()) {
+            NyxWebProfileLease.acquire("nyx-kernel-${UUID.randomUUID()}")
+                ?: throw KernelHostRejection("unavailable")
+        } else null
+        // 无 Profile 的设备仍只运行随机源的 APK 白名单文档，禁用存储、网络并拒绝凭据请求。
+        val owner = NyxWebHostView.create(container.context, profileLease = profile) {}
+        val view = owner.view ?: throw KernelHostRejection("unavailable")
+        val next = Run(scope, features, owner, view, result)
         if (!KernelHostFactory.leases.claim(scope.sessionId, next)) {
             trace(Event.CLOSE_REQUESTED, reason = CloseReason.BUSY)
             trace(Event.DESTROY_REQUESTED, rendererGone = false)
-            view.destroy()
+            owner.dispose()
             throw KernelHostRejection("busy")
         }
         run = next
         val configuration = JSONObject(mapOf("frameId" to scope.frameId, "features" to features)).toString()
         val bridge = KernelJsonBridge(main, scope.frameId,
-            isDocumentCurrent = { next.document.isReady() && isActive() },
+            isDocumentCurrent = { next.document.isReady() && isCurrent(next) },
             receive = { raw, reply -> receive(next, raw, reply) },
             // 取消的 ack、已撤销订阅等可合法返回 false；JS 解码失败会自行 fail，不能据 false 伪判传输失败。
             send = { raw -> evaluate(next, raw) {} },
             configuration = { configuration },
             onReady = {
-                if (isCurrent(next) && isActive() && !next.ready) {
+                if (isCurrent(next) && !next.ready) {
                     next.ready = true
                     next.activationDeadline?.let { main.removeCallbacks(it) }
                     next.activationDeadline = null
@@ -146,13 +158,16 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
                 } else close(next)
             }, onFailure = { close(next, reason = CloseReason.BRIDGE_FAILURE) })
         next.bridge = bridge
-        configureKernelWebView(container.context, view, next.document, bridge) { rendererGone, didCrash ->
+        bridge.install(view, scope.sessionId, scope.epoch, next.generation,
+            "https://${next.document.assets.host}", isRunCurrent = { isCurrent(next) })
+        val bootstrap = if (bridge.modern) kernelBootstrapAdapter(scope, next.generation) else null
+        configureKernelWebView(container.context, view, next.document, bootstrap) { rendererGone, didCrash ->
             if (rendererGone) trace(Event.RENDERER_GONE, didCrash = didCrash)
             val reason = if (rendererGone) CloseReason.RENDERER_GONE else CloseReason.SECURITY_REJECT
             if (Looper.myLooper() == main.looper) close(next, rendererGone, reason)
             else main.post { close(next, rendererGone, reason) }
         }
-        // 不承载可见卡片，不提供 keepalive；生命周期随所在会话 view 与 Activity。
+        // 不承载可见卡片；后台由 owner 暂停实例，运行资格随会话撤销或 Activity 销毁结束。
         container.addView(view, FrameLayout.LayoutParams(1, 1))
         view.alpha = 0f
         val deadline = Runnable { close(next, reason = CloseReason.ACTIVATION_TIMEOUT) }
@@ -164,7 +179,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
 
     private fun send(input: Map<*, *>, result: Reply) {
         val current = run ?: throw KernelHostRejection("unavailable")
-        if (!isCurrent(current) || !isActive() || !current.ready || !current.scope.matches(input) ||
+        if (!isCurrent(current) || !current.ready || !current.scope.matches(input) ||
             input.keys != setOf("sessionId", "epoch", "frameId", "raw")) throw KernelHostRejection("unavailable")
         val raw = input["raw"] as? String ?: throw KernelHostRejection("invalid")
         if (!KernelJsonBridge.bounded(raw) || current.sends.size >= 16) throw KernelHostRejection("limit")
@@ -189,13 +204,13 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
     }
 
     private fun receive(current: Run, raw: String, reply: (String) -> Unit) {
-        if (!isCurrent(current) || !isActive()) {
+        if (!isCurrent(current)) {
             close(current)
             return
         }
         channel.invokeMethod("receive", current.scope.envelope() + mapOf("raw" to raw), object : MethodChannel.Result {
             override fun success(value: Any?) {
-                if (!isCurrent(current) || !isActive()) {
+                if (!isCurrent(current)) {
                     close(current)
                     return
                 }
@@ -212,7 +227,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
     }
 
     private fun evaluate(current: Run, raw: String, complete: (Boolean) -> Unit) {
-        if (!isCurrent(current) || !isActive()) {
+        if (!isCurrent(current)) {
             close(current)
             return
         }
@@ -221,7 +236,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
             val quoted = JSONObject.quote(raw).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
             current.web.evaluateJavascript("window.__nyxKernelReceive($quoted)") { value ->
                 if (!isCurrent(current)) return@evaluateJavascript
-                if (!isActive() || (value != "true" && value != "false")) close(current)
+                if (value != "true" && value != "false") close(current)
                 else complete(value == "true")
             }
         } catch (_: Exception) { close(current) }
@@ -232,7 +247,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         if (current.destroyed) return
         if (rendererGone) current.rendererGone = true
         if (current.revoked) {
-            if (rendererGone) reclaim(current)
+            if (rendererGone || current.destructionFailed) reclaim(current)
             return
         }
         if (run !== current) return
@@ -243,6 +258,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         retiring = current
         current.activationDeadline?.let { main.removeCallbacks(it) }
         current.activationDeadline = null
+        val modernBridge = current.bridge?.modern == true
         current.bridge?.close()
         current.bridge = null
         current.startResult.error("unavailable", "Kernel unavailable", null)
@@ -265,7 +281,7 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
                 reclaim(current)
                 return
             }
-            current.web.removeJavascriptInterface("NyxKernelBridge")
+            if (!modernBridge) current.web.removeJavascriptInterface("NyxKernelBridge")
             current.web.stopLoading()
             current.web.evaluateJavascript("window.__nyxKernelDispose && window.__nyxKernelDispose()") {
                 reclaim(current)
@@ -274,30 +290,38 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
     }
 
     private fun reclaim(current: Run) {
-        if (current.destroyed) return
-        current.destroyed = true
+        if (current.destroyed || current.reclaiming) return
+        current.reclaiming = true
         current.disposalDeadline?.let { main.removeCallbacks(it) }
         current.disposalDeadline = null
-        if (!current.rendererGone) {
-            try { current.web.removeJavascriptInterface("NyxKernelBridge") } catch (_: Exception) {}
-            try {
-                current.web.webChromeClient = null
-                current.web.webViewClient = WebViewClient()
-                current.web.setDownloadListener(null)
-                current.web.setOnLongClickListener(null)
-                current.web.setOnTouchListener(null)
-            } catch (_: Exception) {}
-        }
-        try { container.removeView(current.web) } catch (_: Exception) {}
+        // 业务撤权已经完成；只有底层销毁和 Profile 释放成功才归还内核会话所有权。
         trace(Event.DESTROY_REQUESTED, rendererGone = current.rendererGone)
-        try { current.web.destroy() } catch (_: Exception) {}
-        KernelHostFactory.leases.release(current.scope.sessionId, current)
-        if (retiring === current) retiring = null
-        current.closeWaiters.toList().forEach { it.success(null) }
-        current.closeWaiters.clear()
+        fun finish(success: Boolean) {
+            current.reclaiming = false
+            current.destructionFailed = !success
+            if (success) {
+                current.destroyed = true
+                KernelHostFactory.leases.release(current.scope.sessionId, current)
+                if (retiring === current) retiring = null
+            }
+            val waiters = current.closeWaiters.toList()
+            current.closeWaiters.clear()
+            waiters.forEach {
+                if (success) it.success(null)
+                else it.error("unavailable", "Kernel unavailable", null)
+            }
+        }
+        try {
+            current.owner.disposeAndWait { state ->
+                finish(state == NyxWebHostView.DestructionState.DESTROYED)
+            }
+        } catch (_: Exception) {
+            finish(false)
+        }
     }
 
-    fun suspend() { run?.let { close(it, reason = CloseReason.ACTIVITY_SUSPEND) } }
+    // Activity 暂停保留仍被消费的运行与桥；只完成此前已明确撤销的回收。
+    fun suspend() { retiring?.let { reclaim(it) } }
     override fun getView(): View = container
     override fun dispose() {
         if (disposed) return

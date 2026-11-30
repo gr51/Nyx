@@ -12,7 +12,8 @@ internal class PluginAssetPolicy(private val host: String) {
     private val started = AtomicBoolean()
 
     fun revoke() { active.set(false) }
-    fun isReady() = active.get() && served.get() && started.get()
+    fun isReady() = resourceAllowed() && started.get()
+    fun resourceAllowed() = active.get() && served.get()
     fun start(url: String) = active.get() && url == page && started.compareAndSet(false, true)
 
     fun asset(url: String, method: String, mainFrame: Boolean, hasCookie: Boolean): String? {
@@ -24,12 +25,14 @@ internal class PluginAssetPolicy(private val host: String) {
             return if (url == page && served.compareAndSet(false, true)) "panel" else null
         }
         if (!served.get()) return null
-        if (uri.rawPath == "/boot.js") return "boot.js"
-        val name = uri.rawPath?.takeIf { it.startsWith("/pkg/") }?.removePrefix("/pkg/") ?: return null
+        val path = uri.rawPath?.takeIf { it.startsWith(ASSET_PREFIX) }?.removePrefix(ASSET_PREFIX) ?: return null
+        if (path == "boot.js") return path
+        val name = path.takeIf { it.startsWith("pkg/") }?.removePrefix("pkg/") ?: return null
         return if (validPath(name)) "pkg/$name" else null
     }
 
     companion object {
+        const val ASSET_PREFIX = "/nyx-assets/"
         const val MAX_FILE_BYTES = 4 * 1024 * 1024
         private val path = Regex("[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*")
         fun validPath(name: String) = name.length in 1..256 && path.matches(name)

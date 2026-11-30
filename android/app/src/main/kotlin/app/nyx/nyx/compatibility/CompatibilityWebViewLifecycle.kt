@@ -15,7 +15,9 @@ internal class CompatibilityViewContainer(context: Context) : FrameLayout(contex
         private set
 
     private fun changed() {
-        visibleForRendering = attached && windowVisibility == View.VISIBLE && isShown
+        val visible = attached && windowVisibility == View.VISIBLE && isShown
+        if (visible == visibleForRendering) return
+        visibleForRendering = visible
         lifecycleChanged?.invoke()
     }
 

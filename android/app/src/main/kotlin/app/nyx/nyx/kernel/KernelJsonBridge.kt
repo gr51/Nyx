@@ -4,6 +4,9 @@ package app.nyx.nyx.kernel
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import app.nyx.nyx.webview.NyxWebMessageBridge
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal class KernelJsonBridge(
@@ -24,6 +27,65 @@ internal class KernelJsonBridge(
     // 每桥私有 Handler；关闭可以移除本桥全部回调，不影响宿主或其他 WebView。
     private val queue = Handler(main.looper)
     private val lifecycle = Any()
+    private var shared: NyxWebMessageBridge? = null
+    @Volatile var modern = false
+        private set
+
+    // 固定 APK bootstrap 通过适配模块消费共享桥；仅设备不支持时使用原有独立内核通道。
+    fun install(view: WebView, sessionId: String, epoch: Long, generation: Long, origin: String,
+        isRunCurrent: () -> Boolean) {
+        check(Looper.myLooper() == main.looper)
+        val installed = NyxWebMessageBridge.install(view, "NyxKernelMessages", sessionId, epoch, generation,
+            setOf(origin), setOf("kernel.configuration", "kernel.ready", "kernel.fail", "kernel.post"),
+            isSessionCurrent = { session, currentEpoch, currentGeneration ->
+                active.get() && isRunCurrent() && session == sessionId && currentEpoch == epoch &&
+                    currentGeneration == generation
+            }, onRequest = { request, reply -> receiveShared(request, reply) })
+        when (installed) {
+            is NyxWebMessageBridge.InstallResult.Installed -> {
+                shared = installed.bridge
+                modern = true
+            }
+            is NyxWebMessageBridge.InstallResult.Failed -> {
+                if (installed.reason != NyxWebMessageBridge.InstallFailure.UNSUPPORTED) {
+                    throw KernelHostRejection("unavailable")
+                }
+                view.addJavascriptInterface(this, "NyxKernelBridge")
+            }
+        }
+    }
+
+    private fun receiveShared(request: NyxWebMessageBridge.Request, reply: NyxWebMessageBridge.Reply) {
+        if (!available()) {
+            reply.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
+            failClosed()
+            return
+        }
+        val params = request.params
+        when (request.method) {
+            "kernel.configuration" -> {
+                if (params.length() != 0) { failClosed(); return }
+                val value = this.configuration() ?: return
+                if (!reply.success(JSONObject().put("raw", value).toString())) failClosed()
+            }
+            "kernel.ready", "kernel.fail" -> {
+                if (params.keys().asSequence().toSet() != setOf("frameId") ||
+                    params.opt("frameId") != frameId) { failClosed(); return }
+                if (request.method == "kernel.ready") ready(frameId) else fail(frameId)
+                reply.success("{}")
+            }
+            "kernel.post" -> {
+                val raw = params.opt("raw") as? String
+                if (params.keys().asSequence().toSet() != setOf("raw") || raw == null ||
+                    !configured.get() || !bounded(raw)) { failClosed(); return }
+                // 原始 RPC 字符串完整保留；Dart 仍独占协议、业务能力和写租约校验。
+                dispatch(raw) { response ->
+                    if (!reply.isCurrent() || !reply.success(JSONObject().put("raw", response).toString())) failClosed()
+                }
+            }
+            else -> { reply.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN); failClosed() }
+        }
+    }
 
     // 入队与关闭共用门闩，防止 close 清理之后又排入持有宿主的迟到闭包。
     private fun enqueue(task: Runnable, delay: Long = 0): Boolean = synchronized(lifecycle) {
@@ -73,6 +135,10 @@ internal class KernelJsonBridge(
 
     @JavascriptInterface
     fun post(raw: String?) {
+        dispatch(raw, send)
+    }
+
+    private fun dispatch(raw: String?, completeReply: (String) -> Unit) {
         if (!available() || !configured.get() || raw == null || !bounded(raw)) {
             failClosed()
             return
@@ -103,7 +169,7 @@ internal class KernelJsonBridge(
                                 if (!available() || !bounded(reply)) {
                                     failClosed()
                                 } else {
-                                    try { send(reply) } catch (_: Exception) { failClosed() }
+                                    try { completeReply(reply) } catch (_: Exception) { failClosed() }
                                 }
                             }
                         }
@@ -133,6 +199,8 @@ internal class KernelJsonBridge(
         if (!active.getAndSet(false)) return
         tasks.drain()
         queue.removeCallbacksAndMessages(null)
+        shared?.revoke()
+        shared = null
     }
 
     companion object {

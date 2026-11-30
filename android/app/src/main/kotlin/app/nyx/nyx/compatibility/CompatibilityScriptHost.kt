@@ -12,7 +12,7 @@ internal val compatibilityScriptHost = """
     'commands.execute','generation.start','generation.raw','generation.cancel',
     'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
     'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack']);
-  // initial 由原生宿主生成，绝不从作者消息读取 enabledMethods；未接线时使用固定传输词表。
+  // 初始方法表由原生宿主提供，作者消息只能请求表内的方法。
   const scriptMethods = !Object.prototype.hasOwnProperty.call(initial, 'enabledMethods') ? scriptKnownMethods :
     new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?
       initial.enabledMethods.filter(method => scriptKnownMethods.has(method)) : []);
@@ -22,18 +22,26 @@ internal val compatibilityScriptHost = """
   let scriptSequence = 0, scriptWindow = 0, scriptCount = 0;
   let scriptState = null, scriptStateRevision = -1;
   const scriptPost = (slot, value) => {
-    if (slot.frame) slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1', ticket: slot.url}, value), '*');
+    if (slot.frame && Number.isSafeInteger(slot.mount))
+      slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1', ticket: slot.url,
+        sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
+        mount: slot.mount}, value), '*');
   };
   const scriptCancel = (item, reason) => {
-    // This is a cleanup control, not a new script business method. Identity was
-    // captured from the actual sender before any document/frame replacement.
+    // 撤销只使用接收请求时保存的身份；现代桥与旧 prompt 不双发，也不在失败时重放。
+    const body = {kind: 'cancel', sessionId: initial.sessionId, epoch: initial.epoch,
+      generation: initial.generation, id: item.id, documentUrl: item.ticket,
+      revision: item.revision, mount: item.mount, requestId: item.requestId, reason};
     try {
-      window.prompt(initial.promptPrefix + JSON.stringify({kind: 'cancel', id: item.id,
-        documentUrl: item.ticket, revision: item.revision, requestId: item.requestId, reason}), '');
-    } catch (_) { /* Cleanup failure never extends the request deadline. */ }
+      nativeForget('script-' + item.requestId);
+      if (initial.nativeTransport === 'web-message')
+        nativeSend('script.cancel', body, 'cancel-' + item.requestId);
+      else if (initial.nativeTransport === 'prompt')
+        window.prompt(initial.promptPrefix + JSON.stringify(body), '');
+    } catch (_) { /* 撤销发送失败不延长业务截止时间。 */ }
   };
   const scriptReply = (item, value) => {
-    if (item.slot.frame !== item.frame || item.slot.url !== item.ticket) return;
+    if (item.slot.frame !== item.frame || item.slot.url !== item.ticket || item.slot.mount !== item.mount) return;
     scriptPost(item.slot, {kind: 'result', requestId: item.childId, ...value});
   };
   const scriptRevoke = (item, reason) => {
@@ -66,11 +74,16 @@ internal val compatibilityScriptHost = """
     return true;
   };
   const scriptResult = args => {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
     const item = scriptPending.get(args.requestId);
-    if (!item || item.revision !== args.revision || item.slot.id !== args.id || item.ticket !== args.documentUrl) return false;
+    if (!item || item.revision !== args.revision || item.slot.id !== args.id || item.ticket !== args.documentUrl ||
+        item.mount !== args.mount || args.sessionId !== initial.sessionId ||
+        args.epoch !== initial.epoch || args.generation !== initial.generation) return false;
     if (scriptNow() >= item.expiresAt) { scriptRevoke(item, 'timeout'); return false; }
     clearTimeout(item.timer); scriptPending.delete(args.requestId);
-    if (stopped || revision !== item.revision || item.slot.frame !== item.frame || item.slot.url !== item.ticket) return false;
+    nativeForget('script-' + item.requestId);
+    if (stopped || revision !== item.revision || item.slot.frame !== item.frame ||
+        item.slot.url !== item.ticket || item.slot.mount !== item.mount) return false;
     scriptPost(item.slot, {kind: 'result', requestId: item.childId, ok: args.ok === true,
       value: args.value, error: args.error});
     return true;
@@ -80,7 +93,15 @@ internal val compatibilityScriptHost = """
     // 不信任消息体的 id；跨帧伪造只能命中真正的发送者，旧 WindowProxy 永不复用。
     const slot = Array.from(slots.values()).find(item => item.frame && event.source === item.frame.contentWindow);
     const data = event.data;
-    if (!slot || !data || data.marker !== 'nyx-card-v1' || data.ticket !== slot.url) return;
+    if (!slot || !data || data.marker !== 'nyx-card-v1' || data.ticket !== slot.url ||
+        data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
+        data.generation !== initial.generation) return;
+    if (data.kind === 'mount') {
+      if (data.mount !== undefined || !Number.isSafeInteger(slot.mount) || slot.mount < 1) return;
+      scriptPost(slot, {kind: 'mount'});
+      return;
+    }
+    if (!Number.isSafeInteger(slot.mount) || data.mount !== slot.mount) return;
     if (data.kind === 'height') {
       if (!Number.isFinite(data.height) || data.height < 1 || data.height > 32768) return;
       const height = Math.ceil(data.height);
@@ -106,7 +127,8 @@ internal val compatibilityScriptHost = """
     if (data.kind === 'cancel') {
       if (!Number.isSafeInteger(data.requestId) || !['cancelled','timeout','closed'].includes(data.reason)) return;
       const item = Array.from(scriptPending.values()).find(item => item.slot === slot &&
-        item.frame === slot.frame && item.ticket === data.ticket && item.childId === data.requestId);
+        item.frame === slot.frame && item.ticket === data.ticket && item.mount === data.mount &&
+        item.childId === data.requestId);
       if (item) scriptRevoke(item, data.reason);
       return;
     }
@@ -122,8 +144,9 @@ internal val compatibilityScriptHost = """
     const requestId = ++scriptSequence;
     let encoded;
     try {
-      encoded = JSON.stringify({id: slot.id, documentUrl: slot.url, revision, requestId, method: data.method, params: data.params});
-      if (encoded.length > 1048576 || new TextEncoder().encode(encoded).length > 1048576) throw 0;
+      encoded = JSON.stringify({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
+        id: slot.id, documentUrl: slot.url, revision, mount: slot.mount, requestId, method: data.method, params: data.params});
+      if (encoded.length > 262144 || new TextEncoder().encode(encoded).length > 262144) throw 0;
     } catch (_) { reject('invalid'); return; }
     const expiresAt = now + scriptTimeoutMs;
     const timer = setTimeout(() => {
@@ -131,9 +154,27 @@ internal val compatibilityScriptHost = """
       if (item) scriptRevoke(item, 'timeout');
     }, Math.max(0, expiresAt - scriptNow()));
     scriptPending.set(requestId, {requestId, id: slot.id, slot, frame: slot.frame,
-      ticket: slot.url, revision, childId: data.requestId, timer, expiresAt});
+      ticket: slot.url, revision, mount: slot.mount, childId: data.requestId, timer, expiresAt});
     try {
-      if (window.prompt(initial.promptPrefix + encoded, '') !== 'accepted') throw 0;
+      if (initial.nativeTransport === 'web-message') {
+        const sent = nativeSend('script.request', JSON.parse(encoded), 'script-' + requestId, reply => {
+          const item = scriptPending.get(requestId);
+          if (!item) return;
+          if (reply.ok) {
+            if (!scriptResult(reply.result)) scriptRevoke(item, 'stale');
+          } else {
+            const error = ['invalid','invalid_input','unavailable','busy','stale','limit','input_too_large',
+              'timeout','cancelled','host_failure','failed','denied','forbidden','response_too_large'].includes(reply.error) ?
+              reply.error : 'unavailable';
+            // 传输拒绝保留固定错误码，按原业务身份结束；不尝试第二通道或重发副作用。
+            scriptResult({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
+              id: item.id, documentUrl: item.ticket, revision: item.revision, mount: item.mount,
+              requestId: item.requestId, ok: false, value: null, error});
+          }
+        });
+        if (!sent) throw 0;
+      } else if (initial.nativeTransport !== 'prompt' ||
+          window.prompt(initial.promptPrefix + encoded, '') !== 'accepted') throw 0;
       // 注册可在模块尚未完成、DOMContentLoaded 前发生，不能用布局握手阻断后续事件投递。
       if (!slot.transportReady) {
         slot.transportReady = true;

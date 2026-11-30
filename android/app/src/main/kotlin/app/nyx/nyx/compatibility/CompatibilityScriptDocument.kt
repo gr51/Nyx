@@ -1,18 +1,31 @@
 // 在作者脚本前安装不透明帧传输与测高；卡片不能访问宿主 DOM 或获得原生对象。
 package app.nyx.nyx.compatibility
 
+import org.json.JSONObject
+
 internal fun compatibilityScriptDocument(
     document: CompatibilityDocument,
     ticket: String,
     bridgeScript: String,
     stylesheet: String?,
     backgroundModuleUrls: List<String> = emptyList(),
+    offlineLibraries: Map<String, String> = emptyMap(),
+    scope: Map<String, Any>,
 ): String {
+    val sessionId = scope["sessionId"] as? String ?: throw CompatibilityRejection("invalid_input")
+    val epoch = compatibilityInteger(scope["epoch"], 0)
+    val generation = compatibilityInteger(scope["generation"], 1)
+    rejectUnless(CompatibilityResources.identifier.matches(sessionId))
     val prelude = """
 (() => {
   'use strict';
   const ticket = ${compatibilityQuote(ticket)}, marker = 'nyx-card-v1';
   const parentWindow = window.parent, send = parentWindow.postMessage.bind(parentWindow);
+  const hostOrigin = new URL(ticket).origin;
+  const sessionScope = Object.freeze({sessionId: ${compatibilityQuote(sessionId)},
+    epoch: $epoch, generation: $generation});
+  let mount = null;
+  const mountQueue = [];
   // opaque sandbox 的真实父页只用于已捕获的传输；旧卡访问 parent 的 DOM/全局时使用本帧。
   // Window.parent 是可替换属性，不增加 allow-same-origin，也不暴露宿主对象。
   try { void parentWindow.document; } catch (_) {
@@ -24,7 +37,13 @@ internal fun compatibilityScriptDocument(
   let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1, lastOverflow = false;
   let rootScroll = false, layoutObserver, layoutTimer = 0, clickTimer1 = 0, clickTimer2 = 0;
   const error = code => Object.assign(new Error(code), {code});
-  const emit = value => send(Object.assign({marker, ticket}, value), '*');
+  const emit = value => {
+    if (mount === null) {
+      if (mountQueue.length >= 64) throw error('busy');
+      mountQueue.push(value); return;
+    }
+    send(Object.assign({marker, ticket, ...sessionScope, mount}, value), hostOrigin);
+  };
   const cleanPending = (requestId, item) => {
     if (!pending.delete(requestId)) return false;
     clearTimeout(item.timer);
@@ -34,6 +53,7 @@ internal fun compatibilityScriptDocument(
   const close = () => {
     if (closed) return; closed = true;
     for (const item of [...pending.values()]) item.settleCancelled('closed');
+    mountQueue.length = 0; mount = null;
     observer && observer.disconnect();
     layoutObserver && layoutObserver.disconnect();
     if (layoutTimer) clearTimeout(layoutTimer);
@@ -55,7 +75,7 @@ internal fun compatibilityScriptDocument(
     let clean;
     try {
       const json = JSON.stringify(params);
-      if (json.length > 1048576 || new TextEncoder().encode(json).length > 1048576) throw 0;
+      if (json.length > 262144 || new TextEncoder().encode(json).length > 262144) throw 0;
       clean = JSON.parse(json);
     } catch (_) { return Promise.reject(error('invalid')); }
     const requestId = ++sequence;
@@ -65,7 +85,7 @@ internal fun compatibilityScriptDocument(
       const settleCancelled = reason => {
         if (!cleanPending(requestId, item)) return false;
         // 只发送当前文档的私有序号，不暴露原生租约。
-        if (sent) try { emit({kind: 'cancel', requestId, reason}); } catch (_) {}
+        if (sent && mount !== null) try { emit({kind: 'cancel', requestId, reason}); } catch (_) {}
         reject(error(reason === 'closed' ? 'unavailable' : reason));
         return true;
       };
@@ -88,6 +108,12 @@ internal fun compatibilityScriptDocument(
     Object.defineProperty(result, 'cancel', {value: () => cancel()});
     return result;
   }};
+  const offlineModules = window.__nyxPreloadedOfflineModules;
+  delete window.__nyxPreloadedOfflineModules;
+  Object.defineProperties(bridge, {
+    offlineLibraries: {value: Object.freeze(JSON.parse(${compatibilityHtmlString(JSONObject(offlineLibraries).toString())}))},
+    offlineLibraryModules: {value: offlineModules ?? Object.freeze(Object.create(null))},
+  });
   Object.defineProperty(window, '__nyxCompatBridge', {value: bridge, writable: false});
   Object.defineProperty(window, '__nyxCardMessageIndex', {value: ${document.messageIndex ?: "null"}, writable: false});
   const storageBacking = new Map(), storageCommitted = new Map(), sessionBacking = new Map();
@@ -414,7 +440,26 @@ internal fun compatibilityScriptDocument(
   const schedule = () => { if (!queued && !closed) queued = requestAnimationFrame(measure); };
   window.addEventListener('message', event => {
     const data = event.data;
-    if (event.source !== parentWindow || !data || data.marker !== marker || data.ticket !== ticket) return;
+    if (closed || event.source !== parentWindow || event.origin !== hostOrigin ||
+        !data || data.marker !== marker || data.ticket !== ticket ||
+        data.sessionId !== sessionScope.sessionId || data.epoch !== sessionScope.epoch ||
+        data.generation !== sessionScope.generation) return;
+    if (data.kind === 'mount') {
+      if (!Number.isSafeInteger(data.mount) || data.mount < 1 ||
+          (mount !== null && mount !== data.mount)) return;
+      mount = data.mount;
+      for (const value of mountQueue.splice(0)) {
+        // 启动握手前已取消或到期的请求不进入原生业务队列。
+        if (value.kind === 'request') {
+          const item = pending.get(value.requestId);
+          if (!item) continue;
+          if (now() >= item.expiresAt) { item.settleCancelled('timeout'); continue; }
+        }
+        emit(value);
+      }
+      return;
+    }
+    if (mount === null || data.mount !== mount) return;
     if (data.kind === 'revoke') { close(); return; }
     if (data.kind === 'viewport' && Number.isFinite(data.height) && data.height >= 1 && data.height <= 8192) {
       if (lastViewport === data.height) return;
@@ -447,7 +492,7 @@ internal fun compatibilityScriptDocument(
         listenerId: data.listenerId, args: data.args})).catch(failed);
       return;
     }
-    if (data.kind !== 'result' || !Number.isSafeInteger(data.requestId)) return;
+    if (data.kind !== 'result' || !Number.isSafeInteger(data.requestId) || data.mount !== mount) return;
     const item = pending.get(data.requestId); if (!item) return;
     if (now() >= item.expiresAt) { item.settleCancelled('timeout'); return; }
     if (!cleanPending(data.requestId, item)) return;
@@ -455,6 +500,8 @@ internal fun compatibilityScriptDocument(
   });
   let reported = false;
   const failed = () => { if (!reported && !closed) { reported = true; emit({kind: 'diagnostic', code: 'script_failed'}); } };
+  if (Object.keys(bridge.offlineLibraries).some(name =>
+      !Object.prototype.hasOwnProperty.call(bridge.offlineLibraryModules, name))) failed();
   window.addEventListener('error', event => {
     // 外部模块加载失败只派发到脚本节点，不会冒泡到 window。
     if (event.target === window || event.target?.tagName === 'SCRIPT') failed();
@@ -507,6 +554,7 @@ internal fun compatibilityScriptDocument(
   }, {once: true});
   Object.defineProperty(window, '__nyxRequestMeasure', {value: schedule, writable: false});
   window.addEventListener('load', schedule); window.addEventListener('resize', schedule);
+  send({marker, ticket, ...sessionScope, kind: 'mount'}, hostOrigin);
 })();
 """.trimIndent()
     fun script(source: String) = "<script>" +
@@ -519,5 +567,45 @@ internal fun compatibilityScriptDocument(
     val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
     // 酒馆助手的后台脚本都是模块。独立响应不经过 HTML script tokenizer，也不把源码拼进各个文档。
     val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
-    return html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
+    val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
+    if (offlineLibraries.isEmpty()) return content
+
+    // 先在同一个沙箱文档加载审核过的 ESM，再把原文交还 HTML 解析器。
+    // 保留作者脚本的解析顺序及 document.write 语义，不改写作者标签或库字节。
+    val preload = """
+(() => {
+  'use strict';
+  const libraries = JSON.parse(${compatibilityHtmlString(JSONObject(offlineLibraries).toString())});
+  const loaded = Object.create(null);
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(deadline);
+    window.removeEventListener('pagehide', cancel);
+    Object.defineProperty(window, '__nyxPreloadedOfflineModules', {
+      value: Object.freeze(loaded), configurable: true,
+    });
+    document.open();
+    document.write(${compatibilityHtmlString(content)});
+    document.close();
+  };
+  const cancel = () => {
+    finished = true;
+    clearTimeout(deadline);
+  };
+  const deadline = setTimeout(finish, 5000);
+  window.addEventListener('pagehide', cancel, {once: true});
+  Promise.all(Object.entries(libraries).map(async ([name, url]) => {
+    try {
+      const module = await import(url);
+      if (!finished) loaded[name] = module;
+    } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
+  })).then(() => { if (!finished) setTimeout(finish, 0); });
+})();
+""".trimIndent()
+    return "<!doctype html><meta charset='utf-8'>" + script(preload)
 }
+
+// JSON 字符串嵌入原生生成的 script 元素时，不允许内容影响 HTML tokenizer。
+private fun compatibilityHtmlString(value: String) = compatibilityQuote(value).replace("<", "\\u003c")

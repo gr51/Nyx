@@ -5,9 +5,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object CompatibilityScriptProtocol {
-    const val MAX_BYTES = 1048576
+    const val MAX_BYTES = 256 * 1024
     const val MAX_PENDING = 16
     const val TIMEOUT_MS = 30000L
+    const val BRIDGE_REQUEST = "script.request"
+    const val BRIDGE_CANCEL = "script.cancel"
     const val REVOKED_EVENT = "scriptRequestRevoked"
     val revocationReasons = setOf("cancelled", "timeout", "stale", "unavailable", "closed")
     fun revocationReason(code: String): String = code.takeIf { it in revocationReasons } ?: "unavailable"
@@ -30,7 +32,8 @@ internal object CompatibilityScriptProtocol {
     )
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",
-        "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied")
+        "input_too_large", "timeout", "cancelled", "host_failure", "failed", "denied",
+        "forbidden", "response_too_large")
 
     fun errorCode(code: String?): String = code?.takeIf { it in errors } ?: "host_failure"
 
@@ -51,7 +54,7 @@ internal object CompatibilityScriptProtocol {
     fun json(value: Any?): Any {
         var nodes = 0
         fun convert(item: Any?, depth: Int): Any {
-            rejectUnless(depth <= 24 && ++nodes <= 65536, "input_too_large")
+            rejectUnless(depth <= 24 && ++nodes <= 8192, "input_too_large")
             return when (item) {
                 null, JSONObject.NULL -> JSONObject.NULL
                 is String -> item.also { rejectUnless(it.length <= MAX_BYTES, "input_too_large") }

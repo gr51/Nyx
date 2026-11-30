@@ -33,9 +33,9 @@ internal class KernelRootDocument {
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
+@SuppressLint("SetJavaScriptEnabled")
 internal fun configureKernelWebView(context: Context, view: WebView, document: KernelRootDocument,
-    bridge: KernelJsonBridge, onFailure: (Boolean, Boolean?) -> Unit,
+    bootstrapScript: ByteArray?, onFailure: (Boolean, Boolean?) -> Unit,
 ) {
     fun reject(rendererGone: Boolean = false, didCrash: Boolean? = null) {
         // 拦截回调可能在 IO 线程：先同步撤销桥的文档资格，再让宿主在 UI 线程销毁。
@@ -85,7 +85,8 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
                 return deniedKernelResource()
             }
             return try {
-                val bytes = context.assets.open("tavern_kernel/$name").use(::readKernelAsset)
+                val bytes = if (name == "kernel_bootstrap.mjs" && bootstrapScript != null) bootstrapScript
+                    else context.assets.open("tavern_kernel/$name").use(::readKernelAsset)
                 if (!document.isActive()) return deniedKernelResource()
                 WebResourceResponse(if (name == "bootstrap.html") "text/html" else "text/javascript", "utf-8",
                     200, "OK", mapOf("Content-Security-Policy" to KernelAssetPolicy.CSP,
@@ -131,8 +132,7 @@ internal fun configureKernelWebView(context: Context, view: WebView, document: K
             reject(rendererGone = true, didCrash = didCrash)
         }
     }
-    // 此桥绝不复用到卡片 surface、iframe 或插件 WebView。
-    view.addJavascriptInterface(bridge, "NyxKernelBridge")
+    // 桥在首次加载前安装；仅本策略的 APK 白名单文档可执行内核握手。
 }
 
 private fun deniedKernelResource() = WebResourceResponse("text/plain", "utf-8", 403, "Forbidden",

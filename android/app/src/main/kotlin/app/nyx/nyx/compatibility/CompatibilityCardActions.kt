@@ -30,7 +30,7 @@ internal const val compatibilityCardActions = """
       ? {kind: 'reply', text} : null;
   };
   const attachCardActions = (slot, doc, frame) => {
-    const actions = new Map(), keyboard = new Set();
+    const mount = slot.mount, actions = new Map(), keyboard = new Set();
     for (const element of doc.querySelectorAll('[data-nyx-reply],[data-nyx-action],[onclick]')) {
       const action = cardAction(element);
       if (!action) continue;
@@ -43,9 +43,11 @@ internal const val compatibilityCardActions = """
       element.style.cursor = 'pointer';
     }
     const propose = (event, element) => {
-      if (!event.isTrusted || stopped || slot.frame !== frame || pendingAction ||
+      if (!event.isTrusted || stopped || slot.frame !== frame || !frame.isConnected ||
+          slot.mount !== mount || pendingAction ||
           element.matches(':disabled,[aria-disabled="true"]')) return;
-      pendingAction = {id: slot.id, url: slot.url, ...actions.get(element)};
+      pendingAction = {slot, frame, mount, revision,
+        value: {id: slot.id, url: slot.url, ...actions.get(element)}};
     };
     slot.onClick = event => {
       let element = event.target;
@@ -69,7 +71,9 @@ internal const val compatibilityCardActions = """
   const takeCardAction = () => {
     const action = pendingAction;
     pendingAction = null;
-    const slot = action && slots.get(action.id);
-    return slot && slot.frame && slot.url === action.url ? action : null;
+    const slot = action && slots.get(action.value.id);
+    return !stopped && action && action.revision === revision && slot === action.slot &&
+      slot.frame === action.frame && action.frame.isConnected && slot.mount === action.mount &&
+      slot.url === action.value.url ? action.value : null;
   };
 """
