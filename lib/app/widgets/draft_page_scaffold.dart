@@ -30,9 +30,11 @@ class DraftPageScaffold extends StatelessWidget {
   final VoidCallback onSave;
   final Widget body;
   final String saveLabel;
+
+  /// 仅控制保存按钮是否可用，草稿仍可编辑并按修改状态处理返回。
   final bool saveEnabled;
 
-  /// While a save is under way nothing can be changed or left.
+  /// 保存操作进行中，暂停编辑与返回。
   final bool busy;
 
   /// Why the last save did not go through. Stays above the scrolling body, so

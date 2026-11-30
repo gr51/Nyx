@@ -1,10 +1,11 @@
 // 组装应用导航、全局外观和首次引导，并将应用依赖交给各页面。
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_documents.dart';
-import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
 import 'package:nyx/features/appearance/data/repositories/local_custom_style_repository.dart';
@@ -52,7 +53,6 @@ import 'package:nyx/features/smart_import/presentation/widgets/character_import_
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
-import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_bookmark_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_transfer_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_global_variable_repository.dart';
@@ -70,7 +70,9 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
+import 'data/usage_stats_lifecycle_adapter.dart';
 import 'di/app_dependencies.dart';
+import 'di/app_providers.dart';
 import 'di/app_shell_scope.dart';
 import 'routes.dart';
 import 'theme/app_theme.dart';
@@ -93,7 +95,7 @@ class NyxApp extends StatefulWidget {
     this.transcriptExporter = const LocalReadableTranscriptExporter(),
     this.onboardingRepository = const LocalOnboardingRepository(),
     this.modelConnectionRepository = const LocalModelConnectionRepository(),
-    this.chatGenerationRepository = const HttpChatGenerationRepository(),
+    this.chatGenerationRepository,
     this.chatSessionRepository,
     this.tableRepository,
     this.ruleRepository,
@@ -130,7 +132,7 @@ class NyxApp extends StatefulWidget {
   final ReadableTranscriptExporter? transcriptExporter;
   final OnboardingRepository onboardingRepository;
   final ModelConnectionRepository modelConnectionRepository;
-  final ChatGenerationRepository chatGenerationRepository;
+  final ChatGenerationRepository? chatGenerationRepository;
   final ChatSessionRepository? chatSessionRepository;
   final TableRepository? tableRepository;
   final RuleRepository? ruleRepository;
@@ -165,19 +167,27 @@ class NyxApp extends StatefulWidget {
 class _NyxAppState extends State<NyxApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final AppDependencies _dependencies;
+  late final UsageStatsLifecycleAdapter? _usageStatsLifecycle;
+  ChatGenerationRepository get _generation => _dependencies.generation;
   late AppShellScope _shell;
   late final Future<void> _entranceReady;
   int _shellEpoch = 0;
   bool _importSheetOpen = false;
+  ({
+    AppShellScope? shell,
+    Future<void> shellDisposal,
+    AppRepositoryGeneration repositories,
+    bool published,
+  })? _pendingRestoreCleanup;
 
   OnboardingViewModel get _onboarding => _shell.onboarding;
 
-  AppShellScope _createShellScope() => AppShellScope(
+  AppShellScope _createShellScope({AppRepositoryGeneration? repositories}) => AppShellScope(
     appearanceRepository: widget.appearanceRepository,
     backgroundImageRepository: widget.backgroundImageRepository,
     customStyleRepository: widget.customStyleRepository,
     onboardingRepository: widget.onboardingRepository,
-    characters: _dependencies.characters,
+    characters: repositories?.characters ?? _dependencies.characters,
     connections: widget.modelConnectionRepository,
     tables: widget.tableRepository,
     rules: widget.ruleRepository,
@@ -203,7 +213,23 @@ class _NyxAppState extends State<NyxApp> {
       trash: widget.trashRepository,
       storageStats: widget.storageStatsRepository,
       usageStats: widget.usageStatsRepository,
+      generation: widget.chatGenerationRepository,
     );
+    final usageLifecycle = _dependencies.usageStatsLifecycle;
+    _usageStatsLifecycle = usageLifecycle == null
+        ? null
+        : UsageStatsLifecycleAdapter(
+            lifecycle: usageLifecycle,
+            // 先冻结生成并等待已接纳操作结束，再排空账本。
+            stopProducers: _stopUsageProducers,
+            onFailure: _reportUsageLifecycleFailure,
+            canFlush: () => !_dependencies.backupLifecycle.paused,
+            closeRepositories: _dependencies.closeRepositories,
+          );
+    _usageStatsLifecycle?.attach();
+    unawaited(_dependencies.repositories.initialize().catchError((Object _) {
+      _reportUsageLifecycleFailure('initialize');
+    }));
     _shell = _createShellScope();
     _shell.registerWriters(_dependencies.backupLifecycle.register);
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
@@ -212,30 +238,69 @@ class _NyxAppState extends State<NyxApp> {
   }
 
   Future<void> _reloadAfterBackupRestore() async {
+    // 发布后的关闭失败只重试清理，不再重建外壳或复用已退役的仓库。
+    if (await _finishRestoreCleanup()) return;
     final previous = _shell;
-    // 旧仓库已退役；先关闭共享连接，再读取恢复后的数据。
     await previous.chatPersistence.close();
-    if (!mounted) return;
-    _dependencies.invalidateAfterRestore();
-    final next = _createShellScope();
+    if (!mounted) throw StateError('Application is disposed');
+    final repositories = await _dependencies.prepareReplacement();
+    AppShellScope? next;
+    var published = false;
     try {
-      next.registerWriters(_dependencies.backupLifecycle.register);
-      await next.load();
+      final replacement = _createShellScope(repositories: repositories);
+      next = replacement;
+      replacement.registerWriters(_dependencies.backupLifecycle.register);
+      await replacement.load();
+      if (!mounted) throw StateError('Application is disposed');
+      setState(() {
+        final retired = _dependencies.publishReplacement(repositories);
+        _shell = replacement;
+        _shellEpoch++;
+        published = true;
+        // 保存外壳和唯一一次 dispose 的 Future，失败后不丢失资源或重复 dispose。
+        _pendingRestoreCleanup = (
+          shell: previous,
+          shellDisposal: Future<void>.sync(previous.dispose),
+          repositories: retired,
+          published: true,
+        );
+      });
+      // 备份页保留恢复重试入口；关闭时 _closeBackupPage 清理捕获旧代的路由。
+      await _finishRestoreCleanup();
     } catch (_) {
-      await next.dispose();
+      if (!published) {
+        final discarded = next;
+        _pendingRestoreCleanup = (
+          shell: discarded,
+          shellDisposal: discarded == null
+              ? Future<void>.value()
+              : Future<void>.sync(discarded.dispose),
+          repositories: repositories,
+          published: false,
+        );
+        await _finishRestoreCleanup();
+      }
       rethrow;
     }
-    if (!mounted) {
-      await next.dispose();
-      return;
+  }
+
+  Future<bool> _finishRestoreCleanup() async {
+    final pending = _pendingRestoreCleanup;
+    if (pending == null) return false;
+    await pending.shellDisposal;
+    if (pending.published) {
+      final lifecycle = _dependencies.usageStatsLifecycle;
+      if (mounted && lifecycle != null) {
+        _usageStatsLifecycle?.replaceLifecycle(lifecycle);
+      }
+      await _dependencies.closeRetiredGeneration(pending.repositories);
+      if (mounted) await WidgetsBinding.instance.endOfFrame;
+    } else {
+      // 恢复加载期间退出应用也必须关闭未发布代，不能因已卸载跳过清理。
+      await _dependencies.discardReplacement(pending.repositories);
     }
-    setState(() {
-      _shell = next;
-      _shellEpoch++;
-    });
-    await previous.dispose();
-    // 新子树在这一帧注册写入者；等待后才能释放恢复租约。
-    await WidgetsBinding.instance.endOfFrame;
+    _pendingRestoreCleanup = null;
+    return pending.published;
   }
 
   void _closeBackupPage() {
@@ -248,10 +313,43 @@ class _NyxAppState extends State<NyxApp> {
     }
   }
 
+  Future<void> _stopUsageProducers() async {
+    await _dependencies.quiesceForUsageExit();
+  }
+
+  void _reportUsageLifecycleFailure(String operation) {
+    developer.log('用量账本生命周期操作失败：$operation', name: 'Nyx.usage');
+  }
+
+  Future<void> _shutdownApp() async {
+    try {
+      final pending = _pendingRestoreCleanup;
+      if (pending != null) {
+        await pending.shellDisposal;
+        await _dependencies.closeRetiredGeneration(pending.repositories);
+        _pendingRestoreCleanup = null;
+      }
+      final usageLifecycle = _usageStatsLifecycle;
+      if (usageLifecycle != null) {
+        try {
+          await usageLifecycle.shutdown();
+        } catch (_) {
+          _reportUsageLifecycleFailure('shutdown');
+        }
+      }
+    } finally {
+      try {
+        await _shell.dispose();
+      } finally {
+        await _dependencies.dispose();
+      }
+    }
+  }
+
   @override
   void dispose() {
-    unawaited(_shell.dispose().catchError((Object _, StackTrace _) {}));
-    _dependencies.dispose();
+    _usageStatsLifecycle?.dispose();
+    unawaited(_shutdownApp());
     super.dispose();
   }
 
@@ -435,39 +533,33 @@ class _NyxAppState extends State<NyxApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ProviderScope(
+    overrides: [
+      appDependenciesProvider.overrideWithValue(_dependencies),
+      appShellProvider.overrideWithValue(_shell),
+    ],
+    child: _buildShell(),
+  );
+
+  Widget _buildShell() {
     final shell = _shell;
     final dependencies = _dependencies;
     return ValueListenableBuilder<NyxAppearance>(
       valueListenable: shell.appearance,
       child: _NyxHome(
         key: ValueKey(_shellEpoch),
-        appearance: shell.appearance,
         entranceReady: _entranceReady,
-        onboarding: shell.onboarding,
         onImport: _showCharacterImport,
         onOnboardingImport: _importForOnboarding,
         onOnboardingBrowse: _browseForOnboarding,
         onOnboardingModel: _configureModelForOnboarding,
         connections: widget.modelConnectionRepository,
-        generation: widget.chatGenerationRepository,
-        sessions: dependencies.sessions,
-        tables: shell.chatPersistence.tables,
-        rules: shell.chatPersistence.rules,
-        cardStorage: shell.chatPersistence.cardStorage,
+        generation: _generation,
         globalVariables: widget.globalVariableRepository,
-        history: dependencies.history,
         bookmarks: widget.bookmarkRepository,
         transfer: widget.transferRepository,
         transcriptExporter: widget.transcriptExporter,
-        characters: dependencies.characters,
-        resources: dependencies.resources,
-        regex: dependencies.regex,
         personas: widget.personaRepository,
-        memory: dependencies.memory,
-        plugins: dependencies.plugins,
-        pluginStates: dependencies.pluginStates,
-        registerBackupWriter: dependencies.backupLifecycle.register,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -512,7 +604,7 @@ class _NyxAppState extends State<NyxApp> {
           pluginPackageRepository: dependencies.plugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
-          chatGenerationRepository: widget.chatGenerationRepository,
+          chatGenerationRepository: _generation,
           chatSessionRepository: dependencies.sessions,
           onModelConfigurationChanged: _onModelConfigurationChanged,
           onSelectCharacter: (character) =>
@@ -524,39 +616,23 @@ class _NyxAppState extends State<NyxApp> {
   }
 }
 
-class _NyxHome extends StatelessWidget {
+class _NyxHome extends ConsumerWidget {
   const _NyxHome({
     super.key,
-    required this.appearance,
-    required this.onboarding,
     required this.onImport,
     required this.onOnboardingImport,
     required this.onOnboardingBrowse,
     required this.onOnboardingModel,
     required this.connections,
     required this.generation,
-    required this.sessions,
-    required this.tables,
-    required this.rules,
-    required this.cardStorage,
     required this.globalVariables,
-    required this.history,
     required this.bookmarks,
     required this.transfer,
     required this.transcriptExporter,
-    required this.characters,
-    required this.resources,
-    required this.regex,
     required this.personas,
-    required this.memory,
-    required this.plugins,
-    required this.pluginStates,
-    required this.registerBackupWriter,
     this.entranceReady,
   });
 
-  final NyxAppearanceController appearance;
-  final OnboardingViewModel onboarding;
   final Future<void>? entranceReady;
   final VoidCallback onImport;
   final VoidCallback onOnboardingImport;
@@ -564,31 +640,21 @@ class _NyxHome extends StatelessWidget {
   final VoidCallback onOnboardingModel;
   final ModelConnectionRepository connections;
   final ChatGenerationRepository generation;
-  final ChatSessionRepository sessions;
-  final TableRepository tables;
-  final RuleRepository rules;
-  final CardStorageRepository cardStorage;
   final GlobalVariableRepository globalVariables;
-  final ChatHistoryRepository history;
   final ChatBookmarkRepository? bookmarks;
   final ChatTransferRepository? transfer;
   final ReadableTranscriptExporter? transcriptExporter;
-  final CharacterRepository characters;
-  final ResourceCatalogRepository resources;
-  final RegexMatcher regex;
   final PersonaRepository personas;
-  final MemoryRepository memory;
-  final PluginPackageRepository plugins;
-  final PluginSessionStateRepository pluginStates;
-  final VoidCallback Function(BackupWriterLifecycleOwner owner)
-  registerBackupWriter;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shell = ref.watch(appShellProvider);
+    final dependencies = ref.watch(appDependenciesProvider);
+    final onboarding = shell.onboarding;
     final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
     final theme = Theme.of(context);
     final overlayStyle =
@@ -623,7 +689,11 @@ class _NyxHome extends StatelessWidget {
                     onBrowse: onOnboardingBrowse,
                     onConfigureModel: onOnboardingModel,
                   ),
-                  OnboardingPhase.complete => _buildChat(context),
+                  OnboardingPhase.complete => _buildChat(
+                    context,
+                    shell,
+                    dependencies,
+                  ),
                 },
               ),
             ),
@@ -633,31 +703,35 @@ class _NyxHome extends StatelessWidget {
     );
   }
 
-  Widget _buildChat(BuildContext context) => ChatPage(
-    initialCharacter: onboarding.selectedCharacter,
+  Widget _buildChat(
+    BuildContext context,
+    AppShellScope shell,
+    AppDependencies dependencies,
+  ) => ChatPage(
+    initialCharacter: shell.onboarding.selectedCharacter,
     connectionRepository: connections,
     generationRepository: generation,
-    sessionRepository: sessions,
-    tableRepository: tables,
-    ruleRepository: rules,
-    cardStorageRepository: cardStorage,
+    sessionRepository: dependencies.sessions,
+    tableRepository: shell.chatPersistence.tables,
+    ruleRepository: shell.chatPersistence.rules,
+    cardStorageRepository: shell.chatPersistence.cardStorage,
     globalVariableRepository: globalVariables,
-    historyRepository: history,
+    historyRepository: dependencies.history,
     bookmarkRepository: bookmarks,
     transferRepository: transfer,
     transcriptExporter: transcriptExporter,
-    characterRepository: characters,
-    resourceRepository: resources,
-    regexMatcher: regex,
+    characterRepository: dependencies.characters,
+    resourceRepository: dependencies.resources,
+    regexMatcher: dependencies.regex,
     personaRepository: personas,
-    memoryRepository: memory,
-    pluginPackageRepository: plugins,
-    pluginStateRepository: pluginStates,
-    registerBackupWriter: registerBackupWriter,
+    memoryRepository: dependencies.memory,
+    pluginPackageRepository: dependencies.plugins,
+    pluginStateRepository: dependencies.pluginStates,
+    registerBackupWriter: dependencies.backupLifecycle.register,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),
-    appearanceDefaults: appearance.value,
+    appearanceDefaults: shell.appearance.value,
     onOpenImport: onImport,
   );
 }

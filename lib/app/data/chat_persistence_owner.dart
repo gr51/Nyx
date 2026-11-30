@@ -1,6 +1,7 @@
 // 在应用层拥有聊天 SQLite 仓库，协调备份冻结、整链排空与共享连接关闭。
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
-import 'package:nyx/core/storage/sqflite_document_store.dart';
+import 'package:nyx/core/storage/database_driver_port.dart';
+import 'package:nyx/core/storage/drift_database_driver.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/features/rules/data/repositories/sqlite_rule_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
@@ -16,7 +17,8 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
     RuleRepository? rules,
     CardStorageRepository? cardStorage,
     SqliteDocumentStore? store,
-  }) : _store = store ?? SqfliteDocumentStore(singleInstance: false) {
+    DatabaseDriverPort driver = const DriftDatabaseDriver(),
+  }) : _store = store ?? driver.openDocumentStore() {
     _ownedTables = tables == null ? SqliteTableRepository(store: _store) : null;
     _ownedRules = rules == null ? SqliteRuleRepository(store: _store) : null;
     _ownedCardStorage = cardStorage == null
@@ -35,6 +37,7 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
   late final RuleRepository rules;
   late final CardStorageRepository cardStorage;
   Future<void>? _closing;
+  bool _closed = false;
 
   @override
   void pauseForBackup() {
@@ -68,7 +71,15 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
     _ownedCardStorage?.retireAfterRestore();
   }
 
-  Future<void> close() => _closing ??= _close();
+  Future<void> close() {
+    if (_closed) return Future<void>.value();
+    return _closing ??= _close().then<void>((_) {
+      _closed = true;
+    }, onError: (Object error, StackTrace stackTrace) {
+      _closing = null;
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+  }
 
   Future<void> _close() async {
     retireAfterRestore();
