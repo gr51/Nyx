@@ -148,11 +148,17 @@ final class RuleEngine {
         continue;
       }
       matchedRuleIds.add(rule.id);
+      final candidateVars = Map<String, Object?>.from(workingVars);
+      final candidateContributions = <RulePromptContribution>[];
+      final candidateNotices = <String>[];
+      final candidateGenerationRequests = <RuleGenerationRequest>[];
+      var variableActionsValid = true;
 
       for (final action in rule.actions) {
         if (action.writesVariable) {
-          final issue = _applyVariableAction(pack, workingVars, action);
+          final issue = _applyVariableAction(pack, candidateVars, action);
           if (issue != null) {
+            variableActionsValid = false;
             diagnostics.add(
               RuleDiagnostic(
                 code: issue.$1,
@@ -173,7 +179,7 @@ final class RuleEngine {
             final id = action.target ?? '${rule.id}_prompt';
             final content = action.value;
             if (content is! String || content.trim().isEmpty) break;
-            rawContributions.add(
+            candidateContributions.add(
               RulePromptContribution(
                 id: id,
                 content: content,
@@ -187,7 +193,7 @@ final class RuleEngine {
           case RuleActionType.emitNotice:
             final message = action.value;
             if (message is String && message.trim().isNotEmpty) {
-              notices.add(message);
+              candidateNotices.add(message);
             }
           case RuleActionType.requestGeneration:
             final prompt = action.value;
@@ -195,7 +201,7 @@ final class RuleEngine {
                 prompt.trim().isNotEmpty &&
                 action.hasValidGenerationOutput) {
               final schema = action.generationSchema;
-              generationRequests.add(
+              candidateGenerationRequests.add(
                 RuleGenerationRequest(
                   ruleId: rule.id,
                   prompt: prompt,
@@ -207,6 +213,14 @@ final class RuleEngine {
               );
             }
         }
+      }
+      if (variableActionsValid) {
+        workingVars
+          ..clear()
+          ..addAll(candidateVars);
+        rawContributions.addAll(candidateContributions);
+        notices.addAll(candidateNotices);
+        generationRequests.addAll(candidateGenerationRequests);
       }
     }
 
