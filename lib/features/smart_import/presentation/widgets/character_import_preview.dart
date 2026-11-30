@@ -28,6 +28,7 @@ class CharacterImportPreview extends StatelessWidget {
       CharacterCardFormat.v1 => 'V1 角色卡',
       CharacterCardFormat.v2 => 'V2 角色卡',
       CharacterCardFormat.v3 => 'V3 角色卡',
+      CharacterCardFormat.nyxCard => 'Nyx 原生卡',
       CharacterCardFormat.builtIn => '内置',
     };
     return Column(

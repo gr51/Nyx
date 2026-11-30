@@ -16,6 +16,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_rules.dart';
 import 'package:nyx/features/chat_resources/domain/services/resource_compatibility_signals.dart';
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/charx_character_decoder.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
@@ -43,8 +44,18 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
       return SmartImportPreview(kind: kind, fileName: displayName,
           requiresCompatibilityMode: true);
     case SmartImportKind.character:
+      // 原生信封由角色解码器通过共享 codec 校验，解析失败直接结束导入。
       final draft = isCharacterArchive(bytes)
           ? decodeCharacterArchive(bytes) : decodeCharacterFile(bytes);
+      final items = [SmartImportItem(name: draft.card.name, count: 1)];
+      if (draft.card.format == CharacterCardFormat.nyxCard) {
+        return SmartImportPreview(
+          kind: kind,
+          fileName: displayName,
+          items: items,
+          characterDraft: draft,
+        );
+      }
       final root = jsonDecode(utf8.decode(draft.sourceDocument)) as Map;
       final data = root['data'];
       final fields = data is Map ? data : root;
@@ -55,7 +66,7 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
       return SmartImportPreview(
         kind: kind,
         fileName: displayName,
-        items: [SmartImportItem(name: draft.card.name, count: 1)],
+        items: items,
         characterDraft: draft,
         embeddedWorldbookEntries: entries is List ? entries.length : 0,
         embeddedRegexCount: scripts is List ? scripts.length : 0,

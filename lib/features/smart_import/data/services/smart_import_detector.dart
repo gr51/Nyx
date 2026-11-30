@@ -9,6 +9,8 @@ import 'package:nyx/features/chat_resources/domain/models/resource_import.dart';
 import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/library/data/services/character_archive_reader.dart';
+import 'package:nyx/features/library/data/services/character_card_decoder.dart';
+import 'package:nyx/features/library/data/services/nyxcard_document_codec.dart';
 import 'package:nyx/features/library/data/services/png_character_metadata.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/character_import_limits.dart';
@@ -21,7 +23,7 @@ import 'smart_import_json_probe.dart';
 
 /// 优先级：PNG/ZIP → 原生 format → 角色 spec → JSONL 首行 →
 /// 酒馆助手单文件脚本 → 旧角色卡 → prompts 预设 → entries 世界书 → findRegex 正则。
-/// format 未知时不降级猜测；ZIP 同时有 card.json 和 manifest.json 时角色优先。
+/// Nyx 信封不降级；作者 format 扩展仅随明确 V2/V3 spec 兼容；ZIP 中角色优先。
 SmartImportDetection detectSmartImport(Uint8List bytes) {
   if (bytes.length > maxCardFileBytes) {
     throw const SmartImportException(SmartImportIssue.tooLarge);
@@ -70,11 +72,15 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       clean.length > maxCardDocumentBytes ? maxCardDocumentBytes : clean.length));
   if (markers.hasFormat) {
     final kind = switch (markers.format) {
+      nyxCardDocumentFormat => SmartImportKind.character,
       QuickPhraseCodec.format => SmartImportKind.quickPhrase,
       ResourceBundleMapper.format => SmartImportKind.resourceBundle,
       'nyx-model-configuration' => SmartImportKind.modelConfiguration,
       _ => SmartImportKind.unknown,
     };
+    if (kind == SmartImportKind.character && bytes.length > maxCardDocumentBytes) {
+      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+    }
     if (kind == SmartImportKind.modelConfiguration &&
         bytes.length > ModelConfigurationExchange.maxBytes) {
       throw const SmartImportException(SmartImportIssue.tooLarge);
@@ -85,13 +91,25 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     if (kind == SmartImportKind.resourceBundle && bytes.length > ResourceBundleMapper.maxBytes) {
       throw const ResourceCatalogException(ResourceCatalogIssue.tooLarge);
     }
-    return SmartImportDetection(kind);
+    if (kind != SmartImportKind.unknown) return SmartImportDetection(kind);
   }
-  if (markers.spec != null && markers.spec != 'lorebook_v3') {
-    if (bytes.length > maxCardDocumentBytes) {
-      throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+  if (markers.hasFormat || markers.hasSpec) {
+    final cardFormat = characterCardFormatForEnvelope(
+      hasFormat: markers.hasFormat,
+      format: markers.format,
+      hasSpec: markers.hasSpec,
+      spec: markers.spec,
+    );
+    if (cardFormat != null) {
+      if (bytes.length > maxCardDocumentBytes) {
+        throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+      }
+      return const SmartImportDetection(SmartImportKind.character);
     }
-    return const SmartImportDetection(SmartImportKind.character);
+    if (markers.hasFormat || markers.spec != 'lorebook_v3') {
+      return const SmartImportDetection(SmartImportKind.unknown,
+          unknownReason: SmartImportUnknownReason.unrecognized);
+    }
   }
   // Only decode the first line to recognize a chat; its body may be opaque or
   // invalid here, and belongs exclusively to the chat import confirmation flow.
@@ -100,7 +118,7 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   if (markers.chatHeader && headerEnd > ChatJsonlCodec.maxLineBytes) {
     throw const SmartImportException(SmartImportIssue.tooLarge);
   }
-  if (headerEnd <= ChatJsonlCodec.maxLineBytes) {
+  if (!markers.hasSpec && headerEnd <= ChatJsonlCodec.maxLineBytes) {
     try {
       final header = jsonDecode(utf8.decode(clean.sublist(0, headerEnd)));
       if (header is Map && header['user_name'] is String &&
@@ -127,11 +145,12 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
   final SmartImportKind kind;
   if (root is Map) {
     final data = root['data'];
-    if (!root.containsKey('format') && root['type'] == 'script' &&
+    final legacy = !root.containsKey('format') && !root.containsKey('spec');
+    if (legacy && root['type'] == 'script' &&
         root['name'] is String && root['content'] is String) {
       kind = SmartImportKind.tavernHelperScript;
-    } else if (root['name'] is String && root['description'] is String &&
-        root['first_mes'] is String) {
+    } else if (legacy && root['name'] is String &&
+        root['description'] is String && root['first_mes'] is String) {
       kind = SmartImportKind.character;
     } else if (root['prompts'] is List) {
       kind = SmartImportKind.preset;

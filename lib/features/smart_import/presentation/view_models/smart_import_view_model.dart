@@ -74,7 +74,7 @@ final class SmartImportViewModel extends ChangeNotifier {
         return;
       }
       final file = await pickFile(
-        extensions: const ['png', 'json', 'jsonl', 'charx', 'zip'],
+        extensions: const ['png', 'json', 'jsonl', 'charx', 'nyxcard', 'zip'],
         maxBytes: maxCardFileBytes,
       );
       if (!_current(operation)) {

@@ -81,7 +81,7 @@ class _CharacterImportSheetState extends State<CharacterImportSheet> {
           children: [
             SmartImportHeader(
               title: '导入角色卡',
-              formats: '支持格式：PNG 角色卡、JSON、CHARX',
+              formats: '支持格式：PNG 角色卡、JSON、CHARX、NyxCard',
               onClose: saving ? null : _close,
             ),
             const SizedBox(height: 16),

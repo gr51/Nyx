@@ -4,7 +4,13 @@ import 'dart:typed_data';
 
 import '../../domain/models/smart_import_detection.dart';
 
-typedef SmartJsonMarkers = ({bool hasFormat, String? format, String? spec, bool chatHeader});
+typedef SmartJsonMarkers = ({
+  bool hasFormat,
+  String? format,
+  bool hasSpec,
+  String? spec,
+  bool chatHeader,
+});
 
 SmartJsonMarkers probeSmartJson(Uint8List bytes) {
   var depth = 0;
@@ -12,10 +18,12 @@ SmartJsonMarkers probeSmartJson(Uint8List bytes) {
   var expectingKey = false;
   String? key;
   String? spec;
+  String? format;
   var userName = false;
   var characterName = false;
   var chatMetadata = false;
   var hasFormat = false;
+  var hasSpec = false;
   for (var i = 0; i < bytes.length; i++) {
     final byte = bytes[i];
     if (byte == 0x22) {
@@ -45,11 +53,22 @@ SmartJsonMarkers probeSmartJson(Uint8List bytes) {
       }
       if (expectingKey) {
         key = token;
-        hasFormat = hasFormat || key == 'format';
+        if (key == 'format') {
+          if (hasFormat) {
+            throw const SmartImportException(SmartImportIssue.unreadable);
+          }
+          hasFormat = true;
+        }
+        if (key == 'spec') {
+          if (hasSpec) {
+            throw const SmartImportException(SmartImportIssue.unreadable);
+          }
+          hasSpec = true;
+        }
         expectingKey = false;
       } else {
         if (key == 'format') {
-          return (hasFormat: true, format: token, spec: spec, chatHeader: false);
+          format = token;
         }
         if (key == 'spec') {
           spec = token;
@@ -63,11 +82,11 @@ SmartJsonMarkers probeSmartJson(Uint8List bytes) {
         key = null;
       }
     } else if (byte == 0x7b || byte == 0x5b) {
-      if (depth == 1 && rootObject && key == 'format') {
-        return (hasFormat: true, format: null, spec: spec, chatHeader: false);
-      }
-      if (depth == 1 && rootObject && key == 'chat_metadata' && byte == 0x7b) {
-        chatMetadata = true;
+      if (depth == 1 && rootObject) {
+        if (key == 'chat_metadata' && byte == 0x7b) {
+          chatMetadata = true;
+        }
+        key = null;
       }
       depth++;
       if (depth > 64) {
@@ -85,11 +104,16 @@ SmartJsonMarkers probeSmartJson(Uint8List bytes) {
     } else if (byte == 0x2c && depth == 1 && rootObject) {
       expectingKey = true;
       key = null;
-    } else if (depth == 1 && rootObject && key == 'format' &&
+    } else if (depth == 1 && rootObject &&
         byte != 0x3a && byte != 9 && byte != 10 && byte != 13 && byte != 32) {
-      return (hasFormat: true, format: null, spec: spec, chatHeader: false);
+      key = null;
     }
   }
-  return (hasFormat: hasFormat, format: null, spec: spec,
-      chatHeader: userName && characterName && chatMetadata);
+  return (
+    hasFormat: hasFormat,
+    format: format,
+    hasSpec: hasSpec,
+    spec: spec,
+    chatHeader: userName && characterName && chatMetadata,
+  );
 }
