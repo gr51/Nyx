@@ -15,6 +15,10 @@ final class BackupReplacement {
   final FileSystemEntity staged;
   final FileSystemEntity destination;
   final BackupReplacementKind kind;
+
+  FileSystemEntityType get _entityType => kind == BackupReplacementKind.file
+      ? FileSystemEntityType.file
+      : FileSystemEntityType.directory;
 }
 
 final class BackupPublication implements BackupCommit {
@@ -28,14 +32,30 @@ final class BackupPublication implements BackupCommit {
   final Directory _rollbackRoot;
   final List<BackupReplacement> _replacements;
   final List<_PublishedReplacement> _published = [];
+  Future<void> _pending = Future<void>.value();
+  Future<BackupPublication>? _publication;
+  bool _rollbackStarted = false;
   bool _finished = false;
 
-  Future<BackupPublication> publish() async {
+  Future<T> _serialize<T>(Future<T> Function() action) {
+    final operation = _pending.then((_) => action());
+    _pending = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
+  }
+
+  Future<BackupPublication> publish() =>
+      _publication ??= _serialize(_publishWithRollback);
+
+  Future<BackupPublication> _publishWithRollback() async {
+    if (_finished) throw StateError('Backup publication is closed');
     try {
       return await _publish();
     } catch (error, stackTrace) {
       try {
-        await rollback();
+        await _rollback();
       } catch (_) {
         throw BackupCommitFailure(this);
       }
@@ -52,9 +72,7 @@ final class BackupPublication implements BackupCommit {
         replacement.staged.path,
         followLinks: false,
       );
-      final expectedType = replacement.kind == BackupReplacementKind.file
-          ? FileSystemEntityType.file
-          : FileSystemEntityType.directory;
+      final expectedType = replacement._entityType;
       if (stagedType != expectedType &&
           stagedType != FileSystemEntityType.notFound) {
         throw const FileSystemException('Invalid staged backup entity');
@@ -80,58 +98,86 @@ final class BackupPublication implements BackupCommit {
         }
         await replacement.destination.rename(previous.path);
       }
-      _published.add(
-        _PublishedReplacement(
-          staged: replacement.staged,
-          destination: replacement.destination,
-          previous: previous,
-        ),
-      );
+      final published = _PublishedReplacement(replacement, previous);
+      _published.add(published);
       if (stagedType == expectedType) {
         await replacement.staged.rename(replacement.destination.path);
+        published.installed = true;
       }
     }
     return this;
   }
 
   @override
-  Future<void> rollback() async {
-    if (_finished) {
-      return;
-    }
-    Object? firstFailure;
+  Future<void> rollback() => _serialize(_rollback);
+
+  Future<void> _rollback() async {
+    if (_finished) return;
+    _rollbackStarted = true;
     for (final published in _published.reversed.toList()) {
       try {
-        await published.staged.parent.create(recursive: true);
-        final currentType = await FileSystemEntity.type(
-          published.destination.path,
-          followLinks: false,
-        );
-        if (currentType != FileSystemEntityType.notFound) {
-          await published.destination.rename(published.staged.path);
-        }
-        final previous = published.previous;
-        if (previous != null &&
-            await FileSystemEntity.type(previous.path, followLinks: false) !=
-                FileSystemEntityType.notFound) {
-          await previous.rename(published.destination.path);
-        }
+        await _restoreReplacement(published);
         _published.remove(published);
-      } catch (error) {
-        firstFailure ??= error;
+      } on FileSystemException {
+        // 保留尚未复原的条目；其它互不重叠的路径仍可先回滚。
       }
     }
-    if (firstFailure != null) {
+    if (_published.isNotEmpty) {
       throw const FileSystemException('Backup rollback failed');
     }
-    _published.clear();
     _finished = true;
   }
 
+  Future<void> _restoreReplacement(_PublishedReplacement published) async {
+    final replacement = published.replacement;
+    final previous = published.previous;
+    if (!published.installed && previous == null) return;
+    if (previous != null &&
+        await FileSystemEntity.type(previous.path, followLinks: false) !=
+            replacement._entityType) {
+      throw const FileSystemException(
+        'Backup rollback data is missing or invalid',
+      );
+    }
+    if (published.installed) {
+      await replacement.staged.parent.create(recursive: true);
+      if (await FileSystemEntity.type(
+                replacement.staged.path,
+                followLinks: false,
+              ) !=
+              FileSystemEntityType.notFound ||
+          await FileSystemEntity.type(
+                replacement.destination.path,
+                followLinks: false,
+              ) !=
+              replacement._entityType) {
+        throw const FileSystemException('Backup paths changed during rollback');
+      }
+      await replacement.destination.rename(replacement.staged.path);
+      // 旧数据移回失败时，重试不应再次移动目标或覆盖已退回的暂存数据。
+      published.installed = false;
+    }
+    if (previous != null) {
+      if (await FileSystemEntity.type(
+            replacement.destination.path,
+            followLinks: false,
+          ) !=
+          FileSystemEntityType.notFound) {
+        throw const FileSystemException(
+          'Backup rollback destination is occupied',
+        );
+      }
+      await previous.rename(replacement.destination.path);
+    }
+  }
+
   @override
-  Future<void> finalizeCommit() async {
-    if (_finished) {
-      return;
+  Future<void> finalizeCommit() => _serialize(_finalizeCommit);
+
+  Future<void> _finalizeCommit() async {
+    if (_finished) return;
+    if (_rollbackStarted) {
+      throw StateError('Backup rollback is incomplete');
     }
     try {
       for (final published in _published) {
@@ -152,11 +198,11 @@ final class BackupPublication implements BackupCommit {
         }
       }
       await _removeIfEmpty(_stageRoot);
-      _finished = true;
     } on FileSystemException {
       // The new section is committed; leftover private rollback data is safe.
-      _finished = true;
     }
+    _published.clear();
+    _finished = true;
   }
 
   Future<void> _ensureDestinationParents() async {
@@ -200,13 +246,9 @@ final class BackupPublication implements BackupCommit {
 }
 
 final class _PublishedReplacement {
-  const _PublishedReplacement({
-    required this.staged,
-    required this.destination,
-    required this.previous,
-  });
+  _PublishedReplacement(this.replacement, this.previous);
 
-  final FileSystemEntity staged;
-  final FileSystemEntity destination;
+  final BackupReplacement replacement;
   final FileSystemEntity? previous;
+  bool installed = false;
 }

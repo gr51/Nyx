@@ -162,8 +162,14 @@ abstract class SqliteBackupParticipant implements BackupSectionParticipant {
     // 先验证整份输入，再保存旧快照，最后以一个 SQLite 事务替换整分区。
     final incoming = await _readStage(sectionRoot);
     final previous = await store.readNamespace(namespace);
+    final previousKeys = <String>{};
     await rollbackRoot.create(recursive: true);
     for (final record in previous) {
+      // 旧快照必须能写回存储，但不要求符合当前版本的业务导入规则。
+      _checkRecord(record);
+      if (!previousKeys.add(record.key)) {
+        throw const FormatException('回滚快照含重复文档');
+      }
       await File('${rollbackRoot.path}/${_fileName(record.key)}')
           .writeAsBytes(_encode(record), flush: true);
     }
@@ -207,37 +213,48 @@ final class _SqliteBackupCommit implements BackupCommit {
   _SqliteBackupCommit(
     this.store,
     this.namespace,
-    this.previous,
-    this.published,
-  );
+    List<SqliteRecord> previous,
+    List<SqliteRecord> published,
+  ) : _snapshots = (previous: previous, published: published);
 
   final SqliteNamespaceStore store;
   final String namespace;
-  final List<SqliteRecord> previous;
-  final List<SqliteRecord> published;
-  bool _finished = false;
-  Future<void>? _rollingBack;
+  ({List<SqliteRecord> previous, List<SqliteRecord> published})? _snapshots;
+  Future<void>? _rollbackAttempt;
+  bool _rollingBack = false;
 
   @override
-  Future<void> rollback() => _rollingBack ??= _rollback().whenComplete(() {
-    _rollingBack = null;
-  });
+  Future<void> rollback() {
+    final snapshots = _snapshots;
+    if (snapshots == null || _rollingBack) {
+      return _rollbackAttempt ?? Future<void>.value();
+    }
+    _rollingBack = true;
+    return _rollbackAttempt = _rollback(snapshots.previous, snapshots.published)
+        .whenComplete(() {
+          _rollingBack = false;
+        });
+  }
 
-  Future<void> _rollback() async {
-    if (_finished) return;
+  Future<void> _rollback(
+    List<SqliteRecord> previous,
+    List<SqliteRecord> published,
+  ) async {
     // 发现恢复后的额外写入时保留回滚句柄，不能覆盖其他调用方的新数据。
     await store.replaceNamespace(
       namespace,
       previous,
       expectedRecords: published,
     );
-    _finished = true;
+    _snapshots = null;
   }
 
   @override
-  Future<void> finalizeCommit() async {
-    // 已开始的回滚必须先完成，不能提前宣告句柄终结。
-    await _rollingBack;
-    _finished = true;
+  Future<void> finalizeCommit() {
+    // 等待回滚结果；失败时保留快照，仍可显式重试回滚。
+    final rollbackAttempt = _rollbackAttempt;
+    if (rollbackAttempt != null) return rollbackAttempt;
+    _snapshots = null;
+    return Future<void>.value();
   }
 }
