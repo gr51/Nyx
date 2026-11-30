@@ -253,18 +253,8 @@ final class CompatibilityScriptLeaseRegistry {
       if (!job.outcome.isCompleted) {
         job.outcome.complete((value: value, failed: false));
       }
-    } catch (error) {
-      // 仅输出请求帧编号、方法与异常码前缀，不打印任何用户文本或路径。
-      final code = error is StateError
-          ? error.message.split(':').first.trim()
-          : error is ArgumentError
-          ? 'arg:${error.name ?? ''}'
-          : '';
-      // ignore: avoid_print
-      print(
-        'NyxScriptLease error: frame=${job.identity.frameId} '
-        '${error.runtimeType} ${code.length > 48 ? code.substring(0, 48) : code}',
-      );
+    } catch (_) {
+      // 宿主异常可能包含正文、路径或凭据，只向调用方返回固定失败码。
       if (!job.outcome.isCompleted) {
         job.outcome.complete((value: null, failed: true));
       }

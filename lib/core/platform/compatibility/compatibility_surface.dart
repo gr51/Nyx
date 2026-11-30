@@ -3,8 +3,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
+import '../web_host_port.dart';
+import 'android_compatibility_view.dart' show AndroidCompatibilityWebHost;
 import 'background_scripts.dart';
 import 'compatibility_action.dart';
 import 'compatibility_assets.dart';
@@ -12,6 +13,7 @@ import 'compatibility_failure.dart';
 import 'compatibility_projection.dart';
 import 'compatibility_script_lease.dart';
 
+export 'android_compatibility_view.dart' show compatibilitySurfaceViewType;
 export 'background_scripts.dart'
     show CompatibilityBackgroundScript, CompatibilityBackgroundScriptSet;
 export 'compatibility_script_lease.dart'
@@ -19,8 +21,6 @@ export 'compatibility_script_lease.dart'
         CompatibilityScriptIdentity,
         CompatibilityScriptLease,
         CompatibilityScriptRevocation;
-
-const compatibilitySurfaceViewType = 'app.nyx/compatibility_surface';
 
 enum CompatibilitySurfaceState { detached, loading, ready, failed, disposed }
 
@@ -238,7 +238,8 @@ class CompatibilitySurface {
   get backgroundScriptStatuses => Map.unmodifiable(_backgroundStatuses);
   List<CompatibilityDocumentStatus> documents = const [];
   CompatibilityIssue? failure;
-  MethodChannel? _channel;
+  WebHostPort? _host;
+  WebHostInstance? _hostInstance;
   Future<bool>? _syncing;
   Future<bool>? _scriptSync;
   String? _sentScriptState;
@@ -248,33 +249,70 @@ class CompatibilitySurface {
   bool _disposed = false;
   bool _starting = false;
 
-  bool get _current => !_disposed && _channel != null && isCurrent();
+  bool get _current => !_disposed && _host != null && isCurrent();
   bool get _ready =>
       _current && _state.value == CompatibilitySurfaceState.ready;
-  Map<String, Object> get _scope => {
-    'sessionId': sessionId,
-    'epoch': epoch,
-    'generation': _generation,
-  };
+  bool get _canAttach => !_disposed && _host == null && !_starting && isCurrent();
+  WebHostScope get _scope => (
+    sessionId: sessionId,
+    epoch: epoch,
+    generation: _generation,
+  );
 
+  /// 兼容已有调用；聊天生产入口直接提供已创建视图的宿主端口。
   Future<bool> attach(int viewId) async {
-    if (_disposed || _channel != null || _starting || !isCurrent()) {
-      return false;
-    }
+    if (!_canAttach) return false;
     if (viewId < 0) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
+    return _attachHost(AndroidCompatibilityWebHost(viewId));
+  }
+
+  Future<bool> attachHost(WebHostPort host) async {
+    if (!_canAttach) return false;
+    return _attachHost(host);
+  }
+
+  Future<bool> _attachHost(WebHostPort host) {
     if (_leases.containsKey(sessionId)) {
       failure = CompatibilityIssue.busy;
       _state.value = CompatibilitySurfaceState.failed;
-      return false;
+      return Future.value(false);
     }
     _leases[sessionId] = this;
     _backgroundScriptsActiveWanted =
-        backgroundScriptSet != null && backgroundScriptsInitiallyActive;
-    _channel = MethodChannel('$compatibilitySurfaceViewType/$viewId');
-    _channel!.setMethodCallHandler(_receive);
+        backgroundScriptSet != null &&
+        backgroundScriptsInitiallyActive &&
+        isBackgroundScriptsVisible();
+    _host = host;
+    host.setEventHandler((event) => _receive(host, event));
     return _start();
+  }
+
+  void _bindSharedHost(WebHostPort host, WebHostScope scope) {
+    // 真实 viewId 由平台适配器提供，不能用会话 ID 冒充实例 ID。
+    if (host is! AndroidCompatibilityWebHost) return;
+    final instance = host.sharedInstance(scope);
+    _hostInstance = instance;
+    host.setLifecycleHandler(instance, (event) {
+      if (!identical(host, _host) || event.instance != _hostInstance) return;
+      if (event.state == WebHostLifecycleState.failed ||
+          event.state == WebHostLifecycleState.suspended ||
+          event.state == WebHostLifecycleState.stopping ||
+          event.state == WebHostLifecycleState.stopped ||
+          event.state == WebHostLifecycleState.disposed) {
+        _scriptLeases.revokeAll(CompatibilityScriptRevocation.unavailable);
+      }
+    });
+    if (!_scriptsEnabled) return;
+    host.setMessageHandler(instance, (message, lease) async {
+      if (!identical(host, _host) || message.document.instance != _hostInstance ||
+          message.document.instance.scope != _scope || lease == null ||
+          lease.document != message.document || lease.request != message.request ||
+          !lease.isCurrent()) throw const WebHostException('stale');
+      // 完整信封包含 messageIndex、selection 和原生剩余截止时间；不从 params 补身份。
+      return _scriptRequest(message.payload, sharedLease: lease);
+    });
   }
 
   /// 加载中也记录最新投影；串行合并快速变化，不能让迟到的旧正文覆盖新回复。
@@ -309,25 +347,16 @@ class CompatibilitySurface {
     // 不等启用回执才发送停用。原生按通道顺序收取意图并串行更新帧。
     final request = ++_backgroundRequestSerial;
     final generation = _generation;
-    final channel = _channel!;
+    final host = _host!;
     bool live() =>
-        _ready && generation == _generation && identical(channel, _channel);
+        _ready && generation == _generation && identical(host, _host);
     var issue = CompatibilityIssue.unavailable;
     try {
-      final result = await channel
-          .invokeMethod<String>('setBackgroundScriptsActive', {
-            ..._scope,
-            'active': active,
-          })
+      final result = await host
+          .setBackgroundScriptsActive(_scope, active)
           .timeout(const Duration(seconds: 10));
-      if (result == 'applied' ||
-          result == 'deferred' ||
-          result == 'superseded') {
-        return live();
-      }
-    } on MissingPluginException {
-      // 当前平台没有后台脚本通道。
-    } on PlatformException catch (error) {
+      if (result != WebHostBackgroundActivation.rejected) return live();
+    } on WebHostException catch (error) {
       issue = _issue(error.code);
     } on TimeoutException {
       // 超时仅能影响当前请求，不能让迟到的回执停掉已恢复的会话。
@@ -352,7 +381,7 @@ class CompatibilitySurface {
     final pending = _scriptSync;
     if (pending != null) return pending;
     final generation = _generation;
-    final channel = _channel!;
+    final host = _host!;
     final completion = Completer<bool>();
     _scriptSync = completion.future;
     unawaited(() async {
@@ -368,14 +397,14 @@ class CompatibilitySurface {
               CompatibilityIssue.inputTooLarge,
             );
           }
-          final result = await channel
-              .invokeMethod<Object?>('syncScriptState', {
-                ..._scope,
-                'state': state,
-                'bridgeScript': _bridgeSource(),
-              })
+          final acceptedByHost = await host
+              .syncScriptState(
+                _scope,
+                state: state,
+                bridgeScript: _bridgeSource(),
+              )
               .timeout(const Duration(seconds: 10));
-          if (!_ready || generation != _generation || result != true) {
+          if (!_ready || generation != _generation || !acceptedByHost) {
             accepted = false;
             break;
           }
@@ -399,7 +428,7 @@ class CompatibilitySurface {
     if (running != null) return running;
     final completion = Completer<bool>();
     final generation = _generation;
-    final channel = _channel!;
+    final host = _host!;
     _syncing = completion.future;
     unawaited(() async {
       var accepted = true;
@@ -410,17 +439,15 @@ class CompatibilitySurface {
           final projection = _projection;
           final revision = ++_revision;
           _useScriptProjection(projection);
-          final result = await channel
-              .invokeMethod<Object?>('syncProjection', {
-                ..._scope,
-                'revision': revision,
-                if (_scriptsEnabled) 'bridgeScript': _bridgeSource(),
-                'frames': [
-                  for (final frame in projection.frames) frame.toPlatform(),
-                ],
-              })
+          final acceptedByHost = await host
+              .syncProjection(
+                _scope,
+                revision: revision,
+                projection: projection,
+                bridgeScript: _scriptsEnabled ? _bridgeSource() : null,
+              )
               .timeout(const Duration(seconds: 15));
-          if (!_ready || _generation != generation || result != true) {
+          if (!_ready || _generation != generation || !acceptedByHost) {
             accepted = false;
             if (_ready && _generation == generation) {
               _fail(CompatibilityIssue.failed);
@@ -433,12 +460,7 @@ class CompatibilitySurface {
       } on CompatibilityException catch (error) {
         accepted = false;
         if (_current && generation == _generation) _fail(error.issue);
-      } on MissingPluginException {
-        accepted = false;
-        if (_current && generation == _generation) {
-          _fail(CompatibilityIssue.unavailable);
-        }
-      } on PlatformException catch (error) {
+      } on WebHostException catch (error) {
         accepted = false;
         if (_current && generation == _generation) _fail(_issue(error.code));
       } on TimeoutException {
@@ -458,78 +480,63 @@ class CompatibilitySurface {
     if (!_current || _starting) return false;
     _starting = true;
     final generation = ++_generation;
-    _retiredBackgroundMounts.clear();
-    _clearBackgroundStatuses();
-    _backgroundStatusRevision.value++;
-    _scriptLeases.beginGeneration(generation);
-    final projection = _projection;
-    _revision = 1;
-    _sent = projection;
-    _sentRevision = _revision;
-    _useScriptProjection(projection);
-    failure = null;
-    documents = const [];
-    _state.value = CompatibilitySurfaceState.loading;
+    final host = _host!;
+    final scope = _scope;
+    _bindSharedHost(host, scope);
+    bool live() => _current && generation == _generation;
     try {
-      final channel = _channel!;
+      _retiredBackgroundMounts.clear();
+      _clearBackgroundStatuses();
+      _scriptLeases.beginGeneration(generation);
+      final projection = _projection;
+      _revision = 1;
+      _sent = projection;
+      _sentRevision = _revision;
+      _useScriptProjection(projection);
+      failure = null;
+      documents = const [];
+      _backgroundStatusRevision.value++;
+      if (!live()) return false;
+      _state.value = CompatibilitySurfaceState.loading;
+      if (!live()) return false;
       final scriptSet = backgroundScriptSet;
       if (scriptSet != null) {
-        final capabilities = await channel
-            .invokeMethod<Object?>('getCapabilities', const <String, Object?>{})
+        final supported = await host
+            .supportsBackgroundScripts()
             .timeout(const Duration(seconds: 15));
-        if (!_current || generation != _generation) return false;
-        if (!CompatibilityBackgroundScriptSet.supports(capabilities)) {
+        if (!live()) return false;
+        if (!supported) {
           throw const CompatibilityException(CompatibilityIssue.unavailable);
         }
       }
-      final accepted = await channel
-          .invokeMethod<Object?>('start', {
-            ..._scope,
-            'frames': [
-              for (final frame in projection.frames) frame.toPlatform(),
-            ],
-            ...assets.toStartArguments(scriptsEnabled: _scriptsEnabled),
-            if (externalResourcesEnabled) 'externalResourcesEnabled': true,
-            if (_scriptsEnabled) ...{
-              'scriptsEnabled': true,
-              'bridgeScript': _bridgeSource(),
-              if (scriptSet != null)
-                ...scriptSet.toStartArguments()
-              else if (backgroundScripts.isNotEmpty)
-                'backgroundScripts': backgroundScripts,
-            },
-          })
+      final bridgeScript = _scriptsEnabled ? _bridgeSource() : null;
+      if (!live()) return false;
+      final accepted = await host
+          .start(
+            scope,
+            projection: projection,
+            assets: assets,
+            externalResourcesEnabled: externalResourcesEnabled,
+            bridgeScript: bridgeScript,
+            enabledScriptMethods: bridgeScript == null
+                ? null
+                : {..._scriptMethods, ...enabledScriptMethods},
+            backgroundScriptSet: scriptSet,
+            backgroundScripts: backgroundScripts,
+          )
           .timeout(const Duration(seconds: 15));
-      if (!_current || generation != _generation) return false;
-      if (accepted != true) _fail(CompatibilityIssue.failed);
-      final started =
-          accepted == true && _state.value != CompatibilitySurfaceState.failed;
-      if (started && scriptSet != null && _backgroundScriptsActiveWanted) {
-        final activation = setBackgroundScriptsActive(true);
-        final activated = await activation;
-        if (!_current ||
-            generation != _generation ||
-            !identical(channel, _channel)) {
-          return false;
-        }
-        if (!activated) {
-          _fail(CompatibilityIssue.unavailable);
-          return false;
-        }
+      if (!live()) {
+        if (accepted) unawaited(host.stop(scope).catchError((Object _) {}));
+        return false;
       }
-      return _current &&
-          generation == _generation &&
-          started &&
+      if (!accepted) _fail(CompatibilityIssue.failed);
+      return accepted &&
+          live() &&
           _state.value != CompatibilitySurfaceState.failed;
     } on CompatibilityException catch (error) {
       if (_current && generation == _generation) _fail(error.issue);
       return false;
-    } on MissingPluginException {
-      if (_current && generation == _generation) {
-        _fail(CompatibilityIssue.unavailable);
-      }
-      return false;
-    } on PlatformException catch (error) {
+    } on WebHostException catch (error) {
       if (_current && generation == _generation) _fail(_issue(error.code));
       return false;
     } on TimeoutException {
@@ -551,16 +558,12 @@ class CompatibilitySurface {
   }
 
   void _fail(CompatibilityIssue issue) {
-    final channel = _channel;
+    final host = _host;
     final scope = _scope;
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.unavailable);
     failure = issue;
     _state.value = CompatibilitySurfaceState.failed;
-    if (channel != null) {
-      unawaited(
-        channel.invokeMethod<void>('stop', scope).catchError((Object _) {}),
-      );
-    }
+    if (host != null) unawaited(host.stop(scope).catchError((Object _) {}));
   }
 
   void _useScriptProjection(CompatibilityProjection projection) {
@@ -584,36 +587,37 @@ class CompatibilitySurface {
     'state',
   };
 
-  Future<Object?> _receive(MethodCall call) async {
-    final value = call.arguments;
-    if (value is! Map ||
-        value['epoch'] is! int ||
-        value['generation'] is! int ||
-        !_scope.entries.every((entry) => value[entry.key] == entry.value)) {
-      if (call.method == 'scriptRequest') {
-        throw PlatformException(code: 'stale');
+  Future<Object?> _receive(WebHostPort host, WebHostEvent event) async {
+    final value = event.payload;
+    final kind = event.kind;
+    if (!identical(host, _host) || event.scope != _scope) {
+      if (kind == WebHostEventKind.scriptRequest) {
+        throw const WebHostException('stale');
       }
       return null;
     }
-    if (call.method == 'scriptRequestRevoked') {
+    if (kind == WebHostEventKind.scriptRequestRevoked) {
       _scriptRequestRevoked(value);
       return null;
     }
-    if (call.method == 'backgroundScriptState') {
+    if (kind == WebHostEventKind.backgroundScriptState) {
       _receiveBackgroundScriptState(value);
       return null;
     }
     if (!_current) {
       _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
-      if (call.method == 'scriptRequest') {
-        throw PlatformException(code: 'stale');
+      if (kind == WebHostEventKind.scriptRequest) {
+        throw const WebHostException('stale');
       }
       return null;
     }
-    if (call.method == 'state') {
+    if (kind == WebHostEventKind.state) {
       if (value['state'] == 'ready' &&
           _state.value == CompatibilitySurfaceState.loading) {
         _state.value = CompatibilitySurfaceState.ready;
+        if (!_ready || event.scope != _scope || !identical(host, _host)) {
+          return null;
+        }
         unawaited(_sync());
         unawaited(syncScriptState());
         if (backgroundScriptSet != null) {
@@ -626,7 +630,7 @@ class CompatibilitySurface {
           ),
         );
       }
-    } else if (call.method == 'diagnostics') {
+    } else if (kind == WebHostEventKind.diagnostics) {
       final encoded = value['frames'];
       if (encoded is! String ||
           encoded.length > 32768 ||
@@ -678,9 +682,9 @@ class CompatibilitySurface {
       } on FormatException {
         // 诊断不携带正文，损坏的非必要报告直接丢弃。
       }
-    } else if (call.method == 'cardAction') {
+    } else if (kind == WebHostEventKind.cardAction) {
       _proposeAction(value);
-    } else if (call.method == 'scriptRequest') {
+    } else if (kind == WebHostEventKind.scriptRequest) {
       return _scriptRequest(value);
     }
     return null;
@@ -785,7 +789,10 @@ class CompatibilitySurface {
     if (reason != null) _scriptLeases.revoke(identity, reason);
   }
 
-  Future<Object?> _scriptRequest(Map<Object?, Object?> value) async {
+  Future<Object?> _scriptRequest(
+    Map<Object?, Object?> value, {
+    WebHostMessageLease? sharedLease,
+  }) async {
     final identity = readCompatibilityScriptIdentity(value);
     final index = value['messageIndex'];
     final selection = value['selection'];
@@ -807,15 +814,32 @@ class CompatibilitySurface {
                 remainingTimeoutMs >
                     compatibilityScriptMaxTimeout.inMilliseconds)) ||
         params is! Map) {
-      throw PlatformException(code: 'unavailable');
+      throw const WebHostException('unavailable');
     }
     final Map<String, Object?> parameters;
     try {
       parameters = _normalizePlatformMap(params);
     } on FormatException {
-      throw PlatformException(code: 'unavailable');
+      throw const WebHostException('unavailable');
     }
-    if (identity.revision != _revision) throw PlatformException(code: 'stale');
+    if (identity.revision != _revision ||
+        identity.sessionId != sessionId || identity.epoch != epoch ||
+        identity.generation != _generation ||
+        (sharedLease != null && !sharedLease.isCurrent())) {
+      throw const WebHostException('stale');
+    }
+    if (sharedLease != null) {
+      unawaited(sharedLease.ended.then((failure) {
+        if (failure == null) return;
+        final reason = switch (failure.code) {
+          'timeout' => CompatibilityScriptRevocation.timeout,
+          'cancelled' => CompatibilityScriptRevocation.cancelled,
+          'closed' => CompatibilityScriptRevocation.closed,
+          _ => CompatibilityScriptRevocation.stale,
+        };
+        _scriptLeases.revoke(identity, reason);
+      }));
+    }
     final activeFrame = projection.frames
         .where(
           (frame) =>
@@ -824,7 +848,7 @@ class CompatibilitySurface {
               frame.selection == selection,
         )
         .firstOrNull;
-    if (activeFrame == null) throw PlatformException(code: 'stale');
+    if (activeFrame == null) throw const WebHostException('stale');
     final gate = _scriptFrames.putIfAbsent(
       identity.frameId,
       _ScriptFrameGate.new,
@@ -841,6 +865,7 @@ class CompatibilitySurface {
             : null,
         isCurrent: () =>
             _current &&
+            (sharedLease == null || sharedLease.isCurrent()) &&
             identity.generation == _generation &&
             identity.revision == _revision &&
             (_state.value == CompatibilitySurfaceState.ready ||
@@ -863,7 +888,7 @@ class CompatibilitySurface {
         },
       );
     } on CompatibilityScriptLeaseRejection catch (error) {
-      throw PlatformException(code: error.code);
+      throw WebHostException(error.code);
     }
   }
 
@@ -935,28 +960,47 @@ class CompatibilitySurface {
     } catch (_) {
       return false;
     }
-    final channel = _channel;
-    if (channel == null) return false;
+    final host = _host;
+    if (host == null) return false;
     try {
-      final accepted = await channel.invokeMethod<bool>('scriptEvent', {
-        ..._scope,
-        'revision': revision,
-        'frameId': frameId,
-        'documentUrl': documentUrl,
-        'documentLeaseId': documentLeaseId,
-        'eventId': eventId,
-        'event': event,
-        'listenerId': listenerId,
-        'args': args,
-      });
+      final instance = _hostInstance;
+      final bool accepted;
+      if (host is WebHostMessagePort && instance != null) {
+        accepted = await host.dispatchMessage(WebHostMessage(
+          document: WebHostDocumentIdentity(
+            instance: instance,
+            revision: revision,
+            frameId: frameId,
+            documentUrl: documentUrl,
+            documentLeaseId: documentLeaseId,
+            origin: Uri.parse(documentUrl).origin,
+            isMainFrame: false,
+          ),
+          eventId: eventId,
+          name: event,
+          capability: event,
+          payload: {'listenerId': listenerId, 'args': args},
+        ));
+      } else {
+        accepted = await host.dispatchScriptEvent(_scope, (
+          revision: revision,
+          frameId: frameId,
+          documentUrl: documentUrl,
+          documentLeaseId: documentLeaseId,
+          eventId: eventId,
+          event: event,
+          listenerId: listenerId,
+          args: args,
+        ));
+      }
       final current = _scriptProjection;
-      return accepted == true &&
+      return accepted &&
           _ready &&
           identical(_scriptFrames[frameId], gate) &&
           gate.admits(document) &&
           current != null &&
           projection.sameAs(current);
-    } on PlatformException {
+    } on WebHostException {
       return false;
     }
   }
@@ -1007,8 +1051,12 @@ class CompatibilitySurface {
 
   Future<bool> _changeScriptFrame(String id, {required bool rebuild}) async {
     if (!_ready || !_knownFrame(id)) return false;
-    final method = rebuild ? 'rebuildFrame' : 'destroyFrame';
-    if (!_scriptsEnabled) return await _command(method, {'id': id}) == true;
+    Future<bool> change() async =>
+        await _command<bool>(
+          (host, scope) => host.changeFrame(scope, id, rebuild: rebuild),
+        ) ??
+        false;
+    if (!_scriptsEnabled) return change();
     if (!(_scriptProjection?.frames.any((frame) => frame.messageId == id) ??
         false)) {
       return false;
@@ -1021,7 +1069,7 @@ class CompatibilitySurface {
     gate.document = null;
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale, frameId: id);
     try {
-      final accepted = await _command(method, {'id': id}) == true;
+      final accepted = await change();
       if (!identical(_scriptFrames[id], gate) || !_ready) return false;
       if (accepted && rebuild) gate.blocked = false;
       return accepted;
@@ -1034,18 +1082,22 @@ class CompatibilitySurface {
     if (!height.isFinite || height < 1 || height > 8192) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
-    return await _command('setViewportHeight', {'height': height}) == true;
+    return await _command((host, scope) {
+      final instance = _hostInstance;
+      if (host is WebHostViewportPort && instance != null) {
+        return host.updateViewport(instance, WebHostViewport(width: 0, height: height));
+      }
+      return host.setViewportHeight(scope, height);
+    }) ?? false;
   }
 
   Future<CompatibilityFrameMeasurement?> measureFrame(String id) async {
     if (!_knownFrame(id)) return null;
-    final result = await _command('measureFrame', {'id': id});
-    if (result is! Map || result.length != 2) return null;
-    final height = result['height'];
-    final viewport = result['viewportHeight'];
-    if (height is! num ||
-        viewport is! num ||
-        !height.isFinite ||
+    final result = await _command((host, scope) => host.measureFrame(scope, id));
+    if (result == null) return null;
+    final height = result.height;
+    final viewport = result.viewportHeight;
+    if (!height.isFinite ||
         !viewport.isFinite ||
         height < 1 ||
         height > 32768 ||
@@ -1062,22 +1114,19 @@ class CompatibilitySurface {
   /// 静态原型遗留探针已禁用；不会以假数据冒充真实会话。
   Future<CompatibilityFakeMirror?> readFakeMirror(String id) async => null;
 
-  Future<Object?> _command(String method, Map<String, Object> values) async {
+  Future<T?> _command<T>(
+    Future<T?> Function(WebHostPort host, WebHostScope scope) send,
+  ) async {
     if (!_ready) return null;
     final generation = _generation;
     final revision = _revision;
     try {
-      final result = await _channel!
-          .invokeMethod<Object?>(method, {..._scope, ...values})
+      final result = await send(_host!, _scope)
           .timeout(const Duration(seconds: 10));
       return _ready && generation == _generation && revision == _revision
           ? result
           : null;
-    } on MissingPluginException {
-      if (_current && generation == _generation) {
-        _fail(CompatibilityIssue.unavailable);
-      }
-    } on PlatformException catch (error) {
+    } on WebHostException catch (error) {
       if (_current && generation == _generation) _fail(_issue(error.code));
     } on TimeoutException {
       if (_current && generation == _generation) {
@@ -1097,9 +1146,11 @@ class CompatibilitySurface {
   };
 
   void detach() {
-    final channel = _channel;
+    final host = _host;
     final scope = _scope;
-    _channel = null;
+    final instance = _hostInstance;
+    _host = null;
+    _hostInstance = null;
     _generation++;
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
     _scriptProjection = null;
@@ -1116,11 +1167,17 @@ class CompatibilitySurface {
     _sentRevision = 0;
     documents = const [];
     if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
-    if (channel != null) {
-      channel.setMethodCallHandler(null);
-      unawaited(
-        channel.invokeMethod<void>('stop', scope).catchError((Object _) {}),
-      );
+    if (host != null) {
+      host.setEventHandler(null);
+      if (host is WebHostMessagePort && instance != null) {
+        host.setMessageHandler(instance, null);
+      }
+      if (host is WebHostLifecyclePort && instance != null) {
+        host.setLifecycleHandler(instance, null);
+        unawaited(host.disposeInstance(instance).catchError((Object _) {}));
+      } else {
+        unawaited(host.stop(scope).catchError((Object _) {}));
+      }
     }
     if (!_disposed) _state.value = CompatibilitySurfaceState.detached;
   }

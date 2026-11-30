@@ -1,9 +1,14 @@
-// 以有界纯文本扫描生成离线依赖诊断，不加载资源、不执行脚本、不授予运行权限。
+// 以有界纯文本扫描区分离线登记和联网依赖，不加载资源或执行脚本。
 import 'dart:convert';
 
 import 'compatibility_assets.dart';
+import 'compatibility_offline_catalog.dart'
+    show compatibilityBundledModuleUrl, isCompatibilityBundledModule;
+import 'compatibility_script_assets.dart';
 
 const compatibilityDependencyMaxSourceBytes = 256 * 1024;
+const compatibilityDependencyMaxBatchBytes = 1024 * 1024;
+const compatibilityDependencyMaxSources = 48;
 const compatibilityDependencyMaxEntries = 128;
 const compatibilityDependencyMaxDiagnostics = 32;
 const compatibilityDependencyMaxTagLength = 4096;
@@ -12,9 +17,13 @@ const compatibilityDependencyMaxSpecifierLength = 512;
 
 enum CompatibilityDependencyKind { scriptSource, stylesheet, moduleImport }
 
+/// 状态描述离线登记；不探测连通性，也不读取当前会话的外链授权。
 enum CompatibilityDependencyStatus {
+  /// 声明的这一项具有对应类型的本地字节，不代表其传递依赖也离线。
   registeredOffline,
   missingOffline,
+
+  /// 离线模式下被阻止的外部引用；联网模式是否能加载由运行面判定。
   blockedNetwork,
   rejectedReference,
 }
@@ -23,6 +32,7 @@ enum CompatibilityDependencyReason {
   exactRegistration,
   unregisteredResource,
   networkNotAllowed,
+  unsupportedNetworkHost,
   relativeBaseRequired,
   bareModuleSpecifier,
   nonCanonicalReference,
@@ -88,15 +98,20 @@ final class CompatibilityDependencyDiagnostic {
 ///
 /// HTML 支持普通开始/结束标签、注释、script src、link rel=stylesheet。
 /// 不解码实体；重复属性、base、importmap、模板/外来命名空间等会令结果不完整。
+/// importmap 页面不解析别名；模块引用必须匹配审核的完整 ESM 地址。
 /// 内联 JS 只做词法扫描，支持无转义字符串的静态 import、export ... from、
 /// 单字符串 import(...)；静态依赖声明必须以分号或输入结尾结束。
 /// 跳过普通字符串及注释；模板、正则/除法、转义标识符、
-/// import 属性和计算式 import 不受支持。没有 CSS @import、require、运行期 DOM、
-/// 递归/传递依赖分析，也不会读取已登记资源的内容。
+/// import 属性和计算式 import 不受支持。
+/// 没有 CSS @import、require、运行期 DOM、递归/传递依赖分析，
+/// 也不会读取已登记资源的内容。
 ///
 /// [isComplete] 仅说明上述窄语法扫描没有遇到限制，不代表整个程序的依赖已知。
 /// 未提供实际 [documentUrl] 时，相对引用始终不能判为已登记；不会猜测资源目录。
-/// 登记依据完全来自 [CompatibilityAssets]，没有默认第三方库或新增资源权限。
+/// 静态资源按 [CompatibilityAssets.resolve] 匹配，脚本按宿主审核清单匹配；
+/// 仅精确地址和别名可命中，不按库名、文件名或 CDN 域名推断离线可用。
+/// 脚本命中仅说明本地字节已登记，不代表执行已获授权。
+/// 未登记的 HTTPS 引用按离线状态盘点；运行面按会话授权决定是否联网。
 final class CompatibilityDependencyInventory {
   CompatibilityDependencyInventory._(_DependencyScan scan)
     : dependencies = List.unmodifiable(scan.dependencies),
@@ -120,6 +135,27 @@ final class CompatibilityDependencyInventory {
   }) {
     final scan = _DependencyScan(assets ?? CompatibilityAssets(), documentUrl);
     if (scan.acceptSource(script)) scan.script(script, 0);
+    return CompatibilityDependencyInventory._(scan);
+  }
+
+  /// 盘点实际提交给运行面的文档和已启用脚本，共用扫描预算。
+  /// 未取得原生文档地址时保留相对引用的不确定性，不推测资源基址。
+  factory CompatibilityDependencyInventory.inspectSources({
+    required Iterable<String> documents,
+    Iterable<String> scripts = const [],
+    required CompatibilityAssets assets,
+  }) {
+    final scan = _DependencyScan(assets, null);
+    for (final document in documents) {
+      if (!scan.acceptSource(document)) break;
+      scan.html(document);
+    }
+    if (!scan.stopped) {
+      for (final script in scripts) {
+        if (!scan.acceptSource(script)) break;
+        scan.script(script, 0);
+      }
+    }
     return CompatibilityDependencyInventory._(scan);
   }
 
@@ -212,6 +248,8 @@ final class _DependencyScan {
   final diagnostics = <CompatibilityDependencyDiagnostic>[];
   var stopped = false;
   var tokenCount = 0;
+  var sourceCount = 0;
+  var sourceBytes = 0;
 
   void issue(CompatibilityDependencyDiagnosticCode code, int offset) {
     if (diagnostics.length < compatibilityDependencyMaxDiagnostics) {
@@ -226,12 +264,23 @@ final class _DependencyScan {
   }
 
   bool acceptSource(String source) {
-    if (source.length > compatibilityDependencyMaxSourceBytes ||
-        utf8.encode(source).length > compatibilityDependencyMaxSourceBytes) {
+    if (stopped) return false;
+    if (++sourceCount > compatibilityDependencyMaxSources ||
+        source.length > compatibilityDependencyMaxSourceBytes ||
+        source.length > compatibilityDependencyMaxBatchBytes - sourceBytes) {
       issue(CompatibilityDependencyDiagnosticCode.sourceLimit, 0);
       stopped = true;
+      return false;
     }
-    return !stopped;
+    final bytes = utf8.encode(source).length;
+    if (bytes > compatibilityDependencyMaxSourceBytes ||
+        bytes > compatibilityDependencyMaxBatchBytes - sourceBytes) {
+      issue(CompatibilityDependencyDiagnosticCode.sourceLimit, 0);
+      stopped = true;
+      return false;
+    }
+    sourceBytes += bytes;
+    return true;
   }
 
   void dependency(
@@ -282,18 +331,41 @@ final class _DependencyScan {
       }
     }
     if (url != null) {
+      var uri = Uri.parse(url);
+      if (kind == CompatibilityDependencyKind.moduleImport) {
+        final bundledUrl = compatibilityBundledModuleUrl(assets, url);
+        if (bundledUrl != null) {
+          url = bundledUrl;
+          uri = Uri.parse(url);
+        }
+      }
       final registered = assets.resolve(url);
-      if (registered != null) {
-        if (kind == CompatibilityDependencyKind.stylesheet &&
-            registered.endsWith('.css')) {
+      // 只查询来源和摘要已审核的清单；不借用运行期开关授予脚本执行权限。
+      final registeredScript = assets.scriptManifest.find(url);
+      if (registered != null || registeredScript != null) {
+        final matchesKind = switch (kind) {
+          CompatibilityDependencyKind.stylesheet =>
+            registered?.endsWith('.css') ?? false,
+          CompatibilityDependencyKind.scriptSource => registeredScript != null,
+          CompatibilityDependencyKind.moduleImport =>
+            registeredScript != null &&
+                isCompatibilityBundledModule(registeredScript),
+        };
+        if (matchesKind) {
           status = CompatibilityDependencyStatus.registeredOffline;
           reason = CompatibilityDependencyReason.exactRegistration;
         } else {
           reason = CompatibilityDependencyReason.unsupportedResourceType;
         }
-      } else if (url.startsWith('$compatibilityAssetOrigin/')) {
+      } else if (uri.scheme != 'https') {
+        reason = CompatibilityDependencyReason.unsupportedScheme;
+      } else if (url.startsWith('$compatibilityAssetOrigin/') ||
+          url.startsWith('$compatibilityScriptAssetOrigin/') ||
+          (uri.host.endsWith('.invalid') && uri.host == base?.host)) {
         status = CompatibilityDependencyStatus.missingOffline;
         reason = CompatibilityDependencyReason.unregisteredResource;
+      } else if (uri.host == 'localhost' || uri.host.endsWith('.invalid')) {
+        reason = CompatibilityDependencyReason.unsupportedNetworkHost;
       } else {
         status = CompatibilityDependencyStatus.blockedNetwork;
         reason = CompatibilityDependencyReason.networkNotAllowed;
