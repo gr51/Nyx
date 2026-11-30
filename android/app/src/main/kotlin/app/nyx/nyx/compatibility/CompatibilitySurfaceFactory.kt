@@ -96,6 +96,11 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var pausedForVisibility = false
     private var scriptRelay: CompatibilityScriptRelay? = null
     private var scriptStateRevision = -1L
+    private var backgroundWanted = false
+    private var backgroundMounted = false
+    private var backgroundApplied = false
+    private var backgroundCommand: Runnable? = null
+    private var backgroundCommandCompletion: ((String) -> Unit)? = null
     init {
         channel.setMethodCallHandler { call, result -> handle(call, result) }
         container.lifecycleChanged = ::updateLifecycle
@@ -107,6 +112,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             rejectUnless(!disposed, "unavailable")
             val input = call.arguments as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
             when (call.method) {
+                "getCapabilities" -> {
+                    rejectUnless(input.isEmpty())
+                    result.success(if (Build.VERSION.SDK_INT >= 26)
+                        mapOf(CompatibilityBackgroundScripts.PROTOCOL to CompatibilityBackgroundScripts.VERSION)
+                    else emptyMap<String, Int>())
+                }
                 "start" -> {
                     rejectUnless(Build.VERSION.SDK_INT >= 26, "unavailable")
                     val next = CompatibilityResources(input)
@@ -121,6 +132,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     stop(releaseLease = false)
                     generations.accept(next.sessionId, next.epoch, next.generation)
                     resources = next
+                    backgroundWanted = false
                     scriptStateRevision = -1L
                     trace(CompatibilityLifecycleEvent.START_ACCEPTED)
                     // start 可以先于 AndroidView 附着；真正的创建只在可见时发生。
@@ -132,6 +144,19 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                         stop()
                     }
                     result.success(null)
+                }
+                "setBackgroundScriptsActive" -> {
+                    rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "active"))
+                    val active = input["active"] as? Boolean ?: throw CompatibilityRejection("invalid_input")
+                    val current = resources
+                    if (current == null || !ready || !current.backgroundRequested || !current.matches(input)) {
+                        result.success("unavailable")
+                        return
+                    }
+                    finishBackgroundCommand("superseded")
+                    backgroundWanted = active
+                    backgroundCommandCompletion = { outcome -> result.success(outcome) }
+                    syncBackground(current)
                 }
                 "syncProjection" -> {
                     val current = resources
@@ -259,6 +284,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             // 弹层、底部菜单、键盘或切会话后台驻留时不销毁 WebView，暂停轮询并休眠离屏渲染以保留状态且释放瓦片缓存。
             statusMonitor?.let(main::removeCallbacks)
             statusMonitor = null
+            syncBackground(current)
             if (!pausedForVisibility && web != null) {
                 pausedForVisibility = true
                 runCatching { web?.onPause() }
@@ -273,8 +299,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             if (!ready && pendingHostReady) {
                 pendingHostReady = false
                 completeReady(current, web!!)
-            } else if (ready && statusMonitor == null) {
-                monitorStatus(current, web!!)
+            } else if (ready) {
+                if (statusMonitor == null) monitorStatus(current, web!!)
+                syncBackground(current)
             }
             return
         }
@@ -294,6 +321,91 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         trace(CompatibilityLifecycleEvent.READY)
         state(current, "ready")
         monitorStatus(current, view)
+        syncBackground(current)
+    }
+
+    private fun syncBackground(current: CompatibilityResources) {
+        if (!ready || resources !== current || !current.backgroundRequested) {
+            finishBackgroundCommand("unavailable")
+            return
+        }
+        val view = web ?: run {
+            finishBackgroundCommand("unavailable")
+            return
+        }
+        val active = backgroundWanted && container.visibleForRendering
+        // 意图反转时先撤销读取和终态身份，不等待旧 JavaScript 回执。
+        if (!active && backgroundMounted) {
+            backgroundMounted = false
+            for (ticket in current.revokeBackground()) reportBackground(current, ticket, "revoked")
+        }
+        // 同一时刻只允许一个 evaluate；可见性抖动不能不断重置 watchdog。
+        if (backgroundCommand != null) return
+        if (active == backgroundMounted && active == backgroundApplied) {
+            finishBackgroundCommand(if (backgroundWanted && !active) "deferred" else "applied")
+            return
+        }
+        backgroundMounted = active
+        val frames = if (active) current.activateBackground() else JSONArray()
+        val deadline = object : Runnable {
+            override fun run() {
+                if (backgroundCommand === this && resources === current && web === view) fail()
+            }
+        }
+        backgroundCommand = deadline
+        try {
+            if (!main.postDelayed(deadline, 3000)) {
+                fail()
+                return
+            }
+            val args = compatibilityQuote(JSONObject().put("frames", frames).toString())
+            view.evaluateJavascript("window.__nyxCompatibility.dispatch('setBackgroundFrames',JSON.parse($args))") { raw ->
+                if (resources !== current || web !== view || backgroundCommand !== deadline) return@evaluateJavascript
+                backgroundCommand = null
+                main.removeCallbacks(deadline)
+                if (raw != "true") {
+                    fail()
+                    return@evaluateJavascript
+                }
+                backgroundApplied = active
+                // 旧命令只结束自己的安装，再串行协调当前意图，不覆盖新请求。
+                syncBackground(current)
+            }
+        } catch (_: Exception) {
+            fail()
+        }
+    }
+
+    private fun finishBackgroundCommand(outcome: String) {
+        val completion = backgroundCommandCompletion
+        backgroundCommandCompletion = null
+        if (completion != null) runCatching { completion(outcome) }
+    }
+
+    private fun backgroundPrompt(current: CompatibilityResources, url: String, message: String): Boolean {
+        if (!current.backgroundRequested || !backgroundMounted || !backgroundWanted ||
+            !container.visibleForRendering || url != current.page || web?.url != current.page ||
+            !message.startsWith(current.backgroundStatusPrompt) || message.length > 1024) return false
+        return try {
+            val payload = JSONObject(message.substring(current.backgroundStatusPrompt.length))
+            if (payload.keys().asSequence().toSet() !=
+                setOf("documentKind", "id", "revision", "documentUrl", "nonce", "mount", "state") ||
+                payload.opt("documentKind") != CompatibilityBackgroundScripts.KIND) return false
+            val id = payload.opt("id") as? String ?: return false
+            val revision = compatibilityInteger(payload.opt("revision"), 1)
+            val documentUrl = payload.opt("documentUrl") as? String ?: return false
+            val nonce = payload.opt("nonce") as? String ?: return false
+            val mount = compatibilityInteger(payload.opt("mount"), 1)
+            val status = payload.opt("state") as? String ?: return false
+            if (status !in setOf("ready", "failed", "timeout")) return false
+            val ticket = current.backgroundStatus(id, revision, documentUrl, nonce, mount, status) ?: return false
+            reportBackground(current, ticket, status)
+            true
+        } catch (_: Exception) { false }
+    }
+
+    private fun reportBackground(current: CompatibilityResources, ticket: CompatibilityBackgroundScripts.Ticket, status: String) {
+        runCatching { channel.invokeMethod("backgroundScriptState", current.scope + ticket.identity() + ("state" to status)) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -367,7 +479,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                             pendingHostReady = true
                         }
                     }
-                } else if (scriptRelay?.accept(url, message) == true) {
+                } else if (backgroundPrompt(current, url, message) || scriptRelay?.accept(url, message) == true) {
                     result.confirm("accepted")
                 } else {
                     result.cancel()
@@ -574,6 +686,14 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         statusMonitor = null
         val previous = resources
         val view = web
+        backgroundWanted = false
+        backgroundMounted = false
+        backgroundApplied = false
+        backgroundCommand?.let(main::removeCallbacks)
+        backgroundCommand = null
+        val backgroundCompletion = backgroundCommandCompletion
+        backgroundCommandCompletion = null
+        val revokedBackground = previous?.revokeBackground().orEmpty()
         scriptRelay?.close()
         scriptRelay = null
         if (view != null) trace(CompatibilityLifecycleEvent.DISPOSED)
@@ -586,8 +706,12 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         resources = null
         previous?.close()
         scriptStateRevision = -1L
-        if (releaseLease && previous != null) {
-            CompatibilityLeases.release(previous.sessionId, this)
+        if (previous != null) {
+            if (releaseLease) CompatibilityLeases.release(previous.sessionId, this)
+            for (ticket in revokedBackground) reportBackground(previous, ticket, "revoked")
+        }
+        if (backgroundCompletion != null) {
+            runCatching { backgroundCompletion("unavailable") }
         }
         val cancelled = pending.toMap()
         pending.clear()

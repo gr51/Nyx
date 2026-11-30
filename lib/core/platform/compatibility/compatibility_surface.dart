@@ -5,12 +5,15 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'background_scripts.dart';
 import 'compatibility_action.dart';
 import 'compatibility_assets.dart';
 import 'compatibility_failure.dart';
 import 'compatibility_projection.dart';
 import 'compatibility_script_lease.dart';
 
+export 'background_scripts.dart'
+    show CompatibilityBackgroundScript, CompatibilityBackgroundScriptSet;
 export 'compatibility_script_lease.dart'
     show
         CompatibilityScriptIdentity,
@@ -85,6 +88,8 @@ class CompatibilityFrameMeasurement {
   final double viewportHeight;
 }
 
+enum CompatibilityBackgroundScriptStatus { ready, failed, timeout }
+
 /// 保留旧探针返回类型；真实会话面不再构造或公开合成镜像。
 class CompatibilityFakeMirror {
   const CompatibilityFakeMirror({
@@ -96,6 +101,8 @@ class CompatibilityFakeMirror {
   final int counter;
   final int messageCount;
 }
+
+bool _alwaysVisible() => true;
 
 class CompatibilitySurface {
   CompatibilitySurface({
@@ -111,6 +118,9 @@ class CompatibilitySurface {
     this.onLeasedScriptRequest,
     this.externalResourcesEnabled = false,
     List<String> backgroundScripts = const [],
+    this.backgroundScriptSet,
+    this.backgroundScriptsInitiallyActive = true,
+    this.isBackgroundScriptsVisible = _alwaysVisible,
     Set<String> enabledScriptMethods = const {},
     // ignore: prefer_initializing_formals
   }) : _projection = projection,
@@ -122,7 +132,9 @@ class CompatibilitySurface {
        }) {
     if (!isCompatibilityIdentifier(sessionId) ||
         epoch < 0 ||
-        epoch > 9007199254740991) {
+        epoch > 9007199254740991 ||
+        (backgroundScriptSet != null &&
+            (!_scriptsEnabled || this.backgroundScripts.isNotEmpty))) {
       throw const CompatibilityException(CompatibilityIssue.invalidInput);
     }
   }
@@ -138,6 +150,11 @@ class CompatibilitySurface {
   final CompatibilityLeasedScriptRequest? onLeasedScriptRequest;
   final bool externalResourcesEnabled;
   final List<String> backgroundScripts;
+
+  /// 显式请求独立后台文档，不会降级成在每个消息文档中注入源码。
+  final CompatibilityBackgroundScriptSet? backgroundScriptSet;
+  final bool backgroundScriptsInitiallyActive;
+  final bool Function() isBackgroundScriptsVisible;
 
   /// 仅由受信任宿主显式启用；固定传输方法映射到能力键，不读取作者参数。
   /// 必须使用带撤销通知的宿主回调。放行不替代业务授权或取消工作接线。
@@ -203,11 +220,22 @@ class CompatibilitySurface {
     workBudget: _scriptWorkBudget,
   );
   final _scriptFrames = <String, _ScriptFrameGate>{};
+  final _backgroundStatuses = <String, CompatibilityBackgroundScriptStatus>{};
+  final _backgroundDocuments = <String, String>{};
+  final _backgroundMounts = <String, int>{};
+  final _retiredBackgroundMounts = <String, int>{};
   static final _leases = <String, CompatibilitySurface>{};
   final _state = ValueNotifier(CompatibilitySurfaceState.detached);
   final _diagnosticRevision = ValueNotifier(0);
+  final _backgroundStatusRevision = ValueNotifier(0);
+  bool _backgroundScriptsActiveWanted = false;
+  int _backgroundRequestSerial = 0;
   ValueListenable<CompatibilitySurfaceState> get state => _state;
   ValueListenable<int> get diagnosticRevision => _diagnosticRevision;
+  ValueListenable<int> get backgroundStatusRevision =>
+      _backgroundStatusRevision;
+  Map<String, CompatibilityBackgroundScriptStatus>
+  get backgroundScriptStatuses => Map.unmodifiable(_backgroundStatuses);
   List<CompatibilityDocumentStatus> documents = const [];
   CompatibilityIssue? failure;
   MethodChannel? _channel;
@@ -242,6 +270,8 @@ class CompatibilitySurface {
       return false;
     }
     _leases[sessionId] = this;
+    _backgroundScriptsActiveWanted =
+        backgroundScriptSet != null && backgroundScriptsInitiallyActive;
     _channel = MethodChannel('$compatibilitySurfaceViewType/$viewId');
     _channel!.setMethodCallHandler(_receive);
     return _start();
@@ -266,6 +296,52 @@ class CompatibilitySurface {
       return Future.value(_state.value != CompatibilitySurfaceState.failed);
     }
     return _sync();
+  }
+
+  /// 记录会话的启停意图；不可见时接受延期不等于已挂载。
+  Future<bool> setBackgroundScriptsActive(bool active) async {
+    if (!_scriptsEnabled || backgroundScriptSet == null || !_current) {
+      return false;
+    }
+    _backgroundScriptsActiveWanted = active;
+    if (!_ready) return _state.value != CompatibilitySurfaceState.failed;
+
+    // 不等启用回执才发送停用。原生按通道顺序收取意图并串行更新帧。
+    final request = ++_backgroundRequestSerial;
+    final generation = _generation;
+    final channel = _channel!;
+    bool live() =>
+        _ready && generation == _generation && identical(channel, _channel);
+    var issue = CompatibilityIssue.unavailable;
+    try {
+      final result = await channel
+          .invokeMethod<String>('setBackgroundScriptsActive', {
+            ..._scope,
+            'active': active,
+          })
+          .timeout(const Duration(seconds: 10));
+      if (result == 'applied' ||
+          result == 'deferred' ||
+          result == 'superseded') {
+        return live();
+      }
+    } on MissingPluginException {
+      // 当前平台没有后台脚本通道。
+    } on PlatformException catch (error) {
+      issue = _issue(error.code);
+    } on TimeoutException {
+      // 超时仅能影响当前请求，不能让迟到的回执停掉已恢复的会话。
+    }
+    if (!live()) return false;
+    if (request != _backgroundRequestSerial) return true;
+    _fail(issue);
+    return false;
+  }
+
+  void _clearBackgroundStatuses() {
+    _backgroundStatuses.clear();
+    _backgroundDocuments.clear();
+    _backgroundMounts.clear();
   }
 
   /// 与投影版本分开：正文不变时仍刷新变量/消息镜像，不重建 iframe 或重置输入。
@@ -382,6 +458,9 @@ class CompatibilitySurface {
     if (!_current || _starting) return false;
     _starting = true;
     final generation = ++_generation;
+    _retiredBackgroundMounts.clear();
+    _clearBackgroundStatuses();
+    _backgroundStatusRevision.value++;
     _scriptLeases.beginGeneration(generation);
     final projection = _projection;
     _revision = 1;
@@ -392,7 +471,18 @@ class CompatibilitySurface {
     documents = const [];
     _state.value = CompatibilitySurfaceState.loading;
     try {
-      final accepted = await _channel!
+      final channel = _channel!;
+      final scriptSet = backgroundScriptSet;
+      if (scriptSet != null) {
+        final capabilities = await channel
+            .invokeMethod<Object?>('getCapabilities', const <String, Object?>{})
+            .timeout(const Duration(seconds: 15));
+        if (!_current || generation != _generation) return false;
+        if (!CompatibilityBackgroundScriptSet.supports(capabilities)) {
+          throw const CompatibilityException(CompatibilityIssue.unavailable);
+        }
+      }
+      final accepted = await channel
           .invokeMethod<Object?>('start', {
             ..._scope,
             'frames': [
@@ -403,14 +493,33 @@ class CompatibilitySurface {
             if (_scriptsEnabled) ...{
               'scriptsEnabled': true,
               'bridgeScript': _bridgeSource(),
-              if (backgroundScripts.isNotEmpty)
+              if (scriptSet != null)
+                ...scriptSet.toStartArguments()
+              else if (backgroundScripts.isNotEmpty)
                 'backgroundScripts': backgroundScripts,
             },
           })
           .timeout(const Duration(seconds: 15));
       if (!_current || generation != _generation) return false;
       if (accepted != true) _fail(CompatibilityIssue.failed);
-      return accepted == true &&
+      final started =
+          accepted == true && _state.value != CompatibilitySurfaceState.failed;
+      if (started && scriptSet != null && _backgroundScriptsActiveWanted) {
+        final activation = setBackgroundScriptsActive(true);
+        final activated = await activation;
+        if (!_current ||
+            generation != _generation ||
+            !identical(channel, _channel)) {
+          return false;
+        }
+        if (!activated) {
+          _fail(CompatibilityIssue.unavailable);
+          return false;
+        }
+      }
+      return _current &&
+          generation == _generation &&
+          started &&
           _state.value != CompatibilitySurfaceState.failed;
     } on CompatibilityException catch (error) {
       if (_current && generation == _generation) _fail(error.issue);
@@ -428,6 +537,11 @@ class CompatibilitySurface {
         _fail(CompatibilityIssue.unavailable);
       }
       return false;
+    } on StateError {
+      if (_current && generation == _generation) {
+        _fail(CompatibilityIssue.unavailable);
+      }
+      return false;
     } finally {
       if (generation == _generation) {
         _starting = false;
@@ -437,9 +551,16 @@ class CompatibilitySurface {
   }
 
   void _fail(CompatibilityIssue issue) {
+    final channel = _channel;
+    final scope = _scope;
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.unavailable);
     failure = issue;
     _state.value = CompatibilitySurfaceState.failed;
+    if (channel != null) {
+      unawaited(
+        channel.invokeMethod<void>('stop', scope).catchError((Object _) {}),
+      );
+    }
   }
 
   void _useScriptProjection(CompatibilityProjection projection) {
@@ -447,6 +568,21 @@ class CompatibilitySurface {
     _scriptProjection = _scriptsEnabled ? projection : null;
     _scriptFrames.clear();
   }
+
+  static final _backgroundDocumentUrl = RegExp(
+    r'^https://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.invalid/background/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  );
+  static const _backgroundEventKeys = {
+    'sessionId',
+    'epoch',
+    'generation',
+    'documentKind',
+    'id',
+    'revision',
+    'documentUrl',
+    'mount',
+    'state',
+  };
 
   Future<Object?> _receive(MethodCall call) async {
     final value = call.arguments;
@@ -463,6 +599,10 @@ class CompatibilitySurface {
       _scriptRequestRevoked(value);
       return null;
     }
+    if (call.method == 'backgroundScriptState') {
+      _receiveBackgroundScriptState(value);
+      return null;
+    }
     if (!_current) {
       _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
       if (call.method == 'scriptRequest') {
@@ -476,6 +616,9 @@ class CompatibilitySurface {
         _state.value = CompatibilitySurfaceState.ready;
         unawaited(_sync());
         unawaited(syncScriptState());
+        if (backgroundScriptSet != null) {
+          unawaited(setBackgroundScriptsActive(_backgroundScriptsActiveWanted));
+        }
       } else if (value['state'] == 'failed') {
         _fail(
           _issue(
@@ -503,7 +646,8 @@ class CompatibilitySurface {
           final id = frame['id'] as String;
           if (!_knownFrame(id)) continue;
           final rawHeight = frame['height'];
-          final height = rawHeight is num &&
+          final height =
+              rawHeight is num &&
                   rawHeight.isFinite &&
                   rawHeight >= 1 &&
                   rawHeight <= 32768
@@ -556,6 +700,76 @@ class CompatibilitySurface {
     'storage.clear',
     'storage.reset',
   };
+
+  void _receiveBackgroundScriptState(Map<Object?, Object?> value) {
+    if ((!_ready && value['state'] != 'revoked') ||
+        !_scriptsEnabled ||
+        backgroundScriptSet == null ||
+        value['sessionId'] != sessionId ||
+        value['epoch'] != epoch ||
+        value['generation'] != _generation ||
+        value.length != _backgroundEventKeys.length ||
+        !value.keys.every(_backgroundEventKeys.contains) ||
+        value['documentKind'] != 'background') {
+      return;
+    }
+    final id = value['id'];
+    final revision = value['revision'];
+    final documentUrl = value['documentUrl'];
+    final mount = value['mount'];
+    final rawState = value['state'];
+    if (id is! String ||
+        revision is! int ||
+        mount is! int ||
+        mount < 1 ||
+        documentUrl is! String ||
+        documentUrl.length > 512 ||
+        !_backgroundDocumentUrl.hasMatch(documentUrl) ||
+        rawState is! String) {
+      return;
+    }
+    final script = backgroundScriptSet!.scripts
+        .where((candidate) => candidate.id == id)
+        .firstOrNull;
+    if (script == null || revision != 1) return;
+    final previousUrl = _backgroundDocuments[id];
+    final previousMount = _backgroundMounts[id];
+    if (rawState == 'revoked') {
+      _retiredBackgroundMounts.update(
+        id,
+        (previous) => mount > previous ? mount : previous,
+        ifAbsent: () => mount,
+      );
+      if (previousUrl == documentUrl && previousMount == mount) {
+        _backgroundDocuments.remove(id);
+        _backgroundMounts.remove(id);
+        _backgroundStatuses.remove(id);
+        _backgroundStatusRevision.value++;
+      }
+      return;
+    }
+    final status = switch (rawState) {
+      'ready' => CompatibilityBackgroundScriptStatus.ready,
+      'failed' => CompatibilityBackgroundScriptStatus.failed,
+      'timeout' => CompatibilityBackgroundScriptStatus.timeout,
+      _ => null,
+    };
+    if (status == null ||
+        mount <= (_retiredBackgroundMounts[id] ?? 0) ||
+        (previousUrl != null &&
+            (previousUrl != documentUrl || mount <= (previousMount ?? 0)))) {
+      return;
+    }
+    // native 可见性恢复会自主挂载；有效 scope/mount 的终态无需等待 Dart ACK。
+    if (!_backgroundScriptsActiveWanted ||
+        mount <= (_retiredBackgroundMounts[id] ?? 0)) {
+      return;
+    }
+    _backgroundDocuments[id] = documentUrl;
+    _backgroundMounts[id] = mount;
+    _backgroundStatuses[id] = status;
+    _backgroundStatusRevision.value++;
+  }
 
   void _scriptRequestRevoked(Map<Object?, Object?> value) {
     final identity = readCompatibilityScriptIdentity(value);
@@ -890,6 +1104,10 @@ class CompatibilitySurface {
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
     _scriptProjection = null;
     _scriptFrames.clear();
+    _backgroundScriptsActiveWanted = false;
+    _retiredBackgroundMounts.clear();
+    _clearBackgroundStatuses();
+    _backgroundStatusRevision.value++;
     _starting = false;
     _syncing = null;
     _scriptSync = null;
@@ -915,5 +1133,6 @@ class CompatibilitySurface {
     _state.value = CompatibilitySurfaceState.disposed;
     _state.dispose();
     _diagnosticRevision.dispose();
+    _backgroundStatusRevision.dispose();
   }
 }

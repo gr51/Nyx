@@ -402,9 +402,11 @@ ${compatibilityCardActions}
     schedule();
   };
   window.addEventListener('resize', resize);
+${compatibilityBackgroundHost}
   Object.defineProperty(window, '__nyxCompatibility', {value: Object.freeze({
     dispatch(method, args) {
       if (stopped) return null;
+      if (method === 'setBackgroundFrames') return setBackgroundFrames(args);
       if (method === 'scriptResult') return scriptResult(args);
       if (method === 'syncScriptState') return syncScriptState(args);
       if (method === 'deliverScriptEvent') {
@@ -448,7 +450,8 @@ ${compatibilityCardActions}
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);
         for (const id of slots.keys()) destroy(id);
-        slots.clear(); root.replaceChildren();
+        slots.clear(); root.replaceChildren(); clearBackground();
+        window.removeEventListener('message', backgroundMessage);
         window.removeEventListener('resize', resize); window.removeEventListener('scroll', onScroll);
         window.removeEventListener('message', scriptMessage);
         return true;

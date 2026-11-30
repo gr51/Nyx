@@ -30,6 +30,9 @@ internal class CompatibilityResources(input: Map<*, *>) {
     val externalResourcesEnabled: Boolean
     val promptPrefix = "nyx-card:${UUID.randomUUID()}:"
     val hostReadyPrompt = "nyx-card-ready:${UUID.randomUUID()}"
+    val backgroundStatusPrompt = "nyx-background:${UUID.randomUUID()}:"
+    private val background: CompatibilityBackgroundScripts
+    val backgroundRequested get() = background.requested
     private val backgroundScripts: List<ByteArray>
     private var bridgeScript: String
     private var documents: List<CompatibilityDocument>
@@ -55,6 +58,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
             it in required || it in setOf(
                 "scriptsEnabled", "externalResourcesEnabled",
                 "bridgeScript", "initialState", "scriptAssets", "backgroundScripts",
+                CompatibilityBackgroundScripts.PROTOCOL, CompatibilityBackgroundScripts.REVISION,
             )
         })
         rejectUnless(!input.containsKey("scriptsEnabled") || input["scriptsEnabled"] is Boolean)
@@ -62,7 +66,8 @@ internal class CompatibilityResources(input: Map<*, *>) {
         rejectUnless(!input.containsKey("externalResourcesEnabled") || input["externalResourcesEnabled"] is Boolean)
         externalResourcesEnabled = input["externalResourcesEnabled"] == true
         rejectUnless(scriptsEnabled || (!input.containsKey("scriptAssets") && !input.containsKey("backgroundScripts")))
-        val rawBackground = input["backgroundScripts"]
+        background = CompatibilityBackgroundScripts(input, scriptsEnabled)
+        val rawBackground = if (backgroundRequested) null else input["backgroundScripts"]
         backgroundScripts = if (rawBackground == null) emptyList() else {
             rejectUnless(rawBackground is List<*> && rawBackground.size <= 32, "input_too_large")
             var totalBytes = 0L
@@ -200,6 +205,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
         .put("externalResourcesEnabled", externalResourcesEnabled)
         .put("promptPrefix", if (scriptsEnabled) promptPrefix else "")
         .put("hostReadyPrompt", hostReadyPrompt)
+        .put("backgroundStatusPrompt", if (backgroundRequested) backgroundStatusPrompt else "")
         .put("frames", JSONArray().apply {
             for (document in documents) {
                 tickets[document.id]?.let { put(document.descriptor(it.url)) }
@@ -215,8 +221,50 @@ internal class CompatibilityResources(input: Map<*, *>) {
         .put("stylesheet", if ("nyx/document-v1.css" in files)
             "$ASSET_ORIGIN/assets/nyx/document-v1.css" else JSONObject.NULL)
 
-    @Synchronized fun allowFrameNavigation(url: String): Boolean =
-        !closed && tickets.values.any { it.url == url && it.unused.get() }
+    @Synchronized fun activateBackground() = if (!closed && backgroundRequested) background.activate(origin) else JSONArray()
+
+    @Synchronized fun backgroundDescriptors() = background.descriptors()
+
+    @Synchronized fun revokeBackground() = background.revoke()
+
+    @Synchronized fun backgroundStatus(
+        id: String,
+        revision: Long,
+        url: String,
+        nonce: String,
+        mount: Long,
+        state: String,
+    ) = if (closed) null else background.status(id, revision, url, nonce, mount, state)
+
+    @Synchronized fun allowFrameNavigation(url: String): Boolean = !closed &&
+        (tickets.values.any { it.url == url && it.unused.get() } ||
+            background.resolve(url)?.let { url == it.url && !it.documentServed } == true)
+
+    // 背景路由保留，不允许错误目的地、过期票据或未知模块落到通用资源匹配。
+    private fun serveBackground(url: String, request: WebResourceRequest): WebResourceResponse {
+        val ticket = background.resolve(url) ?: return denied()
+        if (request.isRedirect || request.requestHeaders.keys.any {
+                it.equals("Cookie", ignoreCase = true) || it.equals("Authorization", ignoreCase = true)
+            }) return denied()
+        val destination = request.requestHeaders.entries
+            .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
+        if (url == ticket.url) {
+            if (ticket.documentServed || (destination != null && destination != "iframe")) return denied()
+            ticket.documentServed = true
+            return response("text/html", revocableScriptStream(ticket.html().toByteArray(Charsets.UTF_8), ticket.permit), ticket.csp())
+        }
+        if (!ticket.documentServed || (destination != null && destination != "script")) return denied()
+        val bytes = if (url == ticket.bootstrapUrl) {
+            if (ticket.bootstrapServed) return denied()
+            ticket.bootstrapServed = true
+            ticket.bootstrap(origin).toByteArray(Charsets.UTF_8)
+        } else {
+            if (!ticket.bootstrapServed) return denied()
+            ticket.moduleServed = true
+            ticket.bytes
+        }
+        return response(SCRIPT_MIME, revocableScriptStream(bytes, ticket.permit), ticket.csp())
+    }
 
     /// 精确匹配，不规范化查询串、百分号或点段；没有通配域、文件地址或网络回退。
     private fun resolve(url: String): String? {
@@ -239,6 +287,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
                     response("text/html", surfaceHtml.toByteArray(Charsets.UTF_8), hostPolicy)
                 } else denied()
             }
+            if (url.startsWith("$origin/background/")) return serveBackground(url, request)
             if (url == "$origin/host.js") {
                 return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
             }
@@ -436,6 +485,7 @@ internal class CompatibilityResources(input: Map<*, *>) {
 
     @Synchronized fun close() {
         closed = true
+        background.close()
         tickets.clear()
         documents = emptyList()
         files = emptyMap()
@@ -554,7 +604,8 @@ internal class CompatibilityResources(input: Map<*, *>) {
             "</head><body><main id='frames'></main><script src='/host.js'></script></body></html>"
         private val surfaceCss = "html,body{margin:0;background:transparent;width:100%;overflow-x:hidden;overflow-anchor:none}" +
             "main,section{width:100%;min-width:0}main{display:flex;flex-direction:column}" +
-            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:transparent}"
+            "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:transparent}" +
+            "iframe[hidden]{display:none}"
 
         private fun validAlias(url: String): Boolean {
             if (url.length > 512 || !aliasPattern.matches(url)) return false
