@@ -1,0 +1,407 @@
+// 声明会话隔离的 WebHost 控制、事件与脚本回执 Pigeon 标准通道契约。
+import 'dart:typed_data';
+
+import 'package:pigeon/pigeon.dart';
+
+// 使用已锁定的 Pigeon 30.0.4，在允许生成后从仓库根目录执行：
+// dart run pigeon --input pigeons/web_host.dart
+// 每个可信平台视图分配独立绑定名。将同一原始值传给 HostApi 的
+// messageChannelSuffix 和事件流的 instanceName，由生成器添加分隔符。
+// 双端产物与适配器同时接通前继续使用现有通道，不导入不存在的产物。
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/core/platform/generated/web_host.g.dart',
+    dartPackageName: 'nyx',
+    kotlinOut:
+        'android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt',
+    kotlinOptions: KotlinOptions(
+      package: 'app.nyx.nyx.webview',
+      errorClassName: 'WebHostPigeonError',
+      useJni: false,
+    ),
+  ),
+)
+enum WebHostFailureCode {
+  unavailable,
+  busy,
+  stale,
+  invalidInput,
+  inputTooLarge,
+  forbidden,
+  limit,
+  timeout,
+  closed,
+  failed,
+  rendererGone,
+}
+
+enum WebHostCommandOutcome {
+  accepted,
+  deferred,
+  superseded,
+  rejected,
+  cancelled,
+  failed,
+}
+
+enum WebHostReplyOutcome { completed, cancelled, failed }
+enum WebHostRevocationReason { cancelled, timeout, stale, unavailable, closed }
+enum WebHostEventKind {
+  state,
+  diagnostics,
+  cardAction,
+  scriptRequest,
+  scriptRequestRevoked,
+  backgroundScriptState,
+}
+
+/// 可信调用者创建的挂载身份；与通道绑定名共同标识实例。
+/// 命令执行与结果发布前逐字段校验，旧世代不得作用于同一视图的新挂载。
+class WebHostScopeMessage {
+  WebHostScopeMessage({
+    required this.sessionId,
+    required this.epoch,
+    required this.generation,
+  });
+
+  String sessionId;
+  int epoch;
+  int generation;
+}
+
+/// 固定错误码，不携带原始异常、URL、消息正文或模型凭据。
+class WebHostFailureMessage {
+  WebHostFailureMessage({required this.code, this.recovery});
+
+  WebHostFailureCode code;
+  WebHostRecoveryAction? recovery;
+}
+
+enum WebHostRecoveryAction { none, retry, remount }
+
+/// scope 原样回显；rejected/failed 必须携带固定 failure，其余结果不携带。
+/// accepted 表示已执行或已接收，渲染就绪仍由同 scope 的状态事件确认。
+/// superseded 表示命令被更新的同类操作替换，适配器按现有端口区分。
+class WebHostCommandResult {
+  WebHostCommandResult({
+    required this.scope,
+    required this.outcome,
+    this.failure,
+  });
+
+  WebHostScopeMessage scope;
+  WebHostCommandOutcome outcome;
+  WebHostFailureMessage? failure;
+}
+
+/// 与 CompatibilityFrame 一一对应；最多 16 帧，文档与变量合计最多 1 MiB。
+class WebHostFrameMessage {
+  WebHostFrameMessage({
+    required this.id,
+    required this.document,
+    required this.selection,
+    required this.variablesJson,
+    this.messageIndex,
+  });
+
+  String id;
+  String document;
+  int selection;
+  String variablesJson;
+  int? messageIndex;
+}
+
+/// 静态资源仅接受现有路径/MIME 白名单，不能把脚本混入静态资源表。
+class WebHostAssetMessage {
+  WebHostAssetMessage({required this.path, required this.bytes});
+
+  String path;
+  Uint8List bytes;
+}
+
+/// 宿主审核的离线脚本；固定摘要绑定字节，不授予脚本业务权限。
+class WebHostScriptAssetMessage {
+  WebHostScriptAssetMessage({
+    required this.name,
+    required this.mime,
+    required this.version,
+    required this.licenseId,
+    required this.sha256,
+    required this.bytes,
+    required this.aliases,
+  });
+
+  String name;
+  String mime;
+  String version;
+  String licenseId;
+  String sha256;
+  Uint8List bytes;
+  List<String> aliases;
+}
+
+/// 源码和初始变量继续受现有单脚本/批次/深度/节点预算限制。
+class WebHostBackgroundScriptMessage {
+  WebHostBackgroundScriptMessage({
+    required this.id,
+    required this.content,
+    required this.initialDataJson,
+  });
+
+  String id;
+  String content;
+  String initialDataJson;
+}
+
+/// 不接收 JS 指定的 origin 规则；虚拟源、帧委托及 profile 隔离由原生决定。
+/// 外网开关必须由可信会话配置提供；默认可信不能绕过该开关或业务授权。
+/// aliases 只映射已登记静态资源；scriptAssets 保留独立的审核与字节预算。
+class WebHostStartRequest {
+  WebHostStartRequest({
+    required this.scope,
+    required this.frames,
+    required this.assets,
+    required this.aliases,
+    required this.scriptAssets,
+    required this.externalResourcesEnabled,
+    required this.enabledScriptMethods,
+    required this.backgroundScripts,
+    this.bridgeScript,
+    this.backgroundScriptProtocol,
+    this.backgroundScriptsRevision,
+  });
+
+  WebHostScopeMessage scope;
+  List<WebHostFrameMessage> frames;
+  List<WebHostAssetMessage> assets;
+  Map<String, String> aliases;
+  List<WebHostScriptAssetMessage> scriptAssets;
+  bool externalResourcesEnabled;
+  List<String> enabledScriptMethods;
+  List<WebHostBackgroundScriptMessage> backgroundScripts;
+  String? bridgeScript;
+  int? backgroundScriptProtocol;
+  int? backgroundScriptsRevision;
+}
+
+class WebHostCapabilitiesMessage {
+  WebHostCapabilitiesMessage({required this.backgroundScriptProtocol});
+
+  /// 0 表示不支持，1 对应现有有界脚本清单协议。
+  int backgroundScriptProtocol;
+}
+
+class WebHostProjectionRequest {
+  WebHostProjectionRequest({
+    required this.scope,
+    required this.revision,
+    required this.frames,
+    this.bridgeScript,
+  });
+
+  WebHostScopeMessage scope;
+  int revision;
+  List<WebHostFrameMessage> frames;
+  String? bridgeScript;
+}
+
+/// URL、来源和帧身份取自原生验证的文档记录，不接受作者自报。
+/// 直连消息须核对 WebKit 回调的精确来源与主帧身份；经可信主帧委托的文档
+/// 仍标记为子帧并独立校验文档租约及权限。URL 与来源不进入日志。
+class WebHostDocumentIdentity {
+  WebHostDocumentIdentity({
+    required this.frameId,
+    required this.documentUrl,
+    required this.documentLeaseId,
+    required this.revision,
+    required this.origin,
+    required this.isMainFrame,
+  });
+
+  String frameId;
+  String documentUrl;
+  String documentLeaseId;
+  int revision;
+  String origin;
+  bool isMainFrame;
+}
+
+/// 请求身份必须包含文档租约与请求租约，不能只按 requestId 查找或回包。
+class WebHostScriptRequestIdentity {
+  WebHostScriptRequestIdentity({
+    required this.document,
+    required this.requestId,
+    required this.requestLeaseId,
+  });
+
+  WebHostDocumentIdentity document;
+  int requestId;
+  String requestLeaseId;
+}
+
+class WebHostScriptDeliveryMessage {
+  WebHostScriptDeliveryMessage({
+    required this.document,
+    required this.eventId,
+    required this.event,
+    required this.listenerId,
+    required this.argsJson,
+  });
+
+  WebHostDocumentIdentity document;
+  String eventId;
+  String event;
+  String listenerId;
+  String argsJson;
+}
+
+/// Dart 请求撤销当前租约；匹配完整 scope、文档身份和请求身份后才撤销。
+/// 撤销与完成共用单一终结点，旧身份或重复取消不影响其他请求。
+class WebHostScriptCancellationRequest {
+  WebHostScriptCancellationRequest({
+    required this.scope,
+    required this.request,
+    required this.reason,
+  });
+
+  WebHostScopeMessage scope;
+  WebHostScriptRequestIdentity request;
+  WebHostRevocationReason reason;
+}
+
+/// completed 只带有界 resultJson（JSON null 写为字符串 "null"）；
+/// failed 只带 failure，cancelled 两者皆空。原生以当前租约与截止时间裁决回执。
+class WebHostScriptReplyMessage {
+  WebHostScriptReplyMessage({
+    required this.scope,
+    required this.request,
+    required this.outcome,
+    this.resultJson,
+    this.failure,
+  });
+
+  WebHostScopeMessage scope;
+  WebHostScriptRequestIdentity request;
+  WebHostReplyOutcome outcome;
+  String? resultJson;
+  WebHostFailureMessage? failure;
+}
+
+class WebHostFrameMeasurementResult {
+  WebHostFrameMeasurementResult({
+    required this.result,
+    this.height,
+    this.viewportHeight,
+  });
+
+  WebHostCommandResult result;
+  double? height;
+  double? viewportHeight;
+}
+
+/// scriptRequest 携带 request 和 remainingTimeoutMs（1..30000），
+/// payloadJson 为含 method、params、messageIndex、selection 的有界对象。
+/// scriptRequestRevoked 只携带同一 request 和 revocationReason，payloadJson 为 "{}"；
+/// 其余事件不携带这些请求字段。请求所属文档从 request.document 读取，不重复传递。
+/// payloadJson 不得覆盖类型化身份；按事件种类校验字段，并在解析前限制字节和深度。
+class WebHostEventMessage {
+  WebHostEventMessage({
+    required this.scope,
+    required this.kind,
+    required this.payloadJson,
+    this.document,
+    this.request,
+    this.remainingTimeoutMs,
+    this.revocationReason,
+  });
+
+  WebHostScopeMessage scope;
+  WebHostEventKind kind;
+  String payloadJson;
+  WebHostDocumentIdentity? document;
+  WebHostScriptRequestIdentity? request;
+  int? remainingTimeoutMs;
+  WebHostRevocationReason? revocationReason;
+}
+
+/// 每个绑定只使用一个订阅。先订阅再启动；无接收者时拒绝新脚本请求。
+/// 退订或替换订阅时撤销其在途租约；旧挂载的事件不得投递给新挂载。
+/// scope 由可信宿主绑定；订阅本身不授予帧、跨 origin 或本地权限。
+@EventChannelApi()
+abstract class NyxWebHostEventChannelApi {
+  WebHostEventMessage events();
+}
+
+/// 除视图绑定内的能力探测外，每个命令都传入 scope；Android 仍须检查当前视图、
+/// origin、主帧、租约、版本、事件种类、负载预算和外网策略。
+/// 大负载命令在后台预检和解码，随后回主线程重新检查 scope、版本与租约，
+/// 再按当前状态提交。后台队列只保证处理器入口串行，不能保证异步提交顺序。
+/// WebView、ProfileStore、事件 sink 和租约状态只在主线程访问；@asyncCallback
+/// 仅改变回调签名，不能替代线程调度。后台预检失败使用固定错误结果。
+@HostApi()
+abstract class NyxWebHostControlApi {
+  @asyncCallback
+  WebHostCapabilitiesMessage getCapabilities();
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult start(WebHostStartRequest request);
+
+  /// 使指定挂载失效，也阻止仍在后台准备的同世代 start 在停用后提交。
+  @asyncCallback
+  WebHostCommandResult stop(WebHostScopeMessage scope);
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult syncProjection(WebHostProjectionRequest request);
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult syncScriptState(
+    WebHostScopeMessage scope,
+    String stateJson,
+    String bridgeScript,
+  );
+
+  @asyncCallback
+  WebHostCommandResult setBackgroundScriptsActive(
+    WebHostScopeMessage scope,
+    bool active,
+  );
+
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult dispatchScriptEvent(
+    WebHostScopeMessage scope,
+    WebHostScriptDeliveryMessage event,
+  );
+
+  @asyncCallback
+  WebHostCommandResult rebuildFrame(WebHostScopeMessage scope, String frameId);
+
+  @asyncCallback
+  WebHostCommandResult destroyFrame(WebHostScopeMessage scope, String frameId);
+
+  @asyncCallback
+  WebHostCommandResult setViewportHeight(
+    WebHostScopeMessage scope,
+    double height,
+  );
+
+  @asyncCallback
+  WebHostFrameMeasurementResult measureFrame(
+    WebHostScopeMessage scope,
+    String frameId,
+  );
+
+  /// requestLeaseId/documentLeaseId 用于精确关联；完成/取消/超时仅能终结一次。
+  /// Dart 处理器逐 scope 与租约校验后才回包；scope 相同仍不代表已授权。
+  @TaskQueue(type: TaskQueueType.serialBackgroundThread)
+  @asyncCallback
+  WebHostCommandResult completeScriptRequest(WebHostScriptReplyMessage reply);
+
+  @asyncCallback
+  WebHostCommandResult cancelScriptRequest(
+    WebHostScriptCancellationRequest request,
+  );
+}
