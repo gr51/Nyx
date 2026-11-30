@@ -5,18 +5,44 @@ Object? decodeStrictJson(List<int> bytes, {required int maxBytes, int maxDepth =
   if (bytes.isEmpty || bytes.length > maxBytes) {
     throw const FormatException('Invalid document size');
   }
-  final source = utf8.decode(bytes);
-  final stack = <Set<String>?>[];
+  return decodeStrictJsonText(utf8.decode(bytes), maxDepth: maxDepth);
+}
+
+/// 预检后解码；指定根字段时，严格深度与重复键检查只应用于匹配格式。
+Object? decodeStrictJsonText(
+  String source, {
+  required int maxDepth,
+  ({String key, String value})? onlyWhenRootField,
+}) {
+  final stack = <({bool object, Set<String>? keys})>[];
+  var strict = onlyWhenRootField == null;
+  String? violation;
+  void recordViolation(String message) {
+    if (strict) throw FormatException(message);
+    violation ??= message;
+  }
+  int skipWhitespace(int index) {
+    while (index < source.length && ' \t\r\n'.contains(source[index])) {
+      index++;
+    }
+    return index;
+  }
+
+  var rootFieldValueStart = -1;
   var i = 0;
   while (i < source.length) {
     final char = source[i++];
+    final isRootFieldValue = i - 1 == rootFieldValueStart;
     if (char == '{' || char == '[') {
-      stack.add(char == '{' ? <String>{} : null);
+      stack.add((
+        object: char == '{',
+        keys: char == '{' && stack.length < maxDepth ? <String>{} : null,
+      ));
       if (stack.length > maxDepth) {
-        throw const FormatException('Document nesting limit');
+        recordViolation('Document nesting limit');
       }
     } else if (char == '}' || char == ']') {
-      if (stack.isEmpty || (stack.last == null) != (char == ']')) {
+      if (stack.isEmpty || stack.last.object != (char == '}')) {
         throw const FormatException('Invalid JSON structure');
       }
       stack.removeLast();
@@ -38,14 +64,18 @@ Object? decodeStrictJson(List<int> bytes, {required int maxBytes, int maxDepth =
       if (!closed) {
         throw const FormatException('Unclosed JSON string');
       }
-      var next = i;
-      while (next < source.length && ' \t\r\n'.contains(source[next])) {
-        next++;
+      if (isRootFieldValue && onlyWhenRootField != null &&
+          jsonDecode(source.substring(start, i)) == onlyWhenRootField.value) {
+        strict = true;
+        if (violation != null) throw FormatException(violation!);
       }
-      if (next < source.length && source[next] == ':') {
-        if (stack.isEmpty || stack.last == null ||
-            !stack.last!.add(jsonDecode(source.substring(start, i)) as String)) {
-          throw const FormatException('Duplicate JSON key');
+      final next = skipWhitespace(i);
+      if (next < source.length && source[next] == ':' &&
+          stack.isNotEmpty && stack.last.keys != null) {
+        final key = jsonDecode(source.substring(start, i)) as String;
+        if (!stack.last.keys!.add(key)) recordViolation('Duplicate JSON key');
+        if (stack.length == 1 && key == onlyWhenRootField?.key) {
+          rootFieldValueStart = skipWhitespace(next + 1);
         }
       }
     }

@@ -1,6 +1,7 @@
-// 集中处理 SQLite 文档的修订校验和分区替换事务，不依赖具体数据库驱动。
+// 集中处理 SQLite 文档的修订校验、原子批次和分区替换事务，不依赖具体数据库驱动。
 import 'dart:convert';
 
+import 'sqlite_document_batch.dart';
 import 'sqlite_document_store.dart';
 
 const sqliteNamespaceSnapshotLimit = 30000;
@@ -35,6 +36,16 @@ abstract interface class SqliteDocumentTransaction {
   Future<void> replaceNamespace(String namespace, List<SqliteDocumentRow> rows);
 }
 
+/// 恢复标记与文档操作共用调用方的事务；普通驱动可不提供此能力。
+abstract interface class SqliteRestoreDocumentTransaction
+    implements SqliteDocumentTransaction {
+  Future<String?> readRestoreTransactionId(String namespace);
+
+  Future<void> markRestoreNamespace(String namespace, String transactionId);
+
+  Future<void> forgetRestoreNamespace(String namespace, String transactionId);
+}
+
 final class SqliteDocumentTransactions {
   /// `readNamespace` 使用存储的普通读取路径，在数据库不存在时不创建它。
   SqliteDocumentTransactions({
@@ -51,6 +62,7 @@ final class SqliteDocumentTransactions {
     required String key,
     required Map<String, Object?> document,
     int? expectedRevision,
+    bool Function()? canPublish,
   }) async {
     checkSqliteNamespace(namespace);
     checkSqliteKey(key);
@@ -77,6 +89,9 @@ final class SqliteDocumentTransactions {
           'SQLite document revision changed',
         );
       }
+      if (canPublish?.call() == false) {
+        throw const SqliteDocumentWriteRejected();
+      }
       final next = (current ?? 0) + 1;
       await txn.writeDocument((
         namespace: namespace,
@@ -85,6 +100,9 @@ final class SqliteDocumentTransactions {
         document: encoded,
         updatedAt: DateTime.now().microsecondsSinceEpoch,
       ), insert: current == null);
+      if (canPublish?.call() == false) {
+        throw const SqliteDocumentWriteRejected();
+      }
       return next;
     });
   }
@@ -110,6 +128,108 @@ final class SqliteDocumentTransactions {
         );
       }
       await txn.deleteDocument(namespace, key);
+    });
+  }
+
+  Future<void> applyDocumentBatch({
+    required List<SqliteDocumentExpectation> expected,
+    required List<SqliteRecord> upserts,
+    required List<SqliteDocumentKey> deletes,
+    bool Function()? canPublish,
+  }) async {
+    // 在开启事务前固定全部输入，防止等待期间调用方修改批次内容。
+    final expectations = <(String, String), int?>{};
+    for (final item in expected) {
+      checkSqliteNamespace(item.namespace);
+      checkSqliteKey(item.key);
+      final revision = item.revision;
+      if (revision != null && revision <= 0) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.invalidInput,
+          'Invalid expected revision',
+        );
+      }
+      final key = (item.namespace, item.key);
+      if (expectations.containsKey(key)) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.invalidInput,
+          'Duplicate SQLite batch expectation',
+        );
+      }
+      expectations[key] = revision;
+    }
+
+    final mutationKeys = <(String, String)>{};
+    void checkMutation(String namespace, String documentKey) {
+      checkSqliteNamespace(namespace);
+      checkSqliteKey(documentKey);
+      final key = (namespace, documentKey);
+      if (!mutationKeys.add(key)) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.invalidInput,
+          'Duplicate or overlapping SQLite batch mutation',
+        );
+      }
+      if (!expectations.containsKey(key)) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.invalidInput,
+          'Missing SQLite batch expectation',
+        );
+      }
+    }
+
+    final encodedUpserts = <({SqliteDocumentRow row, bool insert})>[];
+    for (final record in upserts) {
+      checkMutation(record.namespace, record.key);
+      final previous = expectations[(record.namespace, record.key)];
+      if (record.revision <= 0 || record.revision != (previous ?? 0) + 1) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.invalidInput,
+          'Invalid SQLite batch upsert revision',
+        );
+      }
+      encodedUpserts.add((
+        row: (
+          namespace: record.namespace,
+          key: record.key,
+          revision: record.revision,
+          document: encodeSqliteDocument(record.document),
+          updatedAt: record.updatedAt.microsecondsSinceEpoch,
+        ),
+        insert: previous == null,
+      ));
+    }
+
+    final deleteKeys = <(String, String)>[];
+    for (final item in deletes) {
+      checkMutation(item.namespace, item.key);
+      final key = (item.namespace, item.key);
+      if (expectations[key] != null) deleteKeys.add(key);
+    }
+    if (expectations.isEmpty && canPublish == null) return;
+
+    await _run<void>((txn) async {
+      for (final entry in expectations.entries) {
+        final current = await txn.readRevision(entry.key.$1, entry.key.$2);
+        if (current != entry.value) {
+          throw const SqliteStoreException(
+            SqliteStoreIssue.conflict,
+            'SQLite document revision changed',
+          );
+        }
+      }
+      if (canPublish?.call() == false) {
+        throw const SqliteDocumentWriteRejected();
+      }
+      for (final upsert in encodedUpserts) {
+        await txn.writeDocument(upsert.row, insert: upsert.insert);
+      }
+      for (final key in deleteKeys) {
+        await txn.deleteDocument(key.$1, key.$2);
+      }
+      if (canPublish?.call() == false) {
+        throw const SqliteDocumentWriteRejected();
+      }
     });
   }
 
@@ -182,5 +302,149 @@ final class SqliteDocumentTransactions {
       }
       await txn.replaceNamespace(namespace, encoded);
     });
+  }
+
+  Future<void> publishRestoreNamespace(
+    String namespace,
+    String transactionId,
+    List<SqliteRecord> records, {
+    required List<SqliteRecord> expectedRecords,
+  }) async {
+    checkSqliteNamespace(namespace);
+    checkSqliteKey(transactionId);
+    // 所有可变输入在第一次等待前编码，固定发布内容和完整 CAS 基线。
+    final replacement = _encodeRestoreSnapshot(namespace, records);
+    final expected = _encodeRestoreSnapshot(namespace, expectedRecords);
+    await _run<void>((transaction) async {
+      final txn = _restoreTransaction(transaction);
+      final owner = await txn.readRestoreTransactionId(namespace);
+      _checkRestoreOwner(owner, transactionId);
+      final current = await txn.readNamespace(namespace);
+      if (owner != null) {
+        // 已提交但回执丢失时只确认当前仍是本事务的新快照，不再次覆盖。
+        _checkRestoreSnapshot(namespace, current, replacement);
+        return;
+      }
+      _checkRestoreSnapshot(namespace, current, expected);
+      await txn.replaceNamespace(namespace, replacement);
+      // 空分区也写标记，确保重启后能区分未发布与已发布为空。
+      await txn.markRestoreNamespace(namespace, transactionId);
+    });
+  }
+
+  Future<void> rollbackRestoreNamespace(
+    String namespace,
+    String transactionId,
+    List<SqliteRecord> records, {
+    required List<SqliteRecord> expectedRecords,
+  }) async {
+    checkSqliteNamespace(namespace);
+    checkSqliteKey(transactionId);
+    final previous = _encodeRestoreSnapshot(namespace, records);
+    final published = _encodeRestoreSnapshot(namespace, expectedRecords);
+    await _run<void>((transaction) async {
+      final txn = _restoreTransaction(transaction);
+      final owner = await txn.readRestoreTransactionId(namespace);
+      // 无标记即未发布或已经撤销；不能据此覆盖当前分区。
+      if (owner == null) return;
+      _checkRestoreOwner(owner, transactionId);
+      _checkRestoreSnapshot(
+        namespace,
+        await txn.readNamespace(namespace),
+        published,
+      );
+      await txn.replaceNamespace(namespace, previous);
+      await txn.forgetRestoreNamespace(namespace, transactionId);
+    });
+  }
+
+  Future<void> forgetRestoreNamespace(
+    String namespace,
+    String transactionId,
+  ) async {
+    checkSqliteNamespace(namespace);
+    checkSqliteKey(transactionId);
+    await _run<void>((transaction) async {
+      final txn = _restoreTransaction(transaction);
+      final owner = await txn.readRestoreTransactionId(namespace);
+      if (owner == null) return;
+      _checkRestoreOwner(owner, transactionId);
+      await txn.forgetRestoreNamespace(namespace, transactionId);
+    });
+  }
+}
+
+SqliteRestoreDocumentTransaction _restoreTransaction(
+  SqliteDocumentTransaction transaction,
+) {
+  if (transaction is SqliteRestoreDocumentTransaction) return transaction;
+  throw const SqliteStoreException(
+    SqliteStoreIssue.unavailable,
+    'SQLite driver does not support recoverable namespace restores',
+  );
+}
+
+List<SqliteDocumentRow> _encodeRestoreSnapshot(
+  String namespace,
+  List<SqliteRecord> records,
+) {
+  if (records.length > sqliteNamespaceSnapshotLimit) {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.invalidInput,
+      'SQLite namespace snapshot is too large',
+    );
+  }
+  final keys = <String>{};
+  final rows = <SqliteDocumentRow>[];
+  for (final record in records) {
+    checkSqliteKey(record.key);
+    checkSqliteDocument(record.document);
+    if (record.namespace != namespace ||
+        record.revision < 1 ||
+        !keys.add(record.key)) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.invalidInput,
+        'Invalid SQLite namespace snapshot',
+      );
+    }
+    rows.add((
+      namespace: namespace,
+      key: record.key,
+      revision: record.revision,
+      document: jsonEncode(record.document),
+      updatedAt: record.updatedAt.microsecondsSinceEpoch,
+    ));
+  }
+  return List<SqliteDocumentRow>.unmodifiable(rows);
+}
+
+void _checkRestoreOwner(String? owner, String transactionId) {
+  if (owner != null && owner != transactionId) {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.conflict,
+      'SQLite namespace belongs to another restore transaction',
+    );
+  }
+}
+
+void _checkRestoreSnapshot(
+  String namespace,
+  List<SqliteRecord> current,
+  List<SqliteDocumentRow> expected,
+) {
+  final byKey = {for (final row in expected) row.key: row};
+  if (current.length != expected.length ||
+      current.any((record) {
+        final row = byKey[record.key];
+        return row == null ||
+            record.namespace != namespace ||
+            row.revision != record.revision ||
+            row.updatedAt != record.updatedAt.microsecondsSinceEpoch ||
+            row.document != jsonEncode(record.document);
+      })) {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.conflict,
+      'SQLite namespace changed during restore',
+    );
   }
 }

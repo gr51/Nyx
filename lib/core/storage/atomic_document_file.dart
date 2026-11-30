@@ -16,6 +16,11 @@ final class DocumentConflictException implements Exception {
   const DocumentConflictException();
 }
 
+/// 写入租约在暂存文档发布前已失效。
+final class DocumentWriteCancelledException implements Exception {
+  const DocumentWriteCancelledException();
+}
+
 /// One named document kept directly in the app's documents directory.
 ///
 /// A replacement is staged next to the document and published with a single
@@ -88,9 +93,11 @@ final class AtomicDocumentFile {
 
   /// Replaces the document with [next] if it still holds [expected]; null
   /// means it must not exist yet. Throws [DocumentConflictException] otherwise.
+  /// [isCurrent] is checked immediately before dispatching the rename.
   Future<void> replace({
     required Uint8List? expected,
     required Uint8List next,
+    bool Function()? isCurrent,
   }) async {
     if (next.length > maxBytes) throw const DocumentTooLargeException();
     // 调用方可以复用缓冲区；CAS 与发布内容必须绑定调用瞬间的字节。
@@ -100,12 +107,12 @@ final class AtomicDocumentFile {
       final root = await _root();
       // 独立发布队列允许 replace 在 exclusive 内调用，同时阻止直接 CAS 竞争。
       await _serialize(root, _publications,
-          () => _replace(root, before, bytes));
+          () => _replace(root, before, bytes, isCurrent));
     });
   }
 
   Future<void> _replace(Directory root, Uint8List? expected,
-      Uint8List next) async {
+      Uint8List next, bool Function()? isCurrent) async {
     final staged = File.fromUri(root.uri.resolve('.$fileName-${_nonce()}.tmp'));
     await staged.create(exclusive: true);
     try {
@@ -117,6 +124,9 @@ final class AtomicDocumentFile {
       if (await FileSystemEntity.type(staged.path, followLinks: false) !=
           FileSystemEntityType.file) {
         throw const FileSystemException('Invalid staged document');
+      }
+      if (isCurrent?.call() == false) {
+        throw const DocumentWriteCancelledException();
       }
       // Never delete the committed file first or fall back to copying.
       await staged.rename(File.fromUri(root.uri.resolve(fileName)).path);

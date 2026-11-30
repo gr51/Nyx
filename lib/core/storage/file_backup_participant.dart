@@ -196,6 +196,43 @@ abstract class FileBackupParticipant implements BackupSectionParticipant {
     ).publish();
   }
 
+  /// 全量恢复使用已注册的 areas 建立完整计划，再替换 live 分区。
+  Future<BackupCommit> publishRecoverable(
+    Directory sectionRoot,
+    Directory rollbackRoot,
+  ) => BackupPublication.publishRecoverable(
+    stageRoot: sectionRoot,
+    rollbackRoot: rollbackRoot,
+    replacements: _recoveryReplacements(sectionRoot),
+    validateStage: () => validate(sectionRoot),
+  );
+
+  /// 重放按当前参与者的注册信息推导目标，不重新校验已被移动的归档内容。
+  Future<void> recoverRollback(Directory sectionRoot, Directory rollbackRoot) =>
+      BackupPublication.recoverRollback(
+        stageRoot: sectionRoot,
+        rollbackRoot: rollbackRoot,
+        replacements: _recoveryReplacements(sectionRoot),
+      );
+
+  /// 供动态分区按其文件名契约重建 areas；缺少完成计划时返回 null。
+  static Future<List<String>?> recoveryAreaNames(Directory rollbackRoot) =>
+      BackupPublication.recoveryAreaNames(rollbackRoot);
+
+  List<BackupReplacement> _recoveryReplacements(Directory sectionRoot) => [
+    for (final area in areas)
+      BackupReplacement(
+        archivePath: area.archivePath,
+        staged: area.isDirectory
+            ? Directory('${sectionRoot.path}/${area.archivePath}')
+            : File('${sectionRoot.path}/${area.archivePath}'),
+        destination: area.target,
+        kind: area.isDirectory
+            ? BackupReplacementKind.directory
+            : BackupReplacementKind.file,
+      ),
+  ];
+
   @override
   Future<BackupSectionUsage> measure() async {
     _validateAreas();

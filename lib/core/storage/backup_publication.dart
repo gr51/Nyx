@@ -1,7 +1,13 @@
 // 实现备份分区按文件或目录整体换入、失败逆向回滚所需的同文件系统事务。
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:nyx/core/storage/backup_section_participant.dart';
+
+import 'safe_zip_index.dart';
+import 'strict_json.dart';
+
+part 'backup_publication_recovery.dart';
 
 enum BackupReplacementKind { file, directory }
 
@@ -10,11 +16,15 @@ final class BackupReplacement {
     required this.staged,
     required this.destination,
     required this.kind,
+    this.archivePath,
   });
 
   final FileSystemEntity staged;
   final FileSystemEntity destination;
   final BackupReplacementKind kind;
+
+  /// 可恢复发布使用的可信分区相对路径；普通发布无需提供。
+  final String? archivePath;
 
   FileSystemEntityType get _entityType => kind == BackupReplacementKind.file
       ? FileSystemEntityType.file
@@ -23,10 +33,12 @@ final class BackupReplacement {
 
 final class BackupPublication implements BackupCommit {
   BackupPublication({
-    required this._stageRoot,
-    required this._rollbackRoot,
+    required Directory stageRoot,
+    required Directory rollbackRoot,
     required List<BackupReplacement> replacements,
-  }) : _replacements = List.unmodifiable(replacements);
+  }) : _stageRoot = stageRoot,
+       _rollbackRoot = rollbackRoot,
+       _replacements = List.unmodifiable(replacements);
 
   final Directory _stageRoot;
   final Directory _rollbackRoot;
@@ -35,7 +47,40 @@ final class BackupPublication implements BackupCommit {
   Future<void> _pending = Future<void>.value();
   Future<BackupPublication>? _publication;
   bool _rollbackStarted = false;
+  bool _commitStarted = false;
   bool _finished = false;
+
+  /// 全量恢复先持久化完整计划，再允许移动任何 live 目标。
+  static Future<BackupCommit> publishRecoverable({
+    required Directory stageRoot,
+    required Directory rollbackRoot,
+    required List<BackupReplacement> replacements,
+    required Future<void> Function() validateStage,
+  }) => _RecoverablePublication(
+    stageRoot: stageRoot,
+    rollbackRoot: rollbackRoot,
+    replacements: replacements,
+  ).publish(validateStage);
+
+  /// 目标始终由调用方重新构造；计划仅用于核对槽位和初始占位。
+  static Future<void> recoverRollback({
+    required Directory stageRoot,
+    required Directory rollbackRoot,
+    required List<BackupReplacement> replacements,
+  }) => _RecoverablePublication(
+    stageRoot: stageRoot,
+    rollbackRoot: rollbackRoot,
+    replacements: replacements,
+  ).rollback();
+
+  static Future<List<String>?> recoveryAreaNames(Directory rollbackRoot) async {
+    final plan = await _RecoveryPlan.read(rollbackRoot);
+    return plan == null
+        ? null
+        : List<String>.unmodifiable(
+            plan.slots.map((slot) => slot.archivePath),
+          );
+  }
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     final operation = _pending.then((_) => action());
@@ -112,6 +157,7 @@ final class BackupPublication implements BackupCommit {
   Future<void> rollback() => _serialize(_rollback);
 
   Future<void> _rollback() async {
+    if (_commitStarted) throw StateError('Backup publication is committed');
     if (_finished) return;
     _rollbackStarted = true;
     for (final published in _published.reversed.toList()) {
@@ -175,33 +221,31 @@ final class BackupPublication implements BackupCommit {
   Future<void> finalizeCommit() => _serialize(_finalizeCommit);
 
   Future<void> _finalizeCommit() async {
-    if (_finished) return;
     if (_rollbackStarted) {
-      throw StateError('Backup rollback is incomplete');
+      throw StateError('Backup rollback has started');
     }
-    try {
-      for (final published in _published) {
-        final previous = published.previous;
-        if (previous == null) {
-          continue;
-        }
+    if (_finished) return;
+    _commitStarted = true;
+    for (final published in _published.toList()) {
+      final previous = published.previous;
+      if (previous != null) {
         final type = await FileSystemEntity.type(
           previous.path,
           followLinks: false,
         );
-        if (type == FileSystemEntityType.directory) {
-          await previous.delete(recursive: true);
-        } else if (type == FileSystemEntityType.file) {
-          await previous.delete();
-        } else if (type != FileSystemEntityType.notFound) {
-          throw const FileSystemException('Invalid rollback entity');
+        if (type != FileSystemEntityType.notFound) {
+          if (type != published.replacement._entityType) {
+            throw const FileSystemException('Invalid rollback entity');
+          }
+          await previous.delete(
+            recursive: type == FileSystemEntityType.directory,
+          );
         }
       }
-      await _removeIfEmpty(_stageRoot);
-    } on FileSystemException {
-      // The new section is committed; leftover private rollback data is safe.
+      // 逐项记录清理进度；后续条目或暂存根清理失败时，仅重试未完成项。
+      _published.remove(published);
     }
-    _published.clear();
+    await _removeIfEmpty(_stageRoot);
     _finished = true;
   }
 

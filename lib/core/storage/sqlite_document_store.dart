@@ -62,6 +62,22 @@ abstract interface class SqliteDocumentStore {
   Future<void> close();
 }
 
+/// 业务来源或写入租约在事务内失效，写入已撤销。
+final class SqliteDocumentWriteRejected implements Exception {
+  const SqliteDocumentWriteRejected();
+}
+
+/// 在修订校验后及事务回调完成前检查主隔离区的发布条件。
+abstract interface class SqliteGuardedDocumentStore implements SqliteDocumentStore {
+  Future<int> writeGuarded({
+    required String namespace,
+    required String key,
+    required Map<String, Object?> document,
+    int? expectedRevision,
+    required bool Function() canPublish,
+  });
+}
+
 /// 备份需要完整快照和整分区事务；独立接口避免改变普通文档存储的契约。
 abstract interface class SqliteNamespaceStore implements SqliteDocumentStore {
   /// 超过上限时必须失败，不能返回被截断的快照。
@@ -73,6 +89,34 @@ abstract interface class SqliteNamespaceStore implements SqliteDocumentStore {
     List<SqliteRecord> records, {
     required List<SqliteRecord> expectedRecords,
   });
+}
+
+/// 用独立持久标记绑定恢复事务；调用方负责保存旧、新快照及恢复期间的写入隔离。
+abstract interface class SqliteRecoverableNamespaceStore
+    implements SqliteNamespaceStore {
+  /// 返回已发布恢复的事务身份；没有数据库或标记时返回 null，不创建主库。
+  Future<String?> restoreNamespaceTransaction(String namespace);
+
+  /// [transactionId] 遵循文档键格式；CAS、替换和标记必须在同一事务提交。
+  /// 同一事务重复发布只核对当前内容等于 [records]，不再次覆盖。
+  Future<void> publishRestoreNamespace(
+    String namespace,
+    String transactionId,
+    List<SqliteRecord> records, {
+    required List<SqliteRecord> expectedRecords,
+  });
+
+  /// [records] 是旧快照，[expectedRecords] 是已发布的新快照。
+  /// 无标记时保持数据不变；其它事务的标记必须拒绝。
+  Future<void> rollbackRestoreNamespace(
+    String namespace,
+    String transactionId,
+    List<SqliteRecord> records, {
+    required List<SqliteRecord> expectedRecords,
+  });
+
+  /// 提交决议持久化后清除本事务标记；无标记时幂等，不改文档。
+  Future<void> forgetRestoreNamespace(String namespace, String transactionId);
 }
 
 final _namespace = RegExp(r'^[a-z][a-z0-9_.-]{0,63}$');
@@ -97,11 +141,18 @@ void checkSqliteKey(String value) {
 }
 
 void checkSqliteDocument(Map<String, Object?> value) {
-  final bytes = utf8.encode(jsonEncode(value));
+  encodeSqliteDocument(value);
+}
+
+/// 编码文档并校验同一份 JSON 的 UTF-8 字节数。
+String encodeSqliteDocument(Map<String, Object?> value) {
+  final encoded = jsonEncode(value);
+  final bytes = utf8.encode(encoded);
   if (bytes.isEmpty || bytes.length > SqliteDocumentStore.maxDocumentBytes) {
     throw const SqliteStoreException(
       SqliteStoreIssue.invalidInput,
       'Invalid SQLite document size',
     );
   }
+  return encoded;
 }

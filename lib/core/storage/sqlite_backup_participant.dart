@@ -77,7 +77,10 @@ abstract class SqliteBackupParticipant implements BackupSectionParticipant {
     return BackupCollection(files: files, skippedEntries: skipped);
   }
 
-  Future<List<SqliteRecord>> _readStage(Directory root) async {
+  Future<List<SqliteRecord>> _readStage(
+    Directory root, {
+    bool validateBusiness = true,
+  }) async {
     if (await FileSystemEntity.type(root.path, followLinks: false) !=
         FileSystemEntityType.directory) {
       throw const BackupFailure(BackupFailureKind.corrupted);
@@ -135,7 +138,7 @@ abstract class SqliteBackupParticipant implements BackupSectionParticipant {
           entity.uri.pathSegments.last != _fileName(record.key)) {
         throw const FormatException('备份文档重复或文件名与身份不匹配');
       }
-      validateDocument(record);
+      if (validateBusiness) validateDocument(record);
       records.add(record);
     }
     return List.unmodifiable(records);
@@ -181,6 +184,285 @@ abstract class SqliteBackupParticipant implements BackupSectionParticipant {
     return _SqliteBackupCommit(store, namespace, previous, incoming);
   }
 
+  /// 旧新快照整体准备完成后，才允许原子发布分区和事务身份。
+  Future<BackupCommit> publishRecoverable(
+    Directory sectionRoot,
+    Directory rollbackRoot,
+    String transactionId,
+  ) async {
+    final recoverable = _recoverableStore;
+    _checkRecoveryIdentity(transactionId);
+    final incoming = await _readStage(sectionRoot);
+    final rootType = await FileSystemEntity.type(
+      rollbackRoot.path,
+      followLinks: false,
+    );
+    if (rootType == FileSystemEntityType.notFound) {
+      await rollbackRoot.create(recursive: true);
+    } else if (rootType != FileSystemEntityType.directory) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    final ready = Directory('${rollbackRoot.path}/sqlite-recovery.ready');
+    final readyType = await FileSystemEntity.type(ready.path, followLinks: false);
+    late final ({List<SqliteRecord> previous, List<SqliteRecord> incoming}) snapshots;
+    if (readyType == FileSystemEntityType.directory) {
+      snapshots = await _readRecoverySnapshots(ready, transactionId);
+      if (jsonEncode(_snapshotSummary(incoming)) !=
+          jsonEncode(_snapshotSummary(snapshots.incoming))) {
+        throw const FormatException('恢复事务的新快照与已准备内容不一致');
+      }
+    } else {
+      if (readyType != FileSystemEntityType.notFound) {
+        throw const BackupFailure(BackupFailureKind.corrupted);
+      }
+      await _requireUnpublishedRecovery(recoverable);
+      final preparing = Directory(
+        '${rollbackRoot.path}/sqlite-recovery.preparing',
+      );
+      if (await FileSystemEntity.type(preparing.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const FormatException('恢复快照尚未完整准备');
+      }
+      final previous = await store.readNamespace(namespace);
+      // 两份快照使用相同的存储校验、数量及字节预算；旧数据不套新版业务规则。
+      final previousSummary = _snapshotSummary(previous);
+      final incomingSummary = _snapshotSummary(incoming);
+      await preparing.create();
+      await _writeRecoverySnapshot(
+        Directory('${preparing.path}/previous'),
+        previous,
+      );
+      await _writeRecoverySnapshot(
+        Directory('${preparing.path}/incoming'),
+        incoming,
+      );
+      await File('${preparing.path}/manifest.json').writeAsBytes(
+        utf8.encode(jsonEncode({
+          'format': 'nyx-sqlite-recovery',
+          'version': 1,
+          'namespace': namespace,
+          'transactionId': transactionId,
+          'previous': previousSummary,
+          'incoming': incomingSummary,
+        })),
+        flush: true,
+      );
+      // 对落盘内容按恢复时相同的路径回读校验，再用目录 rename 发布完成标识。
+      snapshots = await _readRecoverySnapshots(preparing, transactionId);
+      if (await FileSystemEntity.type(ready.path, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        throw const FormatException('恢复快照完成位置已被占用');
+      }
+      await preparing.rename(ready.path);
+    }
+    final commit = _SqliteRecoverableBackupCommit(
+      this,
+      sectionRoot,
+      rollbackRoot,
+      transactionId,
+    );
+    try {
+      await recoverable.publishRestoreNamespace(
+        namespace,
+        transactionId,
+        snapshots.incoming,
+        expectedRecords: snapshots.previous,
+      );
+    } catch (error, stackTrace) {
+      // 回执丢失也按持久标记撤销；失败时保留可重放句柄及完整磁盘快照。
+      try {
+        await commit.rollback();
+      } catch (_) {
+        throw BackupCommitFailure(commit);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return commit;
+  }
+
+  /// 未完成准备的目录从未获得发布资格；完成后的快照必须完整通过校验。
+  Future<void> recoverRollback(
+    Directory sectionRoot,
+    Directory rollbackRoot,
+    String transactionId,
+  ) async {
+    final recoverable = _recoverableStore;
+    _checkRecoveryIdentity(transactionId);
+    final rootType = await FileSystemEntity.type(
+      rollbackRoot.path,
+      followLinks: false,
+    );
+    if (rootType == FileSystemEntityType.notFound) {
+      await _requireUnpublishedRecovery(recoverable);
+      return;
+    }
+    if (rootType != FileSystemEntityType.directory) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    final ready = Directory('${rollbackRoot.path}/sqlite-recovery.ready');
+    final readyType = await FileSystemEntity.type(ready.path, followLinks: false);
+    if (readyType == FileSystemEntityType.notFound) {
+      await _requireUnpublishedRecovery(recoverable);
+      return;
+    }
+    if (readyType != FileSystemEntityType.directory) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    // 新快照同样保存在 ready 中，恢复不依赖原始 sectionRoot 仍然存在。
+    final snapshots = await _readRecoverySnapshots(ready, transactionId);
+    await recoverable.rollbackRestoreNamespace(
+      namespace,
+      transactionId,
+      snapshots.previous,
+      expectedRecords: snapshots.incoming,
+    );
+    // 快照留给事务所有者在所有分区完成恢复后统一清理。
+  }
+
+  Future<void> finalizeRecovery(String transactionId) async {
+    final recoverable = _recoverableStore;
+    _checkRecoveryIdentity(transactionId);
+    await recoverable.forgetRestoreNamespace(namespace, transactionId);
+  }
+
+  SqliteRecoverableNamespaceStore get _recoverableStore {
+    final value = store;
+    if (value is! SqliteRecoverableNamespaceStore) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.unavailable,
+        'SQLite 存储不支持持久恢复事务',
+      );
+    }
+    return value;
+  }
+
+  void _checkRecoveryIdentity(String transactionId) {
+    checkSqliteNamespace(namespace);
+    checkSqliteKey(transactionId);
+  }
+
+  Future<void> _requireUnpublishedRecovery(
+    SqliteRecoverableNamespaceStore recoverable,
+  ) async {
+    if (await recoverable.restoreNamespaceTransaction(namespace) != null) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.conflict,
+        'SQLite 分区已有发布标记，但完整恢复快照缺失',
+      );
+    }
+  }
+
+  Map<String, Object> _snapshotSummary(List<SqliteRecord> records) {
+    final keys = <String>{};
+    final digests = <String, String>{};
+    var total = 0;
+    for (final record in records) {
+      _checkRecord(record);
+      if (!keys.add(record.key)) {
+        throw const FormatException('恢复快照含重复文档');
+      }
+      final bytes = _encode(record);
+      total += bytes.length;
+      _checkLimits(keys.length, bytes.length, total);
+      digests[record.key] = sha256.convert(bytes).toString();
+    }
+    final sortedKeys = keys.toList()..sort();
+    return {
+      'count': records.length,
+      'byteCount': total,
+      'digest': sha256.convert(utf8.encode(jsonEncode([
+        for (final key in sortedKeys) [key, digests[key]],
+      ]))).toString(),
+    };
+  }
+
+  Future<void> _writeRecoverySnapshot(
+    Directory root,
+    List<SqliteRecord> records,
+  ) async {
+    await root.create();
+    var total = 0;
+    var count = 0;
+    for (final record in records) {
+      _checkRecord(record);
+      final bytes = _encode(record);
+      total += bytes.length;
+      _checkLimits(++count, bytes.length, total);
+      await File('${root.path}/${_fileName(record.key)}').writeAsBytes(
+        bytes,
+        flush: true,
+      );
+    }
+  }
+
+  Future<({List<SqliteRecord> previous, List<SqliteRecord> incoming})>
+  _readRecoverySnapshots(Directory root, String transactionId) async {
+    if (await FileSystemEntity.type(root.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    final expected = <String, FileSystemEntityType>{
+      'manifest.json': FileSystemEntityType.file,
+      'previous': FileSystemEntityType.directory,
+      'incoming': FileSystemEntityType.directory,
+    };
+    final found = <String>{};
+    await for (final entry in root.list(followLinks: false)) {
+      final name = entry.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
+      if (!expected.containsKey(name) ||
+          !found.add(name) ||
+          await FileSystemEntity.type(entry.path, followLinks: false) !=
+              expected[name]) {
+        throw const BackupFailure(BackupFailureKind.corrupted);
+      }
+    }
+    if (found.length != expected.length) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    const manifestLimit = 4096;
+    final manifest = strictObject(
+      decodeStrictJson(
+        await readBackupFile(
+          File('${root.path}/manifest.json'),
+          manifestLimit,
+        ),
+        maxBytes: manifestLimit,
+      ),
+      {'format', 'version', 'namespace', 'transactionId', 'previous', 'incoming'},
+    );
+    if (manifest['format'] != 'nyx-sqlite-recovery' ||
+        manifest['version'] is! int ||
+        manifest['version'] != 1 ||
+        manifest['namespace'] != namespace ||
+        manifest['transactionId'] != transactionId) {
+      throw const FormatException('恢复快照格式或事务身份无效');
+    }
+    final previous = await _readStage(
+      Directory('${root.path}/previous'),
+      validateBusiness: false,
+    );
+    final incoming = await _readStage(
+      Directory('${root.path}/incoming'),
+      validateBusiness: false,
+    );
+    for (final entry in {'previous': previous, 'incoming': incoming}.entries) {
+      final summary = strictObject(
+        manifest[entry.key],
+        {'count', 'byteCount', 'digest'},
+      );
+      final actual = _snapshotSummary(entry.value);
+      if (summary['count'] is! int ||
+          summary['byteCount'] is! int ||
+          summary['digest'] is! String ||
+          summary['count'] != actual['count'] ||
+          summary['byteCount'] != actual['byteCount'] ||
+          summary['digest'] != actual['digest']) {
+        throw const FormatException('恢复快照完整性校验失败');
+      }
+    }
+    return (previous: previous, incoming: incoming);
+  }
+
   @override
   Future<BackupSectionUsage> measure() async {
     var entries = 0;
@@ -207,6 +489,61 @@ abstract class SqliteBackupParticipant implements BackupSectionParticipant {
       byteCount: bytes,
     );
   }
+}
+
+final class _SqliteRecoverableBackupCommit implements BackupCommit {
+  _SqliteRecoverableBackupCommit(
+    this.participant,
+    this.sectionRoot,
+    this.rollbackRoot,
+    this.transactionId,
+  );
+
+  final SqliteBackupParticipant participant;
+  final Directory sectionRoot;
+  final Directory rollbackRoot;
+  final String transactionId;
+  Future<void> _pending = Future<void>.value();
+  bool _rollbackStarted = false;
+  bool _commitStarted = false;
+  bool _finished = false;
+
+  Future<void> _serialize(Future<void> Function() action) {
+    final operation = _pending.then((_) => action());
+    _pending = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
+  }
+
+  @override
+  Future<void> rollback() => _serialize(_rollback);
+
+  Future<void> _rollback() async {
+    if (_commitStarted) throw StateError('SQLite recovery is committed');
+    if (_finished) return;
+    _rollbackStarted = true;
+    await participant.recoverRollback(
+      sectionRoot,
+      rollbackRoot,
+      transactionId,
+    );
+    _finished = true;
+  }
+
+  @override
+  Future<void> finalizeCommit() => _serialize(() async {
+    // 回滚已启动时只能完成回滚；失败后仍可重试，不能转而忘记数据库标记。
+    if (_rollbackStarted) {
+      await _rollback();
+      return;
+    }
+    if (_finished) return;
+    _commitStarted = true;
+    await participant.finalizeRecovery(transactionId);
+    _finished = true;
+  });
 }
 
 final class _SqliteBackupCommit implements BackupCommit {

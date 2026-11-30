@@ -1,21 +1,26 @@
 // 用 sqflite 管理文档数据库连接、表结构和事务内的 SQL 操作。
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'sqlite_document_batch.dart';
+import 'sqlite_document_schema.dart';
 import 'sqlite_document_store.dart';
 import 'sqlite_document_transactions.dart';
 
-final class SqfliteDocumentStore implements SqliteNamespaceStore {
+final class SqfliteDocumentStore
+    implements
+        SqliteNamespaceStore,
+        SqliteGuardedDocumentStore,
+        SqliteAtomicBatchStore {
   SqfliteDocumentStore({
     this.fileName = defaultFileName,
     this.documentsDirectory = getApplicationDocumentsDirectory,
     this.singleInstance = true,
   });
 
-  static const defaultFileName = 'nyx.sqlite';
+  static const defaultFileName = sqliteDocumentFileName;
   final String fileName;
   final Future<Directory> Function() documentsDirectory;
   // 备份隔离区使用独立连接，关闭时不能影响界面层持有的连接。
@@ -43,23 +48,11 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     final path = File.fromUri(root.uri.resolve(fileName)).path;
     return openDatabase(
       path,
-      version: 1,
+      version: sqliteDocumentSchemaVersion,
       singleInstance: singleInstance,
       onCreate: (database, version) async {
-        await database.execute('''
-          CREATE TABLE IF NOT EXISTS nyx_documents (
-            namespace TEXT NOT NULL,
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            document TEXT NOT NULL,
-            updated_at INTEGER NOT NULL,
-            PRIMARY KEY (namespace, key)
-          )
-        ''');
-        await database.execute('''
-          CREATE INDEX IF NOT EXISTS nyx_documents_namespace_idx
-          ON nyx_documents (namespace, updated_at DESC)
-        ''');
+        await database.execute(sqliteCreateDocumentsTable);
+        await database.execute(sqliteCreateNamespaceIndex);
       },
     );
   }
@@ -114,7 +107,7 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return _decode(rows.single);
+    return decodeSqliteDocumentRow(rows.single);
   }
 
   @override
@@ -135,7 +128,7 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
       limit: limit,
     );
     return List<SqliteRecord>.unmodifiable(
-      rows.map(_decode).toList(growable: false),
+      rows.map(decodeSqliteDocumentRow).toList(growable: false),
     );
   }
 
@@ -153,6 +146,21 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
   );
 
   @override
+  Future<int> writeGuarded({
+    required String namespace,
+    required String key,
+    required Map<String, Object?> document,
+    int? expectedRevision,
+    required bool Function() canPublish,
+  }) => _transactions.write(
+    namespace: namespace,
+    key: key,
+    document: document,
+    expectedRevision: expectedRevision,
+    canPublish: canPublish,
+  );
+
+  @override
   Future<void> delete({
     required String namespace,
     required String key,
@@ -161,6 +169,19 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     namespace: namespace,
     key: key,
     expectedRevision: expectedRevision,
+  );
+
+  @override
+  Future<void> applyDocumentBatch({
+    required List<SqliteDocumentExpectation> expected,
+    required List<SqliteRecord> upserts,
+    required List<SqliteDocumentKey> deletes,
+    bool Function()? canPublish,
+  }) => _transactions.applyDocumentBatch(
+    expected: expected,
+    upserts: upserts,
+    deletes: deletes,
+    canPublish: canPublish,
   );
 
   @override
@@ -344,43 +365,5 @@ Future<List<SqliteRecord>> _readNamespace(
       'SQLite namespace snapshot is too large',
     );
   }
-  return List.unmodifiable(rows.map(_decode));
+  return List.unmodifiable(rows.map(decodeSqliteDocumentRow));
 }
-
-SqliteRecord _decode(Map<String, Object?> row) {
-  final Object? decoded;
-  try {
-    decoded = jsonDecode(row['document'] as String);
-  } on Object {
-    throw const SqliteStoreException(
-      SqliteStoreIssue.unavailable,
-      'Corrupt SQLite document',
-    );
-  }
-  if (decoded is! Map<String, Object?>) {
-    throw const SqliteStoreException(
-      SqliteStoreIssue.unavailable,
-      'Corrupt SQLite document',
-    );
-  }
-  return SqliteRecord(
-    namespace: row['namespace'] as String,
-    key: row['key'] as String,
-    document: _freeze(decoded),
-    revision: row['revision'] as int,
-    updatedAt: DateTime.fromMicrosecondsSinceEpoch(row['updated_at'] as int),
-  );
-}
-
-Map<String, Object?> _freeze(Map<String, Object?> value) =>
-    Map<String, Object?>.unmodifiable(
-      value.map((key, item) => MapEntry(key, _freezeValue(item))),
-    );
-
-Object? _freezeValue(Object? value) => switch (value) {
-  Map<String, Object?> map => _freeze(map),
-  List<Object?> list => List<Object?>.unmodifiable(
-    list.map(_freezeValue).toList(growable: false),
-  ),
-  _ => value,
-};
