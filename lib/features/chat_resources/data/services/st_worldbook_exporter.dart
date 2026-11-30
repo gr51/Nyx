@@ -75,6 +75,19 @@ Map<String, dynamic> exportStWorldbookDocument(Worldbook book) {
 }
 
 
+/// 生成酒馆世界书更新事件使用的独立条目，避免附带原始导入文档。
+Map<String, Object?> projectStWorldInfoEntry(
+  WorldbookEntry entry, {
+  required int uid,
+  required int displayIndex,
+}) => {
+  ..._fields(entry),
+  'uid': uid,
+  'displayIndex': displayIndex,
+  'disable': !entry.enabled,
+  'position': _positionCode(entry),
+};
+
 Map<String, dynamic> _entry(WorldbookEntry entry, int uid, {
   required bool card,
   required bool newIdentity,
