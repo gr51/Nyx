@@ -430,8 +430,12 @@ WorldbookSource _appendEntries(
   }
   final document = jsonEncode(root);
   // Preserve the original source's validation limits, including its node bound.
-  readWorldbookDocument(document);
-  return WorldbookSource(document: document, projectedName: prior?.projectedName ?? before.name);
+  final book = stWorldbookIn(readWorldbookDocument(document))!;
+  return WorldbookSource(
+    document: document,
+    projectedName: prior?.projectedName ?? before.name,
+    bookSettings: worldbookBookSettingsFromBook(book),
+  );
 }
 
 /// Only public fields are accepted. Native source/extra are never script input.

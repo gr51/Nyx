@@ -1,10 +1,11 @@
-// 管理会话显示文本的限量字面搜索、取消过期任务和匹配导航，不改写消息。
+// 管理会话显示文本的限量字面搜索，按消息标识保留命中位置。
 import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
 typedef ChatSearchMatch = ({int message, int start, int end});
+typedef ChatSearchRow = ({Object? id, String text});
 
 final class ChatSearchViewModel extends ChangeNotifier {
   static const maxQueryLength = 256;
@@ -13,7 +14,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
   static const maxMessages = 20000;
   static const _chunkSize = 32768;
 
-  List<String> _messages = const [];
+  List<ChatSearchRow> _rows = const [];
   List<ChatSearchMatch> matches = const [];
   String query = '';
   int index = 0;
@@ -21,12 +22,47 @@ final class ChatSearchViewModel extends ChangeNotifier {
   bool limited = false;
   int _generation = 0;
   Timer? _debounce;
+  ({Object id, String text, int start, int end})? _anchor;
+  int? _pendingMessage;
 
   ChatSearchMatch? get current => matches.isEmpty ? null : matches[index];
 
-  void replaceMessages(List<String> messages) {
-    if (listEquals(_messages, messages)) return;
-    _messages = List.of(messages);
+  // 重扫时先把旧命中映射到新位置；正文未变时保留原高亮。
+  ({int message, Object? id, ChatSearchMatch? match})? get location {
+    if (current case final match?) {
+      return (message: match.message, id: _rows[match.message].id, match: match);
+    }
+    final anchor = _anchor;
+    final message = _pendingMessage;
+    if (anchor == null || message == null) return null;
+    return (
+      message: message,
+      id: anchor.id,
+      match: _rows[message].text == anchor.text
+          ? (message: message, start: anchor.start, end: anchor.end)
+          : null,
+    );
+  }
+
+  void replaceMessages(List<String> messages) => replaceRows([
+    for (final text in messages) (id: null, text: text),
+  ]);
+
+  void replaceRows(List<ChatSearchRow> rows) {
+    if (listEquals(_rows, rows)) return;
+    if (current case final match?) {
+      final row = _rows[match.message];
+      final id = row.id;
+      _anchor = id == null
+          ? null
+          : (id: id, text: row.text, start: match.start, end: match.end);
+    }
+    _rows = List.of(rows);
+    final anchor = _anchor;
+    final message = anchor == null
+        ? -1
+        : _rows.indexWhere((row) => row.id == anchor.id);
+    _pendingMessage = message < 0 ? null : message;
     _schedule();
   }
 
@@ -34,6 +70,8 @@ final class ChatSearchViewModel extends ChangeNotifier {
     final bounded = value.substring(0, _safeBoundary(value, maxQueryLength));
     if (query == bounded) return;
     query = bounded;
+    _anchor = null;
+    _pendingMessage = null;
     _schedule();
   }
 
@@ -46,7 +84,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
     searching = query.trim().isNotEmpty;
     if (searching) {
       _debounce = Timer(const Duration(milliseconds: 150), () {
-        unawaited(_scan(generation, query, _messages));
+        unawaited(_scan(generation, query, _rows));
       });
     }
     notifyListeners();
@@ -55,7 +93,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
   Future<void> _scan(
     int generation,
     String needle,
-    List<String> messages,
+    List<ChatSearchRow> rows,
   ) async {
     final pattern = RegExp(
       RegExp.escape(needle),
@@ -66,13 +104,13 @@ final class ChatSearchViewModel extends ChangeNotifier {
     var capped = false;
     var scanned = 0;
     search:
-    for (var message = 0; message < messages.length; message++) {
+    for (var message = 0; message < rows.length; message++) {
       if (generation != _generation) return;
       if (message == maxMessages || scanned == maxScannedCodeUnits) {
         capped = true;
         break;
       }
-      final text = messages[message];
+      final text = rows[message].text;
       final textLimit = math.min(text.length, maxScannedCodeUnits - scanned);
       var cursor = 0;
       while (cursor < textLimit) {
@@ -112,9 +150,35 @@ final class ChatSearchViewModel extends ChangeNotifier {
     }
     if (generation != _generation) return;
     matches = found;
+    _restoreSelection(rows, found);
     limited = capped;
     searching = false;
     notifyListeners();
+  }
+
+  void _restoreSelection(
+    List<ChatSearchRow> rows,
+    List<ChatSearchMatch> found,
+  ) {
+    final anchor = _anchor;
+    _anchor = null;
+    _pendingMessage = null;
+    if (anchor == null) return;
+    int? nearestInRow;
+    var distance = maxScannedCodeUnits + 1;
+    for (final (position, match) in found.indexed) {
+      if (rows[match.message].id != anchor.id) continue;
+      if (match.start == anchor.start && match.end == anchor.end) {
+        index = position;
+        return;
+      }
+      final nextDistance = (match.start - anchor.start).abs();
+      if (nextDistance < distance) {
+        nearestInRow = position;
+        distance = nextDistance;
+      }
+    }
+    index = nearestInRow ?? 0;
   }
 
   int _safeBoundary(String text, int limit) {

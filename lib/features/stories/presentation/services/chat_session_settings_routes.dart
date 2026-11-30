@@ -319,10 +319,19 @@ abstract final class ChatSessionSettingsRoutes {
               defaults: defaults,
               child: current
                   ? ChatPluginsPage(
+                      key: ValueKey(token.epoch),
                       repository: repository,
                       grants: model.currentSession!.pluginGrants,
                       canChange: model.canChangeResources,
                       onChanged: (values) => model.setPluginGrants(token, values),
+                      generationPolicy: model.pluginGenerationPolicy,
+                      canChangeGeneration: model.canChangePluginGenerationMode,
+                      onGenerationModeChanged: (mode, {required expected}) =>
+                          model.setPluginGenerationMode(
+                            token,
+                            mode,
+                            expected: expected,
+                          ),
                     )
                   : Scaffold(
                       appBar: AppBar(title: const Text('会话插件')),

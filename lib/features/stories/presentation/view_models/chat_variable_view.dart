@@ -28,7 +28,6 @@ final class ChatVariableView {
     final tables = _tables();
     final addresses = <String, VariableAddress>{};
     final stream = session.messageStream;
-    final records = {for (final record in stream.messages) record.id: record};
     var bytes = tables.values.fold<int>(0, (total, table) => total + table.byteLength);
 
     void include(String key, ChatMessageRecord? record) {
@@ -47,9 +46,14 @@ final class ChatVariableView {
       bytes += table.byteLength;
     }
 
-    for (final link in stream.turnLinks.reversed) {
-      include(ChatDisplayText.replyKey(session.id, link.state.id), records[link.assistantMessageId]);
-      include(ChatDisplayText.userKey(session.id, link.state.id), records[link.userMessageId]);
+    for (final entry in stream.projectEntries().reversed) {
+      final link = entry.turn;
+      final key = link == null
+          ? ChatDisplayText.rowKey(session.id, entry.record.id)
+          : entry.isUserSide
+              ? ChatDisplayText.userKey(session.id, link.state.id)
+              : ChatDisplayText.replyKey(session.id, link.state.id);
+      include(key, entry.record);
     }
     include(ChatDisplayText.openingKey(session.id), stream.opening);
     return (

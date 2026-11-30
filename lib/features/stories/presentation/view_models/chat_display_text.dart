@@ -1,4 +1,4 @@
-// 按会话正则异步投影正文与独立临时推理，分别执行对应目标并隔离过期结果。
+// 按会话正则异步投影正文与独立临时推理，并按规则及宏上下文隔离显示缓存。
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -10,6 +10,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
 
 import '../../domain/models/chat_message_stream.dart';
+import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/variables/mvu_patch_engine.dart';
 
@@ -27,7 +28,8 @@ typedef ChatDisplayLine = ({
 ///
 /// Pass [entries] to render the canonical message order, including rows that
 /// never became a user/assistant pair (narrator, system and script-inserted
-/// messages). Without it the turn-only order is kept unchanged.
+/// messages). Without it the turn-only order is kept unchanged. Deleted turn
+/// sides are omitted so their tombstones do not shift display-rule depths.
 List<ChatDisplayLine> chatDisplayLines({
   required String sessionId,
   required String opening,
@@ -47,18 +49,20 @@ List<ChatDisplayLine> chatDisplayLines({
     return [
       ...head,
       for (final turn in turns) ...[
-        (
-          key: ChatDisplayText.userKey(sessionId, turn.id),
-          text: turn.userText,
-          isUser: true,
-          settled: true,
-        ),
-        (
-          key: ChatDisplayText.replyKey(sessionId, turn.id),
-          text: turn.assistantText,
-          isUser: false,
-          settled: turn.status != ChatTurnStatus.generating,
-        ),
+        if (turn.userVisibility != ChatMessageVisibility.deleted)
+          (
+            key: ChatDisplayText.userKey(sessionId, turn.id),
+            text: turn.userText,
+            isUser: true,
+            settled: true,
+          ),
+        if (turn.assistantVisibility != ChatMessageVisibility.deleted)
+          (
+            key: ChatDisplayText.replyKey(sessionId, turn.id),
+            text: turn.assistantText,
+            isUser: false,
+            settled: turn.status != ChatTurnStatus.generating,
+          ),
       ],
     ];
   }
@@ -66,29 +70,42 @@ List<ChatDisplayLine> chatDisplayLines({
   return [
     ...head,
     for (final entry in entries)
-      if (entry.turn case final link?)
-        if (entry.isUserSide)
-          (
-            key: ChatDisplayText.userKey(sessionId, link.state.id),
-            text: byId[link.state.id]?.userText ?? entry.record.mes,
-            isUser: true,
-            settled: true,
-          )
-        else
-          (
-            key: ChatDisplayText.replyKey(sessionId, link.state.id),
-            text: byId[link.state.id]?.assistantText ?? entry.record.mes,
-            isUser: false,
-            settled: byId[link.state.id]?.status != ChatTurnStatus.generating,
-          )
-      else
-        (
-          key: ChatDisplayText.rowKey(sessionId, entry.record.id),
-          text: entry.record.mes,
-          isUser: entry.record.role.value == 'user',
-          settled: true,
-        ),
+      if (_displayEntry(sessionId, entry, byId) case final line?) line,
   ];
+}
+
+// 删除回合侧沿用页面的移除语义；隐藏、折叠和独立消息仍保留显示深度。
+ChatDisplayLine? _displayEntry(
+  String sessionId,
+  ChatMessageStreamEntry entry,
+  Map<String, ChatTurn> turns,
+) {
+  final link = entry.turn;
+  if (link == null) {
+    return (
+      key: ChatDisplayText.rowKey(sessionId, entry.record.id),
+      text: entry.record.mes,
+      isUser: entry.record.role.value == 'user',
+      settled: true,
+    );
+  }
+  final turn = turns[link.state.id] ?? link.state;
+  if (entry.isUserSide) {
+    if (turn.userVisibility == ChatMessageVisibility.deleted) return null;
+    return (
+      key: ChatDisplayText.userKey(sessionId, link.state.id),
+      text: turns[link.state.id]?.userText ?? entry.record.mes,
+      isUser: true,
+      settled: true,
+    );
+  }
+  if (turn.assistantVisibility == ChatMessageVisibility.deleted) return null;
+  return (
+    key: ChatDisplayText.replyKey(sessionId, link.state.id),
+    text: turns[link.state.id]?.assistantText ?? entry.record.mes,
+    isUser: false,
+    settled: turn.status != ChatTurnStatus.generating,
+  );
 }
 
 /// What the rules for display make of a conversation. Nothing it works out
@@ -164,13 +181,33 @@ final class ChatDisplayText extends ChangeNotifier {
     _reasoningKey = reasoningKey;
     _lines = lines;
     _reasoning = reasoning;
-    _macros = ruleIds.isEmpty ? null : macros();
+    final nextMacros = ruleIds.isEmpty ? null : macros();
+    final macrosChanged = !_sameMacroContext(_macros, nextMacros);
+    if (macrosChanged) {
+      _generation++;
+      _broken.clear();
+    }
+    _macros = nextMacros;
     if (!listEquals(ruleIds, _ruleIds)) {
       _ruleIds = List.of(ruleIds);
       _resolve();
       if (_catalog == null) unawaited(_reload());
     }
     unawaited(_work());
+  }
+
+  // 名字、角色覆盖和变量快照改变时旧结果不可复用；不在每次流式重绘
+  // 读取 now() 或推进 random，否则相同正文会无故跳变且每次重写全历史。
+  static bool _sameMacroContext(MacroContext? a, MacroContext? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.charName == b.charName &&
+        a.userName == b.userName &&
+        mapEquals(a.values, b.values) &&
+        a.stableSeed == b.stableSeed &&
+        a.repeatable == b.repeatable &&
+        a.now == b.now &&
+        identical(a.random, b.random);
   }
 
   /// The text to show for the message under [key], which is kept as [raw].

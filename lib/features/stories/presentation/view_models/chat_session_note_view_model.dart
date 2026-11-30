@@ -12,10 +12,13 @@ final class ChatSessionNoteViewModel extends ChangeNotifier {
   String text;
   String depthText;
   PromptRole role;
-  bool saving = false;
+  bool _saving = false;
   String? error;
   bool _disposed = false;
   ChatSessionNote? _saved;
+
+  /// 仅在草稿通过校验且保存 I/O 进行期间为 true。
+  bool get saving => _saving;
 
   bool get hasChanges => enabled != (_saved ?? initial).enabled ||
       text != (_saved ?? initial).text || depthText != '${(_saved ?? initial).depth}' ||
@@ -41,13 +44,18 @@ final class ChatSessionNoteViewModel extends ChangeNotifier {
       notifyListeners();
       return false;
     }
-    saving = true;
+    _saving = true;
+    error = null;
     notifyListeners();
     String? failure;
-    try { failure = await store(note); }
-    catch (_) { failure = '备注未能保存，请重试'; }
+    try {
+      failure = await store(note);
+    } catch (_) {
+      failure = '备注未能保存，请重试';
+    } finally {
+      _saving = false;
+    }
     if (_disposed) return false;
-    saving = false;
     error = failure;
     if (failure == null) _saved = note;
     notifyListeners();

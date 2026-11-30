@@ -24,12 +24,13 @@ final class ChatGenerationRunner {
     required void Function() onReasoningDelta,
     required void Function() onComplete,
     required void Function(ChatFailureKind, ChatTurnStatus) onFailure,
-    void Function(String text)? onCandidateDelta,
+    void Function()? onCandidateProgress,
 
     /// What a finished reply is kept as; null keeps it as it arrived.
     Future<String> Function(String text)? rewriteReply,
   }) async {
     ChatGenerationController? activeOperation;
+
     try {
       if (!isCurrent()) return;
       final generation = (generations ?? ChatGenerationService(repository))
@@ -37,6 +38,7 @@ final class ChatGenerationRunner {
             targetTurnId: attempt.turnId!,
             plan: attempt.plan!,
             messages: attempt.messages,
+            prepareMessages: attempt.prepareMessages,
             request: attempt.generationRequest,
             sampling: attempt.sampling,
             isCurrent: isCurrent,
@@ -67,15 +69,17 @@ final class ChatGenerationRunner {
           case ChatTextDelta(:final text):
             if (attempt.isImpersonation) {
               if (text.length >
-                  ChatMessageLimits.user - attempt.candidate.length) {
+                  ChatMessageLimits.user - attempt.candidateLength) {
                 onFailure(
                   ChatFailureKind.responseTooLarge,
                   ChatTurnStatus.truncated,
                 );
                 return;
               }
-              attempt.candidate += text;
-              onCandidateDelta?.call(attempt.candidate);
+              if (text.isNotEmpty) {
+                attempt.appendCandidate(text);
+                onCandidateProgress?.call();
+              }
               continue;
             }
             final currentText = attempt.turn!.assistantText;
@@ -104,10 +108,9 @@ final class ChatGenerationRunner {
               return;
             }
             if (rewriteReply != null) {
+              final prefix = attempt.continuationPrefix;
               final source = attempt.isContinuation
-                  ? attempt.turn!.assistantText.substring(
-                      attempt.continuationPrefix.length,
-                    )
+                  ? generated.substring(prefix.length)
                   : generated;
               final kept = await operation.untilCancelled(
                 () => rewriteReply(source),
@@ -115,6 +118,7 @@ final class ChatGenerationRunner {
               if (!isCurrent()) return;
               if (kept == null || operation.isCancelled) break events;
               if (attempt.isImpersonation) {
+                // 改写后重新检查整份草稿；超限时保留已接收的原文。
                 if (kept.length > ChatMessageLimits.user) {
                   onFailure(
                     ChatFailureKind.responseTooLarge,
@@ -122,21 +126,26 @@ final class ChatGenerationRunner {
                   );
                   return;
                 }
-                attempt.candidate = kept;
-                onCandidateDelta?.call(kept);
-              } else if (kept.length <=
-                  ChatMessageLimits.assistant -
-                      attempt.continuationPrefix.length) {
-                // 超限的正则改写忽略，保留已成功接收的原正文。
+                attempt.replaceCandidate(kept);
+                onCandidateProgress?.call();
+              } else {
+                if (kept.length >
+                    ChatMessageLimits.assistant - prefix.length) {
+                  // 改写失败保留已接收正文，并明确结束为超限，避免显示为成功。
+                  onFailure(
+                    ChatFailureKind.responseTooLarge,
+                    ChatTurnStatus.truncated,
+                  );
+                  return;
+                }
                 attempt.replace(
                   (turn) => turn.withReply(
-                    text: attempt.continuationPrefix + kept,
+                    text: prefix + kept,
                     status: ChatTurnStatus.generating,
                   ),
                 );
               }
             }
-            // 代写候选通知可同步触发停止或切换会话。
             if (!isCurrent()) return;
             if (operation.isCancelled) break events;
             if (reason == ChatFinishReason.stop) {

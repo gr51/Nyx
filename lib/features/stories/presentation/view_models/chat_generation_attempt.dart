@@ -58,7 +58,6 @@ final class ChatGenerationAttempt {
   bool get isContinuation => mode == ChatGenerationMode.continueReply;
   bool get isImpersonation => mode == ChatGenerationMode.impersonate;
   final String continuationPrefix;
-  String candidate = '';
   int draftRevision;
   final bool mayClearDraft;
   String? turnId;
@@ -72,13 +71,43 @@ final class ChatGenerationAttempt {
   ChatGenerationRequest? generationRequest;
   ModelExecutionPlan? plan;
   List<ChatMessage> messages = const [];
+  Future<List<ChatMessage>> Function(ModelExecutionCandidate candidate)?
+      prepareMessages;
   SamplingParameters sampling = const SamplingParameters();
+
+  // 仅在草稿发布或生成收尾时展开字符串，长度检查直接读取缓冲区。
+  final _candidateBuffer = StringBuffer();
+  String? _candidateSnapshot;
+  bool _candidatePending = false;
+  int get candidateLength => _candidateBuffer.length;
+  String get candidate => _candidateSnapshot ??= _candidateBuffer.toString();
+  void appendCandidate(String text) {
+    _candidateBuffer.write(text);
+    _candidateSnapshot = null;
+    _candidatePending = true;
+  }
+
+  void replaceCandidate(String text) {
+    _candidateBuffer
+      ..clear()
+      ..write(text);
+    _candidateSnapshot = text;
+    _candidatePending = true;
+  }
+
+  String? takePendingCandidate() {
+    if (!_candidatePending) return null;
+    _candidatePending = false;
+    return candidate;
+  }
+
   static const maxReasoningCodeUnits = 256 * 1024;
   final _reasoning = StringBuffer();
+  String? _reasoningSnapshot;
   bool _reasoningFull = false;
 
   /// Transient only: never copied into the turn or a session snapshot.
-  String get reasoning => _reasoning.toString();
+  String get reasoning => _reasoningSnapshot ??= _reasoning.toString();
 
   /// Returns whether visible reasoning changed. Once capped, later deltas are
   /// ignored without affecting the reply or splitting a UTF-16 surrogate pair.
@@ -103,6 +132,7 @@ final class ChatGenerationAttempt {
       return false;
     }
     _reasoning.write(kept == text.length ? text : text.substring(0, kept));
+    _reasoningSnapshot = null;
     return true;
   }
 

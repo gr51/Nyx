@@ -15,6 +15,7 @@ import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_map
 import 'package:nyx/features/tavern_kernel/data/services/message_api_mapper.dart';
 
 import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_candidate_identity.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_reply.dart';
@@ -558,6 +559,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       mes: source.mes,
       createdAt: source.createdAt,
       swipes: source.swipes,
+      candidateIds: source.candidateIds,
       swipeId: source.swipeId,
       variables: variables,
       swipeInfo: source.swipeInfo,
@@ -2984,6 +2986,10 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         mes: texts[swipe],
         createdAt: old.createdAt,
         swipes: texts,
+        candidateIds: ChatCandidateIdentity.forSlotUpdate(
+          old.candidateIds, texts.length,
+          replaceAll: decoded.swipes != null && !_sameJson(decoded.swipes, old.swipes),
+        ),
         swipeId: swipe,
         variables: variables,
         swipeInfo: info,

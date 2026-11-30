@@ -1,0 +1,171 @@
+// 定义聊天规范消息切片，保留原始顺序、开场、候选和关联回合。
+import 'package:flutter/foundation.dart' show listEquals;
+
+import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_message_stream.dart';
+import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_reply.dart';
+import '../../domain/models/chat_routing.dart';
+import '../../domain/models/chat_session.dart';
+import '../../domain/models/chat_turn.dart';
+import 'chat_variable_state.dart' show sameChatSnapshotValue, hashChatSnapshotValue;
+
+final class ChatMessageStreamState {
+  ChatMessageStreamState.fromSession(ChatSession? session)
+    : sessionId = session?.id,
+      _stream = session?.messageStream,
+      opening = session?.openingText ?? '';
+
+  final String? sessionId;
+  final String opening;
+  final ChatMessageStream? _stream;
+  // 只在消费者实际需要时从捕获的规范流构造，避免无关通知复制整段历史。
+  late final List<ChatMessageStreamEntry> entries =
+      _stream?.projectEntries() ?? const [];
+  late final List<ChatTurn> turns = _stream?.projectTurns() ?? const [];
+
+  List<ChatMessageRecord> get messages => _stream?.messages ?? const [];
+  String? get openingMessageId => _stream?.openingMessageId;
+  ChatMessageVisibility get openingVisibility =>
+      _stream?.openingVisibility ?? ChatMessageVisibility.visible;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatMessageStreamState &&
+          sessionId == other.sessionId &&
+          opening == other.opening &&
+          (identical(_stream, other._stream) ||
+              openingMessageId == other.openingMessageId &&
+                  openingVisibility == other.openingVisibility &&
+                  _sameItems(messages, other.messages, _sameMessage) &&
+                  _sameItems(_links, other._links, _sameLink));
+
+  @override
+  int get hashCode => Object.hash(
+    sessionId,
+    opening,
+    openingMessageId,
+    openingVisibility,
+    Object.hashAll(messages.map(_messageHash)),
+    Object.hashAll(_links.map(_linkHash)),
+  );
+
+  List<ChatTurnLink> get _links => _stream?.turnLinks ?? const [];
+}
+
+bool _sameItems<T>(List<T> a, List<T> b, bool Function(T, T) equals) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!equals(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool _sameMessage(ChatMessageRecord a, ChatMessageRecord b) =>
+    identical(a, b) ||
+    a.id == b.id &&
+        a.role == b.role &&
+        a.name == b.name &&
+        a.hidden == b.hidden &&
+        a.createdAt == b.createdAt &&
+        a.swipeId == b.swipeId &&
+        listEquals(a.swipes, b.swipes) &&
+        listEquals(a.candidateIds, b.candidateIds) &&
+        sameChatSnapshotValue(a.variables, b.variables) &&
+        sameChatSnapshotValue(a.swipeInfo, b.swipeInfo) &&
+        sameChatSnapshotValue(a.extra, b.extra);
+
+int _messageHash(ChatMessageRecord message) => Object.hash(
+  message.id,
+  message.role,
+  message.name,
+  message.hidden,
+  message.createdAt,
+  message.swipeId,
+  Object.hashAll(message.swipes),
+  Object.hashAll(message.candidateIds),
+  hashChatSnapshotValue(message.variables),
+  hashChatSnapshotValue(message.swipeInfo),
+  hashChatSnapshotValue(message.extra),
+);
+
+bool _sameLink(ChatTurnLink a, ChatTurnLink b) =>
+    identical(a, b) ||
+    a.userMessageId == b.userMessageId &&
+        a.assistantMessageId == b.assistantMessageId &&
+        a.state.id == b.state.id &&
+        a.state.selectedReply == b.state.selectedReply &&
+        a.state.userVisibility == b.state.userVisibility &&
+        a.state.assistantVisibility == b.state.assistantVisibility &&
+        listEquals(a.state.assistantCandidateIds, b.state.assistantCandidateIds) &&
+        _sameItems(a.state.replies, b.state.replies, _sameReply);
+
+int _linkHash(ChatTurnLink link) => Object.hash(
+  link.userMessageId,
+  link.assistantMessageId,
+  link.state.id,
+  link.state.selectedReply,
+  link.state.userVisibility,
+  link.state.assistantVisibility,
+  Object.hashAll(link.state.assistantCandidateIds),
+  Object.hashAll(link.state.replies.map(_replyHash)),
+);
+
+// 持久化恢复会重建路由与失败对象，按字段比较才能过滤等值消息流通知。
+bool _sameReply(ChatReply a, ChatReply b) =>
+    identical(a, b) ||
+    a.text == b.text &&
+        a.status == b.status &&
+        a.failure == b.failure &&
+        a.sampling == b.sampling &&
+        listEquals(a.resourcePins, b.resourcePins) &&
+        listEquals(a.mvuRanges, b.mvuRanges) &&
+        _sameRouting(a.routing, b.routing);
+
+int _replyHash(ChatReply reply) => Object.hash(
+  reply.text,
+  reply.status,
+  reply.failure,
+  reply.sampling,
+  reply.resourcePins == null ? null : Object.hashAll(reply.resourcePins!),
+  Object.hashAll(reply.mvuRanges),
+  _routingHash(reply.routing),
+);
+
+bool _sameRouting(ChatTurnRouting? a, ChatTurnRouting? b) =>
+    identical(a, b) ||
+    a != null &&
+        b != null &&
+        a.target == b.target &&
+        a.strategy == b.strategy &&
+        a.groupVersion == b.groupVersion &&
+        a.rotationIndex == b.rotationIndex &&
+        _sameItems(a.attempts, b.attempts, _sameAttempt);
+
+int? _routingHash(ChatTurnRouting? routing) => routing == null
+    ? null
+    : Object.hash(
+        routing.target,
+        routing.strategy,
+        routing.groupVersion,
+        routing.rotationIndex,
+        Object.hashAll(routing.attempts.map(_attemptHash)),
+      );
+
+bool _sameAttempt(ChatRouteAttempt a, ChatRouteAttempt b) =>
+    identical(a, b) ||
+    a.reference == b.reference &&
+        a.result == b.result &&
+        a.failure?.kind == b.failure?.kind &&
+        a.failure?.phase == b.failure?.phase &&
+        a.failure?.statusCode == b.failure?.statusCode;
+
+int _attemptHash(ChatRouteAttempt attempt) => Object.hash(
+  attempt.reference,
+  attempt.result,
+  attempt.failure?.kind,
+  attempt.failure?.phase,
+  attempt.failure?.statusCode,
+);
