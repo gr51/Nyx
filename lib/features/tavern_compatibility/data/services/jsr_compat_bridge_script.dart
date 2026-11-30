@@ -1542,94 +1542,23 @@ if (!window.toastr) {
   const logToast = () => {};
   window.toastr = { info: logToast, success: logToast, warning: logToast, error: logToast, clear: logToast, remove: logToast };
 }
-let fallbackVue, fallbackLodash, fallbackZod;
-if (!window.Vue) {
-  const makeRef = v => ({ __v_isRef: true, value: v });
-  const noop = () => {};
-  const makeApp = () => {
-    const app = {
-      use() { return app; },
-      component() { return app; },
-      directive() { return app; },
-      provide() { return app; },
-      mount() { return {}; },
-      unmount: noop,
-      config: { globalProperties: {}, errorHandler: null },
-    };
-    return app;
-  };
-  let activeEffectScope = null;
-  const effectScope = () => {
-    const cleanups = [];
-    const scope = {
-      active: true,
-      run(fn) {
-        if (!scope.active) return undefined;
-        const prev = activeEffectScope;
-        activeEffectScope = scope;
-        try { return fn(); } finally { activeEffectScope = prev; }
-      },
-      stop() {
-        if (!scope.active) return;
-        scope.active = false;
-        for (const fn of cleanups) { try { fn(); } catch (_) {} }
-        cleanups.length = 0;
-      },
-      _cleanups: cleanups,
-    };
-    return scope;
-  };
-  const getCurrentScope = () => activeEffectScope;
-  const onScopeDispose = fn => { if (activeEffectScope && typeof fn === 'function') activeEffectScope._cleanups.push(fn); };
-  window.Vue = {
-    version: '3.4.0-nyx-stub',
-    ref: makeRef,
-    shallowRef: makeRef,
-    reactive: v => v && typeof v === 'object' ? v : {},
-    shallowReactive: v => v && typeof v === 'object' ? v : {},
-    readonly: v => v,
-    markRaw: v => v,
-    toRaw: v => v,
-    isReactive: () => false,
-    isReadonly: () => false,
-    isProxy: () => false,
-    toRef: (obj, key) => makeRef(obj?.[key]),
-    toRefs: obj => Object.fromEntries(Object.keys(obj ?? {}).map(k => [k, makeRef(obj[k])])),
-    unref: v => (v && v.__v_isRef) ? v.value : v,
-    isRef: v => Boolean(v && v.__v_isRef),
-    computed: fn => ({ __v_isRef: true, get value() { return typeof fn === 'function' ? fn() : fn?.get?.(); } }),
-    watch: () => noop,
-    watchEffect: () => noop,
-    nextTick: fn => Promise.resolve().then(() => typeof fn === 'function' ? fn() : undefined),
-    defineComponent: opts => opts,
-    createApp: makeApp,
-    h: () => null,
-    createVNode: () => null,
-    Text: Symbol('Text'),
-    Fragment: Symbol('Fragment'),
-    getCurrentInstance: () => null,
-    hasInjectionContext: () => false,
-    effectScope,
-    getCurrentScope,
-    onScopeDispose,
-    onMounted: noop,
-    onUnmounted: noop,
-    onBeforeUnmount: noop,
-    onUpdated: noop,
-    provide: noop,
-    inject: (_, d) => d,
-  };
-  fallbackVue = window.Vue;
+// 宿主先在已授权文档中预加载清单；在作者脚本执行前同步发布加载成功的库。
+const offlineLibraries = bridge.offlineLibraries ?? {};
+const offlineLibraryModules = bridge.offlineLibraryModules ?? {};
+for (const name of ['Vue', 'z', 'YAML']) {
+  if (!own(offlineLibraries, name)) continue;
+  const module = own(offlineLibraryModules, name) ? offlineLibraryModules[name] : null;
+  if (!module) {
+    console.warn('[Nyx offline script unavailable]', name);
+    continue;
+  }
+  // YAML.parse/stringify 由审核版 js-yaml 的 load/dump 实现。
+  const value = name === 'YAML'
+    ? Object.freeze({ ...module, parse: module.load, stringify: module.dump })
+    : module;
+  initializeGlobal(name, value);
 }
-if (!window.YAML) {
-  window.YAML = {
-    parse: text => {
-      if (typeof text !== 'string' || !text.trim()) return undefined;
-      try { return JSON.parse(text); } catch (_) { return undefined; }
-    },
-    stringify: value => JSON.stringify(value),
-  };
-}
+bridge.offlineLibrariesReady = Promise.resolve();
 if (!window._) {
   const toPath = p => Array.isArray(p) ? p.map(String) : String(p ?? '').replace(/\[(?:(\d+)|["']([^"']+)["'])\]/g, (_, n, k) => '.' + (n ?? k)).split('.').filter(Boolean);
   const wrapChain = val => ({
@@ -1710,198 +1639,6 @@ if (!window._) {
     noop() {},
   });
   window._ = lodash;
-  fallbackLodash = lodash;
-}
-if (!window.z) {
-  const ok = data => ({ success: true, data });
-  const err = message => ({ success: false, error: new Error(message || 'validation failed') });
-  const makeSchema = check => {
-    const run = typeof check === 'function' ? check : v => ok(v);
-    const schema = {
-      safeParse(v) {
-        try { return run(v); } catch (e) { return { success: false, error: e }; }
-      },
-      parse(v) {
-        const res = schema.safeParse(v);
-        if (!res.success) throw res.error;
-        return res.data;
-      },
-      optional: () => makeSchema(v => v === undefined ? ok(undefined) : run(v)),
-      nullable: () => makeSchema(v => v === null ? ok(null) : run(v)),
-      nullish: () => makeSchema(v => v == null ? ok(v) : run(v)),
-      default: d => makeSchema(v => v === undefined ? ok(typeof d === 'function' ? d() : clone(d)) : run(v)),
-      prefault: d => makeSchema(v => v === undefined ? run(typeof d === 'function' ? d() : clone(d)) : run(v)),
-      transform: fn => makeSchema(v => {
-        const res = run(v);
-        if (!res.success) return res;
-        try { return ok(typeof fn === 'function' ? fn(res.data) : res.data); } catch (e) { return { success: false, error: e }; }
-      }),
-      pipe: next => makeSchema(v => {
-        const res = run(v);
-        if (!res.success) return res;
-        return next && typeof next.safeParse === 'function' ? next.safeParse(res.data) : ok(res.data);
-      }),
-      refine: (fn, msg) => makeSchema(v => {
-        const res = run(v);
-        if (!res.success) return res;
-        return typeof fn !== 'function' || fn(res.data) ? res : err(typeof msg === 'string' ? msg : 'refine failed');
-      }),
-      superRefine: fn => makeSchema(v => {
-        const res = run(v);
-        if (!res.success) return res;
-        if (typeof fn === 'function') {
-          let issue = null;
-          fn(res.data, { addIssue: info => { issue = info?.message || 'refine failed'; } });
-          if (issue) return err(issue);
-        }
-        return res;
-      }),
-      or: other => zObj.union([schema, other]),
-      and: other => makeSchema(v => {
-        const first = run(v);
-        if (!first.success) return first;
-        return other && typeof other.safeParse === 'function' ? other.safeParse(first.data) : first;
-      }),
-      describe: () => schema,
-      trim: () => makeSchema(v => {
-        const res = run(v);
-        return res.success && typeof res.data === 'string' ? ok(res.data.trim()) : res;
-      }),
-      toLowerCase: () => makeSchema(v => {
-        const res = run(v);
-        return res.success && typeof res.data === 'string' ? ok(res.data.toLowerCase()) : res;
-      }),
-      toUpperCase: () => makeSchema(v => {
-        const res = run(v);
-        return res.success && typeof res.data === 'string' ? ok(res.data.toUpperCase()) : res;
-      }),
-      regex: () => schema,
-      email: () => schema,
-      url: () => schema,
-      uuid: () => schema,
-      startsWith: () => schema,
-      endsWith: () => schema,
-      includes: () => schema,
-      length: () => schema,
-      datetime: () => schema,
-      nonoptional: () => schema,
-      finite: () => schema,
-      positive: () => schema,
-      nonnegative: () => schema,
-      negative: () => schema,
-      multipleOf: () => schema,
-      step: () => schema,
-      loose: () => schema,
-      strict: () => schema,
-      passthrough: () => schema,
-      catchall: () => schema,
-      readonly: () => schema,
-      brand: () => schema,
-      min: () => schema,
-      max: () => schema,
-      int: () => schema,
-      nonempty: () => schema,
-      extend: () => schema,
-      partial: () => makeSchema(v => v && typeof v === 'object' && !Array.isArray(v) ? ok(v) : err('expected object')),
-      pick: () => schema,
-      omit: () => schema,
-      catch: d => makeSchema(v => { const r = run(v); return r.success ? r : ok(typeof d === 'function' ? d() : d); }),
-    };
-    return schema;
-  };
-  function ZodType() {}
-  const zObj = {
-    ZodType, ZodObject: ZodType, ZodString: ZodType, ZodNumber: ZodType,
-    ZodBoolean: ZodType, ZodArray: ZodType, ZodRecord: ZodType, ZodEnum: ZodType,
-    ZodOptional: ZodType, ZodDefault: ZodType, ZodNullable: ZodType,
-    string: () => makeSchema(v => typeof v === 'string' ? ok(v) : err('expected string')),
-    number: () => makeSchema(v => typeof v === 'number' && Number.isFinite(v) ? ok(v) : err('expected number')),
-    boolean: () => makeSchema(v => typeof v === 'boolean' ? ok(v) : err('expected boolean')),
-    object: shape => makeSchema(v => {
-      if (!v || typeof v !== 'object' || Array.isArray(v)) return err('expected object');
-      if (!shape || typeof shape !== 'object') return ok(v);
-      const out = { ...v };
-      for (const [k, sub] of Object.entries(shape)) {
-        if (!sub || typeof sub.safeParse !== 'function') continue;
-        const res = sub.safeParse(v[k]);
-        if (!res.success) return res;
-        out[k] = res.data;
-      }
-      return ok(out);
-    }),
-    looseObject: shape => zObj.object(shape),
-    strictObject: shape => zObj.object(shape),
-    prettifyError: e => String(e?.message || e || 'validation failed'),
-    array: item => makeSchema(v => {
-      if (!Array.isArray(v)) return err('expected array');
-      if (!item || typeof item.safeParse !== 'function') return ok(v);
-      const out = [];
-      for (const el of v) {
-        const res = item.safeParse(el);
-        if (!res.success) return res;
-        out.push(res.data);
-      }
-      return ok(out);
-    }),
-    record: (kOrV, maybeV) => {
-      const valSchema = maybeV ?? kOrV;
-      return makeSchema(v => {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) return err('expected record');
-        if (!valSchema || typeof valSchema.safeParse !== 'function') return ok(v);
-        const out = {};
-        for (const [k, val] of Object.entries(v)) {
-          const res = valSchema.safeParse(val);
-          if (!res.success) return res;
-          out[k] = res.data;
-        }
-        return ok(out);
-      });
-    },
-    union: schemas => makeSchema(v => {
-      if (!Array.isArray(schemas) || !schemas.length) return ok(v);
-      for (const s of schemas) {
-        if (s && typeof s.safeParse === 'function') {
-          const res = s.safeParse(v);
-          if (res.success) return res;
-        }
-      }
-      return err('union mismatch');
-    }),
-    discriminatedUnion: (_k, schemas) => zObj.union(schemas),
-    intersection: (a, b) => makeSchema(v => {
-      const r1 = a && typeof a.safeParse === 'function' ? a.safeParse(v) : ok(v);
-      if (!r1.success) return r1;
-      return b && typeof b.safeParse === 'function' ? b.safeParse(r1.data) : r1;
-    }),
-    lazy: fn => makeSchema(v => {
-      const inner = typeof fn === 'function' ? fn() : null;
-      return inner && typeof inner.safeParse === 'function' ? inner.safeParse(v) : ok(v);
-    }),
-    function: () => makeSchema(v => typeof v === 'function' ? ok(v) : err('expected function')),
-    preprocess: (fn, schema) => makeSchema(v => {
-      const next = typeof fn === 'function' ? fn(v) : v;
-      return schema && typeof schema.safeParse === 'function' ? schema.safeParse(next) : ok(next);
-    }),
-    enum: vals => makeSchema(v => Array.isArray(vals) && vals.includes(v) ? ok(v) : err('enum mismatch')),
-    literal: val => makeSchema(v => v === val ? ok(v) : err('literal mismatch')),
-    tuple: () => makeSchema(v => Array.isArray(v) ? ok(v) : err('expected tuple')),
-    any: () => makeSchema(),
-    unknown: () => makeSchema(),
-    null: () => makeSchema(v => v === null ? ok(null) : err('expected null')),
-    undefined: () => makeSchema(v => v === undefined ? ok(undefined) : err('expected undefined')),
-    void: () => makeSchema(v => v === undefined ? ok(undefined) : err('expected void')),
-    never: () => makeSchema(() => err('never')),
-    coerce: {
-      number: () => makeSchema(v => { const n = Number(v); return Number.isFinite(n) ? ok(n) : err('expected number'); }),
-      string: () => makeSchema(v => ok(String(v ?? ''))),
-      boolean: () => makeSchema(v => ok(Boolean(v))),
-      date: () => makeSchema(v => ok(new Date(v))),
-    },
-  };
-  zObj.z = zObj;
-  zObj.default = zObj;
-  window.z = zObj;
-  fallbackZod = zObj;
 }
 if (!window.jQuery && !window.$) {
   const measureLoaded = () => {
@@ -2041,23 +1778,7 @@ if (!window.jQuery && !window.$) {
                 }
               }
               const scripts = [...headScripts, ...Array.from(el.querySelectorAll('script'))];
-              // 完整外链页面不能依赖不渲染/不校验的轻量占位库；仅按实际全局引用升级。
-              const source = scripts.map(s => s.textContent || '').join('\n');
-              const imports = [];
-              if (fallbackVue && window.Vue === fallbackVue && /\bVue\s*\./.test(source)) imports.push(
-                import('https://testingcf.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js').then(v => { requireLive(); if (window.Vue === fallbackVue) window.Vue = v; }));
-              if (fallbackLodash && window._ === fallbackLodash && /\b_\s*[.(]/.test(source)) imports.push(
-                import('https://testingcf.jsdelivr.net/npm/lodash@4.17.21/+esm').then(v => { requireLive(); if (window._ === fallbackLodash) window._ = v.default || v; }));
-              if (fallbackZod && window.z === fallbackZod && /\bz\s*\./.test(source)) imports.push(
-                import('https://testingcf.jsdelivr.net/npm/zod@4.1.12/+esm').then(v => {
-                  requireLive();
-                  if (window.z === fallbackZod) {
-                    const zns = v.z || v;
-                    window.z = zns && zns.z ? zns : Object.assign({}, zns, v, { z: zns });
-                  }
-                }));
-              await Promise.all(imports);
-              // 只补发远端脚本新注册的 ready 回调，避免重跑当前文档已有的初始化监听器。
+              // 只补发载入脚本新注册的 ready 回调，避免重跑当前文档已有的初始化监听器。
               const addReady = document.addEventListener;
               const loadedReady = function(type, listener, options) {
                 if (type === 'DOMContentLoaded' && document.readyState !== 'loading' && listener) {
