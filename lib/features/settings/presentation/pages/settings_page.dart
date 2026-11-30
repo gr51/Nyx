@@ -218,7 +218,7 @@ class SettingsPage extends StatelessWidget {
                           color: colors.onSurfaceVariant,
                         ),
                         title: const Text('用量统计'),
-                        subtitle: const Text('请求次数与估算 Token'),
+                        subtitle: const Text('请求次数与已报告 Token'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenUsageStats,
                       ),

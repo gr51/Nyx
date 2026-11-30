@@ -74,7 +74,7 @@ final class PersonasViewModel extends ChangeNotifier {
       return repository.save(_importNext!);
     }, PersonaIssue.save);
     if (success && !_disposed) cancelImport();
-    return success;
+    return success && !_disposed;
   }
 
   Future<void> exportPersonas([Persona? persona]) async {
@@ -101,10 +101,13 @@ final class PersonasViewModel extends ChangeNotifier {
     final library = this.library;
     return library != null &&
         !busy &&
+        preview == null &&
         library.personas.length < PersonaLimits.personas;
   }
 
-  Future<bool> load() => _perform(repository.load, PersonaIssue.load);
+  Future<bool> load() => preview != null
+      ? Future.value(false)
+      : _perform(repository.load, PersonaIssue.load);
 
   /// Drops a failure the user has already been shown elsewhere.
   void acknowledgeFailure() {
@@ -129,7 +132,7 @@ final class PersonasViewModel extends ChangeNotifier {
 
   Future<bool> _change(PersonaLibrary Function(PersonaLibrary) change) {
     final current = library;
-    if (current == null) return Future.value(false);
+    if (current == null || preview != null) return Future.value(false);
     return _perform(() => repository.save(change(current)), PersonaIssue.save);
   }
 
@@ -143,8 +146,8 @@ final class PersonasViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final value = await operation();
-      if (!_disposed) library = value;
-      return true;
+      if (_disposed) return false;
+      library = value;
     } on PersonaException catch (error) {
       if (!_disposed) failure = error.issue;
       return false;
@@ -155,6 +158,7 @@ final class PersonasViewModel extends ChangeNotifier {
       busy = false;
       if (!_disposed) notifyListeners();
     }
+    return !_disposed;
   }
 
   @override

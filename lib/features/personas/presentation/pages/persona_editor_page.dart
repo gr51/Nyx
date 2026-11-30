@@ -1,13 +1,12 @@
-// 编辑单个人设的名字、描述与描述的发送位置，保存失败时保留草稿。
+// 编辑单个人设并复用未保存返回保护，独立控制保存进度与草稿可保存状态。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
-import 'package:nyx/domain/models/prompt_role.dart';
-import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
+import '../view_models/persona_editor_view_model.dart';
 import '../widgets/persona_placement_fields.dart';
 
 class PersonaEditorPage extends StatefulWidget {
@@ -26,96 +25,80 @@ class PersonaEditorPage extends StatefulWidget {
 
 class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
-  late final Persona _initial =
-      widget.persona ?? Persona(id: newOpaqueId(), name: '');
-  late final _name = TextEditingController(text: _initial.name);
-  late final _description = TextEditingController(text: _initial.description);
-  late final _depth = TextEditingController(text: '${_initial.depth}');
-  late PersonaPlacement _placement = _initial.placement;
-  late PromptRole _role = _initial.role;
+  late final _model = PersonaEditorViewModel(widget.persona);
 
   @override
   void dispose() {
-    _name.dispose();
-    _description.dispose();
-    _depth.dispose();
+    _model.dispose();
     super.dispose();
   }
 
-  Persona get _draft => Persona(
-    id: _initial.id,
-    name: _name.text.trim(),
-    description: _description.text,
-    placement: _placement,
-    // The field is hidden, and so unchecked, unless the depth is in use.
-    depth: int.tryParse(_depth.text) ?? _initial.depth,
-    role: _role,
-  );
-
   Future<void> _save() async {
-    if (saving || !validateAndReveal(context, _form.currentState!)) return;
-    final draft = _draft;
-    await save(() => widget.onSave(draft));
+    if (saving || !_model.canSave ||
+        !validateAndReveal(context, _form.currentState!)) return;
+    final draft = _model.draft;
+    await save(() async {
+      try {
+        return await widget.onSave(draft);
+      } on Exception {
+        return '无法保存人设，请重试。';
+      }
+    });
   }
-
-  String? _checkName(String? value) {
-    final text = value ?? '';
-    if (text.trim().isEmpty) return '请填写名字';
-    return PersonaLimits.validName(text) ? null : '名字包含无效字符';
-  }
-
-  String? _checkDescription(String? value) =>
-      (value ?? '').contains('\u0000') ? '描述包含无效字符' : null;
 
   @override
-  Widget build(BuildContext context) => DraftPageScaffold(
-    title: widget.persona == null ? '新建人设' : '编辑人设',
-    changes: Listenable.merge([_name, _description, _depth]),
-    hasChanges: () => _draft != _initial,
-    busy: saving,
-    error: saveError,
-    onSave: _save,
-    body: Form(
-      key: _form,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
-      child: FormScrollView(
-        children: [
-          const NyxFieldLabel('名字', required: true),
-          TextFormField(
-            key: const Key('persona-name'),
-            controller: _name,
-            maxLength: PersonaLimits.name,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              hintText: '如 旅人 / 侦探 / 自己',
-              counterText: '',
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _model,
+    builder: (context, _) => DraftPageScaffold(
+      title: widget.persona == null ? '新建人设' : '编辑人设',
+      changes: _model,
+      hasChanges: () => _model.hasChanges,
+      saveEnabled: _model.canSave,
+      busy: saving,
+      error: saveError,
+      onSave: _save,
+      body: Form(
+        key: _form,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: FormScrollView(
+          children: [
+            const NyxFieldLabel('名字', required: true),
+            TextFormField(
+              key: const Key('persona-name'),
+              controller: _model.name,
+              maxLength: PersonaLimits.name,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                hintText: '如 旅人 / 侦探 / 自己',
+                counterText: '',
+              ),
+              validator: _model.checkName,
             ),
-            validator: _checkName,
-          ),
-          const SizedBox(height: 14),
-          const NyxFieldLabel('描述'),
-          TextFormField(
-            key: const Key('persona-description'),
-            controller: _description,
-            minLines: 3,
-            maxLines: 8,
-            maxLength: PersonaLimits.description,
-            keyboardType: TextInputType.multiline,
-            decoration: const InputDecoration(
-              hintText: '描述角色外貌、性格、身份与和角色的关系…',
-              counterText: '',
+            const SizedBox(height: 14),
+            const NyxFieldLabel('描述'),
+            TextFormField(
+              key: const Key('persona-description'),
+              controller: _model.description,
+              minLines: 3,
+              maxLines: 8,
+              maxLength: PersonaLimits.description,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(
+                hintText: '描述角色外貌、性格、身份与和角色的关系…',
+                counterText: '',
+              ),
+              validator: _model.checkDescription,
             ),
-            validator: _checkDescription,
-          ),
-          const SizedBox(height: 12),
-          PersonaPlacementFields(
-            placement: _placement,
-            role: _role,
-            depth: _depth,
-            onPlacementChanged: (value) => setState(() => _placement = value),
-            onRoleChanged: (value) => setState(() => _role = value),
-          ),
-        ],
+            const SizedBox(height: 12),
+            PersonaPlacementFields(
+              placement: _model.placement,
+              role: _model.role,
+              depth: _model.depth,
+              onPlacementChanged: _model.changePlacement,
+              onRoleChanged: _model.changeRole,
+            ),
+          ],
+        ),
       ),
     ),
   );

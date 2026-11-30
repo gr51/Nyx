@@ -1,14 +1,27 @@
-// 通过统一文档选择与另存接口交换人设，不直接修改人设目录。
-import 'package:nyx/core/platform/local_documents.dart';
-import 'package:nyx/core/platform/local_document_save.dart';
+// 通过本地文档端口交换人设，不直接修改人设目录。
+import 'package:nyx/core/platform/android_local_document_adapter.dart';
+import 'package:nyx/core/platform/local_document_port.dart';
+
 import '../../domain/models/persona.dart';
 import '../../domain/repositories/persona_exchange_repository.dart';
 import '../services/persona_exchange_json.dart';
 
 final class LocalPersonaExchangeRepository implements PersonaExchangeRepository {
-  const LocalPersonaExchangeRepository({this.pickFile = pickLocalFile, this.saveFile = saveLocalDocument});
-  final PickLocalFile pickFile;
-  final SaveLocalDocument saveFile;
+  const LocalPersonaExchangeRepository({
+    LocalDocumentPort documents = const AndroidLocalDocumentAdapter(),
+    PickLocalFile? pickFile,
+    SaveLocalDocument? saveFile,
+  }) : _documents = documents,
+       _pickFile = pickFile,
+       _saveFile = saveFile;
+
+  final LocalDocumentPort _documents;
+  final PickLocalFile? _pickFile;
+  final SaveLocalDocument? _saveFile;
+
+  PickLocalFile get pickFile => _pickFile ?? _documents.pickFile;
+  SaveLocalDocument get saveFile => _saveFile ?? _documents.saveDocument;
+
   @override
   Future<PersonaImportPreview?> pick() async {
     try {
