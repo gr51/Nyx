@@ -119,6 +119,19 @@ class LocalPluginRuntime {
   MethodChannel? _channel;
   int _run = 0;
   bool _disposed = false;
+  final _events = <_PluginPendingEvent>[];
+  int _eventUnits = 0;
+  int? _eventRun;
+  int? _drainingRun;
+
+  void _clearEvents() {
+    final events = _events.toList();
+    _events.clear();
+    _eventUnits = 0;
+    for (final event in events) {
+      if (!event.result.isCompleted) event.result.complete(false);
+    }
+  }
 
   bool _live(int run) =>
       !_disposed &&
@@ -152,6 +165,8 @@ class LocalPluginRuntime {
     if (channel == null || _disposed || !isCurrent()) return;
     _cancelGeneration();
     final run = ++_run;
+    _eventRun = null;
+    _clearEvents();
     failure = null;
     _state.value = PluginRuntimeState.loading;
     try {
@@ -166,6 +181,8 @@ class LocalPluginRuntime {
       final snapshot = configuration.capabilities.contains('chat.read')
           ? readContext?.call()
           : null;
+      // 此前的变更已包含在启动快照中，不再重复投递。
+      _eventRun = run;
       await channel
           .invokeMethod<void>('start', {
             ...configuration._scope(run),
@@ -184,6 +201,8 @@ class LocalPluginRuntime {
         failure = 'start_failed';
         _state.value = PluginRuntimeState.failed;
       }
+    } finally {
+      if (_run == run && !_live(run)) _clearEvents();
     }
   }
 
@@ -211,7 +230,9 @@ class LocalPluginRuntime {
       final status = m['state'];
       if (status == 'ready') {
         _state.value = PluginRuntimeState.ready;
+        unawaited(_drainEvents(run));
       } else {
+        _clearEvents();
         _cancelGeneration();
         failure =
             const {
@@ -334,11 +355,11 @@ class LocalPluginRuntime {
     job?.cancel();
   }
 
-  /// ready 前不投递；调用方可在 ready 时重发当前草稿。
+  /// 仅在同一已启动 run 内缓冲，ready 后与实时事件共用有界串行队列。
   Future<bool> publish(String name, Map<String, Object?> payload) async {
     final run = _run;
-    if (!_live(run) ||
-        _state.value != PluginRuntimeState.ready ||
+    if (_eventRun != run ||
+        !_live(run) ||
         !configuration.capabilities.contains('chat.read')) {
       return false;
     }
@@ -351,26 +372,69 @@ class LocalPluginRuntime {
             (payload.length != 1 || payload['text'] is! String))) {
       throw ArgumentError('Unsupported plugin event');
     }
+    // 编码即冻结，不能在 ready 时重新读取已经变化的消息或草稿。
+    final encoded = jsonEncode({
+      ...configuration._scope(run),
+      'name': name,
+      'payload': payload,
+      'capability': 'chat.read',
+    });
+    if (encoded.length > localPluginMaxContextUnits) return false;
+    final isDraft = name == 'draft.changed';
+    // 只合并相邻的待投递草稿，不让草稿跨过已保存消息或替换在途事件。
+    if (isDraft &&
+        _events.length > (_drainingRun == run ? 1 : 0) &&
+        _events.last.isDraft) {
+      final previous = _events.removeLast();
+      _eventUnits -= previous.encoded.length;
+      previous.result.complete(false);
+    }
+    if (_events.length >= 64 ||
+        _eventUnits + encoded.length > localPluginMaxContextUnits) {
+      if (isDraft) return false;
+      _clearEvents();
+      _cancelGeneration();
+      failure = 'event_overflow';
+      _state.value = PluginRuntimeState.failed;
+      return false;
+    }
+    final event = _PluginPendingEvent(encoded, isDraft: isDraft);
+    _events.add(event);
+    _eventUnits += encoded.length;
+    unawaited(_drainEvents(run));
+    return event.result.future;
+  }
+
+  Future<void> _drainEvents(int run) async {
+    if (_drainingRun == run ||
+        !_live(run) ||
+        _state.value != PluginRuntimeState.ready) {
+      return;
+    }
+    _drainingRun = run;
     try {
-      await _channel!
-          .invokeMethod<void>(
-            'event',
-            jsonEncode({
-              ...configuration._scope(run),
-              'name': name,
-              'payload': payload,
-              'capability': 'chat.read',
-            }),
-          )
-          .timeout(const Duration(seconds: 10));
-      return _live(run);
+      while (_live(run) &&
+          _state.value == PluginRuntimeState.ready &&
+          _events.isNotEmpty) {
+        final event = _events.first;
+        await _channel!
+            .invokeMethod<void>('event', event.encoded)
+            .timeout(const Duration(seconds: 10));
+        if (!_live(run)) return;
+        _events.removeAt(0);
+        _eventUnits -= event.encoded.length;
+        if (!event.result.isCompleted) event.result.complete(true);
+      }
     } on Exception {
       if (_live(run)) {
         _cancelGeneration();
+        _clearEvents();
         failure = 'event_failed';
         _state.value = PluginRuntimeState.failed;
       }
-      return false;
+    } finally {
+      if (_drainingRun == run) _drainingRun = null;
+      if (_run == run && !_live(run)) _clearEvents();
     }
   }
 
@@ -378,6 +442,8 @@ class LocalPluginRuntime {
     final channel = _channel;
     if (channel == null) return;
     final scope = configuration._scope(_run++);
+    _eventRun = null;
+    _clearEvents();
     _cancelGeneration();
     _channel = null;
     channel.setMethodCallHandler(null);
@@ -397,6 +463,14 @@ class LocalPluginRuntime {
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
   }
+}
+
+// 队列项只保留已冻结的当前 run 协议，不携带可变会话对象。
+final class _PluginPendingEvent {
+  _PluginPendingEvent(this.encoded, {required this.isDraft});
+  final String encoded;
+  final bool isDraft;
+  final result = Completer<bool>();
 }
 
 final class _PluginGenerationRun {

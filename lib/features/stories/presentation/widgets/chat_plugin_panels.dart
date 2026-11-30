@@ -361,7 +361,6 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     String name,
     Map<String, Object?> payload,
   ) {
-    if (runtime.state.value != PluginRuntimeState.ready) return;
     if (name == 'draft.changed' &&
         (payload['text'] as String).length > _maxDraft) {
       return;
@@ -372,7 +371,13 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   void _publish(String name, Map<String, Object?> payload) {
     for (final entry in _entries) {
       final runtime = entry.runtime;
-      if (runtime != null) _send(runtime, name, payload);
+      if (runtime == null) continue;
+      // 草稿是快照；就绪时补发最新值，启动期间只积压消息事件。
+      if (name == 'draft.changed' &&
+          runtime.state.value != PluginRuntimeState.ready) {
+        continue;
+      }
+      _send(runtime, name, payload);
     }
   }
 
