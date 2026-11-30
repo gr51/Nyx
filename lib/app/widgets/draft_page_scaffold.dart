@@ -1,9 +1,8 @@
 // 为编辑草稿的页面提供统一骨架：保存按钮、保存中禁用、失败原因，以及有修改时的离开确认。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/confirm_discard.dart';
+import 'package:nyx/core/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
-
-import 'nyx_page_scaffold.dart';
 
 /// A page that edits a draft. Going back is free until [hasChanges] says the
 /// draft differs from what was opened; from then on it asks first.
