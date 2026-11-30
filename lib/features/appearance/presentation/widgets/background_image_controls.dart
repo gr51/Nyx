@@ -32,30 +32,46 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
     BackgroundImageSelection? value,
   }) async {
     final controller = BackgroundImageScope.maybeOf(context);
-    if (!_current || _busy || controller == null) return;
-    final initial = widget.session ? widget.selection : controller.selection;
+    if (!_current ||
+        _busy ||
+        controller == null ||
+        !controller.storageAvailable ||
+        !controller.canPickImage ||
+        (widget.session
+            ? widget.onChanged == null
+            : !controller.canSelectDefault)) {
+      return;
+    }
+    final generation = controller.storageGeneration;
+    final session = widget.session;
+    bool isCurrent() =>
+        _current &&
+        widget.session == session &&
+        controller.storageAvailable &&
+        controller.storageGeneration == generation &&
+        identical(BackgroundImageScope.maybeOf(context), controller);
+    final initial = session ? widget.selection : controller.selection;
     setState(() => _busy = true);
     try {
       var next = value;
       if (pick) {
         final asset = await controller.pickImage();
-        if (asset == null || !_current) return;
-        final current = widget.session
-            ? widget.selection
-            : controller.selection;
+        if (asset == null || !isCurrent()) return;
+        final current = session ? widget.selection : controller.selection;
         if (current != initial) return;
         next = BackgroundImageSelection.image(asset);
       }
-      if (!_current) return;
-      final accepted = widget.session
+      if (!isCurrent()) return;
+      final accepted = session
           ? await widget.onChanged?.call(next) ?? false
           : await controller.select(
               next ?? const BackgroundImageSelection.none(),
             );
-      if (!accepted && _current) _error('未能应用背景，请重试');
+      if (!isCurrent()) return;
+      if (!accepted) _error('未能应用背景，请重试');
       if (accepted && pick) controller.refreshAssets();
     } on BackgroundImageException catch (error) {
-      if (_current) {
+      if (isCurrent()) {
         _error(switch (error.issue) {
           BackgroundImageIssue.tooLarge => '图片不得超过 16 MiB、4096 像素边长或 1258 万像素',
           BackgroundImageIssue.invalidImage => '请选择静态 PNG 或 JPEG 图片',
@@ -64,7 +80,7 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
         });
       }
     } catch (_) {
-      if (_current) _error('无法保存背景，请检查存储空间');
+      if (isCurrent()) _error('无法保存背景，请检查存储空间');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -82,11 +98,11 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
     final enabled =
         widget.enabled &&
         !_busy &&
+        controller.storageAvailable &&
+        controller.canPickImage &&
         (widget.session
             ? widget.onChanged != null
-            : !controller.loading &&
-                  !controller.loadFailed &&
-                  !controller.saving);
+            : controller.canSelectDefault);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -99,7 +115,13 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
             selection: selection,
             builder: (context, image, unavailable) => unavailable
                 ? TextButton(
-                    onPressed: controller.refreshAssets,
+                    onPressed:
+                        widget.enabled &&
+                        !_busy &&
+                        controller.storageAvailable &&
+                        controller.canPickImage
+                        ? controller.refreshAssets
+                        : null,
                     child: const Text('图片不可用，重试或重新选择'),
                   )
                 : image == null
@@ -122,7 +144,9 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
           runSpacing: 4,
           children: [
             OutlinedButton.icon(
-              onPressed: enabled ? () => _change(pick: true) : null,
+              onPressed: enabled && controller.canPickImage
+                  ? () => _change(pick: true)
+                  : null,
               icon: const Icon(Icons.image_outlined),
               label: const Text('选择图片'),
             ),
@@ -141,7 +165,12 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
               ),
             if (!widget.session && controller.loadFailed)
               TextButton(
-                onPressed: controller.loading ? null : controller.reload,
+                onPressed: widget.enabled &&
+                      !_busy &&
+                      controller.storageAvailable &&
+                      controller.canPickImage
+                    ? controller.reload
+                    : null,
                 child: const Text('默认背景读取失败，重试'),
               ),
           ],

@@ -11,7 +11,7 @@ import '../services/background_image_mapper.dart';
 import '../services/background_image_store.dart';
 
 final class LocalBackgroundImageRepository
-    implements BackgroundImageCatalog {
+    implements BackgroundImageCatalog, BackgroundImageGuardedImport {
   const LocalBackgroundImageRepository({
     this.pick = pickLocalDocument,
     this.store = const BackgroundImageStore(),
@@ -25,7 +25,15 @@ final class LocalBackgroundImageRepository
   final BackgroundImageStore store;
   final AtomicDocumentFile document;
   @override
-  Future<BackgroundImageRef?> pickImage() async {
+  Future<BackgroundImageRef?> pickImage() => _pickImage();
+
+  @override
+  Future<BackgroundImageRef?> pickImageGuarded({
+    required bool Function() isCurrent,
+  }) => _pickImage(isCurrent: isCurrent);
+
+  Future<BackgroundImageRef?> _pickImage({bool Function()? isCurrent}) async {
+    if (isCurrent?.call() == false) return null;
     Uint8List? bytes;
     try {
       bytes = await pick(
@@ -33,18 +41,26 @@ final class LocalBackgroundImageRepository
         maxBytes: BoundedRasterImage.maxBytes,
       );
     } on LocalDocumentTooLarge {
+      if (isCurrent?.call() == false) return null;
       throw const BackgroundImageException(BackgroundImageIssue.tooLarge);
     } catch (_) {
+      if (isCurrent?.call() == false) return null;
       throw const BackgroundImageException(BackgroundImageIssue.unavailable);
     }
-    if (bytes == null) return null;
+    if (bytes == null || isCurrent?.call() == false) return null;
     try {
-      return await store.importImage(bytes);
+      final asset = await store.importImage(bytes, isCurrent: isCurrent);
+      return isCurrent?.call() == false ? null : asset;
+    } on DocumentWriteCancelledException {
+      return null;
     } on RasterImageTooLarge {
+      if (isCurrent?.call() == false) return null;
       throw const BackgroundImageException(BackgroundImageIssue.tooLarge);
     } on InvalidRasterImage {
+      if (isCurrent?.call() == false) return null;
       throw const BackgroundImageException(BackgroundImageIssue.invalidImage);
     } catch (_) {
+      if (isCurrent?.call() == false) return null;
       throw const BackgroundImageException(BackgroundImageIssue.storage);
     }
   }

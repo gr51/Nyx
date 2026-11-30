@@ -85,18 +85,40 @@ final class BackgroundImageStore {
         },
       );
 
-  Future<BackgroundImageRef> importImage(Uint8List source) async {
+  Future<BackgroundImageRef> importImage(
+    Uint8List source, {
+    bool Function()? isCurrent,
+  }) async {
+    void checkCurrent() {
+      if (isCurrent?.call() == false) {
+        throw const DocumentWriteCancelledException();
+      }
+    }
+
+    checkCurrent();
     final bytes = await BoundedRasterImage.normalize(source);
+    checkCurrent();
     final asset = BackgroundImageRef('background-${sha256.convert(bytes)}.png');
     final document = _document(asset, create: true);
     await document.exclusive(() async {
+      checkCurrent();
       final existing = await document.read();
+      checkCurrent();
       if (existing == null) {
-        await document.replace(expected: null, next: bytes);
+        await document.replace(
+          expected: null,
+          next: bytes,
+          isCurrent: isCurrent,
+        );
       } else if ('background-${sha256.convert(existing)}.png' != asset.id) {
-        await document.replace(expected: existing, next: bytes);
+        await document.replace(
+          expected: existing,
+          next: bytes,
+          isCurrent: isCurrent,
+        );
       }
     });
+    checkCurrent();
     return asset;
   }
 

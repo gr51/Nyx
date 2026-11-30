@@ -26,6 +26,7 @@ final class CustomStyleViewModel extends ChangeNotifier
   CustomBubbleStyle? get style => _document.style;
   CustomStyleLoadState get loadState => _loadState;
   bool get isSaving => _pendingSave != null;
+  bool get isWriteFrozen => _paused || _inactive;
   bool get _inactive => _disposed || _retired;
 
   Future<void> load() async {
@@ -49,7 +50,8 @@ final class CustomStyleViewModel extends ChangeNotifier
   }
 
   Future<bool> save(CustomStyleDocument next) async {
-    if (_inactive || _paused || isSaving ||
+    if (isWriteFrozen ||
+        isSaving ||
         _loadState != CustomStyleLoadState.ready) {
       return false;
     }
@@ -58,7 +60,7 @@ final class CustomStyleViewModel extends ChangeNotifier
     _pendingSave = completion.future;
     try {
       notifyListeners();
-      if (_inactive || _paused) return false;
+      if (isWriteFrozen) return false;
       await _repository.save(next);
       if (_inactive) return false;
       _document = next;
@@ -73,7 +75,11 @@ final class CustomStyleViewModel extends ChangeNotifier
   }
 
   @override
-  void pauseForBackup() => _paused = true;
+  void pauseForBackup() {
+    if (_inactive || _paused) return;
+    _paused = true;
+    notifyListeners();
+  }
 
   @override
   Future<void> drainForBackup() async {
@@ -82,13 +88,17 @@ final class CustomStyleViewModel extends ChangeNotifier
 
   @override
   Future<void> resumeAfterBackup() async {
-    if (!_inactive) _paused = false;
+    if (_inactive || !_paused) return;
+    _paused = false;
+    notifyListeners();
   }
 
   @override
   void retireAfterRestore() {
+    if (_inactive) return;
     _paused = true;
     _retired = true;
+    notifyListeners();
   }
 
   @override
@@ -99,20 +109,35 @@ final class CustomStyleViewModel extends ChangeNotifier
 }
 
 final class CustomStyleDraft {
-  const CustomStyleDraft._({this.document, this.preview, this.error});
+  const CustomStyleDraft._({
+    required this.source,
+    this.document,
+    this.preview,
+    this.error,
+  });
 
   CustomStyleDraft.fromDocument(CustomStyleDocument saved)
-    : this._(document: saved, preview: saved.style);
+    : this._(source: saved.source, document: saved, preview: saved.style);
 
+  final String source;
   final CustomStyleDocument? document;
   final CustomBubbleStyle? preview;
   final String? error;
 
   CustomStyleDraft edit(String source) {
     try {
-      return CustomStyleDraft.fromDocument(CustomStyleDocument.parse(source));
+      final document = CustomStyleDocument.parse(source);
+      return CustomStyleDraft._(
+        source: source,
+        document: document,
+        preview: document.style,
+      );
     } on FormatException catch (failure) {
-      return CustomStyleDraft._(preview: preview, error: failure.message);
+      return CustomStyleDraft._(
+        source: source,
+        preview: preview,
+        error: failure.message,
+      );
     }
   }
 }

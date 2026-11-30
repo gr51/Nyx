@@ -60,6 +60,8 @@ class AppearanceSlider extends StatelessWidget {
     this.divisions,
     required this.formatValue,
     required this.onChanged,
+    this.valueSuffix = '',
+    this.tooltipSuffix = '',
   });
   final String label;
   final double value;
@@ -69,24 +71,33 @@ class AppearanceSlider extends StatelessWidget {
   final String Function(double) formatValue;
   final ValueChanged<double> onChanged;
 
+  /// 追加到显示值及播读值的单位或说明，包含所需的空格与标点。
+  final String valueSuffix;
+
+  /// 仅追加到滑块工具提示的说明，包含所需的空格与标点。
+  final String tooltipSuffix;
+
+  String _formatValue(double current) => '${formatValue(current)}$valueSuffix';
+
   @override
   Widget build(BuildContext context) {
-    final formatted = formatValue(value);
+    final formatted = _formatValue(value);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ExcludeSemantics(
           child: AppearanceSectionHeading(label, detail: formatted),
         ),
-        Semantics(
-          label: label,
+        Tooltip(
+          message: '$label：$formatted$tooltipSuffix',
+          excludeFromSemantics: true,
           child: Slider(
             min: min,
             max: max,
             divisions: divisions,
             value: value,
-            label: formatted,
-            semanticFormatterCallback: formatValue,
+            label: label,
+            semanticFormatterCallback: _formatValue,
             onChanged: onChanged,
           ),
         ),

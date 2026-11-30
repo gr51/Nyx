@@ -21,6 +21,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
   bool saving = false;
   bool picking = false;
   int assetRevision = 0;
+  int _storageGeneration = 0;
   bool _disposed = false;
   bool _pausedForBackup = false;
   bool _retiredAfterRestore = false;
@@ -32,6 +33,10 @@ final class BackgroundImageViewModel extends ChangeNotifier
 
   bool get _inactive => _disposed || _pausedForBackup || _retiredAfterRestore;
   bool get storageAvailable => !_inactive;
+
+  /// 冻结、退役或销毁后，旧导入结果不再拥有发布权。
+  int get storageGeneration => _storageGeneration;
+
   bool get supportsCatalog => repository is BackgroundImageCatalog;
   bool get canPickImage => storageAvailable && !picking && !loading && !saving;
   bool get canSelectDefault => canPickImage && !loadFailed;
@@ -130,22 +135,31 @@ final class BackgroundImageViewModel extends ChangeNotifier
     if (!canPickImage) {
       return null;
     }
+    final generation = _storageGeneration;
+    bool isCurrent() => !_inactive && generation == _storageGeneration;
     final operation = _beginOperation();
     picking = true;
     _notify();
+    BackgroundImageRef? asset;
     try {
-      if (_inactive) {
+      if (!isCurrent()) {
         return null;
       }
-      final asset = await repository.pickImage();
-      if (_inactive) {
+      final source = repository;
+      asset = source is BackgroundImageGuardedImport
+          ? await source.pickImageGuarded(isCurrent: isCurrent)
+          : await source.pickImage();
+      if (!isCurrent()) {
         _needsReload = true;
         return null;
       }
       _operationFailed = false;
       if (asset != null) _invalidateAssets();
-      return asset;
     } catch (error) {
+      if (!isCurrent()) {
+        _needsReload = true;
+        return null;
+      }
       _operationFailed = true;
       _needsReload = true;
       throw BackgroundImageException(error is BackgroundImageException
@@ -156,6 +170,12 @@ final class BackgroundImageViewModel extends ChangeNotifier
       _finishOperation(operation);
       _notify();
     }
+    // 结束通知也可能同步冻结或退役；返回引用前再次核对发布租约。
+    if (!isCurrent()) {
+      _needsReload = true;
+      return null;
+    }
+    return asset;
   }
 
   void refreshAssets() {
@@ -210,6 +230,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
   @override
   void pauseForBackup() {
     if (_retiredAfterRestore || _pausedForBackup) return;
+    _storageGeneration++;
     _pausedForBackup = true;
     _notify();
   }
@@ -254,6 +275,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
   @override
   void retireAfterRestore() {
     if (_retiredAfterRestore) return;
+    _storageGeneration++;
     _pausedForBackup = true;
     _retiredAfterRestore = true;
     _resolvedAsset = null;
@@ -272,6 +294,7 @@ final class BackgroundImageViewModel extends ChangeNotifier
     if (_disposed) {
       return;
     }
+    _storageGeneration++;
     _disposed = true;
     super.dispose();
   }

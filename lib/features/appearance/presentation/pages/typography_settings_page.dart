@@ -1,4 +1,4 @@
-// 组装字体与高亮设置页面，并向外转发阅读字号变更。
+// 组装字体与高亮设置页面，保留标准触控密度并转发阅读排版变更。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
@@ -24,15 +24,21 @@ class TypographySettingsPage extends StatelessWidget {
   final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) => NyxPageScaffold(
-    title: '字体与高亮',
-    body: TypographySettingsControls(
-      onReadingSizeChanged: onReadingSizeChanged,
-      onLineHeightChanged: onLineHeightChanged,
-      onReadingFontChanged: onReadingFontChanged,
-      onResetLineHeight: onResetLineHeight,
-      error: error,
-      onRetry: onRetry,
+  Widget build(BuildContext context) => Theme(
+    data: Theme.of(context).copyWith(
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: VisualDensity.standard,
+    ),
+    child: NyxPageScaffold(
+      title: '字体与高亮',
+      body: TypographySettingsControls(
+        onReadingSizeChanged: onReadingSizeChanged,
+        onLineHeightChanged: onLineHeightChanged,
+        onReadingFontChanged: onReadingFontChanged,
+        onResetLineHeight: onResetLineHeight,
+        error: error,
+        onRetry: onRetry,
+      ),
     ),
   );
 }
