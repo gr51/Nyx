@@ -31,8 +31,18 @@ Uint8List editCharacterDocument(CharacterCard draft, {
   for (final entry in _fields(draft).entries) {
     if (previous != null && jsonEncode(previous[entry.key]) == jsonEncode(entry.value)) continue;
     data[entry.key] = entry.value;
-    if (entry.key == 'creator_notes' && data.containsKey('creatorcomment')) {
-      data['creatorcomment'] = entry.value;
+    // 酒馆导出的 V2/V3 卡可能在根层保留 V1 镜像；只同步已经存在的
+    // 已知字段，避免导出时 data 是新值而旧格式读者仍读到编辑前的内容。
+    if (!identical(raw, data) && raw.containsKey(entry.key)) {
+      raw[entry.key] = entry.value;
+    }
+    if (entry.key == 'creator_notes') {
+      if (data.containsKey('creatorcomment')) {
+        data['creatorcomment'] = entry.value;
+      }
+      if (!identical(raw, data) && raw.containsKey('creatorcomment')) {
+        raw['creatorcomment'] = entry.value;
+      }
     }
   }
   final prompt = draft.depthPrompt;
