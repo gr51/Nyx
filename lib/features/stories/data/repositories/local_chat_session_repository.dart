@@ -1,5 +1,4 @@
 // 管理本机独立会话文档、损坏记录警告及按修订号串行发布的完整快照。
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -11,7 +10,8 @@ import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../services/chat_session_file_store.dart';
 import '../services/chat_session_mapper.dart';
-import '../services/chat_session_portrait_resolver.dart';
+import '../services/chat_session_json_publication.dart';
+import '../services/chat_session_json_reader.dart';
 
 final class LocalChatSessionRepository
     implements
@@ -48,57 +48,10 @@ final class LocalChatSessionRepository
   @override
   Future<ChatSessionsLoadResult> loadAll() async {
     try {
-      final documents = await _fileStore.documents(await _documentsDirectory());
-      final root = await _fileStore.root(documents, create: false);
-      if (root == null) {
-        return ChatSessionsLoadResult(sessions: const []);
-      }
-      final sessions = <ChatSessionSnapshot>[];
-      var unreadable = false;
-      await for (final entry in root.list(followLinks: false)) {
-        final name = _fileStore.entryName(entry);
-        // Uncommitted/unknown data is not history and is never removed.
-        if (!name.endsWith('.json')) {
-          continue;
-        }
-        final id = name.substring(0, name.length - 5);
-        if (!ChatSessionMapper.isSafeId(id) || entry is! File) {
-          unreadable = true;
-          continue;
-        }
-        try {
-          // 删除先写回收站再移除文件；读取只等待在途删除，不阻塞原子保存的并发读取。
-          while (true) {
-            final pending = _deletions[_pathKey(entry)];
-            if (pending == null) break;
-            await pending;
-          }
-          await _fileStore.checkRoot(root);
-          if (await _fileStore.childType(root, name) ==
-              FileSystemEntityType.notFound) {
-            continue;
-          }
-          final snapshot = ChatSessionMapper.decode(
-            await _fileStore.read(entry),
-            fileId: id,
-          );
-          sessions.add(await restoreChatSessionPortrait(snapshot, documents));
-        } on ChatSessionFailure {
-          unreadable = true;
-        } on FileSystemException {
-          unreadable = true;
-        }
-      }
-      // A listing/read failure of the directory itself is not partial success.
-      await _fileStore.checkRoot(root);
-      sessions.sort((a, b) {
-        final order = b.updatedAt.compareTo(a.updatedAt);
-        return order == 0 ? a.id.compareTo(b.id) : order;
-      });
-      return ChatSessionsLoadResult(
-        sessions: sessions,
-        hasUnreadableRecords: unreadable,
-      );
+      final store = _fileStore;
+      final documents = await store.documents(await _documentsDirectory());
+      return await ChatSessionJsonReader(store)
+          .loadAll(documents, waitForDeletion: _waitForDeletion);
     } catch (_) {
       throw const ChatSessionFailure(ChatSessionFailureKind.load);
     }
@@ -107,22 +60,13 @@ final class LocalChatSessionRepository
   @override
   Future<void> save(ChatSessionSnapshot snapshot) async {
     try {
-      // Validate and capture everything before the first await.
-      final bytes = ChatSessionMapper.encodeBytes(snapshot);
-      final documents = await _fileStore.documents(await _documentsDirectory());
-      final root = (await _fileStore.root(documents, create: true))!;
-      final destination = _fileStore.sessionFile(root, snapshot.id);
-      await _enqueue(destination, () async {
-        if (!await _shouldPublish(root, snapshot, bytes)) {
-          return;
-        }
-        final pending = await _fileStore.stage(root, snapshot.id, bytes);
-        // Recheck after IO, never overwrite a newly corrupt/foreign main file.
-        if (!await _shouldPublish(root, snapshot, bytes)) {
-          return;
-        }
-        await _fileStore.publish(pending, destination);
-      });
+      // 在首次 await 前验证并捕获文档，避免等待目录时正文被调用方修改。
+      final store = _fileStore;
+      final publication = ChatSessionJsonPublication(store, snapshot);
+      final documents = await store.documents(await _documentsDirectory());
+      final root = (await store.root(documents, create: true))!;
+      final destination = store.sessionFile(root, snapshot.id);
+      await _enqueue(destination, () => publication.publish(root));
     } on ChatSessionFailure {
       rethrow;
     } catch (_) {
@@ -133,25 +77,15 @@ final class LocalChatSessionRepository
   @override
   Future<bool> restoreIfAbsent(ChatSessionSnapshot snapshot) async {
     try {
-      final bytes = ChatSessionMapper.encodeBytes(snapshot);
       final store = _fileStore;
+      final publication = ChatSessionJsonPublication(store, snapshot);
       final documents = await store.documents(await _documentsDirectory());
       final root = (await store.root(documents, create: true))!;
       final destination = store.sessionFile(root, snapshot.id);
-      final name = '${snapshot.id}.json';
-      return await _enqueue(destination, () async {
-        Future<bool> absent() async {
-          await store.checkRoot(root);
-          return await store.childType(root, name) ==
-              FileSystemEntityType.notFound;
-        }
-
-        if (!await absent()) return false;
-        final pending = await store.stage(root, snapshot.id, bytes);
-        if (!await absent()) return false;
-        await store.publish(pending, destination);
-        return true;
-      });
+      return await _enqueue(
+        destination,
+        () => publication.restoreIfAbsent(root),
+      );
     } on ChatSessionFailure {
       rethrow;
     } catch (_) {
@@ -167,36 +101,33 @@ final class LocalChatSessionRepository
   }) async {
     if (!isCurrent() || snapshot.revision != expectedRevision + 1) return false;
     try {
-      final bytes = ChatSessionMapper.encodeBytes(snapshot);
       final store = _fileStore;
+      final publication = ChatSessionJsonPublication(store, snapshot);
       final documents = await store.documents(await _documentsDirectory());
       final root = await store.root(documents, create: false);
       if (root == null || !isCurrent()) return false;
       final destination = store.sessionFile(root, snapshot.id);
-      return await _enqueue(destination, () async {
-        Future<bool> matches() async {
-          if (!isCurrent()) return false;
-          await store.checkRoot(root);
-          final current = ChatSessionMapper.decode(
-            await store.read(destination),
-            fileId: snapshot.id,
-            recoverInterrupted: false,
-          );
-          return isCurrent() &&
-              current.revision == expectedRevision &&
-              current.character.id == snapshot.character.id &&
-              current.createdAt.isAtSameMomentAs(snapshot.createdAt);
-        }
-
-        if (!await matches()) return false;
-        final pending = await store.stage(root, snapshot.id, bytes);
-        if (!await matches()) return false;
-        return store.publishGuarded(pending, destination, isCurrent: isCurrent);
-      });
+      return await _enqueue(
+        destination,
+        () => publication.publishGuarded(
+          root,
+          expectedRevision: expectedRevision,
+          isCurrent: isCurrent,
+        ),
+      );
     } on ChatSessionFailure {
       rethrow;
     } catch (_) {
       throw const ChatSessionFailure(ChatSessionFailureKind.save);
+    }
+  }
+
+  static Future<void> _waitForDeletion(File file) async {
+    // 删除先写回收站再移除文件；普通原子保存不阻塞读取。
+    while (true) {
+      final pending = _deletions[_pathKey(file)];
+      if (pending == null) return;
+      await pending;
     }
   }
 
@@ -302,54 +233,6 @@ final class LocalChatSessionRepository
         payload: ChatSessionMapper.encode(snapshot),
       ),
     );
-  }
-
-  Future<bool> _shouldPublish(
-    Directory root,
-    ChatSessionSnapshot incoming,
-    List<int> bytes,
-  ) async {
-    await _fileStore.checkRoot(root);
-    final name = '${incoming.id}.json';
-    final kind = await _fileStore.childType(root, name);
-    if (kind == FileSystemEntityType.notFound) {
-      return true;
-    }
-    if (kind != FileSystemEntityType.file) {
-      _conflict();
-    }
-    final storedBytes = await _fileStore.read(
-      _fileStore.sessionFile(root, incoming.id),
-    );
-    final current = ChatSessionMapper.decode(
-      storedBytes,
-      fileId: incoming.id,
-      recoverInterrupted: false,
-    );
-    if (current.character.id != incoming.character.id ||
-        !current.createdAt.isAtSameMomentAs(incoming.createdAt)) {
-      _conflict();
-    }
-    if (current.revision > incoming.revision) {
-      return false;
-    }
-    if (current.revision == incoming.revision) {
-      final committed = ChatSessionMapper.encodeBytes(current);
-      if (committed.length != bytes.length) {
-        _conflict();
-      }
-      for (var index = 0; index < bytes.length; index++) {
-        if (committed[index] != bytes[index]) {
-          _conflict();
-        }
-      }
-      // Equal legacy contents still need publication in the current format.
-      // Decode has already checked the exact versioned schema and byte bound.
-      final storedDocument =
-          jsonDecode(utf8.decode(storedBytes)) as Map<String, dynamic>;
-      return storedDocument['version'] != ChatSessionMapper.currentVersion;
-    }
-    return true;
   }
 
   Never _conflict() =>
