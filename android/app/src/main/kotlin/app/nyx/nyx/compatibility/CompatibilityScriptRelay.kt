@@ -1,4 +1,4 @@
-// 只接收受信任宿主 prompt；原生签发请求租约并主动通告超时及文档撤销。
+// 校验受信任宿主的脚本请求，签发原生租约并通过原请求通道回传结果。
 package app.nyx.nyx.compatibility
 
 import android.os.Handler
@@ -18,7 +18,12 @@ internal class CompatibilityScriptRelay(
 ) {
     // 参数只来自原生宿主；在 Resources 接线前，Dart 再做每表面的精确放行。
     private val enabledMethods = CompatibilityScriptProtocol.enabledMethods(enabledMethods)
-    private class Request(val lease: CompatibilityScriptRequestLeases.Lease, val deadline: Runnable, val expiresAt: Long) {
+    private class Request(
+        val lease: CompatibilityScriptRequestLeases.Lease,
+        val deadline: Runnable,
+        val expiresAt: Long,
+        val reply: (String) -> Unit,
+    ) {
         val id get() = lease.frameId
         val requestId get() = lease.requestId
         val revision get() = lease.revision
@@ -33,14 +38,23 @@ internal class CompatibilityScriptRelay(
     private var closed = false
 
     fun accept(url: String, message: String): Boolean {
-        if (closed || !current.scriptsEnabled || !live() || url != current.page || view.url != current.page ||
-            !message.startsWith(current.promptPrefix)) return false
+        if (!hostLive() || url != current.page || view.url != current.page) return false
+        return acceptHostMessage(message, ::replyToPrompt)
+    }
+
+    private fun hostLive() = !closed && current.scriptsEnabled && live()
+
+    // 传输层先验证当前宿主；消息体中的帧 ID 和 URL 只用于核对原生票据。
+    private fun acceptHostMessage(message: String, reply: (String) -> Unit): Boolean {
+        if (!message.startsWith(current.promptPrefix)) return false
         return try {
             val now = SystemClock.elapsedRealtime()
             if (now - windowStart >= 1000) { windowStart = now; windowCount = 0; cancelCount = 0 }
-            val raw = message.substring(current.promptPrefix.length)
-            rejectUnless(raw.length <= CompatibilityScriptProtocol.MAX_BYTES &&
-                raw.toByteArray(Charsets.UTF_8).size <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
+            val prefixLength = current.promptPrefix.length
+            rejectUnless(message.length - prefixLength <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
+            val raw = message.substring(prefixLength)
+            val rawBytes = raw.toByteArray(Charsets.UTF_8).size
+            rejectUnless(rawBytes <= CompatibilityScriptProtocol.MAX_BYTES, "input_too_large")
             var depth = 0; var quoted = false; var escaped = false
             for (char in raw) {
                 if (quoted) {
@@ -58,7 +72,7 @@ internal class CompatibilityScriptRelay(
             CompatibilityScriptProtocol.json(request)
             if (request.optString("kind") == "cancel") {
                 // Cleanup uses a separate bounded admission lane even when all business slots are full.
-                rejectUnless(++cancelCount <= 64 && raw.toByteArray(Charsets.UTF_8).size <= 2048, "busy")
+                rejectUnless(++cancelCount <= 64 && rawBytes <= 2048, "busy")
                 return cancel(request)
             }
             rejectUnless(++windowCount <= 32 && pending.size < CompatibilityScriptProtocol.MAX_PENDING, "busy")
@@ -78,7 +92,7 @@ internal class CompatibilityScriptRelay(
             val requestId = lease.requestId
             val deadline = Runnable { finish(requestId, null, "timeout", "timeout") }
             val expiresAt = now + CompatibilityScriptProtocol.TIMEOUT_MS
-            pending[requestId] = Request(lease, deadline, expiresAt)
+            pending[requestId] = Request(lease, deadline, expiresAt, reply)
             main.postDelayed(deadline, (expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
             val payload = current.scope + identity(lease) + mapOf(
                 "messageIndex" to document.messageIndex, "selection" to document.selection,
@@ -167,9 +181,13 @@ internal class CompatibilityScriptRelay(
             .put("ok", failure == null).put("value", safeValue)
             .put("error", failure ?: JSONObject.NULL)
         try {
-            view.evaluateJavascript("window.__nyxCompatibility.dispatch('scriptResult',JSON.parse(" +
-                compatibilityQuote(CompatibilityScriptProtocol.encode(result)) + "))", null)
-        } catch (_: Exception) { /* Revocation already reached Dart; JS delivery is best effort. */ }
+            request.reply(CompatibilityScriptProtocol.encode(result))
+        } catch (_: Exception) { /* 撤销已通知 Dart；只尝试向仍有效的宿主回传。 */ }
+    }
+
+    private fun replyToPrompt(encoded: String) {
+        view.evaluateJavascript("window.__nyxCompatibility.dispatch('scriptResult',JSON.parse(" +
+            compatibilityQuote(encoded) + "))", null)
     }
 
     fun revoke(code: String = "unavailable", frameId: String? = null) {
