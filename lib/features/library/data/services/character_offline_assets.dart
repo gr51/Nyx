@@ -8,6 +8,7 @@ import 'package:nyx/core/storage/strict_json.dart';
 
 import 'character_offline_font.dart';
 import 'character_offline_image.dart';
+import 'nyxcard_document_codec.dart';
 
 const characterEmbeddedAssetPrefixes = ['embeded://', 'embedded://', '__asset:'];
 const characterOfflinePortraitName = 'portrait.png';
@@ -22,6 +23,11 @@ String? embeddedCharacterAssetPath(String uri) {
 }
 
 Object? characterAssetDeclarations(Map<String, dynamic> root) {
+  // 原生信封的附加 spec 字段不改变根层素材声明的位置。
+  if (root['format'] == nyxCardDocumentFormat &&
+      decodeNyxCardObject(root) is NyxCardDocumentSuccess) {
+    return root['assets'];
+  }
   final data = root['data'];
   return switch (root['spec']) {
     'chara_card_v2' || 'chara_card_v3' => data is Map<String, dynamic>

@@ -5,16 +5,25 @@ import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
+import '../../domain/models/character_import_limits.dart';
 import '../../domain/repositories/character_repository.dart';
 
 enum CharacterField {
-  name('角色名', 1, 160), description('描述', 5), personality('性格', 4),
-  scenario('场景', 4), opening('开场白', 5), system('系统提示词', 5),
-  postHistory('历史后提示词', 4), example('示例对话', 5),
-  depthPrompt('深度提示词', 4), depth('深度', 1, 3),
-  notes('创作者备注', 4), creator('创作者', 1, 160), version('版本', 1, 160);
+  name('角色名', 1, maxCardNameLength),
+  description('描述', 5, maxCardLongFieldLength),
+  personality('性格', 4, maxCardLongFieldLength),
+  scenario('场景', 4),
+  opening('开场白', 5, maxCardLongFieldLength),
+  system('系统提示词', 5),
+  postHistory('历史后提示词', 4),
+  example('示例对话', 5),
+  depthPrompt('深度提示词', 4),
+  depth('深度', 1, 3),
+  notes('创作者备注', 4),
+  creator('创作者', 1, maxCardLabelLength),
+  version('版本', 1, maxCardLabelLength);
 
-  const CharacterField(this.label, this.lines, [this.limit = 65536]);
+  const CharacterField(this.label, this.lines, [this.limit = maxCardFieldLength]);
   final String label;
   final int lines;
   final int limit;
@@ -27,8 +36,16 @@ final class CharacterEditorViewModel extends ChangeNotifier {
       _id = character?.source == TestCharacterSource.imported ? character!.id : newOpaqueId(),
       role = character?.depthPrompt?.role ?? PromptRole.system {
     final name = character?.name ?? '';
+    const copySuffix = ' 副本';
+    final copyNameLength = name.length.clamp(
+      0,
+      maxCardNameLength - copySuffix.length,
+    );
     _initial = [
-      if (character?.source == TestCharacterSource.builtIn) '${name.substring(0, name.length > 157 ? 157 : name.length)} 副本' else name,
+      if (character?.source == TestCharacterSource.builtIn)
+        '${name.substring(0, copyNameLength)}$copySuffix'
+      else
+        name,
       character?.description ?? '', character?.personality ?? '', character?.scenario ?? '',
       character?.openingMessage ?? '', character?.systemPrompt ?? '', character?.postHistoryInstructions ?? '',
       character?.messageExample ?? '', character?.depthPrompt?.prompt ?? '',
@@ -55,6 +72,7 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   TextEditingController _controller(String text) => TextEditingController(text: text)..addListener(_changed);
   void _changed() { if (!_disposed) notifyListeners(); }
   String text(CharacterField field) => fields[field]!.text;
+  bool get supportsDepthPrompt => original?.format != CharacterCardFormat.nyxCard;
 
   bool get hasChanges {
     final initialGreetings = _template?.alternateGreetings ?? const <String>[];
@@ -65,7 +83,7 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   }
 
   void addGreeting() {
-    if (saving || greetings.length >= 128) return;
+    if (saving || greetings.length >= maxCardAlternateGreetings) return;
     greetings.add(_controller(''));
     _changed();
   }
@@ -77,7 +95,11 @@ final class CharacterEditorViewModel extends ChangeNotifier {
     _changed();
   }
 
-  void changeRole(PromptRole value) { role = value; _changed(); }
+  void changeRole(PromptRole value) {
+    if (_disposed || saving || role == value) return;
+    role = value;
+    _changed();
+  }
 
   CharacterCard get value => CharacterCard(
     id: _id, name: text(CharacterField.name).trim(),
@@ -98,14 +120,15 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   );
 
   Future<bool> save() async {
-    if (saving) return false;
+    if (_disposed || saving) return false;
     saving = true;
     error = null;
     _changed();
     try {
       await repository.saveCard(value, original: original);
-      return true;
+      return !_disposed;
     } on CharacterSaveException catch (failure) {
+      if (_disposed) return false;
       error = switch (failure.issue) {
         CharacterSaveIssue.conflict => '角色卡已更改。请重新打开后编辑。',
         CharacterSaveIssue.readOnly => '该角色卡为只读。',
@@ -113,10 +136,13 @@ final class CharacterEditorViewModel extends ChangeNotifier {
         CharacterSaveIssue.unavailable => '无法读取原始角色卡。',
       };
     } on Exception {
+      if (_disposed) return false;
       error = '无法保存角色卡，草稿仍保留。';
     } finally {
-      saving = false;
-      _changed();
+      if (!_disposed) {
+        saving = false;
+        _changed();
+      }
     }
     return false;
   }

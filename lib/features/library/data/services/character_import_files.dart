@@ -17,7 +17,7 @@ final class CharacterImportFiles {
   final PickLocalDocument _pick;
 
   Future<CharacterImportDraft?> pickCard() async {
-    final bytes = await _read(['png', 'json', 'charx']);
+    final bytes = await _read(['png', 'json', 'charx', 'nyxcard']);
     if (bytes == null) return null;
     return prepareCharacterImportPortrait(await compute(_decode, bytes));
   }

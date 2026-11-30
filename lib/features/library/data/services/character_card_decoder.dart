@@ -2,6 +2,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/features/chat_resources/domain/services/resource_compatibility_signals.dart';
@@ -10,6 +11,8 @@ import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
+import 'character_document_fields.dart';
+import 'nyxcard_document_codec.dart';
 import 'png_character_metadata.dart';
 
 CharacterImportDraft decodeCharacterFile(Uint8List bytes) {
@@ -75,7 +78,13 @@ Uint8List _decodeMetadata(Uint8List text) {
 Map<String, dynamic> _jsonObject(Uint8List bytes) {
   if (bytes.length > maxCardDocumentBytes) _tooLarge();
   try {
-    final root = jsonDecode(utf8.decode(bytes));
+    final text = utf8.decode(bytes);
+    _checkRootCardDiscriminators(text);
+    final root = decodeStrictJsonText(
+      text,
+      maxDepth: maxNyxCardDocumentDepth,
+      onlyWhenRootField: (key: 'format', value: nyxCardDocumentFormat),
+    );
     if (root is Map<String, dynamic>) return root;
   } on FormatException {
     _invalidCard();
@@ -83,15 +92,89 @@ Map<String, dynamic> _jsonObject(Uint8List bytes) {
   _invalidCard();
 }
 
+// 格式判别键不可重复；作者扩展内部继续沿用酒馆卡既有的解析规则。
+void _checkRootCardDiscriminators(String text) {
+  final seen = <String>{};
+  var depth = 0;
+  for (var i = 0; i < text.length; i++) {
+    final char = text[i];
+    if (char == '{' || char == '[') {
+      depth++;
+    } else if (char == '}' || char == ']') {
+      depth--;
+    } else if (char == '"') {
+      final start = i;
+      var closed = false;
+      while (++i < text.length) {
+        if (text[i] == r'\') {
+          i++;
+        } else if (text[i] == '"') {
+          closed = true;
+          break;
+        }
+      }
+      if (!closed) throw const FormatException('Unclosed JSON string');
+      if (depth != 1 || i - start > 256) continue;
+      var next = i + 1;
+      while (next < text.length && ' \t\r\n'.contains(text[next])) {
+        next++;
+      }
+      if (next >= text.length || text[next] != ':') continue;
+      final key = jsonDecode(text.substring(start, i + 1));
+      if ((key == 'format' || key == 'spec') && !seen.add(key as String)) {
+        throw const FormatException('Duplicate card discriminator');
+      }
+    }
+  }
+}
+
+/// 已知交换信封优先；额外作者 format 字段只随明确 V2/V3 spec 兼容。
+CharacterCardFormat? characterCardFormatForEnvelope({
+  required bool hasFormat,
+  required Object? format,
+  required bool hasSpec,
+  required Object? spec,
+}) {
+  if (hasFormat) {
+    switch (format) {
+      case nyxCardDocumentFormat:
+        return CharacterCardFormat.nyxCard;
+      case 'nyx.quick-phrases' ||
+          'nyx-resource-catalog' ||
+          'nyx-model-configuration' ||
+          'nyx-model-backup' ||
+          'nyx-backup' ||
+          'tables@1':
+        return null;
+    }
+  }
+  return switch (spec) {
+    'chara_card_v3' => CharacterCardFormat.v3,
+    'chara_card_v2' => CharacterCardFormat.v2,
+    'chara_card_v1' when !hasFormat => CharacterCardFormat.v1,
+    null when !hasFormat && !hasSpec => CharacterCardFormat.v1,
+    _ => null,
+  };
+}
+
 (CharacterCardFormat, Map<String, dynamic>) _cardFields(
   Map<String, dynamic> root,
 ) {
-  final format = switch (root['spec']) {
-    'chara_card_v3' => CharacterCardFormat.v3,
-    'chara_card_v2' => CharacterCardFormat.v2,
-    'chara_card_v1' || null => CharacterCardFormat.v1,
-    _ => throw const CharacterImportException(CharacterImportIssue.unsupported),
-  };
+  final format = characterCardFormatForEnvelope(
+    hasFormat: root.containsKey('format'),
+    format: root['format'],
+    hasSpec: root.containsKey('spec'),
+    spec: root['spec'],
+  );
+  if (format == null) {
+    throw const CharacterImportException(CharacterImportIssue.unsupported);
+  }
+  if (format == CharacterCardFormat.nyxCard) {
+    final result = decodeNyxCardObject(root);
+    if (result is! NyxCardDocumentSuccess) _invalidCard();
+    final card = characterDocumentFields(result.document);
+    return (format, nyxCardNarrativeFields(card));
+  }
   final fields = format == CharacterCardFormat.v1 ? root : root['data'];
   if (fields is! Map<String, dynamic>) _invalidCard();
   if (format == CharacterCardFormat.v1 &&
@@ -101,19 +184,13 @@ Map<String, dynamic> _jsonObject(Uint8List bytes) {
   return (format, fields);
 }
 
-const _maxFieldLength = 64 * 1024;
-// 长篇角色设定与前端开场白单独放宽，文档总大小仍受导入上限约束。
-const _maxLongFieldLength = 512 * 1024;
-const _maxGreetings = 128;
-const _maxGreetingsLength = 512 * 1024;
-
 CharacterCard _mapCard(
   Map<String, dynamic> fields, {
   required String id,
   required CharacterCardFormat format,
 }) {
   final name = _text(fields, 'name').trim();
-  if (name.isEmpty || name.length > 160) _invalidCard();
+  if (name.isEmpty || name.length > maxCardNameLength) _invalidCard();
   final description = _text(fields, 'description');
   final opening = _text(fields, 'first_mes');
   final personality = _text(fields, 'personality');
@@ -130,7 +207,7 @@ CharacterCard _mapCard(
     description,
     opening,
     personality,
-  ].any((text) => text.length > _maxLongFieldLength)) {
+  ].any((text) => text.length > maxCardLongFieldLength)) {
     _tooLarge();
   }
   if ([
@@ -139,16 +216,16 @@ CharacterCard _mapCard(
     postHistory,
     example,
     creatorNotes,
-  ].any((text) => text.length > _maxFieldLength)) {
+  ].any((text) => text.length > maxCardFieldLength)) {
     _tooLarge();
   }
+  final native = format == CharacterCardFormat.nyxCard;
   final tags = fields['tags'];
   final book = fields['character_book'];
   final entries = book is Map<String, dynamic> ? book['entries'] : null;
   final greetings = _greetings(fields['alternate_greetings']);
-  final requiresTavernCompatibility = _requiresTavernCompatibility(
-    fields['extensions'],
-  );
+  final extensions = native ? null : fields['extensions'];
+  final requiresTavernCompatibility = _requiresTavernCompatibility(extensions);
   return CharacterCard(
     id: id,
     name: name,
@@ -160,12 +237,9 @@ CharacterCard _mapCard(
     postHistoryInstructions: postHistory,
     messageExample: example,
     alternateGreetings: greetings,
-    depthPrompt: _depthPrompt(fields['extensions']),
-    hasEmbeddedScripts: _hasEmbeddedScripts(
-      fields['extensions'],
-      opening: opening,
-      greetings: greetings,
-    ),
+    depthPrompt: _depthPrompt(extensions),
+    hasEmbeddedScripts: !native &&
+        _hasEmbeddedScripts(extensions, opening: opening, greetings: greetings),
     runtimeProtocol: requiresTavernCompatibility
         ? CharacterCardRuntimeProtocol.tavernCompatibility
         : CharacterCardRuntimeProtocol.nyxNative,
@@ -240,7 +314,9 @@ String _label(Object? value) {
     num() => '$value',
     _ => '',
   };
-  return text.length > 160 ? text.substring(0, 160) : text;
+  return text.length > maxCardLabelLength
+      ? text.substring(0, maxCardLabelLength)
+      : text;
 }
 
 /// An array is expected; a lone string is accepted as a single greeting.
@@ -258,9 +334,9 @@ List<String> _greetings(Object? value) {
       continue;
     }
     length += greeting.length;
-    if (greeting.length > _maxLongFieldLength ||
-        length > _maxGreetingsLength ||
-        greetings.length == _maxGreetings) {
+    if (greeting.length > maxCardLongFieldLength ||
+        length > maxCardGreetingsLength ||
+        greetings.length == maxCardAlternateGreetings) {
       _tooLarge();
     }
     greetings.add(greeting);
@@ -275,7 +351,7 @@ CharacterDepthPrompt? _depthPrompt(Object? extensions) {
   if (value is! Map<String, dynamic>) return null;
   final prompt = value['prompt'];
   if (prompt is! String || prompt.trim().isEmpty) return null;
-  if (prompt.length > _maxFieldLength) _tooLarge();
+  if (prompt.length > maxCardFieldLength) _tooLarge();
   final rawDepth = value['depth'];
   final depth = switch (rawDepth) {
     num() when rawDepth.isFinite => rawDepth.toInt(),

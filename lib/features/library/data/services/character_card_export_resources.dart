@@ -8,7 +8,6 @@ const charxPortraitPath = 'assets/icon/image/main.png';
 const characterResourceLocationFields = {'uri', 'url', 'path', 'src', 'href'};
 const _defaultPortraitUri = 'ccdefault:';
 final _embeddedScheme = characterEmbeddedAssetPrefixes.map(RegExp.escape).join('|');
-final _embeddedUri = RegExp(_embeddedScheme, caseSensitive: false);
 const _referenceTail = r'''[^\s"'<>()\[\]{},;]*''';
 final _embeddedReference = RegExp(
   '(?:$_embeddedScheme)$_referenceTail',
@@ -206,7 +205,6 @@ void _requirePortableReferences(
 
   if (value is Map<String, Object?>) {
     for (final entry in value.entries) {
-      if (_embeddedUri.hasMatch(entry.key)) _unsupported();
       _requirePortableReferences(
         entry.value,
         packaged,

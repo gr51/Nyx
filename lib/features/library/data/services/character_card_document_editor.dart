@@ -7,6 +7,8 @@ import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../../domain/repositories/character_repository.dart';
 
+import 'character_document_fields.dart';
+
 bool sameEditableCharacter(CharacterCard a, CharacterCard b) =>
     jsonEncode(_fields(a)) == jsonEncode(_fields(b)) &&
     a.depthPrompt == b.depthPrompt;
@@ -15,7 +17,8 @@ Uint8List editCharacterDocument(CharacterCard draft, {
   Uint8List? source,
   CharacterCard? baseline,
 }) {
-  if (draft.creator.length > 160 || draft.characterVersion.length > 160 ||
+  if (draft.creator.length > maxCardLabelLength ||
+      draft.characterVersion.length > maxCardLabelLength ||
       draft.alternateGreetings.any((text) => text.isNotEmpty && text.trim().isEmpty) ||
       (draft.depthPrompt != null && (draft.depthPrompt!.depth < 0 ||
           draft.depthPrompt!.depth > CharacterDepthPrompt.maxDepth))) {
@@ -24,29 +27,36 @@ Uint8List editCharacterDocument(CharacterCard draft, {
   final raw = source == null
       ? <String, dynamic>{'spec': 'chara_card_v3', 'spec_version': '3.0', 'data': <String, dynamic>{}}
       : jsonDecode(utf8.decode(source)) as Map<String, dynamic>;
-  final data = baseline?.format == CharacterCardFormat.v1
-      ? raw
-      : raw['data'] as Map<String, dynamic>;
+  final native = isNyxCardDocument(raw);
+  final prompt = draft.depthPrompt;
+  if (native && prompt != null) {
+    throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+  }
+  final data = characterDocumentFields(raw);
+  final mirrorTavernRoot = !native && !identical(raw, data);
   final previous = baseline == null ? null : _fields(baseline);
-  for (final entry in _fields(draft).entries) {
-    if (previous != null && jsonEncode(previous[entry.key]) == jsonEncode(entry.value)) continue;
+  final draftFields = _fields(draft);
+  final editableFields = native ? nyxCardNarrativeFields(draftFields) : draftFields;
+  for (final entry in editableFields.entries) {
+    if (previous != null &&
+        jsonEncode(previous[entry.key]) == jsonEncode(entry.value)) {
+      continue;
+    }
     data[entry.key] = entry.value;
-    // 酒馆导出的 V2/V3 卡可能在根层保留 V1 镜像；只同步已经存在的
-    // 已知字段，避免导出时 data 是新值而旧格式读者仍读到编辑前的内容。
-    if (!identical(raw, data) && raw.containsKey(entry.key)) {
+    // 酒馆 V2/V3 卡的旧格式镜像只同步已经存在的字段。
+    if (mirrorTavernRoot && raw.containsKey(entry.key)) {
       raw[entry.key] = entry.value;
     }
-    if (entry.key == 'creator_notes') {
+    if (!native && entry.key == 'creator_notes') {
       if (data.containsKey('creatorcomment')) {
         data['creatorcomment'] = entry.value;
       }
-      if (!identical(raw, data) && raw.containsKey('creatorcomment')) {
+      if (mirrorTavernRoot && raw.containsKey('creatorcomment')) {
         raw['creatorcomment'] = entry.value;
       }
     }
   }
-  final prompt = draft.depthPrompt;
-  if (prompt != baseline?.depthPrompt) {
+  if (!native && prompt != baseline?.depthPrompt) {
     final rawExtensions = data['extensions'];
     if (rawExtensions != null && rawExtensions is! Map<String, dynamic>) {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);

@@ -1,0 +1,271 @@
+// 解码有总节点预算的只读 HUD，记录有界结构化诊断，并独立校验原生卡规则动作。
+import '../../domain/models/nyx_card_native_blueprint.dart';
+import '../../../rules/data/mappers/rule_pack_codec.dart';
+import '../../../rules/domain/models/rule_definition.dart';
+import 'nyxcard_document_codec.dart';
+
+NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
+  NyxCardDocumentSuccess envelope,
+) {
+  final card = envelope.document['card'] as Map<String, Object?>;
+  final native = card['native'];
+  final diagnostics = _HudDiagnostics();
+  if (native is! Map<String, Object?>) {
+    if (card.containsKey('native')) {
+      diagnostics.add(
+        NyxCardStatusHudDiagnosticCode.invalidContainer,
+        'card.native',
+        '原生配置必须是对象，未读取状态 HUD',
+      );
+    }
+    return NyxCardNativeBlueprint(
+      const [],
+      statusHudDiagnostics: diagnostics.items,
+    );
+  }
+  final hud = native.containsKey('statusHud')
+      ? _decodeHudItems(
+          native['statusHud'],
+          budget: _HudDecodeBudget(),
+          seen: <String>{},
+          allowGroups: true,
+          diagnostics: diagnostics,
+          path: 'card.native.statusHud',
+        )
+      : const <NyxCardStatusHudItem>[];
+  if (native['rulePack'] == null) {
+    return NyxCardNativeBlueprint(
+      hud,
+      statusHudDiagnostics: diagnostics.items,
+    );
+  }
+  final raw = native['rulePack'];
+  if (raw is! Map<String, Object?>) {
+    throw const FormatException('原生角色卡规则格式无效');
+  }
+  final pack = RulePackCodec.fromJson(raw);
+  if (pack.rules.length > 128 ||
+      pack.variableSchema.fields.length > 128 ||
+      pack.migrations.isNotEmpty) {
+    throw const FormatException('原生角色卡规则超出支持范围');
+  }
+  for (final rule in pack.rules) {
+    if ((rule.trigger != RuleTriggerEvent.beforeSend &&
+            rule.trigger != RuleTriggerEvent.afterReply) ||
+        rule.conditions.length > 32 ||
+        rule.actions.length > 32 ||
+        rule.actions.any((action) =>
+            !action.writesVariable &&
+            action.type != RuleActionType.emitPromptContribution) ||
+        (rule.trigger == RuleTriggerEvent.afterReply &&
+            rule.actions.any((action) => !action.writesVariable))) {
+      throw const FormatException('原生角色卡规则使用了尚未支持的事件或动作');
+    }
+  }
+  pack.validate();
+  return NyxCardNativeBlueprint(
+    hud,
+    rulePack: pack,
+    statusHudDiagnostics: diagnostics.items,
+  );
+}
+
+/// 旧 value/bar/badge 项沿用默认值；坏项独立跳过，拒绝嵌套分组。
+/// 沿用 24 个被检查节点的预算（含坏项）；达到上限时记录首个未读取位置。
+List<NyxCardStatusHudItem> _decodeHudItems(
+  Object? raw, {
+  required _HudDecodeBudget budget,
+  required Set<String> seen,
+  required bool allowGroups,
+  required _HudDiagnostics diagnostics,
+  required String path,
+}) {
+  if (raw is! List<Object?>) {
+    diagnostics.add(
+      NyxCardStatusHudDiagnosticCode.invalidContainer,
+      path,
+      '状态 HUD 项必须是数组',
+    );
+    return const [];
+  }
+  final items = <NyxCardStatusHudItem>[];
+  for (var index = 0; index < raw.length; index++) {
+    final nodePath = '$path[$index]';
+    if (budget.remaining <= 0) {
+      diagnostics.add(
+        NyxCardStatusHudDiagnosticCode.nodeLimitReached,
+        nodePath,
+        '状态 HUD 达到 24 个节点的读取上限，此位置及后续项未读取',
+      );
+      break;
+    }
+    budget.remaining--;
+    final node = raw[index];
+    if (node is! Map<String, Object?>) {
+      diagnostics.add(
+        NyxCardStatusHudDiagnosticCode.invalidNode,
+        nodePath,
+        '状态 HUD 节点必须是对象',
+      );
+      continue;
+    }
+    final candidateKeys = Set<String>.of(seen);
+    try {
+      final key = node['key'];
+      final label = node['label'];
+      final kind = node.containsKey('kind')
+          ? NyxCardStatusHudItemKind.tryParse(node['kind'])
+          : NyxCardStatusHudItemKind.value;
+      if (kind == null) {
+        diagnostics.add(
+          NyxCardStatusHudDiagnosticCode.unsupportedKind,
+          '$nodePath.kind',
+          '不支持此状态 HUD 节点类型',
+        );
+        continue;
+      }
+      if (key is! String || !NyxCardStatusHudItem.isValidKey(key)) {
+        diagnostics.add(
+          NyxCardStatusHudDiagnosticCode.invalidKey,
+          '$nodePath.key',
+          '状态 HUD 节点键无效',
+        );
+        continue;
+      }
+      if (!candidateKeys.add(key)) {
+        diagnostics.add(
+          NyxCardStatusHudDiagnosticCode.duplicateKey,
+          '$nodePath.key',
+          '状态 HUD 节点键重复',
+        );
+        continue;
+      }
+      if (!allowGroups && kind == NyxCardStatusHudItemKind.group) {
+        diagnostics.add(
+          NyxCardStatusHudDiagnosticCode.nestedGroup,
+          nodePath,
+          '状态 HUD 分组仅支持一层',
+        );
+        continue;
+      }
+      if (label is! String) {
+        diagnostics.add(
+          NyxCardStatusHudDiagnosticCode.invalidItem,
+          '$nodePath.label',
+          '状态 HUD 标签必须是文本',
+        );
+        continue;
+      }
+      final min = _optionalNumber(node, 'min');
+      final max = _optionalNumber(node, 'max');
+      final condition = _optionalText(node, 'visibleWhen');
+      final template = _optionalText(node, 'template');
+      final layout = switch (node['layout']) {
+        null when !node.containsKey('layout') => NyxCardStatusHudLayout.column,
+        'column' => NyxCardStatusHudLayout.column,
+        'wrap' => NyxCardStatusHudLayout.wrap,
+        _ => throw const FormatException('NyxCard 状态分组布局无效'),
+      };
+      final children = node['children'];
+      if ((node.containsKey('children') ||
+              kind == NyxCardStatusHudItemKind.group) &&
+          children is! List<Object?>) {
+        throw const FormatException('NyxCard 状态分组子项无效');
+      }
+      if (kind != NyxCardStatusHudItemKind.group && children is List<Object?> &&
+          children.isNotEmpty) {
+        throw const FormatException('NyxCard 状态叶项不能包含子项');
+      }
+      final item = NyxCardStatusHudItem(
+        key: key,
+        label: label,
+        kind: kind,
+        min: min,
+        max: max,
+        visibleWhen: condition,
+        template: template,
+        format: _decodeFormat(node),
+        layout: layout,
+        collapsible: _optionalBool(node, 'collapsible', false),
+        initiallyExpanded: _optionalBool(node, 'initiallyExpanded', true),
+        children: kind == NyxCardStatusHudItemKind.group
+            ? _decodeHudItems(
+                children,
+                budget: budget,
+                seen: candidateKeys,
+                allowGroups: false,
+                diagnostics: diagnostics,
+                path: '$nodePath.children',
+              )
+            : const [],
+      );
+      items.add(item);
+      seen.addAll(candidateKeys);
+    } on FormatException catch (error) {
+      // 构造器及字段解码器仅给出固定原因，不把卡内原始值拼入诊断。
+      diagnostics.add(
+        NyxCardStatusHudDiagnosticCode.invalidItem,
+        nodePath,
+        '${error.message}',
+      );
+    }
+  }
+  return items;
+}
+
+NyxCardStatusHudFormat? _decodeFormat(Map<String, Object?> node) {
+  if (!node.containsKey('format')) return null;
+  final raw = node['format'];
+  if (raw is! Map<String, Object?>) {
+    throw const FormatException('NyxCard 状态数值格式无效');
+  }
+  final digits = raw['decimalPlaces'];
+  if (raw.containsKey('decimalPlaces') && digits is! int) {
+    throw const FormatException('NyxCard 状态小数位数无效');
+  }
+  return NyxCardStatusHudFormat(
+    decimalPlaces: digits as int?,
+    prefix: _optionalText(raw, 'prefix') ?? '',
+    suffix: _optionalText(raw, 'suffix') ?? '',
+  );
+}
+
+String? _optionalText(Map<String, Object?> node, String key) {
+  if (!node.containsKey(key)) return null;
+  final value = node[key];
+  if (value is! String) throw const FormatException('NyxCard 状态文本无效');
+  return value;
+}
+
+double? _optionalNumber(Map<String, Object?> node, String key) {
+  if (!node.containsKey(key)) return null;
+  final value = node[key];
+  if (value is! num || !value.isFinite) {
+    throw const FormatException('NyxCard 状态范围无效');
+  }
+  return value.toDouble();
+}
+
+bool _optionalBool(Map<String, Object?> node, String key, bool fallback) {
+  if (!node.containsKey(key)) return fallback;
+  final value = node[key];
+  if (value is! bool) throw const FormatException('NyxCard 状态展开设置无效');
+  return value;
+}
+
+final class _HudDiagnostics {
+  final items = <NyxCardStatusHudDiagnostic>[];
+
+  void add(NyxCardStatusHudDiagnosticCode code, String path, String message) {
+    if (items.length >= NyxCardNativeBlueprint.maxStatusHudDiagnostics) return;
+    items.add(NyxCardStatusHudDiagnostic(
+      code: code,
+      path: path,
+      message: message,
+    ));
+  }
+}
+
+final class _HudDecodeBudget {
+  int remaining = NyxCardNativeBlueprint.maxStatusHudItems;
+}

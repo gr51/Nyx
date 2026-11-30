@@ -5,12 +5,14 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:nyx/core/platform/bounded_raster_image.dart';
 
+import '../../domain/models/character_card.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_archive_reader.dart';
 import 'character_card_decoder.dart';
 import 'character_offline_assets.dart';
 import 'character_offline_image.dart';
+import 'nyxcard_package_codec.dart';
 
 export 'character_offline_assets.dart' show characterEmbeddedAssetPrefixes;
 
@@ -34,6 +36,14 @@ CharacterImportDraft decodeCharacterArchive(Uint8List bytes) {
       document,
       id: 'import-${sha256.convert(bytes)}',
     );
+    // 只按已校验的 v1 信封区分原生 ZIP 与 CHARX，不依赖文件名或 MIME。
+    if (card.format == CharacterCardFormat.nyxCard) {
+      return decodeNyxCardPackage(
+        archive: archive,
+        sourceDocument: document,
+        card: card,
+      );
+    }
     final root = jsonDecode(utf8.decode(document)) as Map<String, dynamic>;
     final declarations = characterAssetDeclarations(root);
     final portrait = _portrait(declarations, archive);

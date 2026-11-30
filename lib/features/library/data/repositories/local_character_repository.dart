@@ -19,11 +19,16 @@ import '../../domain/models/character_import_limits.dart';
 import '../../domain/models/character_organization.dart';
 import '../../domain/repositories/character_repository.dart';
 import '../../domain/repositories/character_variable_repository.dart';
+import '../services/character_document_fields.dart';
 import '../services/character_card_decoder.dart';
 import '../services/character_variable_document_owner.dart';
 import '../services/character_card_document_editor.dart';
 import '../services/character_card_encoder.dart';
 import '../services/character_card_package_encoder.dart';
+import '../services/nyxcard_package_codec.dart';
+import '../services/nyxcard_document_codec.dart';
+import '../services/nyx_card_native_codec.dart';
+import '../../domain/models/nyx_card_native_blueprint.dart';
 import '../services/character_offline_assets.dart';
 import '../services/character_offline_image.dart';
 import '../services/character_organization_mapper.dart';
@@ -36,6 +41,7 @@ final class LocalCharacterRepository
         CharacterFormatExportRepository,
         CharacterOfflineAssetRepository,
         CharacterPublicDataRepository,
+        CharacterNativeBlueprintRepository,
         CharacterVariableRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
@@ -153,11 +159,24 @@ final class LocalCharacterRepository
         CharacterExportIssue.missingPortrait,
       );
     }
+    final native = card.format == CharacterCardFormat.nyxCard;
+    final nativePackage = native && format == CharacterExportFormat.json;
     final (source, portrait, offlineAssets) = imported
-        ? await _readExportSource(card.id, format: format)
+        ? await _readExportSource(
+            card.id,
+            format: format,
+            nativePackage: nativePackage,
+          )
         : (null, null, const <String, Uint8List>{});
     final document = format == CharacterExportFormat.json
-        ? encodeCharacterCardExport(card, sourceDocument: source)
+        ? native
+              ? await encodeNyxCardPackageExport(
+                  card,
+                  sourceDocument: source,
+                  portraitBytes: portrait,
+                  offlineAssets: offlineAssets,
+                )
+              : encodeCharacterCardExport(card, sourceDocument: source)
         : await encodeCharacterCardPackageExport(
             card,
             sourceDocument: source,
@@ -168,11 +187,13 @@ final class LocalCharacterRepository
     try {
       final result = await _saveDocument(
         suggestedName: document.suggestedName,
-        mimeType: switch (format) {
-          CharacterExportFormat.json => 'application/json',
-          CharacterExportFormat.png => 'image/png',
-          CharacterExportFormat.charx => 'application/octet-stream',
-        },
+        mimeType: nativePackage
+            ? 'application/zip'
+            : switch (format) {
+                CharacterExportFormat.json => 'application/json',
+                CharacterExportFormat.png => 'image/png',
+                CharacterExportFormat.charx => 'application/octet-stream',
+              },
         bytes: document.bytes,
       );
       return switch (result) {
@@ -193,6 +214,7 @@ final class LocalCharacterRepository
   Future<(Uint8List, Uint8List?, Map<String, Uint8List>)> _readExportSource(
     String id, {
     required CharacterExportFormat format,
+    bool nativePackage = false,
   }) async {
     if (!_validId(id)) {
       throw const CharacterExportException(CharacterExportIssue.invalidCard);
@@ -211,10 +233,10 @@ final class LocalCharacterRepository
             CharacterExportIssue.missingSource,
           );
         }
-        final portrait = format == CharacterExportFormat.json
+        final portrait = format == CharacterExportFormat.json && !nativePackage
             ? null
             : await _readExportPortrait(directory);
-        final offlineAssets = format == CharacterExportFormat.charx
+        final offlineAssets = format == CharacterExportFormat.charx || nativePackage
             ? await _readExportOfflineAssets(directory, bytes)
             : const <String, Uint8List>{};
         return (bytes, portrait, offlineAssets);
@@ -358,6 +380,34 @@ final class LocalCharacterRepository
           data: data,
         );
         return data;
+      });
+    } on DocumentTooLargeException {
+      return null;
+    } on CharacterExportException {
+      return null;
+    } on FileSystemException {
+      return null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  @override
+  Future<NyxCardNativeBlueprint?> loadNativeBlueprint(
+    String characterId,
+  ) async {
+    if (!_validId(characterId)) return null;
+    try {
+      return await _exclusive(characterId, (directory) async {
+        if (await _type(directory) != FileSystemEntityType.directory ||
+            (await _removalState(directory))?.single == 49) {
+          return null;
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return null;
+        final envelope = decodeNyxCardDocument(source);
+        if (envelope is! NyxCardDocumentSuccess) return null;
+        return decodeNyxCardNativeBlueprint(envelope);
       });
     } on DocumentTooLargeException {
       return null;
@@ -544,80 +594,223 @@ final class LocalCharacterRepository
     },
   );
 
+  /// 导入卡和本地新建卡都按原 ID 恢复；已有记录在角色锁内比较完整文档。
   @override
   Future<SavedCharacter> restoreCard(
     String id,
-    Uint8List sourceDocument,
-  ) async {
-    if (_createdId.stringMatch(id) != id) {
+    Uint8List sourceDocument, {
+    Uint8List? portraitBytes,
+    Map<String, Uint8List> offlineAssets = const {},
+  }) async {
+    if (!_validId(id)) {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
     }
-    // 冻结调用方快照，所有校验都在更改删除标记之前完成。
     final snapshot = Uint8List.fromList(sourceDocument);
-    final card = decodeCharacterDocument(snapshot, id: id);
-    final expected = _restorableDocument(snapshot, card);
-    if (expected.containsKey('id') && expected['id'] != id) {
+    final portrait = portraitBytes == null
+        ? null
+        : Uint8List.fromList(portraitBytes);
+    final assets = {
+      for (final entry in offlineAssets.entries)
+        entry.key: Uint8List.fromList(entry.value),
+    };
+    if (portrait != null &&
+        (portrait.length > maxCardFileBytes ||
+            !isStaticCharacterOfflineImage(_portraitFileName, portrait))) {
       throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
     }
+    if (assets.isNotEmpty) {
+      try {
+        CharacterOfflineAssetDocument.encode(assets, snapshot);
+      } on FormatException {
+        throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+      }
+    }
+    final card = decodeCharacterDocument(snapshot, id: id);
+    // 本地身份由仓储参数绑定；根 id 是作者文档的一部分，参与完整比较。
+    final expected = _restoreJson(snapshot);
     try {
       return await _exclusive(id, (directory) async {
-        if (await _type(directory) == FileSystemEntityType.directory) {
-          final state = await _removalState(directory);
-          final source = await _readRequiredSource(directory);
-          final current = decodeCharacterDocument(source, id: id);
-          if (!_sameRestoreJson(
-            expected,
-            _restorableDocument(source, current),
-          )) {
-            throw const CharacterSaveException(CharacterSaveIssue.conflict);
-          }
-          final result = await _withPortrait(current, directory);
-          final removed = state?.single == 49;
-          if (removed) {
-            await _removalFile(directory)
-                .replace(expected: state, next: Uint8List.fromList([48]));
-          }
-          return (card: result, added: removed);
-        }
-        final root = await _root();
-        final staging = await root.createTemp('.restore-');
-        try {
-          await _storage(staging).replace(
-            expected: null,
-            next: CharacterVariableDocument.prepareImport(snapshot, id),
+        if (await _type(directory) == FileSystemEntityType.notFound) {
+          return _restoreMissingCard(
+            directory,
+            card,
+            snapshot,
+            portrait,
+            assets,
           );
-          if (await _type(directory) != FileSystemEntityType.notFound) {
-            throw const CharacterSaveException(CharacterSaveIssue.conflict);
-          }
-          await staging.rename(directory.path);
-        } finally {
-          if (await _type(staging) == FileSystemEntityType.directory) {
-            await staging.delete(recursive: true);
-          }
         }
-        return (card: card, added: true);
+        final state = await _removalState(directory);
+        final source = await _readRequiredSource(directory);
+        final current = decodeCharacterDocument(source, id: id);
+        if (!_sameRestoreDocument(expected, _restoreJson(source))) {
+          throw const CharacterSaveException(CharacterSaveIssue.conflict);
+        }
+        final result = await _withPortrait(current, directory);
+        final removed = state?.single == 49;
+        if (removed) {
+          await _restoreVisibility(directory, source, state);
+        } else {
+          await _checkRestoreSource(directory, source, state);
+        }
+        return (card: result, added: removed);
       });
     } on DocumentConflictException {
       throw const CharacterSaveException(CharacterSaveIssue.conflict);
     }
   }
 
-  // 软删除会更新内部变量写入围栏；比较快照时只忽略该内部元数据，
-  // 角色字段、公开变量、未知扩展和素材声明都必须完整匹配。
-  static Map<String, dynamic> _restorableDocument(
+  // 准备工作完成后重新核对整份源字节及删除状态，拒绝过期快照发布。
+  Future<void> _checkRestoreSource(
+    Directory directory,
     Uint8List source,
-    CharacterCard card,
-  ) {
-    final raw = jsonDecode(utf8.decode(source)) as Map<String, dynamic>;
-    final fields = card.format == CharacterCardFormat.v1
-        ? raw
-        : raw['data'] as Map<String, dynamic>;
-    final extensions = fields['extensions'];
-    if (extensions is Map<String, dynamic>) {
-      extensions.remove(CharacterVariableDocument.metadataKey);
-      if (extensions.isEmpty) fields.remove('extensions');
+    Uint8List? state,
+  ) async {
+    final currentState = await _removalState(directory);
+    if (state == null
+        ? currentState != null
+        : !_sameDocumentBytes(currentState, state)) {
+      throw const DocumentConflictException();
     }
-    return raw;
+    if (!_sameDocumentBytes(await _storage(directory).read(), source)) {
+      throw const DocumentConflictException();
+    }
+  }
+
+  Future<void> _restoreVisibility(
+    Directory directory,
+    Uint8List source,
+    Uint8List? state,
+  ) async {
+    final staging = await directory.createTemp('.restore-visibility-');
+    try {
+      final pending = File.fromUri(staging.uri.resolve(removalFileName));
+      await pending.writeAsBytes(const [48], flush: true);
+      await _checkDirectory(await _root());
+      await _checkDirectory(directory);
+      await _checkDirectory(staging);
+      if (await FileSystemEntity.type(pending.path, followLinks: false) !=
+          FileSystemEntityType.file) {
+        throw const FileSystemException('Invalid staged removal state');
+      }
+      // 角色锁内最后一次异步读取即为完整文档比对，随后直接提交重命名。
+      await _checkRestoreSource(directory, source, state);
+      await pending.rename(File.fromUri(
+        directory.uri.resolve(removalFileName),
+      ).path);
+    } finally {
+      if (await _type(staging) == FileSystemEntityType.directory) {
+        await staging.delete(recursive: true);
+      }
+    }
+  }
+
+  Future<SavedCharacter> _restoreMissingCard(
+    Directory directory,
+    CharacterCard card,
+    Uint8List snapshot,
+    Uint8List? portrait,
+    Map<String, Uint8List> assets,
+  ) async {
+    final restoredPortrait = portrait ??
+        (_importId.stringMatch(card.id) == card.id
+            ? decodeCharacterFile(snapshot).portraitBytes
+            : null);
+    final root = await _root();
+    final staging = await root.createTemp('.restore-');
+    try {
+      await _storage(staging).replace(
+        expected: null,
+        // 缺失记录是新的变量所有者，旧快照的代次和操作回执不得复活。
+        next: CharacterVariableDocument.prepareImport(
+          CharacterVariableDocument.fenceForRemoval(snapshot, card.id),
+          card.id,
+        ),
+      );
+      if (restoredPortrait != null) {
+        await _portrait(staging).writeAsBytes(restoredPortrait, flush: true);
+      }
+      if (assets.isNotEmpty) {
+        await _persistOfflineAssets(staging, snapshot, assets);
+      }
+      if (await _type(directory) != FileSystemEntityType.notFound) {
+        throw const CharacterSaveException(CharacterSaveIssue.conflict);
+      }
+      await staging.rename(directory.path);
+    } finally {
+      if (await _type(staging) == FileSystemEntityType.directory) {
+        await staging.delete(recursive: true);
+      }
+    }
+    return (
+      card: restoredPortrait == null
+          ? card
+          : card.withPortraitPath(_portrait(directory).path),
+      added: true,
+    );
+  }
+
+  static Map<String, dynamic> _restoreJson(Uint8List source) =>
+      jsonDecode(utf8.decode(source)) as Map<String, dynamic>;
+
+  static bool _sameRestoreDocument(
+    Map<String, dynamic> expected,
+    Map<String, dynamic> actual,
+  ) => _sameRestoreJson(
+    _restoreComparisonDocument(expected, actual),
+    _restoreComparisonDocument(actual, expected),
+  );
+
+  // 从原始完整信封创建比较副本，只忽略正文层的内部变量围栏。
+  // extensions 的缺失、null 与空对象仅在移除围栏确实产生空对象时兼容。
+  static Map<String, dynamic> _restoreComparisonDocument(
+    Map<String, dynamic> document,
+    Map<String, dynamic> otherDocument,
+  ) {
+    final fields = characterDocumentFields(document);
+    final extensions = fields['extensions'];
+    if (extensions is! Map<String, dynamic> ||
+        !extensions.containsKey(CharacterVariableDocument.metadataKey)) {
+      return document;
+    }
+    final metadata = extensions[CharacterVariableDocument.metadataKey];
+    if (metadata is! Map<String, dynamic>) return document;
+    final comparisonMetadata = Map<String, dynamic>.of(metadata);
+    // 删除会刷新代次，缺失记录重建会重置回执；未知围栏成员仍逐项比较。
+    for (final key in const [
+      'version',
+      'ownerId',
+      'generation',
+      'revision',
+      'receipts',
+    ]) {
+      comparisonMetadata.remove(key);
+    }
+    final otherFields = characterDocumentFields(otherDocument);
+    final comparisonFields = Map<String, dynamic>.of(fields);
+    final comparisonExtensions = Map<String, dynamic>.of(extensions);
+    if (comparisonMetadata.isEmpty) {
+      comparisonExtensions.remove(CharacterVariableDocument.metadataKey);
+    } else {
+      comparisonExtensions[CharacterVariableDocument.metadataKey] =
+          comparisonMetadata;
+    }
+    comparisonFields['extensions'] = comparisonExtensions;
+    if (comparisonExtensions.isEmpty && otherFields['extensions'] == null) {
+      if (otherFields.containsKey('extensions')) {
+        comparisonFields['extensions'] = null;
+      } else {
+        comparisonFields.remove('extensions');
+      }
+    }
+    if (identical(fields, document)) return comparisonFields;
+    // 不让根层镜像、未知 data/card 字段或其他信封成员被正文投影覆盖。
+    return {
+      ...document,
+      if (document['format'] == 'nyxcard')
+        'card': comparisonFields
+      else
+        'data': comparisonFields,
+    };
   }
 
   static bool _sameRestoreJson(Object? a, Object? b) {
@@ -661,7 +854,25 @@ final class LocalCharacterRepository
           category: TrashItemCategory.character,
           originalId: id,
           title: card.name,
-          payload: jsonDecode(utf8.decode(source)) as Map<String, Object?>,
+          payload: {
+            'format': 'nyx-character-trash',
+            'version': 1,
+            'characterId': id,
+            // 完整作者文档单独存放，不持久传播内部变量代次与操作回执。
+            'document': _restoreComparisonDocument(
+              _restoreJson(source),
+              const <String, dynamic>{},
+            ),
+            // 回收站是 JSON 快照；托管文件以字节编码纳入同一受限 payload。
+            if (await _readExportPortrait(directory) case final portrait?)
+              'portrait': base64Encode(portrait),
+            if (await _readExportOfflineAssets(directory, source)
+                case final assets when assets.isNotEmpty)
+              'offlineAssets': {
+                for (final entry in assets.entries)
+                  entry.key: base64Encode(entry.value),
+              },
+          },
         ),
       );
     }
@@ -690,7 +901,17 @@ final class LocalCharacterRepository
       if (entity is! Directory) continue;
       final id = entity.uri.pathSegments.lastWhere((part) => part.isNotEmpty);
       if (!_validId(id)) continue;
-      await withAvailableImported(id, cards.add);
+      try {
+        await withAvailableImported(id, cards.add);
+      } on CharacterImportException {
+        continue;
+      } on DocumentTooLargeException {
+        continue;
+      } on FileSystemException {
+        continue;
+      } on FormatException {
+        continue;
+      }
     }
     cards.sort((a, b) {
       final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -853,6 +1074,8 @@ final class _PublicDataCacheEntry {
 Map<String, Object?>? _extractPublicData(Uint8List source) {
   final root = jsonDecode(utf8.decode(source));
   if (root is! Map<String, dynamic>) return null;
+  // 原生叙事卡不把保留扩展提供给酒馆脚本、正则和世界书适配器。
+  if (root['format'] == 'nyxcard') return const {};
   final spec = root['spec'];
   final fields = (spec == 'chara_card_v2' || spec == 'chara_card_v3')
       ? root['data']

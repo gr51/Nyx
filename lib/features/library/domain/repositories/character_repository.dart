@@ -5,6 +5,7 @@ import '../models/character_card.dart';
 import '../models/character_export.dart';
 import '../models/character_import_draft.dart';
 import '../models/character_organization.dart';
+import '../models/nyx_card_native_blueprint.dart';
 
 abstract interface class CharacterRepository {
   Future<List<CharacterCard>> loadImported();
@@ -30,12 +31,17 @@ abstract interface class CharacterRepository {
   Future<CharacterExportResult> exportCard(CharacterCard card);
 }
 
-/// 可选的本地新建卡恢复能力，不改变现有仓储实现的契约。
+/// 可选的本地角色卡恢复能力，同时支持新建卡和导入卡。
 abstract interface class RestorableCharacterRepository {
   /// 按原 ID 恢复完整卡片文档；同 ID 内容不一致时抛出 conflict。
   /// 已删除记录只重新激活并保留托管素材；相同活跃记录重试不写入。
   /// 记录不存在时原子发布快照，返回值 added 表示此次是否恢复可见性。
-  Future<SavedCharacter> restoreCard(String id, Uint8List sourceDocument);
+  Future<SavedCharacter> restoreCard(
+    String id,
+    Uint8List sourceDocument, {
+    Uint8List? portraitBytes,
+    Map<String, Uint8List> offlineAssets = const {},
+  });
 }
 
 /// Optional capability; repositories that only export JSON need not implement it.
@@ -57,6 +63,11 @@ abstract interface class CharacterOfflineAssetRepository {
 /// fields; catalog reads must continue to use scalar [CharacterCard] data.
 abstract interface class CharacterPublicDataRepository {
   Future<Map<String, Object?>?> loadPublicData(String characterId);
+}
+
+/// 单独读取经信封校验的原生声明，不向酒馆兼容消费者公开保留扩展。
+abstract interface class CharacterNativeBlueprintRepository {
+  Future<NyxCardNativeBlueprint?> loadNativeBlueprint(String characterId);
 }
 
 typedef SavedCharacter = ({CharacterCard card, bool added});

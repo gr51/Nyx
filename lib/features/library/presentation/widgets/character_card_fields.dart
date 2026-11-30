@@ -1,11 +1,11 @@
-// 展示角色字段、支持左右切换与页签编辑的多开场白编辑器与深度提示角色选择。
-import 'package:flutter/services.dart' show MaxLengthEnforcement;
+// 编辑角色字段与多开场白，按导入上限校验 UTF-16 长度并保留完整输入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/character_depth_prompt.dart';
+import '../../domain/models/character_import_limits.dart';
 import '../view_models/character_editor_view_model.dart';
 
 class CharacterCardFields extends StatefulWidget {
@@ -53,6 +53,10 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
   Widget build(BuildContext context) {
     final draft = widget.draft;
     final totalGreetings = 1 + draft.greetings.length;
+    final greetingsLength = draft.greetings.fold<int>(
+      0,
+      (length, controller) => length + controller.text.length,
+    );
     final activeIndex = _activeGreeting.clamp(0, totalGreetings - 1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -71,7 +75,7 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
           draft: draft,
           activeIndex: activeIndex,
           onSelect: (index) => setState(() => _activeGreeting = index),
-          onAdd: draft.greetings.length < 128
+          onAdd: draft.greetings.length < maxCardAlternateGreetings
               ? () {
                   final nextIndex = 1 + draft.greetings.length;
                   draft.addGreeting();
@@ -94,8 +98,10 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
             controller,
             label,
             3,
-            65536,
+            maxCardLongFieldLength,
             allowEmptyGreeting: allowEmpty,
+            greetingTotalExceeded:
+                allowEmpty && greetingsLength > maxCardGreetingsLength,
             onInvalid: (tabIndex) {
               if (_activeGreeting != tabIndex) {
                 setState(() => _activeGreeting = tabIndex);
@@ -106,7 +112,11 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
         ),
         _CollapsibleSectionCard(
           title: '提示词与高级设定',
-          subtitle: _promptsExpanded ? null : '系统提示词、示例对话、深度注入（可选）',
+          subtitle: _promptsExpanded
+              ? null
+              : draft.supportsDepthPrompt
+                  ? '系统提示词、示例对话、深度注入（可选）'
+                  : '系统提示词、示例对话（可选）',
           expanded: _promptsExpanded,
           onToggle: () => setState(() => _promptsExpanded = !_promptsExpanded),
           children: [
@@ -116,16 +126,18 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
               onInvalidSection: _expandPrompts,
             ),
             _fieldWidget(CharacterField.example, onInvalidSection: _expandPrompts),
-            _fieldWidget(
-              CharacterField.depthPrompt,
-              onInvalidSection: _expandPrompts,
-            ),
-            PromptNumberField(
-              controller: draft.fields[CharacterField.depth]!,
-              max: CharacterDepthPrompt.maxDepth,
-              optional: draft.text(CharacterField.depthPrompt).trim().isEmpty,
-            ),
-            PromptRoleSelector(role: draft.role, onChanged: draft.changeRole),
+            if (draft.supportsDepthPrompt) ...[
+              _fieldWidget(
+                CharacterField.depthPrompt,
+                onInvalidSection: _expandPrompts,
+              ),
+              PromptNumberField(
+                controller: draft.fields[CharacterField.depth]!,
+                max: CharacterDepthPrompt.maxDepth,
+                optional: draft.text(CharacterField.depthPrompt).trim().isEmpty,
+              ),
+              PromptRoleSelector(role: draft.role, onChanged: draft.changeRole),
+            ],
           ],
         ),
         _CollapsibleSectionCard(
@@ -191,67 +203,98 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
     int limit, {
     bool requiredName = false,
     bool allowEmptyGreeting = false,
+    bool greetingTotalExceeded = false,
     ValueChanged<int>? onInvalid,
     VoidCallback? onInvalidSection,
     int? tabIndex,
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Padding(
-        padding: const EdgeInsetsDirectional.only(start: 2, bottom: 5),
-        child: Text(
-          requiredName ? '$label *' : label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: context.nyx.muted,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      Semantics(
-        label: label,
-        child: TextFormField(
-          controller: controller,
-          minLines: lines,
-          maxLines: lines == 1 ? 1 : lines + 3,
-          maxLength: limit,
-          maxLengthEnforcement: MaxLengthEnforcement.none,
-          keyboardType:
-              lines == 1 ? TextInputType.text : TextInputType.multiline,
-          decoration: InputDecoration(
-            hintText: '填写$label…',
-            counterText: '',
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 11,
+  }) {
+    final length = requiredName
+        ? controller.text.trim().length
+        : controller.text.length;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.only(start: 2, bottom: 5),
+          child: Text(
+            requiredName ? '$label *' : label,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: context.nyx.muted,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          validator: (value) {
-            final text = value ?? '';
-            String? error;
-            if (requiredName && text.trim().isEmpty) error = '请填写$label';
-            if (allowEmptyGreeting && text.isNotEmpty && text.trim().isEmpty) {
-              error = '开场白不能仅包含空白';
-            }
-            if (text.length > limit) error = '最多 $limit 个字符';
-            if (error != null) {
-              if (onInvalid != null && tabIndex != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) onInvalid(tabIndex);
-                });
-              }
-              if (onInvalidSection != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) onInvalidSection();
-                });
-              }
-            }
-            return error;
-          },
         ),
-      ),
-    ],
-  );
+        Semantics(
+          label: label,
+          hint: requiredName
+              ? '必填角色名，去除首尾空白后计数'
+              : lines == 1
+              ? '单行文本'
+              : '多行正文，支持换行',
+          child: TextFormField(
+            controller: controller,
+            minLines: lines,
+            maxLines: lines == 1 ? 1 : lines + 3,
+            // 仅校验导入器使用的代码单元长度，不按字素限制或截断输入。
+            keyboardType: requiredName
+                ? TextInputType.name
+                : lines == 1
+                ? TextInputType.text
+                : TextInputType.multiline,
+            textInputAction: lines == 1
+                ? TextInputAction.next
+                : TextInputAction.newline,
+            decoration: InputDecoration(
+              hintText: '填写$label…',
+              errorMaxLines: 3,
+              helperText: requiredName ? '去除首尾空白后计数' : null,
+              helperMaxLines: 2,
+              counter: Text(
+                '$length / $limit UTF-16 代码单元',
+                semanticsLabel: '已输入 $length，最多 $limit 个 UTF-16 代码单元',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: length > limit
+                      ? Theme.of(context).colorScheme.error
+                      : context.nyx.muted,
+                ),
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 11,
+              ),
+            ),
+            validator: (value) {
+              final text = value ?? '';
+              String? error;
+              if (requiredName && text.trim().isEmpty) error = '请填写$label';
+              if (allowEmptyGreeting && text.isNotEmpty && text.trim().isEmpty) {
+                error = '开场白不能仅包含空白';
+              }
+              final length = requiredName ? text.trim().length : text.length;
+              if (length > limit) error = '最多 $limit 个 UTF-16 代码单元';
+              if (greetingTotalExceeded) {
+                error = '备选开场白合计最多 $maxCardGreetingsLength 个 UTF-16 代码单元';
+              }
+              if (error != null) {
+                if (onInvalid != null && tabIndex != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) onInvalid(tabIndex);
+                  });
+                }
+                if (onInvalidSection != null) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) onInvalidSection();
+                  });
+                }
+              }
+              return error;
+            },
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _EditorSectionCard extends StatelessWidget {

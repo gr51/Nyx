@@ -9,8 +9,8 @@ import '../../../stories/domain/variables/variable_address.dart';
 import '../../../stories/domain/variables/variable_snapshot.dart';
 import '../../../stories/domain/variables/variable_values.dart';
 import '../../../stories/domain/variables/variable_write_port.dart';
-import '../../domain/models/character_card.dart';
 import '../../domain/models/character_import_limits.dart';
+import 'character_document_fields.dart';
 import 'character_card_decoder.dart';
 
 final class CharacterVariableDocument {
@@ -34,10 +34,9 @@ final class CharacterVariableDocument {
   final List<CharacterVariableReceipt> receipts;
 
   factory CharacterVariableDocument.decode(Uint8List bytes, String characterId) {
-    final card = decodeCharacterDocument(bytes, id: characterId);
+    decodeCharacterDocument(bytes, id: characterId);
     final raw = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    final fields = card.format == CharacterCardFormat.v1
-        ? raw : _map(raw['data']);
+    final fields = characterDocumentFields(raw);
     final extensions = _optionalMap(fields, 'extensions');
     final settings = _settingsMap(extensions['tavern_helper']);
     final rawValues = extensions.containsKey('tavern_helper')
@@ -133,10 +132,9 @@ final class CharacterVariableDocument {
   /// Removal changes the activation fence without inspecting or dropping public
   /// variable values, including imported trees beyond the runtime's limits.
   static Uint8List fenceForRemoval(Uint8List bytes, String characterId) {
-    final card = decodeCharacterDocument(bytes, id: characterId);
+    decodeCharacterDocument(bytes, id: characterId);
     final raw = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    final fields = card.format == CharacterCardFormat.v1
-        ? raw : _map(raw['data']);
+    final fields = characterDocumentFields(raw);
     final extensions = _optionalMap(fields, 'extensions');
     final metadata = _optionalMap(extensions, metadataKey);
     extensions[metadataKey] = {
@@ -154,10 +152,7 @@ final class CharacterVariableDocument {
   }
 
   Uint8List _encode() {
-    final fields = switch (_raw['spec']) {
-      'chara_card_v2' || 'chara_card_v3' => _map(_raw['data']),
-      _ => _raw,
-    };
+    final fields = characterDocumentFields(_raw);
     fields['extensions'] = _extensions;
     return _encodeRaw(_raw);
   }
@@ -173,10 +168,9 @@ final class CharacterVariableDocument {
   /// A newly imported file is a NEW owner identity. Never adopt foreign opIds,
   /// but preserve its public variables and every unrelated extension field.
   static Uint8List prepareImport(Uint8List bytes, String characterId) {
-    final card = decodeCharacterDocument(bytes, id: characterId);
+    decodeCharacterDocument(bytes, id: characterId);
     final raw = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-    final fields = card.format == CharacterCardFormat.v1
-        ? raw : _map(raw['data']);
+    final fields = characterDocumentFields(raw);
     final rawExtensions = fields['extensions'];
     if (rawExtensions is! Map<String, dynamic> ||
         !rawExtensions.containsKey(metadataKey)) {

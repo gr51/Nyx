@@ -1,7 +1,7 @@
 // 定义角色卡格式、来源与领域数据，并提供本地头像映射与冻结副本。
 import 'character_depth_prompt.dart';
 
-enum CharacterCardFormat { builtIn, v1, v2, v3 }
+enum CharacterCardFormat { builtIn, v1, v2, v3, nyxCard }
 
 enum CharacterCardRuntimeProtocol { nyxNative, tavernCompatibility }
 
