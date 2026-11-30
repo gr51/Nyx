@@ -23,53 +23,62 @@ internal class PluginResources(config: Map<*, *>) {
     val capabilities = (config["capabilities"] as List<*>).toSet().also {
         require("ui.render" in it && supported.containsAll(it))
     }
-    private val files = (config["files"] as Map<*, *>).let { input ->
+    @Volatile private var payload: Payload? = buildPayload(config)
+
+    private fun buildPayload(config: Map<*, *>): Payload {
+        val input = config["files"] as Map<*, *>
         require(input.size in 1..256)
         var bytes = 0L
-        input.entries.associate { (name, data) ->
+        val files = input.entries.associate { (name, data) ->
             require(name is String && PluginAssetPolicy.validPath(name))
             require(data is ByteArray && data.size <= PluginAssetPolicy.MAX_FILE_BYTES)
             bytes += data.size
             require(bytes <= 16 * 1024 * 1024)
             name to data.copyOf()
         }
-    }
-    private val entry = (config["entry"] as String).also {
-        require(it in files && mime[it.substringAfterLast('.')] == "text/javascript")
-    }
-    private val styleLinks = ((config["css"] ?: emptyList<String>()) as List<*>).let { styles ->
+        val entry = (config["entry"] as String).also {
+            require(it in files && mime[it.substringAfterLast('.')] == "text/javascript")
+        }
+        val styles = (config["css"] ?: emptyList<String>()) as List<*>
         require(styles.size <= files.size && styles.distinct().size == styles.size)
-        styles.joinToString("") { name ->
+        val styleLinks = styles.joinToString("") { name ->
             // files 中每个键已通过仅含安全 ASCII 路径字符的白名单。
             require(name is String && name in files && name.endsWith(".css"))
             "<link rel='stylesheet' href='/pkg/$name'>"
         }
+        val boot = pluginBootstrap(
+            JSONObject(scope.toString()).apply {
+                put("entry", "/pkg/$entry")
+                put("chat", "chat.read" in capabilities)
+                put("storage", "storage.local" in capabilities)
+                put("generation", "chat.generate" in capabilities)
+                // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
+                if ("chat.read" in capabilities) {
+                    put("context", JSONObject((config["contextJson"] as String).also { require(it.length <= 262144) }))
+                }
+                if ("storage.local" in capabilities) {
+                    val state = config["initialState"] as Map<*, *>
+                    require(state.size <= 256 && state.all { (k, v) ->
+                        k is String && kvKey.matches(k) && v is String && v.length <= 8192
+                    })
+                    put("initialState", JSONObject(state).also { require(it.toString().length <= 65536) })
+                }
+            },
+        ).toByteArray(Charsets.UTF_8).also { require(it.size <= PluginAssetPolicy.MAX_FILE_BYTES) }
+        val html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
+            styleLinks + "</head><body><main id=panel></main><script src='/boot.js'></script></body></html>"
+        return Payload(files, html.toByteArray(Charsets.UTF_8), boot)
     }
-    private val boot = pluginBootstrap(
-        JSONObject(scope.toString()).apply {
-            put("entry", "/pkg/$entry")
-            put("chat", "chat.read" in capabilities)
-            put("storage", "storage.local" in capabilities)
-            put("generation", "chat.generate" in capabilities)
-            // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
-            if ("chat.read" in capabilities) {
-                put("context", JSONObject((config["contextJson"] as String).also { require(it.length <= 262144) }))
-            }
-            if ("storage.local" in capabilities) {
-                val state = config["initialState"] as Map<*, *>
-                require(state.size <= 256 && state.all { (k, v) ->
-                    k is String && kvKey.matches(k) && v is String && v.length <= 8192
-                })
-                put("initialState", JSONObject(state).also { require(it.toString().length <= 65536) })
-            }
-        },
-    ).toByteArray(Charsets.UTF_8).also { require(it.size <= PluginAssetPolicy.MAX_FILE_BYTES) }
     private val policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
         "font-src 'self'; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; " +
         "base-uri 'none'; form-action 'none'; frame-ancestors 'none'; child-src 'none'; " +
         "sandbox allow-scripts allow-same-origin; webrtc 'block'"
 
-    fun revoke() = assets.revoke()
+    fun revoke() {
+        assets.revoke()
+        // 通道回执可能仍引用旧资源对象；撤销后不再由它持有插件字节与启动数据。
+        payload = null
+    }
     fun startDocument(url: String) = assets.start(url)
     fun isDocumentReady() = assets.isReady()
 
@@ -82,14 +91,11 @@ internal class PluginResources(config: Map<*, *>) {
     fun serve(request: WebResourceRequest): WebResourceResponse {
         val name = assets.asset(request.url.toString(), request.method, request.isForMainFrame,
             request.requestHeaders.keys.any { it.equals("cookie", ignoreCase = true) }) ?: return denied()
-        if (name == "panel") {
-            val html = "<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'>" +
-                styleLinks + "</head><body><main id=panel></main><script src='/boot.js'></script></body></html>"
-            return response("text/html", html.toByteArray())
-        }
-        if (name == "boot.js") return response("text/javascript", boot)
+        val content = payload ?: return denied()
+        if (name == "panel") return response("text/html", content.panel)
+        if (name == "boot.js") return response("text/javascript", content.boot)
         val key = name.removePrefix("pkg/")
-        val data = files[key] ?: return denied()
+        val data = content.files[key] ?: return denied()
         return response(mime[key.substringAfterLast('.')] ?: return denied(), data)
     }
 
@@ -103,6 +109,12 @@ internal class PluginResources(config: Map<*, *>) {
         data.inputStream(),
     )
     fun denied() = response("text/plain", byteArrayOf(), 403)
+
+    private class Payload(
+        val files: Map<String, ByteArray>,
+        val panel: ByteArray,
+        val boot: ByteArray,
+    )
 
     companion object {
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")
