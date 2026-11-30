@@ -970,17 +970,15 @@ final class ChatViewModel extends ChangeNotifier
     final timing = session.worldbookTiming;
     if (timing != null &&
         (timing.turnId != last ||
-            !listEquals(
-              before.messages.map((message) => message.id).toList(),
-              next.messages.map((message) => message.id).toList(),
+            next.messages.length < before.messages.length ||
+            before.messages.indexed.any(
+              (item) => item.$2.id != next.messages[item.$1].id,
             ) ||
             !listEquals(
               before.turnLinks.map((link) => link.state.id).toList(),
               next.turnLinks.map((link) => link.state.id).toList(),
             ))) {
-      // Timed scans count canonical message positions, including unlinked and
-      // hidden rows. Preserve their full identity order and the checkpoint;
-      // do not rewind or reinterpret an existing effect after structural edits.
+      // 尾部追加不会挪动已有楼层的计时位置；插入、删除或重排旧楼层则会。
       throw StateError('unavailable');
     }
     var restored = session.restoredTurnId;
