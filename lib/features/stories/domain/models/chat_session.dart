@@ -10,6 +10,7 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
 import '../services/chat_budget_assembler.dart';
 import '../services/chat_opening_origin.dart';
@@ -66,6 +67,7 @@ final class ChatSession {
       worldbookTiming = snapshot.worldbookTiming,
       worldbookSettings = snapshot.worldbookSettings,
       pluginGrants = snapshot.pluginGrants,
+      pluginGenerationMode = snapshot.pluginGenerationMode,
       revision = snapshot.revision + (snapshot.wasInterrupted ? 1 : 0),
       savedRevision = snapshot.revision,
       draft = snapshot.draft,
@@ -99,6 +101,7 @@ final class ChatSession {
   WorldbookTimingCheckpoint? worldbookTiming;
   ChatWorldbookSettings worldbookSettings;
   List<ChatPluginGrant> pluginGrants = const [];
+  PluginGenerationMode pluginGenerationMode = PluginGenerationMode.trusted;
   final List<ChatTurn> _turns = [];
   List<ChatTurn> get turns => List.unmodifiable(_turns);
 
@@ -256,6 +259,9 @@ final class ChatSession {
         ? const ['']
         : [for (final reply in updatedTurn.replies) reply.text];
     final swipeId = eraseAssistant ? 0 : updatedTurn.selectedReply;
+    final candidateIds = eraseAssistant
+        ? [updatedTurn.assistantCandidateIds[updatedTurn.selectedReply]]
+        : updatedTurn.assistantCandidateIds;
 
     final messages = <ChatMessageRecord>[
       for (final record in stream.messages)
@@ -274,13 +280,20 @@ final class ChatSession {
             mes: swipes[swipeId],
             createdAt: record.createdAt,
             swipes: swipes,
+            candidateIds: candidateIds,
             swipeId: swipeId,
             variables: eraseAssistant
                 ? const []
-                : record.variables.take(swipes.length).toList(),
+                : [for (final id in candidateIds)
+                    record.candidateIds.contains(id)
+                        ? record.variables[record.candidateIds.indexOf(id)]
+                        : const <String, Object?>{}],
             swipeInfo: eraseAssistant
                 ? const []
-                : record.swipeInfo.take(swipes.length).toList(),
+                : [for (final id in candidateIds)
+                    record.candidateIds.contains(id)
+                        ? record.swipeInfo[record.candidateIds.indexOf(id)]
+                        : const <String, Object?>{}],
             extra: record.extra,
           )
         else
@@ -616,6 +629,7 @@ final class ChatSession {
     worldbookTiming: worldbookTiming,
     worldbookSettings: worldbookSettings,
     pluginGrants: pluginGrants,
+    pluginGenerationMode: pluginGenerationMode,
     turns: turns,
     messageStream: messageStream,
     routingCursors: routingCursors,
@@ -641,20 +655,11 @@ final class ChatSession {
           ),
     turns: turns,
     pending: pending,
+    messageStream: messageStream,
   );
 
-  /// Stable message slots: opening, two per accepted turn, then pending input.
-  /// Hidden/deleted text and an empty failed reply never rewind the clock.
-  int worldbookMessageCountFor(ChatTurn pending) {
-    var count = 1;
-    for (final turn in turns) {
-      if (turn.id == pending.id) {
-        break;
-      }
-      count += 2;
-    }
-    return count + 1;
-  }
+  /// 按本轮可发送的规范消息计数，隐藏、删除及空正文不会推进世界书计时。
+  int worldbookMessageCountFor(ChatTurn pending) => historyFor(pending).length;
 
   /// The whole request around [history], laid out by [preset] or, without
   /// one, by the standard preset. [lore] is activated worldbook text.

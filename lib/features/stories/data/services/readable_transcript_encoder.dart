@@ -1,6 +1,8 @@
-// 有界编码快照可见原文，跳过隐藏删除并以动态围栏防止正文解释成 Markdown。
+// 有界编码规范消息流可见原文，跳过隐藏删除并以动态围栏防止正文解释成 Markdown。
 import 'dart:convert';
 import 'dart:typed_data';
+import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_transfer_failure.dart';
@@ -17,25 +19,53 @@ abstract final class ReadableTranscriptEncoder {
     final markdown = format == ReadableTranscriptFormat.markdown;
     text.add(markdown ? '# 对话记录\n\n' : '对话记录\n\n');
     section(text, markdown, '角色', snapshot.character.name);
-    if (snapshot.openingVisibility.includedInHistory && snapshot.opening.trim().isNotEmpty) {
-      section(text, markdown, '角色 · 开场', snapshot.opening);
+    final stream = snapshot.messageStream;
+    final links = <String, ChatTurnLink>{};
+    final turnNumbers = <String, int>{};
+    for (final (index, link) in stream.turnLinks.indexed) {
+      if (link.userMessageId case final String id) links[id] = link;
+      links[link.assistantMessageId] = link;
+      turnNumbers[link.state.id] = index + 1;
     }
-    for (final (index, turn) in snapshot.turns.indexed) {
-      if (turn.userVisibility.includedInHistory && turn.userText.trim().isNotEmpty) {
-        section(text, markdown, '用户 · 第 ${index + 1} 轮', turn.userText);
+    // 开场也按消息流位置输出，保留脚本插入在开场之前的消息顺序。
+    for (final message in stream.messages) {
+      if (message.hidden || message.mes.trim().isEmpty) continue;
+      if (message.id == stream.openingMessageId) {
+        section(text, markdown, '角色 · 开场', message.mes);
+        continue;
       }
-      if (!turn.assistantVisibility.includedInHistory || turn.assistantText.trim().isEmpty) continue;
-      final status = switch (turn.status) {
-        ChatTurnStatus.complete => '', ChatTurnStatus.failed => ' · 失败，回复不完整',
-        ChatTurnStatus.stopped => ' · 已停止，回复不完整',
-        ChatTurnStatus.truncated => ' · 已截断，回复不完整',
-        ChatTurnStatus.generating => '',
+      final turn = links[message.id];
+      final label = switch (message.role) {
+        ChatMessageRole.user => '用户',
+        ChatMessageRole.assistant => '角色',
+        ChatMessageRole.system => _systemLabel(message.extra, message.swipeInfo[message.swipeId]),
       };
-      section(text, markdown, '角色 · 第 ${index + 1} 轮$status', turn.assistantText);
+      // 用回合关联编号，避免仅有角色回复的回合造成后续编号偏移。
+      final suffix = turn == null ? '' :
+          ' · 第 ${turnNumbers[turn.state.id]} 轮'
+          '${message.id == turn.assistantMessageId ? _statusSuffix(turn.state) : ''}';
+      section(text, markdown, '$label$suffix', message.mes);
     }
     text.close();
     return output.bytes.takeBytes();
   }
+
+  static String _systemLabel(Map<String, Object?> extra, Map<String, Object?> info) {
+    final type = info['type'] ?? extra['type'];
+    return switch (type) {
+      'narrator' => '旁白',
+      'comment' => '注释',
+      _ => '系统',
+    };
+  }
+
+  static String _statusSuffix(ChatTurn turn) => switch (turn.status) {
+    ChatTurnStatus.complete => '',
+    ChatTurnStatus.failed => ' · 失败，回复不完整',
+    ChatTurnStatus.stopped => ' · 已停止，回复不完整',
+    ChatTurnStatus.truncated => ' · 已截断，回复不完整',
+    ChatTurnStatus.generating => '',
+  };
 
   static void section(StringConversionSink output, bool markdown, String label, String body) {
     output.add(markdown ? '## $label\n\n' : '[$label]\n');

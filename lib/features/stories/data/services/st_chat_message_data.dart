@@ -55,8 +55,9 @@ final class StChatMessageData {
     final row = StChatMessage.fromJson(archive['fields']! as Map<String, Object?>);
     final window = StChatCandidateWindow.fromRow(row);
     final envelope = envelopePayload(message.extra, row.extra ?? const <String, Object?>{});
-    final info = mergedSwipeInfo(row, window, message, archive);
-    final source = window.mappedSourceIndex(message.swipeId);
+    final sourceOrder = window.checkedSourceOrder(message, archive);
+    final info = mergedSwipeInfo(row, window, message, archive, sourceOrder);
+    final source = sourceOrder[message.swipeId];
     final hasSelected = info != null && source < info.length;
     final selected = hasSelected ? info[source] as Map<String, Object?>? : null;
     final changed = !StChatWireValue.same(envelope, row.extra ?? const <String, Object?>{});
@@ -89,10 +90,7 @@ final class StChatMessageData {
     return replaceEnvelopeExtra(message, value);
   }
 
-  /// Edits only the existing archive window using caller-retained source
-  /// handles. Deletion/reordering, synthetic slots and stale window lengths
-  /// fail explicitly. v17 stable candidate IDs are required to expand this
-  /// contract to structural edits or arbitrary candidates outside the window.
+  /// 按调用方保留的源槽更新原窗口中的正文；结构变更不在此接口内。
   static ChatMessageRecord replaceWindowCandidates(ChatMessageRecord message, {
     required List<int> sourceOrder, required List<String> texts, int? selected,
   }) {
@@ -100,15 +98,27 @@ final class StChatMessageData {
     final index = selected ?? message.swipeId;
     if (window == null || !window.hasSourceSelection ||
         texts.length != message.swipes.length ||
-        texts.length != window.sourceIndices.length ||
+        texts.length != message.candidateIds.length ||
         index < 0 || index >= texts.length) {
       throw const ChatTransferFailure(ChatTransferIssue.unsupported);
     }
-    window.requireUnchangedOrder(sourceOrder);
+    final archive = StChatArchive.message(message.id, message.extra);
+    if (archive == null) {
+      throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+    }
+    final mapped = window.checkedSourceOrder(message, archive);
+    if (mapped.length != sourceOrder.length) {
+      throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+    }
+    for (var i = 0; i < mapped.length; i++) {
+      if (mapped[i] != sourceOrder[i]) {
+        throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+      }
+    }
     return ChatMessageRecord(id: message.id, role: message.role, name: message.name,
       hidden: message.hidden, mes: texts[index], createdAt: message.createdAt,
-      swipes: texts, swipeId: index, variables: message.variables,
-      swipeInfo: message.swipeInfo, extra: message.extra);
+      swipes: texts, candidateIds: message.candidateIds, swipeId: index,
+      variables: message.variables, swipeInfo: message.swipeInfo, extra: message.extra);
   }
 
   /// Explicitly writes selected swipe_info, including an empty object. Null
@@ -129,9 +139,13 @@ final class StChatMessageData {
     if (archive != null) {
       final row = StChatMessage.fromJson(archive['fields']! as Map<String, Object?>);
       final window = StChatCandidateWindow.fromRow(row);
-      final source = window.mappedSourceIndex(message.swipeId);
+      final source = window.checkedSourceOrder(message, archive)[message.swipeId];
       extra = {...extra, StChatArchive.key: StChatArchive.withSwipeInfoState(
-        archive, source, remove ? 'absent' : value == null ? 'null' : 'object')};
+        archive, source, remove ? 'absent' : value == null ? 'null' : 'object',
+        appendedCandidateId: message.swipeId >= window.sourceIndices.length
+            ? message.candidateIds[message.swipeId] : null,
+        currentCandidateIds: message.candidateIds,
+      )};
     }
     final result = _copy(message, extra: extra, info: [
       for (var index = 0; index < message.swipeInfo.length; index++)
@@ -147,16 +161,19 @@ final class StChatMessageData {
   /// slots. State tags express edits the frozen nonnullable info maps cannot.
   static List<Object?>? mergedSwipeInfo(StChatMessage row,
       StChatCandidateWindow window, ChatMessageRecord message,
-      Map<String, Object?> archive) {
+      Map<String, Object?> archive, List<int> sourceOrder,
+      {List<int>? targetOrder}) {
     final original = row.swipeInfo;
+    final targets = targetOrder ?? sourceOrder;
     List<Object?>? result;
     for (var index = 0; index < message.swipeInfo.length; index++) {
-      if (index < window.info.length &&
-          StChatWireValue.same(window.info[index], message.swipeInfo[index])) {
+      final source = targets[index];
+      final baselineIndex = window.sourceIndices.indexOf(source);
+      if (baselineIndex >= 0 && baselineIndex < window.info.length &&
+          StChatWireValue.same(window.info[baselineIndex], message.swipeInfo[index])) {
         continue;
       }
       result ??= [...?original];
-      final source = window.mappedSourceIndex(index);
       while (result.length <= source) {
         result.add(null);
       }
@@ -164,15 +181,27 @@ final class StChatMessageData {
     }
     final edits = archive['swipeInfoState'] as Map<String, Object?>?;
     if (edits != null) {
-      final indices = edits.keys.map(int.parse).toList()..sort();
-      // Descending removals can drop trailing slots without shifting any
-      // surviving index. Never collapse an interior slot into another identity.
-      for (final source in indices.reversed) {
-        final state = edits['$source'];
-        final index = window.mappedWindowIndex(source);
-        if (index == null || index >= message.swipeInfo.length) {
-          throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+      final statesBySource = <int, String>{};
+      for (final entry in edits.entries) {
+        final archivedSource = int.tryParse(entry.key);
+        if (archivedSource != null) {
+          // 旧位置标签仅能绑定原窗口；不能把旧追加槽的编辑继承给新候选。
+          if (!window.sourceIndices.contains(archivedSource)) {
+            throw const ChatTransferFailure(ChatTransferIssue.unsupported);
+          }
+          statesBySource[archivedSource] = entry.value! as String;
+        } else {
+          final index = message.candidateIds.indexOf(entry.key);
+          if (index >= window.sourceIndices.length) {
+            statesBySource[sourceOrder[index]] = entry.value! as String;
+          }
         }
+      }
+      final indices = statesBySource.keys.toList()..sort();
+      // 从尾部移除可保留其余源槽的位置；拒绝会移位的中间删除。
+      for (final source in indices.reversed) {
+        final state = statesBySource[source];
+        final index = sourceOrder.indexOf(source);
         if (state == 'absent') {
           final current = result ?? original;
           if (current == null || source >= current.length) {
@@ -243,7 +272,8 @@ final class StChatMessageData {
     Map<String, Object?>? extra, List<Map<String, Object?>>? info,
   }) => ChatMessageRecord(id: message.id, role: message.role, name: message.name,
     hidden: message.hidden, mes: message.mes, createdAt: message.createdAt,
-    swipes: message.swipes, swipeId: message.swipeId, variables: message.variables,
+    swipes: message.swipes, candidateIds: message.candidateIds,
+    swipeId: message.swipeId, variables: message.variables,
     swipeInfo: info ?? message.swipeInfo, extra: extra ?? message.extra);
 
   @override

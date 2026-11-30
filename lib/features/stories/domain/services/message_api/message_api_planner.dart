@@ -1,9 +1,11 @@
 // 在内存中完整规划消息增删改和旋转，保留稳定身份并在宿主投影成功后才生成提交。
 import 'dart:convert';
 
+import '../../models/chat_candidate_identity.dart';
 import '../../models/chat_message.dart';
 import '../../models/chat_message_record.dart';
 import '../../models/chat_message_stream.dart';
+import '../../models/chat_message_visibility.dart';
 import '../../models/chat_opaque_data.dart';
 import '../../models/chat_session_failure.dart';
 import 'message_api_failure.dart';
@@ -51,7 +53,7 @@ final class MessageApiPlanner {
   }
 
   static int _stableIndex(ChatMessageStream stream, String id) {
-    final index = stream.messages.indexWhere((record) => record.id == id);
+    final index = stream.indexOfId(id);
     if (index < 0) messageApiFail(MessageApiError.stale);
     return index;
   }
@@ -265,6 +267,10 @@ final class MessageApiPlanner {
     final result = ChatMessageRecord(
       id: old.id, role: resultRole, name: patch.name ?? old.name,
       hidden: patch.hidden ?? old.hidden, mes: swipes[selected], swipes: swipes,
+      candidateIds: ChatCandidateIdentity.forSlotUpdate(
+        old.candidateIds, swipes.length,
+        replaceAll: patch.swipes != null && !_same(patch.swipes, old.swipes),
+      ),
       swipeId: selected, createdAt: patch.createdAt ?? old.createdAt,
       variables: variables, swipeInfo: info, extra: old.extra,
     );
@@ -273,6 +279,7 @@ final class MessageApiPlanner {
     if (result.role == old.role && result.name == old.name &&
         result.hidden == old.hidden && result.createdAt == old.createdAt &&
         result.swipeId == old.swipeId && _same(result.swipes, old.swipes) &&
+        _same(result.candidateIds, old.candidateIds) &&
         _sameMaps(result.variables, old.variables) &&
         _sameMaps(result.swipeInfo, old.swipeInfo)) {
       return (old, view);
@@ -349,9 +356,20 @@ final class MessageApiPlanner {
         }
       }
     }
-    final openingId = before.openingMessageId;
-    if (openingId != null && ids.contains(openingId) && after.openingMessageId != openingId) {
+    final oldOpening = before.opening;
+    final expectedOpeningId = oldOpening != null && ids.contains(oldOpening.id)
+        ? oldOpening.id : null;
+    if (after.openingMessageId != expectedOpeningId) {
       messageApiFail(MessageApiError.unavailable);
+    }
+    if (oldOpening != null && expectedOpeningId != null) {
+      final hidden = after.opening!.hidden;
+      final expectedVisibility = hidden == oldOpening.hidden
+          ? before.openingVisibility
+          : hidden ? ChatMessageVisibility.hidden : ChatMessageVisibility.visible;
+      if (after.openingVisibility != expectedVisibility) {
+        messageApiFail(MessageApiError.unavailable);
+      }
     }
   }
 

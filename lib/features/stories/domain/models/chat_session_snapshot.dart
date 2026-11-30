@@ -2,6 +2,7 @@
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
 import 'chat_appearance_overrides.dart';
 import 'chat_character_overrides.dart';
@@ -38,6 +39,7 @@ final class ChatSessionSnapshot {
     this.worldbookSettings = const ChatWorldbookSettings.defaults(),
     this.worldbookTiming,
     Iterable<ChatPluginGrant> pluginGrants = const [],
+    this.pluginGenerationMode = PluginGenerationMode.confirmEachCall,
     List<ChatRoutingCursor> routingCursors = const [],
     this.draft = '',
     this.restoredTurnId,
@@ -71,6 +73,7 @@ final class ChatSessionSnapshot {
   final WorldbookTimingCheckpoint? worldbookTiming;
   final ChatWorldbookSettings worldbookSettings;
   final List<ChatPluginGrant> pluginGrants;
+  final PluginGenerationMode pluginGenerationMode;
   final List<ChatTurn> turns;
   final ChatMessageStream? _messageStream;
 
@@ -95,6 +98,7 @@ final class ChatSessionSnapshot {
     String? restoredTurnId,
     ChatFailureKind? failure,
     bool? wasInterrupted,
+    PluginGenerationMode? pluginGenerationMode,
   }) => ChatSessionSnapshot(
     id: id,
     character: character ?? this.character,
@@ -114,6 +118,7 @@ final class ChatSessionSnapshot {
     worldbookTiming: worldbookTiming,
     worldbookSettings: worldbookSettings,
     pluginGrants: pluginGrants,
+    pluginGenerationMode: pluginGenerationMode ?? this.pluginGenerationMode,
     turns: turns ?? this.turns,
     messageStream: messageStream ?? (turns == null ? _messageStream : this.messageStream.reconcile(
       opening: opening, openingVisibility: openingVisibility, turns: turns,

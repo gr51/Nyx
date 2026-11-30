@@ -2,11 +2,7 @@
 part of 'chat_session_mapper.dart';
 
 abstract final class _V16Migration {
-  // Deliberately independent of the ChatReply class owned by the swipe line.
-  // Integration gate: this checkout only supplies v15. These candidate keys
-  // must be matched against the swipe owner's real v16 fixture before merge.
-  // Expected turn keys: identity/input/visibility/replies/selectedReply;
-  // expected reply keys: text/status/failure/routing/resources/sampling.
+  // 旧候选按原数组顺序迁移，稳定身份来自原消息 ID 与原位置。
   static ChatMessageStream read(Map<String, Object?> root, String characterName) {
     final rawTurns = _StreamMapper._list(root['turns'], ChatSessionMapper.maxTurns);
     final turns = <ChatTurn>[];
@@ -81,6 +77,7 @@ abstract final class _V16Migration {
       replacements[old.id] = ChatMessageRecord(id: old.id, role: old.role,
         name: old.name, hidden: old.hidden, mes: old.mes, createdAt: old.createdAt,
         swipeId: selectedIds[i], swipes: [for (final reply in candidates[i]) reply.text],
+        candidateIds: old.candidateIds,
         swipeInfo: [for (final reply in candidates[i]) {
           'status': reply.status.name, 'failure': reply.failure?.name,
           'routing': ChatRoutingMapper.routing(reply.routing),

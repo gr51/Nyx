@@ -2,49 +2,61 @@
 part of 'chat_session_mapper.dart';
 
 abstract final class _StreamMapper {
-  static Map<String, Object?> write(ChatMessageStream stream) => {
-    'openingMessageId': stream.openingMessageId,
-    'openingVisibility': stream.openingVisibility.name,
-    'chatMetadata': stream.chatMetadata,
-    'characterVariables': stream.characterVariables,
-    'messages': [for (final m in stream.messages) {
-      'id': m.id, 'role': m.role.name, 'name': m.name, 'hidden': m.hidden,
-      'mes': m.mes, 'swipes': m.swipes, 'swipeId': m.swipeId,
-      'variables': m.variables, 'swipeInfo': m.swipeInfo, 'extra': m.extra,
-      'createdAt': m.createdAt.toUtc().toIso8601String(),
-    }],
-    'turnLinks': [for (final link in stream.turnLinks) {
-      'id': link.state.id, 'userMessageId': link.userMessageId,
-      'assistantMessageId': link.assistantMessageId,
-      'status': link.state.status.name, 'failure': link.state.failure?.name,
-      'userVisibility': link.state.userVisibility.name,
-      'assistantVisibility': link.state.assistantVisibility.name,
-      'routing': ChatRoutingMapper.routing(link.state.routing),
-      'resources': ChatResourceMapper.pins(link.state.resourcePins),
-      'sampling': ChatSamplingMapper.frozen(link.state.sampling),
-      if (link.state.replies.length > 1 ||
-          link.state.replies.any((reply) => reply.mvuRanges.isNotEmpty))
-        'replyStates': [
-          for (final reply in link.state.replies)
-            {
-              'status': reply.status.name,
-              'failure': reply.failure?.name,
-              'routing': ChatRoutingMapper.routing(reply.routing),
-              'resources': ChatResourceMapper.pins(reply.resourcePins),
-              'sampling': ChatSamplingMapper.frozen(reply.sampling),
-              if (reply.mvuRanges.isNotEmpty)
-                'mvuRanges': [
-                  for (final range in reply.mvuRanges)
-                    {'start': range.start, 'end': range.end},
-                ],
-            },
-        ],
-    }],
+  static Map<String, Object?> write(ChatMessageStream stream) {
+    final turns = {for (final turn in stream.projectTurns()) turn.id: turn};
+    return {
+      'openingMessageId': stream.openingMessageId,
+      'openingVisibility': stream.openingVisibility.name,
+      'chatMetadata': stream.chatMetadata,
+      'characterVariables': stream.characterVariables,
+      'messages': [for (final m in stream.messages) {
+        'id': m.id, 'role': m.role.name, 'name': m.name, 'hidden': m.hidden,
+        'mes': m.mes, 'swipes': m.swipes, 'swipeId': m.swipeId,
+        'candidateIds': m.candidateIds,
+        'variables': m.variables, 'swipeInfo': m.swipeInfo, 'extra': m.extra,
+        'createdAt': m.createdAt.toUtc().toIso8601String(),
+      }],
+      'turnLinks': [for (final link in stream.turnLinks)
+        _writeLink(link, turns[link.state.id]!)],
+    };
+  }
+
+  static Map<String, Object?> _writeLink(ChatTurnLink link, ChatTurn state) => {
+    'id': state.id, 'userMessageId': link.userMessageId,
+    'assistantMessageId': link.assistantMessageId,
+    'assistantCandidateIds': state.assistantCandidateIds,
+    'status': state.status.name, 'failure': state.failure?.name,
+    'userVisibility': state.userVisibility.name,
+    'assistantVisibility': state.assistantVisibility.name,
+    'routing': ChatRoutingMapper.routing(state.routing),
+    'resources': ChatResourceMapper.pins(state.resourcePins),
+    'sampling': ChatSamplingMapper.frozen(state.sampling),
+    if (state.replies.length > 1 ||
+        state.replies.any((reply) => reply.mvuRanges.isNotEmpty))
+      'replyStates': [
+        for (final reply in state.replies)
+          {
+            'status': reply.status.name,
+            'failure': reply.failure?.name,
+            'routing': ChatRoutingMapper.routing(reply.routing),
+            'resources': ChatResourceMapper.pins(reply.resourcePins),
+            'sampling': ChatSamplingMapper.frozen(reply.sampling),
+            if (reply.mvuRanges.isNotEmpty)
+              'mvuRanges': [
+                for (final range in reply.mvuRanges)
+                  {'start': range.start, 'end': range.end},
+              ],
+          },
+      ],
   };
 
-  static ChatMessageStream read(Map<String, Object?> root, {required bool allowAssistantOnly}) {
+  static ChatMessageStream read(Map<String, Object?> root, {
+    required bool allowAssistantOnly,
+    required bool stableCandidateIds,
+  }) {
     final records = _list(root['messages'], ChatMessageStream.maxMessages);
-    final messages = [for (final raw in records) _readMessage(raw)];
+    final messages = [for (final raw in records)
+      _readMessage(raw, stableCandidateIds: stableCandidateIds)];
     final byId = {for (final message in messages) message.id: message};
     final links = <ChatTurnLink>[];
     for (final raw in _list(root['turnLinks'], ChatSessionMapper.maxTurns)) {
@@ -56,6 +68,7 @@ abstract final class _StreamMapper {
         'id', 'userMessageId', 'assistantMessageId', 'status', 'failure',
         'userVisibility', 'assistantVisibility', 'routing', 'resources', 'sampling',
         if (hasReplyStates) 'replyStates',
+        if (stableCandidateIds) 'assistantCandidateIds',
       });
       final userId = entry['userMessageId'];
       final user = byId[userId];
@@ -64,11 +77,19 @@ abstract final class _StreamMapper {
           (userId == null ? !allowAssistantOnly : user == null)) {
         ChatSessionMapper._invalid();
       }
+      final candidateIds = stableCandidateIds
+          ? _candidateIds(entry['assistantCandidateIds'])
+          : (hasReplyStates
+              ? assistant.candidateIds
+              : [assistant.candidateIds[assistant.swipeId]]);
       final userText = user?.mes ?? '';
       final ChatTurn turnState;
       if (hasReplyStates) {
         final rawStates = _list(entry['replyStates'], ChatTurn.maxReplies);
-        if (rawStates.length != assistant.swipes.length) {
+        if (rawStates.length != assistant.swipes.length ||
+            candidateIds.length != rawStates.length ||
+            candidateIds.indexed.any((entry) =>
+                entry.$2 != assistant.candidateIds[entry.$1])) {
           ChatSessionMapper._invalid();
         }
         final userVis = ChatSessionMapper._enum(
@@ -96,14 +117,27 @@ abstract final class _StreamMapper {
           id: id,
           userText: userText,
           replies: replies,
+          assistantCandidateIds: candidateIds,
           selectedReply: assistant.swipeId,
           userVisibility: userVis,
           assistantVisibility: assistantVis,
         );
       } else {
-        turnState = ChatSessionMapper._readTurn({
+        if (candidateIds.length != 1 ||
+            candidateIds.single != assistant.candidateIds[assistant.swipeId]) {
+          ChatSessionMapper._invalid();
+        }
+        final legacy = ChatSessionMapper._readTurn({
           ...entry, 'userText': userText, 'assistantText': assistant.mes,
         }, 15, assistantOnly: userId == null);
+        turnState = ChatTurn.withReplies(
+          id: legacy.id,
+          userText: legacy.userText,
+          replies: legacy.replies,
+          assistantCandidateIds: candidateIds,
+          userVisibility: legacy.userVisibility,
+          assistantVisibility: legacy.assistantVisibility,
+        );
       }
       links.add(ChatTurnLink(
         state: turnState,
@@ -170,9 +204,12 @@ abstract final class _StreamMapper {
     return reply.withMvuRanges(ranges);
   }
 
-  static ChatMessageRecord _readMessage(Object? raw) {
-    final m = ChatSessionMapper._object(raw, const {'id','role','name','hidden',
-      'mes','swipes','swipeId','variables','swipeInfo','extra','createdAt'});
+  static ChatMessageRecord _readMessage(Object? raw, {
+    required bool stableCandidateIds,
+  }) {
+    final m = ChatSessionMapper._object(raw, {'id','role','name','hidden',
+      'mes','swipes','swipeId','variables','swipeInfo','extra','createdAt',
+      if (stableCandidateIds) 'candidateIds'});
     final swipes = _list(m['swipes'], ChatMessageRecord.maxSwipes);
     final variables = _list(m['variables'], ChatMessageRecord.maxSwipes);
     final info = _list(m['swipeInfo'], ChatMessageRecord.maxSwipes);
@@ -187,9 +224,18 @@ abstract final class _StreamMapper {
       name: ChatSessionMapper._text(m, 'name', ChatMessageRecord.maxNameLength),
       hidden: hidden, mes: ChatSessionMapper._text(m, 'mes', ChatSessionMapper.maxAssistantText),
       swipes: swipes.cast<String>(), swipeId: selected,
+      candidateIds: stableCandidateIds ? _candidateIds(m['candidateIds']) : null,
       variables: [for (final v in variables) _map(v)],
       swipeInfo: [for (final v in info) _map(v)], extra: _map(m['extra']),
       createdAt: ChatSessionMapper._date(m, 'createdAt'));
+  }
+
+  static List<String> _candidateIds(Object? raw) {
+    final values = _list(raw, ChatMessageRecord.maxSwipes);
+    if (values.any((value) => value is! String)) {
+      ChatSessionMapper._invalid();
+    }
+    return values.cast<String>();
   }
 
   static Map<String, Object?> _map(Object? raw) {

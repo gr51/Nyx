@@ -1,4 +1,4 @@
-// 声明消息流的可信上下文、投影重建和 v18 原子持久化窄接口，不实现会话存储。
+// 声明消息流的可信上下文、投影重建和 v20 原子持久化窄接口，不实现会话存储。
 import '../../models/chat_message_record.dart';
 import '../../models/chat_message_stream.dart';
 import 'message_api_failure.dart';
@@ -61,11 +61,11 @@ final class MessageApiSnapshot {
     required this.assistantName,
   });
 
-  static const requiredWriteVersion = 18;
+  static const requiredWriteVersion = 20;
   final String sessionId;
   final int epoch;
   final int revision;
-  /// The document owner promises that writes use v18, including supported migrations.
+  /// The document owner promises that writes use v20, including supported migrations.
   final int writeVersion;
   final ChatMessageStream stream;
   /// Null when public extra provenance or the full swipe set is unavailable.
@@ -165,7 +165,7 @@ final class MessageApiReceipt {
 }
 
 /// No backing store lives in this feature. Both replay and commit MUST check
-/// live grants (chat.read.v1 + chat.write.v1), session+epoch, lease, v18
+/// live grants (chat.read.v1 + chat.write.v1), session+epoch, lease, v20
 /// availability and (opId,digest) under the owner's lock. snapshot checks live
 /// read grants and scope too. Derive grants from the host, never trust the copy
 /// in context as the authoritative grant at the eventual commit point.

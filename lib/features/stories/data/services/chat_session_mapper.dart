@@ -17,6 +17,7 @@ import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
 import '../../domain/models/chat_session_note.dart';
+import '../../../plugins/domain/models/plugin_session_policy.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import 'chat_appearance_mapper.dart';
@@ -42,7 +43,8 @@ abstract final class ChatSessionMapper {
   static final _turnId = RegExp(r'^turn-[a-z0-9-]{1,128}$');
   static final _personaId = RegExp(r'^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$');
   // v16: 回复候选；v17: 消息流投影；v18: 显式角色卡运行协议；v19: 独立助手回合。
-  static const currentVersion = 19;
+  // v20: 消息候选稳定身份；v21: 会话级插件生成策略。
+  static const currentVersion = 21;
   static const maxFileBytes = 8 * 1024 * 1024;
   static const maxTurns = 1024;
   static const maxRevision = 0x1fffffffffffff;
@@ -121,6 +123,7 @@ abstract final class ChatSessionMapper {
       'personaId': value.personaId,
       'resources': ChatResourceMapper.selection(value.resources),
       'pluginGrants': ChatPluginGrantMapper.encode(value.pluginGrants),
+      'pluginGenerationMode': value.pluginGenerationMode.storageValue,
       'modelTarget': ChatSessionTargetMapper.encode(value.modelTarget),
       'appearance': ChatAppearanceMapper.encode(value.appearanceOverrides),
       'id': value.id,
@@ -226,6 +229,9 @@ abstract final class ChatSessionMapper {
       if (version >= 13) 'sessionNote',
       if (version >= 14) 'characterOverrides',
       if (version >= 15) 'samplingOverrides',
+      // 策略缺省沿用逐次确认；其余根字段仍按版本严格校验。
+      if (version >= 21 && value.containsKey('pluginGenerationMode'))
+        'pluginGenerationMode',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -247,7 +253,11 @@ abstract final class ChatSessionMapper {
       _invalid();
     }
     final stream = version >= 17
-        ? _StreamMapper.read(root, allowAssistantOnly: version >= 19)
+        ? _StreamMapper.read(
+            root,
+            allowAssistantOnly: version >= 19,
+            stableCandidateIds: version >= 20,
+          )
         : null;
     final v16 = version == 16 ? _V16Migration.read(root, character.name) : null;
     final entries = version < 16 ? root['turns'] : const <Object?>[];
@@ -357,6 +367,10 @@ abstract final class ChatSessionMapper {
       pluginGrants: version >= 5
           ? ChatPluginGrantMapper.decode(root['pluginGrants'])
           : const [],
+      pluginGenerationMode: PluginSessionPolicy.fromStoredGenerationMode(
+        sessionId: fileId,
+        value: version >= 21 ? root['pluginGenerationMode'] : null,
+      ).generationMode,
       turns: turns,
       messageStream: stream ?? v16 ?? ChatMessageStream.fromTurns(
         opening: opening, openingVisibility: openingVisibility, turns: turns,

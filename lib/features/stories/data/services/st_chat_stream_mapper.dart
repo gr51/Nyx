@@ -15,13 +15,7 @@ import 'st_chat_candidate_window.dart';
 import 'st_chat_message_data.dart';
 import 'st_chat_wire_value.dart';
 
-/// v17 coordination: the session owner must persist messageStream and retain
-/// it through UI reconciliation. The v16 session mapper cannot do this.
-/// Existing extra/chatMetadata maps carry an ID-bound transitional archive.
-/// Public APIs must use StChatMessageData rather than exposing these maps.
-/// The final v17 owner should migrate this to typed source metadata and stable
-/// candidate IDs. Frozen v17 opaque-data budgets still apply.
-/// Exceeding those budgets fails explicitly without discarding wire data.
+/// 消息流保存本地候选身份，归档保存源字段；写回时仅合并可证明来源的槽。
 abstract final class StChatStreamMapper {
   static ChatMessageStream decode(StChatDocument document, {
     required CharacterCard character, required DateTime now,
@@ -219,36 +213,33 @@ abstract final class StChatStreamMapper {
   static void _mergeCandidates(Map<String, Object?> fields, StChatMessage row,
       StChatCandidateWindow baseline, ChatMessageRecord message,
       Map<String, Object?> archive) {
-    // v17 has no stable candidate IDs. Ambiguous shrinkage must fail rather
-    // than destroy archived candidates or reattach their variables incorrectly.
-    if (message.swipes.length < baseline.texts.length ||
-        (!baseline.hasSourceSelection && message.swipes.length != baseline.texts.length)) {
-      throw const ChatTransferFailure(ChatTransferIssue.unsupported);
-    }
-    final indices = [...baseline.sourceIndices];
-    final swipes = [...row.swipes];
-    var changed = false;
-    if (baseline.hasSourceSelection) {
-      for (var index = 0; index < baseline.texts.length; index++) {
+    final indices = baseline.checkedSourceOrder(message, archive);
+    final structural = indices.length != baseline.sourceIndices.length ||
+        indices.asMap().entries.any((entry) =>
+            entry.value != baseline.sourceIndices[entry.key]);
+    final swipes = structural
+        ? <String>[
+            ...row.swipes.take(baseline.sourceIndices.first),
+            ...message.swipes,
+            ...row.swipes.skip(baseline.sourceIndices.last + 1),
+          ]
+        : [...row.swipes];
+    var changed = structural;
+    if (!structural && baseline.hasSourceSelection) {
+      for (var index = 0; index < message.swipes.length; index++) {
         if (message.swipes[index] != baseline.texts[index]) {
           swipes[indices[index]] = message.swipes[index];
           changed = true;
         }
       }
-      for (var index = baseline.texts.length; index < message.swipes.length; index++) {
-        if (swipes.length >= StChatWireLimits.maxSwipes) {
-          throw const ChatTransferFailure(ChatTransferIssue.tooLarge);
-        }
-        indices.add(swipes.length);
-        swipes.add(message.swipes[index]);
-        changed = true;
-      }
     }
     if (changed) {
       fields['swipes'] = swipes;
     }
-    if (message.swipeId != baseline.selected) {
-      fields['swipe_id'] = indices[message.swipeId];
+    if (structural || message.swipeId != baseline.selected) {
+      fields['swipe_id'] = structural
+          ? baseline.sourceIndices.first + message.swipeId
+          : indices[message.swipeId];
       fields['mes'] = message.mes;
     }
     void mergeSlots(String key, List<Object?>? original,
@@ -269,7 +260,13 @@ abstract final class StChatStreamMapper {
       }
     }
     mergeSlots('variables', row.variables, baseline.variables, message.variables);
-    final info = StChatMessageData.mergedSwipeInfo(row, baseline, message, archive);
+    final info = StChatMessageData.mergedSwipeInfo(
+      row, baseline, message, archive, indices,
+      targetOrder: structural ? [
+        for (var index = 0; index < message.swipes.length; index++)
+          baseline.sourceIndices.first + index,
+      ] : null,
+    );
     if (!StChatWireValue.same(info, row.swipeInfo)) {
       fields['swipe_info'] = info;
     }

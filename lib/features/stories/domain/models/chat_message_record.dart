@@ -1,4 +1,5 @@
 // 定义独立持久化消息，保存稳定身份、角色、候选正文及每个候选的不透明数据。
+import 'chat_candidate_identity.dart';
 import 'chat_message.dart';
 import 'chat_message_part.dart';
 import 'chat_opaque_data.dart';
@@ -13,6 +14,7 @@ final class ChatMessageRecord {
     required this.mes,
     required this.createdAt,
     List<String>? swipes,
+    List<String>? candidateIds,
     this.swipeId = 0,
     List<Map<String, Object?>> variables = const [],
     List<Map<String, Object?>> swipeInfo = const [],
@@ -41,6 +43,9 @@ final class ChatMessageRecord {
         _tooLarge();
       }
     }
+    this.candidateIds = ChatCandidateIdentity.resolve(
+      messageId: id, count: this.swipes.length, ids: candidateIds,
+    );
     this.variables = _aligned(variables, this.swipes.length);
     this.swipeInfo = _aligned(swipeInfo, this.swipes.length);
   }
@@ -55,11 +60,16 @@ final class ChatMessageRecord {
   final bool hidden;
   final String mes;
   final List<String> swipes;
+  /// 与正文、变量和候选信息一同移动，外部 swipe_id 仍是当前数组位置。
+  late final List<String> candidateIds;
   final int swipeId;
   late final List<Map<String, Object?>> variables;
   late final List<Map<String, Object?>> swipeInfo;
   final Map<String, Object?> extra;
   final DateTime createdAt;
+
+  String? candidateIdAt(int index) =>
+      index < 0 || index >= candidateIds.length ? null : candidateIds[index];
 
   Map<String, Object?> get selectedVariables => variables[swipeId];
   Map<String, Object?> get selectedInfo => swipeInfo[swipeId];
@@ -70,7 +80,8 @@ final class ChatMessageRecord {
       return null;
     }
     return ChatMessageRecord(id: id, role: role, name: name, hidden: hidden,
-      mes: swipes[index], createdAt: createdAt, swipes: swipes, swipeId: index,
+      mes: swipes[index], createdAt: createdAt, swipes: swipes,
+      candidateIds: candidateIds, swipeId: index,
       variables: variables, swipeInfo: swipeInfo, extra: extra);
   }
 
@@ -80,7 +91,8 @@ final class ChatMessageRecord {
     id: id, role: role, name: name, hidden: hidden, mes: text,
     createdAt: createdAt, swipes: deleted ? [text] : [
       for (var i = 0; i < swipes.length; i++) i == swipeId ? text : swipes[i],
-    ], swipeId: deleted ? 0 : swipeId,
+    ], candidateIds: deleted ? [candidateIds[swipeId]] : candidateIds,
+    swipeId: deleted ? 0 : swipeId,
     variables: deleted ? const [] : variables,
     swipeInfo: deleted ? const [] : swipeInfo, extra: extra,
   );
