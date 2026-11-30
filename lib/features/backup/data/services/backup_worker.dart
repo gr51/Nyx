@@ -3,10 +3,16 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:drift/native.dart' show SqliteException;
+import 'package:drift/remote.dart' show DriftRemoteException;
 import 'package:flutter/services.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
-import 'package:nyx/core/storage/sqflite_document_store.dart';
+import 'package:nyx/core/storage/database_driver_port.dart';
+import 'package:nyx/core/storage/drift_database_driver.dart';
+import 'package:nyx/core/storage/file_backup_participant.dart';
+import 'package:nyx/core/storage/sqlite_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/core/storage/sqlite_snapshot_capability.dart';
 import 'package:nyx/data/storage/app_storage_registry.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
 
@@ -15,7 +21,9 @@ import '../../domain/backup_manifest.dart';
 import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
 import 'backup_archive_codec.dart';
+import 'backup_empty_snapshot_store.dart';
 import 'backup_manifest_codec.dart';
+import 'restore_journal.dart';
 
 final class BackupPaths {
   const BackupPaths({
@@ -29,22 +37,77 @@ final class BackupPaths {
   final String cache;
 }
 
+enum BackupWorkerUnavailableReason { exited, timedOut, protocol, closed }
+
+/// 协议已终止；发布状态只用于保留隔离或继续提交，不能重建 worker 内的句柄。
+final class BackupWorkerUnavailable implements Exception {
+  const BackupWorkerUnavailable({
+    required this.reason,
+    required this.committed,
+    required this.publicationOpen,
+  });
+
+  final BackupWorkerUnavailableReason reason;
+  final bool committed;
+  final bool publicationOpen;
+
+  @override
+  String toString() => 'BackupWorkerUnavailable(${reason.name}, '
+      'committed: $committed, publicationOpen: $publicationOpen)';
+}
+
 /// The worker owns file-system handles and a dedicated SQLite connection.
 /// Secure model configuration and its credentials stay on the caller.
 final class BackupWorkerClient {
   BackupWorkerClient._(this._isolate, this._commands, this._replies);
+
+  static const _requestTimeout = Duration(minutes: 10);
+  static const _controlTimeout = Duration(seconds: 15);
+  static BackupWorkerUnavailable? _restoreReplayFailure;
+  static BackupWorkerClient? _restoreOwner;
+
+  /// 在途写入失去回执后，本进程不能确认原生操作已排空。
+  static bool get restoreReplayAvailable => _restoreReplayFailure == null;
 
   final Isolate _isolate;
   final SendPort _commands;
   final ReceivePort _replies;
   final _pending = <int, Completer<Object?>>{};
   int _nextId = 1;
-  bool _closed = false;
+  BackupWorkerUnavailableReason? _unavailableReason;
+  bool _publicationOpen = false;
+  bool _commitDecided = false;
+  bool _usesRecoverableRestore = false;
+  bool _usesDatabaseSnapshot = false;
+
+  bool get isAvailable => _unavailableReason == null;
+  bool get commitDecided => _commitDecided;
+  bool get publicationOpen => _publicationOpen;
 
   static Future<BackupWorkerClient> start(BackupPaths paths) async {
     final ready = ReceivePort();
     final replies = ReceivePort();
+    final startupStopped = Completer<BackupWorkerUnavailableReason>();
+    BackupWorkerClient? client;
     Isolate? isolate;
+    replies.listen(
+      (message) {
+        final active = client;
+        if (active != null) {
+          active._receive(message);
+        } else if (!startupStopped.isCompleted) {
+          startupStopped.complete(_unavailableReasonFor(message));
+        }
+      },
+      onDone: () {
+        final active = client;
+        if (active != null) {
+          active._workerClosed();
+        } else if (!startupStopped.isCompleted) {
+          startupStopped.complete(BackupWorkerUnavailableReason.exited);
+        }
+      },
+    );
     try {
       isolate = await Isolate.spawn(
         _backupWorkerEntry,
@@ -53,17 +116,32 @@ final class BackupWorkerClient {
         onExit: replies.sendPort,
         errorsAreFatal: true,
       );
-      final initial = await ready.first.timeout(const Duration(seconds: 15));
-      if (initial is! SendPort) {
-        throw const BackupFailure(BackupFailureKind.storage);
+      final initial = await Future.any<Object?>([
+        ready.first,
+        startupStopped.future,
+      ]).timeout(
+        _controlTimeout,
+        onTimeout: () => BackupWorkerUnavailableReason.timedOut,
+      );
+      if (initial is! SendPort || startupStopped.isCompleted) {
+        throw BackupWorkerUnavailable(
+          reason: startupStopped.isCompleted
+              ? await startupStopped.future
+              : initial is BackupWorkerUnavailableReason
+                  ? initial
+                  : BackupWorkerUnavailableReason.protocol,
+          committed: false,
+          publicationOpen: false,
+        );
       }
-      final client = BackupWorkerClient._(isolate, initial, replies);
-      replies.listen(client._receive, onDone: client._workerClosed);
-      await client._call('open', [paths.documents, paths.support, paths.cache]);
-      return client;
-    } catch (_) {
+      final active = BackupWorkerClient._(isolate, initial, replies);
+      client = active;
+      await active._call('open', [paths.documents, paths.support, paths.cache]);
+      return active;
+    } catch (error) {
       isolate?.kill(priority: Isolate.immediate);
       replies.close();
+      if (error is BackupWorkerUnavailable) rethrow;
       throw const BackupFailure(BackupFailureKind.storage);
     } finally {
       ready.close();
@@ -71,6 +149,7 @@ final class BackupWorkerClient {
   }
 
   Future<List<BackupSectionUsage>> measure(int modelBytes) async {
+    _usesDatabaseSnapshot = true;
     final raw = await _call('measure', [modelBytes]);
     try {
       final result = <BackupSectionUsage>[];
@@ -96,6 +175,7 @@ final class BackupWorkerClient {
     List<int>? modelBytes,
     DateTime createdAt,
   ) async {
+    if (selected.any(_usesSqlite)) _usesDatabaseSnapshot = true;
     final raw = await _call('export', [
       workspace,
       [for (final section in selected) section.name],
@@ -123,7 +203,45 @@ final class BackupWorkerClient {
     ]);
   }
 
+  Future<void> publishRecoverable(RestoreJournal journal) async {
+    _enterRecoverableRestore();
+    await _call('publishRecoverable', _restoreArguments(journal));
+  }
+
+  Future<void> replayRestore(
+    RestoreJournal journal, {
+    required bool committed,
+  }) async {
+    _enterRecoverableRestore();
+    await _call('replayRestore', [..._restoreArguments(journal), committed]);
+  }
+
+  static List<Object?> _restoreArguments(RestoreJournal journal) => [
+    journal.id,
+    journal.workspace.path,
+    [for (final section in journal.sections) section.name],
+  ];
+
+  void _enterRecoverableRestore() {
+    _requireAvailable();
+    final failure = _restoreReplayFailure;
+    if (failure != null) throw failure;
+    if (_publicationOpen ||
+        _pending.isNotEmpty ||
+        (_restoreOwner != null && !identical(_restoreOwner, this))) {
+      throw const BackupFailure(BackupFailureKind.busy);
+    }
+    _restoreOwner = this;
+    _usesRecoverableRestore = true;
+  }
+
   Future<void> publish(String stageRoot, Set<BackupSection> selected) async {
+    _requireAvailable();
+    if (_publicationOpen || _usesRecoverableRestore) {
+      throw const BackupFailure(BackupFailureKind.busy);
+    }
+    _commitDecided = false;
+    _publicationOpen = true;
     await _call('publish', [
       stageRoot,
       [for (final section in selected) section.name],
@@ -131,11 +249,22 @@ final class BackupWorkerClient {
   }
 
   Future<void> rollback() async {
+    _requireAvailable();
+    if (_commitDecided || _usesRecoverableRestore) {
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
     await _call('rollback', const []);
+    _publicationOpen = false;
   }
 
   Future<void> finalize() async {
+    if (_usesRecoverableRestore) {
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
+    // 旧发布协议在等待回执前固定提交方向。
+    _commitDecided = true;
     await _call('finalize', const []);
+    _publicationOpen = false;
   }
 
   Future<List<int>> readStagedModel(String stageRoot) async {
@@ -144,31 +273,29 @@ final class BackupWorkerClient {
   }
 
   Future<Object?> _call(String operation, List<Object?> arguments) async {
-    if (_closed) {
-      throw const BackupFailure(BackupFailureKind.storage);
-    }
+    _requireAvailable();
     final id = _nextId++;
     final completer = Completer<Object?>();
     _pending[id] = completer;
-    _commands.send(<Object?>[id, operation, ...arguments]);
+    final deadline = operation == 'open' || operation == 'close'
+        ? _controlTimeout
+        : _requestTimeout;
+    final timeout = Timer(deadline, () {
+      _stop(BackupWorkerUnavailableReason.timedOut);
+    });
     try {
+      _commands.send(<Object?>[id, operation, ...arguments]);
       return await completer.future;
     } finally {
+      timeout.cancel();
       _pending.remove(id);
     }
   }
 
   void _receive(Object? message) {
+    if (!isAvailable) return;
     if (message is! (int, Object?, String?)) {
-      _closed = true;
-      for (final completer in _pending.values) {
-        if (!completer.isCompleted) {
-          completer.completeError(
-            const BackupFailure(BackupFailureKind.storage),
-          );
-        }
-      }
-      _pending.clear();
+      _stop(_unavailableReasonFor(message));
       return;
     }
     final completer = _pending[message.$1];
@@ -182,30 +309,63 @@ final class BackupWorkerClient {
     }
   }
 
-  void _workerClosed() {
-    _closed = true;
+  static BackupWorkerUnavailableReason _unavailableReasonFor(Object? message) {
+    // onError 是错误/堆栈字符串列表；onExit 为 null，两者都永久终止协议。
+    return message == null || message is List
+        ? BackupWorkerUnavailableReason.exited
+        : BackupWorkerUnavailableReason.protocol;
+  }
+
+  BackupWorkerUnavailable _unavailable() => BackupWorkerUnavailable(
+    reason: _unavailableReason!,
+    committed: _commitDecided,
+    publicationOpen: _publicationOpen,
+  );
+
+  void _requireAvailable() {
+    if (!isAvailable) throw _unavailable();
+  }
+
+  void _workerClosed() => _stop(BackupWorkerUnavailableReason.exited);
+
+  void _stop(BackupWorkerUnavailableReason reason) {
+    if (!isAvailable) return;
+    _unavailableReason = reason;
+    if (identical(_restoreOwner, this)) {
+      if (reason != BackupWorkerUnavailableReason.closed) {
+        _restoreReplayFailure ??= _unavailable();
+      }
+      _restoreOwner = null;
+    }
+    // 超时不能当作取消成功；保留发布状态，让调用方维持写入隔离。
     for (final completer in _pending.values) {
       if (!completer.isCompleted) {
-        completer.completeError(const BackupFailure(BackupFailureKind.storage));
+        completer.completeError(_unavailable());
       }
     }
     _pending.clear();
+    _replies.close();
+    _isolate.kill(priority: Isolate.immediate);
   }
 
   Future<void> close() async {
-    if (_closed) {
-      _replies.close();
-      _isolate.kill(priority: Isolate.immediate);
+    if (!isAvailable) {
+      if (_publicationOpen ||
+          ((_usesRecoverableRestore || _usesDatabaseSnapshot) &&
+              _unavailableReason != BackupWorkerUnavailableReason.closed)) {
+        throw _unavailable();
+      }
       return;
     }
-    try {
-      await _call('close', const []).timeout(const Duration(seconds: 2));
-    } catch (_) {
-      // The caller has already finished or failed its operation.
+    if (_publicationOpen) {
+      if (_commitDecided) {
+        await finalize();
+      } else {
+        await rollback();
+      }
     }
-    _closed = true;
-    _replies.close();
-    _isolate.kill(priority: Isolate.beforeNextEvent);
+    await _call('close', const []);
+    _stop(BackupWorkerUnavailableReason.closed);
   }
 }
 
@@ -220,11 +380,46 @@ Future<void> _backupWorkerEntry(
   Directory? documents;
   Directory? support;
   Directory? cache;
-  SqfliteDocumentStore? sqlite;
-  var commits = <BackupCommit>[];
+  late DatabaseDriverPort driver;
+  SqliteNamespaceStore? sqlite;
+  _BackupDatabaseSnapshot? databaseSnapshot;
+  final commits = <BackupCommit>[];
   Directory? transactionRollbackRoot;
+  var commitDecided = false;
 
-  Future<List<BackupSectionParticipant>> participants() async {
+  Future<void> closeDatabaseSnapshot() async {
+    await databaseSnapshot?.close();
+    databaseSnapshot = null;
+  }
+
+  Future<T> withDatabaseSnapshot<T>(
+    Directory staging,
+    Future<T> Function(SqliteNamespaceStore) action,
+  ) async {
+    // 清理失败时保留句柄；下次操作或关闭 worker 时先重试。
+    await closeDatabaseSnapshot();
+    final snapshot = _BackupDatabaseSnapshot(driver, sqlite!, staging);
+    databaseSnapshot = snapshot;
+    final T result;
+    try {
+      result = await action(await snapshot.open());
+    } catch (error, stackTrace) {
+      try {
+        await closeDatabaseSnapshot();
+      } catch (_) {
+        // 清理失败的句柄保留至下次操作或关闭；原始导出错误仍交给调用方。
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    await closeDatabaseSnapshot();
+    return result;
+  }
+
+  Future<List<BackupSectionParticipant>> participants({
+    SqliteNamespaceStore? snapshot,
+    Directory? restoreStage,
+    Directory? restoreRollback,
+  }) async {
     final docs = documents;
     final resources = support;
     if (docs == null || resources == null) {
@@ -233,8 +428,21 @@ Future<void> _backupWorkerEntry(
     return (await AppStorageRegistry.create(
       documents: docs,
       support: resources,
-      sqlite: sqlite!,
+      sqlite: snapshot ?? sqlite!,
+      restoreStage: restoreStage,
+      restoreRollback: restoreRollback,
     )).backupParticipants;
+  }
+
+  Future<RestoreJournal> openRestore(List<Object?> args) async {
+    final journal = await RestoreJournal.open(support!, args[0] as String);
+    final selected = _sections(args[2]);
+    if (journal.workspace.path != args[1] ||
+        journal.sections.length != selected.length ||
+        !journal.sections.containsAll(selected)) {
+      throw const BackupFailure(BackupFailureKind.corrupted);
+    }
+    return journal;
   }
 
   Future<Object?> execute(String operation, List<Object?> args) async {
@@ -243,49 +451,56 @@ Future<void> _backupWorkerEntry(
         documents = Directory(args[0] as String);
         support = Directory(args[1] as String);
         cache = Directory(args[2] as String);
-        sqlite = SqfliteDocumentStore(
+        driver = DriftDatabaseDriver(
           documentsDirectory: () async => documents!,
-          singleInstance: false,
         );
+        sqlite = driver.openDocumentStore();
         return true;
       case 'close':
-        if (await _rollbackAll(commits)) {
-          throw const FileSystemException('Backup close rollback failed');
+        if (transactionRollbackRoot != null) {
+          throw const FileSystemException('Backup transaction is still open');
         }
-        commits = <BackupCommit>[];
-        await _deleteRollbackRoot(transactionRollbackRoot);
-        transactionRollbackRoot = null;
+        await closeDatabaseSnapshot();
         await sqlite?.close();
+        sqlite = null;
         return true;
       case 'measure':
-        final result = <BackupSectionUsage>[];
-        for (final participant in await participants()) {
-          result.add(await participant.measure());
-        }
-        result.add(
-          BackupSectionUsage(
-            section: BackupSection.models,
-            entryCount: 1,
-            byteCount: args[0] as int,
-          ),
-        );
-        result.sort((a, b) => a.section.index.compareTo(b.section.index));
-        return [
-          for (final usage in result)
-            <Object?, Object?>{
-              'section': usage.section.name,
-              'entries': usage.entryCount,
-              'bytes': usage.byteCount,
-            },
-        ];
+        return withDatabaseSnapshot(cache!, (snapshot) async {
+          final result = <BackupSectionUsage>[];
+          for (final participant in await participants(snapshot: snapshot)) {
+            result.add(await participant.measure());
+          }
+          result.add(
+            BackupSectionUsage(
+              section: BackupSection.models,
+              entryCount: 1,
+              byteCount: args[0] as int,
+            ),
+          );
+          result.sort((a, b) => a.section.index.compareTo(b.section.index));
+          return [
+            for (final usage in result)
+              <Object?, Object?>{
+                'section': usage.section.name,
+                'entries': usage.entryCount,
+                'bytes': usage.byteCount,
+              },
+          ];
+        });
       case 'export':
-        return _export(
-          await participants(),
-          args[0] as String,
-          _sections(args[1]),
-          (args[2] as List<Object?>?)?.cast<int>(),
-          DateTime.parse(args[3] as String).toUtc(),
-        );
+        final workspace = args[0] as String;
+        final selected = _sections(args[1]);
+        final includesDatabase = selected.any(_usesSqlite);
+        Future<Map<String, int>> collect(SqliteNamespaceStore? snapshot) async =>
+            _export(
+              await participants(snapshot: snapshot),
+              workspace,
+              selected,
+              (args[2] as List<Object?>?)?.cast<int>(),
+              DateTime.parse(args[3] as String).toUtc(),
+            );
+        if (!includesDatabase) return collect(null);
+        return withDatabaseSnapshot(Directory(workspace), collect);
       case 'extract':
         final manifest = await BackupArchiveCodec.extract(
           File(args[0] as String),
@@ -309,10 +524,49 @@ Future<void> _backupWorkerEntry(
           );
         }
         return true;
+      case 'publishRecoverable':
+        final journal = await openRestore(args);
+        if (journal.phase != RestoreJournalPhase.publishing) {
+          throw const BackupFailure(BackupFailureKind.storage);
+        }
+        await _verifyRestoreDirectories(journal, publishing: true);
+        final selected = _selectRestoreParticipants(
+          await participants(restoreStage: journal.stage),
+          journal.sections,
+        );
+        for (final participant in selected) {
+          final (stage, rollback) = _restoreDirectories(journal, participant);
+          if (participant is FileBackupParticipant) {
+            await participant.publishRecoverable(stage, rollback);
+          } else if (participant is SqliteBackupParticipant) {
+            await participant.publishRecoverable(stage, rollback, journal.id);
+          }
+        }
+        return true;
+      case 'replayRestore':
+        final journal = await openRestore(args);
+        final committed = args[3] as bool;
+        if (journal.phase != (committed
+            ? RestoreJournalPhase.committed
+            : RestoreJournalPhase.publishing)) {
+          throw const BackupFailure(BackupFailureKind.storage);
+        }
+        if (committed) {
+          await _finalizeRestore(sqlite!, journal);
+          return true;
+        }
+        await _verifyRestoreDirectories(journal, publishing: false);
+        final selected = _selectRestoreParticipants(
+          await participants(restoreRollback: journal.rollback),
+          journal.sections,
+        );
+        await _rollbackRestore(selected, journal);
+        return true;
       case 'publish':
         if (commits.isNotEmpty || transactionRollbackRoot != null) {
           throw const FileSystemException('Backup transaction already open');
         }
+        commitDecided = false;
         final stage = Directory(args[0] as String);
         final selected = _sections(args[1]);
         final rollbackRoot = Directory(
@@ -341,7 +595,6 @@ Future<void> _backupWorkerEntry(
           if (rollbackFailed) {
             throw const FileSystemException('Backup rollback failed');
           }
-          commits = <BackupCommit>[];
           await _deleteRollbackRoot(transactionRollbackRoot);
           transactionRollbackRoot = null;
           if (error is BackupCommitFailure) {
@@ -352,19 +605,22 @@ Future<void> _backupWorkerEntry(
           rethrow;
         }
       case 'rollback':
+        if (commitDecided) {
+          throw const FileSystemException('Backup transaction is committed');
+        }
         final failures = await _rollbackAll(commits);
         if (failures) {
           throw const FileSystemException('Backup rollback failed');
         }
-        commits = <BackupCommit>[];
         await _deleteRollbackRoot(transactionRollbackRoot);
         transactionRollbackRoot = null;
         return true;
       case 'finalize':
-        for (final commit in commits.reversed) {
-          await commit.finalizeCommit();
+        commitDecided = true;
+        while (commits.isNotEmpty) {
+          await commits.last.finalizeCommit();
+          commits.removeLast();
         }
-        commits = <BackupCommit>[];
         await _deleteRollbackRoot(transactionRollbackRoot);
         transactionRollbackRoot = null;
         return true;
@@ -378,34 +634,199 @@ Future<void> _backupWorkerEntry(
     }
   }
 
-  await for (final message in commands) {
-    if (message is! List<Object?> ||
-        message.length < 2 ||
-        message[0] is! int ||
-        message[1] is! String) {
-      continue;
-    }
-    final id = message[0] as int;
-    final operation = message[1] as String;
-    try {
-      final result = await execute(operation, message.sublist(2));
-      replies.send((id, result, null));
-      if (operation == 'close') {
-        break;
+  try {
+    await for (final message in commands) {
+      if (message is! List<Object?> ||
+          message.length < 2 ||
+          message[0] is! int ||
+          message[1] is! String) {
+        continue;
       }
-    } on BackupFailure catch (error) {
-      replies.send((id, null, error.kind.name));
-    } on FileSystemException {
-      replies.send((id, null, BackupFailureKind.storage.name));
-    } on SqliteStoreException {
-      replies.send((id, null, BackupFailureKind.storage.name));
-    } on PlatformException {
-      replies.send((id, null, BackupFailureKind.storage.name));
-    } catch (_) {
-      replies.send((id, null, BackupFailureKind.corrupted.name));
+      final id = message[0] as int;
+      final operation = message[1] as String;
+      try {
+        final result = await execute(operation, message.sublist(2));
+        replies.send((id, result, null));
+        if (operation == 'close') {
+          break;
+        }
+      } on BackupFailure catch (error) {
+        replies.send((id, null, error.kind.name));
+      } on FileSystemException {
+        replies.send((id, null, BackupFailureKind.storage.name));
+      } on SqliteStoreException {
+        replies.send((id, null, BackupFailureKind.storage.name));
+      } on SqliteException {
+        replies.send((id, null, BackupFailureKind.storage.name));
+      } on DriftRemoteException {
+        replies.send((id, null, BackupFailureKind.storage.name));
+      } on PlatformException {
+        replies.send((id, null, BackupFailureKind.storage.name));
+      } catch (_) {
+        replies.send((id, null, BackupFailureKind.corrupted.name));
+      }
+    }
+  } finally {
+    commands.close();
+    try {
+      await closeDatabaseSnapshot();
+    } finally {
+      await sqlite?.close();
     }
   }
-  commands.close();
+}
+
+// 私有父目录先取得所有权，连快照创建后驱动关闭失败留下的子目录也统一回收。
+final class _BackupDatabaseSnapshot {
+  _BackupDatabaseSnapshot(this.driver, this.source, this.staging);
+
+  final DatabaseDriverPort driver;
+  final SqliteNamespaceStore source;
+  final Directory staging;
+  Directory? _root;
+  SqliteNamespaceStore? _store;
+
+  Future<SqliteNamespaceStore> open() async {
+    final capability = driver;
+    if (capability is! SqliteSnapshotCapability) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.unavailable,
+        'Database driver does not support snapshots',
+      );
+    }
+    if (await FileSystemEntity.type(staging.path, followLinks: false) !=
+        FileSystemEntityType.directory) {
+      throw const FileSystemException('Invalid backup snapshot directory');
+    }
+    final root = await staging.createTemp('.backup-database-');
+    _root = root;
+    final snapshot = await capability.exportSnapshot(root, source: source);
+    // null 固定为空视图；不能退回活动库读取，以免混入快照之后的新建数据。
+    final SqliteNamespaceStore store = snapshot == null
+        ? BackupEmptySnapshotStore()
+        : capability.openSnapshot(snapshot);
+    _store = store;
+    return store;
+  }
+
+  Future<void> close() async {
+    // 连接关闭确认后才删除快照；关闭失败时保留连接和目录供重试。
+    await _store?.close();
+    _store = null;
+    final root = _root;
+    if (root == null) return;
+    final type = await FileSystemEntity.type(root.path, followLinks: false);
+    if (type == FileSystemEntityType.directory) {
+      await root.delete(recursive: true);
+    } else if (type != FileSystemEntityType.notFound) {
+      throw const FileSystemException('Invalid backup snapshot directory');
+    }
+    _root = null;
+  }
+}
+
+bool _usesSqlite(BackupSection section) =>
+    section == BackupSection.tables ||
+    section == BackupSection.rules ||
+    section == BackupSection.cardStorage;
+
+Future<void> _verifyRestoreDirectories(
+  RestoreJournal journal, {
+  required bool publishing,
+}) async {
+  final stages = Directory('${journal.stage.path}/sections');
+  Future<void> check(Directory directory, {required bool allowMissing}) async {
+    final type = await FileSystemEntity.type(directory.path, followLinks: false);
+    if (type != FileSystemEntityType.directory &&
+        !(allowMissing && type == FileSystemEntityType.notFound)) {
+      throw const FileSystemException('Invalid restore directory');
+    }
+  }
+
+  await check(journal.stage, allowMissing: !publishing);
+  await check(stages, allowMissing: !publishing);
+  await check(journal.rollback, allowMissing: false);
+  for (final section in journal.sections) {
+    await check(
+      Directory('${stages.path}/${section.name}'),
+      allowMissing: !publishing,
+    );
+    await check(
+      Directory('${journal.rollback.path}/${section.name}'),
+      allowMissing: true,
+    );
+  }
+}
+
+List<BackupSectionParticipant> _selectRestoreParticipants(
+  List<BackupSectionParticipant> available,
+  Set<BackupSection> sections,
+) {
+  // 模型配置由上层使用安全存储处理；worker 按注册顺序处理其余分区。
+  final remaining = Set.of(sections)..remove(BackupSection.models);
+  final result = <BackupSectionParticipant>[];
+  for (final participant in available) {
+    if (!sections.contains(participant.section)) continue;
+    if (!remaining.remove(participant.section) ||
+        (participant is! FileBackupParticipant &&
+            participant is! SqliteBackupParticipant)) {
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
+    result.add(participant);
+  }
+  if (remaining.isNotEmpty) {
+    throw const BackupFailure(BackupFailureKind.storage);
+  }
+  return result;
+}
+
+(Directory, Directory) _restoreDirectories(
+  RestoreJournal journal,
+  BackupSectionParticipant participant,
+) => (
+  Directory('${journal.stage.path}/sections/${participant.section.name}'),
+  Directory('${journal.rollback.path}/${participant.section.name}'),
+);
+
+Future<void> _rollbackRestore(
+  List<BackupSectionParticipant> participants,
+  RestoreJournal journal,
+) async {
+  Object? failure;
+  StackTrace? failureStack;
+  for (final participant in participants.reversed) {
+    final (stage, rollback) = _restoreDirectories(journal, participant);
+    try {
+      if (participant is FileBackupParticipant) {
+        await participant.recoverRollback(stage, rollback);
+      } else if (participant is SqliteBackupParticipant) {
+        await participant.recoverRollback(stage, rollback, journal.id);
+      }
+    } catch (error, stack) {
+      // 继续回滚互不重叠的分区；有失败时由上层保留日志与恢复资料。
+      failure ??= error;
+      failureStack ??= stack;
+    }
+  }
+  if (failure != null) Error.throwWithStackTrace(failure, failureStack!);
+}
+
+Future<void> _finalizeRestore(
+  SqliteNamespaceStore sqlite,
+  RestoreJournal journal,
+) async {
+  // 提交后只清理 SQLite 发布标记，不依赖文件布局或恢复目录是否已清理。
+  final registry = await AppStorageRegistry.create(
+    documents: null,
+    support: null,
+    sqlite: sqlite,
+  );
+  for (final participant in registry.backupParticipants) {
+    if (participant is SqliteBackupParticipant &&
+        journal.sections.contains(participant.section)) {
+      await participant.finalizeRecovery(journal.id);
+    }
+  }
 }
 
 Future<Map<String, int>> _export(
@@ -516,28 +937,26 @@ BackupSection _section(Object? value) {
 }
 
 Future<bool> _rollbackAll(List<BackupCommit> commits) async {
-  var failed = false;
-  for (final commit in commits.reversed) {
+  for (var index = commits.length - 1; index >= 0; index--) {
     try {
-      await commit.rollback();
+      await commits[index].rollback();
+      commits.removeAt(index);
     } catch (_) {
-      failed = true;
+      // Keep only unfinished commits for the next rollback request.
     }
   }
-  return failed;
+  return commits.isNotEmpty;
 }
 
 Future<void> _deleteRollbackRoot(Directory? root) async {
   if (root == null) {
     return;
   }
-  try {
-    final type = await FileSystemEntity.type(root.path, followLinks: false);
-    if (type == FileSystemEntityType.directory) {
-      await root.delete(recursive: true);
-    }
-  } on FileSystemException {
-    // Private cache cleanup can be retried by the next maintenance pass.
+  final type = await FileSystemEntity.type(root.path, followLinks: false);
+  if (type == FileSystemEntityType.directory) {
+    await root.delete(recursive: true);
+  } else if (type != FileSystemEntityType.notFound) {
+    throw const FileSystemException('Invalid backup rollback directory');
   }
 }
 

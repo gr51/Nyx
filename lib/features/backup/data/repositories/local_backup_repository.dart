@@ -6,11 +6,8 @@ import 'dart:math';
 import 'package:nyx/core/platform/local_backup_documents.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/core/platform/secure_value_store.dart';
-import 'package:nyx/core/storage/backup_section_participant.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
-import 'package:nyx/features/model_settings/data/services/model_configuration_exchange.dart';
 import 'package:nyx/features/model_settings/data/services/model_configuration_store.dart';
-import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repository.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -22,6 +19,8 @@ import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
 import '../services/backup_limits.dart';
 import '../services/backup_worker.dart';
+import '../services/restore_journal.dart';
+import 'restore_stage_copy.dart';
 
 typedef BackupDirectoryProvider = Future<Directory> Function();
 
@@ -51,22 +50,27 @@ final class LocalBackupRepository implements BackupRepository {
   bool _busy = false;
   bool _disposed = false;
   bool _discardRequested = false;
-  final Set<Directory> _failedExportWorkspaces = {};
+  BackupRecoveryPending? _pendingRollback;
+  _RestoreAttempt? _startupRecovery;
+  final Map<Directory, BackupWorkerClient?> _failedExportWorkspaces = {};
+  BackupWorkerClient? _measurementWorker;
   final Set<_LocalPreparedBackupExport> _preparedExports = {};
 
   @override
   Future<List<BackupSectionUsage>> measure() async {
     _begin();
     try {
+      await _closeMeasurementWorker();
       final paths = await _paths();
       final modelBytes = (await ModelBackupParticipant(
         _modelStore,
       ).snapshot()).length;
       final worker = await BackupWorkerClient.start(paths);
+      _measurementWorker = worker;
       try {
         return await worker.measure(modelBytes);
       } finally {
-        await worker.close();
+        await _closeMeasurementWorker();
       }
     } catch (error) {
       throw _classify(error, fallback: BackupFailureKind.storage);
@@ -118,24 +122,35 @@ final class LocalBackupRepository implements BackupRepository {
     } catch (error) {
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
+      if (workspace != null) _failedExportWorkspaces[workspace] = worker;
       try {
-        await worker?.close();
+        await _cleanupFailedPreparations();
       } finally {
-        if (workspace != null) {
-          _failedExportWorkspaces.add(workspace);
-        }
-        try {
-          await _cleanupFailedPreparations();
-        } finally {
-          await _finish();
-        }
+        await _finish();
       }
     }
   }
 
+  Future<void> _closeMeasurementWorker() async {
+    final worker = _measurementWorker;
+    if (worker == null) return;
+    // 关闭成功后才释放所有权；失败时仅保留用于关闭重试，不复用到导出或恢复。
+    try {
+      await worker.close();
+      _measurementWorker = null;
+    } catch (error) {
+      throw _classify(error, fallback: BackupFailureKind.storage);
+    }
+  }
+
   Future<void> _cleanupFailedPreparations() async {
-    for (final workspace in List.of(_failedExportWorkspaces)) {
+    for (final workspace in List.of(_failedExportWorkspaces.keys)) {
       try {
+        final worker = _failedExportWorkspaces[workspace];
+        if (worker != null) {
+          await worker.close();
+          _failedExportWorkspaces[workspace] = null;
+        }
         await _deletePreparedWorkspace(workspace);
         _failedExportWorkspaces.remove(workspace);
       } catch (_) {
@@ -160,6 +175,8 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   Future<void> _cleanupExports() async {
+    // 测量快照由其 worker 自管，不混入导出 workspace 配对；释放仓库前也须关闭。
+    await _closeMeasurementWorker();
     await _cleanupFailedPreparations();
     for (final prepared in List.of(_preparedExports)) {
       await prepared.discard();
@@ -171,7 +188,9 @@ final class LocalBackupRepository implements BackupRepository {
   Future<BackupPreview?> pickAndPreview({void Function()? onPicked}) async {
     _begin();
     try {
-      await _discardPreviewNow();
+      if (!await _discardPreviewNow()) {
+        throw const BackupFailure(BackupFailureKind.storage);
+      }
       final paths = await _paths();
       final workspace = await _newWorkspace(paths, 'preview');
       _workspace = workspace.path;
@@ -222,11 +241,12 @@ final class LocalBackupRepository implements BackupRepository {
       }
     } catch (error) {
       _manifest = null;
-      _stageRoot = null;
       final workspace = _workspace;
-      _workspace = null;
-      if (workspace != null) {
-        await _deleteTree(Directory(workspace));
+      if (workspace == null) {
+        _stageRoot = null;
+      } else if (await _deleteTree(Directory(workspace))) {
+        _stageRoot = null;
+        _workspace = null;
       }
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
@@ -236,10 +256,10 @@ final class LocalBackupRepository implements BackupRepository {
 
   @override
   void discardPreview() {
-    if (_busy) {
+    if (_busy || _pendingRollback != null) {
       _discardRequested = true;
     } else {
-      unawaited(_discardPreviewNow());
+      unawaited(_discardPreviewNow().then<void>((_) {}));
     }
   }
 
@@ -256,69 +276,170 @@ final class LocalBackupRepository implements BackupRepository {
     final available = {
       for (final section in manifest.sections) section.section,
     };
-    if (sections.isEmpty || !available.containsAll(sections)) {
+    final selected = Set<BackupSection>.of(sections);
+    if (selected.isEmpty || !available.containsAll(selected)) {
       await _finish();
       return false;
     }
-    BackupWorkerClient? worker;
-    BackupCommit? modelCommit;
-    var fileTransactionStarted = false;
+    final attempt = _RestoreAttempt();
+    Directory? support;
+    var beginAttempted = false;
     try {
+      _requireRestoreReplayAvailable();
       final paths = await _pathsSafely();
-      worker = await BackupWorkerClient.start(paths);
-      final selected = Set<BackupSection>.of(sections);
-      // Validate every selected section and every referenced asset before the
-      // first live rename. A validation error therefore leaves data untouched.
-      await worker.validate(stageRoot, selected);
-      ModelConfiguration? modelBackup;
-      if (selected.contains(BackupSection.models)) {
-        final bytes = await worker.readStagedModel(stageRoot);
-        modelBackup = ModelConfigurationExchange.parseBackup(bytes);
-      }
-      final fileSections = selected
-          .where((section) => section != BackupSection.models)
-          .toSet();
-      fileTransactionStarted = fileSections.isNotEmpty;
-      await worker.publish(stageRoot, fileSections);
+      support = Directory(paths.support);
+      beginAttempted = true;
+      final journal = await RestoreJournal.begin(support, selected);
+      attempt.journal = journal;
+      attempt.confirmDirection(committed: false);
+      final modelBackup = await copySelectedRestoreStage(
+        source: Directory(stageRoot),
+        destination: journal.stage,
+        manifest: manifest,
+        sections: journal.sections,
+      );
+      final worker = await BackupWorkerClient.start(paths);
+      attempt.worker = worker;
+      await worker.validate(journal.stage.path, journal.sections);
+      final models = ModelBackupParticipant(_modelStore);
+      await worker.publishRecoverable(journal);
       if (modelBackup != null) {
-        modelCommit = await ModelBackupParticipant(_modelStore)
-            .replaceConfiguration(modelBackup);
+        await models.publishRecoverable(modelBackup, journal.id);
       }
-      await worker.finalize();
-      await modelCommit?.finalizeCommit();
-      _manifest = null;
-      _stageRoot = null;
-      _workspace = null;
-      await _deleteTree(Directory(workspacePath));
+      attempt.directionConfirmed = false;
+      await journal.decide(RestoreJournalPhase.committed);
+      attempt.confirmDirection(committed: true);
+      await _recoverRestore(support, attempt);
+      await _discardPreviewNow();
       return true;
     } catch (error) {
-      if (error is BackupCommitFailure) {
-        modelCommit = error.commit;
-      }
-      var rollbackFailed = false;
-      if (modelCommit != null) {
+      if (beginAttempted) {
+        final recoverySupport = support!;
         try {
-          await modelCommit.rollback();
+          await _recoverRestore(recoverySupport, attempt);
         } catch (_) {
-          rollbackFailed = true;
+          late final BackupRecoveryPending pending;
+          Future<void> retry() =>
+              _retryRecovery(pending, recoverySupport, attempt);
+          bool canRetry() => BackupWorkerClient.restoreReplayAvailable;
+          pending = attempt.directionConfirmed && attempt.committed
+              ? BackupCommitPending(retry, retryAvailable: canRetry)
+              : BackupRollbackPending(
+                  retry,
+                  retryAvailable: canRetry,
+                  committedState: () => attempt.committed,
+                  commitStateConfirmed: () => attempt.directionConfirmed,
+                );
+          _pendingRollback = pending;
+          throw pending;
         }
-      }
-      if (fileTransactionStarted) {
-        try {
-          await worker?.rollback();
-        } catch (_) {
-          rollbackFailed = true;
+        if (attempt.committed) {
+          await _discardPreviewNow();
+          return true;
         }
-      }
-      if (rollbackFailed) {
-        throw const BackupFailure(BackupFailureKind.storage);
-      }
-      if (error is BackupFailure) {
-        rethrow;
       }
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
-      await worker?.close();
+      await _finish();
+    }
+  }
+
+  /// 在应用装配写入者前运行，失败时由启动入口保持隔离并提供重试。
+  Future<void> recoverInterruptedRestore() async {
+    _begin();
+    final attempt = _startupRecovery ??= _RestoreAttempt();
+    try {
+      final support = await _canonicalDirectory(_supportDirectory);
+      await _recoverRestore(support, attempt);
+      _startupRecovery = null;
+    } catch (error) {
+      throw _classify(error, fallback: BackupFailureKind.storage);
+    } finally {
+      await _finish();
+    }
+  }
+
+  Future<void> _recoverRestore(Directory support, _RestoreAttempt attempt) async {
+    _requireRestoreReplayAvailable();
+    // 必须读回持久决议：写入回执异常时，旧句柄可能仍显示 publishing。
+    final journal = await RestoreJournal.scan(support);
+    final previous = attempt.journal;
+    if (journal == null) {
+      await attempt.closeWorker();
+      if (previous == null) {
+        attempt.confirmDirection(committed: false);
+        return;
+      }
+      if (attempt.cleanupStarted) {
+        await previous.cleanup();
+        return;
+      }
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
+    if (previous != null && journal.id != previous.id ||
+        attempt.committed && journal.phase != RestoreJournalPhase.committed) {
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
+    attempt.journal = journal;
+    attempt.confirmDirection(
+      committed: journal.phase == RestoreJournalPhase.committed,
+    );
+    await attempt.closeWorker();
+
+    final models = ModelBackupParticipant(_modelStore);
+    final hasModels = journal.sections.contains(BackupSection.models);
+    if (journal.phase == RestoreJournalPhase.publishing) {
+      if (hasModels) await models.recoverRollback(journal.id);
+      await _replayRestore(journal, attempt, committed: false);
+      await journal.decide(RestoreJournalPhase.rolledBack);
+    } else if (journal.phase == RestoreJournalPhase.committed) {
+      await _replayRestore(journal, attempt, committed: true);
+    }
+    if (hasModels) await models.finalizeRecovery(journal.id);
+    attempt.cleanupStarted = true;
+    await journal.cleanup();
+  }
+
+  Future<void> _replayRestore(
+    RestoreJournal journal,
+    _RestoreAttempt attempt, {
+    required bool committed,
+  }) async {
+    final paths = await _pathsSafely();
+    _requireRestoreReplayAvailable();
+    final worker = await BackupWorkerClient.start(paths);
+    attempt.worker = worker;
+    try {
+      await worker.replayRestore(journal, committed: committed);
+    } finally {
+      await attempt.closeWorker();
+    }
+  }
+
+  static void _requireRestoreReplayAvailable() {
+    if (!BackupWorkerClient.restoreReplayAvailable) {
+      throw const BackupFailure(BackupFailureKind.storage);
+    }
+  }
+
+  Future<void> _retryRecovery(
+    BackupRecoveryPending pending,
+    Directory support,
+    _RestoreAttempt attempt,
+  ) async {
+    if (!identical(_pendingRollback, pending)) return;
+    _requireRestoreReplayAvailable();
+    if (_busy) {
+      throw const BackupFailure(BackupFailureKind.busy);
+    }
+    _busy = true;
+    try {
+      await _recoverRestore(support, attempt);
+      if (attempt.committed) await _discardPreviewNow();
+      _pendingRollback = null;
+    } catch (error) {
+      throw _classify(error, fallback: BackupFailureKind.storage);
+    } finally {
       await _finish();
     }
   }
@@ -329,16 +450,12 @@ final class LocalBackupRepository implements BackupRepository {
 
   void dispose() {
     _disposed = true;
-    if (_busy) {
-      _discardRequested = true;
-    } else {
-      unawaited(_discardPreviewNow());
-    }
+    discardPreview();
   }
 
   Future<void> _finish() async {
     try {
-      if (_discardRequested || _disposed) {
+      if (_pendingRollback == null && (_discardRequested || _disposed)) {
         _discardRequested = false;
         await _discardPreviewNow();
       }
@@ -348,7 +465,7 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   void _begin() {
-    if (_disposed || _busy) {
+    if (_disposed || _busy || _pendingRollback != null) {
       throw const BackupFailure(BackupFailureKind.busy);
     }
     _busy = true;
@@ -403,17 +520,18 @@ final class LocalBackupRepository implements BackupRepository {
     return root;
   }
 
-  Future<void> _discardPreviewNow() async {
-    final workspace = _workspace;
+  Future<bool> _discardPreviewNow() async {
     _manifest = null;
+    final workspace = _workspace;
+    if (workspace != null && !await _deleteTree(Directory(workspace))) {
+      return false;
+    }
     _stageRoot = null;
     _workspace = null;
-    if (workspace != null) {
-      await _deleteTree(Directory(workspace));
-    }
+    return true;
   }
 
-  static Future<void> _deleteTree(Directory directory) async {
+  static Future<bool> _deleteTree(Directory directory) async {
     try {
       final type = await FileSystemEntity.type(
         directory.path,
@@ -422,8 +540,10 @@ final class LocalBackupRepository implements BackupRepository {
       if (type == FileSystemEntityType.directory) {
         await directory.delete(recursive: true);
       }
+      return true;
     } on FileSystemException {
-      // Cache cleanup can be retried by the next operation.
+      // 保留调用方的 workspace 引用，由下一次预览操作重试清理。
+      return false;
     }
   }
 
@@ -459,6 +579,24 @@ final class LocalBackupRepository implements BackupRepository {
       });
     }
     return BackupFailure(fallback);
+  }
+}
+
+final class _RestoreAttempt {
+  BackupWorkerClient? worker;
+  RestoreJournal? journal;
+  bool committed = false;
+  bool directionConfirmed = false;
+  bool cleanupStarted = false;
+
+  void confirmDirection({required bool committed}) {
+    this.committed = committed;
+    directionConfirmed = true;
+  }
+
+  Future<void> closeWorker() async {
+    await worker?.close();
+    worker = null;
   }
 }
 

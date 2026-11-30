@@ -47,7 +47,23 @@ class BackupOperationStatus extends StatelessWidget {
     }
     final String text;
     final VoidCallback? retry;
-    if (model.rebuildFailed) {
+    if (model.rollbackPending) {
+      if (model.canRetryRecovery) {
+        text = model.commitDirectionUnknown
+            ? '尚未确认恢复结果。请重试，其他操作保持暂停。'
+            : model.commitCleanupPending
+            ? '数据已恢复，收尾未完成。请重试，其他操作保持暂停。'
+            : '备份恢复未能撤销。请重试撤销，完成前其他操作保持暂停。';
+        retry = model.retryRollback;
+      } else {
+        text = model.commitDirectionUnknown
+            ? '恢复已中断，尚未确认恢复结果。写入已暂停。'
+            : model.commitCleanupPending
+            ? '数据已恢复，但恢复进程已中断，无法完成清理。写入已暂停。'
+            : '恢复进程已中断，无法确认数据已撤销。写入已暂停。';
+        retry = null;
+      }
+    } else if (model.rebuildFailed) {
       text = '数据已恢复，但尚未重新载入。请重试，完成前其他操作保持暂停。';
       retry = model.retryRebuild;
     } else if (model.resumeFailed) {

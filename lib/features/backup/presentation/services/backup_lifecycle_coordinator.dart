@@ -3,7 +3,92 @@ import 'dart:async';
 
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
+import '../../domain/backup_repository.dart';
+
 typedef BackupLifecycleAction = Future<void> Function();
+
+/// Keeps rollback recovery with the lifecycle owner, not just the backup page.
+final class BackupRestoreLease implements BackupWriterLease {
+  BackupRestoreLease._(this._lease);
+
+  final BackupWriterLease _lease;
+  BackupRecoveryPending? _rollback;
+  Future<void>? _recoveryInFlight;
+  bool _replacementCommitted = false;
+  bool _replacementRetired = false;
+
+  bool get rollbackPending => _rollback != null;
+  bool get replacementCommitted =>
+      _replacementCommitted ||
+      (_rollback?.commitDirectionConfirmed == true && _rollback!.committed);
+
+  void holdForRollback(BackupRecoveryPending rollback) {
+    if (_rollback != null && !identical(_rollback, rollback)) {
+      throw StateError('Another backup recovery is pending');
+    }
+    _rollback = rollback;
+    _retainCommitDirection(rollback);
+  }
+
+  void _retainCommitDirection(BackupRecoveryPending pending) {
+    if (pending.commitDirectionConfirmed && pending.committed) {
+      _replacementCommitted = true;
+    }
+  }
+
+  Future<void> retryRollback() {
+    final active = _recoveryInFlight;
+    if (active != null) return active;
+    final pending = _rollback;
+    if (pending == null) return Future<void>.value();
+    if (!pending.canRetry) {
+      return Future<void>.error(StateError('Backup recovery worker stopped'));
+    }
+    final completion = Completer<void>();
+    _recoveryInFlight = completion.future;
+    Future<void>.sync(() async {
+      await pending.retry();
+      if (!pending.commitDirectionConfirmed) {
+        throw StateError('Backup commit direction is unknown');
+      }
+      if (pending.committed) _replacementCommitted = true;
+      _rollback = null;
+    }).then<void>((_) {
+      _recoveryInFlight = null;
+      // 存储恢复与所有者退休分开；退休失败不得重试已消费的恢复句柄。
+      completion.complete();
+    }, onError: (Object error, StackTrace stackTrace) {
+      _recoveryInFlight = null;
+      completion.completeError(error, stackTrace);
+    });
+    return completion.future;
+  }
+
+  @override
+  Future<void> release() async {
+    if (rollbackPending) {
+      throw StateError('Backup recovery is incomplete');
+    }
+    if (_replacementCommitted && !_replacementRetired) {
+      throw StateError('Committed writers must retire before release');
+    }
+    await _lease.release();
+  }
+
+  @override
+  void commitReplacement() {
+    final pending = _rollback;
+    if (pending != null &&
+        (!pending.commitDirectionConfirmed || !pending.committed)) {
+      throw StateError('Backup commit direction is not confirmed');
+    }
+    if (_replacementRetired) return;
+    // 调用所有者前固定提交方向，部分退休失败后也不能解冻旧缓存。
+    _replacementCommitted = true;
+    _lease.commitReplacement();
+    _replacementRetired = true;
+  }
+}
 
 final class BackupLifecycleCoordinator {
   BackupLifecycleCoordinator({
@@ -19,10 +104,13 @@ final class BackupLifecycleCoordinator {
   /// and retires them; a retry must not expose or reuse that discarded subtree.
   final BackupLifecycleAction reloadApplication;
   final BackupLifecycleAction? drainStorage;
+  final _producers = <BackupWriterLifecycleOwner>[];
+  bool _preparing = false;
   Future<void>? _reloadInFlight;
+  BackupRestoreLease? _lease;
   bool _reloaded = false;
 
-  bool get paused => registry.paused;
+  bool get paused => _preparing || registry.paused;
 
   /// Register each stateful producer before exposing it in the root shell.
   /// ChatViewModel, NyxAppearanceController and BackgroundImageViewModel implement
@@ -30,28 +118,85 @@ final class BackupLifecycleCoordinator {
   /// bookmarks and other producers need their own registered owner or must be
   /// isolated and awaited by the shell before quiesce. Queue drain alone cannot
   /// stop an unregistered producer from starting another write.
-  void Function() register(BackupWriterLifecycleOwner owner) =>
-      registry.register(owner);
+  void Function() register(BackupWriterLifecycleOwner owner) {
+    if (_preparing) throw StateError('Producers are stopping');
+    final unregister = registry.register(owner);
+    _producers.add(owner);
+    return () {
+      _producers.remove(owner);
+      unregister();
+    };
+  }
+
+  /// 账本和回收站最后冻结，让生产者取消后的最终记账仍能先进入旧代队列。
+  void Function() registerStorage(BackupWriterLifecycleOwner owner) {
+    if (_preparing) throw StateError('Producers are stopping');
+    return registry.register(owner);
+  }
 
   Future<BackupWriterLease> quiesce() async {
-    final lease = await registry.quiesce();
-    _reloaded = false;
+    if (_preparing || registry.paused) {
+      throw StateError('Writer registry is busy');
+    }
+    _lease = null;
+    _preparing = true;
+    BackupWriterLease? lease;
     try {
+      final producers = List<BackupWriterLifecycleOwner>.of(_producers);
+      Object? producerError;
+      StackTrace? producerStack;
+      for (final owner in producers) {
+        try {
+          owner.pauseForBackup();
+        } catch (error, stack) {
+          producerError ??= error;
+          producerStack ??= stack;
+        }
+      }
+      try {
+        await Future.wait<void>([
+          for (final owner in producers) Future<void>.sync(owner.drainForBackup),
+        ]);
+      } catch (error, stack) {
+        producerError ??= error;
+        producerStack ??= stack;
+      }
+      // 所有生产者停止后才封闭仓库，随后排空汇总、后台 flush 和最终账目。
+      lease = await registry.quiesce();
+      _reloaded = false;
+      if (producerError != null) {
+        Error.throwWithStackTrace(producerError, producerStack!);
+      }
       await drainStorage?.call();
-      return lease;
+      final restoreLease = BackupRestoreLease._(lease);
+      _lease = restoreLease;
+      return restoreLease;
     } catch (_) {
       try {
-        await lease.release();
+        await lease?.release();
       } catch (_) {
-        // The registry retains the lease so the shell can retry recovery.
+        // 注册表保留失败租约，交由显式恢复入口重试。
       }
       rethrow;
+    } finally {
+      _preparing = false;
     }
   }
 
   /// Called by BackupViewModel.onRestored. Retained here so shell recovery after
   /// VM disposal joins the same rebuild, and release retries never rebuild twice.
   Future<void> reloadAfterRestore() {
+    final lease = _lease;
+    if (lease?.rollbackPending ?? false) {
+      return Future<void>.error(StateError('Backup recovery is incomplete'));
+    }
+    if (lease?.replacementCommitted ?? false) {
+      try {
+        lease!.commitReplacement();
+      } catch (error, stackTrace) {
+        return Future<void>.error(error, stackTrace);
+      }
+    }
     if (!registry.replacementCommitted) {
       return Future<void>.error(StateError('No committed restore to reload'));
     }
@@ -81,14 +226,35 @@ final class BackupLifecycleCoordinator {
 
   /// Shell recovery after the backup ViewModel is disposed during rebuild.
   Future<void> resolveCommittedRestore() async {
-    if (!registry.replacementCommitted) {
+    final lease = _lease;
+    if (lease?.rollbackPending ?? false) {
+      throw StateError('Backup recovery is incomplete');
+    }
+    if (!registry.paused) return;
+    if (!registry.replacementCommitted &&
+        !(lease?.replacementCommitted ?? false)) {
       return;
     }
     await reloadAfterRestore();
     await registry.resolveCommittedReplacement();
   }
 
-  Future<void> recoverPause() => registry.recoverPause();
+  /// Retries storage rollback without resuming any producer.
+  Future<void> retryRollback() async {
+    await _lease?.retryRollback();
+  }
+
+  Future<void> recoverPause() async {
+    if (_lease?.rollbackPending ?? false) {
+      throw StateError('Backup recovery is incomplete');
+    }
+    if (registry.replacementCommitted ||
+        (_lease?.replacementCommitted ?? false)) {
+      await resolveCommittedRestore();
+      return;
+    }
+    await registry.recoverPause();
+  }
 
   /// Runs only snapshot creation under the lease; callers save externally afterward.
   Future<T> createSnapshot<T>(Future<T> Function() snapshot) async {

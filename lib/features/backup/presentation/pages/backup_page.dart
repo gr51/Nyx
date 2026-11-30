@@ -49,7 +49,8 @@ class _BackupPageState extends State<BackupPage> {
     builder: (context, _) {
       final model = widget.model;
       final completed = model.restoreCommitted && model.canClose;
-      final interrupted = model.rebuildFailed || model.resumeFailed;
+      final interrupted =
+          model.rollbackPending || model.rebuildFailed || model.resumeFailed;
       return PopScope(
         canPop: model.canClose,
         child: NyxPageScaffold(

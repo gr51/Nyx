@@ -7,6 +7,7 @@ import '../../domain/backup_preview.dart';
 import '../../domain/backup_repository.dart';
 import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
+import '../services/backup_lifecycle_coordinator.dart';
 
 enum BackupPhase {
   idle,
@@ -53,6 +54,7 @@ final class BackupViewModel extends ChangeNotifier {
   bool _discardAfterOperation = false;
   Future<void> Function()? _pendingResume;
   BackupWriteLease? _heldWriteLease;
+  BackupRecoveryPending? _pendingRollback;
   PreparedBackupExport? _pendingExportCleanup;
   bool _exportCleanupPending = false;
 
@@ -63,10 +65,21 @@ final class BackupViewModel extends ChangeNotifier {
   bool get busy => _busy;
   bool get restoreCommitted => _restoreCommitted;
   bool get rebuildFailed => _rebuildFailed;
+  bool get rollbackPending => _pendingRollback != null;
+  bool get commitDirectionUnknown =>
+      _pendingRollback != null && !_pendingRollback!.commitDirectionConfirmed;
+  bool get commitCleanupPending =>
+      _pendingRollback?.commitDirectionConfirmed == true &&
+      _pendingRollback!.committed;
+  bool get canRetryRecovery => _pendingRollback?.canRetry ?? false;
   bool get resumeFailed => _resumeFailed;
   bool get exportCleanupFailed => _exportCleanupPending;
   bool get canClose =>
-      !_busy && !_rebuildFailed && !_resumeFailed && !exportCleanupFailed;
+      !_busy &&
+      !rollbackPending &&
+      !_rebuildFailed &&
+      !_resumeFailed &&
+      !exportCleanupFailed;
   Map<BackupSection, int> get skippedEntries => _repository.skippedEntries;
 
   Future<void> loadUsage() async {
@@ -206,7 +219,11 @@ final class BackupViewModel extends ChangeNotifier {
   }
 
   void discardPreview() {
-    if (_disposed || _restoreCommitted || _resumeFailed || _exportCleanupPending) {
+    if (_disposed ||
+        _restoreCommitted ||
+        rollbackPending ||
+        _resumeFailed ||
+        _exportCleanupPending) {
       return;
     }
     if (_busy) {
@@ -219,10 +236,9 @@ final class BackupViewModel extends ChangeNotifier {
     _notify();
   }
 
-  /// True means files were committed, including when rebuilding failed.
-  /// In that case only retryRebuild is allowed and canClose remains false.
+  /// 返回已确认的提交结果；页面仍须等待存储收尾与应用重建完成。
   Future<bool> restore(Set<BackupSection> sections) async {
-    if (_restoreCommitted) {
+    if (_restoreCommitted || rollbackPending) {
       return false;
     }
     if (_restoreInProgress || _resumeFailed) {
@@ -249,37 +265,84 @@ final class BackupViewModel extends ChangeNotifier {
       if (!committed) {
         _failure = const BackupFailure(BackupFailureKind.corrupted);
       } else {
-        _restoreCommitted = true;
-        _preview = null;
-        _usage = const [];
-        try {
-          _heldWriteLease?.commitReplacement();
-          _replacementRetired = true;
-          await _onRestored();
-          _rebuildCompleted = true;
-          await _releaseHeldWrites();
-        } catch (_) {
-          // New files are committed; stale writers remain paused until reload succeeds.
-          _rebuildFailed = true;
-          _failure = const BackupFailure(BackupFailureKind.storage);
-        }
+        _markRestoreCommitted();
+        await _finishCommittedRestore();
       }
+    } on BackupRecoveryPending catch (pending) {
+      _pendingRollback = pending;
+      final lease = _heldWriteLease;
+      if (lease is BackupRestoreLease) lease.holdForRollback(pending);
+      _observeRecoveryDirection(pending);
     } catch (error) {
       _failure = _mapFailure(error);
     } finally {
-      if (!committed) {
+      if (!committed && !rollbackPending) {
         await _resumeAfterRestore(_heldWriteLease);
-        _heldWriteLease = null;
       }
       _restoreInProgress = false;
       _leave();
-      if (committed) {
-        // The callback owns rebuilding, but an exported usage snapshot is stale.
-        _usage = const [];
-        _notify();
-      }
     }
-    return committed;
+    return _restoreCommitted;
+  }
+
+  void _markRestoreCommitted() {
+    _restoreCommitted = true;
+    _preview = null;
+    _usage = const [];
+  }
+
+  void _retireReplacement() {
+    if (_replacementRetired) return;
+    _heldWriteLease?.commitReplacement();
+    _replacementRetired = true;
+  }
+
+  /// 只有确认的提交决议才能退休旧所有者；失败仍保留存储恢复入口。
+  void _observeRecoveryDirection(BackupRecoveryPending pending) {
+    if (!pending.commitDirectionConfirmed || !pending.committed) return;
+    _markRestoreCommitted();
+    try {
+      _retireReplacement();
+    } catch (_) {
+      // 存储重试继续可用；成功后通过重建重试完成剩余退休。
+    }
+  }
+
+  Future<bool> retryRollback() async {
+    final pending = _pendingRollback;
+    if (pending == null ||
+        !pending.canRetry ||
+        !_enter(
+          BackupPhase.restoring,
+          allowRollbackRecovery: true,
+          allowCommittedRecovery: true,
+        )) {
+      return false;
+    }
+    try {
+      final lease = _heldWriteLease;
+      if (lease is BackupRestoreLease) {
+        await lease.retryRollback();
+      } else {
+        await pending.retry();
+      }
+      if (!pending.commitDirectionConfirmed) {
+        throw const BackupFailure(BackupFailureKind.storage);
+      }
+      _pendingRollback = null;
+      if (pending.committed) {
+        _markRestoreCommitted();
+        return await _finishCommittedRestore();
+      }
+      await _resumeAfterRestore(lease);
+      return !_resumeFailed;
+    } catch (error) {
+      _observeRecoveryDirection(pending);
+      _failure = _mapFailure(error);
+      return false;
+    } finally {
+      _leave();
+    }
   }
 
   /// Rebuilds shell state after a committed restore without publishing again.
@@ -290,10 +353,16 @@ final class BackupViewModel extends ChangeNotifier {
       return false;
     }
     try {
-      if (!_replacementRetired) {
-        _heldWriteLease?.commitReplacement();
-        _replacementRetired = true;
-      }
+      return await _finishCommittedRestore();
+    } finally {
+      _leave();
+    }
+  }
+
+  /// 依序完成退休、重建和解冻；重试从第一个未完成的步骤继续。
+  Future<bool> _finishCommittedRestore() async {
+    try {
+      _retireReplacement();
       if (!_rebuildCompleted) {
         await _onRestored();
         _rebuildCompleted = true;
@@ -303,10 +372,9 @@ final class BackupViewModel extends ChangeNotifier {
       _failure = null;
       return true;
     } catch (_) {
+      _rebuildFailed = true;
       _failure = const BackupFailure(BackupFailureKind.storage);
       return false;
-    } finally {
-      _leave();
     }
   }
 
@@ -388,8 +456,10 @@ final class BackupViewModel extends ChangeNotifier {
     BackupPhase phase, {
     bool allowCommittedRecovery = false,
     bool allowCleanupRecovery = false,
+    bool allowRollbackRecovery = false,
   }) {
-    if (_restoreCommitted && !allowCommittedRecovery) {
+    if ((_restoreCommitted && !allowCommittedRecovery) ||
+        (rollbackPending && !allowRollbackRecovery)) {
       return false;
     }
     if (_disposed ||
@@ -448,9 +518,7 @@ final class BackupViewModel extends ChangeNotifier {
     } else {
       _discardRepositoryPreviewSafely();
     }
-    // A committed restore with a failed rebuild deliberately leaves its lease
-    // with the injected lifecycle owner; the shell must call
-    // resolveCommittedRestore() there before allowing writers to resume.
+    // 关闭页面不释放恢复租约：外壳必须先完成回滚，或重建已提交的数据。
     super.dispose();
   }
 }
