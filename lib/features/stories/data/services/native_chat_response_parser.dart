@@ -85,10 +85,15 @@ final class NativeChatResponseParser {
 
   String _decodeLine() {
     try {
+      final hasBom =
+          _line.length >= 3 &&
+          _line[0] == 0xef &&
+          _line[1] == 0xbb &&
+          _line[2] == 0xbf;
       var text = utf8.decode(_line, allowMalformed: false);
-      if (_firstLine && text.startsWith('\uFEFF')) {
-        text = text.substring(1);
-      }
+      // utf8.decode strips one leading BOM. Restore it outside the stream start
+      // so a BOM-only line cannot dispatch an event as a false blank line.
+      if (!_firstLine && hasBom) text = '\u{feff}$text';
       _firstLine = false;
       return text;
     } catch (_) {

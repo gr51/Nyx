@@ -93,10 +93,15 @@ final class ChatCompletionSseParser {
 
   String _decodeLine() {
     try {
+      final hasBom =
+          _line.length >= 3 &&
+          _line[0] == 0xef &&
+          _line[1] == 0xbb &&
+          _line[2] == 0xbf;
       var text = utf8.decode(_line);
-      if (_firstLine && text.isNotEmpty && text.codeUnitAt(0) == 0xfeff) {
-        text = text.substring(1);
-      }
+      // utf8.decode 自动移除一个前导 BOM；只有流首允许移除，后续行须还原，
+      // 否则 BOM-only 行会被误当作空行而提前派发尚未结束的事件。
+      if (!_firstLine && hasBom) text = '\u{feff}$text';
       _firstLine = false;
       return text;
     } catch (_) {
