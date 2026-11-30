@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:http/http.dart' as http;
+import 'package:nyx/core/network/streaming_http_transport.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_validation.dart';
@@ -19,11 +19,17 @@ import '../services/chat_completion_sse_parser.dart';
 import '../services/native_chat_protocol_codec.dart';
 import '../services/native_chat_response_parser.dart';
 
-/// One owned HTTP client per generation, with no retries, discovery or fallback.
+/// One owned transport per generation, with no retries, discovery or fallback.
 final class HttpChatGenerationRepository
-    implements ChatGenerationRepository, ChatGenerationDefaults, ChatGenerationByteLimit {
+    implements
+        ChatGenerationRepository,
+        ChatGenerationDefaults,
+        ChatGenerationByteLimit {
+  /// Provide either [clientFactory] for the default package:http adapter or
+  /// [transportFactory] to create a fresh transport for each generation.
   const HttpChatGenerationRepository({
-    this._clientFactory,
+    HttpClientFactory? clientFactory,
+    StreamingHttpTransport Function()? transportFactory,
     this.headerTimeout = const Duration(seconds: 90),
     this.startTimeout = const Duration(minutes: 5),
     this.idleTimeout = const Duration(seconds: 90),
@@ -34,7 +40,9 @@ final class HttpChatGenerationRepository
     this.maxEventBytes = 64 * 1024,
     this.maxContentBytes = 512 * 1024,
     this.maxReasoningBytes = 1024 * 1024,
-  }) : // The request ceiling is a hard bound, even with assertions disabled.
+  }) : _clientFactory = clientFactory,
+       _transportFactory = transportFactory,
+       // The request ceiling is a hard bound, even with assertions disabled.
        maxRequestBytes = maxRequestBytes > hardMaxRequestBytes
            ? hardMaxRequestBytes
            : maxRequestBytes,
@@ -43,12 +51,14 @@ final class HttpChatGenerationRepository
        assert(maxResponseBytes > 0),
        assert(maxEventBytes > 0),
        assert(maxContentBytes > 0),
-       assert(maxReasoningBytes > 0);
+       assert(maxReasoningBytes > 0),
+       assert(clientFactory == null || transportFactory == null);
 
   /// Room for a long preset and the conversation it frames.
   static const hardMaxRequestBytes = 1024 * 1024;
 
-  final http.Client Function()? _clientFactory;
+  final HttpClientFactory? _clientFactory;
+  final StreamingHttpTransport Function()? _transportFactory;
   final Duration headerTimeout;
   final Duration startTimeout;
   final Duration idleTimeout;
@@ -108,12 +118,11 @@ final class _HttpChatGeneration implements ChatGeneration {
   final ModelConnection _connection;
   final List<ChatMessage>? _messages;
   final SamplingParameters _sampling;
-  final _abort = Completer<void>();
   late final _splitter = ChatReasoningSplitter(
     maxInputCodeUnits: _settings.maxContentBytes,
   );
   late final StreamController<ChatGenerationEvent> _controller;
-  http.Client? _client;
+  StreamingHttpTransport? _transport;
   StreamSubscription<List<int>>? _body;
   ChatCompletionSseParser? _parser;
   NativeChatResponseParser? _nativeParser;
@@ -160,37 +169,32 @@ final class _HttpChatGeneration implements ChatGeneration {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }
       final bytes = _encodeRequest(connection, messages);
-      final request =
-          http.AbortableRequest(
-              'POST',
-              NativeChatProtocolCodec.endpoint(connection, stream: true),
-              abortTrigger: _abort.future,
-            )
-            ..followRedirects = false
-            ..maxRedirects = 0
-            ..headers['Accept'] = 'text/event-stream'
-            ..headers['Content-Type'] = 'application/json; charset=utf-8'
-            ..bodyBytes = bytes;
-      request.headers.addAll(NativeChatProtocolCodec.headers(connection));
-      final client = _settings._clientFactory?.call() ?? http.Client();
+      final url = NativeChatProtocolCodec.endpoint(connection, stream: true);
+      final transport =
+          _settings._transportFactory?.call() ??
+          PackageHttpStreamingTransport(
+            clientFactory: _settings._clientFactory,
+          );
       // A supplied factory may synchronously cancel this generation.
       if (_stopped) {
-        try {
-          client.close();
-        } catch (_) {
-          // Cleanup failures never cross the transport boundary.
-        }
+        transport.close();
         return;
       }
-      _client = client;
+      _transport = transport;
       _headersTimer = Timer(_settings.headerTimeout, _timeout);
       _totalTimer = Timer(_settings.totalTimeout, _timeout);
-      final response = await client.send(request);
+      final response = await transport.post(
+        url,
+        headers: {
+          'Accept': 'text/event-stream',
+          'Content-Type': 'application/json; charset=utf-8',
+          ...NativeChatProtocolCodec.headers(connection),
+        },
+        bodyBytes: bytes,
+      );
       _headersTimer?.cancel();
-      if (_stopped) {
-        _discard(response);
-        return;
-      }
+      if (_stopped) return;
+      if (response == null) throw const ChatFailure(ChatFailureKind.request);
       _responseAccepted = response.statusCode == 200;
       final failure = switch (response.statusCode) {
         200 => null,
@@ -209,11 +213,10 @@ final class _HttpChatGeneration implements ChatGeneration {
         // 仅记录脱敏后的状态码与域名，便于定位上游限流或代理异常。
         // ignore: avoid_print
         print(
-          'NyxHttpGen fail: host=${request.url.host} status=${response.statusCode} '
+          'NyxHttpGen fail: host=${url.host} status=${response.statusCode} '
           'kind=${(failure ?? ChatFailureKind.invalidResponse).name} '
           'retryAfter=${response.headers['retry-after'] ?? '-'}',
         );
-        _discard(response);
         throw ChatFailure(
           failure ??
               ((response.contentLength ?? 0) > _settings.maxResponseBytes
@@ -232,7 +235,7 @@ final class _HttpChatGeneration implements ChatGeneration {
         _jsonBody = BytesBuilder(copy: false);
         _jsonResponseBytes = 0;
         _listenBody(
-          response.stream,
+          transport.takeBody(),
           onChunk: _addJsonChunk,
           onDone: _finishJsonBody,
         );
@@ -245,7 +248,7 @@ final class _HttpChatGeneration implements ChatGeneration {
             maxReasoningBytes: _settings.maxReasoningBytes,
           );
           _listenBody(
-            response.stream,
+            transport.takeBody(),
             onChunk: (chunk) {
               _pending = _separate(_parser!.add(chunk)).iterator;
               _pump();
@@ -264,7 +267,7 @@ final class _HttpChatGeneration implements ChatGeneration {
             maxReasoningBytes: _settings.maxReasoningBytes,
           );
           _listenBody(
-            response.stream,
+            transport.takeBody(),
             onChunk: (chunk) {
               _pending = _separate(_nativeParser!.add(chunk)).iterator;
               _pump();
@@ -519,14 +522,13 @@ final class _HttpChatGeneration implements ChatGeneration {
     _headersTimer?.cancel();
     _idleTimer?.cancel();
     _totalTimer?.cancel();
-    if (!_abort.isCompleted) _abort.complete();
     final body = _body;
     _body = null;
     if (body != null) _cancelBody(body);
-    final client = _client;
-    _client = null;
+    final transport = _transport;
+    _transport = null;
     try {
-      client?.close();
+      transport?.close();
     } catch (_) {
       // A cleanup diagnostic must not leak or prevent stream completion.
     }
@@ -564,14 +566,6 @@ final class _HttpChatGeneration implements ChatGeneration {
     }
     _outputClosed = true;
     unawaited(_controller.close());
-  }
-
-  void _discard(http.StreamedResponse response) {
-    try {
-      _cancelBody(response.stream.listen((_) {}, onError: (Object _) {}));
-    } catch (_) {
-      // No error/status body is read or retained, even after late headers.
-    }
   }
 
   void _cancelBody(StreamSubscription<List<int>> subscription) {
