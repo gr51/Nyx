@@ -1,29 +1,76 @@
-// 仅从可追溯尾部复制完整消息流、全部替代回复和分支，映射身份但不倒退世界书时钟。
+// 仅从可追溯尾部复制完整消息流和全部替代回复，映射身份但不倒退世界书时钟。
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
-import '../models/chat_routing.dart';
+
 import '../models/chat_message_record.dart';
 import '../models/chat_message_stream.dart';
+import '../models/chat_routing.dart';
 import '../models/chat_session_snapshot.dart';
 import '../models/chat_turn.dart';
 
-bool canForkTail(ChatSessionSnapshot source, String turnId) {
+bool canForkTail(
+  ChatSessionSnapshot source,
+  String turnId, {
+  String? assistantMessageId,
+  int? swipeId,
+}) => _canForkTail(
+  source,
+  source.messageStream,
+  turnId,
+  assistantMessageId,
+  swipeId,
+);
+
+bool _canForkTail(
+  ChatSessionSnapshot source,
+  ChatMessageStream stream,
+  String turnId,
+  String? assistantMessageId,
+  int? swipeId,
+) {
   final tail = source.turns.lastOrNull;
-  return tail != null && tail.id == turnId && tail.status == ChatTurnStatus.complete &&
-      (tail.userVisibility.includedInHistory ||
-          source.messageStream.turnLinks.last.userMessageId == null) &&
+  final link = stream.turnLinks.lastOrNull;
+  if (tail == null ||
+      tail.id != turnId ||
+      link == null ||
+      link.state.id != turnId) {
+    return false;
+  }
+  final assistant = stream.messageAt(stream.indexOfId(link.assistantMessageId));
+  if (assistant == null ||
+      (assistantMessageId != null && assistant.id != assistantMessageId) ||
+      (swipeId != null && assistant.swipeId != swipeId)) {
+    return false;
+  }
+  final timing = source.worldbookTiming;
+  return tail.status == ChatTurnStatus.complete &&
+      (tail.userVisibility.includedInHistory || link.userMessageId == null) &&
       tail.assistantVisibility.includedInHistory &&
-      tail.assistantText.trim().isNotEmpty &&
-      (source.worldbookTiming == null || source.worldbookTiming!.turnId == tail.id) &&
-      !source.turns.any((turn) => turn.replies.any((reply) =>
-        reply.status == ChatTurnStatus.generating ||
-        (reply.routing?.attempts.any((attempt) => attempt.result == ChatRouteResult.pending) ?? false)));
+      assistant.mes.trim().isNotEmpty &&
+      (timing == null || timing.turnId == tail.id) &&
+      // 旧链接的回复状态可能与候选数不一致，不能漏掉投影未显示的待定状态。
+      !stream.turnLinks.any(
+        (link) => link.state.replies.any(
+          (reply) =>
+              reply.status == ChatTurnStatus.generating ||
+              (reply.routing?.attempts.any(
+                    (attempt) => attempt.result == ChatRouteResult.pending,
+                  ) ??
+                  false),
+        ),
+      );
 }
 
-ChatSessionSnapshot? forkChatSession(ChatSessionSnapshot source, {required String turnId,
-    required String Function(String) nextId, required DateTime now}) {
-  // Only the last physical turn has a timing checkpoint. Earlier boundaries
-  // must wait for per-turn timing archives; never substitute the latest state.
-  if (!canForkTail(source, turnId)) {
+ChatSessionSnapshot? forkChatSession(
+  ChatSessionSnapshot source, {
+  required String turnId,
+  String? assistantMessageId,
+  int? swipeId,
+  required String Function(String) nextId,
+  required DateTime now,
+}) {
+  final stream = source.messageStream;
+  // 只有最后一个物理回合可对应时序检查点，不能用最新状态替代较早边界。
+  if (!_canForkTail(source, stream, turnId, assistantMessageId, swipeId)) {
     return null;
   }
   final copied = [
@@ -38,27 +85,65 @@ ChatSessionSnapshot? forkChatSession(ChatSessionSnapshot source, {required Strin
       ),
   ];
   final timing = source.worldbookTiming;
-  final stream = source.messageStream;
-  final messageIds = {for (final message in stream.messages) message.id: nextId('msg')};
+  final messageIds = {
+    for (final message in stream.messages) message.id: nextId('msg'),
+  };
   final copiedStream = ChatMessageStream(
-    messages: [for (final message in stream.messages) ChatMessageRecord(
-      id: messageIds[message.id]!, role: message.role, name: message.name,
-      hidden: message.hidden, mes: message.mes, createdAt: message.createdAt,
-      swipes: message.swipes, swipeId: message.swipeId,
-      variables: message.variables, swipeInfo: message.swipeInfo, extra: message.extra)],
+    messages: [
+      for (final message in stream.messages)
+        ChatMessageRecord(
+          id: messageIds[message.id]!,
+          role: message.role,
+          name: message.name,
+          hidden: message.hidden,
+          mes: message.mes,
+          createdAt: message.createdAt,
+          swipes: message.swipes,
+          swipeId: message.swipeId,
+          variables: message.variables,
+          swipeInfo: message.swipeInfo,
+          extra: message.extra,
+        ),
+    ],
     openingMessageId: messageIds[stream.openingMessageId],
     openingVisibility: stream.openingVisibility,
-    turnLinks: [for (var i = 0; i < copied.length; i++) ChatTurnLink(state: copied[i],
-      userMessageId: messageIds[stream.turnLinks[i].userMessageId],
-      assistantMessageId: messageIds[stream.turnLinks[i].assistantMessageId]!)],
-    chatMetadata: stream.chatMetadata, characterVariables: stream.characterVariables);
-  return ChatSessionSnapshot(id: nextId('session'), character: source.character,
-    opening: source.opening, openingVisibility: source.openingVisibility,
-    createdAt: now.toUtc(), updatedAt: now.toUtc(), revision: 1,
-    customTitle: source.customTitle, sessionNote: source.sessionNote,
-    characterOverrides: source.characterOverrides, samplingOverrides: source.samplingOverrides,
-    modelTarget: source.modelTarget, personaId: source.personaId, appearanceOverrides: source.appearanceOverrides,
-    resources: source.resources, worldbookSettings: source.worldbookSettings,
-    worldbookTiming: timing == null ? null : WorldbookTimingCheckpoint(turnId: copied.last.id,
-      before: timing.before, after: timing.after), turns: copied, messageStream: copiedStream);
+    turnLinks: [
+      for (var i = 0; i < copied.length; i++)
+        ChatTurnLink(
+          state: copied[i],
+          userMessageId: messageIds[stream.turnLinks[i].userMessageId],
+          assistantMessageId:
+              messageIds[stream.turnLinks[i].assistantMessageId]!,
+        ),
+    ],
+    chatMetadata: stream.chatMetadata,
+    characterVariables: stream.characterVariables,
+  );
+  return ChatSessionSnapshot(
+    id: nextId('session'),
+    character: source.character,
+    opening: source.opening,
+    openingVisibility: source.openingVisibility,
+    createdAt: now.toUtc(),
+    updatedAt: now.toUtc(),
+    revision: 1,
+    customTitle: source.customTitle,
+    sessionNote: source.sessionNote,
+    characterOverrides: source.characterOverrides,
+    samplingOverrides: source.samplingOverrides,
+    modelTarget: source.modelTarget,
+    personaId: source.personaId,
+    appearanceOverrides: source.appearanceOverrides,
+    resources: source.resources,
+    worldbookSettings: source.worldbookSettings,
+    worldbookTiming: timing == null
+        ? null
+        : WorldbookTimingCheckpoint(
+            turnId: copied.last.id,
+            before: timing.before,
+            after: timing.after,
+          ),
+    turns: copied,
+    messageStream: copiedStream,
+  );
 }
