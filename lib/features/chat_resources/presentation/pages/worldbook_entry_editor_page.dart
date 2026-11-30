@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
-import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
@@ -115,14 +114,27 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const NyxFieldLabel('名称'),
+                  ValueListenableBuilder(
+                    valueListenable: _draft.choices,
+                    builder: (context, entry, _) => SwitchListTile(
+                      key: const Key('worldbook-entry-enabled'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('启用词条'),
+                      value: entry.enabled,
+                      onChanged: (enabled) => _draft.choose(
+                        (entry) => entry.copyWith(enabled: enabled),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   TextFormField(
                     key: const Key('worldbook-entry-name'),
                     controller: _draft.name,
                     maxLength: ResourceCatalogLimits.name,
                     textInputAction: TextInputAction.next,
                     decoration: const InputDecoration(
-                      hintText: '为词条命名（仅用于列表显示）',
+                      labelText: '名称',
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
                       helperText: '只用于列表，不发送',
                       counterText: '',
                     ),
@@ -130,7 +142,6 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                         (value ?? '').contains(_controls) ? '名称包含无效字符' : null,
                   ),
                   const SizedBox(height: 14),
-                  const NyxFieldLabel('正文', required: true),
                   TextFormField(
                     key: const Key('worldbook-entry-content'),
                     controller: _draft.content,
@@ -142,6 +153,9 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                     maxLengthEnforcement: MaxLengthEnforcement.none,
                     keyboardType: TextInputType.multiline,
                     decoration: const InputDecoration(
+                      label: Text('正文 *', semanticsLabel: '正文，必填'),
+                      floatingLabelBehavior: FloatingLabelBehavior.always,
+                      alignLabelWithHint: true,
                       hintText: '触发时注入到对话中的世界设定内容…',
                       counterText: '',
                     ),

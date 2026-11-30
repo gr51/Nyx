@@ -24,8 +24,11 @@ abstract final class WorldbookCompatibilityMapper {
     if (book == null || (book['entries'] is! List && book['entries'] is! Map)) {
       throw const FormatException();
     }
-    return WorldbookSource(document: document,
-        projectedName: jsonString(map, 'projectedName'));
+    return WorldbookSource(
+      document: document,
+      projectedName: jsonString(map, 'projectedName'),
+      bookSettings: worldbookBookSettingsFromBook(book),
+    );
   }
 
   static Map<String, Object?> encode(WorldbookEntryCompatibility value) => {

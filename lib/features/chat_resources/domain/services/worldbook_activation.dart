@@ -9,11 +9,14 @@ import '../models/resource_catalog_snapshot.dart';
 import '../models/worldbook_character_filter.dart';
 import '../models/worldbook_compatibility.dart';
 import '../models/worldbook_entry.dart';
-import '../models/worldbook_timing.dart';
 import '../models/worldbook_scan_settings.dart';
-import 'worldbook_keyword_scanner.dart';
+import '../models/worldbook_timing.dart';
 import 'regex_matcher.dart';
+import 'worldbook_keyword_scanner.dart';
+import 'worldbook_tokenizer.dart';
+
 export '../models/worldbook_scan_settings.dart';
+export 'worldbook_tokenizer.dart';
 
 const _maxPasses = 32;
 
@@ -21,17 +24,34 @@ const _maxPasses = 32;
 // deduplication below. Keep identity equality: record keys would re-hash the
 // entire Worldbook (all entries and source metadata) on every map/set lookup.
 final class _Candidate {
-  _Candidate({required this.book, required this.entry});
+  _Candidate({
+    required this.book,
+    required this.entry,
+    required this.fixedScanDepth,
+    required this.recursive,
+  });
 
   final Worldbook book;
   final WorldbookEntry entry;
+  // 条目深度仍优先；显式会话或书级范围不随最低激活数补扫而扩大。
+  final int? fixedScanDepth;
+  final bool recursive;
 }
 
 final class WorldbookActivationResult {
-  const WorldbookActivationResult(this.lore, this.timing);
+  WorldbookActivationResult(
+    this.lore,
+    this.timing, {
+    Iterable<String> unappliedTokenBudgetBookIds = const [],
+  }) : unappliedTokenBudgetBookIds = Set.unmodifiable(
+         unappliedTokenBudgetBookIds,
+       );
 
   final ActivatedLore lore;
   final WorldbookTimingState timing;
+
+  /// 声明了书级 token 预算，但本次没有匹配分词器的资源 ID。
+  final Set<String> unappliedTokenBudgetBookIds;
 }
 
 ActivatedLore activateWorldbooks({
@@ -42,6 +62,7 @@ ActivatedLore activateWorldbooks({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
+  WorldbookTokenizer? tokenizer,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
 }) => evaluateWorldbooks(
@@ -52,6 +73,7 @@ ActivatedLore activateWorldbooks({
   settings: settings,
   generationMode: generationMode,
   expand: expand,
+  tokenizer: tokenizer,
   random: random,
   onActivated: onActivated,
 ).lore;
@@ -66,6 +88,7 @@ WorldbookActivationResult evaluateWorldbooks({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
+  WorldbookTokenizer? tokenizer,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
   WorldbookTimingState timing = const WorldbookTimingState.empty(),
@@ -80,6 +103,7 @@ WorldbookActivationResult evaluateWorldbooks({
     settings: settings,
     generationMode: generationMode,
     expand: expand,
+    tokenizer: tokenizer,
     random: random,
     onActivated: onActivated,
     timing: timing,
@@ -87,9 +111,17 @@ WorldbookActivationResult evaluateWorldbooks({
     run: run,
   )) {
     if (probe.scoring) {
-      probe.score = probe.scan.score(probe.entry);
+      probe.score = probe.scan.score(
+        probe.entry,
+        fixedScanDepth: probe.fixedScanDepth,
+        allowRecursion: probe.allowRecursion,
+      );
     } else {
-      probe.matched = probe.scan.matches(probe.entry);
+      probe.matched = probe.scan.matches(
+        probe.entry,
+        fixedScanDepth: probe.fixedScanDepth,
+        allowRecursion: probe.allowRecursion,
+      );
     }
   }
   return run.result!;
@@ -103,6 +135,7 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
+  WorldbookTokenizer? tokenizer,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
   WorldbookTimingState timing = const WorldbookTimingState.empty(),
@@ -118,6 +151,7 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
     settings: settings,
     generationMode: generationMode,
     expand: expand,
+    tokenizer: tokenizer,
     random: random,
     onActivated: onActivated,
     timing: timing,
@@ -125,9 +159,19 @@ Future<WorldbookActivationResult> evaluateWorldbooksAsync({
     run: run,
   )) {
     if (probe.scoring) {
-      probe.score = await probe.scan.scoreAsync(probe.entry, regexMatcher);
+      probe.score = await probe.scan.scoreAsync(
+        probe.entry,
+        regexMatcher,
+        fixedScanDepth: probe.fixedScanDepth,
+        allowRecursion: probe.allowRecursion,
+      );
     } else {
-      probe.matched = await probe.scan.matchesAsync(probe.entry, regexMatcher);
+      probe.matched = await probe.scan.matchesAsync(
+        probe.entry,
+        regexMatcher,
+        fixedScanDepth: probe.fixedScanDepth,
+        allowRecursion: probe.allowRecursion,
+      );
     }
   }
   return run.result!;
@@ -138,9 +182,12 @@ final class _ScanRun {
 }
 
 final class _MatchProbe {
-  _MatchProbe(this.scan, this.entry, {this.scoring = false});
+  _MatchProbe(this.scan, this.candidate, {this.scoring = false});
   final WorldbookKeywordScanner scan;
-  final WorldbookEntry entry;
+  final _Candidate candidate;
+  WorldbookEntry get entry => candidate.entry;
+  int? get fixedScanDepth => candidate.fixedScanDepth;
+  bool get allowRecursion => candidate.recursive;
   final bool scoring;
   bool matched = false;
   int score = 0;
@@ -154,13 +201,14 @@ Iterable<_MatchProbe> _evaluation({
   WorldbookScanSettings settings = const WorldbookScanSettings(),
   PromptGenerationMode generationMode = PromptGenerationMode.normal,
   String Function(String text)? expand,
+  WorldbookTokenizer? tokenizer,
   Random? random,
   void Function(WorldbookEntry entry, String text)? onActivated,
   WorldbookTimingState timing = const WorldbookTimingState.empty(),
   int? messageCount,
   required _ScanRun run,
 }) sync* {
-  final candidates = _candidates(books);
+  final candidates = _candidates(books, settings);
   final entries = candidates
       .where((candidate) {
         final compatibility = candidate.entry.compatibility;
@@ -176,6 +224,7 @@ Iterable<_MatchProbe> _evaluation({
     expanded,
     sources: sources,
   );
+  final canRecurse = entries.any((candidate) => candidate.recursive);
   final count = messageCount ?? messages.length;
   if (count < 0) {
     throw ArgumentError.value(count, 'messageCount');
@@ -225,6 +274,8 @@ Iterable<_MatchProbe> _evaluation({
 
   final activated = <_Candidate, String>{};
   final failed = <_Candidate>{};
+  // 书级词元预算与现有全局准入预算并行，每本书独立保存已入选正文。
+  final bookTexts = <String, List<String>>{};
   var used = 0;
   var overflowed = false;
   var recursing = false;
@@ -232,6 +283,7 @@ Iterable<_MatchProbe> _evaluation({
   var recursionPasses = 0;
   final delayLevels =
       entries
+          .where((candidate) => candidate.recursive)
           .map((candidate) => candidate.entry.recursionDelayLevel)
           .where((level) => level > 0)
           .toSet()
@@ -251,7 +303,8 @@ Iterable<_MatchProbe> _evaluation({
     for (final candidate in entries) {
       if (activated.containsKey(candidate) ||
           failed.contains(candidate) ||
-          !eligible(candidate)) {
+          !eligible(candidate) ||
+          (recursing && !candidate.recursive)) {
         continue;
       }
       final sticking = sticky(candidate);
@@ -263,7 +316,7 @@ Iterable<_MatchProbe> _evaluation({
         continue;
       }
       if (!sticking && !candidate.entry.constant) {
-        final probe = _MatchProbe(scan, candidate.entry);
+        final probe = _MatchProbe(scan, candidate);
         yield probe;
         if (!probe.matched) {
           continue;
@@ -290,7 +343,25 @@ Iterable<_MatchProbe> _evaluation({
         continue;
       }
       final text = expanded(entry.content);
-      final cost = settings.tokenEstimator('$text\n');
+      final separated = '$text\n';
+      final bookId = candidate.book.id;
+      final bookLimit = candidate.book.source?.bookSettings.tokenBudget;
+      List<String>? acceptedBookTexts;
+      if (tokenizer != null && bookLimit != null) {
+        acceptedBookTexts = bookTexts.putIfAbsent(bookId, () => []);
+        if (!entry.ignoreBudget) {
+          final combined = '${acceptedBookTexts.join()}$separated';
+          final tokens = tokenizer.countTokens(combined);
+          if (tokens < 0) {
+            throw StateError('世界书分词器返回了负数');
+          }
+          if (tokens > bookLimit) {
+            failed.add(candidate);
+            continue;
+          }
+        }
+      }
+      final cost = settings.tokenEstimator(separated);
       if (cost < 0) {
         throw ArgumentError.value(
           cost,
@@ -303,16 +374,17 @@ Iterable<_MatchProbe> _evaluation({
         continue;
       }
       used += cost;
+      acceptedBookTexts?.add(separated);
       activated[candidate] = text;
       onActivated?.call(entry, text);
-      if (!entry.preventRecursion) {
+      if (candidate.recursive && !entry.preventRecursion) {
         added.add(text);
       }
     }
     if (overflowed) {
       break;
     }
-    if (settings.recursive) {
+    if (canRecurse) {
       scan.addRecursion(added);
       if (recursionPasses < _maxPasses - 1 &&
           (added.isNotEmpty || (!recursing && scan.hasRecursion))) {
@@ -325,7 +397,7 @@ Iterable<_MatchProbe> _evaluation({
         activated.length >= settings.minimumActivations ||
         depth >= maximumDepth) {
       // Numeric delay values release priority tiers, not pass counts.
-      if (settings.recursive &&
+      if (canRecurse &&
           scan.hasRecursion &&
           delayIndex + 1 < delayLevels.length &&
           recursionPasses < _maxPasses - 1) {
@@ -360,10 +432,18 @@ Iterable<_MatchProbe> _evaluation({
   run.result = WorldbookActivationResult(
     _byPosition(entries, activated),
     WorldbookTimingState(effects.values),
+    unappliedTokenBudgetBookIds: [
+      if (tokenizer == null)
+        for (final book in books)
+          if (book.source?.bookSettings.tokenBudget != null) book.id,
+    ],
   );
 }
 
-List<_Candidate> _candidates(List<Worldbook> books) {
+List<_Candidate> _candidates(
+  List<Worldbook> books,
+  WorldbookScanSettings settings,
+) {
   final seen = <(String, String)>{};
   final entries = <_Candidate>[
     for (final book in books)
@@ -372,7 +452,14 @@ List<_Candidate> _candidates(List<Worldbook> books) {
             entry.runtimeSupported &&
             entry.content.trim().isNotEmpty &&
             seen.add((book.id, entry.id)))
-          _Candidate(book: book, entry: entry),
+          _Candidate(
+            book: book,
+            entry: entry,
+            fixedScanDepth:
+                settings.scanDepthOverride ?? book.source?.bookSettings.scanDepth,
+            recursive:
+                book.source?.bookSettings.recursiveScanning ?? settings.recursive,
+          ),
   ];
   final index = {for (var at = 0; at < entries.length; at++) entries[at]: at};
   return index.keys.toList()..sort((a, b) {
@@ -417,7 +504,7 @@ Iterable<_MatchProbe> _keepOnePerGroup(
       var best = 0;
       for (final member in live) {
         if (!scores.containsKey(member)) {
-          final probe = _MatchProbe(scan, member.entry, scoring: true);
+          final probe = _MatchProbe(scan, member, scoring: true);
           yield probe;
           scores[member] = probe.score;
         }

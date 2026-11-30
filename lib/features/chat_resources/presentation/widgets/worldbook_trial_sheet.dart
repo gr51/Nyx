@@ -4,7 +4,9 @@ import 'package:nyx/core/widgets/form_scroll.dart';
 
 import '../../domain/models/resource_catalog_limits.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
+import '../../domain/models/worldbook_book_setting.dart';
 import '../../domain/models/worldbook_character_filter.dart';
+import '../../domain/models/worldbook_entry.dart';
 import '../../domain/services/worldbook_rules.dart';
 import '../../domain/services/worldbook_trial.dart';
 import '../view_models/worldbook_trial_view_model.dart';
@@ -43,7 +45,29 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
     super.dispose();
   }
 
+  String? get _unavailableReason {
+    if (widget.book.entries.isEmpty) {
+      return '还没有词条，请返回编辑器添加。';
+    }
+    final enabled = widget.book.entries.where((entry) => entry.enabled);
+    if (enabled.isEmpty) {
+      return '所有词条均已停用，请返回编辑器启用。';
+    }
+    final supported = enabled.where((entry) => entry.runtimeSupported);
+    if (supported.isEmpty) {
+      return '已启用词条的兼容设置暂不支持试算，请返回编辑器调整。';
+    }
+    if (!supported.any((entry) => entry.content.trim().isNotEmpty)) {
+      return '可试算词条的正文为空，请返回编辑器填写。';
+    }
+    return null;
+  }
+
+  bool get _canRun =>
+      _unavailableReason == null && _sample.text.trim().isNotEmpty;
+
   Future<void> _run() async {
+    if (!_canRun) return;
     final form = _characterForm.currentState;
     if (_showCharacter && (form == null || !validateAndReveal(context, form))) {
       return;
@@ -86,18 +110,42 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
         children: [
           if (_showCharacter)
             const Text('未提供示例角色时，跳过设有角色筛选的词条。'),
+          Text(
+            switch (widget.book.source?.bookSettings.scanDepth) {
+              final depth? => '书级扫描深度 $depth 条消息。',
+              null => '书级扫描深度未设置，继承运行配置。',
+            },
+          ),
+          const Text('扫描深度优先级：词条 > 显式会话覆盖 > 书级 > 默认。'),
+          Text(
+            switch (widget.book.source?.bookSettings.recursiveScanning) {
+              true => '书级递归已开启，优先于运行配置。',
+              false => '书级递归已关闭，优先于运行配置。',
+              null => '书级递归未设置，继承运行配置。',
+            },
+          ),
+          Text(
+            switch (widget.book.source?.bookSettings.tokenBudget) {
+              final budget? => '书级 Token 预算 $budget；是否应用以试算结果为准。',
+              null => '未声明书级 Token 预算。',
+            },
+          ),
           const Text(
-            '使用默认扫描与预算、固定时间和概率种子，不保存、不联网。未使用角色描述、人设或作者备注，也不执行预设与正则。',
+            '使用固定时间和概率种子，不保存、不联网。正则关键词参与扫描；不执行预设或消息正则，也不使用角色描述、人设或作者备注。',
           ),
         ],
       ),
+      if (_unavailableReason case final reason?) ...[
+        const SizedBox(height: 12),
+        Text(reason),
+      ],
       const SizedBox(height: 12),
       Wrap(
         spacing: 12,
         children: [
           FilledButton.icon(
             key: const Key('worldbook-trial-run'),
-            onPressed: _run,
+            onPressed: _canRun ? _run : null,
             icon: const Icon(Icons.play_arrow),
             label: Text(_model.busy ? '重新试算' : '开始试算'),
           ),
@@ -220,6 +268,36 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
 class _TrialResult extends StatelessWidget {
   const _TrialResult(this.result);
   final WorldbookTrialResult result;
+
+  int get _scanDepth => (result.scanSettings.scanDepthOverride ??
+      result.bookSettings.scanDepth ?? result.scanSettings.scanDepth).clamp(
+        0, WorldbookEntry.maxScanDepth,
+      ).toInt();
+
+  String get _scanDepthSource => result.scanSettings.scanDepthOverride != null
+      ? '显式会话覆盖'
+      : result.bookSettings.scanDepth != null ? '书级设置' : '运行默认';
+
+  String get _recursion =>
+      (result.bookSettings.recursiveScanning ?? result.scanSettings.recursive)
+          ? '开启' : '关闭';
+
+  bool get _missingTokenizer => !result.tokenizerAvailable ||
+      result.unappliedTokenBudgetBookIds.isNotEmpty;
+
+  String get _tokenBudgetStatus {
+    final budget = result.bookSettings.tokenBudget;
+    if (budget == null) {
+      return result.unappliedBookSettings.contains(WorldbookBookSetting.tokenBudget)
+          ? '原书 Token 预算无有效值，未应用。'
+          : '未声明书级 Token 预算。';
+    }
+    if (_missingTokenizer) {
+      return '书级 Token 预算 $budget 未应用：没有与实际模型匹配的分词器。';
+    }
+    return '书级 Token 预算 $budget 已应用。';
+  }
+
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 20),
@@ -235,11 +313,42 @@ class _TrialResult extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '预算计数 ${result.usedCharacters} / ${WorldbookTrial.settings.budget} · 普通位置正文 ${result.injectedCharacters} 字符（UTF-16）',
+          '激活文本（含逐条换行）${result.usedCharacters} 字符 · 普通位置正文 ${result.injectedCharacters} 字符（均按 UTF-16）',
         ),
+        Text('有效扫描深度 $_scanDepth 条消息（$_scanDepthSource，词条覆盖优先）'),
+        Text(
+          '有效递归$_recursion（${result.bookSettings.recursiveScanning == null ? '运行配置' : '书级设置优先'}）',
+        ),
+        Text(
+          result.tokenizerAvailable
+              ? '分词器：已注入匹配模型的本地分词器。'
+              : '分词器：未提供匹配模型的分词器，Token 数未知。',
+        ),
+        Text(_tokenBudgetStatus),
+        if (result.unappliedBookSettings.any(
+          (setting) => setting != WorldbookBookSetting.tokenBudget,
+        ))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              '原书的${result.unappliedBookSettings
+                  .where((setting) => setting != WorldbookBookSetting.tokenBudget)
+                  .map((setting) => switch (setting) {
+                    WorldbookBookSetting.scanDepth => '扫描深度',
+                    WorldbookBookSetting.recursiveScanning => '递归开关',
+                    WorldbookBookSetting.tokenBudget => 'Token 预算',
+                  }).join('、')}声明未应用；有效配置见上方。',
+            ),
+          ),
         for (final entry in result.entries)
-          Text(entry.name.isEmpty ? '未命名词条' : entry.name),
-        if (result.entries.isEmpty) const Text('本次没有激活词条。'),
+          Text(
+            '${entry.name.isEmpty ? '未命名词条' : entry.name} · '
+            '扫描深度 ${entry.scanDepth ?? _scanDepth} 条消息'
+            '${entry.scanDepth == null ? '' : '（词条覆盖）'}'
+            '${entry.ignoreBudget ? ' · 忽略预算' : ''}',
+          ),
+        if (result.entries.isEmpty)
+          const Text('本次没有激活词条，可修改示例对话或返回编辑器调整触发条件。'),
         for (final (title, text) in [
           ('角色设定之前', result.lore.before.join('\n')),
           ('角色设定之后', result.lore.after.join('\n')),

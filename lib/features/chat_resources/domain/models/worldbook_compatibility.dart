@@ -1,5 +1,6 @@
 // 保存世界书原始文档、外部位置和扫描来源，并隔离当前不能执行的策略。
 import 'prompt_generation_mode.dart';
+import 'worldbook_book_setting.dart';
 import 'worldbook_character_filter.dart';
 
 enum WorldbookExternalPosition { beforeAuthorNote, afterAuthorNote, outlet, unknown }
@@ -25,18 +26,25 @@ enum WorldbookUnsupportedStrategy {
   automation,
 }
 
-/// Opaque JSON is interpreted only in the data layer, never executed.
+/// 保留原文；运行时仅使用数据层提取的类型化设置。
 final class WorldbookSource {
-  const WorldbookSource({required this.document, required this.projectedName});
+  const WorldbookSource({
+    required this.document,
+    required this.projectedName,
+    this.bookSettings = const WorldbookBookSettings.defaults(),
+  });
   final String document;
   final String projectedName;
+  final WorldbookBookSettings bookSettings;
 
   @override
   bool operator ==(Object other) => other is WorldbookSource &&
-      other.document == document && other.projectedName == projectedName;
+      other.document == document &&
+      other.projectedName == projectedName &&
+      other.bookSettings == bookSettings;
 
   @override
-  int get hashCode => Object.hash(document, projectedName);
+  int get hashCode => Object.hash(document, projectedName, bookSettings);
 
   @override
   String toString() => 'WorldbookSource(<redacted>)';

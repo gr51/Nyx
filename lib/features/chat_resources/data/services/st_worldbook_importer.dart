@@ -124,6 +124,7 @@ Worldbook _projectWorldbook(
     source: WorldbookSource(
       document: jsonEncode(source),
       projectedName: projectedName,
+      bookSettings: worldbookBookSettingsFromBook(book),
     ),
     entries: [
       for (final raw in rawEntries)

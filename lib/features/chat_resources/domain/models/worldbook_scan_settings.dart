@@ -10,7 +10,8 @@ int worldbookCharacterBudgetCost(String text) => text.length;
 
 final class WorldbookScanSettings {
   const WorldbookScanSettings({
-    this.scanDepth = 2,
+    int scanDepth = 2,
+    this.scanDepthOverride,
     this.caseSensitive = false,
     this.matchWholeWords = false,
     this.recursive = true,
@@ -18,8 +19,13 @@ final class WorldbookScanSettings {
     this.tokenEstimator = estimateTokens,
     this.minimumActivations = 0,
     this.minimumDepthMax = 0,
-  });
-  final int scanDepth;
+  }) : _scanDepth = scanDepth;
+
+  final int _scanDepth;
+  int get scanDepth => scanDepthOverride ?? _scanDepth;
+
+  /// 显式会话深度优先于书级设置，仍允许词条指定自己的深度。
+  final int? scanDepthOverride;
   final bool caseSensitive;
   final bool matchWholeWords;
   final bool recursive;

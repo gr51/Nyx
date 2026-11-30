@@ -2,7 +2,9 @@
 import 'dart:convert';
 
 import '../../domain/models/resource_catalog_limits.dart';
+import '../../domain/models/worldbook_book_setting.dart';
 import '../../domain/models/worldbook_character_filter.dart';
+import '../../domain/models/worldbook_compatibility.dart';
 import '../../domain/repositories/resource_catalog_repository.dart';
 import 'bounded_resource_json.dart';
 
@@ -110,18 +112,102 @@ Map<String, Object> encodeWorldbookCharacterFilter(WorldbookCharacterFilter? rul
   'tags': rule?.tags ?? const <String>[],
 };
 
+const _worldbookSettingFields = {
+  WorldbookBookSetting.scanDepth: 'scan_depth',
+  WorldbookBookSetting.tokenBudget: 'token_budget',
+  WorldbookBookSetting.recursiveScanning: 'recursive_scanning',
+};
+
+List<Map<String, dynamic>> _worldbookSettingDocuments(WorldbookSource? source) {
+  if (source == null) return const [];
+  final book = stWorldbookIn(readWorldbookDocument(source.document));
+  if (book == null) return const [];
+  return _worldbookSettingDocumentsFromBook(book);
+}
+
+List<Map<String, dynamic>> _worldbookSettingDocumentsFromBook(
+  Map<String, dynamic> book,
+) {
+  // ST 与 TauriTavern 转换角色书时把整本原书保存在 originalData。
+  final original = book['originalData'];
+  return [book, if (original is Map<String, dynamic>) original];
+}
+
+WorldbookBookSettings _readWorldbookBookSettings(
+  List<Map<String, dynamic>> documents,
+) {
+  Object? field(String key) {
+    for (final document in documents) {
+      // 显式但无效的当前值不回退到 originalData 内可能过期的声明。
+      if (document.containsKey(key)) return document[key];
+    }
+    return null;
+  }
+
+  int? integer(String key, int max) {
+    final value = field(key);
+    if (value is! num || !value.isFinite || value < 0 || value > max ||
+        value != value.truncateToDouble()) {
+      return null;
+    }
+    return value.toInt();
+  }
+
+  final recursive = field('recursive_scanning');
+  return WorldbookBookSettings(
+    scanDepth: integer('scan_depth', WorldbookBookSettings.maxScanDepth),
+    tokenBudget: integer('token_budget', WorldbookBookSettings.maxTokenBudget),
+    recursiveScanning: recursive is bool ? recursive : null,
+  );
+}
+
+/// 从已解码并定位的原书投影设置，复用导入与加载过程中的 JSON 对象。
+WorldbookBookSettings worldbookBookSettingsFromBook(Map<String, dynamic> book) =>
+    _readWorldbookBookSettings(_worldbookSettingDocumentsFromBook(book));
+
+/// 投影合法的原书声明，不补默认值、不修改原文，调用方决定是否采纳。
+WorldbookBookSettings worldbookBookSettings(WorldbookSource? source) =>
+    _readWorldbookBookSettings(_worldbookSettingDocuments(source));
+
+/// 按实际采纳值诊断差异；没有 Token 计数策略时不应传入已采纳的 Token 预算。
+List<WorldbookBookSetting> unappliedWorldbookSettings(
+  WorldbookSource? source, {
+  WorldbookBookSettings appliedSettings = const WorldbookBookSettings.defaults(),
+}) {
+  final documents = _worldbookSettingDocuments(source);
+  if (documents.isEmpty) return const [];
+  final declared = _readWorldbookBookSettings(documents);
+  bool applied(WorldbookBookSetting setting) => switch (setting) {
+    WorldbookBookSetting.scanDepth => declared.scanDepth != null &&
+        declared.scanDepth == appliedSettings.scanDepth,
+    WorldbookBookSetting.tokenBudget => declared.tokenBudget != null &&
+        declared.tokenBudget == appliedSettings.tokenBudget,
+    WorldbookBookSetting.recursiveScanning => declared.recursiveScanning != null &&
+        declared.recursiveScanning == appliedSettings.recursiveScanning,
+  };
+  return [
+    for (final field in _worldbookSettingFields.entries)
+      if (documents.any((document) => document.containsKey(field.value)) &&
+          !applied(field.key))
+        field.key,
+  ];
+}
+
 /// Locates the original book without removing wrapper or card extensions.
 Map<String, dynamic>? stWorldbookIn(Map<String, dynamic> root) {
   if (root['entries'] != null) {
     return root;
   }
   final data = root['data'];
-  if (data is! Map<String, dynamic>) {
-    return null;
+  if (data is Map<String, dynamic>) {
+    if (data['entries'] != null) {
+      return data;
+    }
+    final embedded = data['character_book'];
+    if (embedded is Map<String, dynamic>) {
+      return embedded;
+    }
   }
-  if (data['entries'] != null) {
-    return data;
-  }
-  final embedded = data['character_book'];
+  final embedded = root['character_book'];
   return embedded is Map<String, dynamic> ? embedded : null;
 }
