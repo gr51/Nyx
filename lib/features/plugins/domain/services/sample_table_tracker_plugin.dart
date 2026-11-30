@@ -225,7 +225,13 @@ final class _TrackerState {
     final body = data['rawText'];
     final messageId = data['sourceMessageId'];
     final swipe = data['sourceSwipeIndex'];
-    if (body is! String || messageId is! String || swipe is! int) {
+    final candidateId = data['sourceCandidateId'];
+    final sourceRevision = data['sourceSessionRevision'];
+    if (body is! String ||
+        messageId is! String ||
+        swipe is! int ||
+        (candidateId != null && candidateId is! String) ||
+        (sourceRevision != null && sourceRevision is! int)) {
       throw const FormatException('缺少消息来源');
     }
     busy = true;
@@ -233,9 +239,11 @@ final class _TrackerState {
     bool current() => !disposed && enabled && epoch == configurationEpoch;
     _register();
     try {
-      final source = await _readSource(messageId);
+      // 稳定身份的动作已绑定原文；旧宿主仍按选中索引核对。
+      final source = candidateId == null ? await _readSource(messageId) : null;
       if (!current()) return;
-      if (source != null && source.swipeIndex != swipe) {
+      if (source != null &&
+          (source.hidden || source.swipeIndex != swipe || source.text != body)) {
         throw const FormatException('来源候选已切换，请从当前消息重新提取');
       }
       final snapshot = await host.tables.snapshot(tableId);
@@ -261,6 +269,9 @@ final class _TrackerState {
         text: result,
         sourceMessageId: messageId,
         sourceSwipeIndex: swipe,
+        sourceCandidateValue: source?.text ?? body,
+        sourceCandidateId: candidateId as String?,
+        sourceSessionRevision: sourceRevision as int?,
       );
       if (!current()) return;
       // 提取器已核对重放内容，只把尚未提交的行交给宿主审阅。
@@ -278,6 +289,9 @@ final class _TrackerState {
           operations: pending,
           sourceMessageId: draft.sourceMessageId,
           sourceSwipeIndex: draft.sourceSwipeIndex,
+          sourceCandidateValue: draft.sourceCandidateValue,
+          sourceCandidateId: draft.sourceCandidateId,
+          sourceSessionRevision: draft.sourceSessionRevision,
         ),
       );
     } finally {

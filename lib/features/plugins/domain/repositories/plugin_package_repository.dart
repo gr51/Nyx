@@ -2,6 +2,11 @@
 import '../models/plugin_capability.dart';
 import '../models/plugin_package.dart';
 
+/// 按精确摘要读取已发布且仍被保留的安装记录，不改变工坊当前版列表。
+abstract interface class PluginPackageVersionReader {
+  Future<PluginInstallation> readInstalledVersion(String id, String digest);
+}
+
 abstract interface class PluginPackageRepository {
   Future<List<PluginInstallation>> listInstalled();
   Future<PluginInstallPreview> preview(List<int> archiveBytes);

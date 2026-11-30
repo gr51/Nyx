@@ -182,6 +182,9 @@ final class PluginPackageStorage {
     }
   }
 
+  Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
+      _readVersion(id, digest, (version, receipt) async => receipt.installation);
+
   Future<List<int>> readFile(
     String id,
     String digest,
@@ -240,10 +243,22 @@ final class PluginPackageStorage {
       if (!await root.exists()) _fail('conflict', '插件版本未安装');
       return await _locked(root, () async {
         final matching = (await _list(root))
-            .where((item) => item.manifest.id == id && item.digest == digest);
+            .where((item) => item.manifest.id == id);
         if (matching.isEmpty) _fail('conflict', '插件版本未安装或已失效');
-        final version = Directory('${root.path}/$id/$digest');
-        return action(version, await _receipt(version));
+        final idDirectory = Directory('${root.path}/$id');
+        final index = await _versionIndex(idDirectory);
+        // 安装列表只展示当前版，读取仍按调用方摘要选择已发布的保留版本。
+        final retained = index?.retained ?? {matching.single.digest};
+        if (!retained.contains(digest)) {
+          _fail('conflict', '插件版本未安装或已失效');
+        }
+        final version = Directory('${idDirectory.path}/$digest');
+        final receipt = await _receipt(version);
+        if (receipt.installation.manifest.id != id ||
+            receipt.installation.digest != digest) {
+          _fail('storage', '插件安装记录身份不匹配');
+        }
+        return action(version, receipt);
       });
     } on PluginPackageException {
       rethrow;

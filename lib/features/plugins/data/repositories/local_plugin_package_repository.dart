@@ -14,7 +14,10 @@ abstract interface class PluginPackageUpgrader {
 }
 
 final class LocalPluginPackageRepository
-    implements PluginPackageRepository, PluginPackageUpgrader {
+    implements
+        PluginPackageRepository,
+        PluginPackageUpgrader,
+        PluginPackageVersionReader {
   LocalPluginPackageRepository({
     PluginPackageStorage? storage,
     this._validator = const PluginArchiveValidator(),
@@ -96,6 +99,10 @@ final class LocalPluginPackageRepository
       upgrade: upgrade,
     );
   }
+
+  @override
+  Future<PluginInstallation> readInstalledVersion(String id, String digest) =>
+      _storage.readInstalledVersion(id, digest);
 
   @override
   Future<Map<String, List<int>>> readRuntimeFiles(String id, String digest) =>

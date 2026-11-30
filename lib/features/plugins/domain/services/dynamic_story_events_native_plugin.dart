@@ -66,12 +66,14 @@ final class _StoryEventsState {
       // 完成事件可能重放；由楼层去重，不能取消同一回复正在进行的推演。
       _background(_onReply);
     }));
-    for (final topic in ['chat.message.accepted', 'chat.swipe.changed']) {
-      _subscriptions.add(nyx.events.subscribe(topic).listen((_) {
-        _invalidate();
-        _background(_clearPrompt);
-      }));
-    }
+    _subscriptions.add(nyx.events.subscribe('chat.message.accepted').listen((_) {
+      // 已接纳的回合可能已捕获提示；只取消仍在推演的任务。
+      _invalidate();
+    }));
+    _subscriptions.add(nyx.events.subscribe('chat.swipe.changed').listen((_) {
+      _invalidate();
+      _background(_clearPrompt);
+    }));
     _subscriptions.add(nyx.settings.changes.listen((_) {
       _invalidate();
       _background(() async { await _clearPrompt(); _notice = null; _render(); });

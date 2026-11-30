@@ -26,6 +26,35 @@ final class PluginStateException implements Exception {
   final PluginStateIssue issue;
 }
 
+/// 仓库签发的不透明代际令牌，绑定一个私有状态文件及其已读取内容。
+/// 令牌只在当前进程有效，仓库淘汰快照后须重新读取。
+abstract interface class PluginStateGeneration {}
+
+final class PluginStateSnapshot {
+  PluginStateSnapshot({
+    required this.generation,
+    required Map<String, String> values,
+  }) : values = Map.unmodifiable(values);
+
+  final PluginStateGeneration generation;
+  final Map<String, String> values;
+}
+
+/// 可选的读改写端口；同一文件的成功发布会使先前代际失效。
+abstract interface class PluginSessionStateCompareAndSet {
+  Future<PluginStateSnapshot> readSnapshot(PluginStateScope scope);
+
+  /// 在最终发布准入点同时复核代际、磁盘原文和租约。
+  /// 代际过期抛出 stale；相同值不写盘，但仍须通过代际和租约检查。
+  Future<PluginStateSnapshot> compareAndSet(
+    PluginStateScope scope,
+    String key,
+    String value, {
+    required PluginStateGeneration expectedGeneration,
+    required bool Function() isCurrent,
+  });
+}
+
 abstract interface class PluginSessionStateRepository {
   Future<Map<String, String>> read(PluginStateScope scope);
   Future<String?> get(PluginStateScope scope, String key);

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
 import 'package:nyx/core/platform/plugin_generation_request.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
@@ -94,6 +95,31 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     _acceptedSerial = widget.model.acceptedTurnSerial;
     _completedSerial = widget.model.completedReplySerial;
     _eventSessionId = widget.model.sessionId;
+  }
+
+  @override
+  void didUpdateWidget(ChatPluginPanels oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final modelChanged = !identical(oldWidget.model, widget.model);
+    if (modelChanged) {
+      oldWidget.model.removeListener(_onModel);
+      widget.model.addListener(_onModel);
+      _acceptedSerial = widget.model.acceptedTurnSerial;
+      _completedSerial = widget.model.completedReplySerial;
+      _eventSessionId = widget.model.sessionId;
+    }
+    final draftChanged = !identical(oldWidget.draft, widget.draft);
+    if (draftChanged) {
+      oldWidget.draft.removeListener(_onDraft);
+      widget.draft.addListener(_onDraft);
+    }
+    if (modelChanged ||
+        !identical(oldWidget.packages, widget.packages) ||
+        !identical(oldWidget.states, widget.states)) {
+      _sync(force: true, notify: false);
+    } else if (draftChanged) {
+      _onDraft();
+    }
   }
 
   @override
@@ -187,22 +213,39 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     List<ChatPluginGrant> grants,
   ) async {
     final entries = <_PluginEntry>[];
+    final packages = widget.packages;
+    final states = widget.states;
     List<PluginInstallation>? installed;
-    try {
-      installed = await widget.packages.listInstalled();
-    } catch (_) {}
+    if (packages is! PluginPackageVersionReader) {
+      try {
+        installed = await packages.listInstalled();
+      } catch (_) {}
+    }
     for (final grant in grants) {
       if (!_valid(generation) || !readLease.isCurrent) break;
       var name = grant.id;
       LocalPluginRuntime? runtime;
       try {
-        if (installed == null) throw StateError('plugin registry unavailable');
-        final matches = installed.where(
-          (value) =>
-              value.manifest.id == grant.id && value.digest == grant.digest,
-        );
-        if (matches.isEmpty) continue;
-        final installation = matches.first;
+        final PluginInstallation? installation;
+        if (packages is PluginPackageVersionReader) {
+          // 会话授权冻结包摘要，升级工坊当前版不能替换或遮蔽保留旧版。
+          installation = await packages.readInstalledVersion(
+            grant.id,
+            grant.digest,
+          );
+        } else {
+          if (installed == null) throw StateError('plugin registry unavailable');
+          installation = installed.where(
+            (value) =>
+                value.manifest.id == grant.id && value.digest == grant.digest,
+          ).firstOrNull;
+        }
+        if (!_valid(generation) || !readLease.isCurrent) break;
+        if (installation == null ||
+            installation.manifest.id != grant.id ||
+            installation.digest != grant.digest) {
+          continue;
+        }
         final manifest = installation.manifest;
         final approved = {
           for (final capability in installation.grantedCapabilities)
@@ -210,17 +253,15 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         };
         if (!approved.containsAll(grant.capabilities)) continue;
         name = manifest.name;
-        final files = await widget.packages.readRuntimeFiles(
-          grant.id,
-          grant.digest,
-        );
+        final files = await packages.readRuntimeFiles(grant.id, grant.digest);
+        if (!_valid(generation) || !readLease.isCurrent) break;
         final scope = PluginStateScope(
           sessionId: token.sessionId,
           pluginId: grant.id,
           digest: grant.digest,
         );
         final state = grant.capabilities.contains('storage.local')
-            ? await widget.states.read(scope)
+            ? await states.read(scope)
             : const <String, String>{};
         if (!_valid(generation) || !readLease.isCurrent) break;
         final created = LocalPluginRuntime(
@@ -243,7 +284,7 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               readLease.isCurrent &&
               widget.model.isPluginGrantActive(token, grant),
           onStorage: (request) => _storage(scope, request),
-          readState: () => widget.states.read(scope),
+          readState: () => states.read(scope),
           readContext: () {
             if (!_valid(generation)) return const {};
             final session = readLease.readSession();
@@ -285,7 +326,12 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   }) async {
     final model = widget.model;
     final revision = model.currentSession?.revision;
+    final policy = model.pluginGenerationPolicy;
+    var finished = false;
     bool current() =>
+        !finished &&
+        policy != null &&
+        model.pluginGenerationPolicy?.sameSnapshot(policy) == true &&
         _valid(generation) &&
         _foreground &&
         (_route?.isCurrent ?? true) &&
@@ -302,42 +348,71 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     }
     final consent = _PluginGenerationConsent(name, request, current);
     ChatPluginGenerationOperation? operation;
+    PluginGenerationAuthorization? authorization;
     unawaited(
       request.cancelled.then((_) {
+        if (finished) return;
+        finished = true;
         consent.resolve(false);
+        authorization?.close();
         operation?.cancel();
       }),
     );
     final messenger = ScaffoldMessenger.maybeOf(context);
-    setState(() => _consent = consent);
-    final approved = await consent.decision.future;
-    if (mounted && identical(_consent, consent))
-      setState(() => _consent = null);
-    if (!current()) throw PlatformException(code: 'generation_cancelled');
-    if (!approved) throw PlatformException(code: 'generation_denied');
-
-    final raw = request.spec.rawPrompts;
-    operation = model.startPluginGeneration(
-      token: token,
-      grant: grant,
-      expectedRevision: revision,
-      input: request.spec.userInput,
-      rawMessages: raw
-          ?.map(
-            (prompt) => ChatMessage(
-              role: ChatMessageRole.values.byName(prompt.role),
-              content: prompt.content,
-            ),
-          )
-          .toList(growable: false),
-      isRendererCurrent: current,
-      onDelta: request.spec.stream ? request.publishDelta : null,
-    );
-    final running = operation;
-    if (running == null)
-      throw PlatformException(code: 'generation_unavailable');
     try {
-      return await running.result;
+      try {
+        authorization = await const PluginSessionPolicyEvaluator()
+            .authorizeGeneration(
+              scope: PluginStateScope(
+                sessionId: token.sessionId,
+                pluginId: grant.id,
+                digest: grant.digest,
+              ),
+              readPolicy: () => model.pluginGenerationPolicy,
+              isCurrent: current,
+              confirm: () {
+                setState(() => _consent = consent);
+                return consent.decision.future;
+              },
+            );
+      } on PluginGenerationPolicyException catch (failure) {
+        throw PlatformException(
+          code: failure.issue == PluginGenerationPolicyIssue.declined
+              ? 'generation_denied'
+              : 'generation_cancelled',
+        );
+      } finally {
+        if (mounted && identical(_consent, consent)) {
+          setState(() => _consent = null);
+        }
+      }
+
+      if (!current()) throw PlatformException(code: 'generation_cancelled');
+      final raw = request.spec.rawPrompts;
+      operation = model.startPluginGeneration(
+        authorization: authorization,
+        token: token,
+        grant: grant,
+        expectedRevision: revision,
+        input: request.spec.userInput,
+        rawMessages: raw
+            ?.map(
+              (prompt) => ChatMessage(
+                role: ChatMessageRole.values.byName(prompt.role),
+                content: prompt.content,
+              ),
+            )
+            .toList(growable: false),
+        isRendererCurrent: current,
+        onDelta: request.spec.stream ? request.publishDelta : null,
+      );
+      final running = operation;
+      if (running == null) {
+        throw PlatformException(code: 'generation_unavailable');
+      }
+      final text = await running.result;
+      if (!current()) throw PlatformException(code: 'generation_cancelled');
+      return text;
     } on ChatFailure catch (failure) {
       if (failure.kind == ChatFailureKind.interrupted || !current()) {
         throw PlatformException(code: 'generation_cancelled');
@@ -353,7 +428,9 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       messenger?.showSnackBar(SnackBar(content: Text(text)));
       throw PlatformException(code: failure.kind.name);
     } finally {
+      finished = true;
       operation = null;
+      authorization?.close();
     }
   }
 

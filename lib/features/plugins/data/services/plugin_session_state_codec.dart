@@ -2,14 +2,33 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/repositories/plugin_session_state_repository.dart';
 
 abstract final class PluginSessionStateCodec {
   static const maxBytes = 64 * 1024;
-  static const maxKeys = 64;
+  static const _maxStorageKeys = 64;
+  static const _maxSettingsKeys = PluginContributionManifest.maxSettingsFields;
   static final _key = RegExp(r'^[A-Za-z0-9_.-]{1,128}$');
+  // 原生 SDK 以字段名的 SHA-256 生成设置键，设置不挤占普通键配额。
+  static final _settingsKey = RegExp(r'^nyx\.settings\.[0-9a-f]{64}$');
   static void validateEntry(String key, String value) {
     if (_key.stringMatch(key) != key || value.length > 8192) {
+      throw const PluginStateException(PluginStateIssue.limit);
+    }
+  }
+
+  static void _validateValues(Map<String, String> values) {
+    if (values.length > _maxStorageKeys + _maxSettingsKeys) {
+      throw const PluginStateException(PluginStateIssue.limit);
+    }
+    var settingsKeys = 0;
+    for (final entry in values.entries) {
+      validateEntry(entry.key, entry.value);
+      if (_settingsKey.hasMatch(entry.key)) settingsKeys++;
+    }
+    if (settingsKeys > _maxSettingsKeys ||
+        values.length - settingsKeys > _maxStorageKeys) {
       throw const PluginStateException(PluginStateIssue.limit);
     }
   }
@@ -30,19 +49,9 @@ abstract final class PluginSessionStateCodec {
           root['values'] is! Map) {
         throw const FormatException();
       }
-      final raw = root['values'] as Map;
-      if (raw.length > maxKeys) {
-        throw const PluginStateException(PluginStateIssue.limit);
-      }
-      final result = <String, String>{};
-      for (final entry in raw.entries) {
-        if (entry.key is! String || entry.value is! String) {
-          throw const FormatException();
-        }
-        validateEntry(entry.key as String, entry.value as String);
-        result[entry.key as String] = entry.value as String;
-      }
-      return Map.unmodifiable(result);
+      final values = (root['values'] as Map).cast<String, String>();
+      _validateValues(values);
+      return Map.unmodifiable(values);
     } on PluginStateException {
       rethrow;
     } catch (_) {
@@ -51,12 +60,7 @@ abstract final class PluginSessionStateCodec {
   }
 
   static Uint8List encode(Map<String, String> values, PluginStateScope scope) {
-    if (values.length > maxKeys) {
-      throw const PluginStateException(PluginStateIssue.limit);
-    }
-    for (final entry in values.entries) {
-      validateEntry(entry.key, entry.value);
-    }
+    _validateValues(values);
     final bytes = Uint8List.fromList(
       utf8.encode(
         jsonEncode({

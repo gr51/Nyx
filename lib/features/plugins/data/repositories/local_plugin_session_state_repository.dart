@@ -11,7 +11,7 @@ import '../../domain/repositories/plugin_session_state_repository.dart';
 import '../services/plugin_session_state_codec.dart';
 
 final class LocalPluginSessionStateRepository
-    implements PluginSessionStateRepository {
+    implements PluginSessionStateRepository, PluginSessionStateCompareAndSet {
   LocalPluginSessionStateRepository({
     Future<Directory> Function()? directoryProvider,
     this._beforePublish,
@@ -20,18 +20,23 @@ final class LocalPluginSessionStateRepository
   final Future<Directory> Function() _directoryProvider;
   final Future<void> Function()? _beforePublish;
   static final _queues = <String, Future<void>>{};
+  static final _pendingOperations = <Future<void>>{};
+  static final _generations = <String, _PluginStateGeneration>{};
+  static const _maxGenerations = 256;
   static int _sequence = 0;
   static const directoryName = 'plugin-session-state-v1';
   static const _readLimit = PluginSessionStateCodec.maxBytes + 1;
 
-  /// Call only after plugin state scheduling is stopped for restore.
+  /// 停止新增操作后调用；目录解析、排队、发布及失败清理都纳入排空。
   static Future<void> drainWrites() async {
-    while (_queues.isNotEmpty) {
-      await Future.wait(_queues.values.toList());
+    while (_pendingOperations.isNotEmpty) {
+      await Future.wait(_pendingOperations.toList());
     }
+    // 恢复可能换入同字节快照，排空后也不允许沿用恢复前的代际。
+    _generations.clear();
   }
 
-  Future<Directory?> _root({required bool create}) async {
+  Future<Directory> _root({required bool create}) async {
     final documents = await _directoryProvider();
     await _directoryAsync(documents);
     final canonical = Directory(await documents.resolveSymbolicLinks());
@@ -40,8 +45,8 @@ final class LocalPluginSessionStateRepository
     final type = await FileSystemEntity.type(root.path, followLinks: false);
     if (type == FileSystemEntityType.notFound) {
       await _requireAbsent(canonical, root.path);
-      if (!create) return null;
-      await root.create();
+      if (!create) return root;
+      await root.create(recursive: true);
     }
     await _directoryAsync(root);
     return root;
@@ -53,12 +58,14 @@ final class LocalPluginSessionStateRepository
   Future<T> _run<T>(
     PluginStateScope scope,
     bool create,
-    Future<T> Function(Directory?, String) operation,
+    Future<T> Function(Directory?, String, String) operation,
   ) async {
+    // 先登记再等待目录提供者；排空必须覆盖尚未获得路径的操作。
+    final settled = Completer<void>();
+    _pendingOperations.add(settled.future);
     try {
       final root = await _root(create: create);
       final name = _name(scope);
-      if (root == null) return await operation(null, name);
       final path = File.fromUri(root.uri.resolve(name)).path;
       final key = Platform.isWindows ? path.toLowerCase() : path;
       final previous = _queues[key];
@@ -66,7 +73,13 @@ final class LocalPluginSessionStateRepository
       _queues[key] = release.future;
       if (previous != null) await previous;
       try {
-        return await operation(root, name);
+        final type = await FileSystemEntity.type(root.path, followLinks: false);
+        if (type == FileSystemEntityType.notFound && !create) {
+          await _requireAbsent(root.parent, root.path);
+          return await operation(null, name, key);
+        }
+        await _directoryAsync(root);
+        return await operation(root, name, key);
       } finally {
         release.complete();
         if (identical(_queues[key], release.future)) _queues.remove(key);
@@ -75,6 +88,41 @@ final class LocalPluginSessionStateRepository
       rethrow;
     } catch (_) {
       _unavailable();
+    } finally {
+      _pendingOperations.remove(settled.future);
+      settled.complete();
+    }
+  }
+
+  static _PluginStateGeneration _generation(String path, Uint8List? bytes) {
+    final fingerprint = bytes == null ? null : sha256.convert(bytes).toString();
+    final previous = _generations[path];
+    if (previous != null && previous.fingerprint == fingerprint) return previous;
+    return _advanceGeneration(path, fingerprint);
+  }
+
+  static _PluginStateGeneration _advanceGeneration(
+    String path,
+    String? fingerprint,
+  ) {
+    final next = _PluginStateGeneration(path, fingerprint);
+    _generations.remove(path);
+    _generations[path] = next;
+    while (_generations.length > _maxGenerations) {
+      _generations.remove(_generations.keys.first);
+    }
+    return next;
+  }
+
+  static void _checkCurrent(bool Function() isCurrent) {
+    if (!isCurrent()) {
+      throw const PluginStateException(PluginStateIssue.stale);
+    }
+  }
+
+  static void _checkGeneration(String path, _PluginStateGeneration expected) {
+    if (expected.path != path || !identical(_generations[path], expected)) {
+      throw const PluginStateException(PluginStateIssue.stale);
     }
   }
 
@@ -128,13 +176,20 @@ final class LocalPluginSessionStateRepository
   }
 
   @override
-  Future<Map<String, String>> read(PluginStateScope scope) =>
-      _run(scope, false, (root, name) async {
-        if (root == null) return const {};
-        final bytes = await _bytes(root, name);
-        return bytes == null
-            ? const {}
+  Future<Map<String, String>> read(PluginStateScope scope) async =>
+      (await readSnapshot(scope)).values;
+
+  @override
+  Future<PluginStateSnapshot> readSnapshot(PluginStateScope scope) =>
+      _run(scope, false, (root, name, path) async {
+        final bytes = root == null ? null : await _bytes(root, name);
+        final values = bytes == null
+            ? const <String, String>{}
             : PluginSessionStateCodec.decode(bytes, scope);
+        return PluginStateSnapshot(
+          generation: _generation(path, bytes),
+          values: values,
+        );
       });
 
   @override
@@ -150,14 +205,40 @@ final class LocalPluginSessionStateRepository
     String value, {
     required bool Function() isCurrent,
   }) async {
+    await _set(scope, key, value, isCurrent: isCurrent);
+  }
+
+  @override
+  Future<PluginStateSnapshot> compareAndSet(
+    PluginStateScope scope,
+    String key,
+    String value, {
+    required PluginStateGeneration expectedGeneration,
+    required bool Function() isCurrent,
+  }) => _set(
+    scope,
+    key,
+    value,
+    expectedGeneration: expectedGeneration,
+    isCurrent: isCurrent,
+  );
+
+  Future<PluginStateSnapshot> _set(
+    PluginStateScope scope,
+    String key,
+    String value, {
+    PluginStateGeneration? expectedGeneration,
+    required bool Function() isCurrent,
+  }) async {
     PluginSessionStateCodec.validateEntry(key, value);
-    if (!isCurrent()) throw const PluginStateException(PluginStateIssue.stale);
-    await _run<void>(scope, true, (root, name) async {
-      if (!isCurrent()) {
-        throw const PluginStateException(PluginStateIssue.stale);
-      }
+    _checkCurrent(isCurrent);
+    return _run(scope, true, (root, name, path) async {
+      _checkCurrent(isCurrent);
       final before = await _bytes(root!, name);
-      if (!isCurrent()) {
+      _checkCurrent(isCurrent);
+      final generation = _generation(path, before);
+      if (expectedGeneration != null &&
+          !identical(generation, expectedGeneration)) {
         throw const PluginStateException(PluginStateIssue.stale);
       }
       final values = before == null
@@ -165,7 +246,11 @@ final class LocalPluginSessionStateRepository
           : Map<String, String>.of(
               PluginSessionStateCodec.decode(before, scope),
             );
-      if (values[key] == value) return;
+      if (values[key] == value) {
+        _checkGeneration(path, generation);
+        _checkCurrent(isCurrent);
+        return PluginStateSnapshot(generation: generation, values: values);
+      }
       values[key] = value;
       final next = PluginSessionStateCodec.encode(values, scope);
       final pendingName = '.pending-$name-${_sequence++}';
@@ -188,11 +273,14 @@ final class LocalPluginSessionStateRepository
             !_same(before, await _bytes(root, name))) {
           _unavailable();
         }
-        // 最终租约检查与提交重命名之间没有异步间隙，队列等重命名结束才释放。
-        if (!isCurrent()) {
-          throw const PluginStateException(PluginStateIssue.stale);
-        }
+        _checkGeneration(path, generation);
+        // 代际、租约复核与发出重命名之间没有异步间隙，落盘完成后才确认新代际。
+        _checkCurrent(isCurrent);
         await pending.rename(target.path);
+        return PluginStateSnapshot(
+          generation: _advanceGeneration(path, sha256.convert(next).toString()),
+          values: values,
+        );
       } catch (_) {
         // 成功替换已移走暂存文件；异步清理失败暂存并在释放队列前等待。
         await _deletePending(root, pendingName);
@@ -231,4 +319,12 @@ final class LocalPluginSessionStateRepository
 
   static Never _unavailable() =>
       throw const PluginStateException(PluginStateIssue.unavailable);
+}
+
+// 对象身份而非内容摘要承担代际比较，避免同内容回写让旧令牌重新有效。
+final class _PluginStateGeneration implements PluginStateGeneration {
+  _PluginStateGeneration(this.path, this.fingerprint);
+
+  final String path;
+  final String? fingerprint;
 }

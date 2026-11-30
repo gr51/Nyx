@@ -14,6 +14,8 @@ enum PluginSlotId {
   composerToolbar('composerToolbar'),
   composerSuggestions('composerSuggestions'),
   chatAppBarActions('chatAppBarActions'),
+  /// 当前会话原生卡的声明式状态 HUD；只接受宿主已校验的状态快照。
+  chatStatusHud('chatStatusHud'),
   chatOverlay('chatOverlay'),
   pluginPage('pluginPage'),
   pluginSettings('pluginSettings');
@@ -209,12 +211,17 @@ final class PluginContributionManifest {
        permissions = Set.unmodifiable(permissions),
        dependencies = Map.unmodifiable(Map<String, String>.from(dependencies));
 
+  static const maxSettingsFields = 128;
+
   final Set<PluginSlotId> slots;
   final List<PluginSettingField> settingsSchema;
   final Set<String> permissions;
   final Map<String, String> dependencies;
 
   void validate() {
+    if (settingsSchema.length > maxSettingsFields) {
+      throw const PluginPackageException('manifest_v2', '插件设置字段过多');
+    }
     final seenKeys = <String>{};
     for (final field in settingsSchema) {
       field.validateSchema();

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/services/nyx_plugin_sdk.dart';
 import 'plugin_settings_view.dart';
+import 'status_hud_contribution.dart';
 
 typedef PluginSuggestionSelected = FutureOr<void> Function(
   String text,
@@ -71,6 +72,7 @@ class PluginSlotHost extends StatelessWidget {
         if (children.isEmpty) {
           content = const SizedBox.shrink();
         } else if (slot == PluginSlotId.messageAfterContent ||
+            slot == PluginSlotId.chatStatusHud ||
             slot == PluginSlotId.pluginPage ||
             slot == PluginSlotId.pluginSettings) {
           content = Column(
@@ -218,6 +220,12 @@ class PluginSlotHost extends StatelessWidget {
         );
       case PluginSlotId.composerSuggestions:
         return ActionChip(avatar: icon, label: label, onPressed: onPressed);
+      case PluginSlotId.chatStatusHud:
+        return StatusHudContribution(
+          item: item,
+          icon: icon,
+          onPressed: onPressed,
+        );
       case PluginSlotId.chatOverlay:
         if (isPanel || onPressed == null) {
           return IconButton(

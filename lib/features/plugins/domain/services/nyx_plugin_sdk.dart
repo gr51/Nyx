@@ -10,6 +10,7 @@ import '../models/plugin_abi_v2.dart';
 import '../models/plugin_package.dart';
 import '../repositories/plugin_session_state_repository.dart';
 import 'nyx_event_bus.dart';
+import 'plugin_prompt_injection_ledger.dart';
 
 /// 已通过宿主校验的包标识和实际授予的权限，清单声明本身不授予能力。
 final class NyxPluginRelease {
@@ -84,7 +85,10 @@ final class NyxPluginAccess {
 
 /// 应用侧提供的会话适配器。只接收当前会话租约，由各功能所有者处理读写。
 abstract interface class NyxPluginHostPorts {
+  /// 单键读取只供未实现作用域端口的旧宿主兼容；新宿主统一使用变量写入 owner。
   Future<Object?> readVariable(NyxPluginAccess access, String key);
+
+  /// 单键写入只供未实现作用域端口的旧宿主兼容；新宿主统一使用变量写入 owner。
   Future<void> writeVariable(NyxPluginAccess access, String key, Object? value);
 
   Future<List<NyxPluginMessage>> readMessages(
@@ -121,6 +125,14 @@ abstract interface class NyxPluginHostPorts {
   );
 }
 
+/// 可选的同步动作快照端口；来源身份由可信宿主在启动动作前固定。
+abstract interface class NyxPluginActionContextPorts {
+  Map<String, Object?> captureActionContext(
+    NyxPluginAccess access,
+    Map<String, Object?> contextData,
+  );
+}
+
 /// 原生表格能力的可选扩展；宿主负责呈现审阅，并在批准后按原修订号提交。
 abstract interface class NyxPluginTableReviewPorts {
   Future<TableDocument?> tableSnapshot(NyxPluginAccess access, String table);
@@ -133,6 +145,7 @@ abstract interface class NyxPluginTableReviewPorts {
 
 /// 可选的按作用域变量端口；旧 NyxPluginHostPorts 实现无需变更。
 abstract interface class NyxPluginScopedVariablePorts {
+  /// chat 返回与单键入口一致的存储值，不混入派生投影。
   /// message/swipe 指向宿主绑定的当前楼层及选中回复；缺少绑定时必须拒绝。
   /// global/character 数据的实际存储范围由宿主负责，不得降级到 chat。
   Future<Map<String, Object?>> readScope(
@@ -143,6 +156,24 @@ abstract interface class NyxPluginScopedVariablePorts {
     NyxPluginAccess access,
     NyxVariableScope scope,
     Map<String, Object?> values,
+  );
+}
+
+/// 可选的会话变量原子读改写端口：从最新存储值读取、同步变换并提交。
+abstract interface class NyxPluginChatVariableMutationPort {
+  /// 需要变量读写授权；宿主基于同步变换结果构建候选，再持原会话租约保存。
+  Future<void> mutateChatVariables(
+    NyxPluginAccess access,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate,
+  );
+}
+
+/// 可选的作用域级原子 RMW；宿主必须在同一 revision 下完成读、同步变换与提交。
+abstract interface class NyxPluginScopedVariableMutationPort {
+  Future<void> mutateScopeVariables(
+    NyxPluginAccess access,
+    NyxVariableScope scope,
+    Map<String, Object?> Function(Map<String, Object?> current) mutate,
   );
 }
 
@@ -402,19 +433,7 @@ final class NyxPluginHostContext {
     final ports = runtime._ports;
     final _GuardedHost call = _call;
     events = NyxPluginEvents._(this, runtime._eventBus);
-    variables = NyxPluginVariables._(
-      access,
-      release,
-      ports,
-      (key) => call('variables.read', () async {
-        VariableValues.checkKey(key);
-        return _copyValue(await ports.readVariable(access, key));
-      }),
-      (key, value) => _write('variables.write', () {
-        VariableValues.checkKey(key);
-        return ports.writeVariable(access, key, _copyValue(value));
-      }),
-    );
+    variables = NyxPluginVariables._(access, release, ports);
     chat = NyxPluginChat._(
       access,
       release,
@@ -432,6 +451,9 @@ final class NyxPluginHostContext {
       access,
       release,
       ports,
+      ports is NyxPluginPromptLedgerPorts
+          ? (ports as NyxPluginPromptLedgerPorts).promptInjectionLedger
+          : null,
       (key) => call('prompt.read', () => ports.readPrompt(access, key)),
       (key, text) =>
           _write('prompt.write', () => ports.setPrompt(access, key, text)),
@@ -650,8 +672,8 @@ final class NyxPluginEvents {
 
 enum NyxVariableScope { global, character, chat, message, swipe }
 
-/// 同一宿主的 SDK 读改写共用队列，避免不同插件的 patch 相互覆盖。
-final _variableQueues = Expando<_SdkMutationQueue>();
+/// 旧宿主保留 SDK 写队列；原子宿主自行发布，只在同步变换期间拒绝重入。
+final _variableQueues = Expando<_SdkVariableQueue>();
 final _chatQueues = Expando<_SdkMutationQueue>();
 final _resourceQueues = Expando<_SdkMutationQueue>();
 
@@ -672,53 +694,116 @@ final class _SdkMutationQueue {
   }
 }
 
+/// Zone 标记只在本次操作完成前有效，延后触发的回调仍可正常排队。
+final class _SdkVariableQueue {
+  final _queue = _SdkMutationQueue();
+  bool _transforming = false;
+
+  void _checkTransform() {
+    if (_transforming) {
+      throw StateError('变量变换回调不可重入同一宿主的变量 API');
+    }
+  }
+
+  T transform<T>(T Function() operation) {
+    _checkTransform();
+    _transforming = true;
+    try {
+      return operation();
+    } finally {
+      _transforming = false;
+    }
+  }
+
+  /// 原子宿主仍按宿主顺序串行提交；同步变换回调内的 SDK 再入会立即拒绝，
+  /// 不会等待当前保存完成后再自等。
+  Future<T> runAtomic<T>(Future<T> Function() operation) => run(operation);
+
+  Future<T> run<T>(Future<T> Function() operation) {
+    _checkTransform();
+    final running = Zone.current[this];
+    if (running is _VariableQueueTurn && running.active) {
+      throw StateError('变量操作不可在同一宿主的变量回调内重入');
+    }
+    return _queue.run(() async {
+      final turn = _VariableQueueTurn();
+      try {
+        return await runZoned<Future<T>>(
+          operation,
+          zoneValues: {this: turn},
+        );
+      } finally {
+        turn.active = false;
+      }
+    });
+  }
+}
+
+final class _VariableQueueTurn {
+  bool active = true;
+}
+
 final class NyxPluginVariables {
-  NyxPluginVariables._(
-    this._access,
-    this._release,
-    this._ports,
-    this.read,
-    this.write,
-  );
+  NyxPluginVariables._(this._access, this._release, this._ports);
   final NyxPluginAccess _access;
   final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
-  final Future<Object?> Function(String key) read;
-  final Future<void> Function(String key, Object? value) write;
-  _SdkMutationQueue get _queue =>
-      _variableQueues[_ports] ??= _SdkMutationQueue();
+  _SdkVariableQueue get _queue =>
+      _variableQueues[_ports] ??= _SdkVariableQueue();
+
+  /// 与 readScope(chat) 一样读取存储值，不把 MVU 投影当成可写基础值。
+  Future<Object?> read(String key) {
+    VariableValues.checkKey(key);
+    return _run('variables.read', () async {
+      final ports = _ports;
+      final value = ports is NyxPluginScopedVariablePorts
+          ? (await (ports as NyxPluginScopedVariablePorts).readScope(
+              _access,
+              NyxVariableScope.chat,
+            ))[key]
+          : await ports.readVariable(_access, key);
+      return _copyValue(value);
+    });
+  }
+
+  /// null 是单键值；删除键使用 patchScope(chat, {key: null})。
+  Future<void> write(String key, Object? value) {
+    VariableValues.checkKey(key);
+    final snapshot = _copyValue(value);
+    return _run(
+      'variables.write',
+      () => _ports.writeVariable(_access, key, snapshot),
+      write: true,
+    );
+  }
 
   NyxPluginScopedVariablePorts get _scoped =>
       _ports is NyxPluginScopedVariablePorts
       ? _ports as NyxPluginScopedVariablePorts
       : throw UnsupportedError('宿主尚未提供多作用域变量能力');
 
-  Future<Map<String, Object?>> readScope(NyxVariableScope scope) async {
-    _requirePermission('variables.read');
-    return _queue.run(
-      () => _access._call(
-        () async => _copyMap(await _scoped.readScope(_access, scope)),
-      ),
-    );
-  }
+  Future<Map<String, Object?>> readScope(NyxVariableScope scope) => _run(
+    'variables.read',
+    () async => _copyMap(await _scoped.readScope(_access, scope)),
+  );
 
   Future<void> replaceScope(
     NyxVariableScope scope,
     Map<String, Object?> values,
-  ) async {
+  ) {
     _requirePermission('variables.write');
     final snapshot = _copyMap(values);
-    await _mutateScope(scope, (_) => snapshot, readCurrent: false);
+    return _mutateScope(scope, (_) => snapshot, readCurrent: false);
   }
 
   /// 顶层 null 表示删除该键；其余值按 JSON 数据深拷贝后写入。
   Future<void> patchScope(
     NyxVariableScope scope,
     Map<String, Object?> patch,
-  ) async {
+  ) {
     _requirePermission('variables.write');
     final snapshot = _copyMap(patch);
-    await _mutateScope(scope, (current) {
+    return _mutateScope(scope, (current) {
       for (final entry in snapshot.entries) {
         if (entry.value == null) {
           current.remove(entry.key);
@@ -730,30 +815,90 @@ final class NyxPluginVariables {
     });
   }
 
+  /// 回调仅同步变换传入的可变副本，不得重入同一宿主的变量 API。
+  /// 同宿主 SDK 调用按顺序完成；chat 的同步提交由可选原子端口提供。
   Future<void> updateVariablesWith(
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?> current) update,
   ) => _mutateScope(scope, (current) => _copyMap(update(_mutableMap(current))));
-
   Future<void> _mutateScope(
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?>) mutate, {
     bool readCurrent = true,
-  }) => _queue.run(() async {
-    _requirePermission('variables.write');
-    if (readCurrent) _requirePermission('variables.read');
-    _requireActiveAccess(_access);
-    await _access._call(() async {
-      final scoped = _scoped;
-      final current = readCurrent
-          ? _copyMap(await scoped.readScope(_access, scope))
-          : <String, Object?>{};
-      _access._check();
-      final next = _copyMap(mutate(current));
-      _access._check();
-      await scoped.replaceScope(_access, scope, next);
-    });
-  });
+  }) {
+    void requireAccess() {
+      _requirePermission('variables.write');
+      if (readCurrent) _requirePermission('variables.read');
+      _requireActiveAccess(_access);
+    }
+
+    requireAccess();
+    final queue = _queue;
+    final atomic = _ports is NyxPluginScopedVariableMutationPort ||
+        _ports is NyxPluginChatVariableMutationPort;
+    Future<void> operation() async {
+      requireAccess();
+      await _access._call(() async {
+        Map<String, Object?> transform(Map<String, Object?> current) =>
+            queue.transform(() {
+              requireAccess();
+              final next = _copyMap(mutate(_copyMap(current)));
+              requireAccess();
+              return next;
+            });
+
+        final ports = _ports;
+        if (readCurrent &&
+            scope == NyxVariableScope.chat &&
+            ports is NyxPluginChatVariableMutationPort) {
+          await (ports as NyxPluginChatVariableMutationPort).mutateChatVariables(
+            _access,
+            transform,
+          );
+          return;
+        }
+        if (readCurrent && ports is NyxPluginScopedVariableMutationPort) {
+          await (ports as NyxPluginScopedVariableMutationPort).mutateScopeVariables(
+            _access,
+            scope,
+            transform,
+          );
+          return;
+        }
+        final scoped = _scoped;
+        final current = readCurrent
+            ? await scoped.readScope(_access, scope)
+            : <String, Object?>{};
+        await scoped.replaceScope(_access, scope, transform(current));
+      });
+    }
+    // Queue whole RMW transactions, but keep the callback itself synchronous and
+    // reject re-entry before enqueueing; persistence holds no transformation lock.
+    return queue.run(operation);
+  }
+
+  Future<T> _run<T>(
+    String permission,
+    Future<T> Function() operation, {
+    bool write = false,
+  }) {
+    void requireAccess() {
+      _requirePermission(permission);
+      if (write) _requireActiveAccess(_access);
+    }
+
+    requireAccess();
+    final queue = _queue;
+    Future<T> call() {
+      requireAccess();
+      return _access._call(operation);
+    }
+    if (write) return queue.run(call);
+    return _ports is NyxPluginChatVariableMutationPort ||
+            _ports is NyxPluginScopedVariableMutationPort
+        ? queue.runAtomic(call)
+        : queue.run(call);
+  }
 
   void _requirePermission(String id) {
     _access._check();
@@ -880,49 +1025,60 @@ final class NyxPluginPrompt {
     this._access,
     this._release,
     this._ports,
+    this._ledger,
     this.read,
     this.set,
   );
   final NyxPluginAccess _access;
   final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
+  final PluginPromptInjectionLedger? _ledger;
   final Future<String?> Function(String key) read;
   final Future<void> Function(String key, String? text) set;
-  final Map<String, NyxPromptInjection> _injections = {};
+  // 仅兼容未提供共享账本的旧宿主；原生会话不维护第二份注入状态。
+  final Map<String, NyxPromptInjection> _fallbackInjections = {};
   final _queue = _SdkMutationQueue();
   Future<void> inject(NyxPromptInjection injection) => _queue.run(() async {
     _require('prompt.write', write: true);
-    if (!_injections.containsKey(injection.key) && _injections.length >= 128) {
-      throw StateError('提示词注入数量超限');
+    if (_ledger == null) {
+      if (!_fallbackInjections.containsKey(injection.key) &&
+          _fallbackInjections.length >= 128) {
+        throw StateError('提示词注入数量超限');
+      }
+      final size = _fallbackInjections.values
+          .where((item) => item.key != injection.key)
+          .fold<int>(
+            injection.content.length,
+            (size, item) => size + item.content.length,
+          );
+      if (size > 262144) throw ArgumentError('提示词注入长度超限');
     }
-    final size = _injections.values
-        .where((item) => item.key != injection.key)
-        .fold<int>(
-          injection.content.length,
-          (size, item) => size + item.content.length,
-        );
-    if (size > 262144) throw ArgumentError('提示词注入长度超限');
     await _access._call(() async {
       final ports = _ports;
-      if (ports is NyxPluginPromptPorts) {
+      if (_ledger != null) {
+        _ledger.inject(_access, injection);
+      } else if (ports is NyxPluginPromptPorts) {
         await (ports as NyxPluginPromptPorts).injectPrompt(_access, injection);
       }
       _access._check();
-      _injections[injection.key] = injection;
+      if (_ledger == null) _fallbackInjections[injection.key] = injection;
     });
   });
 
   Future<bool> uninject(String key) => _queue.run(() async {
     _require('prompt.write', write: true);
     NyxPluginChat._checkId(key);
-    if (!_injections.containsKey(key)) return false;
+    if (!_snapshot.any((item) => item.key == key)) return false;
     return _access._call(() async {
       final ports = _ports;
-      if (ports is NyxPluginPromptPorts) {
+      if (_ledger != null) {
+        _ledger.uninject(_access, key);
+      } else if (ports is NyxPluginPromptPorts) {
         await (ports as NyxPluginPromptPorts).uninjectPrompt(_access, key);
       }
       _access._check();
-      return _injections.remove(key) != null;
+      if (_ledger == null) return _fallbackInjections.remove(key) != null;
+      return true;
     });
   });
 
@@ -931,8 +1087,9 @@ final class NyxPluginPrompt {
     return _snapshot;
   });
 
-  List<NyxPromptInjection> get _snapshot => List.unmodifiable(
-    _injections.values.toList()..sort((a, b) {
+  List<NyxPromptInjection> get _snapshot =>
+      _ledger?.listInjections(_access) ?? List.unmodifiable(
+    _fallbackInjections.values.toList()..sort((a, b) {
       final order = a.order.compareTo(b.order);
       return order == 0 ? a.key.compareTo(b.key) : order;
     }),
@@ -947,22 +1104,11 @@ final class NyxPluginPrompt {
   }
 
   void _revoke() {
-    final keys = _injections.keys.toList(growable: false);
-    _injections.clear();
-    final ports = _ports;
-    if (ports is NyxPluginPromptPorts) {
-      for (final key in keys) {
-        try {
-          unawaited(
-            (ports as NyxPluginPromptPorts)
-                .uninjectPrompt(_access, key)
-                .catchError((Object _) {}),
-          );
-        } on Object {
-          // Cleanup must not interrupt lease revocation.
-        }
-      }
+    if (_ledger != null) {
+      _ledger.revoke(_access);
+      return;
     }
+    _fallbackInjections.clear();
   }
 }
 
@@ -1729,10 +1875,21 @@ final class NyxPluginRuntimeRegistry {
     if (!isCurrent(item) || !_runningActions.add(item)) return;
     final entry = _active[item.pluginId]!;
     try {
+      entry.access._check();
+      final ports = _ports;
+      final input = VariableValues(contextData).entries;
+      final captured = ports is NyxPluginActionContextPorts
+          ? (ports as NyxPluginActionContextPorts).captureActionContext(
+              entry.access,
+              input,
+            )
+          : input;
+      final snapshot = VariableValues({
+        ...captured,
+        'sessionId': sessionId,
+      }).entries;
       await entry.access._call(
-        () async => item.onAction?.call(
-          VariableValues({...contextData, 'sessionId': sessionId}).entries,
-        ),
+        () async => item.onAction?.call(snapshot),
       );
     } finally {
       _runningActions.remove(item);
