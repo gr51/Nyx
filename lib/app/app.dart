@@ -1,98 +1,77 @@
-// 组装应用导航与共享仓库，并把本机会话存储注入聊天页面。
+// 组装应用导航、全局外观和首次引导，并将应用依赖交给各页面。
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_documents.dart';
-import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
-import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
+import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/features/appearance/data/repositories/local_background_image_repository.dart';
 import 'package:nyx/features/appearance/data/repositories/local_custom_style_repository.dart';
+import 'package:nyx/features/appearance/domain/repositories/appearance_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/background_image_repository.dart';
 import 'package:nyx/features/appearance/domain/repositories/custom_style_repository.dart';
-import 'package:nyx/features/appearance/presentation/view_models/background_image_view_model.dart';
-import 'package:nyx/features/appearance/presentation/view_models/custom_style_view_model.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
-import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
-import 'package:nyx/features/chat_resources/data/repositories/local_resource_export_repository.dart';
+import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
     as quick_phrase_files;
-import 'package:nyx/features/chat_resources/data/services/local_resource_backup_service.dart';
-import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
-import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/data/services/character_resource_adopter.dart';
-import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
-import 'package:nyx/features/chat_resources/data/services/nyx_default_resources.dart';
 import 'package:nyx/features/chat_resources/data/services/resource_import_files.dart';
+import 'package:nyx/features/chat_resources/domain/models/quick_phrase_exchange.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_backup_service.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
-import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/widgets/nyx_motion.dart';
-import 'package:nyx/features/library/data/repositories/local_character_repository.dart';
 import 'package:nyx/features/library/data/services/character_import_files.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
-import 'package:nyx/features/personas/data/repositories/local_persona_exchange_repository.dart';
-import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
+import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_configuration_exchange_repository.dart';
-import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/data/repositories/local_model_connection_repository.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
-import 'package:nyx/features/model_settings/domain/services/model_configuration_validation.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repository.dart';
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/personas/data/repositories/local_persona_exchange_repository.dart';
 import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
-import 'package:nyx/features/plugins/data/repositories/local_plugin_package_repository.dart';
-import 'package:nyx/features/plugins/data/repositories/local_plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
-import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
+import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/smart_import/data/services/smart_import_files.dart';
 import 'package:nyx/features/smart_import/domain/models/smart_import_detection.dart';
+import 'package:nyx/features/smart_import/domain/models/smart_import_preview.dart';
 import 'package:nyx/features/smart_import/presentation/view_models/smart_import_view_model.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
+import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
+import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
-import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
-import 'package:nyx/features/stories/data/repositories/local_global_variable_repository.dart';
-import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
-import 'package:nyx/features/stories/data/repositories/local_chat_history_repository.dart';
-import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_bookmark_repository.dart';
-import 'package:nyx/features/stories/domain/repositories/chat_bookmark_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_transfer_repository.dart';
+import 'package:nyx/features/stories/data/repositories/local_global_variable_repository.dart';
 import 'package:nyx/features/stories/data/services/local_readable_transcript_exporter.dart';
+import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_bookmark_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_transfer_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
-import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
-import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
-import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
+import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
-import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
-import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
-import 'package:nyx/features/backup/data/services/backup_write_barrier.dart';
-import 'package:nyx/features/backup/domain/backup_repository.dart';
-import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
-import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
-import 'package:nyx/features/memory/data/repositories/local_memory_repository.dart';
-import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
-import 'package:nyx/features/storage_stats/data/repositories/local_storage_stats_repository.dart';
-import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
-import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart';
+import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
-import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
-import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
-import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
-
-import 'data/chat_persistence_owner.dart';
+import 'di/app_dependencies.dart';
+import 'di/app_shell_scope.dart';
 import 'routes.dart';
 import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
@@ -184,190 +163,77 @@ class NyxApp extends StatefulWidget {
 }
 
 class _NyxAppState extends State<NyxApp> {
-  int _shellEpoch = 0;
-  late NyxAppearanceController _appearance = NyxAppearanceController(
-    repository: widget.appearanceRepository,
-  );
-  late BackgroundImageViewModel _backgroundImages = BackgroundImageViewModel(
-    widget.backgroundImageRepository,
-  );
-  late CustomStyleViewModel _customStyle = CustomStyleViewModel(
-    repository: widget.customStyleRepository,
-  );
-  late ChatPersistenceOwner _chatPersistence = _createChatPersistence();
-  late final _characters = widget.characterRepository ??
-      LocalCharacterRepository(trashRepository: _trashRepository);
-  late final _sessions = widget.chatSessionRepository ??
-      LocalChatSessionRepository(trashRepository: _trashRepository);
-  late final _resources = widget.resourceRepository ??
-      LocalResourceCatalogRepository(trashRepository: _trashRepository);
-  late final ResourceExportRepository _resourceExports =
-      widget.resourceExportRepository ?? LocalResourceExportRepository();
-  late final ResourceBackupService _resourceBackup =
-      widget.resourceBackupService ?? LocalResourceBackupService(_resources);
-  late final ChatHistoryRepository _history =
-      widget.historyRepository ?? LocalChatHistoryRepository();
-  late final _plugins =
-      widget.pluginPackageRepository ?? LocalPluginPackageRepository();
-  late final PluginSessionStateRepository _pluginStates =
-      widget.pluginStateRepository ?? LocalPluginSessionStateRepository();
-  IsolateRegexMatcher? _ownRegex;
-  late final RegexMatcher _regex =
-      widget.regexMatcher ?? (_ownRegex = IsolateRegexMatcher());
   final _navigatorKey = GlobalKey<NavigatorState>();
-  bool _importSheetOpen = false;
-  late OnboardingViewModel _onboarding = _createOnboarding();
-  late final BackupRepository _backupRepository =
-      widget.backupRepository ?? LocalBackupRepository();
-  late final MemoryRepository _memoryRepository =
-      widget.memoryRepository ?? const LocalMemoryRepository();
-  late final TrashRepository _trashRepository =
-      widget.trashRepository ?? LocalTrashRepository();
-  late final StorageStatsRepository _storageStatsRepository =
-      widget.storageStatsRepository ?? LocalStorageStatsRepository();
-  late final UsageStatsRepository _usageStatsRepository =
-      widget.usageStatsRepository ?? LocalUsageStatsRepository();
-  late final BackupLifecycleCoordinator _backupLifecycle =
-      BackupLifecycleCoordinator(
-        reloadApplication: _reloadAfterBackupRestore,
-        drainStorage: _drainBackupStorage,
-      );
-  late final BackupViewModel _backupViewModel = BackupViewModel(
-    repository: _backupRepository,
-    quiesce: _backupLifecycle.quiesce,
-    onResume: _backupLifecycle.recoverPause,
-    onRestored: _backupLifecycle.reloadAfterRestore,
-  );
-  VoidCallback? _unregisterAppearanceWriter;
-  VoidCallback? _unregisterBackgroundWriter;
-  VoidCallback? _unregisterCustomStyleWriter;
-  VoidCallback? _unregisterChatPersistence;
+  late final AppDependencies _dependencies;
+  late AppShellScope _shell;
   late final Future<void> _entranceReady;
-  Future<void>? _initialResourceSeed;
+  int _shellEpoch = 0;
+  bool _importSheetOpen = false;
 
-  ChatPersistenceOwner _createChatPersistence() => ChatPersistenceOwner(
+  OnboardingViewModel get _onboarding => _shell.onboarding;
+
+  AppShellScope _createShellScope() => AppShellScope(
+    appearanceRepository: widget.appearanceRepository,
+    backgroundImageRepository: widget.backgroundImageRepository,
+    customStyleRepository: widget.customStyleRepository,
+    onboardingRepository: widget.onboardingRepository,
+    characters: _dependencies.characters,
+    connections: widget.modelConnectionRepository,
     tables: widget.tableRepository,
     rules: widget.ruleRepository,
     cardStorage: widget.cardStorageRepository,
   );
 
-  Future<void> _drainBackupStorage() async {
-    await _initialResourceSeed;
-    await BackupWriteBarrier.drain();
-  }
-
-  OnboardingViewModel _createOnboarding() => OnboardingViewModel(
-    repository: widget.onboardingRepository,
-    characters: _characters,
-    loadConfiguredModel: () async {
-      final configuration = await widget.modelConnectionRepository
-          .loadConfiguration();
-      ModelConfigurationValidation.check(configuration);
-      return configuration.label(configuration.currentTarget);
-    },
-  );
-
   @override
   void initState() {
     super.initState();
-    _unregisterAppearanceWriter = _backupLifecycle.register(_appearance);
-    _unregisterBackgroundWriter = _backupLifecycle.register(_backgroundImages);
-    _unregisterCustomStyleWriter = _backupLifecycle.register(_customStyle);
-    _unregisterChatPersistence = _backupLifecycle.register(_chatPersistence);
+    _dependencies = AppDependencies(
+      reloadApplication: _reloadAfterBackupRestore,
+      characters: widget.characterRepository,
+      sessions: widget.chatSessionRepository,
+      history: widget.historyRepository,
+      resources: widget.resourceRepository,
+      resourceExports: widget.resourceExportRepository,
+      resourceBackup: widget.resourceBackupService,
+      regex: widget.regexMatcher,
+      plugins: widget.pluginPackageRepository,
+      pluginStates: widget.pluginStateRepository,
+      backup: widget.backupRepository,
+      memory: widget.memoryRepository,
+      trash: widget.trashRepository,
+      storageStats: widget.storageStatsRepository,
+      usageStats: widget.usageStatsRepository,
+    );
+    _shell = _createShellScope();
+    _shell.registerWriters(_dependencies.backupLifecycle.register);
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
-    _entranceReady = Future.wait<void>([
-      _onboarding.load(),
-      _appearance.ready,
-      _backgroundImages.ready,
-      _customStyle.load(),
-      ?widget.entranceReady,
-    ]).then<void>((_) {});
-    if (widget.resourceRepository == null) {
-      _initialResourceSeed = NyxDefaultResources.seedIfEmpty(
-          _resources.load,
-          _resources.append,
-          _resources.setDefaultPreset,
-        ).then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    }
+    _entranceReady = _shell.load(entranceReady: widget.entranceReady);
+    _dependencies.seedInitialResources();
   }
 
   Future<void> _reloadAfterBackupRestore() async {
-    // 旧仓库已退役；先排空并关闭共享连接，再暴露恢复后的仓库。
-    await _chatPersistence.close();
+    final previous = _shell;
+    // 旧仓库已退役；先关闭共享连接，再读取恢复后的数据。
+    await previous.chatPersistence.close();
     if (!mounted) return;
-    LocalResourceCatalogRepository.invalidateAfterRestore();
-    LocalCharacterRepository.invalidateAfterRestore();
-    final nextPersistence = _createChatPersistence();
-    final nextAppearance = NyxAppearanceController(
-      repository: widget.appearanceRepository,
-    );
-    final nextBackgrounds = BackgroundImageViewModel(
-      widget.backgroundImageRepository,
-    );
-    final nextCustomStyle = CustomStyleViewModel(
-      repository: widget.customStyleRepository,
-    );
-    final nextOnboarding = _createOnboarding();
-    VoidCallback? unregisterNextAppearance;
-    VoidCallback? unregisterNextBackground;
-    VoidCallback? unregisterNextCustomStyle;
-    VoidCallback? unregisterNextPersistence;
-
-    Future<void> discardReplacement() async {
-      unregisterNextAppearance?.call();
-      unregisterNextBackground?.call();
-      unregisterNextCustomStyle?.call();
-      unregisterNextPersistence?.call();
-      nextOnboarding.dispose();
-      nextAppearance.dispose();
-      nextBackgrounds.dispose();
-      nextCustomStyle.dispose();
-      await nextPersistence.close();
-    }
-
+    _dependencies.invalidateAfterRestore();
+    final next = _createShellScope();
     try {
-      unregisterNextAppearance = _backupLifecycle.register(nextAppearance);
-      unregisterNextBackground = _backupLifecycle.register(nextBackgrounds);
-      unregisterNextCustomStyle = _backupLifecycle.register(nextCustomStyle);
-      unregisterNextPersistence = _backupLifecycle.register(nextPersistence);
-      await Future.wait<void>([
-        nextOnboarding.load(),
-        nextAppearance.ready,
-        nextBackgrounds.ready,
-        nextCustomStyle.load(),
-      ]);
+      next.registerWriters(_dependencies.backupLifecycle.register);
+      await next.load();
     } catch (_) {
-      await discardReplacement();
+      await next.dispose();
       rethrow;
     }
     if (!mounted) {
-      await discardReplacement();
+      await next.dispose();
       return;
     }
-    final oldAppearance = _appearance;
-    final oldBackgrounds = _backgroundImages;
-    final oldCustomStyle = _customStyle;
-    final oldOnboarding = _onboarding;
-    _unregisterAppearanceWriter?.call();
-    _unregisterBackgroundWriter?.call();
-    _unregisterCustomStyleWriter?.call();
-    _unregisterChatPersistence?.call();
-    _unregisterAppearanceWriter = unregisterNextAppearance;
-    _unregisterBackgroundWriter = unregisterNextBackground;
-    _unregisterCustomStyleWriter = unregisterNextCustomStyle;
-    _unregisterChatPersistence = unregisterNextPersistence;
     setState(() {
-      _appearance = nextAppearance;
-      _backgroundImages = nextBackgrounds;
-      _customStyle = nextCustomStyle;
-      _chatPersistence = nextPersistence;
-      _onboarding = nextOnboarding;
+      _shell = next;
       _shellEpoch++;
     });
-    oldOnboarding.dispose();
-    oldAppearance.dispose();
-    oldBackgrounds.dispose();
-    oldCustomStyle.dispose();
+    await previous.dispose();
     // 新子树在这一帧注册写入者；等待后才能释放恢复租约。
     await WidgetsBinding.instance.endOfFrame;
   }
@@ -375,7 +241,7 @@ class _NyxAppState extends State<NyxApp> {
   void _closeBackupPage() {
     final navigator = _navigatorKey.currentState;
     if (navigator == null) return;
-    if (_backupViewModel.restoreCommitted) {
+    if (_dependencies.backupViewModel.restoreCommitted) {
       navigator.popUntil((route) => route.isFirst);
     } else {
       navigator.maybePop();
@@ -384,17 +250,8 @@ class _NyxAppState extends State<NyxApp> {
 
   @override
   void dispose() {
-    _unregisterAppearanceWriter?.call();
-    _unregisterBackgroundWriter?.call();
-    _unregisterCustomStyleWriter?.call();
-    _unregisterChatPersistence?.call();
-    _backupViewModel.dispose();
-    _onboarding.dispose();
-    _appearance.dispose();
-    _backgroundImages.dispose();
-    _customStyle.dispose();
-    unawaited(_chatPersistence.close().catchError((Object _, StackTrace _) {}));
-    _ownRegex?.close();
+    unawaited(_shell.dispose().catchError((Object _, StackTrace _) {}));
+    _dependencies.dispose();
     super.dispose();
   }
 
@@ -446,9 +303,9 @@ class _NyxAppState extends State<NyxApp> {
       pickFile: pickLocalFile,
       inspect: files.inspect,
       prepareResources: files.prepareResources,
-      characters: _characters,
-      catalog: _resources,
-      adoptCharacter: CharacterResourceAdopter(_resources).adopt,
+      characters: _dependencies.characters,
+      catalog: _dependencies.resources,
+      adoptCharacter: CharacterResourceAdopter(_dependencies.resources).adopt,
     );
     final SmartImportResult? result;
     try {
@@ -520,10 +377,11 @@ class _NyxAppState extends State<NyxApp> {
       CharacterImportSheet(
         pickCard: widget.characterImportFiles.pickCard,
         pickPortrait: widget.characterImportFiles.pickPortrait,
-        repository: _characters,
+        repository: _dependencies.characters,
         afterSave: (draft) async {
-          final adoption = await CharacterResourceAdopter(_resources)
-              .adopt(draft);
+          final adoption = await CharacterResourceAdopter(
+            _dependencies.resources,
+          ).adopt(draft);
           worldbookLost = adoption.worldbookLost;
           regexLost = adoption.regexLost;
         },
@@ -578,43 +436,45 @@ class _NyxAppState extends State<NyxApp> {
 
   @override
   Widget build(BuildContext context) {
+    final shell = _shell;
+    final dependencies = _dependencies;
     return ValueListenableBuilder<NyxAppearance>(
-      valueListenable: _appearance,
+      valueListenable: shell.appearance,
       child: _NyxHome(
         key: ValueKey(_shellEpoch),
-        appearance: _appearance,
+        appearance: shell.appearance,
         entranceReady: _entranceReady,
-        onboarding: _onboarding,
+        onboarding: shell.onboarding,
         onImport: _showCharacterImport,
         onOnboardingImport: _importForOnboarding,
         onOnboardingBrowse: _browseForOnboarding,
         onOnboardingModel: _configureModelForOnboarding,
         connections: widget.modelConnectionRepository,
         generation: widget.chatGenerationRepository,
-        sessions: _sessions,
-        tables: _chatPersistence.tables,
-        rules: _chatPersistence.rules,
-        cardStorage: _chatPersistence.cardStorage,
+        sessions: dependencies.sessions,
+        tables: shell.chatPersistence.tables,
+        rules: shell.chatPersistence.rules,
+        cardStorage: shell.chatPersistence.cardStorage,
         globalVariables: widget.globalVariableRepository,
-        history: _history,
+        history: dependencies.history,
         bookmarks: widget.bookmarkRepository,
         transfer: widget.transferRepository,
         transcriptExporter: widget.transcriptExporter,
-        characters: _characters,
-        resources: _resources,
-        regex: _regex,
+        characters: dependencies.characters,
+        resources: dependencies.resources,
+        regex: dependencies.regex,
         personas: widget.personaRepository,
-        memory: _memoryRepository,
-        plugins: _plugins,
-        pluginStates: _pluginStates,
-        registerBackupWriter: _backupLifecycle.register,
+        memory: dependencies.memory,
+        plugins: dependencies.plugins,
+        pluginStates: dependencies.pluginStates,
+        registerBackupWriter: dependencies.backupLifecycle.register,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
         builder: (context, child) => CustomStyleScope(
-          controller: _customStyle,
+          controller: shell.customStyle,
           child: BackgroundImageScope(
-            controller: _backgroundImages,
+            controller: shell.backgrounds,
             child: child ?? const SizedBox.shrink(),
           ),
         ),
@@ -623,37 +483,37 @@ class _NyxAppState extends State<NyxApp> {
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [Locale('zh', 'CN')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
-        theme: buildNyxTheme(_appearance.tokensFor(Brightness.light)),
-        darkTheme: buildNyxTheme(_appearance.tokensFor(Brightness.dark)),
+        theme: buildNyxTheme(shell.appearance.tokensFor(Brightness.light)),
+        darkTheme: buildNyxTheme(shell.appearance.tokensFor(Brightness.dark)),
         themeMode: appearance.mode,
         themeAnimationDuration: Duration.zero,
         routes: NyxRoutes.builders(
-          appearance: _appearance,
-          backupViewModel: _backupViewModel,
+          appearance: shell.appearance,
+          backupViewModel: dependencies.backupViewModel,
           onCloseBackup: _closeBackupPage,
-          memoryRepository: _memoryRepository,
-          registerBackupWriter: _backupLifecycle.register,
-          trashRepository: _trashRepository,
-          storageStatsRepository: _storageStatsRepository,
-          usageStatsRepository: _usageStatsRepository,
+          memoryRepository: dependencies.memory,
+          registerBackupWriter: dependencies.backupLifecycle.register,
+          trashRepository: dependencies.trash,
+          storageStatsRepository: dependencies.storageStats,
+          usageStatsRepository: dependencies.usageStats,
           onOpenOnboarding: _reopenOnboarding,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
-          characterRepository: _characters,
+          characterRepository: dependencies.characters,
           testCharacterCatalog: widget.testCharacterCatalog,
           personaExchange: widget.personaExchange,
           modelConfigurationExchange: widget.modelConfigurationExchange,
-          resourceRepository: _resources,
-          resourceExportRepository: _resourceExports,
-          resourceBackupService: _resourceBackup,
+          resourceRepository: dependencies.resources,
+          resourceExportRepository: dependencies.resourceExports,
+          resourceBackupService: dependencies.resourceBackup,
           pickQuickPhraseImport: widget.pickQuickPhraseImport,
           onImportResource: widget.resourceImportFiles.pick,
-          regexMatcher: _regex,
-          pluginPackageRepository: _plugins,
+          regexMatcher: dependencies.regex,
+          pluginPackageRepository: dependencies.plugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
           chatGenerationRepository: widget.chatGenerationRepository,
-          chatSessionRepository: _sessions,
+          chatSessionRepository: dependencies.sessions,
           onModelConfigurationChanged: _onModelConfigurationChanged,
           onSelectCharacter: (character) =>
               _navigatorKey.currentState?.pop<CharacterCard>(character),
