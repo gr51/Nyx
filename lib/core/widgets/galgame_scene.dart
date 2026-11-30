@@ -2,8 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/theme/nyx_theme_tokens.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
 
 class GalgameScene extends StatelessWidget {
   const GalgameScene({super.key, this.background, this.sprite, this.backdrop});
@@ -62,7 +62,7 @@ class GalgameSceneBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final nyx = context.nyx;
+    final nyx = NyxSurfaceTokens.of(Theme.of(context));
     final image = background ?? const AssetImage(defaultAsset);
     return Stack(
       fit: StackFit.expand,
