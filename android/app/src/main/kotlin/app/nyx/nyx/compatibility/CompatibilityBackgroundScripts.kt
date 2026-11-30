@@ -19,7 +19,22 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
         var documentServed = false
         var bootstrapServed = false
         var moduleServed = false
-        var terminal = false
+        private var terminal = false
+
+        fun finishStartup(state: String): Boolean {
+            if (terminal || !permit.get()) return false
+            val reachedPhase = when (state) {
+                "ready" -> moduleServed
+                "failed" -> bootstrapServed
+                "timeout" -> true // 文档请求也可能没有到达资源拦截器。
+                else -> false
+            }
+            if (!reachedPhase) return false
+            terminal = true
+            // 失败立刻撤销读取，但保留身份直到卸载，确保宿主也清除旧的终态。
+            if (state != "ready") permit.set(false)
+            return true
+        }
 
         fun identity() = mapOf("documentKind" to KIND, "id" to id, "revision" to revision, "documentUrl" to url, "mount" to mount)
         fun descriptor() = JSONObject(identity()).put("nonce", nonce)
@@ -36,15 +51,20 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
               }
               return value;
             };
-            for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
-                'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
-              Object.defineProperty(window, key, {value:undefined, configurable:false, writable:false});
+            let state = 'ready';
+            try {
+              for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
+                  'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
+                Object.defineProperty(window, key, {value:undefined, configurable:false, writable:false});
+              }
+              Object.defineProperty(window, '__nyxBackgroundInitialData', {
+                value:freeze(JSON.parse(${compatibilityQuote(initialData)})), configurable:false, writable:false
+              });
+              await import(${compatibilityQuote(moduleUrl)});
+            } catch (_) {
+              state = 'failed';
             }
-            Object.defineProperty(window, '__nyxBackgroundInitialData', {
-              value:freeze(JSON.parse(${compatibilityQuote(initialData)})), configurable:false, writable:false
-            });
-            try { await import(${compatibilityQuote(moduleUrl)}); report('ready'); }
-            catch (_) { report('failed'); }
+            report(state);
         """.trimIndent()
     }
 
@@ -109,12 +129,8 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
 
     fun status(id: String, revision: Long, url: String, nonce: String, mount: Long, state: String): Ticket? {
         val ticket = tickets[id] ?: return null
-        if (ticket.revision != revision || ticket.url != url || ticket.nonce != nonce || ticket.mount != mount ||
-            ticket.terminal || (state == "ready" && !ticket.moduleServed)) return null
-        ticket.terminal = true
-        // 失败立刻撤销读取，但保留身份直到卸载，确保宿主也清除旧的终态。
-        if (state != "ready") ticket.permit.set(false)
-        return ticket
+        if (ticket.revision != revision || ticket.url != url || ticket.nonce != nonce || ticket.mount != mount) return null
+        return ticket.takeIf { it.finishStartup(state) }
     }
 
     fun revoke() = tickets.values.toList().also {
@@ -168,7 +184,7 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
 
 // 宿主只接受当前 WindowProxy 的握手；不向后台帧提供消息卡片的 prompt 或业务桥。
 internal val compatibilityBackgroundHost = """
-  const backgroundSlots = new Map();
+  const backgroundSlots = new Map(), backgroundStartupTimeoutMs = 10000;
   const dropBackground = slot => {
     backgroundSlots.delete(slot.id);
     clearTimeout(slot.deadline);
@@ -177,8 +193,10 @@ internal val compatibilityBackgroundHost = """
   const clearBackground = () => {
     for (const slot of backgroundSlots.values()) dropBackground(slot);
   };
-  const notifyBackground = (slot, state) => {
+  const notifyBackground = (slot, reportedState) => {
     if (backgroundSlots.get(slot.id) !== slot || slot.ready) return;
+    // 定时器和消息来自不同任务队列，迟到的回执不能抢在定时器前改变结果。
+    const state = performance.now() >= slot.expiresAt ? 'timeout' : reportedState;
     const payload = {documentKind:'background', id:slot.id, revision:slot.revision,
       documentUrl:slot.url, nonce:slot.nonce, mount:slot.mount, state};
     if (window.prompt(initial.backgroundStatusPrompt + JSON.stringify(payload), '') !== 'accepted') {
@@ -208,9 +226,10 @@ internal val compatibilityBackgroundHost = """
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');
-      const slot = {id:entry.id, revision:entry.revision, mount:entry.mount, url:entry.documentUrl, nonce:entry.nonce, frame, ready:false};
+      const slot = {id:entry.id, revision:entry.revision, mount:entry.mount, url:entry.documentUrl,
+        nonce:entry.nonce, frame, ready:false, expiresAt:performance.now() + backgroundStartupTimeoutMs};
       backgroundSlots.set(slot.id, slot);
-      slot.deadline = setTimeout(() => notifyBackground(slot, 'timeout'), 10000);
+      slot.deadline = setTimeout(() => notifyBackground(slot, 'timeout'), backgroundStartupTimeoutMs);
       frame.src = slot.url;
       root.parentNode.appendChild(frame);
     }
