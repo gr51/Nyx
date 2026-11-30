@@ -5,6 +5,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'android_web_host_adapter.dart';
+import 'web_host_lifecycle.dart';
+import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
 
 const localPluginViewType = 'app.nyx/local_plugin';
@@ -97,7 +100,8 @@ class PluginStorageRequest {
 
 enum PluginRuntimeState { detached, loading, ready, failed, disposed }
 
-class LocalPluginRuntime {
+class LocalPluginRuntime
+    implements WebHostLifecyclePort, WebHostViewportPort, WebHostMessagePort {
   LocalPluginRuntime({
     required this.configuration,
     required this.isCurrent,
@@ -117,12 +121,95 @@ class LocalPluginRuntime {
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
   MethodChannel? _channel;
+  int? _viewId;
+  AndroidWebHostAdapter? _sharedAdapter;
+  WebHostInstance? _sharedInstance;
   int _run = 0;
   bool _disposed = false;
   final _events = <_PluginPendingEvent>[];
   int _eventUnits = 0;
   int? _eventRun;
   int? _drainingRun;
+
+  WebHostInstance _instanceFor(int run) => (
+    scope: (
+      sessionId: configuration.sessionId,
+      epoch: configuration.epoch,
+      generation: run,
+    ),
+    instanceId: 'plugin-$_viewId-${configuration.instanceId}',
+  );
+
+  AndroidWebHostAdapter _createAdapter(WebHostInstance instance, MethodChannel channel) =>
+      AndroidWebHostAdapter(
+        instance: instance,
+        isCurrent: () => !_disposed && identical(_channel, channel) &&
+            _sharedInstance == instance && currentInstance == instance && isCurrent(),
+        stop: () => _stopSharedInstance(instance, channel),
+        invoke: (method, arguments) async {
+          try {
+            return await channel.invokeMethod<Object?>(method, {
+              ...arguments,
+              ...configuration._scope(instance.scope.generation),
+            });
+          } on MissingPluginException {
+            throw const WebHostException('unavailable');
+          } on PlatformException catch (error) {
+            throw WebHostException(error.code);
+          }
+        },
+      );
+
+  AndroidWebHostAdapter? _adapter(WebHostInstance instance) =>
+      _sharedInstance == instance && currentInstance == instance ? _sharedAdapter : null;
+
+  Future<void> _stopSharedInstance(WebHostInstance instance, MethodChannel channel) async {
+    if (_sharedInstance != instance || !identical(_channel, channel) ||
+        currentInstance != instance) return;
+    await channel.invokeMethod<void>(
+      'stop',
+      jsonEncode(configuration._scope(instance.scope.generation)),
+    );
+    if (_sharedInstance == instance && identical(_channel, channel) &&
+        currentInstance == instance) {
+      _sharedAdapter?.publishLifecycle(WebHostLifecycleState.stopped);
+    }
+  }
+
+  @override
+  void setLifecycleHandler(WebHostInstance instance, WebHostLifecycleHandler? handler) =>
+      _adapter(instance)?.setLifecycleHandler(instance, handler);
+
+  @override
+  Future<bool> suspend(WebHostInstance instance) =>
+      _adapter(instance)?.suspend(instance) ?? Future.value(false);
+
+  @override
+  Future<bool> resume(WebHostInstance instance) =>
+      _adapter(instance)?.resume(instance) ?? Future.value(false);
+
+  @override
+  Future<void> disposeInstance(WebHostInstance instance) =>
+      _adapter(instance)?.disposeInstance(instance) ?? Future<void>.value();
+
+  @override
+  Future<bool> updateViewport(WebHostInstance instance, WebHostViewport viewport) =>
+      _adapter(instance)?.updateViewport(instance, viewport) ?? Future.value(false);
+
+  @override
+  void setMessageHandler(WebHostInstance instance, WebHostMessageHandler? handler) =>
+      _adapter(instance)?.setMessageHandler(instance, handler);
+
+  @override
+  Future<bool> dispatchMessage(WebHostMessage message) async {
+    final adapter = _sharedAdapter;
+    if (adapter == null || message.request != null || !adapter.admits(message) ||
+        message.capability != 'chat.read' || !configuration.capabilities.contains('chat.read')) return false;
+    final accepted = await publish(message.name, message.payload);
+    return accepted && adapter.admits(message);
+  }
+
+  WebHostInstance get currentInstance => _instanceFor(_run);
 
   void _clearEvents() {
     final events = _events.toList();
@@ -141,6 +228,23 @@ class LocalPluginRuntime {
       (_state.value == PluginRuntimeState.loading ||
           _state.value == PluginRuntimeState.ready);
 
+  void _failRun(int run, String reason) {
+    if (!_live(run)) return;
+    final instance = _sharedInstance;
+    _clearEvents();
+    _cancelGeneration();
+    failure = reason;
+    _state.value = PluginRuntimeState.failed;
+    _sharedAdapter?.publishLifecycle(
+      WebHostLifecycleState.failed,
+      failure: WebHostFailure(reason),
+    );
+    final channel = _channel;
+    if (channel != null && instance != null) {
+      unawaited(_stopSharedInstance(instance, channel).catchError((Object _) {}));
+    }
+  }
+
   /// 平台视图创建本身失败；原生 start 失败则由 reload 处理。
   void reportViewFailure() {
     if (_disposed || _channel != null) return;
@@ -155,6 +259,7 @@ class LocalPluginRuntime {
     }
     final channel = MethodChannel('$localPluginViewType/$viewId');
     _channel = channel;
+    _viewId = viewId;
     channel.setMethodCallHandler(_receive);
     await reload();
   }
@@ -164,7 +269,13 @@ class LocalPluginRuntime {
     final channel = _channel;
     if (channel == null || _disposed || !isCurrent()) return;
     _cancelGeneration();
+    _sharedAdapter?.close();
     final run = ++_run;
+    final instance = _instanceFor(run);
+    _sharedInstance = instance;
+    final adapter = _createAdapter(instance, channel);
+    _sharedAdapter = adapter;
+    adapter.publishLifecycle(WebHostLifecycleState.loading);
     _eventRun = null;
     _clearEvents();
     failure = null;
@@ -198,8 +309,7 @@ class LocalPluginRuntime {
           .timeout(const Duration(seconds: 15));
     } on Exception {
       if (_live(run)) {
-        failure = 'start_failed';
-        _state.value = PluginRuntimeState.failed;
+        _failRun(run, 'start_failed');
       }
     } finally {
       if (_run == run && !_live(run)) _clearEvents();
@@ -208,6 +318,8 @@ class LocalPluginRuntime {
 
   Future<Object?> _receive(MethodCall call) async {
     final run = _run;
+    final channel = _channel;
+    final instance = _sharedInstance;
     final arguments = call.arguments;
     if (arguments is! String || arguments.length > localPluginMaxContextUnits) {
       throw PlatformException(code: 'invalid_parameters');
@@ -229,21 +341,20 @@ class LocalPluginRuntime {
     if (call.method == 'state' && cap == 'ui.render') {
       final status = m['state'];
       if (status == 'ready') {
+        if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
         _state.value = PluginRuntimeState.ready;
+        _sharedAdapter?.publishLifecycle(WebHostLifecycleState.ready);
         unawaited(_drainEvents(run));
       } else {
-        _clearEvents();
-        _cancelGeneration();
-        failure =
-            const {
+        _failRun(run, const {
               'activation_timeout',
               'renderer_gone',
               'load_failed',
               'navigation_denied',
             }.contains(status)
             ? status as String
-            : 'plugin_failed';
-        _state.value = PluginRuntimeState.failed;
+            : 'plugin_failed');
+        return null;
       }
       return null;
     }
@@ -274,6 +385,7 @@ class LocalPluginRuntime {
       }
       return op == 'get' ? result : null;
     } catch (_) {
+      if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
       throw PlatformException(code: 'storage_unavailable');
     }
   }
@@ -446,6 +558,10 @@ class LocalPluginRuntime {
     _clearEvents();
     _cancelGeneration();
     _channel = null;
+    final adapter = _sharedAdapter;
+    _sharedAdapter = null;
+    adapter?.publishLifecycle(WebHostLifecycleState.stopped);
+    adapter?.close();
     channel.setMethodCallHandler(null);
     // 平台视图若已先销毁，原生 dispose 已撤桥。
     unawaited(
