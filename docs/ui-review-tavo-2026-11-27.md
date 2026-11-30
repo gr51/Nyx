@@ -1,8 +1,8 @@
 # Nyx UI 问题汇总（Tavo 对照审查）
 
 日期：2026-11-27  
-状态：未修复  
-结论：`Block`，存在 4 个 HIGH finding。
+状态：4 个 HIGH 已有源码修复；尚未运行验收
+结论：静态复核未发现原 4 个 HIGH 仍按报告描述存在；运行时验收待做。
 
 ## 1. 审查范围
 
@@ -57,22 +57,17 @@
 
 ## 5. Verification
 
-- `flutter build apk --debug`：成功。
-- `adb -s emulator-5590 install -r build/app/outputs/flutter-apk/app-debug.apk`：成功；启动 `app.nyx.nyx/.MainActivity`。
-- 实际截图与观察，保存在 `.test-artifacts/ui-review/`：
-  - `01-launch.png`：聊天空态、会话入口。
-  - `02-history-drawer.png`、`07-drawer-confirm.png`：会话列表、底部四个入口、会话操作。
-  - `03-chat-populated.png`：当前会话侧栏、主题/排版/模型/资源入口。
-  - `04-chat-populated.png`：视觉小说舞台，底部“继续剧情”确为禁用态。
-  - `05-history-actions.png`：归档筛选视图。
-  - `06-studio.png`：小说排版与底部输入区。
-- 对比度按声明颜色与 alpha 合成计算，非截图估算：
-  - 状态文字：`#7A6D5E` on `#EFE8DC` = 4.13:1；换用 `nyx.text` = 12.54:1。
-  - Composer 边框：`#F3F3F6` on `#FFFFFF` = 1.11:1。
-  - 表单输入边框：`#E5E5EA` on `#FFFFFF` = 1.26:1。
+- 本轮仅对照源码静态复核修复落点；未运行测试、构建、应用或设备操作。
+- 旧版运行验证记录（2026-11-27）：当时构建、安装和截图观察曾成功；这些结果不代表本轮合并后的代码已通过运行验收。
+- 原报告中的对比度测算为修复前数据，不再描述当前状态：
+  - 修复前状态文字：`#7A6D5E` on `#EFE8DC` = 4.13:1。
+  - 修复前 Composer 边框：`#F3F3F6` on `#FFFFFF` = 1.11:1。
+  - 修复前表单输入边框：`#E5E5EA` on `#FFFFFF` = 1.26:1。
 - Tavo 对照依据：`E:/Project/yetan-learning-archive/tavo-screenshots/139_chat.png` 等截图。
-- 未验证：TalkBack 焦点顺序、200% 字体缩放、键盘弹出后的布局、真实删除/恢复写入、所有二级编辑页的运行时状态、首启模型链路未在当前 emulator 中完整重放。
+- 本轮未验证 TalkBack 焦点顺序、200% 字体缩放、键盘弹出后的布局、真实删除/恢复写入和全部二级编辑页的运行时状态；首启模型链路也未在当前 emulator 中重放。
 
 ## 6. Verdict
 
-`Block`：4 个 HIGH finding 未修复，分别涉及舞台模式交互陷阱、回收站数据丢失风险、状态文字对比度失败、首启模型配置完成状态错误。其余 MEDIUM/LOW 作为后续修复清单。
+原 4 个 HIGH 的源码修复落点已静态确认：舞台模式传递批量操作层与继续/快捷动作回调；回收站恢复路由提供恢复回调且取消/失败会保留恢复项并显示错误；状态文字使用 `bodySmall` 与 `nyx.text`；首次连接保存会选择首个模型，空选择时列表提供“使用”动作。memory 页面也已增加删除确认，普通保存失败时重试保存待提交快照。
+
+因此原始 `Block` 结论已过时；运行时与设备验收仍待授权执行。其余 MEDIUM/LOW 仍作为后续静态审查清单，逐项确认现状后处理。
