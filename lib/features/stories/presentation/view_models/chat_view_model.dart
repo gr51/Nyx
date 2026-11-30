@@ -671,11 +671,16 @@ final class ChatViewModel extends ChangeNotifier
       if (edit.part == ChatMessagePart.opening) {
         session.opening = rewritten;
       } else {
-        session.updateTurn(edit.turn!.id, (current) => edit.part == ChatMessagePart.user
-            ? current.withText(userText: rewritten)
-            : current.replaceReply(
-                current.replies[current.selectedReply].withEditedText(rewritten),
-              ));
+        session.updateTurn(
+          edit.turn!.id,
+          (current) => edit.part == ChatMessagePart.user
+              ? current.withText(userText: rewritten)
+              : current.replaceReply(
+                  current.replies[current.selectedReply].withEditedText(
+                    rewritten,
+                  ),
+                ),
+        );
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
           session.restoredTurnId = null;
@@ -1244,6 +1249,9 @@ final class ChatViewModel extends ChangeNotifier
                             index < old.swipes.length &&
                             old.swipes[index] == text)
                           link.state.replies[index]
+                        else if (index < link.state.replies.length &&
+                            index < old.swipes.length)
+                          link.state.replies[index].withEditedText(text)
                         else
                           ChatReply(
                             status: text.trim().isEmpty
@@ -1557,8 +1565,7 @@ final class ChatViewModel extends ChangeNotifier
             ? isSettingsCurrent(token)
             : isPluginGrantActive(token, grant)) &&
         isRendererCurrent();
-    bool current() =>
-        identical(_pluginGeneration, job) && authorityCurrent();
+    bool current() => identical(_pluginGeneration, job) && authorityCurrent();
     job = ChatAuxiliaryGeneration(
       revision: expectedRevision,
       repository: _runner.repository,
@@ -1583,11 +1590,15 @@ final class ChatViewModel extends ChangeNotifier
     }
 
     unawaited(
-      work.then<void>((_) => releaseWork(), onError: (Object _) {
-        releaseWork();
-      }),
+      work.then<void>(
+        (_) => releaseWork(),
+        onError: (Object _) {
+          releaseWork();
+        },
+      ),
     );
-    final result = job.settle(work)
+    final result = job
+        .settle(work)
         .whenComplete(() {
           if (identical(_pluginGeneration, job)) {
             _pluginGeneration = null;
@@ -1723,9 +1734,12 @@ final class ChatViewModel extends ChangeNotifier
     }
 
     unawaited(
-      work.then<void>((_) => releaseWork(), onError: (Object _) {
-        releaseWork();
-      }),
+      work.then<void>(
+        (_) => releaseWork(),
+        onError: (Object _) {
+          releaseWork();
+        },
+      ),
     );
     final settled = job.settle(work);
     final result = settled
@@ -2723,14 +2737,25 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     final rules = await _characterScopedRegexRules(selected);
-    bool current() => !_disposed && !_writesFrozen && !_retiredAfterRestore &&
-        _catalog.ready && request == _selectionEpoch;
+    bool current() =>
+        !_disposed &&
+        !_writesFrozen &&
+        !_retiredAfterRestore &&
+        _catalog.ready &&
+        request == _selectionEpoch;
     if (!current()) return;
-    final next = _catalog.create(selected,
-      characterRegexRuleIds: rules.map((rule) => rule.id), publish: false);
+    final next = _catalog.create(
+      selected,
+      characterRegexRuleIds: rules.map((rule) => rule.id),
+      publish: false,
+    );
     _personas.apply([next]);
     try {
-      await prepareChatOpening(session: next, rules: rules, matcher: _regexMatcher);
+      await prepareChatOpening(
+        session: next,
+        rules: rules,
+        matcher: _regexMatcher,
+      );
     } on Object {
       if (current()) {
         characterSelectionError = '无法处理开场正则，请检查规则后重试。';
@@ -3008,7 +3033,8 @@ final class ChatViewModel extends ChangeNotifier
       if (previous != null &&
           (attempt.session.turns.isEmpty ||
               attempt.session.turns.last.id != previous.id ||
-              attempt.session.turns.last.selectedReply != previous.selectedReply)) {
+              attempt.session.turns.last.selectedReply !=
+                  previous.selectedReply)) {
         // A rollback can also restore a different candidate under the same turn ID.
         _attempt = null;
         _notify();
