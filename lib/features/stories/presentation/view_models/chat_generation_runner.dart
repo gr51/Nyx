@@ -8,6 +8,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_generation_service.dart';
 import 'chat_generation_adapter.dart';
 import 'chat_generation_attempt.dart';
+import 'chat_generation_controller.dart';
 
 final class ChatGenerationRunner {
   const ChatGenerationRunner(this.repository, {this.generations});
@@ -28,7 +29,9 @@ final class ChatGenerationRunner {
     /// What a finished reply is kept as; null keeps it as it arrived.
     Future<String> Function(String text)? rewriteReply,
   }) async {
+    ChatGenerationController? activeOperation;
     try {
+      if (!isCurrent()) return;
       final generation = (generations ?? ChatGenerationService(repository))
           .start(
             targetTurnId: attempt.turnId!,
@@ -47,12 +50,15 @@ final class ChatGenerationRunner {
             },
           );
       attempt.generationId = generation.id;
-      final operation = ChatGenerationAdapter(generation);
+      final operation = ChatGenerationController(
+        ChatGenerationAdapter(generation),
+      );
+      activeOperation = operation;
       attempt.operation = operation;
+      events:
       await for (final event in operation.events) {
-        if (!isCurrent()) {
-          return;
-        }
+        if (!isCurrent()) return;
+        if (operation.isCancelled) break;
         switch (event) {
           case ChatReasoningDelta(:final text):
             if (attempt.appendReasoning(text)) {
@@ -60,8 +66,12 @@ final class ChatGenerationRunner {
             }
           case ChatTextDelta(:final text):
             if (attempt.isImpersonation) {
-              if (text.length > ChatMessageLimits.user - attempt.candidate.length) {
-                onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
+              if (text.length >
+                  ChatMessageLimits.user - attempt.candidate.length) {
+                onFailure(
+                  ChatFailureKind.responseTooLarge,
+                  ChatTurnStatus.truncated,
+                );
                 return;
               }
               attempt.candidate += text;
@@ -69,9 +79,13 @@ final class ChatGenerationRunner {
               continue;
             }
             final currentText = attempt.turn!.assistantText;
-            if (text.length > ChatMessageLimits.assistant - currentText.length) {
+            if (text.length >
+                ChatMessageLimits.assistant - currentText.length) {
               // 单次输出的限制不含续写前缀；不可让整条候选变得无法落盘。
-              onFailure(ChatFailureKind.responseTooLarge, ChatTurnStatus.truncated);
+              onFailure(
+                ChatFailureKind.responseTooLarge,
+                ChatTurnStatus.truncated,
+              );
               return;
             }
             attempt.replace(
@@ -95,10 +109,11 @@ final class ChatGenerationRunner {
                       attempt.continuationPrefix.length,
                     )
                   : generated;
-              final kept = await rewriteReply(source);
-              if (!isCurrent()) {
-                return;
-              }
+              final kept = await operation.untilCancelled(
+                () => rewriteReply(source),
+              );
+              if (!isCurrent()) return;
+              if (kept == null || operation.isCancelled) break events;
               if (attempt.isImpersonation) {
                 if (kept.length > ChatMessageLimits.user) {
                   onFailure(
@@ -110,7 +125,8 @@ final class ChatGenerationRunner {
                 attempt.candidate = kept;
                 onCandidateDelta?.call(kept);
               } else if (kept.length <=
-                  ChatMessageLimits.assistant - attempt.continuationPrefix.length) {
+                  ChatMessageLimits.assistant -
+                      attempt.continuationPrefix.length) {
                 // 超限的正则改写忽略，保留已成功接收的原正文。
                 attempt.replace(
                   (turn) => turn.withReply(
@@ -120,6 +136,9 @@ final class ChatGenerationRunner {
                 );
               }
             }
+            // 代写候选通知可同步触发停止或切换会话。
+            if (!isCurrent()) return;
+            if (operation.isCancelled) break events;
             if (reason == ChatFinishReason.stop) {
               if (!attempt.isImpersonation) {
                 attempt.replace(
@@ -146,22 +165,25 @@ final class ChatGenerationRunner {
         if (isCurrent()) {
           onFailure(
             ChatFailureKind.interrupted,
-            result.kind == ChatGenerationResultKind.stopped
+            operation.isCancelled ||
+                    result.kind == ChatGenerationResultKind.stopped
                 ? ChatTurnStatus.stopped
                 : ChatTurnStatus.failed,
           );
         }
       }
-    } on ChatFailure catch (failure) {
-      if (isCurrent()) {
-        onFailure(failure.kind, ChatTurnStatus.failed);
-      }
-    } catch (_) {
-      if (isCurrent()) {
-        onFailure(ChatFailureKind.request, ChatTurnStatus.failed);
+    } catch (error) {
+      if (!isCurrent()) return;
+      if (activeOperation?.isCancelled ?? false) {
+        onFailure(ChatFailureKind.interrupted, ChatTurnStatus.stopped);
+      } else {
+        onFailure(
+          error is ChatFailure ? error.kind : ChatFailureKind.request,
+          ChatTurnStatus.failed,
+        );
       }
     } finally {
-      attempt.operation?.cancel();
+      activeOperation?.cancel();
     }
   }
 }
