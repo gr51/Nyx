@@ -1,5 +1,6 @@
 // 回收站恢复服务：解析各资源快照、解决同 ID 冲突并校验恢复结果。
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:nyx/features/chat_resources/data/services/preset_mapper.dart';
 import 'package:nyx/features/chat_resources/data/services/regex_rule_mapper.dart';
@@ -10,7 +11,6 @@ import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/character_card_document_editor.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
-import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
@@ -69,43 +69,80 @@ final class TrashRestorerService {
         if (imported.stringMatch(id) != id && created.stringMatch(id) != id) {
           return false;
         }
-        if (item.payload.containsKey('id') && item.payload['id'] != id) {
-          return false;
-        }
-        final bytes = utf8.encode(jsonEncode(item.payload));
-        final card = decodeCharacterDocument(bytes, id: id);
-        final repository = characters;
-        if (created.stringMatch(id) == id &&
-            repository is RestorableCharacterRepository) {
-          // 仓储在角色锁内校验完整快照并重新激活，避免检查后并发覆盖。
-          final saved = await (repository as RestorableCharacterRepository)
-              .restoreCard(id, bytes);
-          return _sameCharacter(saved.card, card);
-        }
-        for (final current in await characters.loadImported()) {
-          if (current.id == id) return _sameCharacter(current, card);
-        }
-        final SavedCharacter saved;
-        if (imported.stringMatch(id) == id) {
-          // 保留原始扩展；重导接口也负责重新激活软删除的导入卡。
-          final draft = decodeCharacterFile(bytes);
-          saved = await characters.saveImport(CharacterImportDraft(
-            card: card,
-            sourceDocument: bytes,
-            portraitBytes: draft.portraitBytes,
-          ));
-        } else {
-          // saveCard 只保存可编辑投影，不能默默丢弃快照中的扩展或素材。
-          if (!_sameJson(
-            item.payload,
-            jsonDecode(utf8.decode(editCharacterDocument(card))),
-          )) {
+        // 本地身份只取条目及版本化信封；卡片根 id 属于作者正文。
+        // 旧条目直接保存卡片文档，继续按原始 originalId 恢复。
+        var document = item.payload;
+        if (document['format'] == 'nyx-character-trash') {
+          final source = document['document'];
+          if (document['version'] != 1 ||
+              document['characterId'] != id ||
+              source is! Map<String, Object?>) {
             return false;
           }
-          // 兼容未实现可选恢复能力的仓储，仍保留旧有无损新建路径。
-          saved = await characters.saveCard(card);
+          document = source;
         }
-        return _sameCharacter(saved.card, card);
+        final envelope = item.payload;
+        final Uint8List? portrait;
+        final Map<String, Uint8List> offlineAssets;
+        if (envelope['format'] == 'nyx-character-trash') {
+          final portraitValue = envelope['portrait'];
+          try {
+            if (portraitValue != null && portraitValue is! String) {
+              return false;
+            }
+            portrait = portraitValue == null
+                ? null
+                : base64Decode(portraitValue as String);
+            final rawAssets = envelope['offlineAssets'];
+            final decodedAssets = <String, Uint8List>{};
+            if (rawAssets != null) {
+              if (rawAssets is! Map<String, Object?>) return false;
+              for (final entry in rawAssets.entries) {
+                if (entry.value is! String) return false;
+                decodedAssets[entry.key] = base64Decode(entry.value as String);
+              }
+            }
+            offlineAssets = decodedAssets;
+          } on FormatException {
+            return false;
+          }
+        } else {
+          portrait = null;
+          offlineAssets = const {};
+        }
+        final bytes = utf8.encode(jsonEncode(document));
+        final repository = characters;
+        if (repository is RestorableCharacterRepository) {
+          // 仓储在同一角色锁内核对完整源文档，成功返回即确认恢复。
+          try {
+            await (repository as RestorableCharacterRepository).restoreCard(
+              id,
+              bytes,
+              portraitBytes: portrait,
+              offlineAssets: offlineAssets,
+            );
+            return true;
+          } on CharacterSaveException catch (error) {
+            if (error.issue == CharacterSaveIssue.conflict) return false;
+            rethrow;
+          }
+        }
+        final card = decodeCharacterDocument(bytes, id: id);
+        if ((await characters.loadImported()).any((current) => current.id == id)) {
+          return false;
+        }
+        // 重导会按快照字节派生新身份，也无法原子核对已有完整文档。
+        if (imported.stringMatch(id) == id) return false;
+        // saveCard 只保存可编辑投影，不能默默丢弃快照中的扩展或素材。
+        if (!_sameJson(
+          document,
+          jsonDecode(utf8.decode(editCharacterDocument(card))),
+        )) {
+          return false;
+        }
+        // 兼容未实现可选恢复能力的仓储，仍保留旧有无损新建路径。
+        final saved = await characters.saveCard(card);
+        return saved.added && _sameCharacter(saved.card, card);
       case TrashItemCategory.worldbook:
       case TrashItemCategory.regex:
       case TrashItemCategory.preset:
