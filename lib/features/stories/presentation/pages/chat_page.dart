@@ -481,6 +481,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // Personas are edited in the workshop; pick them up on the way back.
     final current = ModalRoute.isCurrentOf(context) ?? true;
     if (current && !_routeCurrent) {
+      unawaited(_model?.refreshRestoredSessions());
       unawaited(_model?.refreshPersonas());
       unawaited(_model?.refreshActiveVariables());
     }
@@ -920,6 +921,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _historyVisible = true;
         }
       });
+      if (!end && _routeCurrent) unawaited(_model?.refreshRestoredSessions());
       return;
     }
     final key = end ? _sessionDrawerKey : _historyKey;

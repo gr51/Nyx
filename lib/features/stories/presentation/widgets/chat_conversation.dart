@@ -73,7 +73,7 @@ class ChatConversation extends StatefulWidget {
 
   /// Wraps only the bounded transcript in the bubble and novel layouts.
   final Widget Function(Widget transcript, {required bool active})?
-      wrapTranscript;
+  wrapTranscript;
   final bool inputEnabled;
   final bool allowExpand;
 
@@ -320,11 +320,12 @@ class _ChatConversationState extends State<ChatConversation> {
   }
 
   Widget _buildConversation(Widget editor) {
-    final turn = !widget.searchOpen &&
-        widget.bookmarkTarget == null &&
-        context.nyx.layoutMode == NyxLayoutMode.galgame &&
-        widget.messages.isNotEmpty &&
-        widget.messages.last is ChatDialogueMessage
+    final turn =
+        !widget.searchOpen &&
+            widget.bookmarkTarget == null &&
+            context.nyx.layoutMode == NyxLayoutMode.galgame &&
+            widget.messages.isNotEmpty &&
+            widget.messages.last is ChatDialogueMessage
         ? _latestDialogue()
         : null;
     final wrap = widget.wrapTranscript;
@@ -373,6 +374,7 @@ class _ChatConversationState extends State<ChatConversation> {
         draftFocus: _draftFocus,
         keepReplyOpen: _expanded || _draftFocus.hasFocus,
         onExpandDraft: widget.allowExpand ? _openEditor : null,
+        onOpenActions: widget.onOpenActions,
         onSend: widget.onSend,
         onSubmit: widget.onSubmit == null ? null : _submit,
         onStop: widget.onStop,

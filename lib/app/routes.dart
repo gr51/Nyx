@@ -104,7 +104,8 @@ abstract final class NyxRoutes {
     BackupViewModel? backupViewModel,
     VoidCallback? onCloseBackup,
     MemoryRepository? memoryRepository,
-    VoidCallback Function(BackupWriterLifecycleOwner owner)? registerBackupWriter,
+    VoidCallback Function(BackupWriterLifecycleOwner owner)?
+    registerBackupWriter,
     TrashRepository? trashRepository,
     StorageStatsRepository? storageStatsRepository,
     UsageStatsRepository? usageStatsRepository,
@@ -117,7 +118,6 @@ abstract final class NyxRoutes {
       sessions: chatSessionRepository,
       resources: resources,
     );
-
     Future<bool> restoreTrashItem(TrashItem item) async {
       final restored = await trashRestorer.restore(item);
       if (restored && item.category == TrashItemCategory.session) {
@@ -274,9 +274,7 @@ abstract final class NyxRoutes {
         onImport: importOf(ResourceKind.regex),
         regexMatcher: regexMatcher,
       ),
-      plugins: (context) => PluginsPage(
-        repository: pluginPackageRepository,
-      ),
+      plugins: (context) => PluginsPage(repository: pluginPackageRepository),
       quickPhrases: (context) => WorkshopResourcesPage(
         kind: ResourceKind.quickPhrase,
         pickQuickPhraseImport: pickQuickPhraseImport,

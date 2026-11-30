@@ -93,6 +93,7 @@ class GalgameReplyInput extends StatelessWidget {
                       textInputAction: TextInputAction.newline,
                       minLines: 1,
                       maxLines: 4,
+                      onTapOutside: (_) => focusNode.unfocus(),
                       decoration: InputDecoration(
                         hintText: '输入你的台词或动作…',
                         hintStyle: theme.textTheme.bodyMedium?.copyWith(

@@ -24,6 +24,7 @@ class NyxGalgameStage extends StatefulWidget {
     required this.replyCount,
     required this.draft,
     required this.onOpenBacklog,
+    this.onOpenActions,
     this.speakerAvatar,
     this.background,
     this.sprite,
@@ -63,6 +64,7 @@ class NyxGalgameStage extends StatefulWidget {
   final int replyCount;
   final TextEditingController draft;
   final VoidCallback onOpenBacklog;
+  final VoidCallback? onOpenActions;
   final Widget? speakerAvatar;
   final ImageProvider? background;
   final ImageProvider? sprite;
@@ -114,6 +116,10 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
   void didUpdateWidget(NyxGalgameStage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.keepReplyOpen && !oldWidget.keepReplyOpen) _replyOpen = true;
+    if ((oldWidget.inputEnabled && !widget.inputEnabled) ||
+        (oldWidget.bottomOverlay == null && widget.bottomOverlay != null)) {
+      _replyFocus.unfocus();
+    }
   }
 
   @override
@@ -134,7 +140,13 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _replyOpen && !_hidden) _replyFocus.requestFocus();
+      if (mounted &&
+          _replyOpen &&
+          !_hidden &&
+          widget.inputEnabled &&
+          widget.bottomOverlay == null) {
+        _replyFocus.requestFocus();
+      }
     });
   }
 
@@ -163,9 +175,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             !widget.isFolded &&
             !widget.isStreaming &&
             widget.compatibilityMessageKey != null
-        ? ChatInlineCompatibilityScope.maybeOf(
-            context,
-          )?.cardFor(widget.compatibilityMessageKey!)
+        ? ChatInlineCompatibilityScope.maybeOf(context)
+              ?.cardFor(widget.compatibilityMessageKey!)
         : null;
     final displayText = inlineCard != null
         ? readableInlineCardText(widget.text)
@@ -235,9 +246,8 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                       ),
                       child: Text(
                         '轻点屏幕恢复对话',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: nyx.text,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: nyx.text),
                       ),
                     ),
                   ),
@@ -324,11 +334,14 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                   },
                                   child: const Text('对话履历'),
                                 ),
-                                TextButton(
-                                  style: buttonStyle,
-                                  onPressed: _toggleReply,
-                                  child: Text(_replyOpen ? '收起' : '回复'),
-                                ),
+                                if (widget.bottomOverlay == null)
+                                  TextButton(
+                                    style: buttonStyle,
+                                    onPressed: _replyOpen || widget.inputEnabled
+                                        ? _toggleReply
+                                        : null,
+                                    child: Text(_replyOpen ? '收起' : '回复'),
+                                  ),
                               ],
                               dialogue: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -414,10 +427,11 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                       ),
                                       label: const Text('复制'),
                                     ),
-                                  TextButton(
-                                    onPressed: widget.onContinue,
-                                    child: const Text('继续剧情'),
-                                  ),
+                                  if (widget.onContinue != null)
+                                    TextButton(
+                                      onPressed: widget.onContinue,
+                                      child: const Text('继续剧情'),
+                                    ),
                                 ],
                               ),
                             ),
@@ -446,6 +460,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
                                 controller: widget.draft,
                                 editor: widget.draftEditor,
                                 onExpand: widget.onExpandDraft,
+                                onOpenActions: widget.onOpenActions,
                                 inputEnabled: widget.inputEnabled,
                                 focusNode: _replyFocus,
                                 onSubmit: widget.onSubmit == null
