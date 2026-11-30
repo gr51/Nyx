@@ -1,4 +1,4 @@
-// 用 sqflite 在应用文档目录实现有界、CAS 提交的结构化文档存储。
+// 用 sqflite 管理文档数据库连接、表结构和事务内的 SQL 操作。
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'sqlite_document_store.dart';
+import 'sqlite_document_transactions.dart';
 
 final class SqfliteDocumentStore implements SqliteNamespaceStore {
   SqfliteDocumentStore({
@@ -24,6 +25,11 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
   Database? _database;
   Future<void>? _closing;
   bool _closed = false;
+
+  late final _transactions = SqliteDocumentTransactions(
+    run: _runTransaction,
+    readNamespace: readNamespace,
+  );
 
   Future<Database> _open() async {
     final root = await documentsDirectory();
@@ -87,6 +93,15 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     return database;
   }
 
+  Future<T> _runTransaction<T>(
+    Future<T> Function(SqliteDocumentTransaction) action,
+  ) async {
+    final database = await _db();
+    return database.transaction<T>(
+      (txn) => action(_SqfliteDocumentTransaction(txn)),
+    );
+  }
+
   @override
   Future<SqliteRecord?> read(String namespace, String key) async {
     checkSqliteNamespace(namespace);
@@ -130,98 +145,23 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     required String key,
     required Map<String, Object?> document,
     int? expectedRevision,
-  }) async {
-    checkSqliteNamespace(namespace);
-    checkSqliteKey(key);
-    checkSqliteDocument(document);
-    if (expectedRevision != null && expectedRevision <= 0) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.invalidInput,
-        'Invalid expected revision',
-      );
-    }
-    final encoded = jsonEncode(document);
-    final database = await _db();
-    return database.transaction<int>((txn) async {
-      final rows = await txn.query(
-        'nyx_documents',
-        columns: ['revision'],
-        where: 'namespace = ? AND key = ?',
-        whereArgs: [namespace, key],
-        limit: 1,
-      );
-      final current = rows.isEmpty ? null : rows.single['revision'] as int;
-      if (expectedRevision == null) {
-        if (current != null) {
-          throw const SqliteStoreException(
-            SqliteStoreIssue.conflict,
-            'SQLite document already exists',
-          );
-        }
-      } else if (current != expectedRevision) {
-        throw const SqliteStoreException(
-          SqliteStoreIssue.conflict,
-          'SQLite document revision changed',
-        );
-      }
-      final next = (current ?? 0) + 1;
-      final now = DateTime.now().microsecondsSinceEpoch;
-      if (current == null) {
-        await txn.insert('nyx_documents', {
-          'namespace': namespace,
-          'key': key,
-          'revision': next,
-          'document': encoded,
-          'updated_at': now,
-        });
-      } else {
-        await txn.update(
-          'nyx_documents',
-          {'revision': next, 'document': encoded, 'updated_at': now},
-          where: 'namespace = ? AND key = ?',
-          whereArgs: [namespace, key],
-        );
-      }
-      return next;
-    });
-  }
+  }) => _transactions.write(
+    namespace: namespace,
+    key: key,
+    document: document,
+    expectedRevision: expectedRevision,
+  );
 
   @override
   Future<void> delete({
     required String namespace,
     required String key,
     required int expectedRevision,
-  }) async {
-    checkSqliteNamespace(namespace);
-    checkSqliteKey(key);
-    if (expectedRevision <= 0) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.invalidInput,
-        'Invalid expected revision',
-      );
-    }
-    final database = await _db();
-    await database.transaction<void>((txn) async {
-      final rows = await txn.query(
-        'nyx_documents',
-        columns: ['revision'],
-        where: 'namespace = ? AND key = ?',
-        whereArgs: [namespace, key],
-        limit: 1,
-      );
-      if (rows.isEmpty || rows.single['revision'] != expectedRevision) {
-        throw const SqliteStoreException(
-          SqliteStoreIssue.conflict,
-          'SQLite document revision changed',
-        );
-      }
-      await txn.delete(
-        'nyx_documents',
-        where: 'namespace = ? AND key = ?',
-        whereArgs: [namespace, key],
-      );
-    });
-  }
+  }) => _transactions.delete(
+    namespace: namespace,
+    key: key,
+    expectedRevision: expectedRevision,
+  );
 
   @override
   Future<List<SqliteRecord>> readNamespace(String namespace) async {
@@ -249,106 +189,16 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     return _readNamespace(database, namespace);
   }
 
-  Future<List<SqliteRecord>> _readNamespace(
-    DatabaseExecutor database,
-    String namespace,
-  ) async {
-    final rows = await database.query(
-      'nyx_documents',
-      where: 'namespace = ?',
-      whereArgs: [namespace],
-      orderBy: 'key ASC',
-      limit: 30001,
-    );
-    if (rows.length > 30000) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.invalidInput,
-        'SQLite namespace snapshot is too large',
-      );
-    }
-    return List.unmodifiable(rows.map(_decode));
-  }
-
   @override
   Future<void> replaceNamespace(
     String namespace,
     List<SqliteRecord> records, {
     required List<SqliteRecord> expectedRecords,
-  }) async {
-    checkSqliteNamespace(namespace);
-    // 在第一次等待之前冻结比较基线，避免调用方改动 CAS 的期望快照。
-    final expected = {
-      for (final record in expectedRecords)
-        record.key: (
-          namespace: record.namespace,
-          revision: record.revision,
-          stamp: record.updatedAt.microsecondsSinceEpoch,
-          document: jsonEncode(record.document),
-        ),
-    };
-    final expectedCount = expectedRecords.length;
-    final keys = <String>{};
-    final encoded = <Map<String, Object?>>[];
-    if (records.length > 30000) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.invalidInput,
-        'SQLite namespace snapshot is too large',
-      );
-    }
-    for (final record in records) {
-      checkSqliteKey(record.key);
-      checkSqliteDocument(record.document);
-      if (record.namespace != namespace ||
-          record.revision < 1 ||
-          !keys.add(record.key)) {
-        throw const SqliteStoreException(
-          SqliteStoreIssue.invalidInput,
-          'Invalid SQLite namespace snapshot',
-        );
-      }
-      encoded.add({
-        'namespace': namespace,
-        'key': record.key,
-        'revision': record.revision,
-        'document': jsonEncode(record.document),
-        'updated_at': record.updatedAt.microsecondsSinceEpoch,
-      });
-    }
-    if (encoded.isEmpty && expectedCount == 0 &&
-        (await readNamespace(namespace)).isEmpty) {
-      return;
-    }
-    final database = await _db();
-    await database.transaction<void>((txn) async {
-      final current = await _readNamespace(txn, namespace);
-      if (current.length != expectedCount ||
-          expected.length != expectedCount ||
-          current.any((record) {
-            final old = expected[record.key];
-            return old == null ||
-                old.namespace != namespace ||
-                old.revision != record.revision ||
-                old.stamp !=
-                    record.updatedAt.microsecondsSinceEpoch ||
-                old.document != jsonEncode(record.document);
-          })) {
-        throw const SqliteStoreException(
-          SqliteStoreIssue.conflict,
-          'SQLite namespace changed during backup publication',
-        );
-      }
-      await txn.delete(
-        'nyx_documents',
-        where: 'namespace = ?',
-        whereArgs: [namespace],
-      );
-      final batch = txn.batch();
-      for (final row in encoded) {
-        batch.insert('nyx_documents', row);
-      }
-      await batch.commit(noResult: true);
-    });
-  }
+  }) => _transactions.replaceNamespace(
+    namespace,
+    records,
+    expectedRecords: expectedRecords,
+  );
 
   @override
   Future<List<String>> namespaces() async {
@@ -382,42 +232,155 @@ final class SqfliteDocumentStore implements SqliteNamespaceStore {
     }
     await database?.close();
   }
+}
 
-  SqliteRecord _decode(Map<String, Object?> row) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(row['document'] as String);
-    } on Object {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.unavailable,
-        'Corrupt SQLite document',
+final class _SqfliteDocumentTransaction implements SqliteDocumentTransaction {
+  _SqfliteDocumentTransaction(this._txn);
+
+  final Transaction _txn;
+
+  Future<List<Map<String, Object?>>> _queryRevision(
+    String namespace,
+    String key,
+  ) => _txn.query(
+    'nyx_documents',
+    columns: ['revision'],
+    where: 'namespace = ? AND key = ?',
+    whereArgs: [namespace, key],
+    limit: 1,
+  );
+
+  @override
+  Future<int?> readRevision(String namespace, String key) async {
+    final rows = await _queryRevision(namespace, key);
+    return rows.isEmpty ? null : rows.single['revision'] as int;
+  }
+
+  @override
+  Future<bool> matchesRevision(
+    String namespace,
+    String key,
+    int revision,
+  ) async {
+    final rows = await _queryRevision(namespace, key);
+    // 保留删除时直接比较存储值的行为；更新需要读取整数计算下一个修订号。
+    return rows.isNotEmpty && rows.single['revision'] == revision;
+  }
+
+  @override
+  Future<void> writeDocument(
+    SqliteDocumentRow row, {
+    required bool insert,
+  }) async {
+    if (insert) {
+      await _txn.insert('nyx_documents', _values(row));
+    } else {
+      await _txn.update(
+        'nyx_documents',
+        {
+          'revision': row.revision,
+          'document': row.document,
+          'updated_at': row.updatedAt,
+        },
+        where: 'namespace = ? AND key = ?',
+        whereArgs: [row.namespace, row.key],
       );
     }
-    if (decoded is! Map<String, Object?>) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.unavailable,
-        'Corrupt SQLite document',
-      );
-    }
-    return SqliteRecord(
-      namespace: row['namespace'] as String,
-      key: row['key'] as String,
-      document: _freeze(decoded),
-      revision: row['revision'] as int,
-      updatedAt: DateTime.fromMicrosecondsSinceEpoch(row['updated_at'] as int),
+  }
+
+  @override
+  Future<void> deleteDocument(String namespace, String key) async {
+    await _txn.delete(
+      'nyx_documents',
+      where: 'namespace = ? AND key = ?',
+      whereArgs: [namespace, key],
     );
   }
 
-  Map<String, Object?> _freeze(Map<String, Object?> value) =>
-      Map<String, Object?>.unmodifiable(
-        value.map((key, item) => MapEntry(key, _freezeValue(item))),
-      );
+  @override
+  Future<List<SqliteRecord>> readNamespace(String namespace) =>
+      _readNamespace(_txn, namespace);
 
-  Object? _freezeValue(Object? value) => switch (value) {
-    Map<String, Object?> map => _freeze(map),
-    List<Object?> list => List<Object?>.unmodifiable(
-      list.map(_freezeValue).toList(growable: false),
-    ),
-    _ => value,
+  @override
+  Future<void> replaceNamespace(
+    String namespace,
+    List<SqliteDocumentRow> rows,
+  ) async {
+    await _txn.delete(
+      'nyx_documents',
+      where: 'namespace = ?',
+      whereArgs: [namespace],
+    );
+    final batch = _txn.batch();
+    for (final row in rows) {
+      batch.insert('nyx_documents', _values(row));
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Map<String, Object?> _values(SqliteDocumentRow row) => {
+    'namespace': row.namespace,
+    'key': row.key,
+    'revision': row.revision,
+    'document': row.document,
+    'updated_at': row.updatedAt,
   };
 }
+
+Future<List<SqliteRecord>> _readNamespace(
+  DatabaseExecutor database,
+  String namespace,
+) async {
+  final rows = await database.query(
+    'nyx_documents',
+    where: 'namespace = ?',
+    whereArgs: [namespace],
+    orderBy: 'key ASC',
+    limit: sqliteNamespaceSnapshotLimit + 1,
+  );
+  if (rows.length > sqliteNamespaceSnapshotLimit) {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.invalidInput,
+      'SQLite namespace snapshot is too large',
+    );
+  }
+  return List.unmodifiable(rows.map(_decode));
+}
+
+SqliteRecord _decode(Map<String, Object?> row) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(row['document'] as String);
+  } on Object {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.unavailable,
+      'Corrupt SQLite document',
+    );
+  }
+  if (decoded is! Map<String, Object?>) {
+    throw const SqliteStoreException(
+      SqliteStoreIssue.unavailable,
+      'Corrupt SQLite document',
+    );
+  }
+  return SqliteRecord(
+    namespace: row['namespace'] as String,
+    key: row['key'] as String,
+    document: _freeze(decoded),
+    revision: row['revision'] as int,
+    updatedAt: DateTime.fromMicrosecondsSinceEpoch(row['updated_at'] as int),
+  );
+}
+
+Map<String, Object?> _freeze(Map<String, Object?> value) =>
+    Map<String, Object?>.unmodifiable(
+      value.map((key, item) => MapEntry(key, _freezeValue(item))),
+    );
+
+Object? _freezeValue(Object? value) => switch (value) {
+  Map<String, Object?> map => _freeze(map),
+  List<Object?> list => List<Object?>.unmodifiable(
+    list.map(_freezeValue).toList(growable: false),
+  ),
+  _ => value,
+};
