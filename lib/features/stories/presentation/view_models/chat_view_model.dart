@@ -1021,13 +1021,17 @@ final class ChatViewModel extends ChangeNotifier
     candidate.restoredTurnId = restoredTurnId;
     candidate.changed(DateTime.now().toUtc());
     final snapshot = candidate.snapshot();
+    bool ownsRevision() =>
+        !_retiredAfterRestore &&
+        identical(_catalog.find(token.sessionId), session) &&
+        session.revision == expectedRevision;
     bool current() =>
         !_disposeStarted &&
         isSettingsCurrent(token) &&
         identical(currentSession, session) &&
         !busy &&
         _memorySummary == null &&
-        session.revision == expectedRevision &&
+        ownsRevision() &&
         isCurrent();
     _editingMessage = true;
     _committingCardScript = true;
@@ -1040,15 +1044,20 @@ final class ChatViewModel extends ChangeNotifier
           isCurrent: current,
         ),
       );
-      if (!current()) throw StateError('stale');
+      final active = current();
+      // 重命名发出后可能正好切换会话或卸载卡片。磁盘已提交时同步原会话，
+      // 但不向失效的卡片回传成功，也不替换新会话或恢复后的对象。
+      if (saved && ownsRevision()) {
+        session.replaceMessageStream(next);
+        session.restoredTurnId = restoredTurnId;
+        session.revision = snapshot.revision;
+        session.updatedAt = snapshot.updatedAt;
+        session.savedRevision = snapshot.revision;
+        session.saveFailed = false;
+        if (identical(currentSession, session)) _previewEpoch++;
+      }
+      if (!active) throw StateError('stale');
       if (!saved) throw StateError('save_failed');
-      session.replaceMessageStream(next);
-      session.restoredTurnId = restoredTurnId;
-      session.revision = snapshot.revision;
-      session.updatedAt = snapshot.updatedAt;
-      session.savedRevision = snapshot.revision;
-      session.saveFailed = false;
-      _previewEpoch++;
       return snapshot.revision;
     } finally {
       _committingCardScript = false;
