@@ -30,11 +30,13 @@ final class ModelConfiguration {
   /// 单独指定连接的用途；缺少的用途沿用 [currentTarget]。主聊天不在此保存。
   final Map<ModelUsagePurpose, ModelTarget> purposeTargets;
 
-  /// 解析某用途实际使用的目标：未单独指定或指向已删除项时回退到当前目标。
+  /// 解析某用途实际使用的目标：未单独指定或指向已删除项时回退到当前目标；
+  /// 不走主模型的用途（embedding）此时返回 null。
   ModelTarget? resolveTargetFor(ModelUsagePurpose purpose) {
     if (purpose == ModelUsagePurpose.chat) return currentTarget;
     final target = purposeTargets[purpose];
-    return target != null && contains(target) ? target : currentTarget;
+    if (target != null && contains(target)) return target;
+    return purpose.inheritsCurrentTarget ? currentTarget : null;
   }
 
   bool contains(ModelTarget target) => switch (target) {

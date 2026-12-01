@@ -1,4 +1,4 @@
-// 为摘要、翻译、后台决策分别指定模型或路由，未指定的用途沿用主模型。
+// 为摘要、翻译、后台决策和记忆向量分别指定模型或路由；记忆向量未指定时关闭。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 
@@ -14,6 +14,7 @@ String modelPurposeLabel(ModelUsagePurpose purpose) => switch (purpose) {
   ModelUsagePurpose.summary => '记忆摘要',
   ModelUsagePurpose.translate => '翻译',
   ModelUsagePurpose.decision => '后台决策',
+  ModelUsagePurpose.embedding => '记忆向量',
 };
 
 String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
@@ -21,7 +22,14 @@ String _purposeHint(ModelUsagePurpose purpose) => switch (purpose) {
   ModelUsagePurpose.summary => '生成长期记忆摘要',
   ModelUsagePurpose.translate => '翻译消息和输入',
   ModelUsagePurpose.decision => '插件辅助、条件判断等后台请求',
+  ModelUsagePurpose.embedding =>
+    '为长期记忆计算向量，仅支持 OpenAI 兼容与 Gemini 的 embedding 模型',
 };
+
+String unassignedPurposeLabel(ModelUsagePurpose purpose, String? main) =>
+    purpose.inheritsCurrentTarget
+    ? '沿用主模型${main == null ? '' : '（$main）'}'
+    : '不使用';
 
 class ModelPurposePage extends StatefulWidget {
   const ModelPurposePage({super.key, required this.model, this.onChanged});
@@ -83,11 +91,11 @@ class _ModelPurposePageState extends State<ModelPurposePage> {
                         title: Text(modelPurposeLabel(purpose)),
                         subtitle: Text(
                           configuration.purposeTargets[purpose] == null
-                              ? '沿用主模型${main == null ? '' : '（$main）'}'
+                              ? unassignedPurposeLabel(purpose, main)
                               : configuration.label(
                                       configuration.purposeTargets[purpose],
                                     ) ??
-                                    '沿用主模型',
+                                    unassignedPurposeLabel(purpose, null),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -147,9 +155,9 @@ class _PurposeTargetPicker extends StatelessWidget {
             child: Column(
               children: [
                 ModelChoiceTile<ModelTarget?>(
-                  choice: const ModelChoice<ModelTarget?>(
+                  choice: ModelChoice<ModelTarget?>(
                     value: null,
-                    label: '沿用主模型',
+                    label: purpose.inheritsCurrentTarget ? '沿用主模型' : '不使用',
                     keyValue: 'model-purpose-inherit',
                   ),
                   selected: selected == null,
