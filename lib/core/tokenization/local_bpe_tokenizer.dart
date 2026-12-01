@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:nyx/domain/services/text_token_counter.dart';
-import 'package:nyx/features/chat_resources/domain/services/worldbook_tokenizer.dart';
+import 'token_counting.dart';
 
 final class LocalBpeTokenizer implements TextTokenCounter, WorldbookTokenizer {
   LocalBpeTokenizer(this.encoding, String vocabulary)

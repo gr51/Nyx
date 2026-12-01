@@ -2,7 +2,8 @@
 import 'dart:async';
 
 import '../../../plugins/domain/services/nyx_plugin_sdk.dart';
-import 'native_card_plugin_configs.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart';
+import 'native_card_plugin_config.dart';
 
 /// 每个会话租约一个实例；租约撤销后停止订阅且不再写入。
 abstract base class NativeCardPluginRuntime<C extends Object> {

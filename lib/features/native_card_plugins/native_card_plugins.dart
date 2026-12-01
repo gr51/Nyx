@@ -9,7 +9,7 @@ import 'presentation/services/opening_selector_plugin.dart';
 import 'presentation/services/roster_selector_plugin.dart';
 import 'presentation/services/status_hud_plugin.dart';
 
-export 'domain/services/native_card_plugin_configs.dart'
+export 'package:nyx/features/plugins/domain/services/plugin_card_configs.dart'
     show NativeCardPluginConfigs, nativeCardPluginsVariable;
 export 'presentation/services/opening_selector_plugin.dart' show OpeningSelectorPlugin;
 export 'presentation/services/roster_selector_plugin.dart' show RosterSelectorPlugin;
