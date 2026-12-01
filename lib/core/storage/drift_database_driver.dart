@@ -26,17 +26,20 @@ final class DriftDatabaseDriver
   );
 
   @override
-  Future<File?> exportSnapshot(
-    Directory privateStagingRoot, {
+  Future<String?> exportSnapshot(
+    String privateStagingRootPath, {
     required SqliteDriverStore source,
   }) async {
     if (source is! DriftDocumentStore) {
       throw ArgumentError('Snapshot source must use the Drift driver');
     }
-    return source.exportSnapshot(privateStagingRoot);
+    final snapshot = await source.exportSnapshot(
+      Directory(privateStagingRootPath),
+    );
+    return snapshot?.path;
   }
 
   @override
-  SqliteNamespaceStore openSnapshot(File snapshot) =>
-      DriftDocumentStore.snapshot(snapshot);
+  SqliteNamespaceStore openSnapshot(String snapshotPath) =>
+      DriftDocumentStore.snapshot(File(snapshotPath));
 }

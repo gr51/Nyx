@@ -40,7 +40,7 @@ final class SqliteTableRepository
   static const namespace = 'tables_v1';
   static const _undoNamespace = 'tables_undo_v1';
   static const _codec = TableExchangeCodec();
-  final SqliteDocumentStore _store;
+  final SqliteNamespaceStore _store;
   final DateTime Function() _now;
   final String Function() _newRowId;
   final _events = StreamController<TableChangeEvent>.broadcast();
@@ -122,7 +122,7 @@ final class SqliteTableRepository
     }
   }
 
-  // 分区存储用完整 CAS 快照更新辅助回执，普通文档存储仍支持逐键 CAS。
+  // 用完整命名空间 CAS 快照更新辅助回执。
   Future<SqliteRecord?> _replaceUndo(
     String key,
     SqliteRecord? previous,
@@ -130,60 +130,35 @@ final class SqliteTableRepository
   ) async {
     try {
       final store = _store;
-      if (store is SqliteNamespaceStore) {
-        final records = await store.readNamespace(_undoNamespace);
-        final matching = records.where((record) => record.key == key);
-        final current = matching.isEmpty ? null : matching.single;
-        if (current?.revision != previous?.revision ||
-            jsonEncode(current?.document) != jsonEncode(previous?.document)) {
-          throw const SqliteStoreException(
-            SqliteStoreIssue.conflict,
-            '撤销回执已变更',
-          );
-        }
-        final next = document == null
-            ? null
-            : SqliteRecord(
-                namespace: _undoNamespace,
-                key: key,
-                document: document,
-                revision: (previous?.revision ?? 0) + 1,
-                updatedAt: _now().toUtc(),
-              );
-        await store.replaceNamespace(
-          _undoNamespace,
-          [
-            for (final record in records)
-              if (record.key != key) record,
-            ?next,
-          ],
-          expectedRecords: records,
+      final records = await store.readNamespace(_undoNamespace);
+      final matching = records.where((record) => record.key == key);
+      final current = matching.isEmpty ? null : matching.single;
+      if (current?.revision != previous?.revision ||
+          jsonEncode(current?.document) != jsonEncode(previous?.document)) {
+        throw const SqliteStoreException(
+          SqliteStoreIssue.conflict,
+          '撤销回执已变更',
         );
-        return next;
       }
-      if (document == null) {
-        if (previous != null) {
-          await store.delete(
-            namespace: _undoNamespace,
-            key: key,
-            expectedRevision: previous.revision,
-          );
-        }
-        return null;
-      }
-      final revision = await store.write(
-        namespace: _undoNamespace,
-        key: key,
-        document: document,
-        expectedRevision: previous?.revision,
+      final next = document == null
+          ? null
+          : SqliteRecord(
+              namespace: _undoNamespace,
+              key: key,
+              document: document,
+              revision: (previous?.revision ?? 0) + 1,
+              updatedAt: _now().toUtc(),
+            );
+      await store.replaceNamespace(
+        _undoNamespace,
+        [
+          for (final record in records)
+            if (record.key != key) record,
+          ?next,
+        ],
+        expectedRecords: records,
       );
-      return SqliteRecord(
-        namespace: _undoNamespace,
-        key: key,
-        document: document,
-        revision: revision,
-        updatedAt: _now().toUtc(),
-      );
+      return next;
     } on SqliteStoreException catch (error) {
       throw TableRepositoryException(
         error.issue == SqliteStoreIssue.conflict
@@ -234,13 +209,14 @@ final class SqliteTableRepository
       // 审批条件在存储事务内与会话表格文档的 CAS 一同核对。
       final store = _store;
       if (canPublish != null) {
-        if (store is! SqliteGuardedDocumentStore) {
-          throw const TableRepositoryException(
+        final guarded = switch (store) {
+          final SqliteGuardedDocumentStore guarded => guarded,
+          _ => throw const TableRepositoryException(
             TableRepositoryIssue.unavailable,
             '当前存储不支持安全审批',
-          );
-        }
-        await store.writeGuarded(
+          ),
+        };
+        await guarded.writeGuarded(
           namespace: namespace,
           key: _key(sessionId),
           document: document,
@@ -393,7 +369,7 @@ final class SqliteTableRepository
       }
       // 当前接口没有整表删除；备份恢复等外部删除后清理遗留回执。
       final store = _store;
-      if (cleanOrphans && store is SqliteNamespaceStore) {
+      if (cleanOrphans) {
         final prefix = '${_key(sessionId)}:';
         final keys = {
           for (final table in tables) _undoKey(sessionId, table.tableId),
@@ -680,7 +656,7 @@ final class SqliteTableRepository
     final tables = List<TableDocument>.of(previous.tables)..[index] = next;
     final document = _codec.encodeDocument(sessionId, tables);
     if (utf8.encode(jsonEncode(document)).length >
-        SqliteDocumentStore.maxDocumentBytes) {
+        sqliteMaxDocumentBytes) {
       throw const FormatException('会话表格总大小不能超过 1 MiB');
     }
     final oldReceipt = await _readUndo(sessionId, tableId);

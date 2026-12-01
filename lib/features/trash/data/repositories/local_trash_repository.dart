@@ -8,6 +8,7 @@ import 'package:nyx/core/storage/drift_database_driver.dart';
 import 'package:nyx/core/storage/repository_operation_gate.dart';
 import 'package:nyx/core/storage/sqlite_document_batch.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/core/storage/sqlite_driver_store.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/trash_item.dart';
@@ -323,7 +324,14 @@ final class LocalTrashRepository
     _operations.retire();
     return _closing ??= Future<void>.microtask(() async {
       await _operations.drain(reportFailures: false);
-      if (_ownsStore) await _store.close();
+      if (_ownsStore) {
+        final store = _store;
+        if (store is SqliteDriverStore) {
+          await store.closeWithTimeout(const Duration(seconds: 5));
+        } else {
+          await store.close();
+        }
+      }
     }).then<void>((_) {}, onError: (Object error, StackTrace stack) {
       _closing = null;
       Error.throwWithStackTrace(error, stack);

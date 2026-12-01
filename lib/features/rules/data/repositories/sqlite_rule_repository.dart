@@ -1,4 +1,4 @@
-// 基于 SqliteDocumentStore 实现会话规则包的 CAS 持久化与变更广播。
+// 基于驱动端口打开的 SQLite 命名空间存储实现会话规则包的 CAS 持久化与变更广播。
 import 'dart:async';
 
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
@@ -16,7 +16,7 @@ final class SqliteRuleRepository
 
   static const String namespace = 'rules_v1';
 
-  final SqliteDocumentStore _store;
+  final SqliteNamespaceStore _store;
   final _changes = StreamController<(String, StoredRulePack)>.broadcast();
   final _operations = RepositoryOperationGate();
   Future<void>? _disposing;

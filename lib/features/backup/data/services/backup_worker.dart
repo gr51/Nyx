@@ -701,7 +701,7 @@ final class _BackupDatabaseSnapshot {
     }
     final root = await staging.createTemp('.backup-database-');
     _root = root;
-    final snapshot = await capability.exportSnapshot(root, source: source);
+    final snapshot = await capability.exportSnapshot(root.path, source: source);
     // null 固定为空视图；不能退回活动库读取，以免混入快照之后的新建数据。
     final SqliteNamespaceStore store = snapshot == null
         ? BackupEmptySnapshotStore()

@@ -31,11 +31,14 @@ final class SqliteRecord {
   final DateTime updatedAt;
 }
 
+/// 单个 JSON 文档编码后的 UTF-8 字节上限；业务仓库按任一存储接口引用同一上限。
+const sqliteMaxDocumentBytes = 1024 * 1024;
+
 /// 应用内可注入的 SQLite 文档存储；不向业务层暴露 sqflite 类型。
 abstract interface class SqliteDocumentStore {
   static const maxNamespaceLength = 64;
   static const maxKeyLength = 160;
-  static const maxDocumentBytes = 1024 * 1024;
+  static const maxDocumentBytes = sqliteMaxDocumentBytes;
   static const maxListLimit = 1000;
 
   Future<SqliteRecord?> read(String namespace, String key);
