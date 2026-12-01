@@ -17,6 +17,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   flutter_tts: ^4.2.5
   http: ^1.6.0
+  image: ^4.3.0
   material_ui: ^1.1.0
   path_provider: ^2.1.5
   speech_to_text: ^7.5.0
@@ -33,6 +34,9 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
+    - assets/tokenizers/cl100k_base.tiktoken
+    - assets/tokenizers/o200k_base.tiktoken
+    - assets/tokenizers/LICENSE
     - assets/brand/nyx_static_icon.png
     - assets/stage/nyx_stage_default.jpg
     - assets/compatibility/vendor/vue/3.5.13/vue.esm-browser.prod.js

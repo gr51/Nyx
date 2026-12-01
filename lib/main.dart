@@ -10,12 +10,26 @@ import 'core/platform/nyx_http_overrides.dart';
 import 'core/platform/nyx_splash_handoff.dart';
 import 'features/appearance/data/repositories/local_appearance_repository.dart';
 import 'features/backup/data/repositories/local_backup_repository.dart';
+import 'features/model_settings/data/services/bundled_tokenizer_provider.dart';
+import 'features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 
 export 'app/app.dart' show NyxApp;
 
 void main() {
   final binding = WidgetsFlutterBinding.ensureInitialized();
   final proxyReady = _initializeNetworkProxy();
+  // 词表在后台隔离区加载，不阻塞首帧；就绪前计量明确退回估算。
+  final tokenizerProvider = BundledTokenizerProvider(
+    onError: (error, stack) => FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stack,
+        library: 'bundled tokenizer',
+        context: ErrorDescription('while loading the bundled tokenizers'),
+      ),
+    ),
+  );
+  ChatWorldbookTokenizerProviders.current = tokenizerProvider;
   // 重试沿用仓库中的恢复进度，包括已经开始的事务清理。
   late final recoveryRepository = LocalBackupRepository();
   // 仅在业务外壳装配时订阅交接；恢复界面可以先交付 Flutter 首帧。
@@ -33,6 +47,7 @@ void main() {
       buildApp: (_) => NyxApp(
         appearanceRepository: const LocalAppearanceRepository(),
         entranceReady: entranceReady,
+        tokenizerProvider: tokenizerProvider,
       ),
     ),
   );
