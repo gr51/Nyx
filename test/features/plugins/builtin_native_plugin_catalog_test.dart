@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -16,8 +17,10 @@ import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_center_overview.dart';
+import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_plugins_page.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
+import 'package:nyx/features/tavern_helper_plugin/domain/tavern_helper_plugin_ids.dart';
 
 import '../../support/memory_plugin_package_repository.dart';
 
@@ -41,7 +44,10 @@ void main() {
     final ids = catalog.entries.map((entry) => entry.id).toList();
     expect(ids, contains(_story));
     expect(ids.toSet(), hasLength(ids.length));
-    expect(releases.map((release) => release.digest).toSet(), hasLength(ids.length));
+    expect(
+      releases.map((release) => release.digest).toSet(),
+      hasLength(ids.length),
+    );
     expect(
       catalog.byId(_story)!.manifest.contributions.permissions,
       storyPermissions,
@@ -61,16 +67,15 @@ void main() {
             .convert(utf8.encode('nyx:${entry.id}:${entry.manifest.version}'))
             .toString(),
       );
-      expect(entry.manifest.contributions.permissions, isNotEmpty);
       expect(
         entry.release.grantedPermissions,
         entry.manifest.contributions.permissions,
       );
-      expect(
-        entry.manifest.contributions.slots,
-        contains(PluginSlotId.pluginSettings),
-      );
-      expect(entry.manifest.contributions.settingsSchema, isNotEmpty);
+      if (entry.manifest.contributions.slots.contains(
+        PluginSlotId.pluginSettings,
+      )) {
+        expect(entry.manifest.contributions.settingsSchema, isNotEmpty);
+      }
       expect(
         PluginManifestV2.parseJson(jsonEncode(entry.manifest.toJson()))
             .toJson(),
@@ -93,6 +98,44 @@ void main() {
       ),
       releases.map((release) => release.digest),
     );
+  });
+
+  test('酒馆助手目录声明真实依赖、卡片视图及可撤销运行时', () async {
+    final fixture = _RuntimeFixture();
+    addTearDown(fixture.dispose);
+    final catalog = fixture.catalog;
+    final helper = catalog.byId(TavernHelperPluginIds.manifestId)!;
+    expect(
+      helper.manifest.contributions.dependencies,
+      TavernHelperPluginIds.dependencies().dependencies,
+    );
+    expect(helper.manifest.contributions.settingsSchema, isEmpty);
+    expect(helper.cardProtocols, TavernHelperPluginIds.protocols);
+    expect(helper.cardSurface, isNotNull);
+    expect(catalog.cardSurfaceFor('tavernCompatibility'), same(helper));
+    expect(catalog.cardSurfaceFor('unknown-protocol'), isNull);
+    expect(fixture.runtime.activePluginIds, isEmpty);
+    const request = NyxCardRuntimeRequest(
+      cardId: 'card-tavern-helper',
+      protocol: 'tavernCompatibility',
+      requires: TavernHelperPluginIds.manifestId,
+    );
+    expect(fixture.runtime.cardRuntimeFor(request)?.runtime, isNull);
+    await fixture.runtime.reconcile(catalog.buildReleases());
+    final registration = fixture.runtime.cardRuntimes.singleWhere(
+      (item) => item.pluginId == TavernHelperPluginIds.manifestId,
+    );
+    expect(registration.value.protocols, TavernHelperPluginIds.protocols);
+    expect(
+      fixture.runtime.cardRuntimeFor(request)?.runtime,
+      same(registration.value),
+    );
+    expect(() => registration.value.attach(request), returnsNormally);
+    expect(fixture.ports.writes, 0);
+    expect(fixture.states.writes, 0);
+    await fixture.runtime.reconcile(const []);
+    expect(fixture.runtime.cardRuntimeFor(request)?.runtime, isNull);
+    expect(fixture.runtime.cardRuntimes, isEmpty);
   });
 
   test('目录拒绝重复 ID、非法文案、ABI、设置和发布摘要', () {
@@ -174,10 +217,13 @@ void main() {
     expect(fixture.states.writes, 0);
     expect(runtime.promptInjections.values.expand((items) => items), isEmpty);
     final settingsItems = runtime.contributionsFor(PluginSlotId.pluginSettings);
-    expect(
-      settingsItems.map((item) => item.pluginId).toSet(),
-      fixture.catalogIds,
-    );
+    expect(settingsItems.map((item) => item.pluginId).toSet(), {
+      for (final entry in fixture.catalog.entries)
+        if (entry.manifest.contributions.slots.contains(
+          PluginSlotId.pluginSettings,
+        ))
+          entry.id,
+    });
     for (final item in settingsItems) {
       final settings = runtime.settingsFor(item)!;
       final defaults = await settings.read();
@@ -234,6 +280,25 @@ void main() {
     expect(runtime.activePluginIds, fixture.catalogIds);
   });
 
+  test('MVU 租约撤销后卸载本会话投影，其他会话不受影响', () async {
+    final fixture = _RuntimeFixture();
+    addTearDown(fixture.dispose);
+    await fixture.runtime.reconcile(fixture.catalog.buildReleases());
+    expect(ReplyVariableProjection.isInstalledFor(_session), isTrue);
+    expect(
+      ReplyVariableProjection.createProjector(sessionId: _session),
+      isNotNull,
+    );
+    expect(ReplyVariableProjection.isInstalledFor('session-other'), isFalse);
+    await fixture.runtime.reconcile(const []);
+    await _drain();
+    expect(ReplyVariableProjection.isInstalledFor(_session), isFalse);
+    expect(
+      ReplyVariableProjection.createProjector(sessionId: _session),
+      isNull,
+    );
+  });
+
   test('目录启动拒绝被替换的发布标识并保留已运行插件', () async {
     final fixture = _RuntimeFixture();
     addTearDown(fixture.dispose);
@@ -251,17 +316,20 @@ void main() {
     );
     expect(fixture.runtime.activePluginIds, fixture.catalogIds);
     expect(
-      fixture.runtime.contributionsFor(PluginSlotId.pluginSettings),
-      hasLength(fixture.catalogIds.length),
+      fixture.runtime.contributionsFor(PluginSlotId.pluginSettings).length,
+      fixture.catalog.entries
+          .where(
+            (entry) => entry.manifest.contributions.slots.contains(
+              PluginSlotId.pluginSettings,
+            ),
+          )
+          .length,
     );
   });
 
   testWidgets('工坊列出内置原生插件并只读预览能力和声明式设置', (tester) async {
     final repository = MemoryPluginPackageRepository();
-    await _pumpApp(
-      tester,
-      PluginsPage(repository: repository),
-    );
+    await _pumpApp(tester, PluginsPage(repository: repository));
     expect(find.text('Nyx 原生插件'), findsOneWidget);
     expect(find.text('内置能力'), findsOneWidget);
     expect(find.byType(PluginCenterOverview), findsOneWidget);
@@ -345,9 +413,7 @@ void main() {
       var grantChanges = 0;
       await _pumpApp(
         tester,
-        PluginsPage(
-          repository: repository,
-        ),
+        PluginsPage(repository: repository),
         routes: {
           '/session': (_) => ChatPluginsPage(
             repository: repository,
@@ -365,13 +431,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('会话插件'), findsOneWidget);
       expect(find.byType(PluginCenterOverview), findsNothing);
-      for (final label in [
-        'Nyx 原生插件',
-        '预览',
-        '安装 .tpg',
-        '卸载',
-        '插件中心',
-      ]) {
+      for (final label in ['Nyx 原生插件', '预览', '安装 .tpg', '卸载', '插件中心']) {
         expect(find.text(label), findsNothing);
       }
       expect(grantChanges, 0);
@@ -417,17 +477,18 @@ Future<void> _pumpApp(
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
   });
-  await tester.pumpWidget(MaterialApp(
-    theme: buildNyxTheme(NyxTheme.paperInk),
-    routes: routes,
-    home: home,
-    builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context).copyWith(
-        textScaler: TextScaler.linear(textScale),
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildNyxTheme(NyxTheme.paperInk),
+      routes: routes,
+      home: home,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
       ),
-      child: child!,
     ),
-  ));
+  );
   await tester.pumpAndSettle();
 }
 

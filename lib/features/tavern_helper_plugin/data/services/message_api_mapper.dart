@@ -1,12 +1,12 @@
 // 映射有界 TH 消息参数和公开视图，隔离候选信息、稳定身份和内部归档。
-import '../../../stories/domain/models/chat_message.dart';
-import '../../../stories/domain/models/chat_message_record.dart';
-import '../../../stories/domain/models/chat_message_stream.dart';
-import '../../../stories/domain/services/message_api/message_api_failure.dart';
-import '../../../stories/domain/services/message_api/message_api_patch.dart';
-import '../../../stories/domain/services/message_api/message_api_planner.dart';
-import '../../../stories/domain/services/message_api/message_api_query.dart';
-import '../../../stories/domain/services/message_api/message_api_view_source.dart';
+import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
+import 'package:nyx/features/stories/domain/services/message_api/message_api_failure.dart';
+import 'package:nyx/features/stories/domain/services/message_api/message_api_patch.dart';
+import 'package:nyx/features/stories/domain/services/message_api/message_api_planner.dart';
+import 'package:nyx/features/stories/domain/services/message_api/message_api_query.dart';
+import 'package:nyx/features/stories/domain/services/message_api/message_api_view_source.dart';
 import 'tavern_protocol.dart';
 
 abstract final class MessageApiMapper {

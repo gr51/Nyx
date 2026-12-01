@@ -2,9 +2,11 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:nyx/features/mvu_plugin/mvu_native_plugin.dart';
 import 'package:nyx/features/native_card_plugins/native_card_plugins.dart';
 import 'package:nyx/features/phone_plugin/phone_native_plugin.dart';
 import 'package:nyx/features/tavern_format_plugin/tavern_format_native_plugin.dart';
+import 'package:nyx/features/tavern_helper_plugin/tavern_helper_native_plugin.dart';
 
 import '../models/plugin_abi_v2.dart';
 import '../models/plugin_package.dart';
@@ -17,6 +19,8 @@ final class BuiltinNativePluginEntry {
     required this.entrypoint,
     required this.summary,
     required this.replacesStWorkflow,
+    this.cardSurface,
+    this.cardProtocols = const {},
   }) : release = NyxPluginRelease(
          manifest: manifest,
          // 内置代码随应用发布；保持既有表格插件的版本标识约定。
@@ -33,6 +37,10 @@ final class BuiltinNativePluginEntry {
   final NyxPluginEntrypoint entrypoint;
   final String summary;
   final String replacesStWorkflow;
+
+  /// 展示层提供的卡片视图工厂；领域目录只保存引用，不依赖 Flutter 类型。
+  final Object? cardSurface;
+  final Set<String> cardProtocols;
 
   void validate() {
     manifest.validate();
@@ -67,6 +75,16 @@ final class BuiltinNativePluginCatalog {
   final _byId = <String, BuiltinNativePluginEntry>{};
 
   BuiltinNativePluginEntry? byId(String id) => _byId[id];
+
+  /// 只查找已登记的卡片展示实现；读取目录本身不启动插件或授予脚本权限。
+  BuiltinNativePluginEntry? cardSurfaceFor(String protocol) {
+    for (final entry in entries) {
+      if (entry.cardSurface != null && entry.cardProtocols.contains(protocol)) {
+        return entry;
+      }
+    }
+    return null;
+  }
 
   /// 由可信会话宿主显式交给运行时；工坊预览不调用此方法。
   List<NyxPluginRelease> buildReleases() =>
@@ -104,6 +122,20 @@ final class BuiltinNativePluginCatalog {
       entrypoint: TavernFormatNativePlugin.start,
       summary: '导入酒馆预设、世界书与正则，并把当前会话导出为酒馆 JSONL 聊天记录。酒馆助手与 MVU 插件依赖它。',
       replacesStWorkflow: '酒馆资源导入与聊天记录导出',
+    ),
+    BuiltinNativePluginEntry(
+      manifest: TavernHelperNativePlugin.manifest(),
+      entrypoint: TavernHelperNativePlugin.start,
+      summary: '承接酒馆角色卡的助手脚本、消息与变量协议，按原有授权边界挂载卡片内置视图。',
+      replacesStWorkflow: '酒馆助手 / JSR 脚本与卡片视图',
+      cardSurface: TavernHelperNativePlugin.cardSurface,
+      cardProtocols: TavernHelperNativePlugin.cardSurface.protocols,
+    ),
+    BuiltinNativePluginEntry(
+      manifest: MvuNativePlugin.manifest(),
+      entrypoint: MvuNativePlugin.start,
+      summary: '解析酒馆变量更新指令，把结果投影进当前会话变量；禁用后原生卡状态栏不再随回复更新。',
+      replacesStWorkflow: '酒馆 MVU 变量更新与状态栏同步',
     ),
     for (final plugin in nativeCardBuiltinPlugins)
       BuiltinNativePluginEntry(

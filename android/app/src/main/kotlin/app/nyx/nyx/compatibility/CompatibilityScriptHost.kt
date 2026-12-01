@@ -11,7 +11,8 @@ internal val compatibilityScriptHost = """
     'resource.worldbook.names','resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
     'commands.execute','generation.start','generation.raw','generation.cancel',
     'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
-    'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack']);
+    'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
+    'script.buttons.set','prompt.inject']);
   // 初始方法表由原生宿主提供，作者消息只能请求表内的方法。
   const scriptMethods = !Object.prototype.hasOwnProperty.call(initial, 'enabledMethods') ? scriptKnownMethods :
     new Set(Array.isArray(initial.enabledMethods) && initial.enabledMethods.length <= scriptKnownMethods.size ?

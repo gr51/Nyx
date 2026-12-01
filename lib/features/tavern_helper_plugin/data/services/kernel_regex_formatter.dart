@@ -1,13 +1,12 @@
 // 将显式正则格式化请求限制在当前会话绑定规则内，复用有界异步执行器并检查撤销租约。
 import 'package:nyx/domain/models/macro_context.dart';
-import 'package:nyx/features/tavern_compatibility/data/services/tavern_native_host_bridge.dart';
-import 'package:nyx/features/tavern_compatibility/data/services/tavern_protocol.dart';
-
-import '../../domain/models/regex_rule_options.dart';
-import '../../domain/models/resource_catalog_snapshot.dart';
-import '../../domain/repositories/resource_catalog_repository.dart';
-import '../../domain/services/regex_matcher.dart';
-import '../../domain/services/regex_rewriter.dart';
+import 'tavern_native_host_bridge.dart';
+import 'tavern_protocol.dart';
+import 'package:nyx/features/chat_resources/domain/models/regex_rule_options.dart';
+import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
+import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart';
 
 /// The host owns the session identity and permission check. These callbacks
 /// must refer to that captured session, not silently follow another session.

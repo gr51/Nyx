@@ -28,7 +28,7 @@ final class TavernCompatibilityBridge {
     'chat.messages.set', 'chat.messages.create', 'chat.messages.delete',
     'chat.messages.rotate', 'vars.get', 'vars.replace',
     'event.subscribe', 'event.unsubscribe', 'event.emit', 'event.emitAndWait',
-    'event.ack',
+    'event.ack', 'prompt.inject', 'script.buttons.set',
     'events.subscribe', 'events.unsubscribe', 'events.emit', 'events.emitAndWait',
     'resource.snapshot', 'resource.worldbook.get', 'resource.worldbook.replace',
     'resource.worldbook.entries', 'resource.worldbook.settings',

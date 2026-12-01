@@ -190,6 +190,8 @@ class CompatibilitySurface {
     'event.emit': 'event.emit',
     'event.emitAndWait': 'event.emitAndWait',
     'event.ack': 'event.ack',
+    'prompt.inject': 'prompt.inject',
+    'script.buttons.set': 'script.buttons.set',
     // Older trusted callers may still opt into the legacy method vocabulary.
     'generate.start': 'generation.start',
     'generate.raw': 'generation.raw',

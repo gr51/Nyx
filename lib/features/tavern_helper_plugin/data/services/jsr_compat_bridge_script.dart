@@ -122,6 +122,8 @@ const publicCapabilityAliases = Object.freeze({
   eventOn: 'events.local', eventOnce: 'events.local', eventMakeFirst: 'events.local', eventMakeLast: 'events.local',
   eventRemoveListener: 'events.local', eventClearEvent: 'events.local', eventClearListener: 'events.local', eventClearAll: 'events.local',
   eventEmit: 'events.local', eventEmitAndWait: 'events.local',
+  // 按钮监听就是本页 events.local 的本地注册；按钮表读取只投影本页已授权的本地状态。
+  eventOnButton: 'events.local', getAllEnabledScriptButtons: 'script.buttons.read',
   initializeGlobal: 'compat.globals', waitGlobalInitialized: 'compat.globals',
   generate: 'generate.start', generateRaw: 'generate.raw', stopGenerationById: 'generate.cancel', stopAllGeneration: 'generate.cancel',
   injectPrompts: 'prompt.inject', uninjectPrompts: 'prompt.inject',
@@ -145,6 +147,7 @@ const capabilityNames = [
   'state.flush','chat.get','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set',
   'events.local','events.subscribe','events.unsubscribe','events.emit','events.emitAndWait',
   'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
+  'script.buttons.read',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
   'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
   'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
@@ -184,6 +187,8 @@ const frameScriptId = (() => {
 const localCapabilities = {
   'compat.version': true, 'compat.diagnostics': true, 'compat.globals': true, 'compat.frameName': true, 'compat.errors': true,
   'events.local': 'partial', 'macro.substitute': 'partial',
+  // 只读本页按钮表；不跨帧、不读宿主，也没有为它新增原生请求。
+  'script.buttons.read': true,
   'context.characterName': typeof initialContext.characterName === 'string',
   'context.characterId': typeof initialContext.characterId === 'string',
   'context.version.frontend': typeof initialContext.versions?.frontend === 'string' && !!initialContext.versions.frontend,

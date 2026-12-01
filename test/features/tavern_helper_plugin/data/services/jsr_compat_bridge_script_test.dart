@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart';
 
 void main() {
   group('JsrCompatBridgeScript', () {

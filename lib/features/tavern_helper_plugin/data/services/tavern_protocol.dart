@@ -1,7 +1,7 @@
 // 定义酒馆兼容原生请求的严格 JSON 边界、错误分类和资源上限。
 import 'dart:convert';
 
-import '../../../../core/storage/strict_json.dart';
+import 'package:nyx/core/storage/strict_json.dart';
 
 enum TavernError { denied, stale, invalid, unavailable, limit }
 

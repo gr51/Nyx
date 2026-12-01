@@ -29,6 +29,8 @@ internal object CompatibilityScriptProtocol {
         "storage.entries.set", "storage.entries.remove", "storage.entries.clear", "storage.entries.reset",
         // Authenticated event adapter methods emitted by the compatibility runtime.
         "event.subscribe", "event.unsubscribe", "event.emit", "event.emitAndWait", "event.ack",
+        // Script buttons and prompt injection requested by the helper runtime.
+        "script.buttons.set", "prompt.inject",
     )
     fun enabledMethods(trusted: Set<String>): Set<String> = methods.intersect(trusted)
     private val errors = setOf("invalid", "invalid_input", "unavailable", "busy", "stale", "limit",

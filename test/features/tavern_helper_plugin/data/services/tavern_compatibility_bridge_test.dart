@@ -1,12 +1,12 @@
 // 验证酒馆兼容桥把公开助手入口映射到原生方法，且不扩大宿主授权范围。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/features/tavern_compatibility/data/services/tavern_compatibility_bridge.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
+import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
 
 void main() {
   final map = TavernCompatibilityBridge.mapRequest;
-  Matcher failure(KernelError code) => throwsA(
-    isA<KernelFailure>().having((error) => error.code, 'code', code),
+  Matcher failure(TavernError code) => throwsA(
+    isA<TavernFailure>().having((error) => error.code, 'code', code),
   );
 
   test('旧方法及已规范方法均保留参数，未知方法不因同前缀而放行', () {
@@ -46,7 +46,7 @@ void main() {
         expect(request.params, params);
       }
     }
-    expect(() => map('storage.entries.other', {}), failure(KernelError.unavailable));
+    expect(() => map('storage.entries.other', {}), failure(TavernError.unavailable));
   });
 
   test('消息转换只重命名负载并深拷贝，规范请求可以再次经过映射', () {
@@ -83,20 +83,20 @@ void main() {
       final legacy = 'chat.$action';
       final native = 'chat.messages.$action';
       for (final method in [legacy, native]) {
-        expect(() => map(method, {}), failure(KernelError.invalid));
-        expect(() => map(method, {'messages': [], field: null}), failure(KernelError.invalid));
-        expect(() => map(method, {field: [], other: []}), failure(KernelError.invalid));
+        expect(() => map(method, {}), failure(TavernError.invalid));
+        expect(() => map(method, {'messages': [], field: null}), failure(TavernError.invalid));
+        expect(() => map(method, {field: [], other: []}), failure(TavernError.invalid));
       }
-      expect(() => map(legacy, {field: []}), failure(KernelError.invalid));
-      expect(() => map(native, {'messages': []}), failure(KernelError.invalid));
+      expect(() => map(legacy, {field: []}), failure(TavernError.invalid));
+      expect(() => map(native, {'messages': []}), failure(TavernError.invalid));
     }
   });
 
   test('旧入口和规范入口均执行内核 JSON 边界', () {
     for (final method in ['vars.set', 'vars.replace']) {
-      expect(() => map(method, {'variables': {'constructor': 1}}), failure(KernelError.invalid));
-      expect(() => map(method, {'value': Object()}), failure(KernelError.invalid));
-      expect(() => map(method, {'value': List.filled(2049, 0)}), failure(KernelError.limit));
+      expect(() => map(method, {'variables': {'constructor': 1}}), failure(TavernError.invalid));
+      expect(() => map(method, {'value': Object()}), failure(TavernError.invalid));
+      expect(() => map(method, {'value': List.filled(2049, 0)}), failure(TavernError.limit));
     }
   });
 }

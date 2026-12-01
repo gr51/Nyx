@@ -21,9 +21,10 @@ const kotlinScript = (file, declaration) => extract(
 const prelude = kotlinScript('CompatibilityScriptDocument', 'val prelude');
 const parentSource = extract(native('CompatibilityBootstrap'), /fun compatibilityBootstrap\(configuration: JSONObject\): String = """\n([\s\S]*?)\n"""\.trimIndent\(\)/);
 const parentHost = kotlinScript('CompatibilityScriptHost', 'val compatibilityScriptHost');
+const backgroundHost = kotlinScript('CompatibilityBackgroundScripts', 'val compatibilityBackgroundHost');
 const cardActions = kotlinScript('CompatibilityCardActions', 'val compatibilityCardActions');
 const assetOrigin = extract(native('CompatibilityResources'), /const val ASSET_ORIGIN = "([^"]+)"/);
-const bridgeSource = read('lib/features/tavern_compatibility/data/services/jsr_compat_bridge_script.dart');
+const bridgeSource = read('lib/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart');
 const runtime = extract(bridgeSource, /static const _runtime = r'''\n([\s\S]*?)\n''';/);
 const shippedCapabilities = Object.fromEntries([
   ...extract(bridgeSource, /static const cardHostCapabilities = <String, Object>\{([\s\S]*?)\n  \};/)
@@ -32,6 +33,9 @@ const shippedCapabilities = Object.fromEntries([
 
 const deadline = 30_000;
 const prefix = 'nyx-card:composition-test:';
+const sessionId = 'composition-test';
+const documentEpoch = 1;
+const generation = 1;
 const frames = [
   {id: 'opening', url: 'https://offline.invalid/frame/opening/1', variables: {}, index: 0},
   {id: 'reply', url: 'https://offline.invalid/frame/reply/2', variables: {}, index: 2},
@@ -68,9 +72,15 @@ function eventTarget(target = {}) {
     },
     removeEventListener(type, callback) { listeners.get(type)?.delete(callback); },
     fire(type, event = {}) {
+      // DOM 事件在真实浏览器里总带有这些方法；夹具补齐避免模板探针抛错。
+      const payload = Object.assign({
+        preventDefault() {},
+        stopPropagation() {},
+        stopImmediatePropagation() {},
+      }, event);
       for (const [callback, once] of [...(listeners.get(type) ?? [])]) {
         if (once) listeners.get(type).delete(callback);
-        callback(event);
+        callback(payload);
       }
     },
   });
@@ -99,6 +109,7 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   function browser(extra) {
     const realm = eventTarget({
       TextEncoder, URL, AbortController: TrackedAbortController,
+      location: {origin: 'https://offline.invalid'},
       performance: {now: () => now}, innerHeight: 600, scrollY: 0,
       scrollTo() {},
       setTimeout(callback, ms) {
@@ -122,15 +133,17 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   }
   function node() {
     return eventTarget({
-      isConnected: true, style: {setProperty() {}},
+      isConnected: true, children: [], style: {setProperty() {}},
+      contains(other) { return this === other; },
       appendChild() {}, replaceChildren() {}, setAttribute() {},
+      insertBefore() {}, querySelector() { return null; }, querySelectorAll() { return []; },
       remove() { this.isConnected = false; },
       getBoundingClientRect: () => ({top: 0, bottom: 100}),
     });
   }
   const parentWindow = browser({
     document: {
-      documentElement: {scrollHeight: 600},
+      documentElement: {scrollHeight: 600, children: []},
       getElementById: () => node(),
       createElement(type) {
         const element = node();
@@ -151,10 +164,12 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   // The browser supplies the real sender identity; author message bodies do not.
   // Each child gets its own opaque reference to the parent with that source bound.
   const parentConfig = {assets: [], stylesheet: null, revision: 1, scriptsEnabled: true,
-    promptPrefix: prefix, hostReadyPrompt: 'ready-nonce', frames: frames.map(({index, ...frame}) => frame)};
+    promptPrefix: prefix, hostReadyPrompt: 'ready-nonce', sessionId, epoch: documentEpoch,
+    generation, frames: frames.map(({index, ...frame}) => frame)};
   vm.runInContext(parentSource
     .replace('${compatibilityQuote(configuration.toString())}', () => JSON.stringify(JSON.stringify(parentConfig)))
     .replace('${compatibilityScriptHost}', () => parentHost)
+    .replace('${compatibilityBackgroundHost}', () => backgroundHost)
     .replace('${compatibilityCardActions}', () => cardActions)
     .replace('${CompatibilityResources.ASSET_ORIGIN}', () => assetOrigin), parentWindow,
   {filename: 'CompatibilityBootstrap.kt'});
@@ -171,6 +186,14 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
     element.contentWindow.postMessage = data => deliver(child, parent, data);
     vm.runInContext(prelude
       .replace('${compatibilityQuote(ticket)}', () => JSON.stringify(frame.url))
+      .replace('${compatibilityQuote(documentUrl)}', () => JSON.stringify(frame.url))
+      .replace('${compatibilityQuote(sessionId)}', () => JSON.stringify(sessionId))
+      .replace('${compatibilityQuote(stylesheet)}', () => JSON.stringify(''))
+      .replace('${compatibilityHtmlString(JSONObject(offlineLibraries).toString())}', () => JSON.stringify(JSON.stringify('{}')))
+      .replace('${compatibilityHtmlString(content)}', () => JSON.stringify(''))
+      .replace('${compatibilityHtmlString(source)}', () => JSON.stringify(''))
+      .split('$epoch').join(String(documentEpoch))
+      .split('$generation').join(String(generation))
       .replace('${document.messageIndex ?: "null"}', String(frame.index)), child,
     {filename: 'CompatibilityScriptDocument.kt'});
     const config = {abi: 1, version: '4.12.2+nyx.compat.1', state, hostCapabilities: capabilities};
