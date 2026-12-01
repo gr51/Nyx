@@ -89,7 +89,8 @@ Uint8List _woff({int fileSize = 65, int tableOffset = 64}) {
   return bytes;
 }
 
-Uint8List _woff2({int fileSize = 49, int compressedSize = 1}) {
+// 48 字节头后接一项表目录（head 标签索引 1、原长 4），压缩流紧随其后。
+Uint8List _woff2({int fileSize = 51, int compressedSize = 1}) {
   final bytes = Uint8List(fileSize);
   ByteData.sublistView(bytes)
     ..setUint32(0, 0x774f4632)
@@ -98,6 +99,8 @@ Uint8List _woff2({int fileSize = 49, int compressedSize = 1}) {
     ..setUint16(12, 1)
     ..setUint32(16, 28)
     ..setUint32(20, compressedSize);
+  bytes[48] = 0x01;
+  bytes[49] = 0x04;
   return bytes;
 }
 

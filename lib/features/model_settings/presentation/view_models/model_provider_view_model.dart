@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'package:nyx/domain/services/opaque_id.dart';
@@ -498,6 +499,14 @@ final class ModelProviderViewModel extends ChangeNotifier {
   void cancelCatalogFetch() {
     if (_disposed || _catalogFetchToken == null) return;
     _cancelCatalogRequest();
+    // 选择器卸载时框架已锁定，请求立即取消，界面通知推迟到本帧之后。
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      scheduler.addPostFrameCallback((_) {
+        if (!_disposed) notifyListeners();
+      });
+      return;
+    }
     notifyListeners();
   }
 

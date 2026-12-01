@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection_failure.dart';
+import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_provider_page.dart';
 
 import '../../../../support/memory_model_connection_repository.dart';
@@ -42,7 +43,15 @@ void main() {
       'alpha-model',
       'beta-model',
     ]);
-    expect(repository.configuration.currentTarget, isNull);
+    // 87bd9e8：首次建立可用连接时自动选中第一个模型。
+    expect(
+      repository.configuration.currentTarget,
+      isA<DirectModelTarget>().having(
+        (target) => target.reference.modelId,
+        'modelId',
+        'alpha-model',
+      ),
+    );
   });
 
   testWidgets('取消多选和手填不改变草稿，可无目录直接添加准确上游标识', (tester) async {

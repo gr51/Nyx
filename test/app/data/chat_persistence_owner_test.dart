@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/app/data/chat_persistence_owner.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
 import 'package:nyx/features/tables/domain/models/table_schema.dart';
 
 import '../../features/tables/in_memory_sqlite_document_store.dart';
@@ -17,7 +18,7 @@ final _schema = TableSchema(
 );
 
 void main() {
-  test('暂停等到表格回执后的主提交，拒绝新写入且允许恢复', () async {
+  test('暂停等到进行中的表格主提交，拒绝新写入且允许恢复', () async {
     final store = InMemorySqliteDocumentStore(now: DateTime.now);
     final owner = ChatPersistenceOwner(store: store);
     addTearDown(owner.close);
@@ -33,7 +34,8 @@ void main() {
     );
     await pending.entered;
     addTearDown(pending.release);
-    expect(await store.readNamespace('tables_undo_v1'), hasLength(1));
+    // 6ac4b35：非原子存储先提交表格再写撤销回执，暂停的是表格主提交。
+    expect(await store.readNamespace('tables_undo_v1'), isEmpty);
     owner.pauseForBackup();
     var drained = false;
     final draining = owner.drainForBackup().then((_) => drained = true);
@@ -42,7 +44,11 @@ void main() {
       throwsStateError,
     );
     expect(drained, isFalse);
-    expect((await owner.tables.listTables(_session)).single.rows, isEmpty);
+    // 同会话表格操作串行，经仓库读取会排在暂停的写入之后；直接核对存储未推进。
+    expect(
+      (await store.readNamespace(SqliteTableRepository.namespace)).single.revision,
+      1,
+    );
 
     pending.release();
     expect((await inserting).rows.single.cells['name'], '茶');

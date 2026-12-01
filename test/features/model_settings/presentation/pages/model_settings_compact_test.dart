@@ -132,13 +132,13 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('合成路由'));
     await tester.pumpAndSettle();
-    expect(find.text('备用请求也可能计费'), findsNothing);
+    expect(find.text('含首次请求，备用请求也可能计费。'), findsNothing);
     await tester.ensureVisible(find.text('手动指定'));
     await tester.tap(find.text('手动指定'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('按序备用').last);
     await tester.pumpAndSettle();
-    expect(find.text('备用请求也可能计费'), findsOneWidget);
+    expect(find.text('含首次请求，备用请求也可能计费。'), findsOneWidget);
     final actions = find.byTooltip('成员操作').first;
     await tester.ensureVisible(actions);
     await tester.tap(actions);

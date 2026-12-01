@@ -128,7 +128,7 @@ void main() {
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
   });
 
-  testWidgets('保存期间拦截返回和重复提交，供应商保存只回列表且不自动选中', (tester) async {
+  testWidgets('保存期间拦截返回和重复提交，首个供应商保存回列表并选中首个模型', (tester) async {
     final barrier = Completer<void>();
     final repository = MemoryModelConnectionRepository()
       ..saveBarrier = barrier.future;
@@ -157,15 +157,18 @@ void main() {
     expect(notifications, 1);
     expect(find.byType(ModelProviderPage), findsNothing);
     expect(find.byType(ModelSettingsPage), findsOneWidget);
-    expect(repository.configuration.currentTarget, isNull);
+    // 87bd9e8：首次建立可用连接时随同一次保存选中第一个模型。
+    expect(
+      repository.configuration.currentTarget,
+      isA<DirectModelTarget>().having(
+        (target) => target.reference.modelId,
+        'modelId',
+        'manual-model',
+      ),
+    );
     expect(find.text('合成服务'), findsOneWidget);
     expect(repository.fetchAttempts, 0);
-    await tester.tap(find.text('模型'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('manual-model'));
-    await tester.pumpAndSettle();
-    expect(repository.configuration.currentTarget, isA<DirectModelTarget>());
-    expect(notifications, 2);
+    expect(repository.saveAttempts, 1);
   });
 
   testWidgets('供应商删除引用先给编辑路由入口，不级联删除', (tester) async {
