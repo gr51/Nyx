@@ -2,6 +2,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
+import 'package:nyx/features/translate/domain/models/translation_language.dart';
+import 'package:nyx/features/translate/presentation/translation_language_picker.dart';
+
+import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../view_models/chat_message_target.dart';
 import '../view_models/chat_view_model.dart';
@@ -30,11 +34,23 @@ final class ChatMessageActions {
 
   Future<void> fork(ChatMessageTarget target) async {
     if (!context.mounted || !model.canForkMessage(target)) return;
-    final confirmed = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-      title: const Text('创建分支？'),
-      content: const Text('复制当前对话及会话设置，原对话保持不变。草稿和插件授权不复制，不会自动发送。'),
-      actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('创建分支'))]));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('创建分支？'),
+        content: const Text('复制当前对话及会话设置，原对话保持不变。草稿和插件授权不复制，不会自动发送。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('创建分支'),
+          ),
+        ],
+      ),
+    );
     if (confirmed != true || !context.mounted) return;
     if (!await model.forkMessage(target) && context.mounted) {
       showNyxNotice(context, '分支未创建或会话已变化，请重试。', isError: true);
@@ -105,6 +121,66 @@ final class ChatMessageActions {
     }
     if (!model.deleteReply(target)) {
       _messageChanged();
+    }
+  }
+
+  /// 选择目标语言后翻译本条消息；同一页面同时只进行一次翻译。
+  Future<void> translate(ChatMessageTarget target) async {
+    final id = target.record?.id;
+    if (!context.mounted || id == null || !model.isMessageCurrent(target)) {
+      return;
+    }
+    if (_translating) {
+      showNyxNotice(context, '正在翻译，请稍候', isError: true);
+      return;
+    }
+    final language = await pickTranslationLanguage(context);
+    if (language == null || !context.mounted) return;
+    if (!model.isMessageCurrent(target)) return _messageChanged();
+    await _runTranslation([id], language);
+  }
+
+  static bool _translating = false;
+
+  Future<void> _runTranslation(
+    List<String> ids,
+    TranslationLanguage language,
+  ) async {
+    final started = model.translateMessages(ids, language);
+    if (started == null) {
+      showNyxNotice(context, '没有可翻译的内容，或当前会话暂时无法编辑', isError: true);
+      return;
+    }
+    _translating = true;
+    showNyxNotice(
+      context,
+      '正在翻译为${language.label}…',
+      actionLabel: '取消',
+      onAction: started.job.cancel,
+      duration: const Duration(seconds: 6),
+    );
+    try {
+      final inserted = await started.done;
+      if (!context.mounted || started.job.isCancelled) return;
+      if (inserted) {
+        showNyxNotice(context, '译文已插入原消息之后');
+      } else {
+        _messageChanged();
+      }
+    } on ChatFailure catch (failure) {
+      if (context.mounted) {
+        showNyxNotice(
+          context,
+          translationFailureText(failure.kind),
+          isError: true,
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showNyxNotice(context, '翻译失败，请重试', isError: true);
+      }
+    } finally {
+      _translating = false;
     }
   }
 

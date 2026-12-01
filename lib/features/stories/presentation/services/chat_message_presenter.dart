@@ -186,6 +186,14 @@ List<Widget> presentChatMessages({
                   : ChatMessageVisibility.folded,
             ),
       onDelete: target == null ? null : () => actions!.delete(target),
+      onTranslate:
+          actions != null &&
+              target?.record != null &&
+              visibility == ChatMessageVisibility.visible &&
+              !isStreaming &&
+              body.trim().isNotEmpty
+          ? () => actions.translate(target!)
+          : null,
       onFork:
           target != null &&
               actions != null &&

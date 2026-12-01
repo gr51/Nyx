@@ -79,6 +79,8 @@ import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_prompt_preview.dart';
 import '../../domain/models/chat_request_budget.dart';
 import '../../domain/services/chat_memory_summary.dart';
+import '../../domain/services/chat_message_translation.dart';
+import 'package:nyx/features/translate/domain/models/translation_language.dart';
 import '../../domain/services/chat_generation_prompt_planner.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import '../../domain/services/chat_prompt_parts.dart';
@@ -2398,6 +2400,40 @@ final class ChatViewModel extends ChangeNotifier
         return true;
       },
     );
+  }
+
+  /// 翻译所选消息，译文作为 assistant 消息插在原文之后；无可译内容时返回 null。
+  ({ChatMessageTranslation job, Future<bool> done})? translateMessages(
+    Iterable<String> recordIds,
+    TranslationLanguage language, {
+    void Function(String text)? onProgress,
+  }) {
+    final session = currentSession;
+    final token = captureSettings();
+    if (session == null || token == null || !canEditMessages) return null;
+    final job = ChatMessageTranslation.prepare(session, recordIds, language);
+    if (job == null) return null;
+    bool current() => isSettingsCurrent(token) && identical(currentSession, session);
+    Future<bool> run() async {
+      final text = await job.generate(connections: _connections, generation: _runner.repository,
+          isCurrent: current, maxRequestBytes: _maxRequestBytes,
+          tokenizerProvider: _tokenizerProvider, onProgress: onProgress);
+      final index = text == null ? null
+          : ChatMessageTranslation.insertionIndex(session.messageStream, job.recordIds);
+      if (index == null || !current()) return false;
+      await insertNativeMessage(session.id,
+          NyxPluginMessage(id: '', role: ChatMessageRole.assistant.value, text: text!),
+          beforeIndex: index, isCurrent: current);
+      return true;
+    }
+    // 备份与恢复等待翻译退出；失败交给调用方提示，不作为会话写入错误。
+    final done = run();
+    late final Future<void> tracked;
+    tracked = done
+        .then<void>((_) {}, onError: (Object _) {})
+        .whenComplete(() => _generationTasks.remove(tracked));
+    _generationTasks.add(tracked);
+    return (job: job, done: done);
   }
 
   bool _cancelMemorySummary() {

@@ -77,6 +77,7 @@ class ChatDialogueMessage extends StatelessWidget {
     this.onRegenerate,
     this.onContinue,
     this.onDeleteReply,
+    this.onTranslate,
     this.onCopy,
     this.onEdit,
     this.onHide,
@@ -111,6 +112,9 @@ class ChatDialogueMessage extends StatelessWidget {
   final VoidCallback? onRegenerate;
   final VoidCallback? onContinue;
   final VoidCallback? onDeleteReply;
+
+  /// 翻译本条消息，译文作为新消息插在其后。
+  final VoidCallback? onTranslate;
   final VoidCallback? onCopy;
   final VoidCallback? onEdit;
   final VoidCallback? onHide;
@@ -165,6 +169,7 @@ class ChatDialogueMessage extends StatelessWidget {
           speaker: speaker,
           portrait: portrait,
           onCopy: onCopy,
+          onTranslate: onTranslate,
           greetingControls: greetingControls,
           onEdit: onEdit,
           onHide: onHide,
@@ -219,6 +224,7 @@ class ChatDialogueMessage extends StatelessWidget {
           onStopSpeaking: speaking
               ? _dismissThen(context, speech!.controller.stop)
               : null,
+          onTranslate: _dismissThen(context, onTranslate),
           onEdit: onEdit == null
               ? null
               : () {

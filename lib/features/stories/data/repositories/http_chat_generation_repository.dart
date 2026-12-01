@@ -19,6 +19,7 @@ import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
+import '../../domain/services/chat_usage_purpose.dart';
 import '../services/chat_completion_json_parser.dart';
 import '../services/chat_completion_sse_parser.dart';
 import '../services/chat_response_usage.dart';
@@ -150,6 +151,8 @@ final class _HttpChatGeneration implements ChatGeneration {
       ? ChatResponseUsage(_connection.protocol)
       : null;
   ({String modelId, Stopwatch duration})? _requestTiming;
+  // 构造时取得调用链用途；路由与插件包装同步调用，用途不会串到其他请求。
+  final UsagePurpose? _usagePurpose = currentUsagePurpose();
   late final _splitter = ChatReasoningSplitter(
     maxInputCodeUnits: _settings.maxContentBytes,
   );
@@ -604,6 +607,7 @@ final class _HttpChatGeneration implements ChatGeneration {
             totalTokens: usage.totalTokens,
             durationMilliseconds: duration.elapsedMilliseconds,
             success: _completed,
+            purpose: _usagePurpose,
           ),
         ),
       );
