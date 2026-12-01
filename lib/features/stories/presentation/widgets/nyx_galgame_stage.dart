@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../services/chat_readable_preview.dart';
 import 'chat_compatibility_surface.dart';
@@ -32,6 +34,7 @@ class NyxGalgameStage extends StatefulWidget {
     this.onNextReply,
     this.greetingControls,
     this.compatibilityMessageKey,
+    this.pluginContext = const {},
     this.isUser = false,
     this.isHidden = false,
     this.isFolded = false,
@@ -72,6 +75,7 @@ class NyxGalgameStage extends StatefulWidget {
   final VoidCallback? onNextReply;
   final Widget? greetingControls;
   final String? compatibilityMessageKey;
+  final Map<String, Object?> pluginContext;
   final bool isUser;
   final bool isHidden;
   final bool isFolded;
@@ -279,6 +283,26 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ),
             ),
           ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: PluginSlotHost(slot: PluginSlotId.chatOverlay),
+        ),
+        Positioned(
+          top: 8,
+          left: 8,
+          right: 8,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: PluginSlotHost(
+              slot: PluginSlotId.stageOverlay,
+              contextData: {
+                ...widget.pluginContext,
+                'isStageHidden': _hidden,
+              },
+            ),
+          ),
+        ),
         // 隐藏舞台时保留消息槽与 Android 卡片视图，避免恢复后沿用旧通道。
         Visibility(
           visible: !_hidden,

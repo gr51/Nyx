@@ -5,7 +5,7 @@ import '../../domain/models/plugin_abi_v2.dart';
 import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_manifest.dart';
 import '../../domain/models/plugin_package.dart';
-import 'plugin_json_reader.dart';
+import '../../../../core/storage/strict_json.dart';
 
 abstract final class PluginManifestCodec {
   static final _id = RegExp(r'^[a-z][a-z0-9_-]{0,63}$');
@@ -46,8 +46,7 @@ abstract final class PluginManifestCodec {
         _fail('manifest', '插件清单过大');
       }
       final text = utf8.decode(bytes);
-      PluginJsonReader(text).check();
-      final value = jsonDecode(text);
+      final value = decodeStrictJsonText(text, maxDepth: 32);
       if (value is! Map<String, dynamic>) {
         _fail('manifest', '插件清单必须是对象');
       }

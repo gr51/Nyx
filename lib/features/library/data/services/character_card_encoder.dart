@@ -107,9 +107,12 @@ CharacterExportMetadata encodeCharacterExportMetadata(
       if (native != (card.format == CharacterCardFormat.nyxCard)) {
         throw const CharacterExportException(CharacterExportIssue.invalidCard);
       }
-      // 酒馆容器仅承载已校验的叙事投影，不携带原生信封和保留扩展。
+      // 酒馆信封承载叙事投影；原生声明仅作为扩展数据保留，不赋予酒馆执行语义。
       document = native
-          ? _builtInDocument(decoded)
+          ? _builtInDocument(
+              decoded,
+              nativeDeclarations: _nativeDeclarations(sourceDocument),
+            )
           : jsonDecode(utf8.decode(sourceDocument)) as Map<String, dynamic>;
     } else {
       if (card.source != TestCharacterSource.builtIn ||
@@ -157,7 +160,10 @@ CharacterExportMetadata encodeCharacterExportMetadata(
   }
 }
 
-Map<String, dynamic> _builtInDocument(CharacterCard card) => {
+Map<String, dynamic> _builtInDocument(
+  CharacterCard card, {
+  Map<String, dynamic>? nativeDeclarations,
+}) => {
   'spec': 'chara_card_v2',
   'spec_version': '2.0',
   'data': {
@@ -181,9 +187,25 @@ Map<String, dynamic> _builtInDocument(CharacterCard card) => {
           'depth': depth.depth,
           'role': depth.role.name,
         },
+      if (nativeDeclarations?.containsKey('native') ?? false)
+        'nyxcard_native': nativeDeclarations!['native'],
     },
+    if (nativeDeclarations?.containsKey('assets') ?? false)
+      'assets': nativeDeclarations!['assets'],
   },
 };
+
+Map<String, dynamic> _nativeDeclarations(Uint8List sourceDocument) {
+  final root = jsonDecode(utf8.decode(sourceDocument)) as Map<String, dynamic>;
+  final card = root['card'];
+  if (card is! Map<String, dynamic>) {
+    throw const CharacterExportException(CharacterExportIssue.invalidCard);
+  }
+  return {
+    if (card.containsKey('native')) 'native': card['native'],
+    if (root.containsKey('assets')) 'assets': root['assets'],
+  };
+}
 
 void _removePrivateDocumentFields(Map<String, dynamic> document) {
   _removeLocalCardFields(document);

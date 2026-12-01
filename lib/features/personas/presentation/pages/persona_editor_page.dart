@@ -34,8 +34,11 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
   }
 
   Future<void> _save() async {
-    if (saving || !_model.canSave ||
-        !validateAndReveal(context, _form.currentState!)) return;
+    if (saving ||
+        !_model.canSave ||
+        !validateAndReveal(context, _form.currentState!)) {
+      return;
+    }
     final draft = _model.draft;
     await save(() async {
       try {

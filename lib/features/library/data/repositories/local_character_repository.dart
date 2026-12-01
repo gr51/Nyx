@@ -11,6 +11,7 @@ import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../../stories/domain/models/chat_session_failure.dart';
 import '../../../stories/domain/variables/variable_document_owner.dart';
+import '../../../stories/domain/variables/variable_snapshot.dart';
 import '../services/character_variable_document.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
@@ -628,6 +629,9 @@ final class LocalCharacterRepository
     final card = decodeCharacterDocument(snapshot, id: id);
     // 本地身份由仓储参数绑定；根 id 是作者文档的一部分，参与完整比较。
     final expected = _restoreJson(snapshot);
+    if (!_validRestoreIdentity(expected, id)) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
     try {
       return await _exclusive(id, (directory) async {
         if (await _type(directory) == FileSystemEntityType.notFound) {
@@ -642,11 +646,29 @@ final class LocalCharacterRepository
         final state = await _removalState(directory);
         final source = await _readRequiredSource(directory);
         final current = decodeCharacterDocument(source, id: id);
-        if (!_sameRestoreDocument(expected, _restoreJson(source))) {
+        if (!_sameRestoreDocument(expected, _restoreJson(source), id)) {
           throw const CharacterSaveException(CharacterSaveIssue.conflict);
         }
-        final result = await _withPortrait(current, directory);
         final removed = state?.single == 49;
+        if (removed) {
+          // 缺失记录重建可使用回收站素材快照；现存素材优先保留并只补缺项。
+          await _persistOfflineAssets(
+            directory,
+            source,
+            assets,
+            backfill: true,
+          );
+          if (portrait != null &&
+              await FileSystemEntity.type(
+                    _portrait(directory).path,
+                    followLinks: false,
+                  ) ==
+                  FileSystemEntityType.notFound) {
+            await _portrait(directory).writeAsBytes(portrait, flush: true);
+          }
+        }
+        // 返回值所需的异步读取也在最终 CAS 前完成，成功后不再准备角色数据。
+        final result = await _withPortrait(current, directory);
         if (removed) {
           await _restoreVisibility(directory, source, state);
         } else {
@@ -732,6 +754,8 @@ final class LocalCharacterRepository
       if (assets.isNotEmpty) {
         await _persistOfflineAssets(staging, snapshot, assets);
       }
+      await _checkDirectory(root);
+      await _checkDirectory(staging);
       if (await _type(directory) != FileSystemEntityType.notFound) {
         throw const CharacterSaveException(CharacterSaveIssue.conflict);
       }
@@ -755,17 +779,57 @@ final class LocalCharacterRepository
   static bool _sameRestoreDocument(
     Map<String, dynamic> expected,
     Map<String, dynamic> actual,
-  ) => _sameRestoreJson(
-    _restoreComparisonDocument(expected, actual),
-    _restoreComparisonDocument(actual, expected),
-  );
+    String characterId,
+  ) => _validRestoreIdentity(actual, characterId) &&
+      _sameRestoreJson(
+        _restoreComparisonDocument(
+          expected,
+          actual,
+          legacyCharacterId: characterId,
+        ),
+        _restoreComparisonDocument(
+          actual,
+          expected,
+          legacyCharacterId: characterId,
+        ),
+      );
 
-  // 从原始完整信封创建比较副本，只忽略正文层的内部变量围栏。
-  // extensions 的缺失、null 与空对象仅在移除围栏确实产生空对象时兼容。
+  static Map<String, dynamic>? _restoreMetadata(Map<String, dynamic> document) {
+    final extensions = characterDocumentFields(document)['extensions'];
+    if (extensions is! Map<String, dynamic>) return null;
+    final metadata = extensions[CharacterVariableDocument.metadataKey];
+    return metadata is Map<String, dynamic> ? metadata : null;
+  }
+
+  static bool _validRestoreIdentity(
+    Map<String, dynamic> document,
+    String characterId,
+  ) {
+    final extensions = characterDocumentFields(document)['extensions'];
+    if (extensions is! Map<String, dynamic> ||
+        !extensions.containsKey(CharacterVariableDocument.metadataKey)) {
+      return true;
+    }
+    final metadata = extensions[CharacterVariableDocument.metadataKey];
+    // 旧文档未建立变量围栏时，与变量解码器保持相同的空状态定义。
+    if (metadata == null || (metadata is Map && metadata.isEmpty)) return true;
+    if (metadata is! Map<String, dynamic>) return false;
+    final revision = metadata['revision'];
+    return metadata['version'] is int &&
+        metadata['version'] == 1 &&
+        metadata['ownerId'] == characterId &&
+        revision is int &&
+        revision >= 0 &&
+        revision <= VariableSnapshot.maxRevision;
+  }
+
+  // 从完整信封创建比较副本；删除及重建仅可改变代次与操作回执。
+  // 身份及修订保留在新快照中；缺少围栏的旧快照只兼容 revision=0。
   static Map<String, dynamic> _restoreComparisonDocument(
     Map<String, dynamic> document,
-    Map<String, dynamic> otherDocument,
-  ) {
+    Map<String, dynamic> otherDocument, {
+    String? legacyCharacterId,
+  }) {
     final fields = characterDocumentFields(document);
     final extensions = fields['extensions'];
     if (extensions is! Map<String, dynamic> ||
@@ -775,15 +839,16 @@ final class LocalCharacterRepository
     final metadata = extensions[CharacterVariableDocument.metadataKey];
     if (metadata is! Map<String, dynamic>) return document;
     final comparisonMetadata = Map<String, dynamic>.of(metadata);
-    // 删除会刷新代次，缺失记录重建会重置回执；未知围栏成员仍逐项比较。
-    for (final key in const [
-      'version',
-      'ownerId',
-      'generation',
-      'revision',
-      'receipts',
-    ]) {
-      comparisonMetadata.remove(key);
+    comparisonMetadata.remove('generation');
+    comparisonMetadata.remove('receipts');
+    final otherMetadata = _restoreMetadata(otherDocument);
+    if (legacyCharacterId != null &&
+        comparisonMetadata['ownerId'] == legacyCharacterId &&
+        comparisonMetadata['revision'] == 0 &&
+        (otherMetadata == null || otherMetadata.isEmpty)) {
+      comparisonMetadata.remove('version');
+      comparisonMetadata.remove('ownerId');
+      comparisonMetadata.remove('revision');
     }
     final otherFields = characterDocumentFields(otherDocument);
     final comparisonFields = Map<String, dynamic>.of(fields);

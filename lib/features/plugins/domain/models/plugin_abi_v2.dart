@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import '../../../../core/storage/strict_json.dart';
 import '../../../stories/domain/variables/variable_values.dart';
 import 'plugin_package.dart';
 
@@ -16,7 +17,11 @@ enum PluginSlotId {
   chatAppBarActions('chatAppBarActions'),
   /// 当前会话原生卡的声明式状态 HUD；只接受宿主已校验的状态快照。
   chatStatusHud('chatStatusHud'),
+  /// 单条消息正文内的插件卡片，由消息渲染宿主挂载。
+  messageInlineCard('messageInlineCard'),
   chatOverlay('chatOverlay'),
+  /// 当前剧情舞台上的插件浮层，由舞台宿主挂载。
+  stageOverlay('stageOverlay'),
   pluginPage('pluginPage'),
   pluginSettings('pluginSettings');
 
@@ -445,7 +450,7 @@ final class PluginManifestV2 {
   static PluginManifestV2 parseJson(String raw) {
     final Object? decoded;
     try {
-      decoded = jsonDecode(raw);
+      decoded = decodeStrictJsonText(raw, maxDepth: 32);
     } catch (_) {
       throw const PluginPackageException('manifest_v2', '插件清单不是有效的 JSON');
     }

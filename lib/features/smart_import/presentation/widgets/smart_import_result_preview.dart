@@ -61,7 +61,20 @@ class SmartImportResultPreview extends StatelessWidget {
                 '正则 ${preview.embeddedRegexCount} 条',
             ].join('、'), style: theme.textTheme.bodySmall),
           ],
-        ] else if (preview.canImport)
+        ],
+        if (preview.nativeUpgradeDraft case final upgrade?) ...[
+          const SizedBox(height: 12),
+          Text('可生成原生升级草案', style: theme.textTheme.labelLarge),
+          if (upgrade.statusHud.isNotEmpty)
+            Text('状态栏 ${upgrade.statusHud.length} 项',
+                style: theme.textTheme.bodySmall),
+          if (upgrade.detectedFeatures.isNotEmpty)
+            Text(upgrade.detectedFeatures.join('、'),
+                style: theme.textTheme.bodySmall),
+          for (final warning in upgrade.warnings)
+            Text(warning, style: theme.textTheme.bodySmall),
+        ],
+        if (draft == null && preview.canImport)
           Card(
             clipBehavior: Clip.antiAlias,
             child: Column(

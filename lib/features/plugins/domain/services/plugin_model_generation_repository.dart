@@ -11,7 +11,9 @@ import 'plugin_session_policy_evaluator.dart';
 /// 由可信宿主构造；会话内所有插件共用额度，插件身份随该请求冻结。
 final class PluginModelGenerationScope {
   /// 旧宿主构造路径无可信策略快照，保留签名以兼容编译但生成时拒绝。
-  @Deprecated('Use PluginModelGenerationScope.authorized with a host-issued authorization')
+  @Deprecated(
+    'Use PluginModelGenerationScope.authorized with a host-issued authorization',
+  )
   PluginModelGenerationScope({
     required this.sessionId,
     required this.pluginId,
@@ -46,7 +48,7 @@ final class PluginModelGenerationScope {
   PluginGenerationQuotaSnapshot get quotaStatus => _quota.snapshot(sessionId);
 
   void _requireCurrent() {
-    if (_authorization == null || !_authorization!.isCurrent) {
+    if (_authorization == null || !_authorization.isCurrent) {
       throw const ChatFailure(ChatFailureKind.interrupted);
     }
   }
@@ -69,12 +71,12 @@ abstract interface class PluginModelGenerationPort {
 }
 
 /// 在插件入口绑定 scope，复用现有路由及其取消语义。
-final class PluginScopedGenerationRepository implements ChatGenerationRepository {
+final class PluginScopedGenerationRepository
+    implements ChatGenerationRepository {
   const PluginScopedGenerationRepository({
-    required ChatGenerationRepository delegate,
-    required PluginModelGenerationScope scope,
-  }) : _delegate = delegate,
-       _scope = scope;
+    required this._delegate,
+    required this._scope,
+  });
 
   final ChatGenerationRepository _delegate;
   final PluginModelGenerationScope _scope;
@@ -98,5 +100,3 @@ final class PluginScopedGenerationRepository implements ChatGenerationRepository
     throw const ChatFailure(ChatFailureKind.request);
   }
 }
-
-

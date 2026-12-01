@@ -1,10 +1,17 @@
 // 定义只读 NyxCard 原生 HUD、分组与有界模板投影，不执行卡内脚本或规则动作。
+import 'dart:convert';
+
 import '../../../../domain/services/template_evaluator.dart';
 import '../../../rules/domain/models/rule_definition.dart';
 
 /// 数值格式仅控制显示；不改变变量原值或进度计算。
 final class NyxCardStatusHudFormat {
-  NyxCardStatusHudFormat({this.decimalPlaces, this.prefix = '', this.suffix = ''}) {
+  NyxCardStatusHudFormat({
+    this.decimalPlaces,
+    this.prefix = '',
+    this.suffix = '',
+    Map<String, Object?> rawExtras = const {},
+  }) : rawExtras = Map.unmodifiable(rawExtras) {
     if ((decimalPlaces != null && (decimalPlaces! < 0 || decimalPlaces! > 6)) ||
         prefix.length > 24 || suffix.length > 24 ||
         prefix.contains(_controls) || suffix.contains(_controls)) {
@@ -15,6 +22,14 @@ final class NyxCardStatusHudFormat {
   final int? decimalPlaces;
   final String prefix;
   final String suffix;
+  final Map<String, Object?> rawExtras;
+
+  Map<String, Object?> toJson() => {
+    ...rawExtras,
+    if (decimalPlaces != null) 'decimalPlaces': decimalPlaces,
+    if (prefix.isNotEmpty) 'prefix': prefix,
+    if (suffix.isNotEmpty) 'suffix': suffix,
+  };
 
   String display(Object? value) {
     if (value == null) return '—';
@@ -25,11 +40,6 @@ final class NyxCardStatusHudFormat {
     return '$prefix$text$suffix';
   }
 
-  Map<String, Object?> toJson() => {
-    if (decimalPlaces != null) 'decimalPlaces': decimalPlaces,
-    if (prefix.isNotEmpty) 'prefix': prefix,
-    if (suffix.isNotEmpty) 'suffix': suffix,
-  };
 }
 
 /// 叶项读取当前会话标量；group 只容纳一层叶项，不持有写入或执行能力。
@@ -47,7 +57,9 @@ final class NyxCardStatusHudItem {
     this.layout = NyxCardStatusHudLayout.column,
     this.collapsible = false,
     this.initiallyExpanded = true,
-  }) : children = List.unmodifiable(children) {
+    Map<String, Object?> rawExtras = const {},
+  }) : children = List.unmodifiable(children),
+       rawExtras = Map.unmodifiable(rawExtras) {
     final lower = min;
     final upper = max;
     if (!isValidKey(key) ||
@@ -112,8 +124,10 @@ final class NyxCardStatusHudItem {
   final NyxCardStatusHudLayout layout;
   final bool collapsible;
   final bool initiallyExpanded;
+  final Map<String, Object?> rawExtras;
 
   Map<String, Object?> toJson() => {
+    ...rawExtras,
     'key': key,
     'label': label,
     'kind': kind.id,
@@ -149,8 +163,23 @@ enum NyxCardStatusHudItemKind {
 
 enum NyxCardStatusHudLayout { column, wrap }
 
-/// HUD 解码问题只描述位置和原因，不携带原始节点或会话变量。
-final class NyxCardStatusHudDiagnostic {
+/// 原生卡诊断只描述位置和原因，不携带原始节点或会话变量。
+abstract interface class NyxCardNativeDiagnostic {
+  String get path;
+  String get message;
+}
+
+final class NyxCardRulePackDiagnostic implements NyxCardNativeDiagnostic {
+  const NyxCardRulePackDiagnostic();
+
+  @override
+  String get path => 'card.native.rulePack';
+
+  @override
+  String get message => '规则包格式无效或超出 NyxCard v1 支持范围，未启用卡片规则';
+}
+
+final class NyxCardStatusHudDiagnostic implements NyxCardNativeDiagnostic {
   NyxCardStatusHudDiagnostic({
     required this.code,
     required String path,
@@ -161,7 +190,9 @@ final class NyxCardStatusHudDiagnostic {
   final NyxCardStatusHudDiagnosticCode code;
 
   /// 文档位置，例如 card.native.statusHud[0].children[1]。
+  @override
   final String path;
+  @override
   final String message;
 }
 
@@ -181,12 +212,18 @@ final class NyxCardNativeBlueprint {
   NyxCardNativeBlueprint(
     Iterable<NyxCardStatusHudItem> statusHud, {
     RulePack? rulePack,
+    this.rulePackDiagnostic,
+    Map<String, Object?> nativeExtras = const {},
     Iterable<NyxCardStatusHudDiagnostic> statusHudDiagnostics = const [],
   }) : statusHud = List.unmodifiable(statusHud),
        statusHudDiagnostics = List.unmodifiable(
          statusHudDiagnostics.take(maxStatusHudDiagnostics),
        ),
-       rulePack = rulePack?.frozenCopy() {
+       rulePack = rulePack?.frozenCopy(),
+       nativeExtras = Map.unmodifiable(nativeExtras) {
+    if (rulePack != null && rulePackDiagnostic != null) {
+      throw ArgumentError('规则包有效时不能同时声明规则诊断');
+    }
     final all = [
       for (final item in this.statusHud) ...[item, ...item.children],
     ];
@@ -199,11 +236,23 @@ final class NyxCardNativeBlueprint {
   /// 包含组标题的总节点数；分组最多一层。
   static const maxStatusHudItems = 24;
   static const maxStatusHudDiagnostics = 32;
+  static const maxStatusHudTemplateCandidates = 4096;
+  static const maxStatusHudTemplateVariables = 128;
+  static const maxStatusHudTemplateBytes = 32 * 1024;
+  static const maxStatusHudTemplateValueRunes = 512;
+  static const maxStatusHudRenderedRunes = 1024;
   final List<NyxCardStatusHudItem> statusHud;
 
   /// 最多 32 条解码诊断；独立于可渲染内容，不改变 isEmpty 的既有语义。
   final List<NyxCardStatusHudDiagnostic> statusHudDiagnostics;
   final RulePack? rulePack;
+  final NyxCardRulePackDiagnostic? rulePackDiagnostic;
+  final Map<String, Object?> nativeExtras;
+
+  Iterable<NyxCardNativeDiagnostic> get diagnostics sync* {
+    if (rulePackDiagnostic case final diagnostic?) yield diagnostic;
+    yield* statusHudDiagnostics;
+  }
 
   bool get isEmpty => statusHud.isEmpty && rulePack == null;
 
@@ -217,14 +266,61 @@ final class NyxCardNativeBlueprint {
 
   /// 只发布白名单显示数据，不把变量全集、规则包或模板传给插件控件。
   Map<String, Map<String, Object?>> presentationFrom(Map<String, Object?> variables) {
-    final scalars = <String, Object?>{
-      for (final entry in variables.entries)
-        if (_templateKey(entry.key) && _isScalar(entry.value))
-          entry.key: entry.value,
-    };
+    final scalars = <String, Object?>{};
+    var scalarBytes = 0;
+    var candidatesLeft = maxStatusHudTemplateCandidates;
+
+    void addScalar(String key, Object? rawValue) {
+      if (scalars.containsKey(key)) return;
+      if (candidatesLeft <= 0) return;
+      candidatesLeft--;
+      if (!_templateKey(key) || !_isScalar(rawValue)) return;
+      if (scalars.length >= maxStatusHudTemplateVariables) return;
+      final keyBytes = utf8.encode(key).length;
+      final remaining = maxStatusHudTemplateBytes - scalarBytes - keyBytes;
+      if (remaining <= 0) return;
+      final value = rawValue is String
+          ? _takeRunes(rawValue, maxStatusHudTemplateValueRunes)
+          : rawValue;
+      var valueBytes = value is String ? utf8.encode(value).length : 0;
+      var boundedValue = value;
+      if (valueBytes > remaining && value is String) {
+        final clipped = StringBuffer();
+        var clippedBytes = 0;
+        for (final rune in value.runes) {
+          final character = String.fromCharCode(rune);
+          final runeBytes = utf8.encode(character).length;
+          if (runeBytes > remaining - clippedBytes) break;
+          clipped.write(character);
+          clippedBytes += runeBytes;
+        }
+        valueBytes = clippedBytes;
+        boundedValue = clipped.toString();
+      }
+      scalars[key] = boundedValue;
+      scalarBytes += keyBytes + valueBytes;
+    }
+
+    // HUD 自身的读取键优先于其余模板变量，避免变量表顺序隐藏显示值。
+    for (final root in statusHud) {
+      final items = root.kind == NyxCardStatusHudItemKind.group
+          ? root.children : [root];
+      for (final item in items) {
+        if (variables.containsKey(item.key)) {
+          addScalar(item.key, variables[item.key]);
+        }
+      }
+    }
+    final variableIterator = variables.entries.iterator;
+    while (candidatesLeft > 0 &&
+        scalars.length < maxStatusHudTemplateVariables &&
+        variableIterator.moveNext()) {
+      final entry = variableIterator.current;
+      addScalar(entry.key, entry.value);
+    }
     return {
       for (final item in statusHud)
-        if (_project(item, scalars) case final metadata?) item.key: metadata,
+        if (_project(item, scalars) case final projected?) item.key: projected,
     };
   }
 
@@ -240,7 +336,7 @@ final class NyxCardNativeBlueprint {
     if (item.kind == NyxCardStatusHudItemKind.group) {
       final children = [
         for (final child in item.children)
-          if (_project(child, variables) case final metadata?) metadata,
+          ?_project(child, variables),
       ];
       if (children.isEmpty) return null;
       return {
@@ -256,6 +352,8 @@ final class NyxCardNativeBlueprint {
     final value = _safeValue(variables[item.key], item);
     final text = item.template;
     final rendered = text == null ? null : _templates.evaluate(text, variables);
+    final safeRendered = rendered == null
+        ? null : _takeRunes(rendered, maxStatusHudRenderedRunes);
     final lower = item.min;
     final upper = item.max;
     return {
@@ -265,7 +363,7 @@ final class NyxCardNativeBlueprint {
       'value': value,
       'displayText': text == null
           ? item.format?.display(value) ?? _displayScalar(value)
-          : rendered == text && text.contains('<%') ? '—' : rendered,
+          : safeRendered == text && text.contains('<%') ? '—' : safeRendered,
       if (item.kind == NyxCardStatusHudItemKind.bar &&
           value is num && lower != null && upper != null)
         'progress': ((value - lower) / (upper - lower)).clamp(0.0, 1.0),
@@ -310,6 +408,9 @@ bool _isScalar(Object? value) => value == null || value is bool ||
 bool _templateKey(String key) => key.isNotEmpty && key.length <= 256 &&
     !key.contains(_controls) &&
     !const {'__proto__', 'constructor', 'prototype'}.contains(key);
+
+String _takeRunes(String value, int limit) =>
+    String.fromCharCodes(value.runes.take(limit));
 
 String _displayScalar(Object? value) => switch (value) {
   String text => text,

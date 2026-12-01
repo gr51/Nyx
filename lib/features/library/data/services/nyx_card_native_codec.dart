@@ -4,6 +4,16 @@ import '../../../rules/data/mappers/rule_pack_codec.dart';
 import '../../../rules/domain/models/rule_definition.dart';
 import 'nyxcard_document_codec.dart';
 
+Map<String, Object?> encodeNyxCardNativeBlueprint(
+  NyxCardNativeBlueprint blueprint,
+) => {
+  ...blueprint.nativeExtras,
+  if (blueprint.statusHud.isNotEmpty)
+    'statusHud': blueprint.statusHud.map((item) => item.toJson()).toList(growable: false),
+  if (blueprint.rulePack != null)
+    'rulePack': RulePackCodec.toJson(blueprint.rulePack!),
+};
+
 NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
   NyxCardDocumentSuccess envelope,
 ) {
@@ -33,15 +43,68 @@ NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
           path: 'card.native.statusHud',
         )
       : const <NyxCardStatusHudItem>[];
-  if (native['rulePack'] == null) {
-    return NyxCardNativeBlueprint(
-      hud,
-      statusHudDiagnostics: diagnostics.items,
-    );
-  }
   final raw = native['rulePack'];
+  RulePack? rulePack;
+  NyxCardRulePackDiagnostic? rulePackDiagnostic;
+  if (raw != null) {
+    try {
+      rulePack = _decodeRulePack(raw);
+    } on FormatException {
+      rulePackDiagnostic = const NyxCardRulePackDiagnostic();
+    }
+  }
+  return NyxCardNativeBlueprint(
+    hud,
+    rulePack: rulePack,
+    rulePackDiagnostic: rulePackDiagnostic,
+    statusHudDiagnostics: diagnostics.items,
+    nativeExtras: _unknownFields(native, const {'statusHud', 'rulePack'}),
+  );
+}
+
+Map<String, Object?> _unknownFields(
+  Map<String, Object?> source,
+  Set<String> known,
+) => {
+  for (final entry in source.entries)
+    if (!known.contains(entry.key)) entry.key: entry.value,
+};
+
+RulePack _decodeRulePack(Object raw) {
   if (raw is! Map<String, Object?>) {
     throw const FormatException('原生角色卡规则格式无效');
+  }
+  final rawRules = raw['rules'];
+  final rawSchema = raw['variableSchema'];
+  final rawMigrations = raw['migrations'];
+  final rawRuleList = rawRules is List ? rawRules : null;
+  final rawSchemaMap = rawSchema is Map ? rawSchema : null;
+  final rawFields = rawSchemaMap?['fields'];
+  final rawFieldList = rawFields is List ? rawFields : null;
+  final rawMigrationList = rawMigrations is List ? rawMigrations : null;
+  if (rawRules is! List ||
+      rawSchema is! Map<String, Object?> ||
+      rawMigrations is! List ||
+      rawSchemaMap == null ||
+      rawRuleList == null ||
+      rawMigrationList == null ||
+      rawFields is! List ||
+      rawRuleList.length > 128 ||
+      rawFieldList == null ||
+      rawFieldList.length > 128 ||
+      rawMigrationList.isNotEmpty) {
+    throw const FormatException('原生角色卡规则超出支持范围');
+  }
+  for (final rawRule in rawRuleList) {
+    if (rawRule is! Map) continue;
+    final conditions = rawRule['conditions'];
+    final actions = rawRule['actions'];
+    if (conditions is! List ||
+        actions is! List ||
+        conditions.length > 32 ||
+        actions.length > 32) {
+      throw const FormatException('原生角色卡规则超出支持范围');
+    }
   }
   final pack = RulePackCodec.fromJson(raw);
   if (pack.rules.length > 128 ||
@@ -63,11 +126,7 @@ NyxCardNativeBlueprint decodeNyxCardNativeBlueprint(
     }
   }
   pack.validate();
-  return NyxCardNativeBlueprint(
-    hud,
-    rulePack: pack,
-    statusHudDiagnostics: diagnostics.items,
-  );
+  return pack;
 }
 
 /// 旧 value/bar/badge 项沿用默认值；坏项独立跳过，拒绝嵌套分组。
@@ -92,11 +151,7 @@ List<NyxCardStatusHudItem> _decodeHudItems(
   for (var index = 0; index < raw.length; index++) {
     final nodePath = '$path[$index]';
     if (budget.remaining <= 0) {
-      diagnostics.add(
-        NyxCardStatusHudDiagnosticCode.nodeLimitReached,
-        nodePath,
-        '状态 HUD 达到 24 个节点的读取上限，此位置及后续项未读取',
-      );
+      budget.reportLimit(diagnostics, nodePath);
       break;
     }
     budget.remaining--;
@@ -188,6 +243,10 @@ List<NyxCardStatusHudItem> _decodeHudItems(
         layout: layout,
         collapsible: _optionalBool(node, 'collapsible', false),
         initiallyExpanded: _optionalBool(node, 'initiallyExpanded', true),
+        rawExtras: _unknownFields(node, const {
+          'key', 'label', 'kind', 'min', 'max', 'visibleWhen', 'template',
+          'format', 'layout', 'collapsible', 'initiallyExpanded', 'children',
+        }),
         children: kind == NyxCardStatusHudItemKind.group
             ? _decodeHudItems(
                 children,
@@ -206,7 +265,7 @@ List<NyxCardStatusHudItem> _decodeHudItems(
       diagnostics.add(
         NyxCardStatusHudDiagnosticCode.invalidItem,
         nodePath,
-        '${error.message}',
+        error.message,
       );
     }
   }
@@ -227,6 +286,7 @@ NyxCardStatusHudFormat? _decodeFormat(Map<String, Object?> node) {
     decimalPlaces: digits as int?,
     prefix: _optionalText(raw, 'prefix') ?? '',
     suffix: _optionalText(raw, 'suffix') ?? '',
+    rawExtras: _unknownFields(raw, const {'decimalPlaces', 'prefix', 'suffix'}),
   );
 }
 
@@ -268,4 +328,15 @@ final class _HudDiagnostics {
 
 final class _HudDecodeBudget {
   int remaining = NyxCardNativeBlueprint.maxStatusHudItems;
+  bool limitReported = false;
+
+  void reportLimit(_HudDiagnostics diagnostics, String path) {
+    if (limitReported) return;
+    limitReported = true;
+    diagnostics.add(
+      NyxCardStatusHudDiagnosticCode.nodeLimitReached,
+      path,
+      '状态 HUD 达到 24 个节点的读取上限，此位置及后续项未读取',
+    );
+  }
 }

@@ -33,8 +33,9 @@ abstract interface class CharacterRepository {
 
 /// 可选的本地角色卡恢复能力，同时支持新建卡和导入卡。
 abstract interface class RestorableCharacterRepository {
-  /// 按原 ID 恢复完整卡片文档；同 ID 内容不一致时抛出 conflict。
-  /// 已删除记录只重新激活并保留托管素材；相同活跃记录重试不写入。
+  /// 按原 ID 恢复完整卡片文档；同 ID 正文、变量身份或修订不一致时抛出 conflict。
+  /// 缺少变量围栏的旧快照只与尚未发生变量写入的 revision=0 记录兼容。
+  /// 已删除记录只重新激活，并补齐仍声明的缺失托管素材；相同活跃记录重试不写入。
   /// 记录不存在时原子发布快照，返回值 added 表示此次是否恢复可见性。
   Future<SavedCharacter> restoreCard(
     String id,

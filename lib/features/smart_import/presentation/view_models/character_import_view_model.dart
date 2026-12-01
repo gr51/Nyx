@@ -32,28 +32,26 @@ class CharacterImportViewModel extends ChangeNotifier {
   String? get error => _error;
   bool get busy => _phase != CharacterImportPhase.idle;
 
-  Future<void> chooseCard() => _read(_pickCard, replaceCard: true);
+  Future<void> chooseCard() => _read(_pickCard);
 
   Future<void> choosePortrait() async {
     final draft = _draft;
-    if (draft == null) return;
+    if (_disposed || draft == null) return;
     await _read(() async {
       final portrait = await _pickPortrait();
       return portrait == null ? null : draft.withPortrait(portrait);
     });
   }
 
-  Future<void> _read(
-    Future<CharacterImportDraft?> Function() pick, {
-    bool replaceCard = false,
-  }) async {
-    if (busy) return;
+  Future<void> _read(Future<CharacterImportDraft?> Function() pick) async {
+    if (_disposed || busy) return;
     _begin(CharacterImportPhase.reading);
     try {
       final next = await pick();
+      if (_disposed) return;
       if (next != null) _draft = next;
     } on CharacterImportException catch (error) {
-      if (replaceCard) _draft = null;
+      if (_disposed) return;
       _error = switch (error.issue) {
         CharacterImportIssue.unsupported => '请选择 PNG、JSON、CHARX 或 NyxCard 角色卡。',
         CharacterImportIssue.missingCardMetadata =>
@@ -64,7 +62,7 @@ class CharacterImportViewModel extends ChangeNotifier {
         CharacterImportIssue.unreadableFile => '无法读取文件，请重新选择。',
       };
     } on Exception {
-      if (replaceCard) _draft = null;
+      if (_disposed) return;
       _error = '无法读取文件，请重新选择。';
     } finally {
       _end();
@@ -73,7 +71,7 @@ class CharacterImportViewModel extends ChangeNotifier {
 
   Future<SavedCharacter?> confirm() async {
     final draft = _draft;
-    if (busy || draft == null) return null;
+    if (_disposed || busy || draft == null) return null;
     _begin(CharacterImportPhase.saving);
     try {
       if (_disposed) return null;
@@ -82,10 +80,13 @@ class CharacterImportViewModel extends ChangeNotifier {
       try {
         await _afterSave?.call(draft);
       } on Exception {
-        // The card is saved; what follows reports its own failures.
+        if (_disposed) return null;
+        _error = '角色卡已保存，但附带资源未导入。再次确认可重试。';
+        return null;
       }
       return saved;
     } on Exception {
+      if (_disposed) return null;
       _error = '无法保存角色卡，请检查设备存储后重试。';
       return null;
     } finally {

@@ -59,7 +59,7 @@ class PluginSlotHost extends StatelessWidget {
       builder: (context, _) {
         final contributions = registry
             .contributionsFor(slot)
-            .where((item) => _matchesContext(item, data))
+            .where((item) => _matchesContext(item, data, slot))
             .toList(growable: false);
         final children = [
           for (final item in contributions)
@@ -72,7 +72,9 @@ class PluginSlotHost extends StatelessWidget {
         if (children.isEmpty) {
           content = const SizedBox.shrink();
         } else if (slot == PluginSlotId.messageAfterContent ||
+            slot == PluginSlotId.messageInlineCard ||
             slot == PluginSlotId.chatStatusHud ||
+            slot == PluginSlotId.stageOverlay ||
             slot == PluginSlotId.pluginPage ||
             slot == PluginSlotId.pluginSettings) {
           content = Column(
@@ -226,6 +228,39 @@ class PluginSlotHost extends StatelessWidget {
           icon: icon,
           onPressed: onPressed,
         );
+      case PluginSlotId.messageInlineCard:
+        final body = item.metadata['body'];
+        return Card(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(item.label, style: Theme.of(context).textTheme.titleSmall),
+                if (item.subtitle != null) Text(item.subtitle!),
+                if (body is String && body.isNotEmpty) Text(body),
+                if (onPressed != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: TextButton(onPressed: onPressed, child: label),
+                  ),
+              ],
+            ),
+          ),
+        );
+      case PluginSlotId.stageOverlay:
+        return Card(
+          margin: const EdgeInsets.all(4),
+          child: ListTile(
+            leading: icon,
+            title: label,
+            subtitle: subtitle == null ? null : Text(subtitle),
+            enabled: item.enabled,
+            onTap: onPressed,
+          ),
+        );
       case PluginSlotId.chatOverlay:
         if (isPanel || onPressed == null) {
           return IconButton(
@@ -370,13 +405,28 @@ class _PluginContributionCardState extends State<_PluginContributionCard> {
 bool _matchesContext(
   PluginSlotContribution item,
   Map<String, Object?> contextData,
+  PluginSlotId slot,
 ) {
+  if ((slot == PluginSlotId.messageInlineCard ||
+          slot == PluginSlotId.stageOverlay) &&
+      (contextData['isUser'] != false ||
+          contextData['isHidden'] == true ||
+          contextData['isFolded'] == true ||
+          contextData['isStreaming'] == true ||
+          contextData['isSearching'] == true ||
+          contextData['isStageHidden'] == true ||
+          contextData['sourceMessageId'] is! String ||
+          contextData['sourceSwipeIndex'] is! int ||
+          contextData['sourceCandidateId'] is! String)) {
+    return false;
+  }
   if (item.metadata['assistantOnly'] == true && contextData['isUser'] == true) {
     return false;
   }
   if (item.metadata['requiresSource'] == true &&
       (contextData['sourceMessageId'] is! String ||
-          contextData['sourceSwipeIndex'] is! int)) {
+          contextData['sourceSwipeIndex'] is! int ||
+          contextData['sourceCandidateId'] is! String)) {
     return false;
   }
   final expectedMessage = item.metadata['sourceMessageId'];
@@ -387,6 +437,11 @@ bool _matchesContext(
   final expectedSwipe = item.metadata['sourceSwipeIndex'];
   if (expectedSwipe is int &&
       expectedSwipe != contextData['sourceSwipeIndex']) {
+    return false;
+  }
+  final expectedCandidate = item.metadata['sourceCandidateId'];
+  if (expectedCandidate is String &&
+      expectedCandidate != contextData['sourceCandidateId']) {
     return false;
   }
   return true;

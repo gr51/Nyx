@@ -17,6 +17,8 @@ import 'package:nyx/features/chat_resources/domain/services/resource_compatibili
 import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/data/services/charx_character_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
+import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 
 import '../../domain/models/smart_import_detection.dart';
 import '../../domain/models/smart_import_preview.dart';
@@ -57,6 +59,7 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
         );
       }
       final root = jsonDecode(utf8.decode(draft.sourceDocument)) as Map;
+      final nativeUpgradeDraft = _nativeUpgradeDraft(draft.card.name, root);
       final data = root['data'];
       final fields = data is Map ? data : root;
       final book = fields['character_book'];
@@ -68,6 +71,7 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
         fileName: displayName,
         items: items,
         characterDraft: draft,
+        nativeUpgradeDraft: nativeUpgradeDraft,
         embeddedWorldbookEntries: entries is List ? entries.length : 0,
         embeddedRegexCount: scripts is List ? scripts.length : 0,
         requiresCompatibilityMode: draft.card.hasEmbeddedScripts,
@@ -105,6 +109,149 @@ SmartImportPreview parseSmartImport(Uint8List bytes, {required String fileName})
       return SmartImportPreview(kind: kind, fileName: displayName,
           items: _items(resources), bundle: bundle);
   }
+}
+
+NativeUpgradeDraft? _nativeUpgradeDraft(String name, Map root) {
+  final data = root['data'];
+  final fields = data is Map ? data : root;
+  if (fields is! Map) return null;
+  final extensions = fields['extensions'];
+  final features = <String>[];
+  final warnings = <String>[];
+  final hud = <NyxCardStatusHudItem>[];
+  if (extensions is Map) {
+    for (final key in ['status_bar', 'statusBar', 'statusbar']) {
+      final raw = extensions[key];
+      if (raw is! String || raw.trim().isEmpty) continue;
+      features.add('tavern_status_bar');
+      final staticHud = _parseStaticStatusHudSafely(raw) ??
+          _statusHudFromStaticMvuMacros(raw);
+      if (staticHud == null) {
+        warnings.add('状态栏包含动态模板或复杂结构，已保留静态迁移提示。');
+      } else {
+        hud.addAll(staticHud);
+      }
+      break;
+    }
+    final regexScripts = extensions['regex_scripts'];
+    if (regexScripts is List) {
+      for (final script in regexScripts) {
+        if (script is! Map || script['replaceString'] is! String) continue;
+        final replacement = script['replaceString'] as String;
+        if (!RegExp(r'get_message_variable::stat_data(?:\.|[.:：])',
+                caseSensitive: false).hasMatch(replacement)) {
+          continue;
+        }
+        features.add('tavern_status_bar');
+        final staticHud = _parseStaticStatusHudSafely(replacement) ??
+            _statusHudFromStaticMvuMacros(replacement);
+        if (staticHud == null) {
+          warnings.add('酒馆正则状态栏包含动态模板或复杂结构，已保留静态迁移提示。');
+        } else {
+          for (final item in staticHud) {
+            if (hud.length >= NyxCardNativeBlueprint.maxStatusHudItems) break;
+            if (hud.any((existing) => existing.key == item.key)) continue;
+            hud.add(item);
+          }
+        }
+      }
+    }
+  }
+  final encoded = jsonEncode(root);
+  final detected = const RuleImportDetector().detectFromText(
+    encoded,
+    packId: 'imported_${_safeId(name)}',
+    packName: '$name 原生升级草案',
+  );
+  features.addAll(detected.detectedFeatures);
+  warnings.addAll(detected.warnings);
+  if (hud.isEmpty && detected.detectedFeatures.isEmpty && warnings.isEmpty) {
+    return null;
+  }
+  return NativeUpgradeDraft(
+    rulePack: detected.draftPack,
+    statusHud: hud,
+    detectedFeatures: features.toSet(),
+    warnings: warnings.toSet(),
+  );
+}
+
+String _safeId(String value) {
+  final normalized = value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9_-]+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+  if (normalized.isEmpty && value.isNotEmpty) {
+    var hash = 0x811c9dc5;
+    for (final unit in value.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return 'field_${hash.toRadixString(16)}';
+  }
+  return normalized.substring(0, normalized.length > 48 ? 48 : normalized.length);
+}
+
+List<NyxCardStatusHudItem>? _statusHudFromStaticMvuMacros(String source) {
+  if (source.length > 8192) return null;
+  final matches = RegExp(
+    r'([^\r\n:：]{1,80})\s*[:：]\s*\{\{get_message_variable::stat_data(?:\.|[.:：])([^{}]+)\}\}',
+    caseSensitive: false,
+  ).allMatches(source);
+  final items = <NyxCardStatusHudItem>[];
+  final seen = <String>{};
+  for (final match in matches) {
+    final label = match[1]!.trim();
+    final path = match[2]!.trim();
+    final key = path.startsWith('stat_data.')
+        ? path.substring('stat_data.'.length) : path;
+    if (label.isEmpty || !NyxCardStatusHudItem.isValidKey(key) ||
+        !seen.add(key)) continue;
+    items.add(NyxCardStatusHudItem(key: key, label: label));
+    if (items.length >= NyxCardNativeBlueprint.maxStatusHudItems) break;
+  }
+  return items.isEmpty ? null : items;
+}
+
+List<NyxCardStatusHudItem>? _parseStaticStatusHudSafely(String source) {
+  try {
+    return _parseStaticStatusHud(source);
+  } on FormatException {
+    return null;
+  }
+}
+
+List<NyxCardStatusHudItem>? _parseStaticStatusHud(String source) {
+  if (source.length > 8192 || source.contains('{{') || source.contains('<%') ||
+      source.contains('javascript:') ||
+      RegExp(r'<\s*(?:script|iframe|object|svg)\b', caseSensitive: false)
+          .hasMatch(source)) {
+    return null;
+  }
+  final lines = source
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</(?:p|div|li|tr|h[1-6])\s*>', caseSensitive: false), '\n')
+      .split(RegExp(r'[\r\n]+'));
+  final items = <NyxCardStatusHudItem>[];
+  final seen = <String>{};
+  for (final line in lines) {
+    if (RegExp(r'<[^>]*>').hasMatch(line.replaceAll(RegExp(r'<[^>]*>'), ''))) {
+      return null;
+    }
+    final text = line.replaceAll(RegExp(r'<[^>]*>'), ' ').trim();
+    if (text.isEmpty) continue;
+    final separator = text.indexOf(RegExp(r'[:：]'));
+    if (separator <= 0 || separator == text.length - 1) return null;
+    final label = text.substring(0, separator).trim();
+    final value = text.substring(separator + 1).trim();
+    final key = _safeId(label);
+    if (!NyxCardStatusHudItem.isValidKey(key) || !seen.add(key) ||
+        label.length > 80 || value.length > 128) {
+      return null;
+    }
+    items.add(NyxCardStatusHudItem(key: key, label: label));
+    if (items.length >= NyxCardNativeBlueprint.maxStatusHudItems) return items;
+  }
+  return items.isEmpty ? null : items;
 }
 
 SmartImportPreview _resources(SmartImportKind kind, String fileName,

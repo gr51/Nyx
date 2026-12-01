@@ -57,9 +57,15 @@ final class _PluginGenerationConsent {
   final PluginGenerationRequest request;
   final bool Function() isCurrent;
   final decision = Completer<bool>();
+  bool cancelled = false;
 
   void resolve(bool approve) {
     if (!decision.isCompleted) decision.complete(approve);
+  }
+
+  void cancel() {
+    cancelled = true;
+    resolve(false);
   }
 }
 
@@ -72,6 +78,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   List<ChatPluginGrant> _grants = const [];
   List<_PluginEntry> _entries = const [];
   _PluginGenerationConsent? _consent;
+  bool Function()? _activeGenerationCurrent;
+  VoidCallback? _cancelActiveGeneration;
   ModalRoute<dynamic>? _route;
   int _generation = 0;
   int _selected = 0;
@@ -143,12 +151,20 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     final current = _route?.isCurrent ?? true;
     if (_routeCurrent == current) return;
     _routeCurrent = current;
+    if (!current) {
+      _consent?.cancel();
+      _cancelActiveGeneration?.call();
+    }
     _sync();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
+    if (!_foreground) {
+      _consent?.cancel();
+      _cancelActiveGeneration?.call();
+    }
     _sync();
   }
 
@@ -158,7 +174,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     _route?.animation?.removeStatusListener(_onRouteAnimation);
     widget.model.removeListener(_onModel);
     widget.draft.removeListener(_onDraft);
-    _consent?.resolve(false);
+    _consent?.cancel();
+    _cancelActiveGeneration?.call();
+    _cancelActiveGeneration = null;
+    _activeGenerationCurrent = null;
     _generation++;
     _release(_entries);
     super.dispose();
@@ -192,7 +211,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
         listEquals(grants, _grants)) {
       return;
     }
-    _consent?.resolve(false);
+    _consent?.cancel();
+    _cancelActiveGeneration?.call();
+    _cancelActiveGeneration = null;
+    _activeGenerationCurrent = null;
     _release(_entries);
     _token = token;
     _readLease = readLease;
@@ -215,34 +237,25 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     final entries = <_PluginEntry>[];
     final packages = widget.packages;
     final states = widget.states;
-    List<PluginInstallation>? installed;
     if (packages is! PluginPackageVersionReader) {
-      try {
-        installed = await packages.listInstalled();
-      } catch (_) {}
+      if (!_valid(generation) || !readLease.isCurrent) return;
+      setState(() {
+        _entries = [
+          for (final grant in grants) _PluginEntry(grant, grant.id, null),
+        ];
+      });
+      return;
     }
     for (final grant in grants) {
       if (!_valid(generation) || !readLease.isCurrent) break;
       var name = grant.id;
       LocalPluginRuntime? runtime;
       try {
-        final PluginInstallation? installation;
-        if (packages is PluginPackageVersionReader) {
-          // 会话授权冻结包摘要，升级工坊当前版不能替换或遮蔽保留旧版。
-          installation = await packages.readInstalledVersion(
-            grant.id,
-            grant.digest,
-          );
-        } else {
-          if (installed == null) throw StateError('plugin registry unavailable');
-          installation = installed.where(
-            (value) =>
-                value.manifest.id == grant.id && value.digest == grant.digest,
-          ).firstOrNull;
-        }
+        // 会话授权冻结包摘要，升级工坊当前版不能替换或遮蔽保留旧版。
+        final installation = await (packages as PluginPackageVersionReader)
+            .readInstalledVersion(grant.id, grant.digest);
         if (!_valid(generation) || !readLease.isCurrent) break;
-        if (installation == null ||
-            installation.manifest.id != grant.id ||
+        if (installation.manifest.id != grant.id ||
             installation.digest != grant.digest) {
           continue;
         }
@@ -305,6 +318,9 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
           }
         });
         runtime = created;
+      } on PluginPackageException catch (failure) {
+        if (failure.code == 'conflict') continue;
+        runtime = null;
       } catch (_) {
         runtime = null;
       }
@@ -326,15 +342,30 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
   }) async {
     final model = widget.model;
     final revision = model.currentSession?.revision;
+    final readLease = _readLease;
     final policy = model.pluginGenerationPolicy;
+    final route = _route;
     var finished = false;
+    bool readLeaseCurrent() {
+      try {
+        return readLease != null &&
+            identical(_readLease, readLease) &&
+            readLease.isCurrent;
+      } catch (_) {
+        return false;
+      }
+    }
+
     bool current() =>
         !finished &&
         policy != null &&
         model.pluginGenerationPolicy?.sameSnapshot(policy) == true &&
         _valid(generation) &&
+        readLeaseCurrent() &&
         _foreground &&
-        (_route?.isCurrent ?? true) &&
+        _routeCurrent &&
+        identical(_route, route) &&
+        (route?.isCurrent ?? true) &&
         request.isCurrent() &&
         _selected < _entries.length &&
         _entries[_selected].grant == grant &&
@@ -343,22 +374,32 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     if (revision == null ||
         !current() ||
         _consent != null ||
+        _activeGenerationCurrent?.call() == true ||
         !model.canStartPluginGeneration(token, grant)) {
       throw PlatformException(code: 'generation_unavailable');
     }
     final consent = _PluginGenerationConsent(name, request, current);
+    _activeGenerationCurrent = current;
+    final messenger = ScaffoldMessenger.maybeOf(context);
     ChatPluginGenerationOperation? operation;
     PluginGenerationAuthorization? authorization;
+    _cancelActiveGeneration = () {
+      consent.cancel();
+      authorization?.close();
+      operation?.cancel();
+    };
     unawaited(
       request.cancelled.then((_) {
         if (finished) return;
         finished = true;
-        consent.resolve(false);
+        consent.cancel();
+        if (mounted && identical(_consent, consent)) {
+          setState(() => _consent = null);
+        }
         authorization?.close();
         operation?.cancel();
       }),
     );
-    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       try {
         authorization = await const PluginSessionPolicyEvaluator()
@@ -376,11 +417,17 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               },
             );
       } on PluginGenerationPolicyException catch (failure) {
-        throw PlatformException(
-          code: failure.issue == PluginGenerationPolicyIssue.declined
-              ? 'generation_denied'
-              : 'generation_cancelled',
-        );
+        final code = consent.cancelled ||
+                failure.issue == PluginGenerationPolicyIssue.stale
+            ? 'generation_cancelled'
+            : switch (failure.issue) {
+                PluginGenerationPolicyIssue.declined ||
+                PluginGenerationPolicyIssue.disabled => 'generation_denied',
+                PluginGenerationPolicyIssue.unavailable =>
+                  'generation_unavailable',
+                PluginGenerationPolicyIssue.stale => 'generation_cancelled',
+              };
+        throw PlatformException(code: code);
       } finally {
         if (mounted && identical(_consent, consent)) {
           setState(() => _consent = null);
@@ -431,6 +478,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
       finished = true;
       operation = null;
       authorization?.close();
+      if (identical(_activeGenerationCurrent, current)) {
+        _activeGenerationCurrent = null;
+        _cancelActiveGeneration = null;
+      }
     }
   }
 
@@ -438,8 +489,9 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     PluginStateScope scope,
     PluginStorageRequest request,
   ) async {
-    if (request.operation == 'get')
+    if (request.operation == 'get') {
       return widget.states.get(scope, request.key);
+    }
     await widget.states.set(
       scope,
       request.key,
@@ -481,7 +533,10 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
     final model = widget.model;
     final consent = _consent;
     if (consent != null && (!consent.isCurrent() || model.busy)) {
-      consent.resolve(false);
+      consent.cancel();
+      if (mounted && identical(_consent, consent)) {
+        setState(() => _consent = null);
+      }
     }
     if (_eventSessionId != model.sessionId) {
       _eventSessionId = model.sessionId;
@@ -551,7 +606,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                     selected: i == index,
                     onSelected: (_) {
                       if (i == index) return;
-                      _consent?.resolve(false);
+                      _consent?.cancel();
+                      _cancelActiveGeneration?.call();
                       runtime?.detach();
                       setState(() => _selected = i);
                     },

@@ -2,7 +2,9 @@
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_pattern.dart';
 import 'package:nyx/features/library/domain/models/character_import_draft.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 
 import 'smart_import_detection.dart';
 
@@ -20,12 +22,29 @@ final class SmartImportItem {
   final RegexPatternProblem? regexPatternProblem;
 }
 
+final class NativeUpgradeDraft {
+  NativeUpgradeDraft({
+    required this.rulePack,
+    Iterable<NyxCardStatusHudItem> statusHud = const [],
+    Iterable<String> detectedFeatures = const [],
+    Iterable<String> warnings = const [],
+  }) : statusHud = List.unmodifiable(statusHud),
+       detectedFeatures = List.unmodifiable(detectedFeatures),
+       warnings = List.unmodifiable(warnings);
+
+  final RulePack rulePack;
+  final List<NyxCardStatusHudItem> statusHud;
+  final List<String> detectedFeatures;
+  final List<String> warnings;
+}
+
 final class SmartImportPreview {
   SmartImportPreview({
     required this.kind,
     required this.fileName,
     List<SmartImportItem> items = const [],
     this.characterDraft,
+    this.nativeUpgradeDraft,
     this.embeddedWorldbookEntries = 0,
     this.embeddedRegexCount = 0,
     List<CatalogResource> resources = const [],
@@ -39,6 +58,8 @@ final class SmartImportPreview {
   final String fileName;
   final List<SmartImportItem> items;
   final CharacterImportDraft? characterDraft;
+  /// 可选的静态升级建议；不随角色卡保存或启用。
+  final NativeUpgradeDraft? nativeUpgradeDraft;
   final int embeddedWorldbookEntries;
   final int embeddedRegexCount;
   final List<CatalogResource> resources;
@@ -57,6 +78,7 @@ final class SmartImportPreview {
         fileName: fileName,
         items: items,
         characterDraft: draft,
+        nativeUpgradeDraft: nativeUpgradeDraft,
         embeddedWorldbookEntries: embeddedWorldbookEntries,
         embeddedRegexCount: embeddedRegexCount,
         resources: resources,

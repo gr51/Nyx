@@ -1,7 +1,7 @@
 // 编解码插件目录的当前与上一版摘要，支持旧单版本目录继续读取。
 import 'dart:convert';
 
-import 'plugin_json_reader.dart';
+import '../../../../core/storage/strict_json.dart';
 import 'plugin_manifest_codec.dart';
 
 final class PluginVersionIndex {
@@ -22,8 +22,7 @@ final class PluginVersionIndex {
   static PluginVersionIndex decode(List<int> bytes) {
     if (bytes.length > maxBytes) throw const FormatException('版本索引超限');
     final text = utf8.decode(bytes);
-    PluginJsonReader(text).check();
-    final value = jsonDecode(text);
+    final value = decodeStrictJsonText(text, maxDepth: 32);
     if (value is! Map ||
         value.keys.any((key) => key != 'active' && key != 'previous')) {
       throw const FormatException('版本索引格式无效');

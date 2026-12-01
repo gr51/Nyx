@@ -15,9 +15,9 @@ class ChatPluginsPage extends StatefulWidget {
     required this.grants,
     required this.canChange,
     required this.onChanged,
-    required this.generationPolicy,
-    required this.canChangeGeneration,
-    required this.onGenerationModeChanged,
+    this.generationPolicy,
+    this.canChangeGeneration = false,
+    this.onGenerationModeChanged,
   });
 
   final PluginPackageRepository repository;
@@ -31,7 +31,7 @@ class ChatPluginsPage extends StatefulWidget {
   final Future<bool> Function(
     PluginGenerationMode mode, {
     required PluginGenerationMode expected,
-  }) onGenerationModeChanged;
+  })? onGenerationModeChanged;
 
   @override
   State<ChatPluginsPage> createState() => _ChatPluginsPageState();
@@ -79,17 +79,30 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     var saved = false;
     try {
       saved = await widget.onChanged(next);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      FlutterError.reportError(
+        FlutterErrorDetails(
+          exception: error,
+          stack: stackTrace,
+          library: '会话插件设置',
+          context: ErrorDescription('保存会话插件授权失败'),
+        ),
+      );
       saved = false;
     }
     if (!mounted) return;
     setState(() => _saving = false);
-    if (!saved) _say('未能保存，请重试');
+    if (!saved) _say('会话插件授权未保存，请重试');
   }
 
-  void _say(String text) => ScaffoldMessenger.of(
-    context,
-  ).showSnackBar(SnackBar(content: Text(text)));
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(text),
+      duration: const Duration(days: 1),
+      behavior: SnackBarBehavior.floating,
+      showCloseIcon: true,
+    ),
+  );
 
   void _toggle(PluginInstallation value, bool enabled) {
     final id = value.manifest.id;
@@ -122,8 +135,14 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 policy: widget.generationPolicy,
                 enabled: widget.canChangeGeneration &&
                     !_saving &&
-                    widget.generationPolicy != null,
-                onChanged: widget.onGenerationModeChanged,
+                    widget.generationPolicy != null &&
+                    widget.onGenerationModeChanged != null,
+                onChanged: (mode, {required expected}) async =>
+                    widget.onGenerationModeChanged?.call(
+                      mode,
+                      expected: expected,
+                    ) ??
+                    false,
               ),
               if (_loadFailed)
                 ListTile(

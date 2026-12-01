@@ -11,8 +11,7 @@ enum CustomStyleLoadState { idle, loading, ready, failed }
 
 final class CustomStyleViewModel extends ChangeNotifier
     implements BackupWriterLifecycleOwner {
-  CustomStyleViewModel({required CustomStyleRepository repository})
-    : _repository = repository;
+  CustomStyleViewModel({required this._repository});
 
   final CustomStyleRepository _repository;
   CustomStyleDocument _document = CustomStyleDocument.empty;
@@ -50,9 +49,7 @@ final class CustomStyleViewModel extends ChangeNotifier
   }
 
   Future<bool> save(CustomStyleDocument next) async {
-    if (isWriteFrozen ||
-        isSaving ||
-        _loadState != CustomStyleLoadState.ready) {
+    if (isWriteFrozen || isSaving || _loadState != CustomStyleLoadState.ready) {
       return false;
     }
     if (next.source == _document.source) return true;

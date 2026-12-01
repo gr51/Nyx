@@ -81,29 +81,29 @@ final class _NativeHudRuntime {
   final bool Function()? isCurrent;
   final List<StreamSubscription<Object?>> _subscriptions = [];
   Map<String, String> _shown = {};
-  bool _closed = false;
   bool _dirty = false;
   Future<void>? _refreshing;
 
-  bool get _allowed => !_closed && (isCurrent?.call() ?? true);
+  bool get _allowed => host.isCurrent && (isCurrent?.call() ?? true);
 
   Future<void> start() async {
     unawaited(host.revoked.then((_) {
-      _closed = true;
       changes?.removeListener(_onChange);
       for (final subscription in _subscriptions) {
         unawaited(subscription.cancel());
       }
       _subscriptions.clear();
     }));
+    if (!host.isCurrent) return;
     changes?.addListener(_onChange);
     if (changes == null &&
         host.release.grantedPermissions.contains('events.subscribe')) {
       for (final topic in const ['chat.reply.completed', 'chat.swipe.changed']) {
+        if (!host.isCurrent) return;
         _subscriptions.add(host.events.subscribe(topic).listen((_) => _onChange()));
       }
     }
-    await _refreshAfterEvent();
+    if (host.isCurrent) await _refreshAfterEvent();
   }
 
   void _onChange() => unawaited(_refreshAfterEvent());
@@ -112,25 +112,25 @@ final class _NativeHudRuntime {
     try {
       await refresh();
     } catch (_) {
-      if (!_closed) _publishFailure();
+      _publishFailure();
     }
   }
 
   Future<void> refresh() {
-    if (_closed) return Future.value();
+    if (!host.isCurrent) return Future.value();
     _dirty = true;
     return _refreshing ??= Future<void>.microtask(() async {
       try {
         await _drain();
       } finally {
         _refreshing = null;
-        if (_dirty && !_closed) _onChange();
+        if (_dirty && host.isCurrent) _onChange();
       }
     });
   }
 
   Future<void> _drain() async {
-    while (_dirty && !_closed) {
+    while (_dirty && host.isCurrent) {
       _dirty = false;
       if (!_allowed) {
         _clear();
@@ -177,6 +177,7 @@ final class _NativeHudRuntime {
 
   void _clear() {
     _shown = {};
+    if (!host.isCurrent) return;
     for (final item in blueprint.statusHud) {
       host.ui.unregister('hud.${item.key}');
     }
@@ -184,20 +185,20 @@ final class _NativeHudRuntime {
   }
 
   void _publishFailure() {
-    // SDK 最终检查租约；撤销可能发生在错误处理与注册之间。
-    try {
-      _clear();
+    if (!_allowed) return;
+    _shown = {};
+    for (final item in blueprint.statusHud) {
       if (!_allowed) return;
-      host.ui.register(PluginSlotContribution(
-        contributionId: 'hud:retry',
-        pluginId: host.pluginId,
-        slot: PluginSlotId.chatStatusHud,
-        label: '状态读取失败，重试',
-        iconName: 'info',
-        onAction: (_) => _refreshAfterEvent(),
-      ));
-    } catch (_) {
-      // 已撤销的实例不得恢复槽位或再次读取会话。
+      host.ui.unregister('hud.${item.key}');
     }
+    if (!_allowed) return;
+    host.ui.register(PluginSlotContribution(
+      contributionId: 'hud:retry',
+      pluginId: host.pluginId,
+      slot: PluginSlotId.chatStatusHud,
+      label: '状态读取失败，重试',
+      iconName: 'info',
+      onAction: (_) => _refreshAfterEvent(),
+    ));
   }
 }

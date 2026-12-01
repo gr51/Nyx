@@ -13,6 +13,7 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../../domain/models/chat_bookmark.dart';
+import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
 import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
@@ -55,6 +56,7 @@ class ChatDialogueMessage extends StatelessWidget {
     required this.body,
     required this.isUser,
     this.sourceMessageId,
+    this.sourceRecordId,
     this.sourceSwipeIndex,
     this.compatibilityMessageKey,
     this.speaker,
@@ -82,11 +84,13 @@ class ChatDialogueMessage extends StatelessWidget {
     this.statusLabel,
     this.reasoning,
     this.isStreaming = false,
+    this.hasInlineCardSlot = false,
   });
 
   final String body;
   final bool isUser;
   final String? sourceMessageId;
+  final String? sourceRecordId;
   final int? sourceSwipeIndex;
   final String? compatibilityMessageKey;
   final String? speaker;
@@ -114,6 +118,7 @@ class ChatDialogueMessage extends StatelessWidget {
   final String? statusLabel;
   final String? reasoning;
   final bool isStreaming;
+  final bool hasInlineCardSlot;
 
   String get speakerLabel {
     final name = speaker?.trim();
@@ -144,6 +149,7 @@ class ChatDialogueMessage extends StatelessWidget {
           body: textAt(replyIndex),
           isUser: isUser,
           sourceMessageId: sourceMessageId,
+          sourceRecordId: sourceRecordId,
           sourceSwipeIndex: sourceSwipeIndex,
           compatibilityMessageKey: compatibilityMessageKey,
           speaker: speaker,
@@ -163,6 +169,7 @@ class ChatDialogueMessage extends StatelessWidget {
           statusLabel: statusLabel,
           reasoning: reasoning,
           isStreaming: isStreaming,
+          hasInlineCardSlot: hasInlineCardSlot,
         );
 
   Future<void> showContextSheet(BuildContext context) =>
@@ -203,9 +210,15 @@ class ChatDialogueMessage extends StatelessWidget {
           action();
         };
 
-  Map<String, Object?> _pluginContext(BuildContext context) {
+  Map<String, Object?> buildPluginContext(BuildContext context) {
     final data = <String, Object?>{
       'isUser': isUser,
+      'isHidden': isHidden,
+      'isFolded': isFolded,
+      'isStreaming': isStreaming,
+      'isSearching':
+          context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
+          null,
       'body': body,
       'rawText': body,
     };
@@ -219,19 +232,43 @@ class ChatDialogueMessage extends StatelessWidget {
     }
     final session = scope.readSession();
     final turnId = sourceMessageId;
-    if (session == null || turnId == null || isUser || isHidden ||
-        isFolded || isStreaming) {
+    if (session == null || isUser || isHidden || isFolded || isStreaming) {
       return data;
+    }
+    if (turnId == null) {
+      final opening = session.messageStream.opening;
+      final recordId = sourceRecordId;
+      if (opening == null || recordId == null || opening.id != recordId ||
+          opening.hidden ||
+          session.openingVisibility != ChatMessageVisibility.visible) {
+        return data;
+      }
+      final candidateId = opening.candidateIdAt(opening.swipeId);
+      if (candidateId == null) return data;
+      return {
+        ...data,
+        'rawText': opening.mes,
+        'sourceMessageId': opening.id,
+        'sourceSwipeIndex': opening.swipeId,
+        'sourceCandidateId': candidateId,
+        'sourceSessionRevision': session.revision,
+        'isOpening': true,
+      };
     }
     final stream = session.messageStream;
     final link = stream.turnLinks.where((item) => item.state.id == turnId)
         .firstOrNull;
-    if (link == null) return data;
-    final record = stream.messageAt(stream.indexOfId(link.assistantMessageId));
-    if (record == null || record.hidden) return data;
+    final record = link == null
+        ? null
+        : stream.messageAt(stream.indexOfId(link.assistantMessageId));
+    if (record == null || record.hidden || record.id != sourceRecordId) {
+      return data;
+    }
     final swipeId = record.swipeId;
     final candidateId = record.candidateIdAt(swipeId);
-    if (candidateId == null) return data;
+    if (candidateId == null || swipeId != sourceSwipeIndex) {
+      return data;
+    }
     return {
       ...data,
       'rawText': record.mes,
@@ -250,7 +287,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final searching =
         context.dependOnInheritedWidgetOfExactType<ChatSearchModeScope>() !=
         null;
-    final pluginContext = _pluginContext(context);
+    final pluginData = buildPluginContext(context);
     final userBubble = isUser && !novel;
     final style = nyx.layoutMode == NyxLayoutMode.bubble
         ? CustomStyleScope.maybeOf(context)?.style
@@ -389,6 +426,12 @@ class ChatDialogueMessage extends StatelessWidget {
                         color: nyx.text,
                       ),
                     ),
+                  ),
+                if (hasInlineCardSlot &&
+                    !isHidden && !isFolded && !isStreaming && !searching)
+                  PluginSlotHost(
+                    slot: PluginSlotId.messageInlineCard,
+                    contextData: pluginData,
                   ),
               ],
             ),
@@ -639,13 +682,13 @@ class ChatDialogueMessage extends StatelessWidget {
                             ?quickActions,
                             PluginSlotHost(
                               slot: PluginSlotId.messageActionMenu,
-                              contextData: pluginContext,
+                              contextData: pluginData,
                             ),
                           ],
                         ),
                       PluginSlotHost(
                         slot: PluginSlotId.messageAfterContent,
-                        contextData: pluginContext,
+                        contextData: pluginData,
                       ),
                     ],
                   ),

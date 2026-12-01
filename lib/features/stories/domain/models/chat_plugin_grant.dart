@@ -18,12 +18,13 @@ final class ChatPluginGrant {
   static final _reservedPattern = RegExp(
     r'^(con|prn|aux|nul|com[1-9]|lpt[1-9])$',
   );
-  // Only capabilities implemented by the v1 local runtime may be granted.
+  // 当前会话支持的插件能力，包括 NyxCard 声明式规则执行。
   static const supportedCapabilities = {
     'storage.local',
     'ui.render',
     'chat.read',
     'chat.generate',
+    'card.rules',
   };
   static bool validId(String value) =>
       _idPattern.stringMatch(value) == value &&

@@ -10,8 +10,7 @@ abstract interface class NyxPluginPromptLedgerPorts {
 }
 
 final class PluginPromptInjectionLedger {
-  PluginPromptInjectionLedger({required String sessionId})
-    : _sessionId = sessionId;
+  PluginPromptInjectionLedger({required this._sessionId});
 
   static const maxContributions = 128;
   static const maxBytes = 256 * 1024;
@@ -19,8 +18,12 @@ final class PluginPromptInjectionLedger {
   final String _sessionId;
   // 两个命名空间独立排序，共享会话额度；同键的两种片段可以并存。
   final _structured =
-      Map<NyxPluginAccess, Map<String, _PromptEntry<NyxPromptInjection>>>.identity();
-  final _legacy = Map<NyxPluginAccess, Map<String, _PromptEntry<String>>>.identity();
+      Map<
+        NyxPluginAccess,
+        Map<String, _PromptEntry<NyxPromptInjection>>
+      >.identity();
+  final _legacy =
+      Map<NyxPluginAccess, Map<String, _PromptEntry<String>>>.identity();
 
   void inject(NyxPluginAccess access, NyxPromptInjection injection) {
     _requireCurrent(access);
