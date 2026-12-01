@@ -92,7 +92,7 @@ void main() {
         '<link rel="stylesheet" href="$compatibilityAssetOrigin/assets/style.css">'
             '<link rel="stylesheet" href="./style.css">'
             '<link rel="stylesheet" href="$compatibilityAssetOrigin/assets/missing.css">',
-        '<script src="https://remote.invalid/private-library.js"></script>'
+        '<script src="https://remote.example/private-library.js"></script>'
             '<script src="file:///secret/code.js"></script>',
       ]),
       assets: assets,
@@ -134,7 +134,7 @@ void main() {
             'name': 'private-folder',
             'enabled': false,
             'scripts': [
-              _script('b', content: "import 'https://remote.invalid/b.js';"),
+              _script('b', content: "import 'https://remote.example/b.js';"),
             ],
           },
           _script('c', enabled: false),
@@ -195,7 +195,7 @@ void main() {
       ]) {
         final report = await inspectChatCardDependencies(
           projection: _projection([
-            '<script src="https://remote.invalid/a.js"></script>',
+            '<script src="https://remote.example/a.js"></script>',
           ]),
           assets: CompatibilityAssets(),
           character: _imported,

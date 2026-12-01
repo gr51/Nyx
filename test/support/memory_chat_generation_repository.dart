@@ -3,11 +3,13 @@ import 'dart:async';
 
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 
-final class MemoryChatGenerationRepository implements ChatGenerationRepository {
+final class MemoryChatGenerationRepository
+    implements ChatGenerationRepository, PluginModelGenerationPort {
   final List<MemoryChatGeneration> calls = [];
 
   @override
@@ -24,6 +26,19 @@ final class MemoryChatGenerationRepository implements ChatGenerationRepository {
     calls.add(call);
     return call;
   }
+
+  /// 插件入口复用同一调用记录；配额结算由真实 HTTP 仓库负责。
+  @override
+  ChatGeneration generateForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => generate(
+    connection: connection,
+    messages: messages,
+    sampling: sampling,
+  );
 
   Future<void> dispose() async {
     for (final call in calls) {

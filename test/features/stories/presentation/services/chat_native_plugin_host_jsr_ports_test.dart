@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
@@ -164,7 +165,16 @@ void main() {
     final previewRequest = fixture.model.capturePromptPreview()!;
     final preview = await fixture.model.previewCurrentRequest(previewRequest);
     expect(preview!.requestText, contains('先检查当前战斗状态'));
-    expect(await plugin.prompt.listInjections(), contains(injection));
+    // 账本每次注册都会重建实例，按字段核对而非对象身份。
+    final listed = (await plugin.prompt.listInjections()).singleWhere(
+      (item) => item.key == injection.key,
+    );
+    expect(listed.content, injection.content);
+    expect(listed.role, injection.role);
+    expect(listed.position, injection.position);
+    expect(listed.depth, injection.depth);
+    expect(listed.order, injection.order);
+    expect(listed.ephemeral, injection.ephemeral);
     expect(fixture.host.activePromptInjections(), hasLength(4));
 
     expect(fixture.model.send('现在怎么办？'), isTrue);
@@ -350,29 +360,51 @@ void main() {
     ]);
   });
 
-  testWidgets('权限不足时各可选端口拒绝访问', (tester) async {
-    final fixture = await _mount(tester, permissions: const {'chat.read'});
+  testWidgets('安装即授予清单声明的全部权限，各可选端口均可使用', (tester) async {
+    // 权限不再逐项校验：仅声明 chat.read 时其余端口仍按安装授权正常执行。
+    final fixture = await _mount(
+      tester,
+      permissions: const {'chat.read'},
+      resources: MemoryResourceCatalogRepository(),
+    );
     await fixture.host.start();
     final plugin = fixture.plugin();
-    await expectLater(
-      plugin.variables.readScope(NyxVariableScope.chat),
-      throwsA(anything),
+    await plugin.variables.patchScope(NyxVariableScope.chat, {'granted': true});
+    expect(await plugin.variables.readScope(NyxVariableScope.chat), {
+      'granted': true,
+    });
+    await plugin.chat.setMessageHidden('msg-opening', true);
+    expect(
+      (await plugin.chat.readMessages())
+          .singleWhere((message) => message.id == 'msg-opening')
+          .hidden,
+      isTrue,
     );
-    await expectLater(
-      plugin.chat.setMessageHidden('msg-opening', true),
-      throwsA(anything),
+    await plugin.prompt.inject(
+      NyxPromptInjection(key: 'granted', content: '安装即授予'),
     );
-    await expectLater(
-      plugin.prompt.inject(NyxPromptInjection(key: 'denied', content: '拒绝')),
-      throwsA(anything),
+    expect(
+      fixture.host.activePromptInjections().map((item) => item.key),
+      contains('granted'),
     );
-    await expectLater(() => plugin.resources.read(), throwsA(anything));
-    await expectLater(
-      () => plugin.generation.requestRaw(NyxRawGenerationRequest()),
-      throwsA(anything),
-    );
-    expect(fixture.generation.calls, isEmpty);
-    expect(fixture.host.activePromptInjections(), isEmpty);
+    expect((await plugin.resources.read()).worldbookEntries, isEmpty);
+    await tester.runAsync(() async {
+      final pending = plugin.generation.requestRaw(
+        NyxRawGenerationRequest(
+          messages: const [
+            NyxPluginMessage(id: 'granted', role: 'user', text: '权限'),
+          ],
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+      fixture.generation.calls.single
+        ..text('已授予')
+        ..finish();
+      expect(
+        await pending.timeout(const Duration(seconds: 3)),
+        '已授予',
+      );
+    });
   });
 
   testWidgets('接受回合持久化期间撤销提示租约，不携带旧注入发出付费请求', (tester) async {
@@ -632,13 +664,14 @@ _mount(
   },
 }) async {
   final sessions = MemoryChatSessionRepository();
+  // 会话策略默认逐次确认；raw 生成用例直接验证可信档位下的链路与回收。
   sessions.records['session-jsr'] = storageSnapshot(
     id: 'session-jsr',
     draft: '现在怎么办？',
     character: characters == null
         ? null
         : storageCharacter().withSource(TestCharacterSource.imported),
-  );
+  ).copyWith(pluginGenerationMode: PluginGenerationMode.trusted);
   sessions.records['session-other'] = storageSnapshot(id: 'session-other');
   final generation = MemoryChatGenerationRepository();
   final connections = MemoryModelConnectionRepository()
