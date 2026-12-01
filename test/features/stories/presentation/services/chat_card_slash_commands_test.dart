@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_slash_commands.dart';
+import 'package:nyx/features/stories/data/services/chat_card_slash_commands.dart';
 
 Matcher _error(ChatCardSlashError code) =>
     isA<ChatCardSlashException>().having((error) => error.code, 'code', code);

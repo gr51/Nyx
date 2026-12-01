@@ -1,7 +1,7 @@
 // 验证阅读层不暴露整页源码，也不修改用户原文和普通代码示例。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/features/stories/presentation/services/chat_readable_preview.dart';
+import 'package:nyx/features/stories/data/services/chat_readable_preview.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_markdown_body.dart';
 
 void main() {

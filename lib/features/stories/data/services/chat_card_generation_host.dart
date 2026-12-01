@@ -8,8 +8,8 @@ import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/services/chat_generation_prompt_planner.dart';
-import '../view_models/chat_session_settings_token.dart';
-import '../view_models/chat_view_model.dart';
+import '../../presentation/view_models/chat_session_settings_token.dart';
+import '../../presentation/view_models/chat_view_model.dart';
 
 enum ChatCardGenerationHostError { invalid, unavailable, busy, denied, revoked }
 

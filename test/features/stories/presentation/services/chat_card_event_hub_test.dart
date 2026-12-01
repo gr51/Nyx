@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_hub.dart';
+import 'package:nyx/features/stories/data/services/chat_card_event_hub.dart';
 
 Matcher _error(ChatCardEventError code) =>
     isA<ChatCardEventException>().having((error) => error.code, 'code', code);

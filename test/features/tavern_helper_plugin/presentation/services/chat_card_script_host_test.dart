@@ -16,7 +16,7 @@ import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/services/chat_card_script_host.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_generation_host.dart';
+import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';

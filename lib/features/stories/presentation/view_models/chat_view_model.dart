@@ -128,8 +128,8 @@ import 'chat_persona_binding.dart';
 import 'chat_session_catalog.dart';
 import 'chat_session_persistence.dart';
 import 'chat_session_settings_token.dart';
-import '../services/chat_opening_preparation.dart';
-import '../services/chat_table_extraction_source.dart';
+import '../../data/services/chat_opening_preparation.dart';
+import '../../data/services/chat_table_extraction_source.dart';
 import '../services/chat_auto_summary_scheduler.dart';
 
 part 'chat_card_generation_authorization.dart';

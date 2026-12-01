@@ -7,7 +7,7 @@ import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
-import '../services/chat_readable_preview.dart';
+import '../../data/services/chat_readable_preview.dart';
 import 'chat_compatibility_surface.dart';
 import 'chat_reasoning_panel.dart';
 import 'galgame_dialogue_box.dart';

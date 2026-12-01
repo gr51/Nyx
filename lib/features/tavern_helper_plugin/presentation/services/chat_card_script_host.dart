@@ -33,11 +33,11 @@ import 'package:nyx/features/stories/domain/models/variable_address.dart';
 import 'package:nyx/features/stories/domain/models/variable_values.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_session_settings_token.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_adapter.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_hub.dart'
+import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
+import 'package:nyx/features/stories/data/services/chat_card_event_hub.dart'
     show ChatCardEventError, ChatCardEventException, ChatCardEventReport;
-import 'package:nyx/features/stories/presentation/services/chat_card_generation_host.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_slash_commands.dart';
+import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
+import 'package:nyx/features/stories/data/services/chat_card_slash_commands.dart';
 import 'chat_card_worldbook_patch.dart';
 import 'chat_card_worldbook_reader.dart';
 

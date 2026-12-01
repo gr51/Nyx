@@ -19,12 +19,12 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_compatibility_bridge.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_generation_host.dart';
+import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_adapter.dart';
+import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
 import '../services/chat_card_script_host.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';

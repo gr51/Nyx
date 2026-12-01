@@ -3,8 +3,8 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_script_lease.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_adapter.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_event_hub.dart';
+import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
+import 'package:nyx/features/stories/data/services/chat_card_event_hub.dart';
 
 void main() {
   test(

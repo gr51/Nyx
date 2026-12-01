@@ -6,7 +6,7 @@ import 'package:nyx/features/library/presentation/widgets/character_portrait.dar
 
 import '../../domain/models/chat_session.dart';
 import 'chat_session_save_status.dart';
-import '../services/chat_readable_preview.dart';
+import '../../data/services/chat_readable_preview.dart';
 
 class ChatHistoryTile extends StatelessWidget {
   const ChatHistoryTile({

@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/library/domain/services/character_script_inventory.dart';
-import 'package:nyx/features/stories/presentation/services/chat_card_background_scripts.dart';
+import 'package:nyx/features/stories/data/services/chat_card_background_scripts.dart';
 
 Map<String, Object?> _script(
   String id, {

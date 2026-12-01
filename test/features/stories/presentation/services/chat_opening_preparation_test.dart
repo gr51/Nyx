@@ -12,7 +12,7 @@ import 'package:nyx/features/stories/data/services/chat_session_mapper.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/services/chat_opening_origin.dart';
-import 'package:nyx/features/stories/presentation/services/chat_opening_preparation.dart';
+import 'package:nyx/features/stories/data/services/chat_opening_preparation.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
