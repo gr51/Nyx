@@ -112,14 +112,14 @@ ChatSessionSnapshot decode(Map<String, dynamic> d, {bool recover=false}) => Chat
 Matcher failure(ChatSessionFailureKind kind) => throwsA(isA<ChatSessionFailure>().having((e)=>e.kind,'kind',kind));
 void main() {
   for (var v=1;v<=15;v++) {
-    test('legacy v$v reads and writes strict v18 with stable IDs', () {
+    test('legacy v$v reads and writes the current version with stable IDs', () {
       final d=legacy(v); final a=decode(d); final b=decode(d);
       expect((d['character'] as Map).containsKey('hasEmbeddedScripts'), isFalse);
       expect(a.character.hasEmbeddedScripts, isFalse);
       expect(a.turns.single.assistantText,'合成回复');
       expect(a.messageStream.messages.map((m)=>m.id),b.messageStream.messages.map((m)=>m.id));
       final encoded=ChatSessionMapper.encode(a);
-      expect(encoded['version'],18); expect(encoded.containsKey('turns'),isFalse);
+      expect(encoded['version'],ChatSessionMapper.currentVersion); expect(encoded.containsKey('turns'),isFalse);
       expect(encoded.containsKey('opening'),isFalse);
       final result=decode(copy(encoded));
       expect(result.turns.single.id,'turn-1'); expect(result.opening,a.opening);
@@ -133,7 +133,7 @@ void main() {
       expect(() => decode(d), failure(ChatSessionFailureKind.invalidRecord));
     });
   }
-  test('v16 maps replies into swipes and writes v18 reversibly', () {
+  test('v16 maps replies into swipes and writes the current version reversibly', () {
     final d=v16(); final s=decode(d); final m=s.messageStream.messages.last;
     expect((d['character'] as Map).containsKey('hasEmbeddedScripts'), isFalse);
     expect(s.character.hasEmbeddedScripts, isFalse);
@@ -142,7 +142,7 @@ void main() {
     expect(s.turns.single.userVisibility,ChatMessageVisibility.folded);
     expect(m.variables, [{}, {}]);
     final encoded = ChatSessionMapper.encode(s);
-    expect(encoded['version'], 18);
+    expect(encoded['version'], ChatSessionMapper.currentVersion);
     expect(ChatSessionMapper.encode(decode(copy(encoded))), encoded);
   });
   test('v16 rejects the v17 optional script marker', () {

@@ -207,8 +207,10 @@ void main() {
     final snapshot = _decode([{'mes': 'same', 'swipes': ['same', 'same'],
       'swipe_id': 1, 'variables': [{'slot': 0}, {'slot': 1}]}]);
     final original = snapshot.messageStream.messages.single;
+    // 未传身份的记录会按位置物化出源槽 0 的身份，因此用无法证明来源的身份。
     final shortened = ChatMessageRecord(id: original.id, role: original.role,
       name: original.name, hidden: original.hidden, mes: original.mes,
+      candidateIds: const ['candidate-unproven'],
       createdAt: original.createdAt, extra: original.extra);
     expect(() => _rows(_records(snapshot, [shortened])), throwsA(
       isA<ChatTransferFailure>().having((failure) => failure.issue, 'issue',

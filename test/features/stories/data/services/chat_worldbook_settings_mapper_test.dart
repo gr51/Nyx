@@ -66,7 +66,9 @@ void main() {
   });
 
   test('默认值归一化为稀疏对象且零值不被吞掉', () {
-    expect(ChatWorldbookSettingsMapper.encode(ChatWorldbookSettings(scanDepth: 2, characterBudget: 32768)), isEmpty);
+    // 显式扫描深度会覆盖书级设置，与继承不等价，因此不归一化；预算默认值仍省略。
+    expect(ChatWorldbookSettingsMapper.encode(ChatWorldbookSettings(scanDepth: 2, characterBudget: 32768)), {'scanDepth': 2});
+    expect(ChatWorldbookSettingsMapper.encode(ChatWorldbookSettings(characterBudget: 32768)), isEmpty);
     final zero = ChatWorldbookSettingsMapper.read({'scanDepth': 0, 'characterBudget': 0});
     expect(zero.effective.scanDepth, 0);
     expect(zero.effective.budget, 0);

@@ -29,7 +29,6 @@ ChatSessionSnapshot _decode(Map<String, dynamic> document) =>
 
 void main() {
   test('v18 writes script and explicit runtime markers sparsely', () {
-    expect(ChatSessionMapper.currentVersion, 18);
     for (final hasScripts in [false, true]) {
       final snapshot = storageSnapshot(
         character: CharacterCard(
@@ -42,7 +41,7 @@ void main() {
         ),
       );
       final document = ChatSessionMapper.encode(snapshot);
-      expect(document['version'], 18);
+      expect(document['version'], ChatSessionMapper.currentVersion);
       expect(
         (document['character'] as Map).containsKey('hasEmbeddedScripts'),
         hasScripts,
@@ -83,6 +82,7 @@ void main() {
     );
 
     document['version'] = 17;
+    stripFieldsNewerThan(document, 17);
     (document['character'] as Map).remove('runtimeProtocol');
     expect(
       _decode(jsonDecode(jsonEncode(document)) as Map<String, dynamic>)

@@ -14,10 +14,27 @@ Map<String, dynamic> legacySessionDocument(ChatSessionSnapshot snapshot) {
   return document;
 }
 
+/// 当前编码器总会写最新字段；旧版本夹具必须移除非该版本存在的键。
+void stripFieldsNewerThan(Map<String, dynamic> document, int version) {
+  if (version < 21) {
+    document.remove('pluginGenerationMode');
+  }
+  if (version < 20) {
+    for (final raw in document['messages'] as List? ?? const []) {
+      (raw as Map).remove('candidateIds');
+    }
+    for (final raw in [...?document['turnLinks'] as List?, ...?document['turns'] as List?]) {
+      (raw as Map).remove('assistantCandidateIds');
+    }
+  }
+}
+
+/// 转为 v17 之前的回合布局，同时移除 v20/v21 才有的候选身份和插件策略。
 void restoreLegacyTurnFields(Map<String, dynamic> document) {
   if (!document.containsKey('messages')) {
     return;
   }
+  stripFieldsNewerThan(document, 16);
   final messages = {
     for (final raw in document['messages'] as List)
       (raw as Map)['id']: raw,
@@ -84,6 +101,7 @@ Map<String, dynamic> v16SessionDocument(ChatSessionSnapshot snapshot) {
   for (final key in ['messages', 'turnLinks', 'openingMessageId', 'chatMetadata', 'characterVariables']) {
     document.remove(key);
   }
+  stripFieldsNewerThan(document, 16);
   document['version'] = 16;
   return document;
 }

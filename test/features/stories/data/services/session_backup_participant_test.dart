@@ -29,7 +29,6 @@ void main() {
         ],
       );
       final bytes = ChatSessionMapper.encodeBytes(snapshot);
-      expect(ChatSessionMapper.currentVersion, 18);
       final decoded = ChatSessionMapper.decode(
         bytes,
         fileId: snapshot.id,
