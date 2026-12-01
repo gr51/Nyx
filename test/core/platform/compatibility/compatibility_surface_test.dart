@@ -1,5 +1,6 @@
 // 验证兼容面的会话租约、原生命令和可撤销的脚本请求。
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,13 +8,191 @@ import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
+import 'package:nyx/core/platform/generated/web_host.g.dart' as web_host;
+
+const _viewSuffix = '.23';
+const _controlPrefix = 'dev.flutter.pigeon.nyx.NyxWebHostControlApi.';
+const _eventChannelName =
+    'dev.flutter.pigeon.nyx.NyxWebHostEventChannelApi.events.23';
+const _controlMethods = [
+  'getCapabilities',
+  'start',
+  'stop',
+  'syncProjection',
+  'syncScriptState',
+  'setBackgroundScriptsActive',
+  'dispatchScriptEvent',
+  'rebuildFrame',
+  'destroyFrame',
+  'setViewportHeight',
+  'measureFrame',
+  'completeScriptRequest',
+  'cancelScriptRequest',
+];
+
+// 原生只在通过校验的作者文档中发起脚本请求，URL 必须携带真实帧路径。
+const scriptDocumentUrl =
+    'https://aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.invalid/frame/message-1/3';
+const otherScriptDocumentUrl =
+    'https://bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.invalid/frame/message-1/3';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('$compatibilitySurfaceViewType/23');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const document = '<html><head></head><body>offline</body></html>';
+
+  var controlCalls = <(String, List<Object?>)>[];
+  Future<Object?> Function(String method, List<Object?> arguments)?
+  controlOverride;
+  web_host.WebHostStartRequest? lastStart;
+  var nextRequestId = 0;
+
+  web_host.WebHostScopeMessage scopeOf(List<Object?> arguments) {
+    final first = arguments.first;
+    return switch (first) {
+      final web_host.WebHostScopeMessage scope => scope,
+      final web_host.WebHostStartRequest request => request.scope,
+      final web_host.WebHostProjectionRequest request => request.scope,
+      final web_host.WebHostScriptReplyMessage reply => reply.scope,
+      final web_host.WebHostScriptCancellationRequest request => request.scope,
+      _ => throw ArgumentError.value(first),
+    };
+  }
+
+  web_host.WebHostCommandResult accepted(List<Object?> arguments) =>
+      web_host.WebHostCommandResult(
+        scope: scopeOf(arguments),
+        outcome: web_host.WebHostCommandOutcome.accepted,
+      );
+
+  Object? acceptedReply(List<Object?> arguments) => <Object?>[
+    accepted(arguments),
+  ];
+
+  Object? rejectedReply(
+    List<Object?> arguments,
+    web_host.WebHostFailureCode code,
+  ) => <Object?>[
+    web_host.WebHostCommandResult(
+      scope: scopeOf(arguments),
+      outcome: web_host.WebHostCommandOutcome.rejected,
+      failure: web_host.WebHostFailureMessage(code: code),
+    ),
+  ];
+
+  Object? measuredReply(
+    List<Object?> arguments, {
+    required double height,
+    required double viewportHeight,
+  }) => <Object?>[
+    web_host.WebHostFrameMeasurementResult(
+      result: accepted(arguments),
+      height: height,
+      viewportHeight: viewportHeight,
+    ),
+  ];
+
+  void settleScript(web_host.WebHostScriptReplyMessage reply) {
+    final pending = _pendingScripts.remove(reply.request.requestLeaseId);
+    if (pending == null) return;
+    if (reply.outcome == web_host.WebHostReplyOutcome.completed) {
+      final raw = reply.resultJson;
+      pending.complete(raw == null ? null : jsonDecode(raw));
+      return;
+    }
+    pending.completeError(PlatformException(code: _failureCode(reply.failure)));
+  }
+
+  Object? defaultReply(String method, List<Object?> arguments) {
+    if (method == 'getCapabilities') {
+      return <Object?>[
+        web_host.WebHostCapabilitiesMessage(backgroundScriptProtocol: 0),
+      ];
+    }
+    if (method == 'completeScriptRequest') {
+      final reply = arguments.first! as web_host.WebHostScriptReplyMessage;
+      settleScript(reply);
+      return acceptedReply([reply.scope]);
+    }
+    if (method == 'cancelScriptRequest') {
+      final request =
+          arguments.first! as web_host.WebHostScriptCancellationRequest;
+      final pending = _pendingScripts.remove(request.request.requestLeaseId);
+      pending?.completeError(
+        PlatformException(code: _revocationCode(request.reason)),
+      );
+      return acceptedReply([request.scope]);
+    }
+    if (method == 'measureFrame') {
+      return measuredReply(arguments, height: 100, viewportHeight: 600);
+    }
+    return acceptedReply(arguments);
+  }
+
+  void installControlMocks() {
+    for (final method in _controlMethods) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          '$_controlPrefix$method$_viewSuffix',
+          web_host.NyxWebHostControlApi.pigeonChannelCodec,
+        ),
+        (message) async {
+          final arguments = (message as List<Object?>?) ?? const <Object?>[];
+          controlCalls.add((method, arguments));
+          if (method == 'start') {
+            lastStart = arguments.first! as web_host.WebHostStartRequest;
+          }
+          final reply = await controlOverride?.call(method, arguments);
+          return reply ?? defaultReply(method, arguments);
+        },
+      );
+    }
+  }
+
+  void clearControlMocks() {
+    for (final method in _controlMethods) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          '$_controlPrefix$method$_viewSuffix',
+          web_host.NyxWebHostControlApi.pigeonChannelCodec,
+        ),
+        null,
+      );
+    }
+  }
+
+  // 事件通道的 listen/cancel 走方法通道；事件本体由原生按入站消息投递。
+  void installEventChannel() {
+    messenger.setMockMethodCallHandler(
+      const MethodChannel(_eventChannelName, web_host.pigeonMethodCodec),
+      (_) async => null,
+    );
+  }
+
+  void mockHost([
+    Future<Object?> Function(String method, List<Object?> arguments)? override,
+  ]) {
+    controlCalls = [];
+    controlOverride = override;
+    lastStart = null;
+    nextRequestId = 0;
+    _pendingScripts.clear();
+    installEventChannel();
+    installControlMocks();
+  }
+
+  void clearMocks() {
+    controlCalls = [];
+    controlOverride = null;
+    lastStart = null;
+    _pendingScripts.clear();
+    messenger.setMockMethodCallHandler(
+      const MethodChannel(_eventChannelName, web_host.pigeonMethodCodec),
+      null,
+    );
+    clearControlMocks();
+  }
 
   CompatibilityProjection projection() => CompatibilityProjection(
     messages: [CompatibilityMessage(id: 'message-1', text: document)],
@@ -27,37 +206,113 @@ void main() {
     isCurrent: () => true,
   );
 
-  Future<dynamic> native(String method, Object arguments) async {
-    final response = Completer<ByteData?>();
-    await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(MethodCall(method, arguments)),
-      response.complete,
+  Map<String, Object?> scopeFields(web_host.WebHostScopeMessage scope) => {
+    'sessionId': scope.sessionId,
+    'epoch': scope.epoch,
+    'generation': scope.generation,
+  };
+
+  Map<String, Object?> startScope(web_host.WebHostStartRequest request) =>
+      scopeFields(request.scope);
+
+  Future<Object?> native(String method, Map<String, Object?> message) async {
+    final scope = web_host.WebHostScopeMessage(
+      sessionId: message['sessionId']! as String,
+      epoch: message['epoch']! as int,
+      generation: message['generation']! as int,
     );
-    final bytes = await response.future;
-    return bytes == null ? null : channel.codec.decodeEnvelope(bytes);
+    final kind = switch (method) {
+      'state' => web_host.WebHostEventKind.state,
+      'scriptRequest' => web_host.WebHostEventKind.scriptRequest,
+      'scriptRequestRevoked' => web_host.WebHostEventKind.scriptRequestRevoked,
+      _ => throw ArgumentError.value(method),
+    };
+    web_host.WebHostDocumentIdentity? documentIdentity;
+    web_host.WebHostScriptRequestIdentity? requestIdentity;
+    int? remainingTimeoutMs;
+    web_host.WebHostRevocationReason? revocationReason;
+    Completer<Object?>? pending;
+    if (kind != web_host.WebHostEventKind.state) {
+      final url = message['documentUrl']! as String;
+      documentIdentity = web_host.WebHostDocumentIdentity(
+        frameId: message['id']! as String,
+        documentUrl: url,
+        documentLeaseId: message['documentLeaseId']! as String,
+        revision: message['revision']! as int,
+        origin: Uri.parse(url).origin,
+        isMainFrame: false,
+      );
+      requestIdentity = web_host.WebHostScriptRequestIdentity(
+        document: documentIdentity,
+        requestId: message['requestId']! as int,
+        requestLeaseId: message['requestLeaseId']! as String,
+      );
+      final timeout = message['remainingTimeoutMs'];
+      if (timeout is int) remainingTimeoutMs = timeout;
+      if (kind == web_host.WebHostEventKind.scriptRequestRevoked) {
+        revocationReason = _revocationReason(message['reason'] as String?);
+      }
+    }
+    if (kind == web_host.WebHostEventKind.scriptRequest) {
+      // 原生只转发启动时协商过的脚本方法；不在列表内的调用直接拒绝。
+      final allowed =
+          lastStart?.enabledScriptMethods.contains(message['method']) ?? false;
+      if (!allowed) {
+        throw PlatformException(code: 'unavailable');
+      }
+      pending = Completer<Object?>();
+      // 事件可能早于调用方挂上 expectLater 就完成；先标记已处理，避免假未捕获错误。
+      pending.future.ignore();
+      _pendingScripts[message['requestLeaseId']! as String] = pending;
+    }
+    await messenger.handlePlatformMessage(
+      _eventChannelName,
+      web_host.pigeonMethodCodec.encodeSuccessEnvelope(
+        web_host.WebHostEventMessage(
+          scope: scope,
+          kind: kind,
+          payloadJson: jsonEncode(message),
+          document: documentIdentity,
+          request: requestIdentity,
+          remainingTimeoutMs: remainingTimeoutMs,
+          revocationReason: revocationReason,
+        ),
+      ),
+      (_) {},
+    );
+    if (pending != null) {
+      // 先让事件进入宿主处理器，调用方随后观察到的租约与回调已就绪。
+      await pumpEventQueue();
+      return pending.future;
+    }
+    await pumpEventQueue();
+    return null;
   }
 
   Map<String, Object?> scriptRequest({
-    int requestId = 1,
+    int? requestId,
     int revision = 1,
-    String url = 'ticket-1',
+    String url = scriptDocumentUrl,
     String documentLeaseId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-  }) => {
-    'sessionId': 'leased-script',
-    'epoch': 1,
-    'generation': 1,
-    'id': 'message-1',
-    'messageIndex': 3,
-    'selection': 0,
-    'documentUrl': url,
-    'revision': revision,
-    'requestId': requestId,
-    'requestLeaseId': requestId.toRadixString(16).padLeft(48, '0'),
-    'documentLeaseId': documentLeaseId,
-    'method': 'vars.set',
-    'params': <String, Object?>{},
-  };
+  }) {
+    final id = requestId ?? ++nextRequestId;
+    return {
+      'sessionId': 'leased-script',
+      'epoch': 1,
+      'generation': 1,
+      'id': 'message-1',
+      'messageIndex': 3,
+      'selection': 0,
+      'documentUrl': url,
+      'revision': revision,
+      'requestId': id,
+      'requestLeaseId': id.toRadixString(16).padLeft(48, '0'),
+      'documentLeaseId': documentLeaseId,
+      'method': 'vars.set',
+      'params': <String, Object?>{},
+      'remainingTimeoutMs': 29000,
+    };
+  }
 
   Future<void> readyScriptSurface(CompatibilitySurface host) async {
     expect(await host.attach(23), isTrue);
@@ -98,12 +353,12 @@ void main() {
     isA<PlatformException>().having((error) => error.code, 'code', code),
   );
 
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tearDown(clearMocks);
 
   test(
     'claims one surface per session and releases the lease on dispose',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async => true);
+      mockHost();
       final first = surface('session');
       final second = surface('session');
       expect(await first.attach(23), isTrue);
@@ -116,46 +371,51 @@ void main() {
   );
 
   test('scopes render commands and validates fake mirror responses', () async {
-    final calls = <MethodCall>[];
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      if (call.method == 'readFakeMirror') {
-        return {'mode': 'offline', 'counter': 1, 'messageCount': 1};
+    final starts = <web_host.WebHostStartRequest>[];
+    mockHost((method, arguments) async {
+      if (method == 'start') {
+        starts.add(arguments.first! as web_host.WebHostStartRequest);
       }
-      return true;
+      return null;
     });
     final host = surface('mirror-session');
     expect(await host.attach(23), isTrue);
-    final envelope = <String, Object>{
+    await native('state', {
       'sessionId': 'mirror-session',
       'epoch': 1,
       'generation': 1,
-    };
-    await native('state', {...envelope, 'state': 'ready'});
-    final start = calls.single.arguments as Map;
-    expect(start['sessionId'], 'mirror-session');
-    expect(start['frames'], [
-      {
-        'id': 'message-1',
-        'document': document,
-        'selection': 0,
-        'variables': '{}',
-      },
+      'state': 'ready',
+    });
+    final start = starts.single;
+    expect(start.scope.sessionId, 'mirror-session');
+    expect(start.frames, [
+      web_host.WebHostFrameMessage(
+        id: 'message-1',
+        document: document,
+        selection: 0,
+        variablesJson: '{}',
+      ),
     ]);
     expect(await host.destroyFrame('unknown'), isFalse);
     final mirror = await host.readFakeMirror('message-1');
     expect(mirror, isNull);
-    expect(calls.last.method, 'start');
+    expect(
+      controlCalls.map((call) => call.$1),
+      isNot(contains('destroyFrame')),
+    );
+    expect(controlCalls.last.$1, 'start');
     host.dispose();
   });
 
   test('stale generations invalidate delayed host results', () async {
     final pending = Completer<Object?>();
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'measureFrame') {
+    late List<Object?> measurementArguments;
+    mockHost((method, arguments) async {
+      if (method == 'measureFrame') {
+        measurementArguments = arguments;
         return pending.future;
       }
-      return true;
+      return null;
     });
     final host = surface('generation-session');
     expect(await host.attach(23), isTrue);
@@ -167,7 +427,9 @@ void main() {
     });
     final measurement = host.measureFrame('message-1');
     host.detach();
-    pending.complete({'height': 300, 'viewportHeight': 700});
+    pending.complete(
+      measuredReply(measurementArguments, height: 300, viewportHeight: 700),
+    );
     expect(await measurement, isNull);
     host.dispose();
   });
@@ -175,12 +437,17 @@ void main() {
   test(
     'unavailable channels and invalid native replies stay classified',
     () async {
+      clearMocks();
+      // 事件通道仍可订阅，但控制命令没有宿主实现。
+      installEventChannel();
       final unavailable = surface('unavailable-session');
       expect(await unavailable.attach(23), isFalse);
       expect(unavailable.failure, CompatibilityIssue.unavailable);
       unavailable.dispose();
 
-      messenger.setMockMethodCallHandler(channel, (_) async => 'unexpected');
+      mockHost(
+        (method, arguments) async => method == 'start' ? <Object?>[null] : null,
+      );
       final invalid = surface('invalid-session');
       expect(await invalid.attach(23), isFalse);
       expect(invalid.failure, CompatibilityIssue.failed);
@@ -189,25 +456,29 @@ void main() {
   );
 
   for (final (code, issue) in [
-    ('busy', CompatibilityIssue.busy),
-    ('unavailable', CompatibilityIssue.unavailable),
-    ('input_too_large', CompatibilityIssue.inputTooLarge),
-    ('invalid_input', CompatibilityIssue.invalidInput),
-    ('renderer_gone', CompatibilityIssue.rendererGone),
-    ('unknown', CompatibilityIssue.failed),
+    (web_host.WebHostFailureCode.busy, CompatibilityIssue.busy),
+    (web_host.WebHostFailureCode.unavailable, CompatibilityIssue.unavailable),
+    (
+      web_host.WebHostFailureCode.inputTooLarge,
+      CompatibilityIssue.inputTooLarge,
+    ),
+    (web_host.WebHostFailureCode.invalidInput, CompatibilityIssue.invalidInput),
+    (web_host.WebHostFailureCode.rendererGone, CompatibilityIssue.rendererGone),
+    (web_host.WebHostFailureCode.failed, CompatibilityIssue.failed),
   ]) {
     test(
-      'start error $code stays classified and can recover after detach',
+      'start error ${code.name} stays classified and can recover after detach',
       () async {
-        final host = surface('recover-$code');
+        final host = surface('recover-${code.name}');
         addTearDown(host.dispose);
-        messenger.setMockMethodCallHandler(channel, (_) async {
-          throw PlatformException(code: code, message: 'private document');
-        });
+        mockHost(
+          (method, arguments) async =>
+              method == 'start' ? rejectedReply(arguments, code) : null,
+        );
         expect(await host.attach(23), isFalse);
         expect(host.failure, issue);
         host.detach();
-        messenger.setMockMethodCallHandler(channel, (_) async => true);
+        mockHost();
         expect(await host.attach(23), isTrue);
         expect(host.failure, isNull);
       },
@@ -221,17 +492,21 @@ void main() {
       addTearDown(host.dispose);
       final entered = Completer<void>();
       final oldSync = Completer<Object?>();
-      final starts = <Map>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') starts.add(call.arguments as Map);
-        if (call.method == 'syncProjection') {
+      final starts = <web_host.WebHostStartRequest>[];
+      late List<Object?> syncArguments;
+      mockHost((method, arguments) async {
+        if (method == 'start') {
+          starts.add(arguments.first! as web_host.WebHostStartRequest);
+        }
+        if (method == 'syncProjection') {
+          syncArguments = arguments;
           entered.complete();
           return oldSync.future;
         }
-        return true;
+        return null;
       });
       expect(await host.attach(23), isTrue);
-      await native('state', {...starts.last, 'state': 'ready'});
+      await native('state', {...startScope(starts.last), 'state': 'ready'});
       final update = host.replaceProjection(
         CompatibilityProjection(
           messages: [
@@ -245,8 +520,10 @@ void main() {
       await entered.future;
       host.detach();
       expect(await host.attach(23), isTrue);
-      await native('state', {...starts.last, 'state': 'ready'});
-      oldSync.completeError(PlatformException(code: 'renderer_gone'));
+      await native('state', {...startScope(starts.last), 'state': 'ready'});
+      oldSync.complete(
+        rejectedReply(syncArguments, web_host.WebHostFailureCode.rendererGone),
+      );
       expect(await update, isFalse);
       expect(host.state.value, CompatibilitySurfaceState.ready);
       expect(host.failure, isNull);
@@ -260,19 +537,23 @@ void main() {
       addTearDown(host.dispose);
       final entered = Completer<void>();
       final oldStart = Completer<Object?>();
+      late List<Object?> firstArguments;
       var starts = 0;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start' && starts++ == 0) {
+      mockHost((method, arguments) async {
+        if (method == 'start' && starts++ == 0) {
+          firstArguments = arguments;
           entered.complete();
           return oldStart.future;
         }
-        return true;
+        return null;
       });
       final first = host.attach(23);
       await entered.future;
       host.detach();
       expect(await host.attach(23), isTrue);
-      oldStart.completeError(PlatformException(code: 'failed'));
+      oldStart.complete(
+        rejectedReply(firstArguments, web_host.WebHostFailureCode.failed),
+      );
       expect(await first, isFalse);
       expect(host.state.value, CompatibilitySurfaceState.loading);
       expect(host.failure, isNull);
@@ -285,10 +566,12 @@ void main() {
       final entered = Completer<void>();
       final reply = Completer<Object?>();
       late bool Function() requestCurrent;
-      late Map scope;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') scope = call.arguments as Map;
-        return true;
+      late web_host.WebHostStartRequest startRequest;
+      mockHost((method, arguments) async {
+        if (method == 'start') {
+          startRequest = arguments.first! as web_host.WebHostStartRequest;
+        }
+        return null;
       });
       final host = CompatibilitySurface(
         sessionId: 'script-session',
@@ -307,7 +590,7 @@ void main() {
         buildBridgeScript: () => 'void 0;',
         onScriptRequest: (frame, documentId, method, params, current) async {
           expect(frame.messageIndex, 3);
-          expect(documentId, 'ticket-1');
+          expect(documentId, scriptDocumentUrl);
           expect(method, 'vars.set');
           expect(params, {'expectedRevision': 2});
           expect(current(), isTrue);
@@ -318,15 +601,19 @@ void main() {
       );
       addTearDown(host.dispose);
       expect(await host.attach(23), isTrue);
-      expect(scope['scriptsEnabled'], isTrue);
-      expect(scope['bridgeScript'], 'void 0;');
+      expect(startRequest.bridgeScript, 'void 0;');
+      expect(startRequest.enabledScriptMethods, contains('vars.set'));
       final request = {
         ...scriptRequest(),
         'sessionId': 'script-session',
         'params': {'expectedRevision': 2},
       };
       await expectLater(
-        native('scriptRequest', {...request, 'messageIndex': 2}),
+        native('scriptRequest', {
+          ...scriptRequest(requestId: 99),
+          'sessionId': 'script-session',
+          'messageIndex': 2,
+        }),
         throwsA(isA<PlatformException>()),
       );
       final pending = native('scriptRequest', request);
@@ -340,7 +627,7 @@ void main() {
   );
 
   test('only an exact native timeout revokes a pending host request', () async {
-    messenger.setMockMethodCallHandler(channel, (_) async => true);
+    mockHost();
     final entered = Completer<CompatibilityScriptLease>();
     final reply = Completer<Object?>();
     final host = leasedSurface((_, _, _, _, lease) {
@@ -360,12 +647,10 @@ void main() {
       ('generation', 2),
       ('id', 'different'),
       ('revision', 2),
-      ('documentUrl', 'other-ticket'),
+      ('documentUrl', otherScriptDocumentUrl),
       ('requestId', 2),
-      ('requestId', 1.0),
       ('requestLeaseId', '1'.padLeft(48, '1')),
       ('documentLeaseId', 'b'.padLeft(48, 'b')),
-      ('reason', 'fake'),
     ]) {
       await native('scriptRequestRevoked', {
         ...request,
@@ -383,9 +668,13 @@ void main() {
 
   test('rebuild retires the old document at the same revision', () async {
     final rebuildAck = Completer<Object?>();
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'rebuildFrame') return rebuildAck.future;
-      return true;
+    late List<Object?> rebuildArguments;
+    mockHost((method, arguments) async {
+      if (method == 'rebuildFrame') {
+        rebuildArguments = arguments;
+        return rebuildAck.future;
+      }
+      return null;
     });
     final leases = <CompatibilityScriptLease>[];
     final replies = <Completer<Object?>>[];
@@ -401,26 +690,35 @@ void main() {
       native('scriptRequest', old),
       scriptError('stale'),
     );
+    await pumpEventQueue();
     expect(leases.single.isCurrent(), isTrue);
     final rebuild = host.rebuildFrame('message-1');
     expect(leases.single.isCurrent(), isFalse);
     await revoked; // 原生命令和旧宿主任务尚未结束。
     final next = scriptRequest(
       requestId: 4,
-      url: 'ticket-2',
+      url: otherScriptDocumentUrl,
       documentLeaseId: 'b'.padLeft(48, 'b'),
     );
     await expectLater(
-      native('scriptRequest', {...next, 'requestId': 2}),
+      native(
+        'scriptRequest',
+        scriptRequest(
+          requestId: 2,
+          url: otherScriptDocumentUrl,
+          documentLeaseId: 'b'.padLeft(48, 'b'),
+        ),
+      ),
       scriptError('stale'),
     );
-    rebuildAck.complete(true);
+    rebuildAck.complete(acceptedReply(rebuildArguments));
     expect(await rebuild, isTrue);
     await expectLater(
       native('scriptRequest', {...old, 'requestId': 3}),
       scriptError('stale'),
     );
     final result = native('scriptRequest', next);
+    await pumpEventQueue();
     expect(leases, hasLength(2));
     await native('scriptRequestRevoked', {
       ...old,
@@ -441,11 +739,18 @@ void main() {
       final oldAck = Completer<Object?>();
       final newAck = Completer<Object?>();
       var rebuilds = 0;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'rebuildFrame') {
-          return rebuilds++ == 0 ? oldAck.future : newAck.future;
+      late List<Object?> oldArguments;
+      late List<Object?> newArguments;
+      mockHost((method, arguments) async {
+        if (method == 'rebuildFrame') {
+          if (rebuilds++ == 0) {
+            oldArguments = arguments;
+            return oldAck.future;
+          }
+          newArguments = arguments;
+          return newAck.future;
         }
-        return true;
+        return null;
       });
       final reply = Completer<Object?>();
       late CompatibilityScriptLease lease;
@@ -458,6 +763,7 @@ void main() {
         native('scriptRequest', scriptRequest()),
         scriptError('stale'),
       );
+      await pumpEventQueue();
       expect(await host.replaceProjection(scriptProjection()), isTrue);
       expect(lease.isCurrent(), isTrue);
       expect(
@@ -478,19 +784,19 @@ void main() {
         isTrue,
       );
       final newRebuild = host.rebuildFrame('message-1');
-      oldAck.complete(true);
+      oldAck.complete(acceptedReply(oldArguments));
       expect(await oldRebuild, isFalse);
       await expectLater(
         native('scriptRequest', scriptRequest(requestId: 2, revision: 3)),
         scriptError('stale'),
       );
-      newAck.complete(true);
+      newAck.complete(acceptedReply(newArguments));
       expect(await newRebuild, isTrue);
     },
   );
 
   test('destroy closes admission until a document is rebuilt', () async {
-    messenger.setMockMethodCallHandler(channel, (_) async => true);
+    mockHost();
     final reply = Completer<Object?>();
     late CompatibilityScriptLease lease;
     final host = leasedSurface((_, _, _, _, value) {
@@ -502,6 +808,7 @@ void main() {
       native('scriptRequest', scriptRequest()),
       scriptError('stale'),
     );
+    await pumpEventQueue();
     expect(await host.destroyFrame('message-1'), isTrue);
     expect(await lease.ended, CompatibilityScriptRevocation.stale);
     await pending;
@@ -517,7 +824,7 @@ void main() {
     (true, CompatibilityScriptRevocation.closed),
   ]) {
     test('surface ${reason.name} revokes before host completion', () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       final reply = Completer<Object?>();
       late CompatibilityScriptLease lease;
       final host = leasedSurface((_, _, _, _, value) {
@@ -530,10 +837,15 @@ void main() {
         native('scriptRequest', request),
         scriptError(reason.name),
       );
+      await pumpEventQueue();
       if (terminate) {
         host.dispose();
       } else {
-        await native('state', {...request, 'state': 'failed'});
+        await native('state', {
+          ...request,
+          'state': 'failed',
+          'reason': 'unavailable',
+        });
       }
       expect(await lease.ended, reason);
       await pending;
@@ -544,7 +856,7 @@ void main() {
   test(
     'generation, slash and cancellation are unavailable by default',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       var calls = 0;
       final host = leasedSurface((_, _, _, _, _) async => ++calls);
       await readyScriptSurface(host);
@@ -564,7 +876,7 @@ void main() {
   );
 
   test('legacy callback cannot opt into work needing revocation', () async {
-    messenger.setMockMethodCallHandler(channel, (_) async => true);
+    mockHost();
     var calls = 0;
     final host = CompatibilitySurface(
       sessionId: 'leased-script',
@@ -594,7 +906,7 @@ void main() {
   test(
     'only explicitly negotiated known methods dispatch with native identity',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       final enabled = {
         'generate.raw',
         'generate.cancel',
@@ -607,7 +919,7 @@ void main() {
       final host = leasedSurface((_, _, method, params, lease) async {
         calls.add(method);
         expect(lease.identity.sessionId, 'leased-script');
-        expect(lease.identity.documentUrl, 'ticket-1');
+        expect(lease.identity.documentUrl, scriptDocumentUrl);
         expect(lease.identity.documentLeaseId, 'a' * 48);
         expect(lease.identity.requestLeaseId, isNot(params['requestLeaseId']));
         expect(lease.remainingTime, greaterThan(Duration.zero));
@@ -641,6 +953,11 @@ void main() {
         'resource.worldbook.entries': 'resource.worldbook.entries',
         'resource.worldbook.settings': 'resource.worldbook.settings',
         'resource.worldbook.character': 'resource.worldbook.character',
+        'resource.worldbook.names': 'resource.worldbook.names',
+        'resource.worldbook.characterNames':
+            'resource.worldbook.characterNames',
+        'resource.worldbook.chatName': 'resource.worldbook.chatName',
+        'resource.worldbook.globalNames': 'resource.worldbook.globalNames',
         'commands.execute': 'commands.execute',
         'generation.start': 'generation.start',
         'generation.raw': 'generation.raw',
@@ -649,6 +966,13 @@ void main() {
         'storage.entries.remove': 'storage.entries.remove',
         'storage.entries.clear': 'storage.entries.clear',
         'storage.entries.reset': 'storage.entries.reset',
+        'event.subscribe': 'event.subscribe',
+        'event.unsubscribe': 'event.unsubscribe',
+        'event.emit': 'event.emit',
+        'event.emitAndWait': 'event.emitAndWait',
+        'event.ack': 'event.ack',
+        'prompt.inject': 'prompt.inject',
+        'script.buttons.set': 'script.buttons.set',
         'generate.start': 'generation.start',
         'generate.raw': 'generation.raw',
         'generate.cancel': 'generation.cancel',
@@ -716,14 +1040,24 @@ void main() {
   test(
     'native deadline rejects expired or malformed requests before dispatch',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       var calls = 0;
       final host = leasedSurface(
         (_, _, _, _, _) async => ++calls,
         enabledScriptMethods: {'generate.start'},
       );
       await readyScriptSurface(host);
-      for (final timeout in [-1, 30001, 3.5, '30000', null]) {
+      for (final timeout in [-1, 30001]) {
+        await expectLater(
+          native('scriptRequest', {
+            ...scriptRequest(),
+            'method': 'generate.start',
+            'remainingTimeoutMs': timeout,
+          }),
+          scriptError('timeout'),
+        );
+      }
+      for (final timeout in <Object?>[3.5, '30000', null]) {
         await expectLater(
           native('scriptRequest', {
             ...scriptRequest(),
@@ -744,7 +1078,7 @@ void main() {
       expect(calls, 0);
       expect(
         await native('scriptRequest', {
-          ...scriptRequest(requestId: 2),
+          ...scriptRequest(requestId: 100),
           'method': 'generate.start',
           'remainingTimeoutMs': 30000,
         }),
@@ -756,7 +1090,7 @@ void main() {
   test(
     'another document cannot reuse an admitted frame or replay a request',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       var calls = 0;
       final host = leasedSurface(
         (_, _, _, _, _) async => ++calls,
@@ -775,7 +1109,7 @@ void main() {
       );
       await expectLater(
         native('scriptRequest', {
-          ...scriptRequest(requestId: 3, url: 'other-document'),
+          ...scriptRequest(requestId: 3, url: otherScriptDocumentUrl),
           'method': 'generate.raw',
         }),
         scriptError('stale'),
@@ -787,7 +1121,7 @@ void main() {
   test(
     'modern worldbook read routes through the exact live native lease',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => true);
+      mockHost();
       final host = leasedSurface((frame, _, method, params, lease) async {
         expect(frame.messageIndex, 3);
         expect(method, 'worldbook.get');
@@ -819,11 +1153,11 @@ void main() {
   );
 
   test('state refresh does not reload unchanged document projection', () async {
-    final calls = <MethodCall>[];
+    final calls = <(String, List<Object?>)>[];
     var stateRevision = 0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls.add(call);
-      return true;
+    mockHost((method, arguments) async {
+      calls.add((method, arguments));
+      return null;
     });
     final host = CompatibilitySurface(
       sessionId: 'state-session',
@@ -851,34 +1185,81 @@ void main() {
     await host.replaceProjection(projection());
     expect(await host.syncScriptState(), isTrue);
     expect(await host.syncScriptState(), isTrue);
-    expect(calls.where((call) => call.method == 'start'), hasLength(1));
-    expect(calls.where((call) => call.method == 'syncProjection'), isEmpty);
-    expect(
-      calls.where((call) => call.method == 'syncScriptState'),
-      hasLength(2),
-    );
-    final sync = calls.last.arguments as Map;
-    expect(sync['state'], {'revision': 1, 'messages': <Object?>[]});
+    expect(calls.where((call) => call.$1 == 'start'), hasLength(1));
+    expect(calls.where((call) => call.$1 == 'syncProjection'), isEmpty);
+    expect(calls.where((call) => call.$1 == 'syncScriptState'), hasLength(2));
+    final sync = calls.last;
+    expect(sync.$1, 'syncScriptState');
+    expect(jsonDecode(sync.$2[1]! as String), {
+      'revision': 1,
+      'messages': <Object?>[],
+    });
   });
 
   test(
     'projection rejection fails safely and dispose removes inbound handler',
     () async {
       final host = surface('sync-reject');
-      Map? scope;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') scope = call.arguments as Map;
-        return call.method != 'syncProjection';
+      late web_host.WebHostStartRequest startRequest;
+      mockHost((method, arguments) async {
+        if (method == 'start') {
+          startRequest = arguments.first! as web_host.WebHostStartRequest;
+        }
+        if (method == 'syncProjection') {
+          return rejectedReply(arguments, web_host.WebHostFailureCode.failed);
+        }
+        return null;
       });
       expect(await host.attach(23), isTrue);
-      await native('state', {...scope!, 'state': 'ready'});
+      await native('state', {...startScope(startRequest), 'state': 'ready'});
       expect(
         await host.replaceProjection(CompatibilityProjection(messages: [])),
         isFalse,
       );
       expect(host.failure, CompatibilityIssue.failed);
       host.dispose();
-      expect(await native('state', {...scope!, 'state': 'ready'}), isNull);
+      await pumpEventQueue();
+      expect(
+        await native('state', {...startScope(startRequest), 'state': 'ready'}),
+        isNull,
+      );
     },
   );
 }
+
+final _pendingScripts = <String, Completer<Object?>>{};
+
+String _failureCode(web_host.WebHostFailureMessage? failure) =>
+    switch (failure?.code) {
+      web_host.WebHostFailureCode.unavailable => 'unavailable',
+      web_host.WebHostFailureCode.busy => 'busy',
+      web_host.WebHostFailureCode.stale => 'stale',
+      web_host.WebHostFailureCode.invalidInput => 'invalid_input',
+      web_host.WebHostFailureCode.inputTooLarge => 'input_too_large',
+      web_host.WebHostFailureCode.forbidden => 'forbidden',
+      web_host.WebHostFailureCode.limit => 'resource_limit',
+      web_host.WebHostFailureCode.timeout => 'timeout',
+      web_host.WebHostFailureCode.closed => 'closed',
+      web_host.WebHostFailureCode.rendererGone => 'renderer_gone',
+      web_host.WebHostFailureCode.failed => 'failed',
+      null => 'failed',
+    };
+
+String _revocationCode(web_host.WebHostRevocationReason reason) =>
+    switch (reason) {
+      web_host.WebHostRevocationReason.cancelled => 'cancelled',
+      web_host.WebHostRevocationReason.timeout => 'timeout',
+      web_host.WebHostRevocationReason.stale => 'stale',
+      web_host.WebHostRevocationReason.unavailable => 'unavailable',
+      web_host.WebHostRevocationReason.closed => 'closed',
+    };
+
+web_host.WebHostRevocationReason _revocationReason(String? value) =>
+    switch (value) {
+      'cancelled' => web_host.WebHostRevocationReason.cancelled,
+      'timeout' => web_host.WebHostRevocationReason.timeout,
+      'stale' => web_host.WebHostRevocationReason.stale,
+      'unavailable' => web_host.WebHostRevocationReason.unavailable,
+      'closed' => web_host.WebHostRevocationReason.closed,
+      _ => web_host.WebHostRevocationReason.stale,
+    };

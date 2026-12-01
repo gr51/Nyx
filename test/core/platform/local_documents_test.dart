@@ -1,79 +1,92 @@
-// 验证文档选择的错误契约、参数预检和不可信长度下的流式字节上限。
+// 验证文档选择的错误契约、参数预检和不可信长度下的字节上限。
 import 'dart:async';
-import 'dart:typed_data';
 
-// 平台替身使用既有 file_selector 的接口依赖，不新增运行时依赖。
-// ignore: depend_on_referenced_packages
-import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
-import 'package:flutter/services.dart'
-    show PlatformException, MissingPluginException;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/core/platform/generated/local_documents.g.dart' as pigeon;
 import 'package:nyx/core/platform/local_documents.dart';
 
-class _Picker extends FileSelectorPlatform {
-  XFile? file;
-  Exception? error;
-  Completer<XFile?>? pending;
-  int calls = 0;
-  @override
-  Future<XFile?> openFile({
-    List<XTypeGroup>? acceptedTypeGroups,
-    String? initialDirectory,
-    String? confirmButtonText,
-  }) async {
-    calls++;
-    if (error case final failure?) throw failure;
-    if (pending case final waiting?) return waiting.future;
-    return file;
-  }
-}
-
-class _StreamFile extends XFile {
-  _StreamFile(this.reportedLength, this.chunks, {this.filename = '文档.json'})
-    : super('unused');
-  final int reportedLength;
-  final List<List<int>> chunks;
-  final String filename;
-  bool opened = false;
-  bool closed = false;
-  @override
-  String get name => filename;
-  @override
-  Future<int> length() async => reportedLength;
-  @override
-  Stream<Uint8List> openRead([int? start, int? end]) async* {
-    opened = true;
-    try {
-      for (final chunk in chunks) {
-        yield Uint8List.fromList(chunk);
-      }
-    } finally {
-      closed = true;
-    }
-  }
-}
+const _pickChannelName =
+    'dev.flutter.pigeon.nyx.NyxLocalDocumentsHostApi.pickDocument';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late FileSelectorPlatform original;
-  late _Picker picker;
-  setUp(() {
-    original = FileSelectorPlatform.instance;
-    picker = _Picker();
-    FileSelectorPlatform.instance = picker;
-  });
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final channel = BasicMessageChannel<Object?>(
+    _pickChannelName,
+    pigeon.NyxLocalDocumentsHostApi.pigeonChannelCodec,
+    binaryMessenger: messenger,
+  );
+  final requests = <pigeon.LocalDocumentPickRequest>[];
+
+  void mockPick(
+    Future<pigeon.LocalDocumentTransferResult> Function(
+      pigeon.LocalDocumentRequestScope scope,
+      pigeon.LocalDocumentPickRequest request,
+    )?
+    handler,
+  ) {
+    messenger.setMockDecodedMessageHandler<Object?>(
+      channel,
+      handler == null
+          ? null
+          : (message) async {
+              final arguments = message! as List<Object?>;
+              final scope = arguments[0]! as pigeon.LocalDocumentRequestScope;
+              final request = arguments[1]! as pigeon.LocalDocumentPickRequest;
+              requests.add(request);
+              final result = await handler(scope, request);
+              return <Object?>[result];
+            },
+    );
+  }
+
+  pigeon.LocalDocumentTransferResult cancelled(
+    pigeon.LocalDocumentRequestScope scope,
+  ) => pigeon.LocalDocumentTransferResult(
+    scope: scope,
+    outcome: pigeon.LocalDocumentTransferOutcome.cancelled,
+  );
+
+  pigeon.LocalDocumentTransferResult completed(
+    pigeon.LocalDocumentRequestScope scope, {
+    String name = '文档.json',
+    List<int> bytes = const [1, 2, 3, 4],
+  }) => pigeon.LocalDocumentTransferResult(
+    scope: scope,
+    outcome: pigeon.LocalDocumentTransferOutcome.completed,
+    file: pigeon.LocalDocumentPickedFile(
+      name: name,
+      bytes: Uint8List.fromList(bytes),
+    ),
+  );
+
+  pigeon.LocalDocumentTransferResult failed(
+    pigeon.LocalDocumentRequestScope scope,
+    pigeon.LocalDocumentFailureCode code,
+  ) => pigeon.LocalDocumentTransferResult(
+    scope: scope,
+    outcome: pigeon.LocalDocumentTransferOutcome.failed,
+    failure: pigeon.LocalDocumentFailure(code: code, interrupted: false),
+  );
+
   tearDown(() {
-    FileSelectorPlatform.instance = original;
+    requests.clear();
+    mockPick(null);
   });
+
   Future<LocalFile?> pick() => pickLocalFile(extensions: ['json'], maxBytes: 4);
 
   test('null and explicit cancellation remain silent', () async {
+    mockPick((scope, request) async => cancelled(scope));
     expect(await pick(), isNull);
     for (final code in ['cancelled', 'canceled']) {
-      picker.error = PlatformException(code: code);
+      mockPick((_, _) async => throw PlatformException(code: code));
       expect(await pick(), isNull);
     }
   });
+
   test('errors are classified without provider details', () async {
     for (final (error, issue) in [
       (MissingPluginException(), LocalDocumentIssue.unavailable),
@@ -82,13 +95,8 @@ void main() {
         PlatformException(code: 'channel-error'),
         LocalDocumentIssue.unavailable,
       ),
-      (PlatformException(code: 'busy'), LocalDocumentIssue.busy),
-      (
-        PlatformException(code: 'unknown', message: 'private-path'),
-        LocalDocumentIssue.failed,
-      ),
     ]) {
-      picker.error = error;
+      mockPick((_, _) async => throw error);
       await expectLater(
         pick(),
         throwsA(
@@ -96,12 +104,32 @@ void main() {
         ),
       );
     }
-    picker.error = PlatformException(code: 'too_large');
+    for (final (code, issue) in [
+      (pigeon.LocalDocumentFailureCode.busy, LocalDocumentIssue.busy),
+      (pigeon.LocalDocumentFailureCode.failed, LocalDocumentIssue.failed),
+    ]) {
+      mockPick((scope, request) async => failed(scope, code));
+      await expectLater(
+        pick(),
+        throwsA(
+          isA<LocalDocumentException>().having((e) => e.issue, 'issue', issue),
+        ),
+      );
+    }
+    mockPick(
+      (scope, request) async =>
+          failed(scope, pigeon.LocalDocumentFailureCode.tooLarge),
+    );
     await expectLater(pick(), throwsA(isA<LocalDocumentTooLarge>()));
   });
+
   test('concurrent selection is busy and cancellation releases slot', () async {
-    final pending = Completer<XFile?>();
-    picker.pending = pending;
+    final pending = Completer<pigeon.LocalDocumentTransferResult>();
+    late pigeon.LocalDocumentRequestScope pendingScope;
+    mockPick((scope, request) {
+      pendingScope = scope;
+      return pending.future;
+    });
     final first = pick();
     await expectLater(
       pick(),
@@ -113,14 +141,16 @@ void main() {
         ),
       ),
     );
-    expect(picker.calls, 1);
-    pending.complete(null);
+    expect(requests, hasLength(1));
+    pending.complete(cancelled(pendingScope));
     expect(await first, isNull);
-    picker.pending = null;
+    mockPick((scope, request) async => cancelled(scope));
     expect(await pick(), isNull);
-    expect(picker.calls, 2);
+    expect(requests, hasLength(2));
   });
+
   test('rejects invalid limits and extensions before picker', () async {
+    mockPick((scope, request) async => completed(scope));
     for (final extensions in <List<String>>[
       [],
       ['unknown'],
@@ -137,45 +167,40 @@ void main() {
         throwsArgumentError,
       );
     }
-    expect(picker.calls, 0);
+    expect(requests, isEmpty);
   });
+
   test(
-    'oversized metadata rejects before stream and exact limit succeeds',
+    'oversized native file rejects before use and exact limit succeeds',
     () async {
-      final large = _StreamFile(5, []);
-      picker.file = large;
+      mockPick(
+        (scope, request) async => completed(scope, bytes: [1, 2, 3, 4, 5]),
+      );
       await expectLater(pick(), throwsA(isA<LocalDocumentTooLarge>()));
-      expect(large.opened, isFalse);
-      picker.file = _StreamFile(4, [
-        [1, 2],
-        [3, 4],
-      ]);
+      mockPick((scope, request) async => completed(scope, bytes: [1, 2, 3, 4]));
       final file = await pick();
       expect(file?.name, '文档.json');
       expect(file?.bytes, [1, 2, 3, 4]);
     },
   );
-  test(
-    'underreported size cannot bypass stream cap and closes stream',
-    () async {
-      final file = _StreamFile(1, [
-        [1, 2],
-        [3, 4, 5],
-        [6],
-      ]);
-      picker.file = file;
-      await expectLater(pick(), throwsA(isA<LocalDocumentTooLarge>()));
-      expect(file.closed, isTrue);
-    },
-  );
+
+  test('platform-reported completion cannot bypass the byte cap', () async {
+    mockPick(
+      (scope, request) async =>
+          completed(scope, name: '报告.json', bytes: [1, 2, 3, 4, 5, 6]),
+    );
+    await expectLater(pick(), throwsA(isA<LocalDocumentTooLarge>()));
+    expect(requests, hasLength(1));
+  });
+
   test('provider filename cannot smuggle path or control characters', () async {
     for (final name in ['../x.json', 'x\u007f.json', 'x:stream.json']) {
-      final file = _StreamFile(1, [
-        [1],
-      ], filename: name);
-      picker.file = file;
+      mockPick(
+        (scope, request) async => completed(scope, name: name, bytes: [1]),
+      );
       await expectLater(pick(), throwsA(isA<LocalDocumentException>()));
-      expect(file.opened, isFalse);
+      expect(requests, hasLength(1));
+      requests.clear();
     }
   });
 }

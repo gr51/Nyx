@@ -123,11 +123,21 @@ final class AndroidCompatibilityWebHost
   bool _matches(WebHostScope expected, web_host.WebHostCommandResult result) =>
       _readScope(result.scope) == expected;
 
+  // Pigeon 在通道未注册时返回 channel-error；与旧 MethodChannel 的
+  // MissingPluginException 同义，统一归类为宿主不可用。
+  WebHostException _platformFailure(PlatformException error) =>
+      WebHostException(error.code == 'channel-error' ? 'unavailable' : error.code);
+
   Future<bool> _accepted(
     WebHostScope scope,
     Future<web_host.WebHostCommandResult> command,
   ) async {
-    final result = await command;
+    final web_host.WebHostCommandResult result;
+    try {
+      result = await command;
+    } on PlatformException catch (error) {
+      throw _platformFailure(error);
+    }
     if (!_matches(scope, result)) throw const WebHostException('stale');
     switch (result.outcome) {
       case web_host.WebHostCommandOutcome.accepted:
@@ -594,7 +604,8 @@ final class AndroidCompatibilityWebHost
 
   void _completeEvent(web_host.WebHostEventMessage event, {Object? result}) {
     final request = event.request;
-    if (request == null || _closed) return;
+    // 订阅关闭后仍须回执在途请求，否则原生只能等到自己的租约超时。
+    if (request == null) return;
     final encoded = jsonEncode(result);
     unawaited(
       _control
@@ -623,7 +634,7 @@ final class AndroidCompatibilityWebHost
     WebHostFailure failure,
   ) {
     final request = event.request;
-    if (request == null || _closed) return;
+    if (request == null) return;
     unawaited(
       _control
           .completeScriptRequest(
@@ -755,7 +766,7 @@ final class AndroidCompatibilityWebHost
       }
       throw error;
     } on PlatformException catch (platformError) {
-      final error = WebHostException(platformError.code);
+      final error = _platformFailure(platformError);
       if (_sharedInstance == instance) {
         adapter.publishLifecycle(
           WebHostLifecycleState.failed,

@@ -221,7 +221,7 @@ void main() {
       );
       expect(
         () => detectFrontendDocument(
-          '<html><body>$prose</body></html>',
+          '<html><body>${'故事' * 200000}</body></html>',
           extractFromMessage: true,
         ),
         throwsA(

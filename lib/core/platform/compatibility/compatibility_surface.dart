@@ -242,6 +242,7 @@ class CompatibilitySurface {
   CompatibilityIssue? failure;
   WebHostPort? _host;
   WebHostInstance? _hostInstance;
+  Future<void>? _teardown;
   Future<bool>? _syncing;
   Future<bool>? _scriptSync;
   String? _sentScriptState;
@@ -275,11 +276,18 @@ class CompatibilitySurface {
     return _attachHost(host);
   }
 
-  Future<bool> _attachHost(WebHostPort host) {
+  Future<bool> _attachHost(WebHostPort host) async {
+    // 同一视图重绑前必须等旧订阅撤销完成，否则旧取消会清掉新订阅的入站处理器。
+    final teardown = _teardown;
+    if (teardown != null) {
+      await teardown;
+      _teardown = null;
+    }
+    if (!_canAttach) return false;
     if (_leases.containsKey(sessionId)) {
       failure = CompatibilityIssue.busy;
       _state.value = CompatibilitySurfaceState.failed;
-      return Future.value(false);
+      return false;
     }
     _leases[sessionId] = this;
     _backgroundScriptsActiveWanted =
@@ -1179,9 +1187,11 @@ class CompatibilitySurface {
       }
       if (host case final WebHostLifecyclePort lifecyclePort when instance != null) {
         lifecyclePort.setLifecycleHandler(instance, null);
-        unawaited(lifecyclePort.disposeInstance(instance).catchError((Object _) {}));
+        _teardown = lifecyclePort
+            .disposeInstance(instance)
+            .catchError((Object _) {});
       } else {
-        unawaited(host.stop(scope).catchError((Object _) {}));
+        _teardown = host.stop(scope).catchError((Object _) {});
       }
     }
     if (!_disposed) _state.value = CompatibilitySurfaceState.detached;

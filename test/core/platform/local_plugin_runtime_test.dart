@@ -5,10 +5,15 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
+import 'package:nyx/core/platform/generated/web_host.g.dart' as web_host;
+
+const _viewSuffix = '.17';
+const _hostPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.';
+const _callbackPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.';
+const _documentLeaseId = '11111111-1111-1111-1111-111111111111';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('$localPluginViewType/17');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final scope = {
@@ -17,16 +22,79 @@ void main() {
     'sessionEpoch': 3,
     'run': 1,
   };
-  Future<dynamic> native(String method, Map<String, Object?> msg) async {
+  var hostCalls = <(String, List<Object?>)>[];
+  Future<Object?> Function(String method, List<Object?> arguments)?
+  hostOverride;
+
+  void mockHost([
+    Future<Object?> Function(String method, List<Object?> arguments)? override,
+  ]) {
+    hostCalls = [];
+    hostOverride = override;
+    for (final method in ['start', 'event', 'generationDelta', 'stop']) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          '$_hostPrefix$method$_viewSuffix',
+          web_host.NyxPluginHostApi.pigeonChannelCodec,
+        ),
+        (message) async {
+          final arguments = (message as List<Object?>?) ?? const <Object?>[];
+          hostCalls.add((method, arguments));
+          final reply = await hostOverride?.call(method, arguments);
+          return reply ?? <Object?>[];
+        },
+      );
+    }
+  }
+
+  void clearMocks() {
+    hostCalls = [];
+    hostOverride = null;
+    for (final method in ['start', 'event', 'generationDelta', 'stop']) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          '$_hostPrefix$method$_viewSuffix',
+          web_host.NyxPluginHostApi.pigeonChannelCodec,
+        ),
+        null,
+      );
+    }
+  }
+
+  Future<Object?> rawNative(String method, Object? message) async {
     final response = Completer<ByteData?>();
     await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(
-        MethodCall(method, jsonEncode({...scope, ...msg})),
+      '$_callbackPrefix$method$_viewSuffix',
+      web_host.NyxPluginHostCallbackApi.pigeonChannelCodec.encodeMessage(
+        <Object?>[message],
       ),
       response.complete,
     );
-    return channel.codec.decodeEnvelope((await response.future)!);
+    final bytes = await response.future;
+    if (bytes == null) return null;
+    final reply =
+        web_host.NyxPluginHostCallbackApi.pigeonChannelCodec.decodeMessage(
+              bytes,
+            )!
+            as List<Object?>;
+    if (reply.length > 1) {
+      throw PlatformException(
+        code: reply[0]! as String,
+        message: reply[1] as String?,
+        details: reply[2],
+      );
+    }
+    return reply.isEmpty ? null : reply.first;
+  }
+
+  Future<Object?> native(String method, Map<String, Object?> msg) async {
+    final message = <String, Object?>{...scope, ...msg};
+    if (method == 'state' &&
+        message['state'] == 'ready' &&
+        !message.containsKey('documentLeaseId')) {
+      message['documentLeaseId'] = _documentLeaseId;
+    }
+    return rawNative(method, jsonEncode(message));
   }
 
   PluginRuntimeConfiguration configuration(Set<String> capabilities) =>
@@ -40,7 +108,7 @@ void main() {
         contextSnapshot: const {'draft': 'private'},
         initialState: const {'count': '1'},
       );
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tearDown(clearMocks);
 
   test(
     'manifest CSS stays ordered, package-local and author-independent',
@@ -69,9 +137,11 @@ void main() {
       final ordered = ['theme/base.css', 'panel.css'];
       final config = styles(ordered);
       ordered.clear();
-      Map<dynamic, dynamic>? start;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') start = call.arguments as Map;
+      late web_host.WebHostPluginStartMessage start;
+      mockHost((method, arguments) async {
+        if (method == 'start') {
+          start = arguments.first! as web_host.WebHostPluginStartMessage;
+        }
         return null;
       });
       final runtime = LocalPluginRuntime(
@@ -80,15 +150,17 @@ void main() {
         onStorage: (_) async => null,
       );
       await runtime.attach(17);
-      expect(start!['css'], ['theme/base.css', 'panel.css']);
+      expect(start.css, ['theme/base.css', 'panel.css']);
       runtime.dispose();
     },
   );
 
   test('UI-only panel never receives snapshot, storage or draft', () async {
-    Map<dynamic, dynamic>? started;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'start') started = call.arguments as Map;
+    late web_host.WebHostPluginStartMessage start;
+    mockHost((method, arguments) async {
+      if (method == 'start') {
+        start = arguments.first! as web_host.WebHostPluginStartMessage;
+      }
       return null;
     });
     final runtime = LocalPluginRuntime(
@@ -97,8 +169,8 @@ void main() {
       onStorage: (_) async => fail('unexpected storage'),
     );
     await runtime.attach(17);
-    expect(started!['contextJson'], '{}');
-    expect(started!['initialState'], isEmpty);
+    expect(start.contextJson, '{}');
+    expect(start.initialState, isEmpty);
     await native('state', {'state': 'ready', 'capability': 'ui.render'});
     expect(await runtime.publish('draft.changed', {'text': 'x'}), isFalse);
     await expectLater(
@@ -115,9 +187,9 @@ void main() {
   test(
     'ready delivers draft; reload invalidates outstanding storage lease',
     () async {
-      final calls = <MethodCall>[];
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call);
+      final calls = <(String, List<Object?>)>[];
+      mockHost((method, arguments) async {
+        calls.add((method, arguments));
         return null;
       });
       final storage = Completer<PluginStorageRequest>(),
@@ -134,9 +206,8 @@ void main() {
       await runtime.attach(17);
       await native('state', {'state': 'ready', 'capability': 'ui.render'});
       expect(await runtime.publish('draft.changed', {'text': '草稿'}), isTrue);
-      expect(jsonDecode(calls.last.arguments as String)['payload'], {
-        'text': '草稿',
-      });
+      final event = calls.lastWhere((call) => call.$1 == 'event');
+      expect(jsonDecode(event.$2[0]! as String)['payload'], {'text': '草稿'});
       await expectLater(
         native('storage', {
           'sessionId': 'other',
@@ -163,6 +234,11 @@ void main() {
   );
 
   test('missing start channel fails safely and reload recovers', () async {
+    mockHost(
+      (method, arguments) async => method == 'start'
+          ? throw MissingPluginException('private details')
+          : null,
+    );
     final runtime = LocalPluginRuntime(
       configuration: configuration({'ui.render'}),
       isCurrent: () => true,
@@ -172,7 +248,7 @@ void main() {
     await runtime.attach(17);
     expect(runtime.state.value, PluginRuntimeState.failed);
     expect(runtime.failure, 'start_failed');
-    messenger.setMockMethodCallHandler(channel, (_) async => null);
+    mockHost();
     await runtime.reload();
     await native('state', {
       'run': 2,
@@ -185,8 +261,8 @@ void main() {
 
   test('event failure is bounded and reload restores event delivery', () async {
     var reject = false;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'event' && reject) {
+    mockHost((method, arguments) async {
+      if (method == 'event' && reject) {
         throw PlatformException(code: 'runtime_rejected');
       }
       return null;
@@ -219,8 +295,8 @@ void main() {
   test('old event rejection cannot fail a reloaded runtime', () async {
     final entered = Completer<void>();
     final oldEvent = Completer<Object?>();
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method == 'event') {
+    mockHost((method, arguments) async {
+      if (method == 'event') {
         entered.complete();
         return oldEvent.future;
       }
@@ -251,7 +327,7 @@ void main() {
   test(
     'malformed inbound messages return safe errors and do not break handler',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      mockHost();
       final runtime = LocalPluginRuntime(
         configuration: configuration({'ui.render'}),
         isCurrent: () => true,
@@ -260,22 +336,15 @@ void main() {
       addTearDown(runtime.dispose);
       await runtime.attach(17);
       for (final message in <Object?>[
-        null,
-        3,
+        'null',
+        '3',
         '{private',
         '[]',
-        'null',
+        '"text"',
         'x' * (localPluginMaxContextUnits + 1),
       ]) {
-        final response = Completer<ByteData?>();
-        await messenger.handlePlatformMessage(
-          channel.name,
-          channel.codec.encodeMethodCall(MethodCall('state', message)),
-          response.complete,
-        );
-        final envelope = await response.future;
-        expect(
-          () => channel.codec.decodeEnvelope(envelope!),
+        await expectLater(
+          rawNative('state', message),
           throwsA(
             isA<PlatformException>()
                 .having((e) => e.code, 'code', 'invalid_parameters')
