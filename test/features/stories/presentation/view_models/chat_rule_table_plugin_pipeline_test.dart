@@ -8,6 +8,7 @@ import 'package:nyx/features/model_settings/domain/repositories/model_connection
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/variable_schema.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
@@ -291,7 +292,20 @@ void main() {
         capabilities: const {'chat.generate'},
       );
       expect(await f.model.setPluginGrants(token, [grant]), isTrue);
+      // 生成入口要求调用方持有本次请求的插件授权租约，测试显式签发并放行确认。
+      final authorization = await const PluginSessionPolicyEvaluator()
+          .authorizeGeneration(
+            scope: PluginStateScope(
+              sessionId: f.model.currentSession!.id,
+              pluginId: grant.id,
+              digest: grant.digest,
+            ),
+            readPolicy: () => f.model.pluginGenerationPolicy,
+            isCurrent: () => true,
+            confirm: () async => true,
+          );
       final operation = f.model.startPluginGeneration(
+        authorization: authorization,
         token: token,
         grant: grant,
         expectedRevision: f.model.currentSession!.revision,
