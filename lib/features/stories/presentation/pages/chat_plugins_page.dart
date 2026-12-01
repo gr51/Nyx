@@ -105,15 +105,56 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     ),
   );
 
-  void _toggle(PluginInstallation value, bool enabled) {
+  Future<void> _toggle(PluginInstallation value, bool enabled) async {
     final id = value.manifest.id;
-    _apply([
+    final removed = {id};
+    if (!enabled) {
+      final names = {
+        for (final item in _installed ?? const <PluginInstallation>[])
+          item.manifest.id: item.manifest.name,
+      };
+      final enabledIds = {for (final grant in widget.grants) grant.id};
+      final dependents = dependentPlugins(id, {
+        for (final item in _installed ?? const <PluginInstallation>[])
+          if (enabledIds.contains(item.manifest.id))
+            item.manifest.id: _dependencies(item),
+      });
+      if (dependents.isNotEmpty) {
+        final confirmed = await _confirmCascade(
+          value.manifest.name,
+          [for (final other in dependents) names[other] ?? other],
+        );
+        if (!confirmed || !mounted) return;
+        removed.addAll(dependents);
+      }
+    }
+    await _apply([
       for (final grant in widget.grants)
-        if (grant.id != id) grant,
+        if (!removed.contains(grant.id)) grant,
       if (enabled && value.manifest.capabilities.contains(PluginCapability.uiRender))
         _grantFor(value),
     ]);
   }
+
+  Future<bool> _confirmCascade(String name, List<String> dependents) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('停用 $name'),
+          content: Text('以下插件依赖它，将一并停用：\n${dependents.join('\n')}'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('一并停用'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   @override
   Widget build(BuildContext context) {
@@ -198,13 +239,8 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     );
   }
 
-  /// v1 清单在 contributions.dependencies 中声明依赖插件 ID（列表或映射）。
   static List<String> _dependencies(PluginInstallation value) =>
-      switch (value.manifest.contributions?['dependencies']) {
-        final List<Object?> ids => ids.whereType<String>().toList(),
-        final Map<Object?, Object?> ids => ids.keys.whereType<String>().toList(),
-        _ => const [],
-      };
+      installationDependencyIds(value.manifest.contributions);
 
   Widget _tile(PluginInstallation value, bool enabled) {
     final manifest = value.manifest;

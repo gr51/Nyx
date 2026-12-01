@@ -180,6 +180,64 @@ List<String> missingManifestDependencies(
   Set<String> enabledIds,
 ) => missingDependencies(manifest.contributions.dependencies.keys, enabledIds);
 
+/// v1 安装清单在 contributions.dependencies 中声明依赖插件 ID，兼容列表与映射两种写法。
+List<String> installationDependencyIds(Map<String, Object?>? contributions) =>
+    switch (contributions?['dependencies']) {
+      final List<Object?> ids => ids.whereType<String>().toList(),
+      final Map<Object?, Object?> ids => ids.keys.whereType<String>().toList(),
+      _ => const [],
+    };
+
+/// 返回直接或间接依赖 [pluginId] 的插件 ID（不含自身），顺序与 [dependencies] 一致。
+/// 停用 [pluginId] 时这些插件需一并停用。
+List<String> dependentPlugins(
+  String pluginId,
+  Map<String, Iterable<String>> dependencies,
+) {
+  final removed = {pluginId};
+  var grew = true;
+  while (grew) {
+    grew = false;
+    for (final entry in dependencies.entries) {
+      if (!removed.contains(entry.key) && entry.value.any(removed.contains)) {
+        removed.add(entry.key);
+        grew = true;
+      }
+    }
+  }
+  return [
+    for (final id in dependencies.keys)
+      if (id != pluginId && removed.contains(id)) id,
+  ];
+}
+
+/// 按依赖拓扑顺序返回可运行的条目：依赖先于依赖方，同层保持输入顺序。
+/// 依赖缺失、依赖未在场、处于循环中或依赖了上述插件的条目整组剔除。
+List<T> runnableInDependencyOrder<T>(
+  Iterable<T> items, {
+  required String Function(T item) idOf,
+  required Iterable<String> Function(T item) dependenciesOf,
+}) {
+  final pending = items.toList();
+  final placed = <String>{};
+  final ordered = <T>[];
+  var progressed = true;
+  while (progressed && pending.isNotEmpty) {
+    progressed = false;
+    final ready = [
+      for (final item in pending)
+        if (dependenciesOf(item).every(placed.contains)) item,
+    ];
+    for (final item in ready) {
+      pending.remove(item);
+      placed.add(idOf(item));
+      ordered.add(item);
+      progressed = true;
+    }
+  }
+  return ordered;
+}
+
 /// 会话外的导入器目录。插件经扩展点登记、租约撤销时移除，智能导入按优先级询问。
 final class NyxImporterRegistry {
   NyxImporterRegistry._();

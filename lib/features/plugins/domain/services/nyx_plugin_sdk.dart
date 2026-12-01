@@ -1819,10 +1819,20 @@ final class NyxPluginRuntimeRegistry {
     release,
   ]);
 
-  Future<void> pause(String pluginId) => reconcile([
-    for (final entry in _active.values)
-      if (entry.release.manifest.id != pluginId) entry.release,
-  ]);
+  /// 暂停插件时一并暂停直接或间接依赖它的插件。
+  Future<void> pause(String pluginId) {
+    final removed = {
+      pluginId,
+      ...dependentPlugins(pluginId, {
+        for (final entry in _active.entries)
+          entry.key: entry.value.release.dependencies,
+      }),
+    };
+    return reconcile([
+      for (final entry in _active.values)
+        if (!removed.contains(entry.release.manifest.id)) entry.release,
+    ]);
+  }
 
   Future<void> resume(NyxPluginRelease release) => activate(release);
 

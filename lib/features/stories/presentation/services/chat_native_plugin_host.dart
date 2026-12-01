@@ -181,8 +181,20 @@ final class ChatNativePluginHost
   /// 页面在确有会话与状态仓库时才调用；不会为展示用聊天创建存储或计时器。
   Future<void> start() => _starting ??= Future<void>.microtask(() async {
     if (!isCurrent) return;
-    await registry.reconcile(_registrations.values.map((item) => item.release));
+    await registry.reconcile(
+      runnableReleases(_registrations.values.map((item) => item.release)),
+    );
   });
+
+  /// 按依赖拓扑顺序返回可挂载的插件；依赖缺失或未启用、处于循环依赖中的
+  /// 插件及其依赖方整组不挂载，其余插件照常运行。
+  static List<NyxPluginRelease> runnableReleases(
+    Iterable<NyxPluginRelease> releases,
+  ) => runnableInDependencyOrder(
+    releases,
+    idOf: (release) => release.manifest.id,
+    dependenciesOf: (release) => release.dependencies,
+  );
 
   void _check(NyxPluginAccess access) {
     final registration = _registrations[access.pluginId];
