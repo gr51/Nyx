@@ -417,6 +417,103 @@ final class MvuPatchEngine {
   }
 }
 
+/// MVU 初始变量的纯函数工具：`[initvar]` JSON 正文、`$meta` 剥除、尖括号宏与旧版损坏树修复。
+abstract final class MvuInitvar {
+  static const metaKey = r'$meta';
+  static final _macro = RegExp(
+    r'\{\{\s*(user|char)\s*\}\}|<\s*(user|char)\s*>',
+    caseSensitive: false,
+  );
+
+  /// 正文以 `{` 开头时按 JSON 对象解析并递归剥除 `$meta`；不是合法 JSON 对象返回 null，
+  /// 由调用方继续尝试 YAML。
+  static Map<String, Object?>? parseJsonBody(String body) {
+    final trimmed = body.trim();
+    if (!trimmed.startsWith('{')) return null;
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(trimmed);
+    } on FormatException {
+      return null;
+    }
+    if (decoded is! Map<String, Object?>) return null;
+    return stripMeta(decoded) as Map<String, Object?>;
+  }
+
+  /// 递归移除所有层级的 `$meta` 键，其余结构原样复制。
+  static Object? stripMeta(Object? node) {
+    if (node is Map) {
+      return <String, Object?>{
+        for (final entry in node.entries)
+          if (entry.key != metaKey) entry.key.toString(): stripMeta(entry.value),
+      };
+    }
+    if (node is List) return <Object?>[for (final item in node) stripMeta(item)];
+    return node;
+  }
+
+  /// 把字符串值中的 `{{user}}`/`{{char}}` 与 `<user>`/`<char>` 换成实名，键名不变。
+  static Object? substituteMacros(
+    Object? node, {
+    required String userName,
+    required String charName,
+  }) {
+    if (node is String) {
+      return node.replaceAllMapped(
+        _macro,
+        (match) => (match[1] ?? match[2])!.toLowerCase() == 'user'
+            ? userName
+            : charName,
+      );
+    }
+    if (node is Map) {
+      return <String, Object?>{
+        for (final entry in node.entries)
+          entry.key.toString(): substituteMacros(
+            entry.value,
+            userName: userName,
+            charName: charName,
+          ),
+      };
+    }
+    if (node is List) {
+      return <Object?>[
+        for (final item in node)
+          substituteMacros(item, userName: userName, charName: charName),
+      ];
+    }
+    return node;
+  }
+
+  /// 旧版按行拆 JSON 产生的树：所有键都带引号，且至少一个值是孤立的 `{` 或 `[`。
+  /// 这类树已丢失嵌套和闭合行，只能识别后从 `[initvar]` 原文重建。
+  static bool isLineSplitJson(Map<String, Object?> tree) =>
+      tree.isNotEmpty &&
+      tree.keys.every((key) => key.startsWith('"')) &&
+      tree.values.any((value) => value == '{' || value == '[');
+
+  /// 现有树缺失或是按行误拆的损坏树时，用 `[initvar]` JSON 正文重建并替换宏；
+  /// 健康的现有树原样返回，不覆盖剧情已推进的状态。
+  static Map<String, Object?>? seed(
+    Map<String, Object?>? existing, {
+    required String initvarBody,
+    required String userName,
+    required String charName,
+  }) {
+    if (existing != null && !isLineSplitJson(existing)) return existing;
+    final parsed = parseJsonBody(initvarBody);
+    if (parsed == null) return existing;
+    try {
+      return VariableValues(
+        substituteMacros(parsed, userName: userName, charName: charName)
+            as Map<String, Object?>,
+      ).entries;
+    } on Object {
+      return existing;
+    }
+  }
+}
+
 /// Applies a bounded batch without mutating the base. [atomic] rejects the
 /// entire batch on any parse or application diagnostic; the default skips
 /// only the individual invalid operations for existing callers.
@@ -475,15 +572,7 @@ Object? _applyNode(
           node.remove(key);
           break;
         case MvuPatchKind.add:
-          final old = node[key];
-          if (old is! num || patch.value is! num) {
-            throw const FormatException();
-          }
-          final sum = old + (patch.value! as num);
-          if (!sum.isFinite) {
-            throw const FormatException();
-          }
-          node[key] = sum;
+          node[key] = _addValue(node[key], patch.value);
           break;
         case MvuPatchKind.assign:
           if (patch.value is! Map<String, Object?>) {
@@ -499,7 +588,7 @@ Object? _applyNode(
           };
           break;
         case MvuPatchKind.set:
-          node[key] = patch.value;
+          node[key] = _setValue(node[key], patch.value);
           break;
       }
       return node;
@@ -522,15 +611,7 @@ Object? _applyNode(
           if (index >= node.length) {
             throw const FormatException();
           }
-          final old = node[index];
-          if (old is! num || patch.value is! num) {
-            throw const FormatException();
-          }
-          final sum = old + (patch.value! as num);
-          if (!sum.isFinite) {
-            throw const FormatException();
-          }
-          node[index] = sum;
+          node[index] = _addValue(node[index], patch.value);
           break;
         case MvuPatchKind.assign:
           if (patch.value is! Map<String, Object?>) {
@@ -560,7 +641,7 @@ Object? _applyNode(
           if (index == node.length) {
             node.add(patch.value);
           } else {
-            node[index] = patch.value;
+            node[index] = _setValue(node[index], patch.value);
           }
           break;
       }
@@ -573,6 +654,40 @@ Object? _applyNode(
     return node;
   }
   throw const FormatException();
+}
+
+/// MVU 的 `[值, "说明"]` 二元组：第 1 项是给模型看的说明文字，补丁只改第 0 项。
+bool isMvuValueWithDescription(Object? value) =>
+    value is List<Object?> &&
+    value.length == 2 &&
+    value[1] is String &&
+    value[0] is! List<Object?> &&
+    value[0] is! Map<String, Object?>;
+
+/// 新值是数组或对象时整体替换；标量写进二元组第 0 项并保留说明。
+Object? _setValue(Object? old, Object? value) {
+  if (isMvuValueWithDescription(old) &&
+      value is! List<Object?> &&
+      value is! Map<String, Object?>) {
+    final pair = old! as List<Object?>;
+    return <Object?>[value, pair[1]];
+  }
+  return value;
+}
+
+Object? _addValue(Object? old, Object? delta) {
+  if (isMvuValueWithDescription(old)) {
+    final pair = old! as List<Object?>;
+    return <Object?>[_addValue(pair[0], delta), pair[1]];
+  }
+  if (old is! num || delta is! num) {
+    throw const FormatException();
+  }
+  final sum = old + delta;
+  if (!sum.isFinite) {
+    throw const FormatException();
+  }
+  return sum;
 }
 
 int _listIndex(String value) {

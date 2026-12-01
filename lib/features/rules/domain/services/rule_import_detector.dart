@@ -440,11 +440,16 @@ final class _ImportDraft {
     }
     Object? safeValue;
     try {
-      safeValue = freezeRuleValue(value);
+      safeValue = freezeRuleValue(_normalizeMacros(value));
     } on FormatException {
       warn('声明式变量更新值过深或不是有限 JSON 数据，已跳过。');
       return;
     }
+    if (increment && _isValueWithDescription(_defaultAt(safeKey))) {
+      warn('变量 `$safeKey` 是带说明的二元组，增量请在规则中手动改写第 0 项。');
+      return;
+    }
+    if (!increment) safeValue = _keepDescription(safeKey, safeValue);
     if (increment && parseRuleNumber(safeValue) == null) {
       warn('变量 `$safeKey` 的增量必须是有限数字，已跳过。');
       return;
@@ -516,9 +521,9 @@ final class _ImportDraft {
       Object? safeValue;
       Object? safeOldValue;
       try {
-        safeValue = freezeRuleValue(value);
+        safeValue = _keepDescription(key, freezeRuleValue(_normalizeMacros(value)));
         if (!identical(oldValue, _unsupported)) {
-          safeOldValue = freezeRuleValue(oldValue);
+          safeOldValue = freezeRuleValue(_normalizeMacros(oldValue));
         }
       } on FormatException {
         warn('有 _.set 的值过深或不是有限 JSON 数据，已跳过。');
@@ -587,6 +592,11 @@ final class _ImportDraft {
       _registerFields(decoded);
       return;
     }
+    // 以 `{` 开头的正文只按 JSON 读；按行退回 YAML 会拆出损坏的变量树。
+    if (body.startsWith('{')) {
+      warn('[initvar] 的 JSON 正文无法解析，请检查括号和逗号。');
+      return;
+    }
     final yaml = _simpleYaml(body);
     if (yaml != null && yaml.isNotEmpty) {
       _registerFields(yaml);
@@ -596,9 +606,83 @@ final class _ImportDraft {
   }
 
   void _registerFields(Map values) {
-    for (final entry in values.entries) {
+    if (_isLineSplitJson(values)) {
+      features.add('mvu_corrupted_tree');
+      warn('发现旧版把 JSON 按行误拆的损坏变量树，已忽略；变量以 [initvar] 原文为准。');
+      return;
+    }
+    final clean = _normalizeMacros(_stripMeta(values)) as Map;
+    for (final entry in clean.entries) {
       if (entry.key is String) _register(entry.key as String, entry.value);
     }
+  }
+
+  /// 旧版按行拆 JSON 的树：键全部带引号，且有值是孤立的 `{` 或 `[`。
+  static bool _isLineSplitJson(Map values) =>
+      values.isNotEmpty &&
+      values.keys.every((key) => key is String && key.startsWith('"')) &&
+      values.values.any((value) => value == '{' || value == '[');
+
+  /// 递归剥除 MVU 的 `$meta` 元数据键。
+  static Object? _stripMeta(Object? node) {
+    if (node is Map) {
+      return {
+        for (final entry in node.entries)
+          if (entry.key != r'$meta') entry.key: _stripMeta(entry.value),
+      };
+    }
+    if (node is List) return [for (final item in node) _stripMeta(item)];
+    return node;
+  }
+
+  static final _angleMacro = RegExp(r'<\s*(user|char|bot)\s*>', caseSensitive: false);
+
+  /// 把字符串值里的 `<user>`/`<char>` 统一成 `{{user}}`/`{{char}}`，与宏展开器同一写法。
+  static Object? _normalizeMacros(Object? node) {
+    if (node is String) {
+      return node.replaceAllMapped(
+        _angleMacro,
+        (match) => match[1]!.toLowerCase() == 'user' ? '{{user}}' : '{{char}}',
+      );
+    }
+    if (node is Map) {
+      return {
+        for (final entry in node.entries)
+          entry.key: _normalizeMacros(entry.value),
+      };
+    }
+    if (node is List) return [for (final item in node) _normalizeMacros(item)];
+    return node;
+  }
+
+  /// MVU 的 `[值, "说明"]` 二元组。
+  static bool _isValueWithDescription(Object? value) =>
+      value is List &&
+      value.length == 2 &&
+      value[1] is String &&
+      value[0] is! List &&
+      value[0] is! Map;
+
+  /// 读取已登记字段在 [key] 处的初值，穿过对象字段的默认值。
+  Object? _defaultAt(String key) {
+    final exact = fields[key];
+    if (exact != null) return exact.defaultValue;
+    final parts = key.split('.');
+    Object? node = fields[parts.first]?.defaultValue;
+    for (final part in parts.skip(1)) {
+      if (node is! Map) return null;
+      node = node[part];
+    }
+    return node;
+  }
+
+  /// 旧值是二元组且新值是标量时，只替换第 0 项并保留说明文字。
+  Object? _keepDescription(String key, Object? value) {
+    final old = _defaultAt(key);
+    if (_isValueWithDescription(old) && value is! List && value is! Map) {
+      return List<Object?>.unmodifiable([value, (old as List)[1]]);
+    }
+    return value;
   }
 
   void _register(String key, Object? value, {bool isDefault = true}) {
