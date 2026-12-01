@@ -78,6 +78,9 @@ final class RegexRewriter {
     bool isEdit = false,
   }) async {
     final texts = [for (final subject in subjects) subject.text];
+    if (texts.any((text) => text.length > maxResultLength)) {
+      throw const RegexFailure(RegexFailureKind.tooLarge);
+    }
     for (final rule in compileRegexScripts(rules, order: order)) {
       final targets = [
         for (final (index, subject) in subjects.indexed)
@@ -123,6 +126,9 @@ final class RegexRewriter {
       } on FormatException {
         throw RegexFailure(RegexFailureKind.invalid, ruleId: rule.id);
       }
+    }
+    if (texts.any((text) => text.length > maxResultLength)) {
+      throw const RegexFailure(RegexFailureKind.tooLarge);
     }
     return texts;
   }

@@ -18,13 +18,16 @@ final class LocalResourceBackupService implements ResourceBackupService {
     LocalDocumentPort documents = const AndroidLocalDocumentAdapter(),
     PickLocalFile? pick,
     SaveLocalDocument? save,
-    Future<Directory> Function() cacheDirectory = getTemporaryDirectory,
+    this._cacheDirectory = getTemporaryDirectory,
   }) : pick = pick ?? documents.pickFile,
        save = save ?? documents.saveDocument,
-       _privateDocuments = save == null && documents is LocalPrivateDocumentPort
-           ? documents
-           : null,
-       _cacheDirectory = cacheDirectory;
+       _privateDocuments = save == null
+           ? switch (documents) {
+               final LocalPrivateDocumentPort privateDocuments =>
+                 privateDocuments,
+               _ => null,
+             }
+           : null;
   final ResourceCatalogRepository repository;
   final PickLocalFile pick;
   final SaveLocalDocument save;
@@ -59,7 +62,9 @@ final class LocalResourceBackupService implements ResourceBackupService {
       }
       final root = Directory(await cache.resolveSymbolicLinks());
       workspace = await root.createTemp('nyx-resource-export-');
-      final source = File.fromUri(workspace.uri.resolve('resource-catalog.json'));
+      final source = File.fromUri(
+        workspace.uri.resolve('resource-catalog.json'),
+      );
       await source.create(exclusive: true);
       await source.writeAsBytes(bytes, flush: true);
       outcome = await privateDocuments.savePrivateDocument(

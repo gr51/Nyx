@@ -361,7 +361,7 @@ Iterable<_MatchProbe> _evaluation({
           }
         }
       }
-      final cost = settings.tokenEstimator(separated);
+      final cost = entry.ignoreBudget ? 0 : settings.tokenEstimator(separated);
       if (cost < 0) {
         throw ArgumentError.value(
           cost,
@@ -374,7 +374,9 @@ Iterable<_MatchProbe> _evaluation({
         continue;
       }
       used += cost;
-      acceptedBookTexts?.add(separated);
+      if (!entry.ignoreBudget) {
+        acceptedBookTexts?.add(separated);
+      }
       activated[candidate] = text;
       onActivated?.call(entry, text);
       if (candidate.recursive && !entry.preventRecursion) {

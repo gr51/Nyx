@@ -60,22 +60,43 @@ final class IsolateRegexMatcher implements RegexMatcher {
       _worker = null;
       throw const RegexFailure(RegexFailureKind.timeout);
     }
-    final names = (reply[0] as List).cast<String>();
-    return [
-      for (final hits in reply[1] as List)
-        [
-          for (final hit in hits as List)
-            RegexHit(
-              start: hit[0] as int,
-              end: hit[1] as int,
-              groups: (hit[2] as List).cast<String?>(),
-              named: {
-                for (final (index, name) in names.indexed)
-                  name: (hit[3] as List)[index] as String?,
-              },
-            ),
-        ],
-    ];
+    try {
+      if (reply.length != 2 || reply[0] is! List || reply[1] is! List) {
+        throw const FormatException('Malformed regex worker reply');
+      }
+      final names = (reply[0] as List).cast<String>();
+      final batches = reply[1] as List;
+      if (batches.length != texts.length) {
+        throw const FormatException('Regex worker batch count mismatch');
+      }
+      return [
+        for (final hits in batches)
+          [
+            for (final hit in hits as List)
+              RegexHit(
+                start: hit[0] as int,
+                end: hit[1] as int,
+                groups: (hit[2] as List).cast<String?>(),
+                named: {
+                  for (final (index, name) in names.indexed)
+                    name: (hit[3] as List)[index] as String?,
+                },
+              ),
+          ],
+      ];
+    } on FormatException {
+      worker.kill();
+      if (identical(_worker, worker)) _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    } on TypeError {
+      worker.kill();
+      if (identical(_worker, worker)) _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    } on RangeError {
+      worker.kill();
+      if (identical(_worker, worker)) _worker = null;
+      throw const RegexFailure(RegexFailureKind.timeout);
+    }
   }
 
   Future<_Worker> _getWorker() async {
@@ -90,11 +111,10 @@ final class IsolateRegexMatcher implements RegexMatcher {
       starting.kill();
       if (identical(_worker, starting)) _worker = null;
       throw const RegexFailure(RegexFailureKind.timeout);
-    } catch (_) {
+    } catch (error, stackTrace) {
       starting.kill();
       if (identical(_worker, starting)) _worker = null;
-      // 端口将无法启动也定义为 timeout，不能向消费者泄露 isolate 异常。
-      throw const RegexFailure(RegexFailureKind.timeout);
+      Error.throwWithStackTrace(error, stackTrace);
     }
     if (_closed) {
       starting.kill();

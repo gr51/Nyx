@@ -23,6 +23,7 @@ import '../models/chat_routing.dart';
 import '../models/chat_session.dart';
 import '../models/chat_turn.dart';
 import '../repositories/chat_generation_repository.dart';
+import 'chat_worldbook_tokenizer_provider.dart';
 import '../variables/mvu_patch_engine.dart';
 import 'chat_generation_prompt_planner.dart';
 import 'chat_generation_service.dart';
@@ -56,6 +57,8 @@ final class ChatMemorySummary {
     required int defaultReplyTokens,
     required int? maxRequestBytes,
     required bool Function() isCurrent,
+    ChatWorldbookTokenizerProvider tokenizerProvider =
+        const UnsupportedChatWorldbookTokenizerProvider(),
   }) async {
     bool current() => !_cancelled && isCurrent();
     if (!current()) return null;
@@ -72,6 +75,7 @@ final class ChatMemorySummary {
           _target ?? configuration.currentTarget,
         ),
         cursors: _cursors,
+        tokenizerProvider: tokenizerProvider,
       );
       if (allocation == null) {
         throw const ChatFailure(ChatFailureKind.notConfigured);

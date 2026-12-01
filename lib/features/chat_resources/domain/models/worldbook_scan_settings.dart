@@ -10,7 +10,7 @@ int worldbookCharacterBudgetCost(String text) => text.length;
 
 final class WorldbookScanSettings {
   const WorldbookScanSettings({
-    int scanDepth = 2,
+    this._scanDepth = 2,
     this.scanDepthOverride,
     this.caseSensitive = false,
     this.matchWholeWords = false,
@@ -19,7 +19,7 @@ final class WorldbookScanSettings {
     this.tokenEstimator = estimateTokens,
     this.minimumActivations = 0,
     this.minimumDepthMax = 0,
-  }) : _scanDepth = scanDepth;
+  });
 
   final int _scanDepth;
   int get scanDepth => scanDepthOverride ?? _scanDepth;

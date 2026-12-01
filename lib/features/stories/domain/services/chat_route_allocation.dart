@@ -6,6 +6,7 @@ import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/model_settings/domain/services/model_route_planner.dart';
 
 import '../models/chat_routing.dart';
+import 'chat_worldbook_tokenizer_provider.dart';
 
 final class ChatRouteAllocation {
   const ChatRouteAllocation(this.plan, this.cursors);
@@ -16,6 +17,7 @@ final class ChatRouteAllocation {
     required ModelConfiguration configuration,
     required List<ChatRoutingCursor> cursors,
     ChatTurnRouting? retry,
+    ChatWorldbookTokenizerProvider? tokenizerProvider,
   }) {
     final target = configuration.currentTarget;
     final group = target is RoutingModelTarget
@@ -46,7 +48,13 @@ final class ChatRouteAllocation {
     if (group != null && group.members.isNotEmpty) {
       index %= group.members.length;
     }
-    final plan = ModelRoutePlanner.resolve(configuration, rotationIndex: index);
+    final plan = ModelRoutePlanner.resolve(
+      configuration,
+      rotationIndex: index,
+      worldbookTokenizers:
+          (tokenizerProvider ?? ChatWorldbookTokenizerProviders.current)
+              .forConfiguration(configuration),
+    );
     if (plan == null) return null;
     if (group != null &&
         plan.strategy == ModelRoutingStrategy.roundRobin &&

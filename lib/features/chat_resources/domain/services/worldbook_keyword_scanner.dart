@@ -14,8 +14,8 @@ final class WorldbookKeywordScanner {
     this._messages,
     this._settings,
     this._expand, {
-    Map<WorldbookMatchSource, String> sources = const {},
-  }) : _sources = sources;
+    this._sources = const {},
+  });
   final List<String> _messages;
   final Map<WorldbookMatchSource, String> _sources;
   final _expandedSources = <WorldbookMatchSource, String>{};
@@ -56,7 +56,8 @@ final class WorldbookKeywordScanner {
     );
     if (depth <= 0) return null;
     // ST 的扫描深度从最新消息向前计数，且每条消息各自以哨兵起始。
-  final history = _texts[depth] ??= _scanStart +
+    final history = _texts[depth] ??=
+        _scanStart +
         _messages
             .skip((_messages.length - depth).clamp(0, _messages.length))
             .toList()
@@ -123,8 +124,10 @@ final class WorldbookKeywordScanner {
     final text = _textFor(entry, fixedScanDepth, allowRecursion);
     if (text == null || entry.keys.isEmpty) return 0;
     bool has(String raw) => _hit(entry, text, raw);
-    return entry.keys.where(has).length + (_countsSecondary(entry)
-        ? _secondaryScore(entry, entry.secondaryKeys.where(has).length) : 0);
+    return entry.keys.where(has).length +
+        (_countsSecondary(entry)
+            ? _secondaryScore(entry, entry.secondaryKeys.where(has).length)
+            : 0);
   }
 
   Future<int> scoreAsync(
@@ -142,16 +145,22 @@ final class WorldbookKeywordScanner {
       }
       return hits;
     }
-    return await count(entry.keys) + (_countsSecondary(entry)
-        ? _secondaryScore(entry, await count(entry.secondaryKeys)) : 0);
+
+    return await count(entry.keys) +
+        (_countsSecondary(entry)
+            ? _secondaryScore(entry, await count(entry.secondaryKeys))
+            : 0);
   }
 
   static bool _countsSecondary(WorldbookEntry entry) =>
-      entry.logic == WorldbookKeyLogic.andAny || entry.logic == WorldbookKeyLogic.andAll;
+      entry.logic == WorldbookKeyLogic.andAny ||
+      entry.logic == WorldbookKeyLogic.andAll;
 
   static int _secondaryScore(WorldbookEntry entry, int score) =>
-      entry.logic == WorldbookKeyLogic.andAll && score != entry.secondaryKeys.length
-          ? 0 : score;
+      entry.logic == WorldbookKeyLogic.andAll &&
+          score != entry.secondaryKeys.length
+      ? 0
+      : score;
 
   // 同一词条在不同书窗口内共用本轮宏值，匹配结果仍按扫描文本隔离。
   String _key(WorldbookEntry entry, String raw) => _expandedKeys
@@ -161,11 +170,16 @@ final class WorldbookKeywordScanner {
   bool _hit(WorldbookEntry entry, String text, String raw) =>
       _keyHits.putIfAbsent(entry, () => {}).putIfAbsent((text, raw), () {
         final key = _key(entry, raw);
-        return key.isNotEmpty && !_validRegex(key) && _literal(text, key, entry);
+        return key.isNotEmpty &&
+            !_validRegex(key) &&
+            _literal(text, key, entry);
       });
 
   Future<bool> _hitAsync(
-    WorldbookEntry entry, String text, String raw, RegexMatcher? matcher,
+    WorldbookEntry entry,
+    String text,
+    String raw,
+    RegexMatcher? matcher,
   ) async {
     final perEntry = _keyHits.putIfAbsent(entry, () => {});
     final cacheKey = (text, raw);
@@ -181,7 +195,8 @@ final class WorldbookKeywordScanner {
       try {
         final hits = (await matcher.find(pattern, [text])).single;
         final flags = key.substring(key.lastIndexOf('/') + 1);
-        final matched = hits.isNotEmpty && (!flags.contains('y') || hits.first.start == 0);
+        final matched =
+            hits.isNotEmpty && (!flags.contains('y') || hits.first.start == 0);
         _matches[(text, key)] = matched;
         return perEntry[cacheKey] = matched;
       } on RegexFailure catch (failure) {

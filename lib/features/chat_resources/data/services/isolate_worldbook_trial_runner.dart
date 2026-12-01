@@ -154,9 +154,12 @@ void _evaluate(
   } on WorldbookTrialFailure catch (failure) {
     response = failure.kind;
   } on RegexFailure catch (failure) {
-    response = failure.kind == RegexFailureKind.invalid
-        ? WorldbookTrialFailureKind.invalidBook
-        : WorldbookTrialFailureKind.timeout;
+    response = switch (failure.kind) {
+      RegexFailureKind.invalid => WorldbookTrialFailureKind.invalidBook,
+      RegexFailureKind.timeout => WorldbookTrialFailureKind.timeout,
+      // 超大匹配结果属于运行器限制，不代表输入格式错误或执行超时。
+      RegexFailureKind.tooLarge => WorldbookTrialFailureKind.unavailable,
+    };
   } catch (_) {
     response = WorldbookTrialFailureKind.unavailable;
   }
