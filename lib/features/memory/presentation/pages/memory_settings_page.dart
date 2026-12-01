@@ -1,4 +1,4 @@
-// 组装工坊记忆默认设置及会话的注入覆盖、条目和手动摘要。
+// 组装工坊记忆默认设置及会话的注入覆盖、条目、手动摘要与自动摘要。
 import 'dart:async';
 import 'package:nyx/core/widgets/nyx_empty_note.dart';
 
@@ -16,6 +16,8 @@ import '../../domain/repositories/memory_repository.dart';
 import '../view_models/memory_settings_view_model.dart';
 import '../widgets/context_budget_section.dart';
 import '../widgets/long_term_memory_section.dart';
+import '../widgets/memory_auto_summary_controls.dart';
+import '../widgets/memory_auto_summary_section.dart';
 import '../widgets/memory_summary_section.dart';
 
 class MemorySettingsPage extends StatefulWidget {
@@ -30,6 +32,7 @@ class MemorySettingsPage extends StatefulWidget {
     this.onConfigureModel,
     this.tablesTabBuilder,
     this.initialTab = 0,
+    this.autoSummary,
   });
 
   final MemoryRepository? repository;
@@ -43,6 +46,9 @@ class MemorySettingsPage extends StatefulWidget {
   final WidgetBuilder? tablesTabBuilder;
   final int initialTab;
 
+  /// 当前会话的自动摘要控制；工坊默认页不提供。
+  final MemoryAutoSummaryControls? autoSummary;
+
   @override
   State<MemorySettingsPage> createState() => _MemorySettingsPageState();
 }
@@ -54,6 +60,8 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
   bool _ltmPreview = false;
   int _shortContextTokens = 8192;
   late int _tabIndex = widget.initialTab == 1 ? 1 : 0;
+  MemoryAutoSummaryControls? _autoSummary;
+  int _autoSummarySerial = 0;
 
   String get _title {
     if (widget.sessionId == null) return '长期记忆';
@@ -67,6 +75,22 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
   void initState() {
     super.initState();
     _bindModel();
+    _bindAutoSummary();
+  }
+
+  void _bindAutoSummary() {
+    _autoSummary?.removeListener(_onAutoSummaryChanged);
+    _autoSummary = widget.autoSummary;
+    _autoSummarySerial = _autoSummary?.savedSerial ?? 0;
+    _autoSummary?.addListener(_onAutoSummaryChanged);
+  }
+
+  /// 自动摘要写入新条目后刷新列表，使其可立即查看、编辑、删除与固定。
+  void _onAutoSummaryChanged() {
+    final serial = _autoSummary?.savedSerial ?? 0;
+    if (serial == _autoSummarySerial) return;
+    _autoSummarySerial = serial;
+    unawaited(_model?.refreshEntries());
   }
 
   @override
@@ -76,6 +100,9 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         oldWidget.registerBackupWriter != widget.registerBackupWriter ||
         oldWidget.sessionId != widget.sessionId) {
       _bindModel();
+    }
+    if (!identical(oldWidget.autoSummary, widget.autoSummary)) {
+      _bindAutoSummary();
     }
   }
 
@@ -117,6 +144,7 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
 
   @override
   void dispose() {
+    _autoSummary?.removeListener(_onAutoSummaryChanged);
     _releaseModel();
     _summaryPrompt.dispose();
     super.dispose();
@@ -297,6 +325,14 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                   const SizedBox(height: 16),
                 ],
                 if (model.isSession) ...[
+                  if (widget.autoSummary case final autoSummary?
+                      when configureModel != null) ...[
+                    MemoryAutoSummarySection(
+                      controls: autoSummary,
+                      onConfigureModel: configureModel,
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   if (startSummary != null && configureModel != null) ...[
                     MemorySummarySection(
                       model: model,
@@ -589,25 +625,50 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                           : null,
                     ),
                     onTap: editable ? () => _editEntry(model, existing: entry) : null,
-                    trailing: IconButton(
-                      tooltip: '删除条目',
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        color: theme.colorScheme.error,
-                      ),
-                      onPressed: editable
-                          ? () async {
-                              final confirmed = await confirmDelete(
-                                context,
-                                '这条记忆条目',
-                                message: '将永久删除这条会话记忆，此操作无法撤销。',
-                              );
-                              if (!confirmed || !mounted) return;
-                              final next = [...model.entries]
-                                ..removeWhere((item) => item.id == entry.id);
-                              unawaited(model.saveEntries(next));
-                            }
-                          : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          key: Key('memory-entry-pin-${entry.id}'),
+                          tooltip: entry.pinned ? '取消固定' : '固定条目',
+                          isSelected: entry.pinned,
+                          icon: const Icon(Icons.push_pin_outlined),
+                          selectedIcon: const Icon(Icons.push_pin),
+                          onPressed: editable
+                              ? () {
+                                  final next = [...model.entries];
+                                  final entryIndex = next.indexWhere(
+                                    (item) => item.id == entry.id,
+                                  );
+                                  if (entryIndex < 0) return;
+                                  next[entryIndex] = next[entryIndex].copyWith(
+                                    pinned: !entry.pinned,
+                                  );
+                                  unawaited(model.saveEntries(next));
+                                }
+                              : null,
+                        ),
+                        IconButton(
+                          tooltip: '删除条目',
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: theme.colorScheme.error,
+                          ),
+                          onPressed: editable
+                              ? () async {
+                                  final confirmed = await confirmDelete(
+                                    context,
+                                    '这条记忆条目',
+                                    message: '将永久删除这条会话记忆，此操作无法撤销。',
+                                  );
+                                  if (!confirmed || !mounted) return;
+                                  final next = [...model.entries]
+                                    ..removeWhere((item) => item.id == entry.id);
+                                  unawaited(model.saveEntries(next));
+                                }
+                              : null,
+                        ),
+                      ],
                     ),
                   ),
                 ],

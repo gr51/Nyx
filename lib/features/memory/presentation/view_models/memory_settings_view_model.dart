@@ -138,6 +138,20 @@ final class MemorySettingsViewModel extends ChangeNotifier
     }
   }
 
+  /// 后台自动摘要写入后静默刷新条目；本页有未完成或失败的写入时保留本地编辑。
+  Future<void> refreshEntries() async {
+    final id = sessionId;
+    if (id == null || !_hasData || !_canEdit || _writeOwners.isNotEmpty) return;
+    try {
+      final entries = await _repository.loadEntries(id);
+      if (!_canEdit || _writeOwners.isNotEmpty) return;
+      _entries = List.unmodifiable(entries);
+      _notify();
+    } catch (_) {
+      // 刷新失败不影响已显示的条目；下次进入页面会重新读取。
+    }
+  }
+
   MemorySettings _validated(MemorySettings settings) {
     if (!settings.isValid) {
       throw const FormatException('Invalid memory settings');

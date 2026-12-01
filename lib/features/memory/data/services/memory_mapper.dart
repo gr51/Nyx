@@ -46,6 +46,7 @@ abstract final class MemoryMapper {
     'enabled',
     'turnRange',
   };
+  static const _pinnedEntryKeys = {..._entryKeys, 'pinned'};
   static const _turnRangeKeys = {'from', 'to'};
 
   static Uint8List encodeSettings(MemorySettings value) {
@@ -146,13 +147,17 @@ abstract final class MemoryMapper {
     final ids = <String>{};
     final result = <MemoryEntry>[];
     for (final Object? row in rows) {
-      if (row is! Map<String, dynamic> || !_sameKeys(row, _entryKeys)) {
+      // 未固定的条目不写 pinned，旧文档按未固定读取。
+      if (row is! Map<String, dynamic> ||
+          !(_sameKeys(row, _entryKeys) || _sameKeys(row, _pinnedEntryKeys)) ||
+          row['pinned'] == false) {
         throw const FormatException('Invalid memory entry');
       }
       final id = _string(row['id']);
       final content = _string(row['content']);
       final createdAt = DateTime.tryParse(_string(row['createdAt']));
       final enabled = _boolean(row['enabled']);
+      final pinned = row.containsKey('pinned') && _boolean(row['pinned']);
       final rawRange = row['turnRange'];
       ({String from, String to})? turnRange;
       if (rawRange != null) {
@@ -171,6 +176,7 @@ abstract final class MemoryMapper {
         createdAt:
             createdAt ?? (throw const FormatException('Invalid entry date')),
         enabled: enabled,
+        pinned: pinned,
         turnRange: turnRange,
       );
       if (!entry.isValid || !ids.add(id)) {
@@ -237,6 +243,7 @@ abstract final class MemoryMapper {
     'content': entry.content,
     'createdAt': entry.createdAt.toUtc().toIso8601String(),
     'enabled': entry.enabled,
+    if (entry.pinned) 'pinned': true,
     'turnRange': entry.turnRange == null
         ? null
         : {'from': entry.turnRange!.from, 'to': entry.turnRange!.to},

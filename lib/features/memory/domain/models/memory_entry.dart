@@ -1,4 +1,4 @@
-// 描述按会话隔离、有启用状态和来源回合范围的长期记忆条目。
+// 描述按会话隔离、有启用与固定状态和来源回合范围的长期记忆条目。
 import 'dart:convert';
 
 final class MemoryEntry {
@@ -7,6 +7,7 @@ final class MemoryEntry {
     required this.content,
     required this.createdAt,
     this.enabled = true,
+    this.pinned = false,
     this.turnRange,
   });
 
@@ -17,6 +18,9 @@ final class MemoryEntry {
   final String content;
   final DateTime createdAt;
   final bool enabled;
+
+  /// 固定的条目在注入容量内优先于未固定条目。
+  final bool pinned;
   final ({String from, String to})? turnRange;
 
   bool get isValid {
@@ -38,12 +42,14 @@ final class MemoryEntry {
     String? content,
     DateTime? createdAt,
     bool? enabled,
+    bool? pinned,
     ({String from, String to})? turnRange,
   }) => MemoryEntry(
     id: id,
     content: content ?? this.content,
     createdAt: createdAt ?? this.createdAt,
     enabled: enabled ?? this.enabled,
+    pinned: pinned ?? this.pinned,
     turnRange: turnRange ?? this.turnRange,
   );
 }

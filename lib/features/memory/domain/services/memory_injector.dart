@@ -1,4 +1,4 @@
-// 将启用的长期记忆按 UTF-8 容量截取并制成有序深度提示词备注。
+// 将启用的长期记忆按固定优先、新近其次的顺序在 UTF-8 容量内截取为深度提示词备注。
 import 'dart:convert';
 
 import 'package:nyx/features/stories/domain/services/chat_prompt_parts.dart'
@@ -29,6 +29,9 @@ final class MemoryInjector {
             )
             .toList()
           ..sort((left, right) {
+            if (left.$2.pinned != right.$2.pinned) {
+              return left.$2.pinned ? -1 : 1;
+            }
             final byDate = right.$2.createdAt.compareTo(left.$2.createdAt);
             return byDate != 0 ? byDate : right.$1.compareTo(left.$1);
           });
