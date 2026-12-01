@@ -3,7 +3,6 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import 'web_host_lifecycle.dart';
 import 'web_host_port.dart';
 
 typedef AndroidWebHostInvoker = Future<Object?> Function(
@@ -88,7 +87,9 @@ final class AndroidWebHostAdapter
   @override
   Future<bool> resume(WebHostInstance candidate) async {
     if (!owns(candidate) || resumeMethod == null ||
-        _state != WebHostLifecycleState.suspended) return false;
+        _state != WebHostLifecycleState.suspended) {
+      return false;
+    }
     final accepted = await _command(resumeMethod!, const {});
     if (!owns(candidate)) return false;
     if (accepted) publishLifecycle(WebHostLifecycleState.ready);
@@ -174,7 +175,9 @@ final class AndroidWebHostAdapter
   bool observeDocument(WebHostDocumentIdentity document) {
     if (!_accepting || document.instance != instance || document.revision < 1 ||
         document.frameId.isEmpty || document.documentLeaseId.isEmpty ||
-        document.origin.isEmpty) return false;
+        document.origin.isEmpty) {
+      return false;
+    }
     final previous = _documents[document.frameId];
     if (previous != null && previous != document) {
       final active = _requests.values.any((lease) => lease.document == previous && lease.isCurrent());
@@ -223,6 +226,10 @@ final class AndroidWebHostAdapter
     }
     final request = message.request;
     if (message.document.instance != instance || request == null) {
+      throw const WebHostException('stale');
+    }
+    if (!_accepting || !identical(_messageHandler, handler) ||
+        _documents[message.document.frameId] != message.document) {
       throw const WebHostException('stale');
     }
     if (_workBudget._working >= 16) throw const WebHostException('busy');
@@ -294,8 +301,8 @@ final class AndroidWebHostMessageLease implements WebHostMessageLease {
     required this.document,
     required this.request,
     required Duration timeout,
-    required bool Function() isCurrent,
-  }) : _timeout = timeout, _isCurrent = isCurrent {
+    required this._isCurrent,
+  }) : _timeout = timeout {
     _timer = Timer(timeout, () => complete(const WebHostFailure('timeout')));
   }
 

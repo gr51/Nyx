@@ -91,7 +91,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     if (data.kind === 'mount') {
       event.stopImmediatePropagation();
       if (data.mount !== undefined || !Number.isSafeInteger(slot.mount) || slot.mount < 1) return;
-      slot.frame.contentWindow.postMessage({marker: 'nyx-card-v1', ticket: slot.url,
+      slot.frame.contentWindow.postMessage({marker: 'nyx-card-v1',
         sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
         kind: 'mount', mount: slot.mount}, '*');
       return;

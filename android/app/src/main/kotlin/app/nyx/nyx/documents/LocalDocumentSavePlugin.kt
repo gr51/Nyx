@@ -28,8 +28,8 @@ import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 
 class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
-    MethodChannel.MethodCallHandler, PluginRegistry.ActivityResultListener {
-    private lateinit var channel: MethodChannel
+    PluginRegistry.ActivityResultListener {
+    private var documentsApi: DocumentsPigeonHostApi? = null
     private lateinit var context: Context
     private lateinit var recovery: LocalDocumentExportRecovery
     private var binding: ActivityPluginBinding? = null
@@ -43,23 +43,28 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         recovery = LocalDocumentExportRecovery(context)
         engineAttached = true
         if (worker.isShutdown) worker = Executors.newSingleThreadExecutor()
-        channel = MethodChannel(binding.binaryMessenger, "app.nyx/local_documents")
-        channel.setMethodCallHandler(this)
+        documentsApi = DocumentsPigeonHostApi(::dispatchOperation).also {
+            NyxLocalDocumentsHostApi.setUp(binding.binaryMessenger, it)
+        }
     }
 
-    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+    private fun dispatchOperation(call: MethodCall, result: MethodChannel.Result) {
+        if (!engineAttached) {
+            result.error("unavailable", "Document operations are unavailable", mapOf("interrupted" to false))
+            return
+        }
         if (call.method != "saveDocument" && call.method != "savePrivateFile" &&
             call.method != "pickBackupFile" && call.method != "pickDocument") {
             result.notImplemented()
             return
         }
         if (pending != null) {
-            result.error("busy", "A document operation is already in progress", null)
+            result.error("busy", "A document operation is already in progress", mapOf("interrupted" to false))
             return
         }
         val activity = binding?.activity
         if (activity == null) {
-            result.error("unavailable", "Document operations are unavailable", null)
+            result.error("unavailable", "Document operations are unavailable", mapOf("interrupted" to false))
             return
         }
         if (call.method == "pickDocument") {
@@ -86,10 +91,10 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         }
         if (!validName(name) || !allowedExtension ||
             bytes == null || bytes.isEmpty() || bytes.size > MAX_BYTES) {
-            result.error("failed", "Invalid document", null)
+            result.error("invalid_input", "Invalid document", mapOf("interrupted" to false))
             return
         }
-        val request = PendingSave(bytes, result)
+        val request = PendingSave(bytes, result, scope = (result as? DocumentsPigeonTransferReply)?.scope)
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -101,6 +106,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
 
     private fun startDocumentPick(call: MethodCall, result: MethodChannel.Result, activity: Activity) {
         val arguments = call.arguments as? Map<*, *>
+        val scope = (result as? DocumentsPigeonTransferReply)?.scope
         val rawLimit = arguments?.get("maxBytes")
         val limit = when (rawLimit) {
             is Int -> rawLimit.toLong()
@@ -110,11 +116,11 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val rawTypes = arguments?.get("mimeTypes") as? List<*>
         if (limit <= 0 || limit > Int.MAX_VALUE || rawTypes.isNullOrEmpty() ||
             rawTypes.any { it !is String || it !in PICK_MIME_TYPES }) {
-            result.error("failed", "Invalid document limits or MIME types", null)
+            result.error("invalid_input", "Invalid document limits or MIME types", mapOf("interrupted" to false))
             return
         }
         val types = rawTypes.filterIsInstance<String>().distinct()
-        val request = PendingSave(null, result, documentLimit = limit)
+        val request = PendingSave(null, result, documentLimit = limit, scope = scope)
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -159,6 +165,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
     private fun startBackup(call: MethodCall, result: MethodChannel.Result, activity: Activity) {
         val picking = call.method == "pickBackupFile"
         val arguments = call.arguments as? Map<*, *>
+        val scope = (result as? DocumentsPigeonTransferReply)?.scope
         val path = arguments?.get(if (picking) "destinationPath" else "sourcePath") as? String
         val name = arguments?.get("suggestedName") as? String
         val mimeType = arguments?.get("mimeType") as? String
@@ -168,20 +175,20 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
             validName(name) && mimeType == "application/json" &&
                 name?.endsWith(".json") == true -> MAX_PRIVATE_JSON_BYTES
             else -> {
-                result.error("failed", "Invalid private document", null)
+                result.error("invalid_input", "Invalid private document", mapOf("interrupted" to false))
                 return
             }
         }
         val file = try {
             checkedCacheFile(path, picking, limit)
         } catch (_: BackupTooLarge) {
-            result.error("too_large", "Backup exceeds the size limit", null)
+            result.error("too_large", "Backup exceeds the size limit", mapOf("interrupted" to false))
             return
         } catch (_: Exception) {
-            result.error("failed", "Invalid private backup file", null)
+            result.error("failed", "Invalid private backup file", mapOf("interrupted" to false))
             return
         }
-        val request = PendingSave(null, result, file, picking, fileLimit = limit)
+        val request = PendingSave(null, result, file, picking, fileLimit = limit, scope = scope)
         val intent = Intent(if (picking) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             putExtra(Intent.EXTRA_LOCAL_ONLY, true)
@@ -259,7 +266,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val uri = data?.data
         request.destinationSelected = request.exporting && uri != null
         if (resultCode == Activity.RESULT_CANCELED && !request.destinationSelected) {
-            finish(request, "cancelled")
+            finish(request, if (request.scope != null) "cancelled" else "cancelled")
             return true
         }
         if (resultCode != Activity.RESULT_OK || uri?.scheme != "content") {
@@ -393,15 +400,24 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         val reviewDestination = request.reviewPreviousExport ||
             (errorCode != null && request.exporting &&
                 (request.destinationSelected || request.pickerLaunched))
-        val deliver: () -> Unit = {
+        val deliver: (Boolean) -> Unit = { markerCommitted ->
             if (pending === request) pending = null
             val result = request.takeResult()
-            if (errorCode == null) {
+            val pigeonReply = result as? DocumentsPigeonTransferReply
+            val finalErrorCode = errorCode ?: if (markerCommitted) null else "failed"
+            val needsInspection = reviewDestination || !markerCommitted
+            if (finalErrorCode == null) {
+                // 原样交回终态，由回复适配器区分保存、选择和取消。
                 result?.success(value)
+            } else if (pigeonReply != null) {
+                pigeonReply.error(finalErrorCode, null, mapOf(
+                    "interrupted" to request.interrupted,
+                    "recovery" to if (needsInspection) "review_destination" else "none",
+                ))
             } else {
                 val details = mutableMapOf<String, Any>("interrupted" to request.interrupted)
-                if (reviewDestination) details["recovery"] = "review_destination"
-                result?.error(errorCode, if (reviewDestination) {
+                if (needsInspection) details["recovery"] = "review_destination"
+                result?.error(finalErrorCode, if (needsInspection) {
                     "Review the selected destination, remove only a confirmed incomplete export, and retry"
                 } else {
                     "Document operation failed"
@@ -411,7 +427,7 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         if (request.markerReady) {
             request.recovery.finish(request.operationId, reviewDestination, deliver)
         } else {
-            deliver()
+            deliver(true)
         }
     }
 
@@ -484,17 +500,21 @@ class LocalDocumentSavePlugin : FlutterPlugin, ActivityAware,
         engineAttached = false
         interruptPending()
         detachActivity()
-        channel.setMethodCallHandler(null)
+        documentsApi?.detach()
+        documentsApi = null
+        NyxLocalDocumentsHostApi.setUp(binding.binaryMessenger, null)
         worker.shutdown()
     }
 
     private inner class PendingSave(val bytes: ByteArray?, private var result: MethodChannel.Result?,
                                     val file: File? = null, val picking: Boolean = false,
                                     val documentLimit: Long = 0,
-                                    val fileLimit: Long = MAX_BACKUP_BYTES) {
+                                    val fileLimit: Long = MAX_BACKUP_BYTES,
+                                    val scope: LocalDocumentRequestScope? =
+                                        (result as? DocumentsPigeonTransferReply)?.scope) {
         val requestCode = nextRequestCode.getAndUpdate { if (it >= 0x7fff) 0x4e59 else it + 1 }
         val exporting = !picking && documentLimit == 0L
-        val operationId = UUID.randomUUID().toString()
+        val operationId = scope?.operationId ?: UUID.randomUUID().toString()
         val recovery = this@LocalDocumentSavePlugin.recovery
         var preparing = false
         var markerReady = false

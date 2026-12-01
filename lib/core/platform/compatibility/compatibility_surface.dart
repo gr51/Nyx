@@ -309,7 +309,9 @@ class CompatibilitySurface {
       if (!identical(host, _host) || message.document.instance != _hostInstance ||
           message.document.instance.scope != _scope || lease == null ||
           lease.document != message.document || lease.request != message.request ||
-          !lease.isCurrent()) throw const WebHostException('stale');
+          !lease.isCurrent()) {
+        throw const WebHostException('stale');
+      }
       // 完整信封包含 messageIndex、selection 和原生剩余截止时间；不从 params 补身份。
       return _scriptRequest(message.payload, sharedLease: lease);
     });
@@ -374,7 +376,8 @@ class CompatibilitySurface {
   }
 
   /// 与投影版本分开：正文不变时仍刷新变量/消息镜像，不重建 iframe 或重置输入。
-  Future<bool> syncScriptState() {
+  /// 仅脚本宿主重绑后的宿主恢复同步可允许快照 revision 回退。
+  Future<bool> syncScriptState({bool allowRevisionRollback = false}) {
     if (!_scriptsEnabled || readScriptState == null || !_ready) {
       return Future.value(false);
     }
@@ -400,7 +403,9 @@ class CompatibilitySurface {
           final acceptedByHost = await host
               .syncScriptState(
                 _scope,
-                state: state,
+                state: allowRevisionRollback
+                    ? {...state, 'allowRevisionRollback': true}
+                    : state,
                 bridgeScript: _bridgeSource(),
               )
               .timeout(const Duration(seconds: 10));
@@ -965,8 +970,8 @@ class CompatibilitySurface {
     try {
       final instance = _hostInstance;
       final bool accepted;
-      if (host is WebHostMessagePort && instance != null) {
-        accepted = await host.dispatchMessage(WebHostMessage(
+      if (host case final WebHostMessagePort messagePort when instance != null) {
+        accepted = await messagePort.dispatchMessage(WebHostMessage(
           document: WebHostDocumentIdentity(
             instance: instance,
             revision: revision,
@@ -1084,8 +1089,8 @@ class CompatibilitySurface {
     }
     return await _command((host, scope) {
       final instance = _hostInstance;
-      if (host is WebHostViewportPort && instance != null) {
-        return host.updateViewport(instance, WebHostViewport(width: 0, height: height));
+      if (host case final WebHostViewportPort viewportPort when instance != null) {
+        return viewportPort.updateViewport(instance, WebHostViewport(width: 0, height: height));
       }
       return host.setViewportHeight(scope, height);
     }) ?? false;
@@ -1169,12 +1174,12 @@ class CompatibilitySurface {
     if (identical(_leases[sessionId], this)) _leases.remove(sessionId);
     if (host != null) {
       host.setEventHandler(null);
-      if (host is WebHostMessagePort && instance != null) {
-        host.setMessageHandler(instance, null);
+      if (host case final WebHostMessagePort messagePort when instance != null) {
+        messagePort.setMessageHandler(instance, null);
       }
-      if (host is WebHostLifecyclePort && instance != null) {
-        host.setLifecycleHandler(instance, null);
-        unawaited(host.disposeInstance(instance).catchError((Object _) {}));
+      if (host case final WebHostLifecyclePort lifecyclePort when instance != null) {
+        lifecyclePort.setLifecycleHandler(instance, null);
+        unawaited(lifecyclePort.disposeInstance(instance).catchError((Object _) {}));
       } else {
         unawaited(host.stop(scope).catchError((Object _) {}));
       }

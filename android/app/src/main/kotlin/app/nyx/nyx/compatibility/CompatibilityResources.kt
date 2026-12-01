@@ -238,6 +238,7 @@ internal class CompatibilityResources(
         scriptReadPermit.set(false)
         scriptReadPermit = AtomicBoolean(true)
         scriptCacheOwner?.let(sharedResourceCache::revoke)
+        // 新一代读取许可仅用于后续脚本响应；旧响应持有已撤销的 AtomicBoolean。
         scriptCacheOwner = sharedResourceCache.newOwner("$sessionId:$epoch:$generation:$cacheMount:registered-scripts")
     }
 
@@ -255,13 +256,15 @@ internal class CompatibilityResources(
         rejectUnless(!closed && nextRevision > revision)
         val next = compatibilityDocuments(raw)
         val retained = next.map { it.id }.toSet()
-        var revoked = tickets.keys.retainAll(retained)
+        tickets.keys.retainAll(retained)
+        var revoked = false
         for (document in next) {
             if (tickets[document.id]?.document != document) {
                 if (tickets.put(document.id, Ticket(nextUrl(document.id), document)) != null) revoked = true
             }
         }
-        if (revoked) revokeScriptReads()
+        // 修订号推进后，已打开的脚本流必须立即停止读取，即使 iframe 内容未变化。
+        if (revoked || nextRevision > revision) revokeScriptReads()
         documents = next
         revision = nextRevision
         return configuration()

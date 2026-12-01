@@ -113,7 +113,12 @@ final class _Gate {
       fail('missing-source', path);
       return const [];
     }
-    return _tokens(file(path).readAsStringSync());
+    try {
+      return _tokens(file(path).readAsStringSync());
+    } on FormatException {
+      fail('source-tokenization-failed', path);
+      return const [];
+    }
   }
 
   void inventory() {
@@ -236,7 +241,7 @@ final class _Gate {
     final executable = File.fromUri(pigeonRoot.resolve('bin/pigeon.dart'));
     final pigeonPubspec = File.fromUri(pigeonRoot.resolve('pubspec.yaml'));
     if (!executable.existsSync() || !pigeonPubspec.existsSync() ||
-        !RegExp(r'^version:\s*30\.0\.4\s*$', multiLine: true)
+        !RegExp(r'^version:[ \t]*30\.0\.4[ \t]*(?:#[^\r\n]*)?\r?$', multiLine: true)
             .hasMatch(pigeonPubspec.readAsStringSync())) {
       fail('resolved-pigeon-version-mismatch');
       return;
@@ -305,15 +310,23 @@ String? _localTarget(String source, String uri) {
 }
 
 Iterable<String> _directives(List<_Token> tokens) sync* {
-  var directive = false;
-  for (final token in tokens) {
-    if (!token.string && token.text == ';') directive = false;
-    if (!token.string && {'import', 'export', 'part'}.contains(token.text)) directive = true;
-    if (directive && token.string) {
-      if (token.text.contains('\\') || token.text.contains(r'$')) {
+  for (var i = 0; i + 1 < tokens.length; i++) {
+    final token = tokens[i];
+    if (token.string || !{'import', 'export', 'part'}.contains(token.text)) {
+      continue;
+    }
+    // part 可作为普通变量名；只有紧接 URI 的语法才是依赖指令。
+    var firstUri = i + 1;
+    if (token.text == 'part' && tokens[firstUri].text == 'of') firstUri++;
+    if (firstUri >= tokens.length || !tokens[firstUri].string) continue;
+    for (i = firstUri; i < tokens.length; i++) {
+      final value = tokens[i];
+      if (!value.string && value.text == ';') break;
+      if (!value.string) continue;
+      if (value.text.contains('\\') || value.text.contains(r'$')) {
         throw const FormatException('unsupported-directive-uri');
       }
-      yield token.text;
+      yield value.text;
     }
   }
 }

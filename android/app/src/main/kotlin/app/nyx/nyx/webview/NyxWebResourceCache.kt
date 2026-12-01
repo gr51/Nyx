@@ -110,7 +110,8 @@ internal class NyxWebResourceCache(
                 // 同时拒绝伪造 Content-Length、截断响应和超过上限的未知长度流。
                 if (!isActive(owner) || !permitted(allowRead) || source.input.read() != -1 ||
                     (length != null && count.toLong() != length)) return null
-                Body(source.mimeType, bytes.copyOf(count), count)
+                // 未知长度响应保留上限缓冲区；按实际数组容量计费，避免截断复制暂时突破在途预算。
+                Body(source.mimeType, bytes, count)
             } ?: return null
             if (!permitted(allowRead)) return null
             synchronized(this) {
@@ -217,6 +218,7 @@ internal class NyxWebResourceCache(
 
         override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
             if (offset < 0 || length < 0 || offset > bytes.size - length) throw IndexOutOfBoundsException()
+            if (length == 0) return 0
             if (!readAllowed()) throw IOException("Resource authorization ended")
             return synchronized(this@NyxWebResourceCache) {
                 val current = current()

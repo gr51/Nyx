@@ -1,12 +1,16 @@
-// 创建 Android 卡片平台视图，并把既有原生通道适配为 Dart 宿主端口。
+// 创建 Android 卡片平台视图，并将 Pigeon 控制与事件适配为 Dart 宿主端口。
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../storage/strict_json.dart';
 import '../android_web_host_adapter.dart';
-import '../web_host_lifecycle.dart';
+import '../generated/web_host.g.dart' as web_host;
 import '../web_host_port.dart';
 import 'background_scripts.dart';
 import 'compatibility_assets.dart';
@@ -34,51 +38,340 @@ class AndroidCompatibilityView extends StatelessWidget {
       hitTestBehavior: PlatformViewHitTestBehavior.opaque,
     ),
     onCreatePlatformView: (params) {
-      final controller = PlatformViewsService.initExpensiveAndroidView(
-        id: params.id,
-        viewType: compatibilitySurfaceViewType,
-        layoutDirection: TextDirection.ltr,
-        creationParamsCodec: const StandardMessageCodec(),
-        onFocus: () => params.onFocusChanged(true),
-      )
-        ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
-        ..addOnPlatformViewCreatedListener((id) {
-          if (context.mounted) onHostCreated(AndroidCompatibilityWebHost(id));
-        })
-        ..create();
+      final controller =
+          PlatformViewsService.initExpensiveAndroidView(
+              id: params.id,
+              viewType: compatibilitySurfaceViewType,
+              layoutDirection: TextDirection.ltr,
+              creationParamsCodec: const StandardMessageCodec(),
+              onFocus: () => params.onFocusChanged(true),
+            )
+            ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+            ..addOnPlatformViewCreatedListener((id) {
+              if (context.mounted) {
+                onHostCreated(AndroidCompatibilityWebHost(id));
+              }
+            })
+            ..create();
       return controller;
     },
   );
 }
 
-/// 将现有 Android 通道的字段和错误转换留在平台适配层。
+/// 将 Android Pigeon 合同适配为共享 WebView 宿主端口。
 final class AndroidCompatibilityWebHost
-    implements WebHostPort, WebHostLifecyclePort, WebHostViewportPort, WebHostMessagePort {
+    implements
+        WebHostPort,
+        WebHostLifecyclePort,
+        WebHostViewportPort,
+        WebHostMessagePort {
   AndroidCompatibilityWebHost(int viewId)
     : _viewId = viewId,
-      _channel = MethodChannel('$compatibilitySurfaceViewType/$viewId');
+      _bindingName = '$viewId',
+      _control = web_host.NyxWebHostControlApi(messageChannelSuffix: '$viewId');
 
   final int _viewId;
-  final MethodChannel _channel;
+  final String _bindingName;
+  final web_host.NyxWebHostControlApi _control;
 
   AndroidWebHostAdapter? _sharedAdapter;
   WebHostInstance? _sharedInstance;
   WebHostEventHandler? _eventHandler;
+  StreamSubscription<web_host.WebHostEventMessage>? _eventSubscription;
   final _workBudget = AndroidWebHostWorkBudget();
+  bool _closed = false;
+  final Map<String, WebHostScope> _latestScopes = {};
   int _revision = 1;
+
+  web_host.WebHostScopeMessage _scopeMessage(WebHostScope scope) =>
+      web_host.WebHostScopeMessage(
+        sessionId: scope.sessionId,
+        epoch: scope.epoch,
+        generation: scope.generation,
+      );
+
+  WebHostScope _readScope(web_host.WebHostScopeMessage scope) => (
+    sessionId: scope.sessionId,
+    epoch: scope.epoch,
+    generation: scope.generation,
+  );
+
+  WebHostException _commandFailure(web_host.WebHostCommandResult result) {
+    final failure = result.failure;
+    if (failure == null) return const WebHostException('failed');
+    final code = switch (failure.code) {
+      web_host.WebHostFailureCode.unavailable => 'unavailable',
+      web_host.WebHostFailureCode.busy => 'busy',
+      web_host.WebHostFailureCode.stale => 'stale',
+      web_host.WebHostFailureCode.invalidInput => 'invalid_input',
+      web_host.WebHostFailureCode.inputTooLarge => 'input_too_large',
+      web_host.WebHostFailureCode.forbidden => 'forbidden',
+      web_host.WebHostFailureCode.limit => 'resource_limit',
+      web_host.WebHostFailureCode.timeout => 'timeout',
+      web_host.WebHostFailureCode.closed => 'closed',
+      web_host.WebHostFailureCode.failed => 'failed',
+      web_host.WebHostFailureCode.rendererGone => 'renderer_gone',
+    };
+    final recovery = switch (failure.recovery) {
+      web_host.WebHostRecoveryAction.retry => WebHostRecovery.retry,
+      web_host.WebHostRecoveryAction.remount => WebHostRecovery.remount,
+      _ => WebHostRecovery.none,
+    };
+    return WebHostException(code, recovery: recovery);
+  }
+
+  bool _matches(WebHostScope expected, web_host.WebHostCommandResult result) =>
+      _readScope(result.scope) == expected;
+
+  Future<bool> _accepted(
+    WebHostScope scope,
+    Future<web_host.WebHostCommandResult> command,
+  ) async {
+    final result = await command;
+    if (!_matches(scope, result)) throw const WebHostException('stale');
+    switch (result.outcome) {
+      case web_host.WebHostCommandOutcome.accepted:
+        return true;
+      case web_host.WebHostCommandOutcome.deferred:
+      case web_host.WebHostCommandOutcome.superseded:
+      case web_host.WebHostCommandOutcome.cancelled:
+        return false;
+      case web_host.WebHostCommandOutcome.rejected:
+      case web_host.WebHostCommandOutcome.failed:
+        throw _commandFailure(result);
+    }
+  }
+
+  Future<void> _attachEvents() async {
+    if (_eventSubscription != null) return;
+    _closed = false;
+    final subscription = web_host
+        .events(instanceName: _bindingName)
+        .listen(
+          (event) {
+            // 脚本执行不能阻塞随后到达的撤销或状态事件。
+            unawaited(
+              _receiveEvent(event).catchError((Object _) {
+                if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+                  _rejectEvent(event, const WebHostFailure('failed'));
+                }
+              }),
+            );
+          },
+          onError: (Object error) {
+            if (_closed) return;
+            final adapter = _sharedAdapter;
+            if (adapter != null) {
+              adapter.publishLifecycle(
+                WebHostLifecycleState.failed,
+                failure: const WebHostFailure('unavailable'),
+              );
+            }
+          },
+          cancelOnError: false,
+        );
+    _eventSubscription = subscription;
+  }
+
+  Future<void> _detachEvents() async {
+    final subscription = _eventSubscription;
+    _eventSubscription = null;
+    if (subscription != null) await subscription.cancel();
+  }
+
+  Future<void> _closeEvents() async {
+    _closed = true;
+    await _detachEvents();
+  }
+
+  Future<void> _receiveEvent(web_host.WebHostEventMessage event) async {
+    if (_closed) return;
+    final instance = _sharedInstance;
+    final scope = _readScope(event.scope);
+    if (instance == null || scope != instance.scope) {
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _rejectEvent(event, const WebHostFailure('stale'));
+      }
+      return;
+    }
+    final Map<String, Object?> payload;
+    try {
+      const maxBytes = 256 * 1024;
+      if (event.payloadJson.length > maxBytes) {
+        throw const FormatException('Event payload too large');
+      }
+      final decoded = decodeStrictJson(
+        utf8.encode(event.payloadJson),
+        maxBytes: maxBytes,
+        maxDepth: 24,
+      );
+      if (decoded is! Map<String, Object?>) throw const FormatException();
+      payload = decoded;
+    } on FormatException {
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _rejectEvent(event, const WebHostFailure('invalid_input'));
+      }
+      return;
+    }
+    final adapter = _sharedAdapter;
+    if (event.kind == web_host.WebHostEventKind.state && adapter != null) {
+      final state = switch (payload['state']) {
+        'ready' => WebHostLifecycleState.ready,
+        'failed' => WebHostLifecycleState.failed,
+        'loading' => WebHostLifecycleState.loading,
+        _ => null,
+      };
+      if (state != null) {
+        final reason = payload['reason'];
+        adapter.publishLifecycle(
+          state,
+          failure: state == WebHostLifecycleState.failed
+              ? WebHostFailure(
+                  reason is String ? reason : 'failed',
+                  recovery: reason == 'renderer_gone'
+                      ? WebHostRecovery.remount
+                      : WebHostRecovery.none,
+                )
+              : null,
+        );
+      }
+    }
+    if (event.kind == web_host.WebHostEventKind.scriptRequestRevoked &&
+        adapter != null) {
+      final document = event.request?.document;
+      final request = event.request;
+      if (document != null && request != null) {
+        try {
+          final identity = _documentIdentity(instance, document);
+          adapter.revokeRequest(
+            identity,
+            (
+              requestId: request.requestId,
+              requestLeaseId: request.requestLeaseId,
+            ),
+            WebHostFailure(switch (event.revocationReason) {
+              web_host.WebHostRevocationReason.cancelled => 'cancelled',
+              web_host.WebHostRevocationReason.timeout => 'timeout',
+              web_host.WebHostRevocationReason.stale => 'stale',
+              web_host.WebHostRevocationReason.unavailable => 'unavailable',
+              web_host.WebHostRevocationReason.closed => 'closed',
+              null => 'stale',
+            }),
+          );
+        } on WebHostException {
+          // 原生可能已先行撤销并移除了该租约。
+        }
+      }
+    }
+    if (event.kind == web_host.WebHostEventKind.scriptRequest &&
+        adapter?.hasMessageHandler == true) {
+      try {
+        final requestDocument = event.request?.document;
+        if (requestDocument == null) {
+          throw const WebHostException('stale');
+        }
+        final identity = _documentIdentity(instance, requestDocument);
+        if (!adapter!.observeDocument(identity)) {
+          throw const WebHostException('stale');
+        }
+        final raw = _scriptRequestPayload(event, payload);
+        final result = await adapter.handleIncoming(raw);
+        _completeEvent(event, result: result);
+      } on WebHostException catch (error) {
+        _rejectEvent(event, error.failure);
+      } on FormatException {
+        _rejectEvent(event, const WebHostFailure('invalid_input'));
+      }
+      return;
+    }
+    final handler = _eventHandler;
+    if (handler == null) {
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _rejectEvent(event, const WebHostFailure('unavailable'));
+      }
+      return;
+    }
+    try {
+      final result = await handler(
+        WebHostEvent(
+          scope: scope,
+          kind: WebHostEventKind.values[event.kind.index],
+          payload: payload,
+        ),
+      );
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _completeEvent(event, result: result);
+      }
+    } on WebHostException catch (error) {
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _rejectEvent(event, error.failure);
+      }
+    } catch (_) {
+      if (event.kind == web_host.WebHostEventKind.scriptRequest) {
+        _rejectEvent(event, const WebHostFailure('failed'));
+      }
+    }
+  }
+
+  WebHostDocumentIdentity _documentIdentity(
+    WebHostInstance instance,
+    web_host.WebHostDocumentIdentity document,
+  ) => WebHostDocumentIdentity(
+    instance: instance,
+    revision: document.revision,
+    frameId: document.frameId,
+    documentUrl: document.documentUrl,
+    documentLeaseId: document.documentLeaseId,
+    origin: document.origin,
+    isMainFrame: document.isMainFrame,
+  );
+
+  Map<Object?, Object?> _scriptRequestPayload(
+    web_host.WebHostEventMessage event,
+    Map<String, Object?> payload,
+  ) {
+    final request = event.request;
+    final document = request?.document;
+    if (request == null || document == null) {
+      throw const WebHostException('stale');
+    }
+    return {
+      ...payload,
+      'sessionId': event.scope.sessionId,
+      'epoch': event.scope.epoch,
+      'generation': event.scope.generation,
+      'id': document.frameId,
+      'documentUrl': document.documentUrl,
+      'documentLeaseId': document.documentLeaseId,
+      'revision': document.revision,
+      'requestId': request.requestId,
+      'requestLeaseId': request.requestLeaseId,
+      'remainingTimeoutMs': event.remainingTimeoutMs,
+    };
+  }
 
   /// 身份包含真实平台 viewId；仅启动路径可安装新 scope，旧能力调用不能换绑。
   WebHostInstance sharedInstance(WebHostScope scope) {
     final instance = (scope: scope, instanceId: 'compatibility-$_viewId');
     final previous = _sharedInstance;
     if (previous == instance) return instance;
+    final latest = _latestScopes[scope.sessionId];
+    if (latest != null &&
+        (scope.epoch < latest.epoch ||
+            (scope.epoch == latest.epoch &&
+                scope.generation <= latest.generation))) {
+      return previous != null && previous.scope.sessionId == scope.sessionId
+          ? previous
+          : (scope: latest, instanceId: 'compatibility-$_viewId');
+    }
     if (previous != null &&
-        scope.sessionId == previous.scope.sessionId &&
+        previous.scope.sessionId == scope.sessionId &&
         (scope.epoch < previous.scope.epoch ||
             (scope.epoch == previous.scope.epoch &&
                 scope.generation <= previous.scope.generation))) {
       return previous;
     }
+    _latestScopes[scope.sessionId] = scope;
     _sharedAdapter?.close();
     _sharedInstance = instance;
     _revision = 1;
@@ -110,13 +403,16 @@ final class AndroidCompatibilityWebHost
   AndroidWebHostAdapter? _adapter(WebHostInstance instance) =>
       _sharedInstance == instance ? _sharedAdapter : null;
 
+  bool _ownsScope(WebHostScope scope) => _sharedInstance?.scope == scope;
+
   WebHostMessage _decodeScriptMessage(
     WebHostInstance instance,
     Map<Object?, Object?> raw,
   ) {
     final identity = readCompatibilityScriptIdentity(raw);
     final method = raw['method'];
-    if (identity == null || method is! String ||
+    if (identity == null ||
+        method is! String ||
         identity.sessionId != instance.scope.sessionId ||
         identity.epoch != instance.scope.epoch ||
         identity.generation != instance.scope.generation ||
@@ -124,10 +420,15 @@ final class AndroidCompatibilityWebHost
       throw const WebHostException('stale');
     }
     final uri = Uri.tryParse(identity.documentUrl);
-    if (uri == null || uri.scheme != 'https' ||
+    if (uri == null ||
+        uri.scheme != 'https' ||
         !RegExp(r'^[0-9a-f-]{36}\.invalid$').hasMatch(uri.host) ||
-        uri.hasPort || uri.userInfo.isNotEmpty || uri.hasQuery || uri.hasFragment ||
-        !RegExp('^/frame/${RegExp.escape(identity.frameId)}/[1-9][0-9]*\$').hasMatch(uri.path)) {
+        uri.hasPort ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !RegExp('^/frame/${RegExp.escape(identity.frameId)}/[1-9][0-9]*\$')
+            .hasMatch(uri.path)) {
       throw const WebHostException('invalid_input');
     }
     return WebHostMessage(
@@ -144,15 +445,62 @@ final class AndroidCompatibilityWebHost
       eventId: identity.requestLeaseId,
       name: method,
       capability: method,
-      payload: {for (final entry in raw.entries) entry.key as String: entry.value},
-      request: (requestId: identity.requestId, requestLeaseId: identity.requestLeaseId),
+      payload: {
+        for (final entry in raw.entries) entry.key as String: entry.value,
+      },
+      request: (
+        requestId: identity.requestId,
+        requestLeaseId: identity.requestLeaseId,
+      ),
     );
   }
 
   Future<Object?> _invokeObject(
     String method,
     Map<String, Object?> arguments,
-  ) => _invoke<Object?>(method, arguments);
+  ) async {
+    final instance = _sharedInstance;
+    if (instance == null) throw const WebHostException('stale');
+    final scope = instance.scope;
+    final message = _scopeMessage(scope);
+    return switch (method) {
+      'setViewportHeight' => _accepted(
+        scope,
+        _control.setViewportHeight(
+          message,
+          arguments['height']! as double,
+        ),
+      ),
+      'scriptEvent' => _accepted(
+        scope,
+        _control.dispatchScriptEvent(
+          message,
+          web_host.WebHostScriptDeliveryMessage(
+            document: _controlDocument(arguments),
+            eventId: arguments['eventId']! as String,
+            event: arguments['event']! as String,
+            listenerId: arguments['listenerId']! as String,
+            argsJson: jsonEncode(arguments['args']),
+          ),
+        ),
+      ),
+      _ => throw const WebHostException('unsupported'),
+    };
+  }
+
+  web_host.WebHostDocumentIdentity _controlDocument(
+    Map<String, Object?> arguments,
+  ) {
+    final url = arguments['documentUrl']! as String;
+    return web_host.WebHostDocumentIdentity(
+      frameId: arguments['frameId']! as String,
+      documentUrl: url,
+      documentLeaseId: arguments['documentLeaseId']! as String,
+      revision: arguments['revision']! as int,
+      origin: Uri.parse(url).origin,
+      isMainFrame: false,
+    );
+  }
 
   @override
   void setEventHandler(WebHostEventHandler? handler) {
@@ -164,82 +512,15 @@ final class AndroidCompatibilityWebHost
   }
 
   void _installEventReceiver() {
-    _channel.setMethodCallHandler((call) async {
-      final kind = switch (call.method) {
-        'state' => WebHostEventKind.state,
-        'diagnostics' => WebHostEventKind.diagnostics,
-        'cardAction' => WebHostEventKind.cardAction,
-        'scriptRequest' => WebHostEventKind.scriptRequest,
-        'scriptRequestRevoked' => WebHostEventKind.scriptRequestRevoked,
-        'backgroundScriptState' => WebHostEventKind.backgroundScriptState,
-        _ => null,
-      };
-      if (kind == null) return null;
-      final payload = call.arguments;
-      final sessionId = payload is Map ? payload['sessionId'] : null;
-      final epoch = payload is Map ? payload['epoch'] : null;
-      final generation = payload is Map ? payload['generation'] : null;
-      final instance = _sharedInstance;
-      if (payload is! Map<Object?, Object?> ||
-          sessionId is! String || epoch is! int || generation is! int ||
-          instance == null || instance.scope !=
-              (sessionId: sessionId, epoch: epoch, generation: generation)) {
-        if (kind == WebHostEventKind.scriptRequest) throw PlatformException(code: 'stale');
-        return null;
-      }
-      try {
-        final adapter = _sharedAdapter;
-        if (kind == WebHostEventKind.state && adapter != null) {
-          final state = switch (payload['state']) {
-            'ready' => WebHostLifecycleState.ready,
-            'failed' => WebHostLifecycleState.failed,
-            'loading' => WebHostLifecycleState.loading,
-            _ => null,
-          };
-          if (state != null) {
-            adapter.publishLifecycle(state, failure: state == WebHostLifecycleState.failed
-                ? WebHostFailure(
-                    payload['reason'] is String ? payload['reason'] as String : 'failed',
-                    recovery: payload['reason'] == 'renderer_gone'
-                        ? WebHostRecovery.remount
-                        : WebHostRecovery.none,
-                  )
-                : null);
-          }
-        }
-        if (kind == WebHostEventKind.scriptRequestRevoked && adapter != null && instance != null) {
-          final identity = readCompatibilityScriptIdentity(payload);
-          if (identity != null) {
-            // 撤销仍须匹配完整文档，不能仅凭 requestId 影响另一帧。
-            final message = _decodeScriptMessage(instance, {...payload, 'method': 'revoked'});
-            adapter.revokeRequest(message.document, message.request!,
-                WebHostFailure(payload['reason'] is String ? payload['reason'] as String : 'stale'));
-          }
-        }
-        if (kind == WebHostEventKind.scriptRequest && adapter?.hasMessageHandler == true) {
-          return await adapter!.handleIncoming(payload);
-        }
-        final handler = _eventHandler;
-        if (handler == null) {
-          if (kind == WebHostEventKind.scriptRequest) throw const WebHostException('unavailable');
-          return null;
-        }
-        return await handler(WebHostEvent(
-          scope: (sessionId: sessionId, epoch: epoch, generation: generation),
-          kind: kind,
-          payload: payload,
-        ));
-      } on WebHostException catch (error) {
-        throw PlatformException(code: error.code);
-      } on FormatException {
-        throw PlatformException(code: 'invalid_input');
-      }
-    });
+    unawaited(_attachEvents());
+    return;
   }
 
   @override
-  void setLifecycleHandler(WebHostInstance instance, WebHostLifecycleHandler? handler) =>
-      _adapter(instance)?.setLifecycleHandler(instance, handler);
+  void setLifecycleHandler(
+    WebHostInstance instance,
+    WebHostLifecycleHandler? handler,
+  ) => _adapter(instance)?.setLifecycleHandler(instance, handler);
 
   @override
   Future<bool> suspend(WebHostInstance instance) =>
@@ -250,47 +531,127 @@ final class AndroidCompatibilityWebHost
       _adapter(instance)?.resume(instance) ?? Future.value(false);
 
   @override
-  Future<void> disposeInstance(WebHostInstance instance) =>
-      _adapter(instance)?.disposeInstance(instance) ?? Future<void>.value();
-
-  @override
-  Future<bool> updateViewport(WebHostInstance instance, WebHostViewport viewport) {
-    if (viewport.height < 1 || viewport.height > 8192) return Future.value(false);
-    return _adapter(instance)?.updateViewport(instance, viewport) ?? Future.value(false);
+  Future<void> disposeInstance(WebHostInstance instance) async {
+    final adapter = _adapter(instance);
+    if (adapter == null) return;
+    await adapter.disposeInstance(instance);
+    if (_sharedInstance == instance) await _closeEvents();
   }
 
   @override
-  void setMessageHandler(WebHostInstance instance, WebHostMessageHandler? handler) =>
-      _adapter(instance)?.setMessageHandler(instance, handler);
+  Future<bool> updateViewport(
+    WebHostInstance instance,
+    WebHostViewport viewport,
+  ) {
+    if (viewport.width != 0 ||
+        viewport.devicePixelRatio != 1 ||
+        !viewport.visible ||
+        viewport.height < 1 ||
+        viewport.height > 8192) {
+      return Future.value(false);
+    }
+    return _adapter(instance)?.updateViewport(instance, viewport) ??
+        Future.value(false);
+  }
+
+  @override
+  void setMessageHandler(
+    WebHostInstance instance,
+    WebHostMessageHandler? handler,
+  ) => _adapter(instance)?.setMessageHandler(instance, handler);
 
   @override
   Future<bool> dispatchMessage(WebHostMessage message) {
-    if (message.request != null || message.payload['listenerId'] is! String ||
-        message.payload['args'] is! List) return Future.value(false);
+    if (message.request != null ||
+        message.payload['listenerId'] is! String ||
+        message.payload['args'] is! List) {
+      return Future.value(false);
+    }
     return _sharedAdapter?.dispatchMessage(message) ?? Future.value(false);
   }
 
-  static Map<String, Object> _scope(WebHostScope scope) => {
-    'sessionId': scope.sessionId,
-    'epoch': scope.epoch,
-    'generation': scope.generation,
-  };
+  web_host.WebHostFailureMessage _failureMessage(WebHostFailure failure) =>
+      web_host.WebHostFailureMessage(
+        code: switch (failure.code) {
+          'unavailable' => web_host.WebHostFailureCode.unavailable,
+          'busy' => web_host.WebHostFailureCode.busy,
+          'stale' => web_host.WebHostFailureCode.stale,
+          'invalid_input' => web_host.WebHostFailureCode.invalidInput,
+          'input_too_large' => web_host.WebHostFailureCode.inputTooLarge,
+          'forbidden' => web_host.WebHostFailureCode.forbidden,
+          'resource_limit' => web_host.WebHostFailureCode.limit,
+          'timeout' => web_host.WebHostFailureCode.timeout,
+          'closed' => web_host.WebHostFailureCode.closed,
+          'renderer_gone' => web_host.WebHostFailureCode.rendererGone,
+          _ => web_host.WebHostFailureCode.failed,
+        },
+        recovery: switch (failure.recovery) {
+          WebHostRecovery.retry => web_host.WebHostRecoveryAction.retry,
+          WebHostRecovery.remount => web_host.WebHostRecoveryAction.remount,
+          WebHostRecovery.none => web_host.WebHostRecoveryAction.none,
+        },
+      );
 
-  Future<T?> _invoke<T>(String method, Map<String, Object?> arguments) async {
-    try {
-      return await _channel.invokeMethod<T>(method, arguments);
-    } on MissingPluginException {
-      throw const WebHostException('unavailable');
-    } on PlatformException catch (error) {
-      throw WebHostException(error.code);
-    }
+  void _completeEvent(web_host.WebHostEventMessage event, {Object? result}) {
+    final request = event.request;
+    if (request == null || _closed) return;
+    final encoded = jsonEncode(result);
+    unawaited(
+      _control
+          .completeScriptRequest(
+            web_host.WebHostScriptReplyMessage(
+              scope: event.scope,
+              request: request,
+              outcome: web_host.WebHostReplyOutcome.completed,
+              resultJson: encoded,
+            ),
+          )
+          .catchError(
+            (_) => web_host.WebHostCommandResult(
+              scope: event.scope,
+              outcome: web_host.WebHostCommandOutcome.failed,
+              failure: web_host.WebHostFailureMessage(
+                code: web_host.WebHostFailureCode.failed,
+              ),
+            ),
+          ),
+    );
+  }
+
+  void _rejectEvent(
+    web_host.WebHostEventMessage event,
+    WebHostFailure failure,
+  ) {
+    final request = event.request;
+    if (request == null || _closed) return;
+    unawaited(
+      _control
+          .completeScriptRequest(
+            web_host.WebHostScriptReplyMessage(
+              scope: event.scope,
+              request: request,
+              outcome: web_host.WebHostReplyOutcome.failed,
+              failure: _failureMessage(failure),
+            ),
+          )
+          .catchError(
+            (_) => web_host.WebHostCommandResult(
+              scope: event.scope,
+              outcome: web_host.WebHostCommandOutcome.failed,
+              failure: web_host.WebHostFailureMessage(
+                code: web_host.WebHostFailureCode.failed,
+              ),
+            ),
+          ),
+    );
   }
 
   @override
   Future<bool> supportsBackgroundScripts() async =>
-      CompatibilityBackgroundScriptSet.supports(
-        await _invoke<Object?>('getCapabilities', const {}),
-      );
+      CompatibilityBackgroundScriptSet.supports({
+        'backgroundScriptProtocol':
+            (await _control.getCapabilities()).backgroundScriptProtocol,
+      });
 
   @override
   Future<bool> start(
@@ -311,39 +672,97 @@ final class AndroidCompatibilityWebHost
     }
     final adapter = _sharedAdapter!;
     adapter.publishLifecycle(WebHostLifecycleState.loading);
+    await _attachEvents();
+    final startScripts = backgroundScriptSet?.scripts ?? [
+      for (var index = 0; index < backgroundScripts.length; index++)
+        CompatibilityBackgroundScript(
+          id: 'legacy-$index',
+          content: backgroundScripts[index],
+        ),
+    ];
     try {
-      final accepted = await _invoke<Object?>('start', {
-        ..._scope(scope),
-        'frames': [for (final frame in projection.frames) frame.toPlatform()],
-        ...assets.toStartArguments(scriptsEnabled: bridgeScript != null),
-        if (externalResourcesEnabled) 'externalResourcesEnabled': true,
-        if (bridgeScript != null) ...{
-          'scriptsEnabled': true,
-          'bridgeScript': bridgeScript,
-          if (enabledScriptMethods != null)
-            'enabledMethods': enabledScriptMethods.toList(growable: false),
-          if (backgroundScriptSet != null)
-            ...backgroundScriptSet.toStartArguments()
-          else if (backgroundScripts.isNotEmpty)
-            'backgroundScripts': backgroundScripts,
-        },
-      }) == true;
+      final result = await _control.start(
+        web_host.WebHostStartRequest(
+          scope: _scopeMessage(scope),
+          frames: [
+            for (final frame in projection.frames)
+              web_host.WebHostFrameMessage(
+                id: frame.messageId,
+                document: frame.document,
+                selection: frame.selection,
+                variablesJson: frame.variablesJson,
+                messageIndex: frame.messageIndex,
+              ),
+          ],
+          assets: [
+            for (final entry in assets.files.entries)
+              web_host.WebHostAssetMessage(path: entry.key, bytes: entry.value),
+          ],
+          aliases: assets.aliases,
+          scriptAssets: [
+            for (final entry in assets.scriptManifest.entries)
+              web_host.WebHostScriptAssetMessage(
+                name: entry.name,
+                mime: entry.mime,
+                version: entry.version,
+                licenseId: entry.licenseId,
+                sha256: entry.sha256Hex,
+                bytes: entry.bytes,
+                aliases: entry.aliases,
+              ),
+          ],
+          externalResourcesEnabled: externalResourcesEnabled,
+          enabledScriptMethods:
+              enabledScriptMethods?.toList(growable: false) ?? const [],
+          backgroundScripts: [
+            for (final script in startScripts)
+              web_host.WebHostBackgroundScriptMessage(
+                id: script.id,
+                content: script.content,
+                initialDataJson: jsonEncode(script.initialData),
+              ),
+          ],
+          bridgeScript: bridgeScript,
+          backgroundScriptProtocol: backgroundScriptSet == null ? null : 1,
+          backgroundScriptsRevision: backgroundScriptSet == null ? null : 1,
+        ),
+      );
+      if (!_matches(scope, result)) throw const WebHostException('stale');
+      final accepted = await _accepted(scope, Future.value(result));
       if (_sharedInstance != instance) return false;
-      if (!accepted) adapter.publishLifecycle(WebHostLifecycleState.failed, failure: const WebHostFailure('failed'));
-      return accepted;
-    } on WebHostException catch (error) {
-      if (_sharedInstance == instance) {
-        adapter.publishLifecycle(WebHostLifecycleState.failed, failure: error.failure);
-      }
-      rethrow;
-    } catch (_) {
-      if (_sharedInstance == instance) {
+      if (!accepted) {
         adapter.publishLifecycle(
           WebHostLifecycleState.failed,
           failure: const WebHostFailure('failed'),
         );
       }
+      return accepted;
+    } on WebHostException catch (error) {
+      if (_sharedInstance == instance) {
+        adapter.publishLifecycle(
+          WebHostLifecycleState.failed,
+          failure: error.failure,
+        );
+      }
       rethrow;
+    } on MissingPluginException {
+      final error = const WebHostException('unavailable');
+      if (_sharedInstance == instance) {
+        adapter.publishLifecycle(
+          WebHostLifecycleState.failed,
+          failure: error.failure,
+        );
+      }
+      throw error;
+    } on PlatformException catch (platformError) {
+      final error = WebHostException(platformError.code);
+      if (_sharedInstance == instance) {
+        adapter.publishLifecycle(
+          WebHostLifecycleState.failed,
+          failure: error.failure,
+        );
+      }
+      throw error;
     }
   }
 
@@ -353,9 +772,13 @@ final class AndroidCompatibilityWebHost
     if (instance?.scope != scope) return;
     final adapter = _sharedAdapter;
     adapter?.publishLifecycle(WebHostLifecycleState.stopping);
-    await _invoke<void>('stop', _scope(scope));
-    if (_sharedInstance == instance) {
-      adapter?.publishLifecycle(WebHostLifecycleState.stopped);
+    try {
+      await _accepted(scope, _control.stop(_scopeMessage(scope)));
+    } finally {
+      if (_sharedInstance == instance) {
+        adapter?.publishLifecycle(WebHostLifecycleState.stopped);
+        await _detachEvents();
+      }
     }
   }
 
@@ -366,15 +789,31 @@ final class AndroidCompatibilityWebHost
     required CompatibilityProjection projection,
     String? bridgeScript,
   }) async {
-    if (_sharedInstance?.scope != scope || revision <= _revision) return false;
+    if (_sharedInstance?.scope != scope || revision <= _revision) {
+      return false;
+    }
     _sharedAdapter?.invalidateDocuments();
     _revision = revision;
-    final accepted = await _invoke<Object?>('syncProjection', {
-      ..._scope(scope),
-      'revision': revision,
-      if (bridgeScript != null) 'bridgeScript': bridgeScript,
-      'frames': [for (final frame in projection.frames) frame.toPlatform()],
-    }) == true;
+    final accepted = await _accepted(
+      scope,
+      _control.syncProjection(
+        web_host.WebHostProjectionRequest(
+          scope: _scopeMessage(scope),
+          revision: revision,
+          frames: [
+            for (final frame in projection.frames)
+              web_host.WebHostFrameMessage(
+                id: frame.messageId,
+                document: frame.document,
+                selection: frame.selection,
+                variablesJson: frame.variablesJson,
+                messageIndex: frame.messageIndex,
+              ),
+          ],
+          bridgeScript: bridgeScript,
+        ),
+      ),
+    );
     return accepted && _sharedInstance?.scope == scope && _revision == revision;
   }
 
@@ -386,11 +825,14 @@ final class AndroidCompatibilityWebHost
   }) async {
     final instance = _sharedInstance;
     if (instance?.scope != scope) return false;
-    final accepted = await _invoke<Object?>('syncScriptState', {
-      ..._scope(scope),
-      'state': state,
-      'bridgeScript': bridgeScript,
-    }) == true;
+    final accepted = await _accepted(
+      scope,
+      _control.syncScriptState(
+        _scopeMessage(scope),
+        jsonEncode(state),
+        bridgeScript,
+      ),
+    );
     return accepted && _sharedInstance == instance;
   }
 
@@ -399,17 +841,31 @@ final class AndroidCompatibilityWebHost
     WebHostScope scope,
     bool active,
   ) async {
-    if (_sharedInstance?.scope != scope) return WebHostBackgroundActivation.rejected;
-    final result = await _invoke<Object?>('setBackgroundScriptsActive', {
-      ..._scope(scope),
-      'active': active,
-    });
-    if (_sharedInstance?.scope != scope) return WebHostBackgroundActivation.superseded;
-    return switch (result) {
-      'applied' => WebHostBackgroundActivation.applied,
-      'deferred' => WebHostBackgroundActivation.deferred,
-      'superseded' => WebHostBackgroundActivation.superseded,
-      _ => WebHostBackgroundActivation.rejected,
+    if (_sharedInstance?.scope != scope) {
+      return WebHostBackgroundActivation.rejected;
+    }
+    final result = await _control.setBackgroundScriptsActive(
+      _scopeMessage(scope),
+      active,
+    );
+    if (_sharedInstance?.scope != scope || _readScope(result.scope) != scope) {
+      return WebHostBackgroundActivation.superseded;
+    }
+    if (result.outcome == web_host.WebHostCommandOutcome.rejected ||
+        result.outcome == web_host.WebHostCommandOutcome.failed) {
+      throw _commandFailure(result);
+    }
+    return switch (result.outcome) {
+      web_host.WebHostCommandOutcome.accepted =>
+        WebHostBackgroundActivation.applied,
+      web_host.WebHostCommandOutcome.deferred =>
+        WebHostBackgroundActivation.deferred,
+      web_host.WebHostCommandOutcome.superseded =>
+        WebHostBackgroundActivation.superseded,
+      web_host.WebHostCommandOutcome.cancelled ||
+      web_host.WebHostCommandOutcome.rejected ||
+      web_host.WebHostCommandOutcome.failed =>
+        WebHostBackgroundActivation.rejected,
     };
   }
 
@@ -417,19 +873,33 @@ final class AndroidCompatibilityWebHost
   Future<bool> dispatchScriptEvent(
     WebHostScope scope,
     WebHostScriptDelivery event,
-  ) async =>
-      await _invoke<bool>('scriptEvent', {
-        ..._scope(scope),
-        'revision': event.revision,
-        'frameId': event.frameId,
-        'documentUrl': event.documentUrl,
-        'documentLeaseId': event.documentLeaseId,
-        'eventId': event.eventId,
-        'event': event.event,
-        'listenerId': event.listenerId,
-        'args': event.args,
-      }) ==
-      true;
+  ) async {
+    if (!_ownsScope(scope)) return false;
+    final url = event.documentUrl;
+    final document = web_host.WebHostDocumentIdentity(
+      frameId: event.frameId,
+      documentUrl: url,
+      documentLeaseId: event.documentLeaseId,
+      revision: event.revision,
+      origin: Uri.parse(url).origin,
+      isMainFrame: false,
+    );
+    final result = await _control.dispatchScriptEvent(
+      _scopeMessage(scope),
+      web_host.WebHostScriptDeliveryMessage(
+        document: document,
+        eventId: event.eventId,
+        event: event.event,
+        listenerId: event.listenerId,
+        argsJson: jsonEncode(event.args),
+      ),
+    );
+    if (_readScope(result.scope) != scope) {
+      throw const WebHostException('stale');
+    }
+    return result.outcome == web_host.WebHostCommandOutcome.accepted &&
+        _ownsScope(scope);
+  }
 
   @override
   Future<bool> changeFrame(
@@ -439,34 +909,49 @@ final class AndroidCompatibilityWebHost
   }) async {
     if (_sharedInstance?.scope != scope) return false;
     _sharedAdapter?.invalidateDocuments(frameId: id);
-    final accepted = await _invoke<Object?>(rebuild ? 'rebuildFrame' : 'destroyFrame', {
-      ..._scope(scope),
-      'id': id,
-    }) == true;
-    return accepted && _sharedInstance?.scope == scope;
+    final result = await _accepted(
+      scope,
+      rebuild
+          ? _control.rebuildFrame(_scopeMessage(scope), id)
+          : _control.destroyFrame(_scopeMessage(scope), id),
+    );
+    return result && _sharedInstance?.scope == scope;
   }
 
   @override
-  Future<bool> setViewportHeight(WebHostScope scope, double height) async =>
-      await _invoke<Object?>('setViewportHeight', {
-        ..._scope(scope),
-        'height': height,
-      }) ==
-      true;
+  Future<bool> setViewportHeight(WebHostScope scope, double height) async {
+    if (!_ownsScope(scope) || !height.isFinite || height < 1 || height > 8192) {
+      return false;
+    }
+    final accepted = await _accepted(
+      scope,
+      _control.setViewportHeight(_scopeMessage(scope), height),
+    );
+    return accepted && _ownsScope(scope);
+  }
 
   @override
   Future<WebHostFrameMeasurement?> measureFrame(
     WebHostScope scope,
     String id,
   ) async {
-    final result = await _invoke<Object?>('measureFrame', {
-      ..._scope(scope),
-      'id': id,
-    });
-    if (result is! Map || result.length != 2) return null;
-    final height = result['height'];
-    final viewport = result['viewportHeight'];
-    if (height is! num || viewport is! num) return null;
-    return (height: height.toDouble(), viewportHeight: viewport.toDouble());
+    if (!_ownsScope(scope)) return null;
+    final result = await _control.measureFrame(_scopeMessage(scope), id);
+    if (!_ownsScope(scope) || _readScope(result.result.scope) != scope) {
+      return null;
+    }
+    if (result.result.outcome != web_host.WebHostCommandOutcome.accepted) {
+      if (result.result.outcome == web_host.WebHostCommandOutcome.failed ||
+          result.result.outcome == web_host.WebHostCommandOutcome.rejected) {
+        throw _commandFailure(result.result);
+      }
+      return null;
+    }
+    final height = result.height;
+    final viewport = result.viewportHeight;
+    if (height == null || viewport == null) {
+      return null;
+    }
+    return (height: height, viewportHeight: viewport);
   }
 }

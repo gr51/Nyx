@@ -58,7 +58,8 @@ internal val compatibilityScriptHost = """
   const syncScriptState = args => {
     if (!scriptsEnabled || stopped || !args || !args.state || typeof args.state !== 'object' || Array.isArray(args.state)) return false;
     const nextRevision = args.state.revision;
-    if (!Number.isSafeInteger(nextRevision) || nextRevision < 0 || nextRevision < scriptStateRevision) return false;
+    if (!Number.isSafeInteger(nextRevision) || nextRevision < 0 ||
+        (args.allowRevisionRollback !== true && nextRevision < scriptStateRevision)) return false;
     let next;
     try {
       const encoded = JSON.stringify(args.state);

@@ -1,7 +1,5 @@
 // 声明 Android 文档导入、导出与取消失败结果的 Pigeon 标准通道契约。
 
-import 'dart:typed_data';
-
 import 'package:pigeon/pigeon.dart';
 
 // 在允许依赖解析与代码生成后，从仓库根目录同时生成 Dart 和 Kotlin：

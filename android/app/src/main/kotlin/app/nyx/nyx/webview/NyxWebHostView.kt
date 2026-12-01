@@ -268,7 +268,7 @@ internal class NyxWebHostView private constructor(
         }
         legacyDestructionDelegated = legacyOwnsDestroy
         val pendingDestruction = if (legacyOwnsDestroy) null else {
-            ViewDestruction(target, profileLease, profileBound = true).also {
+            ViewDestruction(target, profileLease, profileBound = profileLease != null).also {
                 destruction = it
                 profileLease = null
             }
@@ -336,7 +336,7 @@ internal class NyxWebHostView private constructor(
                     view.destroy()
                 }
                 null
-            } catch (failure: Throwable) {
+            } catch (failure: Exception) {
                 failure
             }
             if (failure != null) {
@@ -348,7 +348,16 @@ internal class NyxWebHostView private constructor(
 
             // destroy 成功后不再触碰视图 API，也不因 Profile 删除失败再次 destroy。
             try {
-                if (profileBound) lease?.releaseAfterViewDestroyed(view) else lease?.releaseUnbound()
+                val released = if (profileBound) {
+                    lease?.releaseAfterViewDestroyed(view) ?: true
+                } else {
+                    lease?.releaseUnbound() ?: true
+                }
+                if (!released) {
+                    Log.e("NyxWebHostView", "WebView destroyed but profile deletion failed; retaining lease state")
+                    finish(DestructionState.PROFILE_RELEASE_FAILED_RETAINED)
+                    return
+                }
             } catch (_: Throwable) {
                 Log.e("NyxWebHostView", "WebView destroyed but profile lease release failed; retaining lease")
                 finish(DestructionState.PROFILE_RELEASE_FAILED_RETAINED)

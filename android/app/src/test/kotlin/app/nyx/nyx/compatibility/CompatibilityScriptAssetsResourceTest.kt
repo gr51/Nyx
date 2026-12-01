@@ -54,6 +54,19 @@ internal object CompatibilityScriptAssetsResourceTest {
         if (entries != null) put("scriptAssets", entries)
     }
 
+    private fun resources(
+        input: Map<String, Any>,
+        transport: String = "web-message",
+    ): CompatibilityResources = CompatibilityResources(
+        input = input,
+        surfaceMount = 1,
+        isScopeCurrent = { sessionId, epoch, generation ->
+            sessionId == input["sessionId"] &&
+                epoch == (input["epoch"] as Number).toLong() &&
+                generation == (input["generation"] as Number).toLong()
+        },
+    ).also { it.setNativeTransport(transport, 1) }
+
     private fun CompatibilityResources.request(
         address: String,
         mainFrame: Boolean = false,
@@ -78,7 +91,7 @@ internal object CompatibilityScriptAssetsResourceTest {
 
     private fun servesOnlyRegisteredScriptRequests() {
         val original = entry()
-        val resources = CompatibilityResources(input(entries = listOf(original)))
+        val resources = resources(input(entries = listOf(original)))
         (original["bytes"] as ByteArray).fill(0)
         check(resources.request(ALIAS).statusCode == 403)
         val host = resources.request(resources.page, mainFrame = true)
@@ -118,7 +131,7 @@ internal object CompatibilityScriptAssetsResourceTest {
     }
 
     private fun staticModeDoesNotReceiveScripts() {
-        val resources = CompatibilityResources(input(scriptsEnabled = false))
+        val resources = resources(input(scriptsEnabled = false))
         val policy = resources.openFrame().policy()
         check("script-src 'none'; script-src-elem 'none';" in policy && ALIAS !in policy)
         check(resources.request(ALIAS).statusCode == 403)
@@ -126,7 +139,7 @@ internal object CompatibilityScriptAssetsResourceTest {
         rejects(input(scriptsEnabled = false, entries = listOf(entry())))
         rejects(input(scriptsEnabled = false, entries = emptyList()))
         rejects(input() + ("files" to mapOf("character/fake.js" to SOURCE.toByteArray())))
-        val unregistered = CompatibilityResources(input(entries = null))
+        val unregistered = resources(input(entries = null))
         unregistered.openFrame()
         check(unregistered.request(ALIAS).statusCode == 403)
         check(unregistered.request(URL).statusCode == 403)
@@ -168,7 +181,7 @@ internal object CompatibilityScriptAssetsResourceTest {
     }
 
     private fun revocationsAbortOutstandingBodies() {
-        val resources = CompatibilityResources(input())
+        val resources = resources(input())
         resources.openFrame()
         val stream = resources.request(ALIAS).data
         check(stream.read() == SOURCE.first().code)
@@ -191,7 +204,7 @@ internal object CompatibilityScriptAssetsResourceTest {
     }
 
     private fun rejects(input: Map<String, Any>, code: String = "invalid_input") {
-        val failure = runCatching { CompatibilityResources(input) }.exceptionOrNull()
+        val failure = runCatching { resources(input) }.exceptionOrNull()
         check(failure is CompatibilityRejection && failure.code == code)
     }
 }

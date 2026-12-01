@@ -37,8 +37,7 @@ final class StreamingHttpResponseHead {
 }
 
 final class PackageHttpStreamingTransport implements StreamingHttpTransport {
-  PackageHttpStreamingTransport({HttpClientFactory? clientFactory})
-    : _clientFactory = clientFactory;
+  PackageHttpStreamingTransport({this._clientFactory});
 
   final HttpClientFactory? _clientFactory;
   final _abort = Completer<void>();

@@ -1,33 +1,84 @@
 // 验证流式备份平台协议、取消与安全失败分类，不通过通道传输整包字节。
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/core/platform/generated/local_documents.g.dart' as pigeon;
 import 'package:nyx/core/platform/local_backup_documents.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('app.nyx/local_documents');
   const platform = LocalBackupDocuments();
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  tearDown(() {
-    messenger.setMockMethodCallHandler(channel, null);
+  final exportChannel = BasicMessageChannel<Object?>(
+    'dev.flutter.pigeon.nyx.NyxLocalDocumentsHostApi.exportPrivateDocument',
+    pigeon.NyxLocalDocumentsHostApi.pigeonChannelCodec,
+    binaryMessenger: messenger,
+  );
+  final importChannel = BasicMessageChannel<Object?>(
+    'dev.flutter.pigeon.nyx.NyxLocalDocumentsHostApi.importBackup',
+    pigeon.NyxLocalDocumentsHostApi.pigeonChannelCodec,
+    binaryMessenger: messenger,
+  );
+
+  Future<void> mockExport(
+    Future<Object?> Function(Object? message)? handler,
+  ) async {
+    messenger.setMockDecodedMessageHandler<Object?>(exportChannel, handler);
+  }
+
+  Future<void> mockImport(
+    Future<Object?> Function(Object? message)? handler,
+  ) async {
+    messenger.setMockDecodedMessageHandler<Object?>(importChannel, handler);
+  }
+
+  Future<void> mockBoth(
+    Future<Object?> Function(Object? message)? handler,
+  ) async {
+    await mockExport(handler);
+    await mockImport(handler);
+  }
+
+  Object reply(
+    Object? message, {
+    pigeon.LocalDocumentTransferOutcome outcome =
+        pigeon.LocalDocumentTransferOutcome.completed,
+    pigeon.LocalDocumentFailure? failure,
+  }) {
+    final scope =
+        (message! as List<Object?>)[0]! as pigeon.LocalDocumentRequestScope;
+    return <Object?>[
+      pigeon.LocalDocumentTransferResult(
+        scope: scope,
+        outcome: outcome,
+        failure: failure,
+      ),
+    ];
+  }
+
+  tearDown(() async {
+    await mockBoth(null);
   });
 
   test(
     'save sends a path and ZIP metadata, pick sends only a destination',
     () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        final arguments = call.arguments as Map;
-        expect(arguments.containsKey('bytes'), isFalse);
-        if (call.method == 'savePrivateFile') {
-          expect(arguments['mimeType'], 'application/zip');
-          expect(arguments['sourcePath'], '/cache/source.zip');
-          return 'saved';
-        }
-        expect(call.method, 'pickBackupFile');
-        expect(arguments['destinationPath'], '/cache/input.zip');
-        return 'picked';
+      await mockExport((message) async {
+        final arguments = message! as List<Object?>;
+        final request =
+            arguments[1]! as pigeon.LocalDocumentPrivateExportRequest;
+        expect(request.sourcePath, '/cache/source.zip');
+        expect(request.mimeType, 'application/zip');
+        expect(request.suggestedName, 'nyx-backup.zip');
+        return reply(message);
+      });
+      await mockImport((message) async {
+        final arguments = message! as List<Object?>;
+        final request =
+            arguments[1]! as pigeon.LocalDocumentBackupImportRequest;
+        expect(request.destinationPath, '/cache/input.zip');
+        return reply(message);
       });
       expect(
         await platform.save(
@@ -40,8 +91,13 @@ void main() {
     },
   );
 
-  test('cancel and platform error codes retain their semantics', () async {
-    messenger.setMockMethodCallHandler(channel, (_) async => 'cancelled');
+  test('cancel and typed failure codes retain their semantics', () async {
+    await mockBoth(
+      (message) async => reply(
+        message,
+        outcome: pigeon.LocalDocumentTransferOutcome.cancelled,
+      ),
+    );
     expect(await platform.pick(destinationPath: '/cache/input.zip'), isFalse);
     expect(
       await platform.save(
@@ -50,30 +106,33 @@ void main() {
       ),
       LocalDocumentSaveResult.cancelled,
     );
-    for (final entry in {
-      'busy': BackupDocumentIssue.busy,
-      'too_large': BackupDocumentIssue.tooLarge,
-      'unavailable': BackupDocumentIssue.unavailable,
-      'failed': BackupDocumentIssue.failed,
-    }.entries) {
-      messenger.setMockMethodCallHandler(channel, (_) async {
-        throw PlatformException(code: entry.key);
-      });
+    for (final (code, issue) in [
+      (pigeon.LocalDocumentFailureCode.busy, BackupDocumentIssue.busy),
+      (pigeon.LocalDocumentFailureCode.tooLarge, BackupDocumentIssue.tooLarge),
+      (
+        pigeon.LocalDocumentFailureCode.unavailable,
+        BackupDocumentIssue.unavailable,
+      ),
+      (pigeon.LocalDocumentFailureCode.failed, BackupDocumentIssue.failed),
+    ]) {
+      await mockImport(
+        (message) async => reply(
+          message,
+          outcome: pigeon.LocalDocumentTransferOutcome.failed,
+          failure: pigeon.LocalDocumentFailure(code: code, interrupted: false),
+        ),
+      );
       await expectLater(
         platform.pick(destinationPath: '/cache/input.zip'),
         throwsA(
-          isA<BackupDocumentException>().having(
-            (e) => e.issue,
-            'issue',
-            entry.value,
-          ),
+          isA<BackupDocumentException>().having((e) => e.issue, 'issue', issue),
         ),
       );
     }
   });
 
   test(
-    'both operations classify missing plugin, invalid responses and errors',
+    'both operations classify missing host APIs and invalid replies',
     () async {
       final operations = <Future<Object?> Function()>[
         () => platform.pick(destinationPath: '/cache/input.zip'),
@@ -82,8 +141,8 @@ void main() {
           suggestedName: 'x.zip',
         ),
       ];
-      for (final operation in operations) {
-        messenger.setMockMethodCallHandler(channel, null);
+      for (final (index, operation) in operations.indexed) {
+        await mockBoth(null);
         await expectLater(
           operation(),
           throwsA(
@@ -94,13 +153,17 @@ void main() {
             ),
           ),
         );
-        for (final response in <Object?>[
+        for (final invalidReply in <Object?>[
           null,
           true,
           'unexpected',
           {'path': 'private'},
         ]) {
-          messenger.setMockMethodCallHandler(channel, (_) async => response);
+          if (index == 0) {
+            await mockImport((_) async => <Object?>[invalidReply]);
+          } else {
+            await mockExport((_) async => <Object?>[invalidReply]);
+          }
           await expectLater(
             operation(),
             throwsA(
@@ -113,28 +176,38 @@ void main() {
           );
         }
         for (final (code, issue) in [
-          ('too_large', BackupDocumentIssue.tooLarge),
-          ('busy', BackupDocumentIssue.busy),
-          ('unavailable', BackupDocumentIssue.unavailable),
-          ('unknown', BackupDocumentIssue.failed),
+          (
+            pigeon.LocalDocumentFailureCode.tooLarge,
+            BackupDocumentIssue.tooLarge,
+          ),
+          (pigeon.LocalDocumentFailureCode.busy, BackupDocumentIssue.busy),
+          (
+            pigeon.LocalDocumentFailureCode.unavailable,
+            BackupDocumentIssue.unavailable,
+          ),
+          (pigeon.LocalDocumentFailureCode.failed, BackupDocumentIssue.failed),
         ]) {
-          messenger.setMockMethodCallHandler(channel, (_) async {
-            throw PlatformException(
+          Future<Object?> handler(Object? message) async => reply(
+            message,
+            outcome: pigeon.LocalDocumentTransferOutcome.failed,
+            failure: pigeon.LocalDocumentFailure(
               code: code,
-              message: 'private-path',
-              details: 'private',
-            );
-          });
+              interrupted: false,
+            ),
+          );
+          if (index == 0) {
+            await mockImport(handler);
+          } else {
+            await mockExport(handler);
+          }
           await expectLater(
             operation(),
             throwsA(
-              isA<BackupDocumentException>()
-                  .having((e) => e.issue, 'issue', issue)
-                  .having(
-                    (e) => e.toString(),
-                    'safe error',
-                    isNot(contains('private')),
-                  ),
+              isA<BackupDocumentException>().having(
+                (e) => e.issue,
+                'issue',
+                issue,
+              ),
             ),
           );
         }
@@ -143,12 +216,12 @@ void main() {
   );
 
   test(
-    'rejects unsafe paths and ZIP names before opening native picker',
+    'rejects unsafe paths and ZIP names before invoking host APIs',
     () async {
       var calls = 0;
-      messenger.setMockMethodCallHandler(channel, (_) async {
+      await mockBoth((message) async {
         calls++;
-        return 'saved';
+        return reply(message);
       });
       for (final path in [
         '',
@@ -191,12 +264,24 @@ void main() {
   );
 
   test(
-    'cancel exceptions release callers and subsequent calls may succeed',
+    'cancel outcomes release callers and subsequent calls may succeed',
     () async {
+      await mockBoth(
+        (message) async => reply(
+          message,
+          outcome: pigeon.LocalDocumentTransferOutcome.cancelled,
+        ),
+      );
+      expect(await platform.pick(destinationPath: '/cache/input.zip'), isFalse);
+      expect(
+        await platform.save(
+          sourcePath: '/cache/source.zip',
+          suggestedName: 'x.zip',
+        ),
+        LocalDocumentSaveResult.cancelled,
+      );
       for (final code in ['cancelled', 'canceled']) {
-        messenger.setMockMethodCallHandler(channel, (_) async {
-          throw PlatformException(code: code);
-        });
+        await mockBoth((_) async => <Object?>[code, null, null]);
         expect(
           await platform.pick(destinationPath: '/cache/input.zip'),
           isFalse,
@@ -209,7 +294,7 @@ void main() {
           LocalDocumentSaveResult.cancelled,
         );
       }
-      messenger.setMockMethodCallHandler(channel, (_) async => 'picked');
+      await mockImport((message) async => reply(message));
       expect(await platform.pick(destinationPath: '/cache/input.zip'), isTrue);
     },
   );

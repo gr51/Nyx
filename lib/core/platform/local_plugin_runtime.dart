@@ -6,7 +6,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
-import 'web_host_lifecycle.dart';
 import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
 
@@ -20,6 +19,9 @@ const localPluginCapabilities = {
 };
 final localPluginAssetPath = RegExp(
   r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$',
+);
+final _pluginDocumentLeasePattern = RegExp(
+  r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
 );
 
 class PluginRuntimeConfiguration {
@@ -165,7 +167,9 @@ class LocalPluginRuntime
 
   Future<void> _stopSharedInstance(WebHostInstance instance, MethodChannel channel) async {
     if (_sharedInstance != instance || !identical(_channel, channel) ||
-        currentInstance != instance) return;
+        currentInstance != instance) {
+      return;
+    }
     await channel.invokeMethod<void>(
       'stop',
       jsonEncode(configuration._scope(instance.scope.generation)),
@@ -204,12 +208,32 @@ class LocalPluginRuntime
   Future<bool> dispatchMessage(WebHostMessage message) async {
     final adapter = _sharedAdapter;
     if (adapter == null || message.request != null || !adapter.admits(message) ||
-        message.capability != 'chat.read' || !configuration.capabilities.contains('chat.read')) return false;
+        message.capability != 'chat.read' || !configuration.capabilities.contains('chat.read')) {
+      return false;
+    }
     final accepted = await publish(message.name, message.payload);
     return accepted && adapter.admits(message);
   }
 
   WebHostInstance get currentInstance => _instanceFor(_run);
+
+  WebHostDocumentIdentity _pluginDocumentIdentity(
+    WebHostInstance instance,
+    String documentLeaseId,
+  ) {
+    // Native state carries the document lease; this opaque URI names the host
+    // document internally and is never used as an author-frame origin grant.
+    final hostOrigin = 'nyx-plugin://view-$_viewId';
+    return WebHostDocumentIdentity(
+      instance: instance,
+      revision: instance.scope.generation,
+      frameId: 'plugin-main',
+      documentUrl: '$hostOrigin/${Uri.encodeComponent(instance.instanceId)}/$documentLeaseId',
+      documentLeaseId: documentLeaseId,
+      origin: hostOrigin,
+      isMainFrame: true,
+    );
+  }
 
   void _clearEvents() {
     final events = _events.toList();
@@ -318,8 +342,6 @@ class LocalPluginRuntime
 
   Future<Object?> _receive(MethodCall call) async {
     final run = _run;
-    final channel = _channel;
-    final instance = _sharedInstance;
     final arguments = call.arguments;
     if (arguments is! String || arguments.length > localPluginMaxContextUnits) {
       throw PlatformException(code: 'invalid_parameters');
@@ -341,7 +363,18 @@ class LocalPluginRuntime
     if (call.method == 'state' && cap == 'ui.render') {
       final status = m['state'];
       if (status == 'ready') {
-        if (!_live(run)) throw PlatformException(code: 'stale_or_denied');
+        final instance = _sharedInstance;
+        final documentLeaseId = m['documentLeaseId'];
+        if (!_live(run) ||
+            instance == null ||
+            documentLeaseId is! String ||
+            !_pluginDocumentLeasePattern.hasMatch(documentLeaseId) ||
+            !(_sharedAdapter?.observeDocument(
+                  _pluginDocumentIdentity(instance, documentLeaseId),
+                ) ??
+                false)) {
+          throw PlatformException(code: 'stale_or_denied');
+        }
         _state.value = PluginRuntimeState.ready;
         _sharedAdapter?.publishLifecycle(WebHostLifecycleState.ready);
         unawaited(_drainEvents(run));
@@ -429,27 +462,37 @@ class LocalPluginRuntime
         identical(_generation, job) &&
         !job.ended.isCompleted;
     try {
-      final text = await handle(
-        PluginGenerationRequest(
-          spec: spec,
-          isCurrent: current,
-          cancelled: job.ended.future,
-          publishDelta: (text) {
-            if (!spec.stream || !current()) return;
-            lastDelta = _channel!
-                .invokeMethod<void>(
-                  'generationDelta',
-                  jsonEncode({
-                    ...configuration._scope(run),
-                    'id': id,
-                    'text': text,
-                  }),
-                )
-                .catchError((Object _) {});
-          },
+      final text = await Future.any<String>([
+        handle(
+          PluginGenerationRequest(
+            spec: spec,
+            isCurrent: current,
+            cancelled: job.ended.future,
+            publishDelta: (text) {
+              if (!spec.stream || !current()) return;
+              lastDelta = _channel!
+                  .invokeMethod<void>(
+                    'generationDelta',
+                    jsonEncode({
+                      ...configuration._scope(run),
+                      'id': id,
+                      'text': text,
+                    }),
+                  )
+                  .catchError((Object _) {});
+            },
+          ),
         ),
-      );
-      await lastDelta;
+        job.ended.future.then<String>(
+          (_) => throw PlatformException(code: 'generation_cancelled'),
+        ),
+      ]);
+      await Future.any<void>([
+        lastDelta ?? Future<void>.value(),
+        job.ended.future.then<void>(
+          (_) => throw PlatformException(code: 'generation_cancelled'),
+        ),
+      ]);
       if (!current()) throw PlatformException(code: 'generation_cancelled');
       if (text.length > localPluginGenerationOutputLimit) {
         throw PlatformException(code: 'response_too_large');

@@ -17,7 +17,6 @@ import app.nyx.nyx.webview.NyxWebHostView
 import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebProfileLease
 import app.nyx.nyx.webview.NyxWebViewCore
-import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.*
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
@@ -28,28 +27,26 @@ private const val maxHostMessageBytes = 8 * 1024 * 1024
 private const val hostChunkUnits = 16 * 1024
 private const val storageDeadlineMillis = 29_000L
 private const val maxPluginJsonDepth = 64
+private const val maxPluginJsonNodes = 262144
 
 private fun parsePluginJson(raw: String): JSONObject =
     NyxWebMessageBridge.parseObject(
         raw,
         maxBytes = maxHostMessageBytes,
         maxDepth = maxPluginJsonDepth,
-        maxNodes = Int.MAX_VALUE,
+        maxNodes = maxPluginJsonNodes,
     ) ?: throw IllegalArgumentException("invalid_plugin_json")
 
 private class PluginStartFailure(val code: String) : IllegalStateException(code)
 
 private class PluginStorageLease(val reply: NyxWebMessageBridge.Reply, val deadline: Runnable)
 
-class LocalPluginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+internal class LocalPluginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
         LocalPluginView(context, MethodChannel(messenger, "$TYPE/$viewId"))
 
     companion object {
         const val TYPE = "app.nyx/local_plugin"
-        fun registerWith(engine: FlutterEngine) = engine.platformViewsController.registry.registerViewFactory(
-            TYPE, LocalPluginViewFactory(engine.dartExecutor.binaryMessenger),
-        )
     }
 }
 
@@ -94,7 +91,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                         val m = parsePluginJson(call.arguments as? String ?: error("invalid_plugin_json"))
                         val r = resources ?: error("inactive")
                         val id = m.opt("id") as? Int
-                        val text = m.getString("text")
+                        val text = m.opt("text") as? String ?: error("invalid_generation_text")
                         if (current(r) && ready && r.matches(m) && "chat.generate" in r.capabilities &&
                             id != null && generationId == id && text.length <= maxGenerationText) {
                             if (!postPluginPayload(r, JSONObject().put("kind", "generationDelta")

@@ -1,22 +1,82 @@
 // 实现 Android 本地文档端口，集中限量读取、系统另存与备份 staging 通道映射。
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart'
-    show MethodChannel, MissingPluginException, PlatformException;
+    show MissingPluginException, PlatformException;
 
 import 'document_file_policy.dart';
+import 'generated/local_documents.g.dart' as pigeon;
 import 'local_document_port.dart';
 
 final class AndroidLocalDocumentAdapter
     implements LocalDocumentPort, LocalPrivateDocumentPort {
   const AndroidLocalDocumentAdapter();
 
-  static const _channel = MethodChannel('app.nyx/local_documents');
+  static final _hostApi = pigeon.NyxLocalDocumentsHostApi();
+  static final _operationPrefix = (() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  })();
+  static int _operationSequence = 0;
+
+  // 公共端口不携带会话身份，每次应用级操作仍需唯一身份并核对完整回显。
+  static Future<pigeon.LocalDocumentTransferResult> _invokeTransfer(
+    Future<pigeon.LocalDocumentTransferResult> Function(
+      pigeon.LocalDocumentRequestScope scope,
+    )
+    invoke, {
+    bool expectsFile = false,
+  }) async {
+    final scope = pigeon.LocalDocumentRequestScope(
+      operationId: 'documents:$_operationPrefix:${++_operationSequence}',
+    );
+    final pigeon.LocalDocumentTransferResult result;
+    try {
+      result = await invoke(scope);
+    } catch (error) {
+      if (error is PlatformException || error is MissingPluginException) {
+        rethrow;
+      }
+      // 畸形通道回复的解码错误仍按业务失败处理，不向上泄漏平台细节。
+      throw PlatformException(code: 'invalid-response');
+    }
+    final completed =
+        result.outcome == pigeon.LocalDocumentTransferOutcome.completed;
+    final failed = result.outcome == pigeon.LocalDocumentTransferOutcome.failed;
+    if (result.scope != scope ||
+        failed != (result.failure != null) ||
+        (result.file != null) != (completed && expectsFile)) {
+      throw PlatformException(code: 'invalid-response');
+    }
+    final failure = result.failure;
+    if (failure != null) {
+      throw PlatformException(
+        code: switch (failure.code) {
+          pigeon.LocalDocumentFailureCode.unavailable => 'unavailable',
+          pigeon.LocalDocumentFailureCode.busy => 'busy',
+          pigeon.LocalDocumentFailureCode.invalidInput => 'invalid-input',
+          pigeon.LocalDocumentFailureCode.tooLarge => 'too_large',
+          pigeon.LocalDocumentFailureCode.failed => 'failed',
+        },
+        details: {
+          'interrupted': failure.interrupted,
+          if (failure.recovery ==
+              pigeon.LocalDocumentRecoveryAction.reviewDestination)
+            'recovery': 'review_destination',
+        },
+      );
+    }
+    return result;
+  }
 
   static LocalDocumentRecovery? _recoveryFromDetails(Object? details) =>
       details is Map && details['recovery'] == 'review_destination'
-          ? LocalDocumentRecovery.reviewDestination
-          : null;
+      ? LocalDocumentRecovery.reviewDestination
+      : null;
 
   static bool _interruptedFromDetails(Object? details) =>
       details is Map && details['interrupted'] == true;
@@ -31,7 +91,11 @@ final class AndroidLocalDocumentAdapter
   }) async {
     const mimeTypes = {
       'png': ['image/png'],
-      'nyxcard': ['application/json', 'application/zip', 'application/octet-stream'],
+      'nyxcard': [
+        'application/json',
+        'application/zip',
+        'application/octet-stream',
+      ],
       'json': ['application/json'],
       'jsonl': ['application/json'],
       'charx': ['application/zip', 'application/octet-stream'],
@@ -55,19 +119,29 @@ final class AndroidLocalDocumentAdapter
     }
     _pickingLocalFile = true;
     try {
-      final response = await _channel.invokeMethod<Object?>('pickDocument', {
-        'mimeTypes': {
-          for (final extension in extensions) ...mimeTypes[extension]!,
-        }.toList(),
-        'maxBytes': maxBytes,
-      });
-      if (response == null || response == 'cancelled') return null;
-      if (response is! Map) {
+      final response = await _invokeTransfer(
+        (scope) => _hostApi.pickDocument(
+          scope,
+          pigeon.LocalDocumentPickRequest(
+            mimeTypes: {
+              for (final extension in extensions) ...mimeTypes[extension]!,
+            }.toList(),
+            maxBytes: maxBytes,
+          ),
+        ),
+        expectsFile: true,
+      );
+      if (response.outcome == pigeon.LocalDocumentTransferOutcome.cancelled) {
+        return null;
+      }
+      final file = response.file!;
+      final name = file.name;
+      final bytes = file.bytes;
+      if (!isLocalDocumentName(name)) {
         throw const LocalDocumentException(LocalDocumentIssue.failed);
       }
-      final name = response['name'];
-      final bytes = response['bytes'];
-      if (name is! String || !isLocalDocumentName(name) || bytes is! Uint8List) {
+      final lowerName = name.toLowerCase();
+      if (!extensions.any((extension) => lowerName.endsWith('.$extension'))) {
         throw const LocalDocumentException(LocalDocumentIssue.failed);
       }
       if (bytes.length > maxBytes) throw const LocalDocumentTooLarge();
@@ -77,14 +151,11 @@ final class AndroidLocalDocumentAdapter
     } on PlatformException catch (error) {
       if (error.code == 'cancelled' || error.code == 'canceled') return null;
       if (error.code == 'too_large') throw const LocalDocumentTooLarge();
-      throw LocalDocumentException(
-        switch (error.code) {
-          'unavailable' || 'channel-error' => LocalDocumentIssue.unavailable,
-          'busy' => LocalDocumentIssue.busy,
-          _ => LocalDocumentIssue.failed,
-        },
-        interrupted: _interruptedFromDetails(error.details),
-      );
+      throw LocalDocumentException(switch (error.code) {
+        'unavailable' || 'channel-error' => LocalDocumentIssue.unavailable,
+        'busy' => LocalDocumentIssue.busy,
+        _ => LocalDocumentIssue.failed,
+      }, interrupted: _interruptedFromDetails(error.details));
     } finally {
       _pickingLocalFile = false;
     }
@@ -99,8 +170,8 @@ final class AndroidLocalDocumentAdapter
     final allowedExtension = switch (mimeType) {
       'application/json' =>
         suggestedName.endsWith('.json') ||
-        suggestedName.endsWith('.jsonl') ||
-        suggestedName.endsWith('.nyxcard'),
+            suggestedName.endsWith('.jsonl') ||
+            suggestedName.endsWith('.nyxcard'),
       'text/plain' => suggestedName.endsWith('.txt'),
       'text/markdown' => suggestedName.endsWith('.md'),
       'image/png' => suggestedName.endsWith('.png'),
@@ -115,27 +186,36 @@ final class AndroidLocalDocumentAdapter
       throw const LocalDocumentSaveException(LocalDocumentSaveIssue.failed);
     }
     try {
-      final result = await _channel.invokeMethod<Object?>('saveDocument', {
-        'suggestedName': suggestedName,
-        'mimeType': mimeType,
-        'bytes': bytes,
-      });
-      return switch (result) {
-        'saved' => LocalDocumentSaveResult.saved,
-        'cancelled' => LocalDocumentSaveResult.cancelled,
-        _ => throw const LocalDocumentSaveException(
-          LocalDocumentSaveIssue.failed,
+      final result = await _invokeTransfer(
+        (scope) => _hostApi.exportDocument(
+          scope,
+          pigeon.LocalDocumentSaveRequest(
+            suggestedName: suggestedName,
+            mimeType: mimeType,
+            bytes: bytes,
+          ),
         ),
+      );
+      return switch (result.outcome) {
+        pigeon.LocalDocumentTransferOutcome.completed =>
+          LocalDocumentSaveResult.saved,
+        pigeon.LocalDocumentTransferOutcome.cancelled =>
+          LocalDocumentSaveResult.cancelled,
+        pigeon.LocalDocumentTransferOutcome.failed =>
+          throw const LocalDocumentSaveException(LocalDocumentSaveIssue.failed),
       };
     } on MissingPluginException {
-      throw const LocalDocumentSaveException(LocalDocumentSaveIssue.unavailable);
+      throw const LocalDocumentSaveException(
+        LocalDocumentSaveIssue.unavailable,
+      );
     } on PlatformException catch (error) {
       if (error.code == 'cancelled' || error.code == 'canceled') {
         return LocalDocumentSaveResult.cancelled;
       }
       throw LocalDocumentSaveException(
         switch (error.code) {
-          'unavailable' || 'channel-error' => LocalDocumentSaveIssue.unavailable,
+          'unavailable' ||
+          'channel-error' => LocalDocumentSaveIssue.unavailable,
           'busy' => LocalDocumentSaveIssue.busy,
           _ => LocalDocumentSaveIssue.failed,
         },
@@ -171,15 +251,23 @@ final class AndroidLocalDocumentAdapter
         !allowedExtension) {
       throw const BackupDocumentException(BackupDocumentIssue.failed);
     }
-    final response = await _invokeBackup('savePrivateFile', {
-      'sourcePath': sourcePath,
-      'suggestedName': suggestedName,
-      'mimeType': mimeType,
-    });
+    final response = await _invokeBackup(
+      (scope) => _hostApi.exportPrivateDocument(
+        scope,
+        pigeon.LocalDocumentPrivateExportRequest(
+          sourcePath: sourcePath,
+          suggestedName: suggestedName,
+          mimeType: mimeType,
+        ),
+      ),
+    );
     return switch (response) {
-      'saved' => LocalDocumentSaveResult.saved,
-      'cancelled' => LocalDocumentSaveResult.cancelled,
-      _ => throw const BackupDocumentException(BackupDocumentIssue.failed),
+      pigeon.LocalDocumentTransferOutcome.completed =>
+        LocalDocumentSaveResult.saved,
+      pigeon.LocalDocumentTransferOutcome.cancelled =>
+        LocalDocumentSaveResult.cancelled,
+      pigeon.LocalDocumentTransferOutcome.failed =>
+        throw const BackupDocumentException(BackupDocumentIssue.failed),
     };
   }
 
@@ -188,27 +276,35 @@ final class AndroidLocalDocumentAdapter
     if (!isLocalBackupPath(destinationPath)) {
       throw const BackupDocumentException(BackupDocumentIssue.failed);
     }
-    final response = await _invokeBackup('pickBackupFile', {
-      'destinationPath': destinationPath,
-    });
+    final response = await _invokeBackup(
+      (scope) => _hostApi.importBackup(
+        scope,
+        pigeon.LocalDocumentBackupImportRequest(
+          destinationPath: destinationPath,
+        ),
+      ),
+    );
     return switch (response) {
-      'picked' => true,
-      'cancelled' => false,
-      _ => throw const BackupDocumentException(BackupDocumentIssue.failed),
+      pigeon.LocalDocumentTransferOutcome.completed => true,
+      pigeon.LocalDocumentTransferOutcome.cancelled => false,
+      pigeon.LocalDocumentTransferOutcome.failed =>
+        throw const BackupDocumentException(BackupDocumentIssue.failed),
     };
   }
 
-  Future<Object?> _invokeBackup(
-    String method,
-    Map<String, Object?> arguments,
+  Future<pigeon.LocalDocumentTransferOutcome> _invokeBackup(
+    Future<pigeon.LocalDocumentTransferResult> Function(
+      pigeon.LocalDocumentRequestScope scope,
+    )
+    invoke,
   ) async {
     try {
-      return await _channel.invokeMethod<Object?>(method, arguments);
+      return (await _invokeTransfer(invoke)).outcome;
     } on MissingPluginException {
       throw const BackupDocumentException(BackupDocumentIssue.unavailable);
     } on PlatformException catch (error) {
       if (error.code == 'cancelled' || error.code == 'canceled') {
-        return 'cancelled';
+        return pigeon.LocalDocumentTransferOutcome.cancelled;
       }
       throw BackupDocumentException(
         switch (error.code) {

@@ -55,22 +55,35 @@ internal class LocalDocumentExportRecovery(context: Context) {
         }
     }
 
-    fun finish(operationId: String, needsInspection: Boolean, completed: () -> Unit) {
+    fun finish(operationId: String, needsInspection: Boolean, completed: (Boolean) -> Unit) {
         io.execute {
             var marker: String? = operationId
+            var inspected = false
+            var committed = false
             try {
                 marker = preferences.getString(PENDING_OPERATION, null)
-                if (!needsInspection && marker == operationId &&
-                    preferences.edit().remove(PENDING_OPERATION).commit()) {
-                    marker = null
+                inspected = true
+                if (needsInspection) {
+                    if (marker != operationId &&
+                        preferences.edit().putString(PENDING_OPERATION, operationId).commit()) {
+                        marker = operationId
+                    }
+                    committed = marker == operationId
+                } else if (marker == operationId) {
+                    if (preferences.edit().remove(PENDING_OPERATION).commit()) {
+                        marker = null
+                        committed = true
+                    }
+                } else {
+                    committed = marker == null
                 }
             } catch (_: RuntimeException) {
-                // 保留恢复提示；不因收尾失败删除或重写任何系统目标。
+                // 保留恢复提示；标记收尾失败须由调用方转为失败回执。
             }
             main.post {
                 if (activeOperation == operationId) activeOperation = null
                 pendingNotice = marker
-                completed()
+                completed(inspected && committed)
                 showNotice()
             }
         }

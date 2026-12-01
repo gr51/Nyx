@@ -32,7 +32,7 @@ internal object CompatibilityLeaseAdversarialTest {
         val nativeIds = mutableSetOf<Long>()
         repeat(64) { round ->
             val live = tokens.mapIndexed { frame, token ->
-                checkNotNull(book.issue(round + 1L, "frame-$frame", "ticket-$frame", 1, token))
+                checkNotNull(run { check(book.bindMount(token, 1)); book.issue(round + 1L, "frame-$frame", "ticket-$frame", 1, 1, token) })
             }
             for (lease in live) {
                 check(lease.requestLeaseId.matches(Regex("[0-9a-f]{48}")))
@@ -53,21 +53,25 @@ internal object CompatibilityLeaseAdversarialTest {
     private fun identityTuple() {
         val book = CompatibilityScriptRequestLeases()
         val token = Any()
-        val lease = checkNotNull(book.issue(9, "frame", "ticket", 4, token))
-        check(book.findClient(8, "frame", "ticket", 4, token) == null)
-        check(book.findClient(9, "other", "ticket", 4, token) == null)
-        check(book.findClient(9, "frame", "other", 4, token) == null)
-        check(book.findClient(9, "frame", "ticket", 3, token) == null)
-        check(book.findClient(9, "frame", "ticket", 4, Any()) == null)
-        check(book.findClient(9, "frame", "ticket", 4, token) === lease)
+        val lease = checkNotNull(run { check(book.bindMount(token, 1)); book.issue(9, "frame", "ticket", 4, 1, token) })
+        check(book.findClient(8, "frame", "ticket", 4, 1, token) == null)
+        check(book.findClient(9, "other", "ticket", 4, 1, token) == null)
+        check(book.findClient(9, "frame", "other", 4, 1, token) == null)
+        check(book.findClient(9, "frame", "ticket", 3, 1, token) == null)
+        check(book.findClient(9, "frame", "ticket", 4, 1, Any()) == null)
+        check(book.findClient(9, "frame", "ticket", 4, 1, token) === lease)
         check(book.size == 1 && book.get(lease.requestId) === lease)
     }
 
     private fun freshRelayNonceIsolation() {
         val oldBook = CompatibilityScriptRequestLeases()
         val newBook = CompatibilityScriptRequestLeases()
-        val old = checkNotNull(oldBook.issue(1, "frame", "ticket", 1, Any()))
-        val fresh = checkNotNull(newBook.issue(1, "frame", "ticket", 1, Any()))
+        val oldToken = Any()
+        val freshToken = Any()
+        check(oldBook.bindMount(oldToken, 1))
+        check(newBook.bindMount(freshToken, 1))
+        val old = checkNotNull(oldBook.issue(1, "frame", "ticket", 1, 1, oldToken))
+        val fresh = checkNotNull(newBook.issue(1, "frame", "ticket", 1, 1, freshToken))
         // 新 Relay 可以重新从 1 计数，授权必须同时验证两种原生随机租约。
         check(old.requestId == fresh.requestId && old.clientRequestId == fresh.clientRequestId)
         check(old.requestLeaseId != fresh.requestLeaseId)
@@ -81,13 +85,13 @@ internal object CompatibilityLeaseAdversarialTest {
         val book = CompatibilityScriptRequestLeases(16)
         val tokens = List(16) { Any() }
         val leases = tokens.mapIndexed { index, token ->
-            checkNotNull(book.issue(1, "frame-$index", "ticket-$index", 1, token))
+            checkNotNull(run { check(book.bindMount(token, 1)); book.issue(1, "frame-$index", "ticket-$index", 1, 1, token) })
         }
-        check(book.issue(2, "frame-0", "ticket-0", 1, tokens[0]) == null)
-        val victim = checkNotNull(book.findClient(1, "frame-0", "ticket-0", 1, tokens[0]))
+        check(run { check(book.bindMount(tokens[0], 1)); book.issue(2, "frame-0", "ticket-0", 1, 1, tokens[0]) } == null)
+        val victim = checkNotNull(book.findClient(1, "frame-0", "ticket-0", 1, 1, tokens[0]))
         check(book.take(victim.requestId) === victim) { "Full capacity prevented removal" }
         check(book.take(victim.requestId) == null)
-        val replacement = checkNotNull(book.issue(2, "frame-0", "ticket-0", 1, tokens[0]))
+        val replacement = checkNotNull(run { check(book.bindMount(tokens[0], 1)); book.issue(2, "frame-0", "ticket-0", 1, 1, tokens[0]) })
         check(replacement.requestId == 17L) { "Rejected admission consumed an ID" }
         check(replacement.documentLeaseId == victim.documentLeaseId)
         check(replacement.requestLeaseId != victim.requestLeaseId)
@@ -101,12 +105,12 @@ internal object CompatibilityLeaseAdversarialTest {
         val book = CompatibilityScriptRequestLeases(3)
         val tokens = List(3) { Any() }
         val leases = tokens.mapIndexed { index, token ->
-            checkNotNull(book.issue(41, "frame-$index", "ticket-$index", 2, token))
+            checkNotNull(run { check(book.bindMount(token, 1)); book.issue(41, "frame-$index", "ticket-$index", 2, 1, token) })
         }
         check(leases.map { it.requestId }.toSet().size == 3)
         for (index in leases.indices) {
             for (other in leases.indices) {
-                val found = book.findClient(41, "frame-$index", "ticket-$index", 2, tokens[other])
+                val found = book.findClient(41, "frame-$index", "ticket-$index", 2, 1, tokens[other])
                 check(if (index == other) found === leases[index] else found == null)
             }
         }
@@ -119,17 +123,19 @@ internal object CompatibilityLeaseAdversarialTest {
         val book = CompatibilityScriptRequestLeases(3)
         val oldToken = Any()
         val newToken = Any()
-        val old = checkNotNull(book.issue(1, "frame", "old-ticket", 1, oldToken))
-        val fresh = checkNotNull(book.issue(1, "frame", "new-ticket", 2, newToken))
+        check(book.bindMount(oldToken, 1))
+        val old = checkNotNull(book.issue(1, "frame", "old-ticket", 1, 1, oldToken))
+        check(book.bindMount(newToken, 1))
+        val fresh = checkNotNull(book.issue(1, "frame", "new-ticket", 2, 1, newToken))
         check(old.requestLeaseId != fresh.requestLeaseId)
         check(old.documentLeaseId != fresh.documentLeaseId)
-        check(book.findClient(1, "frame", "old-ticket", 1, newToken) == null)
-        check(book.findClient(1, "frame", "new-ticket", 2, oldToken) == null)
+        check(book.findClient(1, "frame", "old-ticket", 1, 1, newToken) == null)
+        check(book.findClient(1, "frame", "new-ticket", 2, 1, oldToken) == null)
         check(book.take(old.requestId) === old)
         repeat(4) { check(book.take(old.requestId) == null) }
         check(book.get(fresh.requestId) === fresh)
-        check(book.findClient(1, "frame", "new-ticket", 2, newToken) === fresh)
-        check(book.issue(1, "frame", "old-ticket", 1, oldToken) == null)
+        check(book.findClient(1, "frame", "new-ticket", 2, 1, newToken) === fresh)
+        check(run { check(book.bindMount(oldToken, 1)); book.issue(1, "frame", "old-ticket", 1, 1, oldToken) } == null)
     }
 
     private fun monotonicIds() {
@@ -137,15 +143,16 @@ internal object CompatibilityLeaseAdversarialTest {
         val token = Any()
         var last = 0L
         for (clientId in listOf(3L, 8L, 100L, 1000L)) {
-            val lease = checkNotNull(book.issue(clientId, "frame", "ticket", 1, token))
+            val lease = checkNotNull(run { check(book.bindMount(token, 1)); book.issue(clientId, "frame", "ticket", 1, 1, token) })
             check(lease.requestId == last + 1)
             last = lease.requestId
             check(book.take(lease.requestId) === lease)
-            check(book.issue(clientId, "frame", "ticket", 1, token) == null)
-            check(book.issue(clientId - 1, "frame", "ticket", 1, token) == null)
+            check(run { check(book.bindMount(token, 1)); book.issue(clientId, "frame", "ticket", 1, 1, token) } == null)
+            check(run { check(book.bindMount(token, 1)); book.issue(clientId - 1, "frame", "ticket", 1, 1, token) } == null)
         }
         repeat(32) {
-            val fresh = checkNotNull(book.issue(1, "frame", "replacement-$it", 2, Any()))
+            val replacementToken = Any()
+            val fresh = checkNotNull(run { check(book.bindMount(replacementToken, 1)); book.issue(1, "frame", "replacement-$it", 2, 1, replacementToken) })
             check(fresh.requestId == ++last) { "Document replacement reset native IDs" }
             check(book.take(fresh.requestId) === fresh)
         }
@@ -155,24 +162,28 @@ internal object CompatibilityLeaseAdversarialTest {
         val book = CompatibilityScriptRequestLeases(1)
         val token = Any()
         for (invalid in listOf(Long.MIN_VALUE, -1L, 0L, MAX_SAFE_ID + 1, Long.MAX_VALUE)) {
-            check(book.issue(invalid, "frame", "ticket", 1, token) == null)
+            check(run { check(book.bindMount(token, 1)); book.issue(invalid, "frame", "ticket", 1, 1, token) } == null)
             check(book.size == 0)
         }
-        val last = checkNotNull(book.issue(MAX_SAFE_ID, "frame", "ticket", 1, token))
+        val last = checkNotNull(run { check(book.bindMount(token, 1)); book.issue(MAX_SAFE_ID, "frame", "ticket", 1, 1, token) })
         check(last.requestId == 1L)
         check(book.take(last.requestId) === last)
-        check(book.issue(MAX_SAFE_ID, "frame", "ticket", 1, token) == null)
-        check(book.issue(1, "frame", "ticket", 1, token) == null)
-        val fresh = checkNotNull(book.issue(1, "frame", "next-ticket", 1, Any()))
+        check(run { check(book.bindMount(token, 1)); book.issue(MAX_SAFE_ID, "frame", "ticket", 1, 1, token) } == null)
+        check(run { check(book.bindMount(token, 1)); book.issue(1, "frame", "ticket", 1, 1, token) } == null)
+        val freshToken = Any()
+        val fresh = checkNotNull(run { check(book.bindMount(freshToken, 1)); book.issue(1, "frame", "next-ticket", 1, 1, freshToken) })
         check(fresh.requestId == 2L)
-        check(CompatibilityScriptRequestLeases(0).issue(1, "frame", "ticket", 1, Any()) == null)
+        val zeroCapacityToken = Any()
+        val zeroCapacityBook = CompatibilityScriptRequestLeases(0)
+        check(zeroCapacityBook.bindMount(zeroCapacityToken, 1))
+        check(zeroCapacityBook.issue(1, "frame", "ticket", 1, 1, zeroCapacityToken) == null)
     }
 
     private fun snapshotAndRetirement() {
         val book = CompatibilityScriptRequestLeases(4)
         val tokens = List(4) { Any() }
         repeat(4) { index ->
-            checkNotNull(book.issue(1, "frame-$index", "ticket-$index", 1, tokens[index]))
+            checkNotNull(run { check(book.bindMount(tokens[index], 1)); book.issue(1, "frame-$index", "ticket-$index", 1, 1, tokens[index]) })
         }
         val before = book.snapshot()
         for (lease in before.reversed()) {
@@ -180,7 +191,7 @@ internal object CompatibilityLeaseAdversarialTest {
             check(book.get(lease.requestId) == null)
         }
         check(before.size == 4 && book.snapshot().isEmpty())
-        val fresh = checkNotNull(book.issue(2, "frame-0", "ticket-0", 1, tokens[0]))
+        val fresh = checkNotNull(run { check(book.bindMount(tokens[0], 1)); book.issue(2, "frame-0", "ticket-0", 1, 1, tokens[0]) })
         before.forEach { check(book.take(it.requestId) == null) }
         check(book.snapshot().single() === fresh)
         // 租约表只负责单次移除；超时、关闭、重建由真实 JS 测试及父任务的 Relay 测试覆盖。

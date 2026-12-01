@@ -25,6 +25,8 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
 ) : PlatformView {
     private val container = FrameLayout(context)
     private val main = Handler(Looper.getMainLooper())
+    // owner 可能已有排队的 dispose；独立 Handler 可在宿主清理业务队列后续接销毁等待。
+    private val destructionWait = Handler(Looper.getMainLooper())
     private val history = KernelRunHistory()
     private var run: Run? = null
     private var retiring: Run? = null
@@ -313,7 +315,16 @@ internal class KernelHostView(context: Context, private val channel: MethodChann
         }
         try {
             current.owner.disposeAndWait { state ->
-                finish(state == NyxWebHostView.DestructionState.DESTROYED)
+                if (state == NyxWebHostView.DestructionState.NOT_STARTED && !current.destroyed) {
+                    // dispose 的 release 可能被 owner 的工作队列延迟；不要把尚未开始当作失败终态。
+                    val retry = Runnable {
+                        current.reclaiming = false
+                        reclaim(current)
+                    }
+                    if (!destructionWait.postDelayed(retry, 16)) finish(false)
+                } else {
+                    finish(state == NyxWebHostView.DestructionState.DESTROYED)
+                }
             }
         } catch (_: Exception) {
             finish(false)

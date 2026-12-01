@@ -4,6 +4,7 @@ package app.nyx.nyx.plugins
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import app.nyx.nyx.webview.NyxWebAssetRouter
+import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebResourceCache
 import org.json.JSONObject
 import java.util.UUID
@@ -99,7 +100,16 @@ internal class PluginResources(config: Map<*, *>) {
                 put("generation", "chat.generate" in capabilities)
                 // 主线只传批准的只读投影；无 chat.read 时不把投影嵌入任何资源。
                 if ("chat.read" in capabilities) {
-                    put("context", JSONObject((config["contextJson"] as String).also { require(it.length <= 262144) }))
+                    val raw = config["contextJson"] as String
+                    require(raw.length <= MAX_CONTEXT_UNITS)
+                    // 先扫描严格语法及深度，再构树；字节预算保留原有 UTF-16 长度契约。
+                    val context = NyxWebMessageBridge.parseObject(
+                        raw,
+                        maxBytes = 3 * MAX_CONTEXT_UNITS,
+                        maxDepth = 64,
+                        maxNodes = MAX_CONTEXT_UNITS,
+                    ) ?: throw IllegalArgumentException("invalid_plugin_context")
+                    put("context", context)
                 }
                 if ("storage.local" in capabilities) {
                     val state = config["initialState"] as Map<*, *>
@@ -163,7 +173,7 @@ internal class PluginResources(config: Map<*, *>) {
             ?: return denied()
         val content = payload ?: return denied()
         if (name == "panel") {
-            val document = cache.open(documentOwner, "panel", ::authorized) {
+            val document = cache.open(documentOwner, "panel", { authorized() && assets.resourceAllowed() }) {
                 NyxWebResourceCache.Source("text/html", content.panel.inputStream(), content.panel.size.toLong())
             } ?: return denied()
             return response("text/html", document.input, content.panel.size)
@@ -190,6 +200,7 @@ internal class PluginResources(config: Map<*, *>) {
     )
 
     companion object {
+        private const val MAX_CONTEXT_UNITS = 262144
         // 所有插件面板共用字节和在途预算，owner 对象仍按独立文档隔离缓存及已打开的流。
         private val cache = NyxWebResourceCache()
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")

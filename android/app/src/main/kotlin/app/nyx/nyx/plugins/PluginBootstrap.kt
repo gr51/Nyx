@@ -53,6 +53,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
   let generation = null;
   const transfers = new Map();
   const generate = (method, config = {}) => new Promise((resolve, reject) => {
+    if (closed) { reject(new Error('plugin_closed')); return; }
     if (generation) { reject(new Error('generation_busy')); return; }
     if (!config || typeof config !== 'object' || Array.isArray(config)) {
       reject(new Error('invalid_parameters')); return;
@@ -67,11 +68,13 @@ internal fun pluginBootstrap(config: JSONObject) = """
     catch (error) { generation = null; reject(error); }
   });
   const stopGeneration = (matchLabel, label) => {
+    if (closed) throw new Error('plugin_closed');
     if (!generation || (matchLabel && generation.label !== label)) return false;
     send('stopGeneration', 'chat.generate', {id: generation.id});
     return true;
   };
   const storage = (operation, key, value) => new Promise((resolve, reject) => {
+    if (closed) { reject(new Error('plugin_closed')); return; }
     if (pending.size >= 16 || typeof key !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(key) ||
         (operation === 'set' && (typeof value !== 'string' || value.length > 8192))) {
       reject(new Error('invalid storage request')); return;
@@ -96,7 +99,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
     if (msg.ok) task.resolve(msg.value); else task.reject(new Error('storage unavailable'));
   };
   Object.defineProperty(window, '__nyxReceive', {value: msg => {
-    if (closed) return;
+    if (closed || !msg || typeof msg !== 'object' || Array.isArray(msg)) return;
     if (msg.kind === 'generationChunk' && generation && msg.id === generation.id &&
         Number.isSafeInteger(msg.transfer) && Number.isSafeInteger(msg.index) &&
         typeof msg.value === 'string' && msg.value.length <= 16384) {
@@ -116,13 +119,15 @@ internal fun pluginBootstrap(config: JSONObject) = """
     } else if (msg.kind === 'generationDelta' && generation && msg.id === generation.id) {
       const label = generation.label;
       for (const fn of [...deltaListeners]) {
-        Promise.resolve().then(() => fn(msg.text, label)).catch(() => {});
+        Promise.resolve().then(() => { if (!closed) return fn(msg.text, label); })
+          .catch(() => { if (!closed) send('failed','ui.render'); });
       }
     } else if (msg.kind === 'reply') {
       completeHostReply(msg);
     } else if (msg.kind === 'event') {
       for (const fn of [...(listeners.get(msg.name) || [])]) {
-        Promise.resolve().then(() => fn(msg.payload)).catch(() => send('failed','ui.render'));
+        Promise.resolve().then(() => { if (!closed) return fn(msg.payload); })
+          .catch(() => { if (!closed) send('failed','ui.render'); });
       }
     }
   }});
@@ -159,7 +164,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
       else completeHostReply({kind:'reply', id:request.id, ok:false, error:'host_failure'});
     } catch (_) {}
   };
-  Object.defineProperty(window, '__nyxDispose', {value: () => {
+  const dispose = () => {
     if (closed) return;
     closed = true;
     const error = new Error('plugin_closed');
@@ -168,17 +173,21 @@ internal fun pluginBootstrap(config: JSONObject) = """
     for (const request of wireRequests.values()) clearTimeout(request.timer);
     wireRequests.clear(); transfers.clear();
     removeEventListener('message', receiveHostPush);
-    NyxBridge.onmessage = null;
+    removeEventListener('pagehide', dispose);
     pending.clear(); listeners.clear(); deltaListeners.clear();
-  }});
+    if (window.NyxBridge) window.NyxBridge.onmessage = null;
+  };
+  Object.defineProperty(window, '__nyxDispose', {value: dispose});
+  addEventListener('pagehide', dispose);
   const ctx = {root: document.getElementById('panel')};
   if (cfg.chat) {
     ctx.context = cfg.context;
     ctx.events = Object.freeze({on(name, fn) {
+      if (closed) throw new Error('plugin_closed');
       if (!['draft.changed','turn.saved','reply.completed'].includes(name) || typeof fn !== 'function')
         throw new Error('unsupported event');
       if (!listeners.has(name)) listeners.set(name, new Set());
-      listeners.get(name).add(fn); return () => listeners.get(name).delete(fn);
+      listeners.get(name).add(fn); return () => listeners.get(name)?.delete(fn);
     }});
   }
   if (cfg.storage) ctx.storage = Object.freeze({
@@ -192,6 +201,7 @@ internal fun pluginBootstrap(config: JSONObject) = """
       stopGenerationById: async label => stopGeneration(true, label),
       stopAllGeneration: () => stopGeneration(false),
       onDelta(fn) {
+        if (closed) throw new Error('plugin_closed');
         if (typeof fn !== 'function') throw new Error('invalid_listener');
         deltaListeners.add(fn);
         return () => deltaListeners.delete(fn);
@@ -201,8 +211,9 @@ internal fun pluginBootstrap(config: JSONObject) = """
   }
   (async () => {
     const module = await import(cfg.entry);
+    if (closed) return;
     await module.activate(Object.freeze(ctx));
-    send('ready','ui.render');
+    if (!closed) send('ready','ui.render');
   })().catch(() => { if (!closed) send('failed','ui.render'); });
 })();
 """.trimIndent()

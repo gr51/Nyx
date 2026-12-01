@@ -58,7 +58,7 @@ internal class NyxWebProfileLease private constructor(
      *
      * 渲染进程退出、普通关闭、Activity 销毁均走同一收尾点。底层 destroy 失败时保留租约，
      * 不提前减少引用或删除仍可能被视图使用的 Profile。重复通知返回第一次释放结果。
-     * 返回 false 表示最后一个引用的定向删除失败；该名称会暂停复用，直到重试删除成功。
+     * 返回 false 表示定向删除因异常未完成；该名称会暂停复用，直到重试删除成功。
      */
     fun releaseAfterViewDestroyed(view: WebView): Boolean {
         requireMainThread()
@@ -140,8 +140,8 @@ internal class NyxWebProfileLease private constructor(
                 "Cannot delete a WebView profile with active leases"
             }
             return try {
-                // 官方返回 false 表示名称不存在，同样已达到无遗留 Profile 的目标。
-                // 返回 true 表示接受删除；底层磁盘清理由 WebView 异步完成。
+                // deleteProfile 返回 false 表示 Profile 不存在，已满足无遗留状态；
+                // 仅删除调用异常时保留零引用记录，阻止名称复用直到重试成功。
                 ProfileStore.getInstance().deleteProfile(profileName)
                 references.remove(profileName)
                 true

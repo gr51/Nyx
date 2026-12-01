@@ -441,7 +441,7 @@ internal fun compatibilityScriptDocument(
   window.addEventListener('message', event => {
     const data = event.data;
     if (closed || event.source !== parentWindow || event.origin !== hostOrigin ||
-        !data || data.marker !== marker || data.ticket !== ticket ||
+        !data || data.marker !== marker || (data.kind !== 'mount' && data.ticket !== ticket) ||
         data.sessionId !== sessionScope.sessionId || data.epoch !== sessionScope.epoch ||
         data.generation !== sessionScope.generation) return;
     if (data.kind === 'mount') {

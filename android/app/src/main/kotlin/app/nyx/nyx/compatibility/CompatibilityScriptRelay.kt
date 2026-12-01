@@ -5,16 +5,15 @@ import android.os.Handler
 import android.os.SystemClock
 import android.webkit.WebView
 import app.nyx.nyx.webview.NyxWebMessageBridge
-import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 import org.json.JSONTokener
 
 internal class CompatibilityScriptRelay(
     private val main: Handler,
-    private val channel: MethodChannel,
     private val current: CompatibilityResources,
     private val view: WebView,
     enabledMethods: Set<String> = current.enabledMethods,
+    private val publishEvent: (String, Map<String, Any?>) -> Boolean,
     private val live: () -> Boolean,
 ) {
     private val enabledMethods = CompatibilityScriptProtocol.enabledMethods(enabledMethods.intersect(current.enabledMethods))
@@ -150,12 +149,9 @@ internal class CompatibilityScriptRelay(
             if (!valid(accepted)) { finish(requestId, null, "stale", "stale"); return@post }
             lease.dispatched = true
             try {
-                channel.invokeMethod("scriptRequest", payload + mapOf("remainingTimeoutMs" to remaining), object : MethodChannel.Result {
-                    override fun success(result: Any?) = finish(requestId, result, null)
-                    override fun error(code: String, message: String?, details: Any?) =
-                        finish(requestId, null, CompatibilityScriptProtocol.errorCode(code))
-                    override fun notImplemented() = finish(requestId, null, "unavailable")
-                })
+                if (!publishEvent("scriptRequest", payload + mapOf("remainingTimeoutMs" to remaining))) {
+                    finish(requestId, null, "unavailable", "unavailable")
+                }
             } catch (_: Exception) { finish(requestId, null, "host_failure", "unavailable") }
         }) finish(requestId, null, "unavailable", "unavailable")
         return true
@@ -178,15 +174,16 @@ internal class CompatibilityScriptRelay(
         leases.take(requestId)
         main.removeCallbacks(request.deadline)
         val active = valid(request)
-        val reason = revoked ?: when {
+        val reason = when {
             SystemClock.elapsedRealtime() >= request.expiresAt -> "timeout"
+            revoked != null -> revoked
             !active -> "stale"
             else -> null
         }
         if (reason != null && request.lease.dispatched) {
             val payload = current.scope + identity(request.lease) + mapOf(
                 "reason" to CompatibilityScriptProtocol.revocationReason(reason))
-            try { channel.invokeMethod(CompatibilityScriptProtocol.REVOKED_EVENT, payload) } catch (_: Exception) {}
+            publishEvent(CompatibilityScriptProtocol.REVOKED_EVENT, payload)
         }
         if (!active) {
             request.bridgeReply?.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE)
@@ -230,6 +227,50 @@ internal class CompatibilityScriptRelay(
         pending.values.filter { frameId == null || it.id == frameId }.map { it.requestId }.forEach {
             finish(it, null, code, CompatibilityScriptProtocol.revocationReason(code))
         }
+    }
+
+    fun completeFromPigeon(reply: app.nyx.nyx.webview.WebHostScriptReplyMessage): Boolean {
+        if (!hostLive() || reply.scope.sessionId != current.sessionId || reply.scope.epoch != current.epoch ||
+            reply.scope.generation != current.generation) return false
+        val identity = reply.request
+        val lease = leases.get(identity.requestId) ?: return false
+        if (lease.requestLeaseId != identity.requestLeaseId || lease.documentLeaseId != identity.document.documentLeaseId ||
+            lease.frameId != identity.document.frameId || lease.documentUrl != identity.document.documentUrl ||
+            lease.revision != identity.document.revision || !leases.isCurrent(lease)) return false
+        val result = when (reply.outcome) {
+            app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> {
+                val raw = reply.resultJson ?: return false
+                if (raw.length > CompatibilityScriptProtocol.MAX_BYTES || raw.toByteArray(Charsets.UTF_8).size > CompatibilityScriptProtocol.MAX_BYTES) return false
+                runCatching { JSONTokener(raw).nextValue() }.getOrNull() ?: return false
+            }
+            else -> null
+        }
+        val error = when (reply.outcome) {
+            app.nyx.nyx.webview.WebHostReplyOutcome.COMPLETED -> null
+            app.nyx.nyx.webview.WebHostReplyOutcome.CANCELLED -> "cancelled"
+            app.nyx.nyx.webview.WebHostReplyOutcome.FAILED -> reply.failure?.code?.name?.lowercase() ?: "host_failure"
+        }
+        finish(identity.requestId, result, error, if (reply.outcome == app.nyx.nyx.webview.WebHostReplyOutcome.CANCELLED) "cancelled" else null)
+        return true
+    }
+
+    fun cancelFromPigeon(request: app.nyx.nyx.webview.WebHostScriptCancellationRequest): Boolean {
+        if (!hostLive() || request.scope.sessionId != current.sessionId || request.scope.epoch != current.epoch ||
+            request.scope.generation != current.generation) return false
+        val identity = request.request
+        val lease = leases.get(identity.requestId) ?: return false
+        if (lease.requestLeaseId != identity.requestLeaseId || lease.documentLeaseId != identity.document.documentLeaseId ||
+            lease.frameId != identity.document.frameId || lease.documentUrl != identity.document.documentUrl ||
+            lease.revision != identity.document.revision || !leases.isCurrent(lease)) return false
+        val reason = when (request.reason) {
+            app.nyx.nyx.webview.WebHostRevocationReason.CANCELLED -> "cancelled"
+            app.nyx.nyx.webview.WebHostRevocationReason.TIMEOUT -> "timeout"
+            app.nyx.nyx.webview.WebHostRevocationReason.STALE -> "stale"
+            app.nyx.nyx.webview.WebHostRevocationReason.UNAVAILABLE -> "unavailable"
+            app.nyx.nyx.webview.WebHostRevocationReason.CLOSED -> "closed"
+        }
+        finish(identity.requestId, null, reason, reason)
+        return true
     }
 
     fun close() {

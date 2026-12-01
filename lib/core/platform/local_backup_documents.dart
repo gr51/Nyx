@@ -7,11 +7,12 @@ export 'local_document_port.dart'
 
 final class LocalBackupDocuments implements BackupDocumentsPlatform {
   const LocalBackupDocuments({
-    LocalDocumentPort documents = const AndroidLocalDocumentAdapter(),
-  }) : _documents = documents;
+    this._documents = const AndroidLocalDocumentAdapter(),
+  });
 
   final LocalDocumentPort _documents;
 
+  // 保留平台终态回执：等待超时不会取消原生流写入，调用方须收到回执后才能清理源 staging。
   @override
   Future<LocalDocumentSaveResult> save({
     required String sourcePath,

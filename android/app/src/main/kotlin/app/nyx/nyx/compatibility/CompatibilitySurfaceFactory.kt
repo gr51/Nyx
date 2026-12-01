@@ -24,9 +24,19 @@ import app.nyx.nyx.webview.NyxWebHostView
 import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebProfileLease
 import app.nyx.nyx.webview.NyxWebViewCore
+import app.nyx.nyx.webview.EventsStreamHandler
+import app.nyx.nyx.webview.NyxWebHostControlApi
+import app.nyx.nyx.webview.WebHostCapabilitiesMessage
+import app.nyx.nyx.webview.WebHostCommandOutcome
+import app.nyx.nyx.webview.WebHostCommandResult
+import app.nyx.nyx.webview.WebHostEventKind
+import app.nyx.nyx.webview.WebHostEventMessage
+import app.nyx.nyx.webview.WebHostFailureCode
+import app.nyx.nyx.webview.WebHostFailureMessage
+import app.nyx.nyx.webview.WebHostFrameMeasurementResult
+import app.nyx.nyx.webview.WebHostScopeMessage
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BinaryMessenger
-import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
@@ -37,7 +47,7 @@ import org.json.JSONTokener
 
 class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        CompatibilityPlatformView(context, MethodChannel(messenger, "$TYPE/$viewId"))
+        CompatibilityPlatformView(context, messenger, viewId.toString())
 
     companion object {
         const val TYPE = "app.nyx/compatibility_surface"
@@ -102,7 +112,16 @@ private class CompatibilityPromptInteraction(
     }
 }
 
-private class CompatibilityPlatformView(context: Context, private val channel: MethodChannel) : PlatformView {
+private class CompatibilityPlatformView(
+    context: Context,
+    messenger: BinaryMessenger,
+    instanceSuffix: String,
+) : PlatformView {
+    private val pigeonHost = CompatibilityPigeonHost(
+        messenger, instanceSuffix, ::dispatchCommand,
+        completeScript = { scriptRelay?.completeFromPigeon(it) == true },
+        cancelScript = { scriptRelay?.cancelFromPigeon(it) == true },
+    )
     private val container = CompatibilityViewContainer(context)
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var web: WebView? = null
@@ -134,22 +153,21 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     private var backgroundCommand: Runnable? = null
     private var backgroundCommandCompletion: ((String) -> Unit)? = null
     init {
-        channel.setMethodCallHandler { call, result -> handle(call, result) }
+        pigeonHost.register()
         container.lifecycleChanged = ::updateLifecycle
         trace(CompatibilityLifecycleEvent.CREATED)
     }
 
-    private fun handle(call: MethodCall, result: MethodChannel.Result) {
+    private fun dispatchCommand(method: String, input: Map<String, Any?>, result: MethodChannel.Result) {
         try {
             rejectUnless(!disposed, "unavailable")
-            val input = call.arguments as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
-            if (web != null && webOwner?.view !== web && call.method != "start" && call.method != "stop") {
+            if (web != null && webOwner?.view !== web && method != "start" && method != "stop") {
                 fail("unavailable")
                 throw CompatibilityRejection("unavailable")
             }
-            if (projectionUpdating && call.method !in setOf("start", "stop", "getCapabilities"))
+            if (projectionUpdating && method !in setOf("start", "stop", "getCapabilities"))
                 throw CompatibilityRejection("busy")
-            when (call.method) {
+            when (method) {
                 "getCapabilities" -> {
                     rejectUnless(input.isEmpty())
                     result.success(if (Build.VERSION.SDK_INT >= 26)
@@ -188,8 +206,8 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     surfaceScope = nextScope
                     resources = next
                     resourceOwner = null
-                    backgroundWanted = false
                     scriptStateRevision = -1L
+                    backgroundWanted = false
                     trace(CompatibilityLifecycleEvent.START_ACCEPTED)
                     // start 可以先于 AndroidView 附着；真正的创建只在可见时发生。
                     updateLifecycle()
@@ -244,16 +262,24 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     rejectUnless(pending.size < 16 && !scriptStateUpdating, "busy")
                     val rawState = input["state"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
                     val stateRevision = compatibilityInteger(rawState["revision"], 0)
-                    rejectUnless(stateRevision >= scriptStateRevision, "stale")
-                    val snapshot = CompatibilityScriptProtocol.json(rawState) as? JSONObject
+                    val allowRevisionRollback = rawState["allowRevisionRollback"] == true
+                    rejectUnless(!rawState.containsKey("allowRevisionRollback") ||
+                        rawState["allowRevisionRollback"] is Boolean, "invalid_input")
+                    if (!allowRevisionRollback) {
+                        rejectUnless(stateRevision >= scriptStateRevision, "stale")
+                    }
+                    val stateForSync = rawState.filterKeys { it != "allowRevisionRollback" }
+                    val snapshot = CompatibilityScriptProtocol.json(stateForSync) as? JSONObject
                         ?: throw CompatibilityRejection("invalid_input")
                     val bridgeScript = CompatibilityScriptProtocol.bridgeScript(input["bridgeScript"])
                     rejectUnless(bridgeScript.isNotBlank())
                     scriptStateUpdating = true
                     // 状态修订只在同代 JavaScript 明确接受后发布，false/超时会结束失配宿主。
-                    evaluate(current, "syncScriptState", JSONObject().put("state", snapshot), result) {
-                        current.updateBridgeScript(bridgeScript)
+                    evaluate(current, "syncScriptState", JSONObject()
+                        .put("state", snapshot)
+                        .put("allowRevisionRollback", allowRevisionRollback), result) {
                         scriptStateRevision = stateRevision
+                        current.updateBridgeScript(bridgeScript)
                     }
                 }
                 "scriptEvent" -> {
@@ -314,7 +340,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     }
                     rejectUnless(pending.size < 16, "busy")
                     var args = JSONObject()
-                    if (call.method == "setViewportHeight") {
+                    if (method == "setViewportHeight") {
                         rejectUnless(input.keys == setOf("sessionId", "epoch", "generation", "height"))
                         val height = input["height"] as? Number ?: throw CompatibilityRejection("invalid_input")
                         rejectUnless(height.toDouble().isFinite() && height.toDouble() in 1.0..8192.0)
@@ -328,14 +354,14 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                             return
                         }
                         args.put("id", id)
-                        if (call.method == "rebuildFrame" || call.method == "destroyFrame") scriptRelay?.revoke(frameId = id)
-                        if (call.method == "rebuildFrame") {
+                        if (method == "rebuildFrame" || method == "destroyFrame") scriptRelay?.revoke(frameId = id)
+                        if (method == "rebuildFrame") {
                             args = current.rebuildFrame(id)
-                        } else if (call.method == "destroyFrame") {
+                        } else if (method == "destroyFrame") {
                             current.revokeFrame(id)
                         }
                     }
-                    evaluate(current, call.method, args, result)
+                    evaluate(current, method, args, result)
                 }
                 else -> result.notImplemented()
             }
@@ -482,7 +508,8 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
     }
 
     private fun reportBackground(current: CompatibilityResources, ticket: CompatibilityBackgroundScripts.Ticket, status: String) {
-        runCatching { channel.invokeMethod("backgroundScriptState", current.scope + ticket.identity() + ("state" to status)) }
+        val payload = current.scope + ticket.identity() + ("state" to status)
+        pigeonHost.publish("backgroundScriptState", payload)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -512,7 +539,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         val activeOwner = checkNotNull(host)
         fun hostCurrent() = !disposed && web === view && resources === current &&
             webOwner === activeOwner && resourceOwner === activeOwner && activeOwner.view === view
-        scriptRelay = CompatibilityScriptRelay(main, channel, current, view) { hostCurrent() && !projectionUpdating }
+        scriptRelay = CompatibilityScriptRelay(main, current, view,
+            publishEvent = pigeonHost::publish,
+        ) { hostCurrent() && !projectionUpdating }
         val bridgeResult = NyxWebMessageBridge.install(
             view, "NyxCompatibilityMessages", current.sessionId, current.epoch, current.generation,
             setOf(current.origin), setOf("host.ready", "script.request", "script.cancel"),
@@ -732,8 +761,9 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
 
     private fun state(current: CompatibilityResources, value: String, didCrash: Boolean? = null) {
         val failed = value != "ready"
-        channel.invokeMethod("state", current.scope + mapOf("state" to if (failed) "failed" else "ready", "reason" to value) +
-            (didCrash?.let { mapOf("didCrash" to it) } ?: emptyMap()))
+        val payload = current.scope + mapOf("state" to if (failed) "failed" else "ready", "reason" to value) +
+            (didCrash?.let { mapOf("didCrash" to it) } ?: emptyMap())
+        pigeonHost.publish("state", payload)
     }
 
     private fun sampleStatus(current: CompatibilityResources) {
@@ -774,10 +804,11 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
                     val encoded = reports.toString()
                     if (encoded != lastStatus) {
                         lastStatus = encoded
-                        channel.invokeMethod("diagnostics", current.scope + mapOf(
+                        val payload = current.scope + mapOf(
                             "revision" to current.revision,
                             "frames" to reports.toString(),
-                        ))
+                        )
+                        pigeonHost.publish("diagnostics", payload)
                     }
                 } catch (_: Exception) {
                     // Diagnostic data is nonessential; reject malformed reports without UI-thread failure.
@@ -798,9 +829,10 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
             "continue" -> if (text != null) return
             else -> return
         }
-        channel.invokeMethod("cardAction", current.scope + mapOf(
+        val payload = current.scope + mapOf(
             "id" to id, "revision" to current.revision, "kind" to kind, "text" to text,
-        ))
+        )
+        pigeonHost.publish("cardAction", payload)
     }
 
     private fun fail(reason: String = "failed", rendererGone: Boolean = false, didCrash: Boolean? = null) {
@@ -878,7 +910,7 @@ private class CompatibilityPlatformView(context: Context, private val channel: M
         if (disposed) return
         disposed = true
         container.lifecycleChanged = null
-        channel.setMethodCallHandler(null)
+        pigeonHost.unregister()
         stop()
     }
 }

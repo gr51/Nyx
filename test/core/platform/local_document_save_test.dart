@@ -2,15 +2,41 @@
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/core/platform/generated/local_documents.g.dart' as pigeon;
 import 'package:nyx/core/platform/local_document_save.dart';
+
+const _channelName =
+    'dev.flutter.pigeon.nyx.NyxLocalDocumentsHostApi.exportDocument';
+final _binaryMessenger =
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+final _channel = BasicMessageChannel<Object?>(
+  _channelName,
+  pigeon.NyxLocalDocumentsHostApi.pigeonChannelCodec,
+  binaryMessenger: _binaryMessenger,
+);
+
+Future<void> _mockExport(
+  Future<Object?> Function(Object? message)? handler,
+) async {
+  _binaryMessenger.setMockDecodedMessageHandler<Object?>(_channel, handler);
+}
+
+Object _transferReply(
+  pigeon.LocalDocumentRequestScope scope, {
+  pigeon.LocalDocumentTransferOutcome outcome =
+      pigeon.LocalDocumentTransferOutcome.completed,
+  pigeon.LocalDocumentFailure? failure,
+}) => <Object?>[
+  pigeon.LocalDocumentTransferResult(
+    scope: scope,
+    outcome: outcome,
+    failure: failure,
+  ),
+];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('app.nyx/local_documents');
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tearDown(() => _mockExport(null));
 
   Future<LocalDocumentSaveResult> save() => saveLocalDocument(
     suggestedName: '角色.json',
@@ -19,20 +45,26 @@ void main() {
   );
 
   for (final (native, expected) in [
-    ('saved', LocalDocumentSaveResult.saved),
-    ('cancelled', LocalDocumentSaveResult.cancelled),
+    (
+      pigeon.LocalDocumentTransferOutcome.completed,
+      LocalDocumentSaveResult.saved,
+    ),
+    (
+      pigeon.LocalDocumentTransferOutcome.cancelled,
+      LocalDocumentSaveResult.cancelled,
+    ),
   ]) {
     test(
       'maps native $native response without exposing a destination',
       () async {
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          expect(call.method, 'saveDocument');
-          expect(call.arguments, {
-            'suggestedName': '角色.json',
-            'mimeType': 'application/json',
-            'bytes': Uint8List.fromList([123, 125]),
-          });
-          return native;
+        await _mockExport((message) async {
+          final arguments = message! as List<Object?>;
+          final scope = arguments[0]! as pigeon.LocalDocumentRequestScope;
+          final request = arguments[1]! as pigeon.LocalDocumentSaveRequest;
+          expect(request.suggestedName, '角色.json');
+          expect(request.mimeType, 'application/json');
+          expect(request.bytes, Uint8List.fromList([123, 125]));
+          return _transferReply(scope, outcome: native);
         });
         expect(await save(), expected);
       },
@@ -40,34 +72,44 @@ void main() {
   }
 
   for (final (native, expected) in [
-    ('busy', LocalDocumentSaveIssue.busy),
-    ('unavailable', LocalDocumentSaveIssue.unavailable),
-    ('failed', LocalDocumentSaveIssue.failed),
-    ('unknown', LocalDocumentSaveIssue.failed),
-    ('too_large', LocalDocumentSaveIssue.failed),
+    (pigeon.LocalDocumentFailureCode.busy, LocalDocumentSaveIssue.busy),
+    (
+      pigeon.LocalDocumentFailureCode.unavailable,
+      LocalDocumentSaveIssue.unavailable,
+    ),
+    (pigeon.LocalDocumentFailureCode.failed, LocalDocumentSaveIssue.failed),
+    (pigeon.LocalDocumentFailureCode.tooLarge, LocalDocumentSaveIssue.failed),
   ]) {
     test('maps native $native error without passing private details', () async {
-      messenger.setMockMethodCallHandler(channel, (_) async {
-        throw PlatformException(
-          code: native,
-          message: '/data/private/document.json',
-          details: 'private details',
+      await _mockExport((message) async {
+        final scope =
+            (message! as List<Object?>)[0]! as pigeon.LocalDocumentRequestScope;
+        return _transferReply(
+          scope,
+          outcome: pigeon.LocalDocumentTransferOutcome.failed,
+          failure: pigeon.LocalDocumentFailure(
+            code: native,
+            interrupted: false,
+          ),
         );
       });
       await expectLater(
         save(),
         throwsA(
-          isA<LocalDocumentSaveException>().having(
-            (error) => error.issue,
-            'issue',
-            expected,
-          ),
+          isA<LocalDocumentSaveException>()
+              .having((error) => error.issue, 'issue', expected)
+              .having(
+                (error) => error.toString(),
+                'safe error',
+                isNot(contains('private')),
+              ),
         ),
       );
     });
   }
 
-  test('missing plugin is unavailable, not cancellation', () async {
+  test('missing host API is unavailable, not cancellation', () async {
+    await _mockExport(null);
     await expectLater(
       save(),
       throwsA(
@@ -80,11 +122,11 @@ void main() {
     );
   });
 
-  for (final unexpected in <Object?>[null, true, false, 'other']) {
+  for (final invalidReply in <Object?>[null, true, false, 'other']) {
     test(
-      'unexpected $unexpected result is failure, not cancellation',
+      'unexpected $invalidReply result is failure, not cancellation',
       () async {
-        messenger.setMockMethodCallHandler(channel, (_) async => unexpected);
+        await _mockExport((_) async => <Object?>[invalidReply]);
         await expectLater(
           save(),
           throwsA(
@@ -108,10 +150,14 @@ void main() {
     ('character.charx', 'application/octet-stream'),
   ]) {
     test('saves $name through the same typed contract', () async {
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        expect(call.method, 'saveDocument');
-        expect((call.arguments as Map)['mimeType'], mime);
-        return 'saved';
+      await _mockExport((message) async {
+        final arguments = message! as List<Object?>;
+        final scope = arguments[0]! as pigeon.LocalDocumentRequestScope;
+        expect(
+          (arguments[1]! as pigeon.LocalDocumentSaveRequest).mimeType,
+          mime,
+        );
+        return _transferReply(scope);
       });
       expect(
         await saveLocalDocument(
@@ -149,9 +195,9 @@ void main() {
       'rejects invalid document before opening a picker: $name/$mime/$size',
       () async {
         var calls = 0;
-        messenger.setMockMethodCallHandler(channel, (_) async {
+        await _mockExport((_) async {
           calls++;
-          return 'saved';
+          return null;
         });
         await expectLater(
           saveLocalDocument(
@@ -175,7 +221,11 @@ void main() {
   test(
     'exact byte and name limits accepted; explicit cancel errors are silent',
     () async {
-      messenger.setMockMethodCallHandler(channel, (_) async => 'saved');
+      await _mockExport((message) async {
+        final scope =
+            (message! as List<Object?>)[0]! as pigeon.LocalDocumentRequestScope;
+        return _transferReply(scope);
+      });
       expect(
         await saveLocalDocument(
           suggestedName: '${'a' * 235}.json',
@@ -184,10 +234,17 @@ void main() {
         ),
         LocalDocumentSaveResult.saved,
       );
+      await _mockExport((message) async {
+        final scope =
+            (message! as List<Object?>)[0]! as pigeon.LocalDocumentRequestScope;
+        return _transferReply(
+          scope,
+          outcome: pigeon.LocalDocumentTransferOutcome.cancelled,
+        );
+      });
+      expect(await save(), LocalDocumentSaveResult.cancelled);
       for (final code in ['cancelled', 'canceled']) {
-        messenger.setMockMethodCallHandler(channel, (_) async {
-          throw PlatformException(code: code);
-        });
+        await _mockExport((_) async => <Object?>[code, null, null]);
         expect(await save(), LocalDocumentSaveResult.cancelled);
       }
     },

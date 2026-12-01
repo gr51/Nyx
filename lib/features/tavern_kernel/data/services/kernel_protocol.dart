@@ -1,6 +1,8 @@
 // 定义内部内核 RPC v1 的严格 JSON 边界、错误分类和资源上限。
 import 'dart:convert';
 
+import '../../../../core/storage/strict_json.dart';
+
 enum KernelError { denied, stale, invalid, unavailable, limit }
 
 final class KernelFailure implements Exception {
@@ -175,8 +177,7 @@ abstract final class KernelProtocol {
       fail(KernelError.limit);
     }
     try {
-      _JsonBoundary(raw).check();
-      return object(jsonDecode(raw));
+      return object(decodeStrictJsonText(raw, maxDepth: 24, maxNodes: 16384));
     } on KernelFailure {
       rethrow;
     } catch (_) {
@@ -189,99 +190,6 @@ abstract final class KernelProtocol {
   static bool eventName(Object? value) => value is String &&
       (events.contains(value) ||
           (value.startsWith('th:') && token.hasMatch(value.substring(3))));
-}
-
-// 在标准解码前检查嵌套与转义后的重复键，避免安全字段被覆盖。
-final class _JsonBoundary {
-  _JsonBoundary(this.raw);
-  final String raw;
-  int offset = 0;
-  int nodes = 0;
-
-  void check() {
-    value(0);
-    space();
-    if (offset != raw.length) {
-      KernelProtocol.fail(KernelError.invalid);
-    }
-  }
-
-  void space() {
-    while (offset < raw.length && ' \t\r\n'.contains(raw[offset])) {
-      offset++;
-    }
-  }
-
-  String string() {
-    final start = offset++;
-    while (offset < raw.length) {
-      final char = raw[offset++];
-      if (char == '\\') {
-        offset++;
-      } else if (char == '"') {
-        return jsonDecode(raw.substring(start, offset)) as String;
-      }
-    }
-    KernelProtocol.fail(KernelError.invalid);
-  }
-
-  void value(int depth) {
-    if (depth > 24 || ++nodes > 16384) {
-      KernelProtocol.fail(KernelError.limit);
-    }
-    space();
-    if (offset >= raw.length) {
-      KernelProtocol.fail(KernelError.invalid);
-    }
-    final char = raw[offset];
-    if (char == '"') {
-      string();
-      return;
-    }
-    if (char == '{' || char == '[') {
-      final object = char == '{';
-      final end = object ? '}' : ']';
-      final keys = <String>{};
-      offset++;
-      space();
-      if (offset < raw.length && raw[offset] == end) {
-        offset++;
-        return;
-      }
-      while (true) {
-        space();
-        if (object) {
-          if (offset >= raw.length || raw[offset] != '"' || !keys.add(string())) {
-            KernelProtocol.fail(KernelError.invalid);
-          }
-          space();
-          if (offset >= raw.length || raw[offset++] != ':') {
-            KernelProtocol.fail(KernelError.invalid);
-          }
-        }
-        value(depth + 1);
-        space();
-        if (offset >= raw.length) {
-          KernelProtocol.fail(KernelError.invalid);
-        }
-        final separator = raw[offset++];
-        if (separator == end) {
-          return;
-        }
-        if (separator != ',') {
-          KernelProtocol.fail(KernelError.invalid);
-        }
-      }
-    }
-    final start = offset;
-    while (offset < raw.length && !',]} \t\r\n'.contains(raw[offset])) {
-      offset++;
-    }
-    if (start == offset) {
-      KernelProtocol.fail(KernelError.invalid);
-    }
-    jsonDecode(raw.substring(start, offset));
-  }
 }
 
 final class KernelRequest {
