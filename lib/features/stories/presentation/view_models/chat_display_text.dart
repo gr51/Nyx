@@ -70,7 +70,7 @@ List<ChatDisplayLine> chatDisplayLines({
   return [
     ...head,
     for (final entry in entries)
-      if (_displayEntry(sessionId, entry, byId) case final line?) line,
+      ?_displayEntry(sessionId, entry, byId),
   ];
 }
 

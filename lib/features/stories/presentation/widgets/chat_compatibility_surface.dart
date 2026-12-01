@@ -11,7 +11,6 @@ import 'package:nyx/core/platform/compatibility/compatibility_assets.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_dependency_inventory.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_projection.dart';
-import 'package:nyx/core/platform/compatibility/background_scripts.dart';
 import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
 import 'package:nyx/core/platform/web_host_port.dart';
@@ -395,7 +394,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         (_) {
           if (mounted) setState(_capture);
         },
-        onError: (Object _, StackTrace __) {
+        onError: (Object _, StackTrace _) {
           if (mounted) showNyxNotice(context, '无法读取卡片授权', isError: true);
         },
       ),
@@ -951,15 +950,26 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
               'character' => NyxVariableScope.character,
               _ => throw StateError('unavailable'),
             };
-            // The variable owner snapshots and CASes the scope itself; a null
-            // result means it refused the write, so callers see stale.
-            return chat.replaceSharedPluginVariableScope(
+            // The variable owner snapshots and CASes the scope itself. Check
+            // the request's revision and native lease at durable admission.
+            if (!isCurrent() || session.revision != expectedRevision) {
+              throw StateError('stale');
+            }
+            final revision = await chat.replaceSharedPluginVariableScope(
               session.id,
               target,
               values,
               isCurrent: isCurrent,
               revoked: revoked,
             );
+            if (!isCurrent() ||
+                session.revision != expectedRevision ||
+                revision == null) {
+              return null;
+            }
+            // Shared-owner revision differs from the session revision, so the
+            // host receipt returns the host's CAS baseline plus one.
+            return expectedRevision + 1;
           },
       storageRepository: widget.storageRepository,
       prepareTimeout: const Duration(seconds: 20),
@@ -970,6 +980,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   }
 
   Future<void> _onCardResourcesChanged(ChatSession session) async {
+    final activation = _activation;
+    final chat = widget.chat;
     final revoke = CardViewAuthorizationStore.revoke(
       sessionId: session.id,
       characterId: session.character.id,
@@ -983,12 +995,20 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     try {
       await revoke;
     } catch (_) {
-      if (mounted && _sessionId == session.id) {
+      if (mounted &&
+          _activation == activation &&
+          identical(chat, widget.chat) &&
+          _sessionId == session.id) {
         showNyxNotice(context, '卡片授权撤销未保存', isError: true);
       }
       return;
     }
-    if (!mounted || _sessionId != session.id) return;
+    if (!mounted ||
+        _activation != activation ||
+        !identical(chat, widget.chat) ||
+        _sessionId != session.id) {
+      return;
+    }
     setState(() {
       _promptedSessionId = null;
       _capture();
@@ -1036,7 +1056,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     }
     _dispatchHostLifecycle('chat_id_changed', [session.id]);
     unawaited(_syncBackgroundScriptsForCurrentVisibility());
-    unawaited(surface.syncScriptState());
+    unawaited(surface.syncScriptState(allowRevisionRollback: true));
   }
 
   Future<void> _attach(WebHostPort viewHost, int activation) async {
@@ -1290,7 +1310,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
 
   List<String> _readCardNotices() {
     final notices = <String>{
-      if (_backgroundScriptNotice case final notice?) notice,
+      ?_backgroundScriptNotice,
     };
     final surface = _surface;
     final issues = {
@@ -1348,10 +1368,10 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         CompatibilityDependencyReason.unregisteredResource =>
           '缺少本地登记的$label：$count 项。',
         CompatibilityDependencyReason.relativeBaseRequired =>
-          '静态盘点未确定相对${label}引用的基址：$count 项。',
+          '静态盘点未确定相对$label引用的基址：$count 项。',
         CompatibilityDependencyReason.bareModuleSpecifier =>
           '静态盘点未解析的裸模块名：$count 项。',
-        _ => '静态盘点无法确认的${label}引用：$count 项。',
+        _ => '静态盘点无法确认的$label引用：$count 项。',
       });
     }
     if (inventory != null && !inventory.isComplete) {
@@ -1577,6 +1597,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   });
 
   Future<void> _promptBuiltInView(String sessionId) async {
+    final activation = _activation;
     final chat = widget.chat;
     final session = chat.currentSession;
     final token = chat.captureSettings();
@@ -1624,6 +1645,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       if (accepted != true ||
           !mounted ||
           !_foreground ||
+          _activation != activation ||
           _sessionId != sessionId ||
           chat.currentSession?.character.runtimeProtocol !=
               CharacterCardRuntimeProtocol.tavernCompatibility ||
@@ -1637,13 +1659,16 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           characterId: session.character.id,
         );
       } catch (_) {
-        if (mounted && _sessionId == sessionId) {
+        if (mounted &&
+            _activation == activation &&
+            _sessionId == sessionId) {
           showNyxNotice(context, '卡片授权未保存，请重新打开会话', isError: true);
         }
         return;
       }
       if (!mounted ||
           !_foreground ||
+          _activation != activation ||
           _sessionId != sessionId ||
           !identical(chat, widget.chat) ||
           !chat.isSettingsCurrent(token) ||

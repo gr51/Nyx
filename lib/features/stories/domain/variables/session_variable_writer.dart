@@ -34,30 +34,80 @@ final class SessionVariableWriter {
   static const maxQueuedWrites = 16;
   static final _turns = Expando<_SessionVariableTurn>();
   static final _queues = Expando<_SessionVariableQueue>();
+  static final _scopeQueues = <String, _SessionVariableQueue>{};
+  static final Object _queueZoneKey = Object();
+  static final Object _scopeQueueZoneKey = Object();
 
-  Future<void> serialize(
-    ChatSession session,
-    Future<void> Function() operation, {
+  Future<T> serializeScope<T>(
+    String scopeKey,
+    Future<T> Function() operation, {
     required SessionVariableCurrent isCurrent,
     required Future<void> revoked,
   }) {
-    if (_turns[session] != null) {
+    if (scopeKey.isEmpty || scopeKey.length > 512) {
+      throw ArgumentError.value(scopeKey, 'scopeKey');
+    }
+    if (identical(Zone.current[_scopeQueueZoneKey], scopeKey)) {
+      throw StateError('变量操作不可重入同一作用域');
+    }
+    if (!isCurrent()) throw StateError('当前变量租约已失效');
+    late final _SessionVariableQueue queue;
+    queue = _scopeQueues[scopeKey] ??= _SessionVariableQueue(
+      onIdle: () {
+        if (identical(_scopeQueues[scopeKey], queue)) {
+          _scopeQueues.remove(scopeKey);
+        }
+      },
+    );
+    return queue.enqueue(
+      () => runZoned<Future<T>>(
+        () async {
+          if (!isCurrent()) throw StateError('当前变量租约已失效');
+          final result = await operation();
+          if (!isCurrent()) throw StateError('当前变量租约已失效');
+          return result;
+        },
+        zoneValues: {_scopeQueueZoneKey: scopeKey},
+      ),
+      isCurrent: isCurrent,
+      revoked: revoked,
+    );
+  }
+
+  Future<T> serialize<T>(
+    ChatSession session,
+    Future<T> Function() operation, {
+    required SessionVariableCurrent isCurrent,
+    required Future<void> revoked,
+  }) {
+    if (_turns[session] != null ||
+        identical(Zone.current[_queueZoneKey], session) ||
+        identical(Zone.current[_scopeQueueZoneKey], session.id)) {
       throw StateError('变量变换回调不可重入同一会话');
     }
     if (!isCurrent()) {
       throw StateError('当前会话变量租约已失效');
     }
-    final queue = _queues[session] ??= _SessionVariableQueue();
-    return queue.enqueue(
-      () async {
-        if (!isCurrent()) {
-          throw StateError('当前会话变量租约已失效');
-        }
-        await operation();
-        if (!isCurrent()) {
-          throw StateError('当前会话变量租约已失效');
-        }
+    late final _SessionVariableQueue queue;
+    queue = _queues[session] ??= _SessionVariableQueue(
+      onIdle: () {
+        if (identical(_queues[session], queue)) _queues[session] = null;
       },
+    );
+    return queue.enqueue<T>(
+      () => runZoned<Future<T>>(
+        () async {
+          if (!isCurrent()) {
+            throw StateError('当前会话变量租约已失效');
+          }
+          final result = await operation();
+          if (!isCurrent()) {
+            throw StateError('当前会话变量租约已失效');
+          }
+          return result;
+        },
+        zoneValues: {_queueZoneKey: session},
+      ),
       isCurrent: isCurrent,
       revoked: revoked,
     );
@@ -226,15 +276,27 @@ final class SessionVariableWriter {
 final class _SessionVariableTurn {}
 
 final class _SessionVariableQueue {
+  _SessionVariableQueue({required this.onIdle});
+
+  final void Function() onIdle;
   final _pending = Queue<_SessionVariableJob>();
   _SessionVariableJob? _running;
   bool _draining = false;
+  bool _disposed = false;
+
+  void _releaseIfIdle() {
+    if (!_draining && _pending.isEmpty && _running == null && !_disposed) {
+      _disposed = true;
+      onIdle();
+    }
+  }
 
   Future<T> enqueue<T>(
     Future<T> Function() operation, {
     SessionVariableCurrent? isCurrent,
     required Future<void> revoked,
   }) {
+    if (_disposed) throw StateError('会话变量写入队列已释放');
     if (_pending.length >= SessionVariableWriter.maxQueuedWrites) {
       throw StateError('会话变量写入队列已满');
     }
@@ -257,6 +319,7 @@ final class _SessionVariableQueue {
     if (_pending.remove(job)) {
       unawaited(job.revocation?.cancel());
       job.result.completeError(StateError('当前会话变量租约已失效'));
+      _releaseIfIdle();
     }
   }
 
@@ -282,6 +345,8 @@ final class _SessionVariableQueue {
       if (_pending.isNotEmpty) {
         _draining = true;
         scheduleMicrotask(_drain);
+      } else {
+        _releaseIfIdle();
       }
     }
   }

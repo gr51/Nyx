@@ -14,14 +14,11 @@ typedef ChatBranchAdmission = Future<bool> Function(
 
 final class ChatBranchController {
   const ChatBranchController({
-    required ChatSession? Function() currentSession,
-    required bool Function(ChatMessageTarget) isMessageCurrent,
-    required String Function(String) nextId,
-    required ChatBranchAdmission accept,
-  }) : _currentSession = currentSession,
-       _isMessageCurrent = isMessageCurrent,
-       _nextId = nextId,
-       _accept = accept;
+    required this._currentSession,
+    required this._isMessageCurrent,
+    required this._nextId,
+    required this._accept,
+  });
 
   final ChatSession? Function() _currentSession;
   final bool Function(ChatMessageTarget) _isMessageCurrent;

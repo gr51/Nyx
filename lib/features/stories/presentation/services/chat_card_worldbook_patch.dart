@@ -497,7 +497,9 @@ Map<String, Object?> _mergeSparse(
   }
   void alias(String first, String second, void Function(Object?) apply) {
     if (patch.containsKey(first) && patch.containsKey(second) &&
-        !_same(patch[first], patch[second])) KernelProtocol.fail(KernelError.invalid);
+        !_same(patch[first], patch[second])) {
+      KernelProtocol.fail(KernelError.invalid);
+    }
     if (patch.containsKey(first) || patch.containsKey(second)) {
       apply(patch.containsKey(first) ? patch[first] : patch[second]);
     }

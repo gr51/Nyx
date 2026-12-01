@@ -22,6 +22,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
   bool limited = false;
   int _generation = 0;
   Timer? _debounce;
+  bool _disposed = false;
   ({Object id, String text, int start, int end})? _anchor;
   int? _pendingMessage;
 
@@ -68,7 +69,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
 
   void setQuery(String value) {
     final bounded = value.substring(0, _safeBoundary(value, maxQueryLength));
-    if (query == bounded) return;
+    if (_disposed || query == bounded) return;
     query = bounded;
     _anchor = null;
     _pendingMessage = null;
@@ -76,6 +77,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
   }
 
   void _schedule() {
+    if (_disposed) return;
     final generation = ++_generation;
     _debounce?.cancel();
     matches = const [];
@@ -195,6 +197,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
   }
 
   void step(int delta) {
+    if (_disposed) return;
     final next = index + delta;
     if (next < 0 || next >= matches.length) return;
     index = next;
@@ -203,6 +206,7 @@ final class ChatSearchViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _generation++;
     _debounce?.cancel();
     super.dispose();

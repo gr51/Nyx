@@ -20,12 +20,10 @@ typedef _ChatTableCapture = ({
 /// 仅供首方会话记忆页使用；写入仍交给表格审批仓库的最终 CAS。
 final class ChatTableExtractionSource {
   ChatTableExtractionSource({
-    required ChatSession session,
-    required bool Function() isSessionCurrent,
-    required bool Function() canCapture,
-  }) : _session = session,
-       _isSessionCurrent = isSessionCurrent,
-       _canCapture = canCapture;
+    required this._session,
+    required this._isSessionCurrent,
+    required this._canCapture,
+  });
 
   final ChatSession _session;
   final bool Function() _isSessionCurrent;

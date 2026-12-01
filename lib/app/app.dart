@@ -63,6 +63,7 @@ import 'package:nyx/features/stories/domain/repositories/chat_generation_reposit
 import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_transfer_repository.dart';
+import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
@@ -118,6 +119,7 @@ class NyxApp extends StatefulWidget {
     this.trashRepository,
     this.storageStatsRepository,
     this.usageStatsRepository,
+    this.tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
   });
 
   final Future<void>? entranceReady;
@@ -159,6 +161,7 @@ class NyxApp extends StatefulWidget {
   final TrashRepository? trashRepository;
   final StorageStatsRepository? storageStatsRepository;
   final UsageStatsRepository? usageStatsRepository;
+  final ChatWorldbookTokenizerProvider tokenizerProvider;
 
   @override
   State<NyxApp> createState() => _NyxAppState();
@@ -214,6 +217,7 @@ class _NyxAppState extends State<NyxApp> {
       storageStats: widget.storageStatsRepository,
       usageStats: widget.usageStatsRepository,
       generation: widget.chatGenerationRepository,
+      tokenizerProvider: widget.tokenizerProvider,
     );
     final usageLifecycle = _dependencies.usageStatsLifecycle;
     _usageStatsLifecycle = usageLifecycle == null
@@ -322,20 +326,21 @@ class _NyxAppState extends State<NyxApp> {
   }
 
   Future<void> _shutdownApp() async {
+    final usageLifecycle = _usageStatsLifecycle;
+    if (usageLifecycle != null) {
+      try {
+        await usageLifecycle.drainShutdown();
+      } catch (_) {
+        _reportUsageLifecycleFailure('shutdown');
+        return;
+      }
+    }
     try {
       final pending = _pendingRestoreCleanup;
       if (pending != null) {
         await pending.shellDisposal;
         await _dependencies.closeRetiredGeneration(pending.repositories);
         _pendingRestoreCleanup = null;
-      }
-      final usageLifecycle = _usageStatsLifecycle;
-      if (usageLifecycle != null) {
-        try {
-          await usageLifecycle.shutdown();
-        } catch (_) {
-          _reportUsageLifecycleFailure('shutdown');
-        }
       }
     } finally {
       try {
@@ -728,6 +733,7 @@ class _NyxHome extends ConsumerWidget {
     pluginPackageRepository: dependencies.plugins,
     pluginStateRepository: dependencies.pluginStates,
     registerBackupWriter: dependencies.backupLifecycle.register,
+    tokenizerProvider: dependencies.tokenizerProvider,
     onOpenCharacters: () =>
         Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
     onOpenStudio: () => _go(context, NyxRoutes.studio),

@@ -33,31 +33,50 @@ final class ChatVariableState {
 // 变量表和消息元数据均为有界且已冻结的 JSON 值树。
 bool sameChatSnapshotValue(Object? a, Object? b) {
   if (identical(a, b)) return true;
-  if (a is Map<String, Object?> && b is Map<String, Object?>) {
+  if (a is Map<String, Object?> || b is Map<String, Object?>) {
+    if (a is! Map<String, Object?> || b is! Map<String, Object?>) return false;
     return a.length == b.length &&
         a.entries.every((entry) =>
           b.containsKey(entry.key) && sameChatSnapshotValue(entry.value, b[entry.key]));
   }
-  if (a is List<Object?> && b is List<Object?>) {
-    if (a.length != b.length) return false;
+  if (a is List<Object?> || b is List<Object?>) {
+    if (a is! List<Object?> || b is! List<Object?> || a.length != b.length) {
+      return false;
+    }
     for (var i = 0; i < a.length; i++) {
       if (!sameChatSnapshotValue(a[i], b[i])) return false;
     }
     return true;
   }
-  if (a is int) return b is int && a == b;
-  if (a is double) return b is double && a == b && a.isNegative == b.isNegative;
+  if (a is int || b is int) return a is int && b is int && a == b;
+  if (a is double || b is double) {
+    return a is double && b is double &&
+        a == b && a.isNegative == b.isNegative;
+  }
   return a == b;
 }
 
 int hashChatSnapshotValue(Object? value) {
   if (value is Map<String, Object?>) {
-    return Object.hashAllUnordered(value.entries.map(
-      (entry) => Object.hash(entry.key, hashChatSnapshotValue(entry.value)),
-    ));
+    return Object.hash(
+      _chatMapTag,
+      Object.hashAllUnordered(value.entries.map(
+        (entry) => Object.hash(entry.key, hashChatSnapshotValue(entry.value)),
+      )),
+    );
   }
   if (value is List<Object?>) {
-    return Object.hashAll(value.map(hashChatSnapshotValue));
+    return Object.hash(_chatListTag, Object.hashAll(value.map(hashChatSnapshotValue)));
   }
-  return value.hashCode;
+  if (value is int) return Object.hash(_chatIntTag, value);
+  if (value is double) {
+    return Object.hash(_chatDoubleTag, value, value.isNegative);
+  }
+  return Object.hash(_chatScalarTag, value);
 }
+
+const _chatMapTag = 1;
+const _chatListTag = 2;
+const _chatIntTag = 3;
+const _chatDoubleTag = 4;
+const _chatScalarTag = 5;

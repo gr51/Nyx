@@ -1,9 +1,12 @@
 // 协调会话、替代回复与可取消生成，支持备份冻结排空和恢复后旧实例退役。
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
+import 'package:nyx/features/rules/data/mappers/rule_pack_codec.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
@@ -16,6 +19,7 @@ import 'package:nyx/features/plugins/domain/services/plugin_model_generation_rep
 import 'package:nyx/features/plugins/domain/services/plugin_session_policy_evaluator.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_tokenizer.dart';
+import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
@@ -93,6 +97,7 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/repositories/chat_session_repository.dart';
 import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
+import '../../domain/services/chat_message_stream_record_replacement.dart';
 import 'chat_branch_controller.dart';
 import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
@@ -137,35 +142,27 @@ final class _ChatDraftChanges implements ValueListenable<String> {
 final class ChatViewModel extends ChangeNotifier
     implements BackupWriterLifecycleOwner, ChatSessionReadSource {
   ChatViewModel({
-    required ModelConnectionRepository connections,
+    required this._connections,
     required ChatGenerationRepository generation,
     required ChatSessionRepository sessions,
     CharacterCard? initialCharacter,
-    CharacterRepository? characters,
+    this._characters,
     this.resources,
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
-    MemoryRepository? memory,
-    TableRepository? tables,
-    RuleRepository? rules,
-    Future<RulePack?> Function(ChatSession)? nativeCardRules,
+    this._memory,
+    this._tables,
+    this._rules,
+    this._nativeCardRules,
+    Future<bool> Function(ChatSession, RulePack)? authorizeNativeCardRules,
     GlobalVariableRepository? globalVariables,
-    List<String> Function()? nativePluginPrompts,
-    List<NyxPromptInjection> Function()? nativePluginInjections,
-    void Function(List<NyxPromptInjection> used)? consumeNativePluginEphemeral,
-    Map<String, Object?> Function()? nativePluginVariables,
+    this._nativePluginPrompts,
+    this._nativePluginInjections,
+    this._consumeNativePluginEphemeral,
+    this._nativePluginVariables,
+    this._tokenizerProvider = const UnsupportedChatWorldbookTokenizerProvider(),
     Duration checkpointInterval = const Duration(milliseconds: 500),
-  }) : _connections = connections,
-       _characters = characters,
-       _memory = memory,
-       _tables = tables,
-       _rules = rules,
-       _nativeCardRules = nativeCardRules,
-       _nativePluginPrompts = nativePluginPrompts,
-       _nativePluginInjections = nativePluginInjections,
-       _consumeNativePluginEphemeral = consumeNativePluginEphemeral,
-       _nativePluginVariables = nativePluginVariables,
-       _defaultMaxTokens = generation is ChatGenerationDefaults
+  }) : _defaultMaxTokens = generation is ChatGenerationDefaults
            ? (generation as ChatGenerationDefaults).maxTokens
            : 1024,
        _maxRequestBytes = generation is ChatGenerationByteLimit
@@ -173,6 +170,7 @@ final class ChatViewModel extends ChangeNotifier
            : null,
        _runner = ChatGenerationRunner(generation),
        _regexMatcher = regexMatcher,
+       _authorizeNativeCardRules = authorizeNativeCardRules,
        _planner = ChatTurnPlanner(regexMatcher),
        _personas = ChatPersonaBinding(personas) {
     final Object? characters = _characters;
@@ -195,6 +193,7 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   final ModelConnectionRepository _connections;
+  final ChatWorldbookTokenizerProvider _tokenizerProvider;
   final CharacterRepository? _characters;
   final ResourceCatalogRepository? resources;
   final ChatGenerationRunner _runner;
@@ -214,6 +213,7 @@ final class ChatViewModel extends ChangeNotifier
   final TableRepository? _tables;
   final RuleRepository? _rules;
   final Future<RulePack?> Function(ChatSession)? _nativeCardRules;
+  final Future<bool> Function(ChatSession, RulePack)? _authorizeNativeCardRules;
   final Set<ChatTableExtractionSource> _tableExtractionSources = {};
   StreamSubscription<TableChangeEvent>? _tableChanges;
   String? _tableSessionId;
@@ -834,7 +834,7 @@ final class ChatViewModel extends ChangeNotifier
 
   bool get canChangeOpening =>
       canChangeModel &&
-      currentSession!.turns.isEmpty &&
+      currentSession!.messageStream.turnLinks.isEmpty &&
       currentSession!.openingVisibility != ChatMessageVisibility.deleted &&
       currentSession!.openingChoices.length > 1;
 
@@ -1089,7 +1089,7 @@ final class ChatViewModel extends ChangeNotifier
           ],
         );
       } else {
-        next = _replaceNativeRecord(next, record);
+        next = replaceChatMessageStreamRecord(next, record);
       }
     }
     next = next.copyWith(
@@ -1412,7 +1412,7 @@ final class ChatViewModel extends ChangeNotifier
     );
     await _saveNativeStream(
       sessionId,
-      _replaceNativeRecord(stream, updated),
+      replaceChatMessageStreamRecord(stream, updated),
       isCurrent: isCurrent,
     );
     return NyxPluginMessage(
@@ -1494,78 +1494,8 @@ final class ChatViewModel extends ChangeNotifier
     );
     await _saveNativeStream(
       sessionId,
-      _replaceNativeRecord(stream, updated),
+      replaceChatMessageStreamRecord(stream, updated),
       isCurrent: isCurrent,
-    );
-  }
-
-  ChatMessageStream _replaceNativeRecord(
-    ChatMessageStream stream,
-    ChatMessageRecord updated,
-  ) {
-    final id = updated.id;
-    final old = stream.messageAt(stream.indexOfId(id))!;
-    final hidden = updated.hidden;
-    final visibility = hidden
-        ? ChatMessageVisibility.hidden
-        : ChatMessageVisibility.visible;
-    final opening = stream.openingMessageId == id;
-    final links = [
-      for (final link in stream.turnLinks)
-        if (link.userMessageId == id || link.assistantMessageId == id)
-          ChatTurnLink(
-            state: ChatTurn.withReplies(
-              id: link.state.id,
-              userText: '',
-              replies: link.assistantMessageId != id
-                  ? link.state.replies
-                  : [
-                      for (final (index, text) in updated.swipes.indexed)
-                        if (link.state.assistantCandidateIds
-                                .contains(updated.candidateIds[index]) &&
-                            old.candidateIds.contains(updated.candidateIds[index]))
-                          link.state.replies[link.state.assistantCandidateIds
-                              .indexOf(updated.candidateIds[index])]
-                              .withText(old.swipes[old.candidateIds
-                                  .indexOf(updated.candidateIds[index])])
-                              .withEditedText(text)
-                        else
-                          ChatReply(
-                            status: text.trim().isEmpty
-                                ? ChatTurnStatus.stopped
-                                : ChatTurnStatus.complete,
-                          ),
-                    ],
-              assistantCandidateIds: link.assistantMessageId == id
-                  ? updated.candidateIds
-                  : link.state.assistantCandidateIds,
-              selectedReply: link.assistantMessageId == id
-                  ? updated.swipeId
-                  : link.state.selectedReply,
-              userVisibility: link.userMessageId == id
-                  ? visibility
-                  : link.state.userVisibility,
-              assistantVisibility: link.assistantMessageId == id
-                  ? visibility
-                  : link.state.assistantVisibility,
-            ),
-            userMessageId: link.userMessageId,
-            assistantMessageId: link.assistantMessageId,
-          )
-        else
-          link,
-    ];
-    return ChatMessageStream(
-      messages: [
-        for (final item in stream.messages) item.id == id ? updated : item,
-      ],
-      turnLinks: links,
-      openingMessageId: stream.openingMessageId,
-      openingVisibility: opening && hidden != old.hidden
-          ? visibility
-          : stream.openingVisibility,
-      chatMetadata: stream.chatMetadata,
-      characterVariables: stream.characterVariables,
     );
   }
 
@@ -1631,7 +1561,7 @@ final class ChatViewModel extends ChangeNotifier
     );
     await _saveNativeStream(
       sessionId,
-      _replaceNativeRecord(stream, updated),
+      replaceChatMessageStreamRecord(stream, updated),
       isCurrent: isCurrent,
     );
   }
@@ -1746,6 +1676,7 @@ final class ChatViewModel extends ChangeNotifier
           session!.modelTarget ?? configuration.currentTarget,
         ),
         cursors: session.routingCursors,
+        tokenizerProvider: _tokenizerProvider,
       );
       final connection = allocation?.plan.candidates.firstOrNull?.connection;
       if (connection == null) throw StateError('当前会话未配置可用模型');
@@ -2113,10 +2044,30 @@ final class ChatViewModel extends ChangeNotifier
 
   Future<bool> setPluginGrants(
     ChatSessionSettingsToken token,
-    Iterable<ChatPluginGrant> values,
-  ) async {
-    if (!isSettingsCurrent(token) || !canChangeResources) return false;
+    Iterable<ChatPluginGrant> values, {
+    bool nativeCardRuleAuthorization = false,
+  }) async {
     final next = ChatPluginGrant.validated(values);
+    final liveSession = currentSession;
+    final cardRuleGrants = next.where((grant) => grant.id == 'nyx-card-rules');
+    final otherGrantsUnchanged = liveSession != null &&
+        listEquals(
+          liveSession.pluginGrants.where((grant) => grant.id != 'nyx-card-rules').toList(),
+          next.where((grant) => grant.id != 'nyx-card-rules').toList(),
+        );
+    final cardRuleApproval = nativeCardRuleAuthorization &&
+        _attempt != null &&
+        identical(_attempt!.session, liveSession) &&
+        liveSession != null &&
+        otherGrantsUnchanged &&
+        cardRuleGrants.length == 1 &&
+        cardRuleGrants.single.capabilities.length == 1 &&
+        cardRuleGrants.single.capabilities.contains('card.rules') &&
+        (!liveSession.pluginGrants.any((grant) => grant.id == 'nyx-card-rules') ||
+            liveSession.pluginGrants.where((grant) =>
+              grant.id == 'nyx-card-rules').single == cardRuleGrants.single);
+    if (!isSettingsCurrent(token) ||
+        (!canChangeResources && !cardRuleApproval)) return false;
     final session = currentSession!;
     final previous = session.pluginGrants;
     if (listEquals(previous, next)) return !session.saveFailed;
@@ -2235,6 +2186,10 @@ final class ChatViewModel extends ChangeNotifier
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy =>
       _attempt != null || _pluginGeneration != null || _cardGeneration != null;
+  final ValueNotifier<List<String>> _nativeRuleNotices = ValueNotifier(const []);
+  String? _nativeRuleNoticeSessionId;
+  ValueListenable<List<String>> get nativeRuleNotices => _nativeRuleNotices;
+  String? get nativeRuleNoticeSessionId => _nativeRuleNoticeSessionId;
 
   bool get impersonating => _attempt?.isImpersonation == true;
 
@@ -2263,25 +2218,28 @@ final class ChatViewModel extends ChangeNotifier
 
   bool get canContinueLast {
     final current = currentSession;
-    if (!canSend || current == null || current.turns.isEmpty) return false;
-    final turn = current.turns.last;
-    return (turn.userVisibility.includedInHistory ||
-            current.messageStream.turnLinks.last.userMessageId == null) &&
-        turn.assistantVisibility.includedInHistory &&
-        turn.assistantText.isNotEmpty &&
-        (turn.status == ChatTurnStatus.complete ||
-            turn.status == ChatTurnStatus.truncated) &&
-        turn.assistantText.length < ChatMessageLimits.assistant;
+    final stream = current?.messageStream;
+    if (!canSend || current == null || stream == null || stream.turnLinks.isEmpty) {
+      return false;
+    }
+    final last = stream.projectTurns().last;
+    return (last.userVisibility.includedInHistory ||
+            stream.turnLinks.last.userMessageId == null) &&
+        last.assistantVisibility.includedInHistory &&
+        last.assistantText.isNotEmpty &&
+        (last.status == ChatTurnStatus.complete ||
+            last.status == ChatTurnStatus.truncated) &&
+        last.assistantText.length < ChatMessageLimits.assistant;
   }
 
   bool get canImpersonate => canSend && character != null;
   ChatFailureKind? get failure => currentSession?.failure;
   ChatTurn? get retryableTurn {
-    final turns = currentSession?.turns;
-    if (turns == null || turns.isEmpty) return null;
-    final last = turns.last;
+    final stream = currentSession?.messageStream;
+    if (stream == null || stream.turnLinks.isEmpty) return null;
+    final last = stream.projectTurns().last;
     if ((!last.userVisibility.includedInHistory &&
-            currentSession!.messageStream.turnLinks.last.userMessageId != null) ||
+            stream.turnLinks.last.userMessageId != null) ||
         !last.assistantVisibility.includedInHistory) {
       return null;
     }
@@ -2380,6 +2338,7 @@ final class ChatViewModel extends ChangeNotifier
       defaultReplyTokens: _defaultMaxTokens,
       maxRequestBytes: _maxRequestBytes,
       isCurrent: current,
+      tokenizerProvider: _tokenizerProvider,
     );
     // 生成失败只交给记忆页；备份等待它退出，不能把失败当作会话写入错误。
     late final Future<void> tracked;
@@ -2755,9 +2714,35 @@ final class ChatViewModel extends ChangeNotifier
       try {
         final stored = await ruleRepository?.loadPack(session.id);
         if (isCurrent()) {
-          // 只有成功确认未配置会话规则时才使用卡片默认；空规则包也保留覆盖。
+          // 只有成功确认未配置会话规则时才读取卡片默认；卡片规则必须逐会话授权。
           final pack = stored?.pack ?? await nativeCardRules?.call(session);
-          if (pack != null && isCurrent()) {
+          var cardRulesAuthorized = stored != null;
+          ChatPluginGrant? cardRuleGrant;
+          ChatSessionSettingsToken? cardRuleToken;
+          if (stored == null && pack != null && isCurrent()) {
+            cardRuleToken = captureSettings();
+            cardRulesAuthorized = cardRuleToken != null &&
+                await (_authorizeNativeCardRules?.call(session, pack) ??
+                    Future<bool>.value(false));
+            if (cardRulesAuthorized && isSettingsCurrent(cardRuleToken!)) {
+              final digest = sha256
+                  .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
+                  .toString();
+              cardRuleGrant = ChatPluginGrant(
+                id: 'nyx-card-rules',
+                digest: digest,
+                capabilities: const {'ui.render'},
+              );
+            } else {
+              cardRulesAuthorized = false;
+            }
+          }
+          bool cardRuleAuthorizationCurrent() =>
+              cardRulesAuthorized &&
+              (cardRuleGrant == null ||
+                  (cardRuleToken != null &&
+                      isPluginGrantActive(cardRuleToken, cardRuleGrant)));
+          if (pack != null && cardRuleAuthorizationCurrent() && isCurrent()) {
             final targetTurn = attempt.retryId == null
                 ? null
                 : session.turns
@@ -2769,6 +2754,7 @@ final class ChatViewModel extends ChangeNotifier
               snapshot: snapshot,
               text: attempt.text,
               swipeIndex: targetTurn?.selectedReply ?? 0,
+              isAuthorized: stored != null ? null : cardRuleAuthorizationCurrent,
             );
           }
         }
@@ -3325,12 +3311,13 @@ final class ChatViewModel extends ChangeNotifier
 
   bool get canRegenerate {
     final current = currentSession;
-    if (!canSend || current == null || current.turns.isEmpty) {
+    final stream = current?.messageStream;
+    if (!canSend || current == null || stream == null || stream.turnLinks.isEmpty) {
       return false;
     }
-    final turn = current.turns.last;
+    final turn = stream.projectTurns().last;
     return (turn.userVisibility.includedInHistory ||
-            current.messageStream.turnLinks.last.userMessageId == null) &&
+            stream.turnLinks.last.userMessageId == null) &&
         turn.assistantVisibility.includedInHistory &&
         turn.status != ChatTurnStatus.generating &&
         (turn.assistantText.isEmpty ||
@@ -3385,15 +3372,15 @@ final class ChatViewModel extends ChangeNotifier
 
   bool canSelectReply(String turnId) {
     final current = currentSession;
-    if (!canSend ||
-        !canChangeModel ||
-        current == null ||
-        current.turns.isEmpty) {
+    final stream = current?.messageStream;
+    if (!canSend || !canChangeModel || current == null || stream == null ||
+        stream.turnLinks.isEmpty) {
       return false;
     }
-    final turn = current.turns.last;
-    return turn.id == turnId &&
-        turn.replies.length > 1 &&
+    final link = stream.turnLinks.last;
+    if (link.state.id != turnId) return false;
+    final turn = stream.projectTurns().last;
+    return turn.replies.length > 1 &&
         turn.assistantVisibility != ChatMessageVisibility.deleted &&
         turn.status != ChatTurnStatus.generating;
   }
@@ -3403,14 +3390,42 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final session = currentSession!;
-    final previous = session.turns.last;
+    final stream = session.messageStream;
+    final linkIndex = stream.turnLinks.indexWhere(
+      (link) => link.state.id == turnId,
+    );
+    if (linkIndex < 0 || linkIndex != stream.turnLinks.length - 1) {
+      return false;
+    }
+    final link = stream.turnLinks[linkIndex];
+    final previous = stream.projectTurns()[linkIndex];
     if (index < 0 ||
         index >= previous.replies.length ||
         index == previous.selectedReply) {
       return false;
     }
+    final messageIndex = stream.indexOfId(link.assistantMessageId);
+    final message = stream.messageAt(messageIndex);
+    final selectedMessage = message?.selectSwipe(index);
+    if (message == null || selectedMessage == null) return false;
     final selected = previous.selectReply(index);
-    session.updateTurn(selected.id, (_) => selected);
+    session.replaceMessageStream(stream.copyWith(
+      messages: [
+        for (final item in stream.messages)
+          item.id == selectedMessage.id ? selectedMessage : item,
+      ],
+      turnLinks: [
+        for (var i = 0; i < stream.turnLinks.length; i++)
+          if (i == linkIndex)
+            ChatTurnLink(
+              state: selected,
+              userMessageId: link.userMessageId,
+              assistantMessageId: link.assistantMessageId,
+            )
+          else
+            stream.turnLinks[i],
+      ],
+    ));
     // Selection is now the source of the generation banner, including an
     // error left by an empty alternative that was discarded after failing.
     session.failure = selected.failure;
@@ -3433,7 +3448,7 @@ final class ChatViewModel extends ChangeNotifier
     session.replaceMessageStream(
       session.messageStream.removeSelectedReply(target.turn!.id),
     );
-    session.failure = session.turns.last.failure;
+    session.failure = session.messageStream.projectTurns().last.failure;
     _changed(session, immediate: true);
     _notify();
     return true;
@@ -3577,6 +3592,7 @@ final class ChatViewModel extends ChangeNotifier
         retry: (attempt.isRetry || attempt.isContinuation)
             ? previous?.routing
             : null,
+        tokenizerProvider: _tokenizerProvider,
       );
       if (allocation == null) {
         _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
@@ -3903,6 +3919,7 @@ final class ChatViewModel extends ChangeNotifier
           session.modelTarget ?? configuration.currentTarget,
         ),
         cursors: session.routingCursors,
+        tokenizerProvider: _tokenizerProvider,
       );
       if (allocation == null) {
         throw const ChatFailure(ChatFailureKind.notConfigured);
@@ -4203,7 +4220,11 @@ final class ChatViewModel extends ChangeNotifier
       prefix: attempt.continuationPrefix,
     );
     try {
-      attempt.nativeRules?.complete(session, completedTurn);
+      final notices = attempt.nativeRules?.complete(session, completedTurn) ?? const [];
+      if (identical(currentSession, session)) {
+        _nativeRuleNoticeSessionId = session.id;
+        _nativeRuleNotices.value = List.unmodifiable(notices);
+      }
     } catch (_) {
       // Rule state is auxiliary and must never turn a successful reply into failure.
     }
@@ -4531,6 +4552,7 @@ final class ChatViewModel extends ChangeNotifier
       flushOnDispose: !_writesFrozen && !_retiredAfterRestore,
     );
     _draftChanges.dispose();
+    _nativeRuleNotices.dispose();
     super.dispose();
   }
 }

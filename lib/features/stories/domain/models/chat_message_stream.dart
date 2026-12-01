@@ -7,20 +7,35 @@ import 'chat_reply.dart';
 import 'chat_session_failure.dart';
 import 'chat_turn.dart';
 
+ChatTurn _freezeLinkState(ChatTurn state) => ChatTurn.withReplies(
+  id: state.id,
+  userText: '',
+  replies: [
+    for (final reply in state.replies)
+      ChatReply(
+        text: '',
+        status: reply.status,
+        failure: reply.failure,
+        routing: reply.routing,
+        resourcePins: reply.resourcePins == null
+            ? null
+            : List.unmodifiable(reply.resourcePins!),
+        sampling: reply.sampling,
+        mvuRanges: List.unmodifiable(reply.mvuRanges),
+      ),
+  ],
+  assistantCandidateIds: state.hasExplicitAssistantCandidateIds
+      ? state.assistantCandidateIds
+      : null,
+  selectedReply: state.selectedReply,
+  userVisibility: state.userVisibility,
+  assistantVisibility: state.assistantVisibility,
+);
+
 /// Only compatibility state lives here; message bodies live in the stream.
 final class ChatTurnLink {
   ChatTurnLink({required ChatTurn state, required this.userMessageId,
-    required this.assistantMessageId}) : state = ChatTurn.withReplies(
-      id: state.id,
-      userText: '',
-      replies: [for (final reply in state.replies) reply.withText('')],
-      assistantCandidateIds: state.hasExplicitAssistantCandidateIds
-          ? state.assistantCandidateIds
-          : null,
-      selectedReply: state.selectedReply,
-      userVisibility: state.userVisibility,
-      assistantVisibility: state.assistantVisibility,
-    );
+    required this.assistantMessageId}) : state = _freezeLinkState(state);
 
   final ChatTurn state;
   final String? userMessageId;

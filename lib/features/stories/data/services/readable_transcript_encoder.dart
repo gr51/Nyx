@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_stream.dart';
+import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_transfer_failure.dart';
@@ -22,6 +23,7 @@ abstract final class ReadableTranscriptEncoder {
     final stream = snapshot.messageStream;
     final links = <String, ChatTurnLink>{};
     final turnNumbers = <String, int>{};
+    final turns = {for (final turn in stream.projectTurns()) turn.id: turn};
     for (final (index, link) in stream.turnLinks.indexed) {
       if (link.userMessageId case final String id) links[id] = link;
       links[link.assistantMessageId] = link;
@@ -29,26 +31,72 @@ abstract final class ReadableTranscriptEncoder {
     }
     // 开场也按消息流位置输出，保留脚本插入在开场之前的消息顺序。
     for (final message in stream.messages) {
-      if (message.hidden || message.mes.trim().isEmpty) continue;
-      if (message.id == stream.openingMessageId) {
-        section(text, markdown, '角色 · 开场', message.mes);
+      if (message.hidden ||
+          _isInternalComment(message.extra, message.swipeInfo[message.swipeId])) {
         continue;
       }
-      final turn = links[message.id];
+      final link = links[message.id];
+      final turn = link == null ? null : turns[link.state.id];
+      if (link != null && turn != null && link.assistantMessageId == message.id) {
+        final reply = turn.replies[turn.selectedReply];
+        if (reply.status == ChatTurnStatus.generating) {
+          throw const ChatTransferFailure(ChatTransferIssue.busy);
+        }
+        if (reply.mvuRanges.any((range) =>
+            range.start < 0 || range.end > message.mes.length ||
+            range.end < range.start)) {
+          throw const ChatTransferFailure(ChatTransferIssue.malformed);
+        }
+      }
+      if (message.id == stream.openingMessageId) {
+        if (message.mes.trim().isNotEmpty) {
+          section(text, markdown, '角色 · 开场', message.mes);
+        }
+        continue;
+      }
+      final linkedTurn = link;
       final label = switch (message.role) {
         ChatMessageRole.user => '用户',
         ChatMessageRole.assistant => '角色',
         ChatMessageRole.system => _systemLabel(message.extra, message.swipeInfo[message.swipeId]),
       };
       // 用回合关联编号，避免仅有角色回复的回合造成后续编号偏移。
-      final suffix = turn == null ? '' :
-          ' · 第 ${turnNumbers[turn.state.id]} 轮'
-          '${message.id == turn.assistantMessageId ? _statusSuffix(turn.state) : ''}';
-      section(text, markdown, '$label$suffix', message.mes);
+      final linkedState = linkedTurn == null ? null : turns[linkedTurn.state.id]!;
+      final suffix = linkedTurn == null ? '' :
+          ' · 第 ${turnNumbers[linkedTurn.state.id]} 轮'
+          '${message.id == linkedTurn.assistantMessageId ? _statusSuffix(linkedState!) : ''}';
+      final body = linkedTurn != null && linkedTurn.assistantMessageId == message.id
+          ? _withoutMvuRanges(
+              message.mes, linkedState!.replies[linkedState.selectedReply].mvuRanges)
+          : message.mes;
+      if (body.trim().isEmpty) continue;
+      section(text, markdown, '$label$suffix', body);
     }
     text.close();
     return output.bytes.takeBytes();
   }
+
+  static String _withoutMvuRanges(String text, List<ChatMvuRange> ranges) {
+    if (ranges.isEmpty) return text;
+    var previousEnd = 0;
+    for (final range in ranges) {
+      if (range.start < previousEnd || range.start < 0 ||
+          range.end < range.start || range.end > text.length) {
+        throw const ChatTransferFailure(ChatTransferIssue.malformed);
+      }
+      previousEnd = range.end;
+    }
+    var result = text;
+    for (final range in ranges.reversed) {
+      result = result.replaceRange(range.start, range.end, '');
+    }
+    return result;
+  }
+
+  static bool _isInternalComment(
+    Map<String, Object?> extra,
+    Map<String, Object?> info,
+  ) => (info['type'] ?? extra['type']) == 'comment';
 
   static String _systemLabel(Map<String, Object?> extra, Map<String, Object?> info) {
     final type = info['type'] ?? extra['type'];

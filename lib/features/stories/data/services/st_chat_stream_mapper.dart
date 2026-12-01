@@ -217,12 +217,13 @@ abstract final class StChatStreamMapper {
     final structural = indices.length != baseline.sourceIndices.length ||
         indices.asMap().entries.any((entry) =>
             entry.value != baseline.sourceIndices[entry.key]);
-    final swipes = structural
+    final swipes = structural && baseline.hasSourceSelection
         ? <String>[
-            ...row.swipes.take(baseline.sourceIndices.first),
+            ...row.swipes.take(baseline.windowStart),
             ...message.swipes,
             ...row.swipes.skip(baseline.sourceIndices.last + 1),
           ]
+        : structural ? [...message.swipes]
         : [...row.swipes];
     var changed = structural;
     if (!structural && baseline.hasSourceSelection) {
@@ -238,12 +239,50 @@ abstract final class StChatStreamMapper {
     }
     if (structural || message.swipeId != baseline.selected) {
       fields['swipe_id'] = structural
-          ? baseline.sourceIndices.first + message.swipeId
+          ? baseline.windowStart + message.swipeId
           : indices[message.swipeId];
+    }
+    if (structural || message.swipeId != baseline.selected ||
+        message.mes != row.text) {
       fields['mes'] = message.mes;
     }
     void mergeSlots(String key, List<Object?>? original,
         List<Map<String, Object?>> before, List<Map<String, Object?>> after) {
+      if (structural) {
+        // The wire swipe slice is replaced in current candidate-ID order.
+        // Move its aligned data slice the same way, retaining opaque values on
+        // both sides of the frozen window instead of writing to old positions.
+        if (original == null && after.every((value) => value.isEmpty)) {
+          return;
+        }
+        final start = baseline.hasSourceSelection ? baseline.windowStart : 0;
+        final end = baseline.hasSourceSelection
+            ? baseline.sourceIndices.last : -1;
+        final result = <Object?>[...?(original?.take(start))];
+        while (result.length < start) {
+          result.add(null);
+        }
+        for (var index = 0; index < after.length; index++) {
+          final source = indices[index];
+          final oldIndex = baseline.sourceIndices.indexOf(source);
+          final unchanged = baseline.hasSourceSelection && oldIndex >= 0 &&
+              StChatWireValue.same(before[oldIndex], after[index]);
+          if (unchanged) {
+            if (original != null && source < original.length) {
+              result.add(original[source]);
+            } else {
+              result.add(null);
+            }
+          } else {
+            result.add(after[index]);
+          }
+        }
+        if (original != null) {
+          result.addAll(original.skip(end + 1));
+        }
+        fields[key] = result;
+        return;
+      }
       List<Object?>? result;
       for (var index = 0; index < after.length; index++) {
         if (index < before.length && StChatWireValue.same(before[index], after[index])) {
@@ -264,10 +303,10 @@ abstract final class StChatStreamMapper {
       row, baseline, message, archive, indices,
       targetOrder: structural ? [
         for (var index = 0; index < message.swipes.length; index++)
-          baseline.sourceIndices.first + index,
+          (baseline.hasSourceSelection ? baseline.windowStart : 0) + index,
       ] : null,
     );
-    if (!StChatWireValue.same(info, row.swipeInfo)) {
+    if (structural || !StChatWireValue.same(info, row.swipeInfo)) {
       fields['swipe_info'] = info;
     }
   }

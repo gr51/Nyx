@@ -83,7 +83,7 @@ final class CardViewAuthorizationStore {
   static Future<void> _serialize(Future<void> Function() action) {
     final previous = _writes;
     final current = previous.then((_) => action());
-    _writes = current.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _writes = current.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return current;
   }
 

@@ -103,7 +103,7 @@ class ChatHeader extends StatelessWidget {
                 const PluginSlotHost(slot: PluginSlotId.chatAppBarActions),
                 if (diagnosticCount > 0 && onShowDiagnostics != null)
                   _HeaderButton(
-                    tooltip: 'NyxCard 有 $diagnosticCount 项状态栏未显示',
+                    tooltip: '查看 NyxCard 的 $diagnosticCount 项诊断',
                     icon: Icons.warning_amber_rounded,
                     onPressed: onShowDiagnostics!,
                   ),
@@ -161,7 +161,7 @@ class _HeaderButton extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
     padding: EdgeInsets.zero,
     style: IconButton.styleFrom(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),

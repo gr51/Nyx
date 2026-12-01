@@ -22,6 +22,7 @@ final class ChatRuleEvaluation {
   ChatRuleEvaluation._(
     this.pack, this.before, this._overrides, this._onceIds, this._sources,
     this._tailTurnId, this._parentState, this._text, this._swipeIndex,
+    this._isAuthorized,
   );
 
   static const metadataKey = 'nyx_rule_state_v1';
@@ -36,8 +37,10 @@ final class ChatRuleEvaluation {
   final Map<String, Object?> _parentState;
   final String _text;
   final int _swipeIndex;
+  final bool Function()? _isAuthorized;
 
   factory ChatRuleEvaluation.beforeSend({
+    bool Function()? isAuthorized,
     required RulePack pack,
     required ChatSession session,
     required VariableSnapshot snapshot,
@@ -66,7 +69,7 @@ final class ChatRuleEvaluation {
       session.turns.lastOrNull?.id,
       _selectedState(session.messageStream,
         endBefore: session.turns.length - 1),
-      text, swipeIndex);
+      text, swipeIndex, isAuthorized);
   }
 
   /// 当前候选路径的只读变量视图；外部变量写入优先于已经失效的规则覆盖。
@@ -97,31 +100,32 @@ final class ChatRuleEvaluation {
 
   /// 调用方须先确认 attempt 仍有效；这里无异步、无仓库写入或自动生成请求。
   /// 成功完成回复推进一个回合，临时 Buff 默认在此到期；显式 payload 可覆盖到期信号。
-  void complete(ChatSession session, ChatTurn turn, {
+  List<String> complete(ChatSession session, ChatTurn turn, {
     Map<String, Object?> eventPayload = const {},
   }) {
-    if (turn.status != ChatTurnStatus.complete ||
+    if ((_isAuthorized != null && !_isAuthorized!()) ||
+        turn.status != ChatTurnStatus.complete ||
         turn.assistantVisibility == ChatMessageVisibility.deleted) {
-      return;
+      return const [];
     }
     final stream = session.messageStream;
     final turnIndex = session.turns.indexWhere((item) => item.id == turn.id);
-    if (turnIndex < 0) return;
+    if (turnIndex < 0) return const [];
     final current = session.turns[turnIndex];
     if (current.assistantText != turn.assistantText ||
         current.assistantVisibility == ChatMessageVisibility.deleted ||
         current.status != ChatTurnStatus.complete) {
-      return;
+      return const [];
     }
     final link = stream.turnLinks[turnIndex];
     final message = stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
     final candidateId = turn.assistantCandidateIds[turn.selectedReply];
     final candidateIndex = message.swipeId;
-    if (message.candidateIds[candidateIndex] != candidateId) return;
+    if (message.candidateIds[candidateIndex] != candidateId) return const [];
     final paths = _pathsThrough(session, stream, turnIndex);
     final existing = _asMap(message.selectedInfo[metadataKey]);
     // 同一候选的完成回调即使换了求值器实例也不能再次结算。
-    if (existing['path'] == paths.canonical || existing['path'] == paths.legacy) return;
+    if (existing['path'] == paths.canonical || existing['path'] == paths.legacy) return const [];
     final path = paths.canonical;
 
     var acceptedOverrides = _overrides;
@@ -192,6 +196,10 @@ final class ChatRuleEvaluation {
       ],
     );
     final oldState = _asMap(stream.chatMetadata[metadataKey]);
+    // 最终发布门与持久会话授权同刻复核，过期授权不写入规则状态。
+    if (_isAuthorized != null && !_isAuthorized!()) {
+      return const [];
+    }
     session.replaceMessageStream(stream.copyWith(
       messages: [for (final item in stream.messages)
         if (item.id == updated.id) updated else item],
@@ -207,6 +215,7 @@ final class ChatRuleEvaluation {
         },
       },
     ));
+    return result.notices;
   }
 
   static Map<String, Object?> _asMap(Object? value) =>
@@ -235,7 +244,7 @@ final class ChatRuleEvaluation {
   /// Replays branch state in canonical stream order. Turn projections remain
   /// useful for MVU ranges, but they must not define which messages exist.
   static Map<String, Object?> _selectedState(
-    ChatMessageStream stream, {int? endBefore, String? boundaryTurnId},
+    ChatMessageStream stream, {int? endBefore, String? boundaryTurnId}
   ) {
     final root = _asMap(stream.chatMetadata[metadataKey]);
     // Metadata written before the stream branch format remains authoritative.

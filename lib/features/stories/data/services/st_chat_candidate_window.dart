@@ -17,6 +17,7 @@ final class StChatCandidateWindow {
     sourceCount = raw.length;
     final start = hasSourceSelection && selectedSource >= ChatMessageRecord.maxSwipes
         ? selectedSource - ChatMessageRecord.maxSwipes + 1 : 0;
+    windowStart = start;
     final end = (start + ChatMessageRecord.maxSwipes).clamp(0, raw.length);
     sourceIndices = List<int>.unmodifiable(hasSourceSelection
         ? [for (var index = start; index < end; index++) index]
@@ -36,18 +37,16 @@ final class StChatCandidateWindow {
     ]);
     variables = slots(row.variables);
     info = slots(row.swipeInfo);
-    _hasArchivedAuxiliaryTail = (row.variables?.length ?? 0) > sourceCount ||
-        (row.swipeInfo?.length ?? 0) > sourceCount;
   }
 
   late final bool hasSourceSelection;
   late final int sourceCount;
+  late final int windowStart;
   late final List<int> sourceIndices;
   late final List<String> texts;
   late final int selected;
   late final List<Map<String, Object?>> variables;
   late final List<Map<String, Object?>> info;
-  late final bool _hasArchivedAuxiliaryTail;
 
   /// 按稳定候选身份把本地顺序映射回源槽；删除或重排不依赖正文猜测。
   List<int> checkedSourceOrder(
@@ -56,15 +55,16 @@ final class StChatCandidateWindow {
   ) {
     final origin = StChatArchive.candidateOrigin(message.id, archive);
     final expected = ChatCandidateIdentity.resolve(
-      messageId: origin, count: sourceCount == 0 ? 1 : sourceCount,
+      messageId: origin,
+      count: sourceCount == 0 ? 1 : sourceCount,
     );
     final sourceById = <String, int>{
       for (final source in sourceIndices)
-        expected[source]: source,
+        expected[hasSourceSelection ? source : 0]: source,
     };
     final current = message.candidateIds;
     if (!hasSourceSelection && (current.length != 1 ||
-        current.first != expected.first)) {
+        current.first != expected[0])) {
       throw const ChatTransferFailure(ChatTransferIssue.unsupported);
     }
     final result = <int>[];
@@ -90,10 +90,9 @@ final class StChatCandidateWindow {
         throw const ChatTransferFailure(ChatTransferIssue.unsupported);
       }
     }
-    if (_hasArchivedAuxiliaryTail && appended > 0) {
-      throw const ChatTransferFailure(ChatTransferIssue.unsupported);
-    }
-    if (sourceCount + appended > StChatWireLimits.maxSwipes) {
+    if (sourceCount + appended > StChatWireLimits.maxSwipes ||
+        (hasSourceSelection ? windowStart : 0) + current.length >
+            StChatWireLimits.maxSwipes) {
       throw const ChatTransferFailure(ChatTransferIssue.tooLarge);
     }
     return result;
@@ -104,7 +103,8 @@ final class StChatCandidateWindow {
     final count = sourceCount == 0 ? 1 : sourceCount;
     final all = ChatCandidateIdentity.resolve(messageId: origin, count: count);
     return List<String>.unmodifiable([
-      for (final source in sourceIndices) all[source],
+      for (final source in sourceIndices)
+        all[hasSourceSelection ? source : 0],
     ]);
   }
 

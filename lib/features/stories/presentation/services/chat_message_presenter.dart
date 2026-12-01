@@ -48,6 +48,7 @@ List<Widget> presentChatMessages({
     required ChatMessagePart part,
     required ChatMessageVisibility visibility,
     String? turnId,
+    String? sourceRecordId,
     String? compatibilityKey,
     String? speaker,
     String? statusLabel,
@@ -56,6 +57,7 @@ List<Widget> presentChatMessages({
     bool isLatest = false,
     bool editable = true,
     bool isStreaming = false,
+    bool hasInlineCardSlot = false,
   }) {
     final target = actions?.model.captureMessage(part, turnId);
     final canShowReplies =
@@ -81,6 +83,7 @@ List<Widget> presentChatMessages({
       body: body,
       isUser: isUser,
       sourceMessageId: isUser ? null : turnId,
+      sourceRecordId: sourceRecordId ?? target?.record?.id,
       sourceSwipeIndex: isUser ? null : replyTurn?.selectedReply,
       compatibilityMessageKey: sessionId == null || isUser
           ? null
@@ -91,6 +94,8 @@ List<Widget> presentChatMessages({
       speaker: speaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
+      hasInlineCardSlot:
+          hasInlineCardSlot && visibility != ChatMessageVisibility.hidden,
       batchSelected: batchSelectedKeys.contains(batchKey),
       onToggleBatchSelect:
           onToggleBatchSelect != null && target != null && !isStreaming
@@ -213,8 +218,12 @@ List<Widget> presentChatMessages({
         part: ChatMessagePart.opening,
         visibility: openingVisibility,
         speaker: character.name,
+        sourceRecordId: sessionId == null
+            ? null
+            : actions?.model.currentSession?.messageStream.openingMessageId,
         body: shown(ChatDisplayText.openingKey, opening),
         isUser: false,
+        hasInlineCardSlot: sessionId != null,
         greetingControls: openingControls,
       ),
     ...fixtures,
@@ -242,12 +251,17 @@ List<Widget> presentChatMessages({
             speaker: character?.name,
             replyTurn: turn,
             isLatest: identical(turn, turns.last),
+            sourceRecordId: actions?.model.currentSession?.messageStream.turnLinks
+                .where((link) => link.state.id == turn.id)
+                .map((link) => link.assistantMessageId)
+                .firstOrNull,
             body: shown(
               (id) => ChatDisplayText.replyKey(id, turn.id),
               turn.assistantText,
             ),
             isUser: false,
             isStreaming: turn.status == ChatTurnStatus.generating,
+            hasInlineCardSlot: true,
             editable:
                 turn.status != ChatTurnStatus.generating &&
                 turn.assistantText.trim().isNotEmpty,
@@ -301,6 +315,8 @@ List<Widget> presentChatMessages({
                 ),
                 isUser: false,
                 isStreaming: turn.status == ChatTurnStatus.generating,
+                sourceRecordId: entry.record.id,
+                hasInlineCardSlot: true,
                 editable:
                     turn.status != ChatTurnStatus.generating &&
                     turn.assistantText.trim().isNotEmpty,
@@ -334,6 +350,7 @@ List<Widget> presentChatMessages({
               entry.record.mes,
             ),
             isUser: entry.record.role.value == 'user',
+            hasInlineCardSlot: entry.record.role.value != 'user',
             editable: false,
           ),
   ];

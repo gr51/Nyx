@@ -368,8 +368,8 @@ class _ChatConversationState extends State<ChatConversation> {
     final wrap = widget.wrapTranscript;
     final hud = widget.searchOpen || widget.bookmarkTarget != null
         ? null
-        : const ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: 120),
+        : ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 120),
             child: SingleChildScrollView(
               primary: false,
               child: PluginSlotHost(slot: PluginSlotId.chatStatusHud),
@@ -396,6 +396,7 @@ class _ChatConversationState extends State<ChatConversation> {
                 ),
           text: turn.textAt(index),
           compatibilityMessageKey: turn.compatibilityMessageKey,
+          pluginContext: turn.buildPluginContext(context),
           isUser: turn.isUser,
           isHidden: turn.isHidden,
           isFolded: turn.isFolded,

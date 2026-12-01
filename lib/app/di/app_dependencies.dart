@@ -29,8 +29,10 @@ import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_rep
 import 'package:nyx/features/stories/data/repositories/http_chat_generation_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_history_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 
 import '../data/usage_stats_lifecycle_adapter.dart';
+
 import 'package:nyx/features/stories/data/repositories/local_chat_session_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_history_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
@@ -61,9 +63,10 @@ final class AppRepositoryGeneration {
     required this.seedDefaults,
   }) : _ownedTrash = ownedTrash,
        _ownedUsageStats = ownedUsageStats,
-       usageStatsLifecycle = usageStats is UsageStatsLifecycle
-           ? usageStats
-           : ownedUsageStats;
+       usageStatsLifecycle = switch (usageStats) {
+         final UsageStatsLifecycle lifecycle => lifecycle,
+         _ => ownedUsageStats,
+       };
 
   final CharacterRepository characters;
   final ChatSessionRepository sessions;
@@ -78,6 +81,10 @@ final class AppRepositoryGeneration {
   final MemoryRepository memory;
   final TrashRepository trash;
   final UsageStatsRepository usageStats;
+  LocalTrashRepository? get trashLifecycle =>
+      trash is LocalTrashRepository
+      ? trash as LocalTrashRepository
+      : _ownedTrash;
   final UsageStatsLifecycle? usageStatsLifecycle;
   final UsageStatsGenerationProducer generation;
   final LocalTrashRepository? _ownedTrash;
@@ -87,13 +94,16 @@ final class AppRepositoryGeneration {
   Future<void>? _closing;
 
   BackupWriterLifecycleOwner? get trashOwner =>
-      trash is BackupWriterLifecycleOwner ? trash as BackupWriterLifecycleOwner : null;
-  BackupWriterLifecycleOwner? get usageStatsOwner => usageStats is BackupWriterLifecycleOwner
+      trash is BackupWriterLifecycleOwner
+      ? trash as BackupWriterLifecycleOwner
+      : null;
+  BackupWriterLifecycleOwner? get usageStatsOwner =>
+      usageStats is BackupWriterLifecycleOwner
       ? usageStats as BackupWriterLifecycleOwner
       : null;
 
   Future<void> initialize() async {
-    await _ownedTrash?.initialize();
+    await trashLifecycle?.initialize();
     await usageStatsLifecycle?.initialize();
   }
 
@@ -119,7 +129,10 @@ final class AppRepositoryGeneration {
         firstError ??= error;
         firstStack ??= stack;
       }
-      for (final owner in [trashOwner, usageStatsOwner].whereType<BackupWriterLifecycleOwner>()) {
+      for (final owner in [
+        trashOwner,
+        usageStatsOwner,
+      ].whereType<BackupWriterLifecycleOwner>()) {
         try {
           await owner.drainForBackup();
         } catch (error, stack) {
@@ -139,13 +152,18 @@ final class AppRepositoryGeneration {
         firstError ??= error;
         firstStack ??= stack;
       }
-      if (firstError != null) Error.throwWithStackTrace(firstError, firstStack!);
-    }).then<void>((_) {
-      completion.complete();
-    }, onError: (Object error, StackTrace stack) {
-      _closing = null;
-      completion.completeError(error, stack);
-    });
+      if (firstError != null) {
+        Error.throwWithStackTrace(firstError, firstStack!);
+      }
+    }).then<void>(
+      (_) {
+        completion.complete();
+      },
+      onError: (Object error, StackTrace stack) {
+        _closing = null;
+        completion.completeError(error, stack);
+      },
+    );
     return completion.future;
   }
 }
@@ -169,28 +187,38 @@ final class AppDependencies {
     StorageStatsRepository? storageStats,
     UsageStatsRepository? usageStats,
     ChatGenerationRepository? generation,
+    ChatWorldbookTokenizerProvider tokenizerProvider =
+        const UnsupportedChatWorldbookTokenizerProvider(),
   }) {
     final ownedRegex = regex == null ? IsolateRegexMatcher() : null;
-    final ownedPlugins = plugins == null ? LocalPluginPackageRepository() : null;
+    final ownedPlugins = plugins == null
+        ? LocalPluginPackageRepository()
+        : null;
     AppRepositoryGeneration createRepositories({bool replacement = false}) {
       if (replacement &&
-          (generation != null || trash is BackupWriterLifecycleOwner ||
+          (generation != null ||
+              trash is BackupWriterLifecycleOwner ||
               usageStats is BackupWriterLifecycleOwner ||
               usageStats is UsageStatsLifecycle)) {
-        throw StateError('Injected lifecycle repositories cannot be reused after restore');
+        throw StateError(
+          'Injected lifecycle repositories cannot be reused after restore',
+        );
       }
       final ownedTrash = trash == null ? LocalTrashRepository() : null;
       final trashRepository = trash ?? ownedTrash!;
-      final catalog = resources ??
+      final catalog =
+          resources ??
           LocalResourceCatalogRepository(trashRepository: trashRepository);
       final ownedUsageStats = usageStats == null
           ? LocalUsageStatsRepository()
           : null;
       final usageRepository = usageStats ?? ownedUsageStats!;
       return AppRepositoryGeneration(
-        characters: characters ??
+        characters:
+            characters ??
             LocalCharacterRepository(trashRepository: trashRepository),
-        sessions: sessions ??
+        sessions:
+            sessions ??
             LocalChatSessionRepository(trashRepository: trashRepository),
         resources: catalog,
         resourceBackup: resourceBackup ?? LocalResourceBackupService(catalog),
@@ -207,16 +235,23 @@ final class AppDependencies {
         ownedUsageStats: ownedUsageStats,
         generation: UsageStatsGenerationProducer(
           replacement
-              ? HttpChatGenerationRepository(usageStatsRepository: usageRepository)
-              : generation ?? HttpChatGenerationRepository(usageStatsRepository: usageRepository),
+              ? HttpChatGenerationRepository(
+                  usageStatsRepository: usageRepository,
+                )
+              : generation ??
+                    HttpChatGenerationRepository(
+                      usageStatsRepository: usageRepository,
+                    ),
         ),
         seedDefaults: resources == null,
       );
     }
+
     final repositories = createRepositories();
     return AppDependencies._(
       reloadApplication: reloadApplication,
       backup: backup ?? LocalBackupRepository(),
+      tokenizerProvider: tokenizerProvider,
       repositories: repositories,
       createRepositories: createRepositories,
       ownedRegex: ownedRegex,
@@ -229,16 +264,14 @@ final class AppDependencies {
   AppDependencies._({
     required Future<void> Function() reloadApplication,
     required BackupRepository backup,
-    required AppRepositoryGeneration repositories,
-    required AppRepositoryGeneration Function({bool replacement}) createRepositories,
-    required IsolateRegexMatcher? ownedRegex,
-    required LocalPluginPackageRepository? ownedPlugins,
+    required this._repositories,
+    required this._createRepositories,
+    required this.tokenizerProvider,
+    required this._ownedRegex,
+    required this._ownedPlugins,
     required this.regex,
     required this.storageStats,
-  }) : _repositories = repositories,
-       _createRepositories = createRepositories,
-       _ownedRegex = ownedRegex,
-       _ownedPlugins = ownedPlugins {
+  }) {
     backupLifecycle = BackupLifecycleCoordinator(
       reloadApplication: reloadApplication,
       drainStorage: _drainBackupStorage,
@@ -249,13 +282,20 @@ final class AppDependencies {
       onResume: _recoverBackupPause,
       onRestored: backupLifecycle.reloadAfterRestore,
     );
-    _unregisterWriters.addAll(_registerGenerationOwners(_repositories));
+    _pendingGenerationWriters[_repositories] = _registerGenerationOwners(
+      _repositories,
+    );
+    _publishGenerationWriters(_repositories);
   }
 
   AppRepositoryGeneration _repositories;
-  final AppRepositoryGeneration Function({bool replacement}) _createRepositories;
+  final AppRepositoryGeneration Function({bool replacement})
+  _createRepositories;
+  final ChatWorldbookTokenizerProvider tokenizerProvider;
   final List<AppRepositoryGeneration> _retiredRepositories = [];
   final List<void Function()> _unregisterWriters = [];
+  final Map<AppRepositoryGeneration, List<void Function()>>
+  _pendingGenerationWriters = Map.identity();
   final IsolateRegexMatcher? _ownedRegex;
   final LocalPluginPackageRepository? _ownedPlugins;
   late final BackupLifecycleCoordinator backupLifecycle;
@@ -279,7 +319,8 @@ final class AppDependencies {
   TrashRepository get trash => _repositories.trash;
   final StorageStatsRepository storageStats;
   UsageStatsRepository get usageStats => _repositories.usageStats;
-  UsageStatsLifecycle? get usageStatsLifecycle => _repositories.usageStatsLifecycle;
+  UsageStatsLifecycle? get usageStatsLifecycle =>
+      _repositories.usageStatsLifecycle;
 
   List<void Function()> _registerGenerationOwners(
     AppRepositoryGeneration repositories,
@@ -305,6 +346,24 @@ final class AppDependencies {
     }
   }
 
+  void _publishGenerationWriters(AppRepositoryGeneration repositories) {
+    final writers = _pendingGenerationWriters.remove(repositories);
+    if (writers == null) {
+      throw StateError('Repository generation is not registered');
+    }
+    _unregisterWriters
+      ..clear()
+      ..addAll(writers);
+  }
+
+  void discardGenerationWriters(AppRepositoryGeneration repositories) {
+    final writers = _pendingGenerationWriters.remove(repositories);
+    if (writers == null) return;
+    for (final unregister in writers) {
+      unregister();
+    }
+  }
+
   Future<AppRepositoryGeneration> prepareReplacement() async {
     if (_disposed) throw StateError('Application dependencies are closed');
     if (!backupLifecycle.registry.replacementCommitted) {
@@ -316,8 +375,10 @@ final class AppDependencies {
     try {
       invalidateAfterRestore();
       await next.initialize();
+      _pendingGenerationWriters[next] = _registerGenerationOwners(next);
       return next;
     } catch (_) {
+      discardGenerationWriters(next);
       await discardReplacement(next);
       rethrow;
     }
@@ -331,13 +392,11 @@ final class AppDependencies {
     final old = _repositories;
     old.retireAfterRestore();
     // 注册全部成功后才发布，失败时当前仓库和外壳仍保持原来的冻结状态。
-    final nextWriters = _registerGenerationOwners(next);
-    for (final unregister in _unregisterWriters) {
+    final previousWriters = List<void Function()>.of(_unregisterWriters);
+    _publishGenerationWriters(next);
+    for (final unregister in previousWriters) {
       unregister();
     }
-    _unregisterWriters
-      ..clear()
-      ..addAll(nextWriters);
     _repositories = next;
     _initialResourceSeed = null;
     return old;
@@ -347,7 +406,9 @@ final class AppDependencies {
       closeRetiredGeneration(next);
 
   /// 调用方先完成对应外壳的释放；关闭失败时保留该代供恢复或退出重试。
-  Future<void> closeRetiredGeneration(AppRepositoryGeneration repositories) async {
+  Future<void> closeRetiredGeneration(
+    AppRepositoryGeneration repositories,
+  ) async {
     if (identical(repositories, _repositories)) {
       throw StateError('Cannot discard the current repository generation');
     }
@@ -355,6 +416,7 @@ final class AppDependencies {
       _retiredRepositories.add(repositories);
     }
     repositories.retireAfterRestore();
+    discardGenerationWriters(repositories);
     await repositories.close();
     _retiredRepositories.remove(repositories);
   }

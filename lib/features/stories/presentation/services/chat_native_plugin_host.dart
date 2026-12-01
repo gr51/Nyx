@@ -24,6 +24,7 @@ import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_resource_selection.dart';
+import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/variables/session_variable_writer.dart';
@@ -62,17 +63,14 @@ final class ChatNativePluginHost
     required this.model,
     required this.sessionId,
     required PluginSessionStateRepository states,
-    required TableRepository Function() tables,
-    required BuildContext Function() context,
-    required bool Function() isCurrent,
+    required this._tables,
+    required this._context,
+    required this._isCurrent,
     this.packages,
     List<ChatNativePluginRegistration> plugins = const [],
     bool includeTableTracker = true,
     bool includeBuiltinCatalog = false,
-  }) : _tables = tables,
-       _context = context,
-       _isCurrent = isCurrent,
-       plugins = List.unmodifiable(plugins),
+  }) : plugins = List.unmodifiable(plugins),
        _session = model.currentSession {
     if (_session == null || model.sessionId != sessionId) {
       throw StateError('原生插件需要真实的当前会话');
@@ -359,14 +357,14 @@ final class ChatNativePluginHost
       _accepted = accepted;
       eventBus.publish('chat.message.accepted', sessionId, {
         'serial': accepted,
-        if (acceptedId != null) 'turnId': acceptedId,
+        'turnId': ?acceptedId,
       });
     }
     if (completed != _completed) {
       _completed = completed;
       eventBus.publish('chat.reply.completed', sessionId, {
         'serial': completed,
-        if (completedId != null) 'turnId': completedId,
+        'turnId': ?completedId,
       });
     }
   }
@@ -957,10 +955,15 @@ final class ChatNativePluginHost
           );
           return;
         }
-        await model.replaceSharedPluginVariableScope(
-          sessionId,
-          scope,
-          safe,
+        await _sessionVariableWriter.serializeScope<void>(
+          _scopeQueueKey(session, scope),
+          () => model.replaceSharedPluginVariableScope(
+            sessionId,
+            scope,
+            safe,
+            isCurrent: () => isCurrent && access.isCurrent,
+            revoked: access.revoked,
+          ),
           isCurrent: () => isCurrent && access.isCurrent,
           revoked: access.revoked,
         );
@@ -1026,14 +1029,19 @@ final class ChatNativePluginHost
     if (scope == NyxVariableScope.global ||
         (scope == NyxVariableScope.character &&
             session.character.isLibraryManaged)) {
-      await model.mutateSharedPluginVariableScope(
-        sessionId,
-        scope,
-        (current) => _sessionVariableWriter.transformShared(
-          session,
-          current,
-          mutate,
+      await _sessionVariableWriter.serializeScope<void>(
+        _scopeQueueKey(session, scope),
+        () => model.mutateSharedPluginVariableScope(
+          sessionId,
+          scope,
+          (current) => _sessionVariableWriter.transformShared(
+            session,
+            current,
+            mutate,
+            isCurrent: () => isCurrent && access.isCurrent,
+          ),
           isCurrent: () => isCurrent && access.isCurrent,
+          revoked: access.revoked,
         ),
         isCurrent: () => isCurrent && access.isCurrent,
         revoked: access.revoked,
@@ -1082,6 +1090,9 @@ final class ChatNativePluginHost
       revoked: access.revoked,
     );
   }
+
+  String _scopeQueueKey(ChatSession session, NyxVariableScope scope) =>
+      '${scope.name}:${scope == NyxVariableScope.character ? session.character.id : session.id}';
 
   void _requireSessionVariableWrite(NyxPluginAccess access) {
     _require(access, 'variables.write');
@@ -1159,7 +1170,6 @@ final class ChatNativePluginHost
       message,
       beforeIndex: beforeIndex,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
     return result;
@@ -1177,7 +1187,6 @@ final class ChatNativePluginHost
       messageId,
       message,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
     return result;
@@ -1190,7 +1199,6 @@ final class ChatNativePluginHost
       sessionId,
       messageId,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
   }
@@ -1207,7 +1215,6 @@ final class ChatNativePluginHost
       messageId,
       hidden,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
   }
@@ -1224,7 +1231,6 @@ final class ChatNativePluginHost
       messageId,
       swipeIndex,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
   }
@@ -1241,7 +1247,6 @@ final class ChatNativePluginHost
       messageId,
       text,
       isCurrent: () => isCurrent && access.isCurrent,
-      revoked: access.revoked,
     );
     _check(access);
   }

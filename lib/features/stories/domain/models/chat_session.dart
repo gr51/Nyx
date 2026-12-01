@@ -30,6 +30,7 @@ import 'chat_request_budget.dart';
 import 'chat_resource_selection.dart';
 import 'chat_routing.dart';
 import 'chat_sampling_overrides.dart';
+import 'chat_session_failure.dart';
 import 'chat_session_note.dart';
 import 'chat_session_snapshot.dart';
 import 'chat_turn.dart';
@@ -101,7 +102,8 @@ final class ChatSession {
   WorldbookTimingCheckpoint? worldbookTiming;
   ChatWorldbookSettings worldbookSettings;
   List<ChatPluginGrant> pluginGrants = const [];
-  PluginGenerationMode pluginGenerationMode = PluginGenerationMode.trusted;
+  PluginGenerationMode pluginGenerationMode =
+      PluginGenerationMode.confirmEachCall;
   final List<ChatTurn> _turns = [];
   List<ChatTurn> get turns => List.unmodifiable(_turns);
 
@@ -259,9 +261,24 @@ final class ChatSession {
         ? const ['']
         : [for (final reply in updatedTurn.replies) reply.text];
     final swipeId = eraseAssistant ? 0 : updatedTurn.selectedReply;
-    final candidateIds = eraseAssistant
-        ? [updatedTurn.assistantCandidateIds[updatedTurn.selectedReply]]
-        : updatedTurn.assistantCandidateIds;
+    final assistantRecord =
+        stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
+    final List<String> candidateIds;
+    if (eraseAssistant) {
+      candidateIds = [
+        updatedTurn.hasExplicitAssistantCandidateIds
+            ? updatedTurn.assistantCandidateIds[updatedTurn.selectedReply]
+            : assistantRecord.candidateIds[assistantRecord.swipeId],
+      ];
+    } else if (updatedTurn.hasExplicitAssistantCandidateIds) {
+      candidateIds = updatedTurn.assistantCandidateIds;
+    } else if (updatedTurn.replies.length == assistantRecord.swipes.length) {
+      candidateIds = assistantRecord.candidateIds;
+    } else if (updatedTurn.replies.length == 1) {
+      candidateIds = [assistantRecord.candidateIds[assistantRecord.swipeId]];
+    } else {
+      throw const ChatSessionFailure(ChatSessionFailureKind.invalidRecord);
+    }
 
     final messages = <ChatMessageRecord>[
       for (final record in stream.messages)
@@ -658,7 +675,7 @@ final class ChatSession {
     messageStream: messageStream,
   );
 
-  /// 按本轮可发送的规范消息计数，隐藏、删除及空正文不会推进世界书计时。
+  /// 按规范历史投影计数，不使用隐藏/删除槽位的物理下标。
   int worldbookMessageCountFor(ChatTurn pending) => historyFor(pending).length;
 
   /// The whole request around [history], laid out by [preset] or, without

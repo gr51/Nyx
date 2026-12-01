@@ -12,8 +12,8 @@ export 'chat_message_stream_state.dart' show ChatMessageStreamState;
 export 'chat_variable_state.dart' show ChatVariableState;
 
 /// 工厂只在当前聊天路由创建时调用，资源实例仍由应用装配层注入。
-final chatViewModelProvider =
-    Provider.family<ChatViewModel, ChatViewModel Function()>((ref, create) {
+final chatViewModelProvider = Provider.autoDispose
+    .family<ChatViewModel, ChatViewModel Function()>((ref, create) {
       final model = create();
       ref.onDispose(model.dispose);
       return model;
@@ -56,8 +56,11 @@ final chatMessageStreamProvider = Provider.autoDispose
 /// 显示正则依赖规范消息、规则宏和推理；草稿正文不进入这条订阅链。
 final chatDisplayProjectionProvider = Provider.autoDispose
     .family<ChatDisplayProjectionState, ChatViewModel Function()>((ref, create) {
-      final messages = ref.watch(chatMessageStreamProvider(create));
-      final model = _watchChatChanges(ref, create);
+      // The message provider and this projection share one bridge. Watching
+      // both would run the projection twice for each model notification.
+      ref.watch(_chatChangesProvider(create));
+      final model = ref.read(chatViewModelProvider(create));
+      final messages = ChatMessageStreamState.fromSession(model.currentSession);
       final session = model.currentSession;
       final ruleIds = session?.resources.regexRuleIds ?? const <String>[];
       return ChatDisplayProjectionState(

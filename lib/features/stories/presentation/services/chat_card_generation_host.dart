@@ -61,11 +61,9 @@ typedef ChatCardGenerationConfirm = FutureOr<bool> Function(
 final class ChatCardGenerationHost {
   ChatCardGenerationHost({
     required ChatViewModel chat,
-    required ChatCardGenerationConfirm confirm,
-    required bool Function() isAuthorized,
+    required this._confirm,
+    required this._isAuthorized,
   }) : _chat = chat,
-       _confirm = confirm,
-       _isAuthorized = isAuthorized,
        _session = chat.currentSession,
        _token = chat.captureSettings() {
     _chat.addListener(_checkPending);
