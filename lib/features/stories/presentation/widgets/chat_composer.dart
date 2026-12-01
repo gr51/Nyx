@@ -340,40 +340,45 @@ class _ChatComposerState extends State<ChatComposer> {
 
   Widget _buildEditor(ThemeData theme, bool inputEnabled) {
     final colors = theme.colorScheme;
-    final sendKey = chatSendKeyBehavior(context, _submit);
-    return Semantics(
-      label: '消息',
-      child: TextField(
-        controller: widget.controller,
-        enabled: inputEnabled,
-        keyboardType: TextInputType.multiline,
-        textInputAction: sendKey.action,
-        onSubmitted: sendKey.onSubmitted,
-        onEditingComplete: sendKey.onEditingComplete,
-        minLines: 1,
-        maxLines: 4,
-        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-        decoration: InputDecoration(
-          hintText: '输入对话或 *动作*…',
-          hintStyle: theme.textTheme.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+    final sendKey = chatSendKeyBehavior(context, _submit, widget.controller);
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: sendKey.onKeyEvent,
+      child: Semantics(
+        label: '消息',
+        child: TextField(
+          controller: widget.controller,
+          enabled: inputEnabled,
+          keyboardType: TextInputType.multiline,
+          textInputAction: sendKey.action,
+          onSubmitted: sendKey.onSubmitted,
+          onEditingComplete: sendKey.onEditingComplete,
+          minLines: 1,
+          maxLines: 4,
+          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          decoration: InputDecoration(
+            hintText: '输入对话或 *动作*…',
+            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+              fontSize: 14,
+            ),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 8,
+            ),
+            isDense: true,
+          ),
+          style: theme.textTheme.bodyMedium?.copyWith(
             fontSize: 14,
+            height: 1.45,
+            color: colors.onSurface,
           ),
-          filled: false,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 8,
-          ),
-          isDense: true,
-        ),
-        style: theme.textTheme.bodyMedium?.copyWith(
-          fontSize: 14,
-          height: 1.45,
-          color: colors.onSurface,
         ),
       ),
     );
