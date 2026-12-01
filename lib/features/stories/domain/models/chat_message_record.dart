@@ -97,6 +97,12 @@ final class ChatMessageRecord {
     swipeInfo: deleted ? const [] : swipeInfo, extra: extra,
   );
 
+  ChatMessageRecord withExtra(Map<String, Object?> value) => ChatMessageRecord(
+    id: id, role: role, name: name, hidden: hidden, mes: mes, createdAt: createdAt,
+    swipes: swipes, candidateIds: candidateIds, swipeId: swipeId,
+    variables: variables, swipeInfo: swipeInfo, extra: value,
+  );
+
   static List<Map<String, Object?>> _aligned(
       List<Map<String, Object?>> values, int count) =>
       List<Map<String, Object?>>.unmodifiable([

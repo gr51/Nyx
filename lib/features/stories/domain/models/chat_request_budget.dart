@@ -33,10 +33,18 @@ final class ChatAssembledRequest {
     required this.droppedExampleBlocks,
     required this.contextTokens,
     this.budgetExceeded = false,
+    this.contentTokens,
+    this.contentTokensExact = false,
   }) : messages = List.unmodifiable(messages);
 
   final List<ChatMessage> messages;
+
+  /// 含消息包装与请求收尾的保守总量，不能当作服务端用量精确值。
   final int estimatedTokens;
+
+  /// 仅正文的词元数；真实分词器计量过时为精确值。
+  final int? contentTokens;
+  final bool contentTokensExact;
   final int keptHistoryMessages;
   final int droppedHistoryMessages;
   final int droppedExampleBlocks;

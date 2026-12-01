@@ -7,6 +7,7 @@ import 'package:nyx/features/model_settings/domain/models/model_execution_plan.d
 
 import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
+import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream_writes.dart';
 import '../../domain/models/chat_message_visibility.dart';
@@ -28,6 +29,7 @@ final class ChatGenerationAttempt {
     this.continuationPrefix = '',
     this.existingUser,
     this.assistantOnly = false,
+    this.images = const [],
   }) : draftRevision = session.draftRevision,
        mayClearDraft =
            !assistantOnly &&
@@ -45,6 +47,7 @@ final class ChatGenerationAttempt {
   /// What was typed. The turn keeps what the rules of the session made of it.
   final String text;
   final ChatMessageRecord? existingUser;
+  final List<ChatImageAttachment> images;
   final bool assistantOnly;
   final String? retryId;
   final ChatGenerationMode mode;
@@ -220,6 +223,16 @@ final class ChatGenerationAttempt {
         existingUser: existingUser,
         assistantOnly: assistantOnly,
       );
+      if (images.isNotEmpty) {
+        final stream = session.messageStream;
+        final userId = stream.turnLinks.where((link) => link.state.id == id).single.userMessageId;
+        session.replaceMessageStream(stream.copyWith(messages: [
+          for (final record in stream.messages)
+            if (record.id == userId)
+              record.withExtra({...record.extra, 'media': [for (final image in images) image.metadata]})
+            else record,
+        ]));
+      }
       candidateId = turn!.assistantCandidateIds.single;
     } else if (isRegeneration && previous.assistantText.isNotEmpty) {
       // 重新生成追加新身份候选，旧候选及其变量不被改写。

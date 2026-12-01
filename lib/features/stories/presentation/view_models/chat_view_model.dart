@@ -11,7 +11,8 @@ import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
-import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
@@ -44,6 +45,9 @@ import 'package:nyx/features/library/domain/repositories/character_variable_repo
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/domain/services/chat_memory_note.dart';
+import 'package:nyx/features/memory/domain/services/chat_memory_recall.dart';
+import 'package:nyx/features/memory/domain/services/memory_recall_injector.dart';
+import 'package:nyx/features/memory/domain/services/memory_vector_indexer.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
@@ -61,7 +65,10 @@ import '../../domain/models/chat_auxiliary_generation_input.dart';
 import '../../domain/models/chat_character_overrides.dart';
 import '../../domain/models/chat_candidate_identity.dart';
 
+import '../../domain/models/chat_group.dart';
+import '../../domain/services/chat_group_speaker_selector.dart';
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/models/chat_generation_event.dart';
 import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message_part.dart';
@@ -83,7 +90,9 @@ import '../../domain/models/chat_prompt_preview.dart';
 import '../../domain/models/chat_request_budget.dart';
 import '../../domain/services/chat_memory_summary.dart';
 import '../../domain/services/chat_message_translation.dart';
+
 import 'package:nyx/features/translate/domain/models/translation_language.dart';
+
 import '../../domain/services/chat_generation_prompt_planner.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import '../../domain/services/chat_prompt_parts.dart';
@@ -106,13 +115,13 @@ import '../../domain/services/chat_card_structural_plan.dart';
 import '../../domain/services/chat_message_editor.dart';
 import '../../domain/services/chat_message_stream_record_replacement.dart';
 import 'chat_branch_controller.dart';
+import '../../domain/services/chat_request_byte_estimator.dart';
 import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
 import '../../domain/services/chat_usage_purpose.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
-import '../../domain/services/chat_request_byte_estimator.dart';
 import 'chat_message_edit.dart';
 import 'chat_message_target.dart';
 import 'chat_persona_binding.dart';
@@ -160,6 +169,7 @@ final class ChatViewModel extends ChangeNotifier
     RegexMatcher? regexMatcher,
     PersonaRepository? personas,
     this._memory,
+    this._memoryVectors,
     this._tables,
     this._rules,
     this._nativeCardRules,
@@ -212,6 +222,34 @@ final class ChatViewModel extends ChangeNotifier
   final RegexMatcher? _regexMatcher;
   final ChatPersonaBinding _personas;
   final MemoryRepository? _memory;
+  final Map<String, List<ChatImageAttachment>> _imageDrafts = {};
+
+  List<ChatImageAttachment> get draftImages =>
+      List.unmodifiable(_imageDrafts[sessionId] ?? const []);
+
+  bool addDraftImage(
+    ChatImageAttachment image, {
+    required String expectedSessionId,
+  }) {
+    if (!canSend ||
+        sessionId != expectedSessionId ||
+        !image.isValid ||
+        draftImages.length >= ChatImageAttachment.maxPerMessage)
+      return false;
+    _imageDrafts[expectedSessionId] = [...draftImages, image];
+    _previewEpoch++;
+    _notify();
+    return true;
+  }
+
+  void removeDraftImage(int index) {
+    if (!canSend || index < 0 || index >= draftImages.length) return;
+    _imageDrafts[sessionId!] = [...draftImages]..removeAt(index);
+    _previewEpoch++;
+    _notify();
+  }
+
+  final MemoryVectorIndexer? _memoryVectors;
   final List<String> Function()? _nativePluginPrompts;
   final List<NyxPromptInjection> Function()? _nativePluginInjections;
   final void Function(List<NyxPromptInjection> used)?
@@ -229,6 +267,9 @@ final class ChatViewModel extends ChangeNotifier
   late final ChatSharedVariableReader _variableReader;
   ChatSession? _variableSession;
   ChatSharedVariables _sharedVariables = (global: null, character: null);
+
+  /// [_sharedVariables] 中角色表所属的成员；群聊发言者变化时重新读取。
+  String? _sharedCharacterId;
   int _variableRead = 0;
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
@@ -404,6 +445,41 @@ final class ChatViewModel extends ChangeNotifier
       !_persistence.isDeleting(sessionId!) &&
       !_acceptanceSaves.containsKey(sessionId) &&
       !_pluginGrantSaves.containsKey(sessionId);
+
+  ChatGroupSpeakerSelector? _groupSpeakerSelector;
+
+  /// 无群聊时以当前会话角色为首位建立成员快照，不重建已有消息流。
+  Future<bool> setGroup(
+    ChatSessionSettingsToken token,
+    ChatGroup? value, {
+    required ChatGroup? expected,
+  }) async {
+    if (!isSettingsCurrent(token) || !canChangeModel) return false;
+    final session = currentSession!;
+    if (session.group != expected) return false;
+    _savingSessionSettings = true;
+    try {
+      session.group = value;
+      session.pendingGroupSpeaker = null;
+      _changed(session);
+      final saved = _trackWrite(_persistence.save(session));
+      _notify();
+      return await saved && isSettingsCurrent(token);
+    } finally {
+      _savingSessionSettings = false;
+      _notify();
+    }
+  }
+
+  Future<bool> selectGroupSpeaker(String id) {
+    final token = captureSettings();
+    final group = currentSession?.group;
+    final member = group?.member(id);
+    if (token == null || group == null || member?.canSpeak != true) {
+      return Future.value(false);
+    }
+    return setGroup(token, group.withManualSpeaker(id), expected: group);
+  }
 
   Future<bool> setSessionNote(
     ChatSessionSettingsToken token,
@@ -761,7 +837,10 @@ final class ChatViewModel extends ChangeNotifier
     }
     final session = currentSession!;
     if (edit.record == null ||
-        !identical(_messageRecordFor(session, edit.part, edit.turn), edit.record)) {
+        !identical(
+          _messageRecordFor(session, edit.part, edit.turn),
+          edit.record,
+        )) {
       return false;
     }
     if (edit.part == ChatMessagePart.opening) {
@@ -897,12 +976,13 @@ final class ChatViewModel extends ChangeNotifier
         address = VariableAddress.global();
       case NyxVariableScope.character:
         final characters = _variableReader.characters;
-        if (characters == null || !session.character.isLibraryManaged) {
+        final character = session.promptCharacter;
+        if (characters == null || !character.isLibraryManaged) {
           throw StateError('当前角色没有变量持久化仓库');
         }
-        final owner = await characters.openVariableOwner(session.character.id);
+        final owner = await characters.openVariableOwner(character.id);
         snapshot = await owner.load();
-        address = VariableAddress.character(session.character.id);
+        address = VariableAddress.character(character.id);
       default:
         throw ArgumentError.value(scope, 'scope', '不是共享变量作用域');
     }
@@ -962,7 +1042,10 @@ final class ChatViewModel extends ChangeNotifier
       if (!lease.isActive) throw StateError('当前会话身份已失效');
     }
 
-    VariableValues transform(VariableSnapshot snapshot, VariableAddress address) {
+    VariableValues transform(
+      VariableSnapshot snapshot,
+      VariableAddress address,
+    ) {
       requireLease();
       Object? copy(Object? value) => switch (value) {
         Map<String, Object?>() => {
@@ -1002,19 +1085,18 @@ final class ChatViewModel extends ChangeNotifier
         if (revision == null) throw StateError('全局变量已变化，请重试');
       } else if (scope == NyxVariableScope.character) {
         final repository = _variableReader.characters;
-        if (repository == null || !session.character.isLibraryManaged) {
+        final character = session.promptCharacter;
+        if (repository == null || !character.isLibraryManaged) {
           throw StateError('当前角色没有变量持久化仓库');
         }
         final binding = await VariableWriteAdapter.open(
           global: global,
-          characterId: session.character.id,
+          characterId: character.id,
           chatId: sessionId,
           lease: lease,
-          characterOwner: await repository.openVariableOwner(
-            session.character.id,
-          ),
+          characterOwner: await repository.openVariableOwner(character.id),
         );
-        final address = VariableAddress.character(session.character.id);
+        final address = VariableAddress.character(character.id);
         final operation = VariableWriteOperation.issue(
           expectedRevision: binding.snapshot.revision,
           address: address,
@@ -1065,13 +1147,21 @@ final class ChatViewModel extends ChangeNotifier
   /// and `extension:*` entries). It is persisted inside the same opaque chat
   /// metadata map as `variables`, under `scriptVariables`, and is only written
   /// when the caller actually owns that table.
+  ///
+  /// [metadataPatch] is the narrow metadata channel used by card scripts. It
+  /// accepts only `scriptButtons`, holding the complete button table
+  /// `{scriptId: [{name, visible}]}`; an empty table clears every button.
+  /// Other chat metadata is preserved and unknown keys are rejected before
+  /// publication, so a card script cannot rewrite host-owned metadata.
   Future<int> commitCardScriptStream(
     ChatMessageStream stream, {
     List<ChatMessageRecord> updates = const [],
     Map<String, Object?> scopedVariables = const {},
+    Map<String, Object?> metadataPatch = const {},
     required int expectedRevision,
     required bool Function() isCurrent,
   }) async {
+    final patch = _cardScriptMetadataPatch(metadataPatch);
     final session = currentSession;
     final token = captureSettings();
     if (session == null ||
@@ -1116,6 +1206,7 @@ final class ChatViewModel extends ChangeNotifier
         ...original.chatMetadata,
         'variables': VariableValues(stream.chatVariables).entries,
         if (scopedVariables.isNotEmpty) 'scriptVariables': scopedVariables,
+        ...patch,
       },
     );
     return _publishCardScriptStream(
@@ -1126,6 +1217,56 @@ final class ChatViewModel extends ChangeNotifier
       expectedRevision: expectedRevision,
       isCurrent: isCurrent,
     );
+  }
+
+  static const _cardScriptMetadataKeys = {'scriptButtons'};
+  static final _cardScriptButtonId = RegExp(
+    r'^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$',
+  );
+
+  /// 只接受 `scriptButtons` 的白名单补丁，并在发布前做防御性深拷贝。
+  /// 键、按钮名、可见性以及数量在这里复核，宿主之外的调用方无法借此写入其他元数据。
+  static Map<String, Object?> _cardScriptMetadataPatch(
+    Map<String, Object?> patch,
+  ) {
+    if (patch.isEmpty) return const {};
+    if (patch.keys.any((key) => !_cardScriptMetadataKeys.contains(key))) {
+      throw StateError('invalid');
+    }
+    final table = patch['scriptButtons'];
+    if (table is! Map || table.length > 32) throw StateError('invalid');
+    final buttonsByScript = <String, Object?>{};
+    for (final entry in table.entries) {
+      final scriptId = entry.key;
+      final buttons = entry.value;
+      if (scriptId is! String ||
+          !_cardScriptButtonId.hasMatch(scriptId) ||
+          buttons is! List ||
+          buttons.length > 64) {
+        throw StateError('invalid');
+      }
+      final copied = <Object?>[];
+      for (final button in buttons) {
+        if (button is! Map) throw StateError('invalid');
+        final name = button['name'];
+        final visible = button.containsKey('visible')
+            ? button['visible']
+            : true;
+        if (name is! String ||
+            name.isEmpty ||
+            name.length > 128 ||
+            visible is! bool) {
+          throw StateError('invalid');
+        }
+        copied.add(
+          Map<String, Object?>.unmodifiable({'name': name, 'visible': visible}),
+        );
+      }
+      buttonsByScript[scriptId] = List<Object?>.unmodifiable(copied);
+    }
+    return Map<String, Object?>.unmodifiable({
+      'scriptButtons': Map<String, Object?>.unmodifiable(buttonsByScript),
+    });
   }
 
   /// Commit only membership and order from a frozen plan. The live owner
@@ -1406,8 +1547,10 @@ final class ChatViewModel extends ChangeNotifier
       throw RangeError('swipeIndex');
     }
     final candidateIds = ChatCandidateIdentity.forSlotUpdate(
-      old.candidateIds, texts.length,
-      replaceAll: message.swipes.isNotEmpty && !listEquals(message.swipes, old.swipes),
+      old.candidateIds,
+      texts.length,
+      replaceAll:
+          message.swipes.isNotEmpty && !listEquals(message.swipes, old.swipes),
     );
     final updated = ChatMessageRecord(
       id: old.id,
@@ -1419,14 +1562,18 @@ final class ChatViewModel extends ChangeNotifier
       swipes: texts,
       candidateIds: candidateIds,
       swipeId: message.swipeIndex,
-      variables: [for (final id in candidateIds)
-        old.candidateIds.contains(id)
-            ? old.variables[old.candidateIds.indexOf(id)]
-            : const <String, Object?>{}],
-      swipeInfo: [for (final id in candidateIds)
-        old.candidateIds.contains(id)
-            ? old.swipeInfo[old.candidateIds.indexOf(id)]
-            : const <String, Object?>{}],
+      variables: [
+        for (final id in candidateIds)
+          old.candidateIds.contains(id)
+              ? old.variables[old.candidateIds.indexOf(id)]
+              : const <String, Object?>{},
+      ],
+      swipeInfo: [
+        for (final id in candidateIds)
+          old.candidateIds.contains(id)
+              ? old.swipeInfo[old.candidateIds.indexOf(id)]
+              : const <String, Object?>{},
+      ],
       extra: old.extra,
     );
     await _saveNativeStream(
@@ -2073,12 +2220,16 @@ final class ChatViewModel extends ChangeNotifier
     final next = ChatPluginGrant.validated(values);
     final liveSession = currentSession;
     final cardRuleGrants = next.where((grant) => grant.id == 'nyx-card-rules');
-    final otherGrantsUnchanged = liveSession != null &&
+    final otherGrantsUnchanged =
+        liveSession != null &&
         listEquals(
-          liveSession.pluginGrants.where((grant) => grant.id != 'nyx-card-rules').toList(),
+          liveSession.pluginGrants
+              .where((grant) => grant.id != 'nyx-card-rules')
+              .toList(),
           next.where((grant) => grant.id != 'nyx-card-rules').toList(),
         );
-    final cardRuleApproval = nativeCardRuleAuthorization &&
+    final cardRuleApproval =
+        nativeCardRuleAuthorization &&
         _attempt != null &&
         identical(_attempt!.session, liveSession) &&
         liveSession != null &&
@@ -2086,11 +2237,15 @@ final class ChatViewModel extends ChangeNotifier
         cardRuleGrants.length == 1 &&
         cardRuleGrants.single.capabilities.length == 1 &&
         cardRuleGrants.single.capabilities.contains('card.rules') &&
-        (!liveSession.pluginGrants.any((grant) => grant.id == 'nyx-card-rules') ||
-            liveSession.pluginGrants.where((grant) =>
-              grant.id == 'nyx-card-rules').single == cardRuleGrants.single);
-    if (!isSettingsCurrent(token) ||
-        (!canChangeResources && !cardRuleApproval)) return false;
+        (!liveSession.pluginGrants.any(
+              (grant) => grant.id == 'nyx-card-rules',
+            ) ||
+            liveSession.pluginGrants
+                    .where((grant) => grant.id == 'nyx-card-rules')
+                    .single ==
+                cardRuleGrants.single);
+    if (!isSettingsCurrent(token) || (!canChangeResources && !cardRuleApproval))
+      return false;
     final session = currentSession!;
     final previous = session.pluginGrants;
     if (listEquals(previous, next)) return !session.saveFailed;
@@ -2209,7 +2364,9 @@ final class ChatViewModel extends ChangeNotifier
   bool get hasUnreadableRecords => _catalog.hasUnreadableRecords;
   bool get busy =>
       _attempt != null || _pluginGeneration != null || _cardGeneration != null;
-  final ValueNotifier<List<String>> _nativeRuleNotices = ValueNotifier(const []);
+  final ValueNotifier<List<String>> _nativeRuleNotices = ValueNotifier(
+    const [],
+  );
   String? _nativeRuleNoticeSessionId;
   ValueListenable<List<String>> get nativeRuleNotices => _nativeRuleNotices;
   String? get nativeRuleNoticeSessionId => _nativeRuleNoticeSessionId;
@@ -2234,6 +2391,13 @@ final class ChatViewModel extends ChangeNotifier
       _catalog.ready &&
       !busy &&
       character != null &&
+      (currentSession?.group == null ||
+          (currentSession!.group!.speakers.isNotEmpty &&
+              (currentSession!.group!.turnMode !=
+                      ChatGroupTurnMode.modelPicks ||
+                  currentSession!.group!.modelCandidates.isNotEmpty) &&
+              (currentSession!.group!.turnMode != ChatGroupTurnMode.manual ||
+                  currentSession!.group!.manualSpeaker != null))) &&
       !_persistence.isDeleting(sessionId!) &&
       !_editingMessage &&
       !_savingSessionSettings &&
@@ -2242,7 +2406,10 @@ final class ChatViewModel extends ChangeNotifier
   bool get canContinueLast {
     final current = currentSession;
     final stream = current?.messageStream;
-    if (!canSend || current == null || stream == null || stream.turnLinks.isEmpty) {
+    if (!canSend ||
+        current == null ||
+        stream == null ||
+        stream.turnLinks.isEmpty) {
       return false;
     }
     final last = stream.projectTurns().last;
@@ -2421,19 +2588,37 @@ final class ChatViewModel extends ChangeNotifier
     if (session == null || token == null || !canEditMessages) return null;
     final job = ChatMessageTranslation.prepare(session, recordIds, language);
     if (job == null) return null;
-    bool current() => isSettingsCurrent(token) && identical(currentSession, session);
+    bool current() =>
+        isSettingsCurrent(token) && identical(currentSession, session);
     Future<bool> run() async {
-      final text = await job.generate(connections: _connections, generation: _runner.repository,
-          isCurrent: current, maxRequestBytes: _maxRequestBytes,
-          tokenizerProvider: _tokenizerProvider, onProgress: onProgress);
-      final index = text == null ? null
-          : ChatMessageTranslation.insertionIndex(session.messageStream, job.recordIds);
+      final text = await job.generate(
+        connections: _connections,
+        generation: _runner.repository,
+        isCurrent: current,
+        maxRequestBytes: _maxRequestBytes,
+        tokenizerProvider: _tokenizerProvider,
+        onProgress: onProgress,
+      );
+      final index = text == null
+          ? null
+          : ChatMessageTranslation.insertionIndex(
+              session.messageStream,
+              job.recordIds,
+            );
       if (index == null || !current()) return false;
-      await insertNativeMessage(session.id,
-          NyxPluginMessage(id: '', role: ChatMessageRole.assistant.value, text: text!),
-          beforeIndex: index, isCurrent: current);
+      await insertNativeMessage(
+        session.id,
+        NyxPluginMessage(
+          id: '',
+          role: ChatMessageRole.assistant.value,
+          text: text!,
+        ),
+        beforeIndex: index,
+        isCurrent: current,
+      );
       return true;
     }
+
     // 备份与恢复等待翻译退出；失败交给调用方提示，不作为会话写入错误。
     final done = run();
     late final Future<void> tracked;
@@ -2453,7 +2638,9 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool get canPreviewPrompt =>
-      canChangeModel && !personasUnavailable && draft.trim().isNotEmpty;
+      canChangeModel &&
+      !personasUnavailable &&
+      (draft.trim().isNotEmpty || draftImages.isNotEmpty);
 
   ChatPromptPreviewRequest? capturePromptPreview() {
     if (!canPreviewPrompt) return null;
@@ -2472,6 +2659,7 @@ final class ChatViewModel extends ChangeNotifier
       settings: captureSettings()!,
       epoch: ++_previewEpoch,
       generationEpoch: _generationEpoch,
+      images: draftImages,
       draftRevision: live.draftRevision,
       previous: previous,
     );
@@ -2516,6 +2704,7 @@ final class ChatViewModel extends ChangeNotifier
     final session = request.session;
     final attempt = ChatGenerationAttempt(
       session: session,
+      images: request.images,
       text: request.previous?.userText ?? session.draft.trim(),
       retryId: request.previous?.id,
       mode: request.previous == null
@@ -2529,12 +2718,37 @@ final class ChatViewModel extends ChangeNotifier
       isCurrent: () => isPromptPreviewCurrent(request),
     );
     if (!isPromptPreviewCurrent(request)) return null;
+    // 只读解析与生成相同的候选，仅用于真实分词，不写回轮询游标。
+    WorldbookTokenizer? contentTokenizer;
+    var imageModelId = '';
+    try {
+      final configuration = await _connections.loadConfiguration();
+      if (!isPromptPreviewCurrent(request)) return null;
+      final allocation = ChatRouteAllocation.prepare(
+        configuration: configuration.select(
+          request.previous?.routing?.target ??
+              session.modelTarget ??
+              configuration.currentTarget,
+        ),
+        cursors: session.routingCursors,
+        retry: request.previous?.routing,
+        tokenizerProvider: _tokenizerProvider,
+      );
+      contentTokenizer =
+          allocation?.plan.candidates.firstOrNull?.worldbookTokenizer;
+      imageModelId =
+          allocation?.plan.candidates.firstOrNull?.connection.modelId ?? '';
+    } on Object {
+      // 读取失败时预览仍以保守估算给出统计。
+    }
+    if (!isPromptPreviewCurrent(request)) return null;
     final compiled = await _compileResources(
       session,
       attempt,
       request.previous,
       dryRun: request.dryRun,
       promptVariables: inputs.variables,
+      tokenizer: contentTokenizer,
     );
     if (!isPromptPreviewCurrent(request)) return null;
     final baseSampling = _resolveSampling(compiled.preset?.sampling);
@@ -2560,6 +2774,7 @@ final class ChatViewModel extends ChangeNotifier
       dryRun: request.dryRun,
       promptVariables: inputs.variables,
       memoryNote: inputs.memoryNote,
+      recall: inputs.recall,
       extraSystemText: inputs.extraSystemText,
       extraNotes: inputs.extraNotes,
       injections: inputs.injections,
@@ -2568,6 +2783,8 @@ final class ChatViewModel extends ChangeNotifier
       defaultReplyTokens: _defaultMaxTokens,
       maxRequestBytes: _maxRequestBytes,
       throwOnExceeded: false,
+      counter: chatTokenCounter(contentTokenizer),
+      imageModelId: imageModelId,
     );
     final result = ChatPromptPreview.fromMessages(
       assembled.messages,
@@ -2584,6 +2801,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatPromptDryRun? dryRun,
     ChatPromptVariables? promptVariables,
     DepthNote? memoryNote,
+    MemoryRecallCandidates? recall,
     String? extraSystemText,
     List<DepthNote> extraNotes = const [],
     List<ChatMessage> trailing = const [],
@@ -2592,6 +2810,8 @@ final class ChatViewModel extends ChangeNotifier
     int defaultReplyTokens = 1024,
     int? maxRequestBytes,
     bool throwOnExceeded = true,
+    TextTokenCounter counter = const EstimatedTextTokenCounter(),
+    String imageModelId = '',
   }) {
     final sorted = injections.indexed.toList()
       ..sort((a, b) {
@@ -2614,6 +2834,7 @@ final class ChatViewModel extends ChangeNotifier
       dryRun: dryRun,
       promptVariables: promptVariables,
       memoryNote: memoryNote,
+      recall: recall,
       extraSystemText: extraSystemText,
       extraNotes: extraNotes,
       trailing: [...before, ...after, ...trailing],
@@ -2622,6 +2843,8 @@ final class ChatViewModel extends ChangeNotifier
       defaultReplyTokens: defaultReplyTokens,
       maxRequestBytes: maxRequestBytes,
       throwOnExceeded: throwOnExceeded,
+      counter: counter,
+      imageModelId: imageModelId,
     );
     return ChatAssembledRequest(
       messages: [
@@ -2636,6 +2859,8 @@ final class ChatViewModel extends ChangeNotifier
         ...trailing,
       ],
       estimatedTokens: assembled.estimatedTokens,
+      contentTokens: assembled.contentTokens,
+      contentTokensExact: assembled.contentTokensExact,
       keptHistoryMessages: assembled.keptHistoryMessages,
       droppedHistoryMessages: assembled.droppedHistoryMessages,
       droppedExampleBlocks: assembled.droppedExampleBlocks,
@@ -2700,14 +2925,17 @@ final class ChatViewModel extends ChangeNotifier
     final token = captureSettings();
     final session = currentSession;
     if (token == null || session == null) return;
+    final character = session.promptCharacter;
     final read = ++_variableRead;
-    final shared = await _variableReader.load(session.character);
+    final shared = await _variableReader.load(character);
     if (read != _variableRead ||
         !identical(currentSession, session) ||
-        !isSettingsCurrent(token)) {
+        !isSettingsCurrent(token) ||
+        currentSession!.promptCharacter.id != character.id) {
       return;
     }
     _sharedVariables = shared;
+    _sharedCharacterId = character.id;
     _notify();
   }
 
@@ -2715,6 +2943,7 @@ final class ChatViewModel extends ChangeNotifier
     ({
       ChatPromptVariables variables,
       DepthNote? memoryNote,
+      MemoryRecallCandidates? recall,
       String? extraSystemText,
       List<DepthNote> extraNotes,
       List<NyxPromptInjection> injections,
@@ -2742,7 +2971,13 @@ final class ChatViewModel extends ChangeNotifier
       native ? _nativePluginVariables?.call() ?? const {} : const {},
     );
     final memory = loadChatMemoryNote(_memory, session.id);
-    final shared = await _variableReader.load(session.character);
+    final recall = loadChatMemoryRecall(
+      repository: _memory,
+      indexer: _memoryVectors,
+      session: session,
+      currentInput: attempt.text,
+    );
+    final shared = await _variableReader.load(session.promptCharacter);
     final note = await memory;
     List<TableDocument> tableDocuments = const [];
     try {
@@ -2806,7 +3041,8 @@ final class ChatViewModel extends ChangeNotifier
           ChatSessionSettingsToken? cardRuleToken;
           if (stored == null && pack != null && isCurrent()) {
             cardRuleToken = captureSettings();
-            cardRulesAuthorized = cardRuleToken != null &&
+            cardRulesAuthorized =
+                cardRuleToken != null &&
                 await (_authorizeNativeCardRules?.call(session, pack) ??
                     Future<bool>.value(false));
             if (cardRulesAuthorized && isSettingsCurrent(cardRuleToken!)) {
@@ -2839,7 +3075,9 @@ final class ChatViewModel extends ChangeNotifier
               snapshot: snapshot,
               text: attempt.text,
               swipeIndex: targetTurn?.selectedReply ?? 0,
-              isAuthorized: stored != null ? null : cardRuleAuthorizationCurrent,
+              isAuthorized: stored != null
+                  ? null
+                  : cardRuleAuthorizationCurrent,
             );
           }
         }
@@ -2859,10 +3097,11 @@ final class ChatViewModel extends ChangeNotifier
         snapshot:
             ruleEvaluation?.promptSnapshot(snapshot, session.id) ?? snapshot,
         sessionId: session.id,
-        characterId: session.character.id,
+        characterId: session.promptCharacter.id,
         context: dryRun?.macros ?? session.macros,
       ),
       memoryNote: note,
+      recall: await recall,
       injections: nativeInjections,
       extraSystemText: _systemPromptContributions(
         tables,
@@ -2932,8 +3171,16 @@ final class ChatViewModel extends ChangeNotifier
     if (!identical(session, _variableSession)) {
       _variableSession = session;
       _sharedVariables = (global: null, character: null);
+      _sharedCharacterId = session?.promptCharacter.id;
       _variableRead++;
       if (session != null) unawaited(refreshActiveVariables());
+    } else if (session != null &&
+        session.promptCharacter.id != _sharedCharacterId) {
+      // 群聊发言者变化后角色变量属于另一位成员，先清空再按新成员读取。
+      _sharedCharacterId = session.promptCharacter.id;
+      _sharedVariables = (global: _sharedVariables.global, character: null);
+      _variableRead++;
+      unawaited(refreshActiveVariables());
     }
     for (final source in _tableExtractionSources.toList()) {
       source.refresh();
@@ -3354,15 +3601,16 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool send(String text) {
-    if (!canSend || text.trim().isEmpty) return false;
+    if (!canSend || (text.trim().isEmpty && draftImages.isEmpty)) return false;
     final session = currentSession!;
     final retry = retryableTurn;
     if (retry != null &&
+        draftImages.isEmpty &&
         session.restoredTurnId == retry.id &&
         text.trim() == retry.userText.trim()) {
       return retryLast();
     }
-    return _start(session, text.trim(), null);
+    return _start(session, text.trim(), null, images: draftImages);
   }
 
   /// Atomically starts a card-owned user turn with one generation attempt.
@@ -3389,7 +3637,11 @@ final class ChatViewModel extends ChangeNotifier
     final lastAssistant = lastTurn == null
         ? -1
         : stream.indexOfId(lastTurn.assistantMessageId);
-    for (var index = stream.messages.length - 1; index > lastAssistant; index--) {
+    for (
+      var index = stream.messages.length - 1;
+      index > lastAssistant;
+      index--
+    ) {
       final user = stream.messages[index];
       if (user.hidden || user.mes.trim().isEmpty) continue;
       if (user.role == ChatMessageRole.user) {
@@ -3397,7 +3649,9 @@ final class ChatViewModel extends ChangeNotifier
       }
       break;
     }
-    if (!stream.messages.any((row) => !row.hidden && row.mes.trim().isNotEmpty)) {
+    if (!stream.messages.any(
+      (row) => !row.hidden && row.mes.trim().isNotEmpty,
+    )) {
       return false;
     }
     return _start(session, '', null, assistantOnly: true);
@@ -3405,11 +3659,17 @@ final class ChatViewModel extends ChangeNotifier
 
   bool sendWithCurrentResources() {
     if (!canSend) return false;
-    final text = draft.trim().isNotEmpty
-        ? draft.trim()
-        : retryableTurn?.userText;
-    if (text == null || text.isEmpty) return false;
-    return _start(currentSession!, text, null);
+    final typed = draft.trim();
+    final hasDraft = typed.isNotEmpty || draftImages.isNotEmpty;
+    final text = hasDraft ? typed : retryableTurn?.userText;
+    if (text == null) return false;
+    // 复用已保存用户消息时附件随记录历史发送；新草稿才带上待发图片。
+    return _start(
+      currentSession!,
+      text,
+      null,
+      images: hasDraft ? draftImages : const [],
+    );
   }
 
   bool retryLast() {
@@ -3428,7 +3688,10 @@ final class ChatViewModel extends ChangeNotifier
   bool get canRegenerate {
     final current = currentSession;
     final stream = current?.messageStream;
-    if (!canSend || current == null || stream == null || stream.turnLinks.isEmpty) {
+    if (!canSend ||
+        current == null ||
+        stream == null ||
+        stream.turnLinks.isEmpty) {
       return false;
     }
     final turn = stream.projectTurns().last;
@@ -3489,7 +3752,10 @@ final class ChatViewModel extends ChangeNotifier
   bool canSelectReply(String turnId) {
     final current = currentSession;
     final stream = current?.messageStream;
-    if (!canSend || !canChangeModel || current == null || stream == null ||
+    if (!canSend ||
+        !canChangeModel ||
+        current == null ||
+        stream == null ||
         stream.turnLinks.isEmpty) {
       return false;
     }
@@ -3525,23 +3791,25 @@ final class ChatViewModel extends ChangeNotifier
     final selectedMessage = message?.selectSwipe(index);
     if (message == null || selectedMessage == null) return false;
     final selected = previous.selectReply(index);
-    session.replaceMessageStream(stream.copyWith(
-      messages: [
-        for (final item in stream.messages)
-          item.id == selectedMessage.id ? selectedMessage : item,
-      ],
-      turnLinks: [
-        for (var i = 0; i < stream.turnLinks.length; i++)
-          if (i == linkIndex)
-            ChatTurnLink(
-              state: selected,
-              userMessageId: link.userMessageId,
-              assistantMessageId: link.assistantMessageId,
-            )
-          else
-            stream.turnLinks[i],
-      ],
-    ));
+    session.replaceMessageStream(
+      stream.copyWith(
+        messages: [
+          for (final item in stream.messages)
+            item.id == selectedMessage.id ? selectedMessage : item,
+        ],
+        turnLinks: [
+          for (var i = 0; i < stream.turnLinks.length; i++)
+            if (i == linkIndex)
+              ChatTurnLink(
+                state: selected,
+                userMessageId: link.userMessageId,
+                assistantMessageId: link.assistantMessageId,
+              )
+            else
+              stream.turnLinks[i],
+        ],
+      ),
+    );
     // Selection is now the source of the generation banner, including an
     // error left by an empty alternative that was discarded after failing.
     session.failure = selected.failure;
@@ -3575,6 +3843,7 @@ final class ChatViewModel extends ChangeNotifier
     String text,
     ChatTurn? target, {
     ChatGenerationMode mode = ChatGenerationMode.send,
+    List<ChatImageAttachment> images = const [],
     ChatMessageRecord? existingUser,
     bool assistantOnly = false,
   }) {
@@ -3588,9 +3857,13 @@ final class ChatViewModel extends ChangeNotifier
       text: text,
       retryId: target?.id,
       mode: mode,
+      images: images,
       existingUser: existingUser,
-      assistantOnly: assistantOnly ||
-          (target != null && session.messageStream.turnLinks.lastOrNull?.userMessageId == null),
+      assistantOnly:
+          assistantOnly ||
+          (target != null &&
+              session.messageStream.turnLinks.lastOrNull?.userMessageId ==
+                  null),
       continuationPrefix: mode == ChatGenerationMode.continueReply
           ? target!.assistantText
           : '',
@@ -3714,6 +3987,8 @@ final class ChatViewModel extends ChangeNotifier
         _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
         return;
       }
+      await _prepareGroupSpeaker(attempt, previous, configuration);
+      if (!_current(attempt)) return;
       final inputs = await _loadPromptInputs(
         session,
         attempt,
@@ -3726,7 +4001,8 @@ final class ChatViewModel extends ChangeNotifier
         previous,
         promptVariables: inputs.variables,
         // 卡片已保存的楼层已在规范消息流中，无需再次添加到请求末尾。
-        includeUserInput: attempt.existingUser == null && !attempt.assistantOnly,
+        includeUserInput:
+            attempt.existingUser == null && !attempt.assistantOnly,
       );
       if (!_current(attempt)) return;
       final primary = allocation.plan.candidates.first;
@@ -3734,31 +4010,52 @@ final class ChatViewModel extends ChangeNotifier
       final compiled = await compile(primaryTokenizer);
       if (!_current(attempt)) return;
 
-      List<ChatMessage> assemble(ChatTurnPlan plan) => _assembleNativeRequest(
-        session: session,
-        compiled: plan,
-        promptVariables: inputs.variables,
-        memoryNote: inputs.memoryNote,
-        extraSystemText: inputs.extraSystemText,
-        extraNotes: inputs.extraNotes,
-        injections: inputs.injections,
-        modelContextTokens: configuration.contextTokens,
-        sampling: attempt.sampling,
-        defaultReplyTokens: _defaultMaxTokens,
-        maxRequestBytes: _maxRequestBytes,
-        trailing: attempt.isContinuation
-            ? [
-                const ChatMessage(
-                  role: ChatMessageRole.system,
-                  content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
-                ),
-                ChatMessage(
-                  role: ChatMessageRole.assistant,
-                  content: attempt.continuationPrefix,
-                ),
-              ]
-            : const [],
-      ).messages;
+      Future<List<ChatMessage>> assemble(
+        ChatTurnPlan plan,
+        WorldbookTokenizer? tokenizer, {
+        String? imageModelId,
+      }) async {
+        final hasImages = plan.messages.any((m) => m.images.isNotEmpty);
+        final assembled = _assembleNativeRequest(
+          session: session,
+          compiled: plan,
+          imageModelId: imageModelId ?? primary.connection.modelId,
+          throwOnExceeded: !hasImages,
+          promptVariables: inputs.variables,
+          memoryNote: inputs.memoryNote,
+          recall: inputs.recall,
+          extraSystemText: inputs.extraSystemText,
+          extraNotes: inputs.extraNotes,
+          injections: inputs.injections,
+          modelContextTokens: configuration.contextTokens,
+          sampling: attempt.sampling,
+          defaultReplyTokens: _defaultMaxTokens,
+          maxRequestBytes: _maxRequestBytes,
+          counter: chatTokenCounter(tokenizer),
+          trailing: attempt.isContinuation
+              ? [
+                  const ChatMessage(
+                    role: ChatMessageRole.system,
+                    content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
+                  ),
+                  ChatMessage(
+                    role: ChatMessageRole.assistant,
+                    content: attempt.continuationPrefix,
+                  ),
+                ]
+              : const [],
+        );
+        if (!hasImages) return assembled.messages;
+        final reserved = attempt.sampling.omitMaxTokens
+            ? 0
+            : attempt.sampling.maxTokens ?? _defaultMaxTokens;
+        if (assembled.contextTokens != null &&
+            assembled.estimatedTokens + reserved > assembled.contextTokens!) {
+          throw ChatRequestBudgetExceeded(assembled);
+        }
+        // 压缩与整包字节判定由传输实现在发送前完成；这里只需确认词元预算。
+        return assembled.messages;
+      }
 
       attempt.prepareMessages = (candidate) async {
         if (!_current(attempt)) {
@@ -3775,7 +4072,11 @@ final class ChatViewModel extends ChangeNotifier
             throw const ChatFailure(ChatFailureKind.interrupted);
           }
           _checkNativePromptSnapshot(attempt);
-          final messages = assemble(plan);
+          final messages = await assemble(
+            plan,
+            tokenizer,
+            imageModelId: candidate.connection.modelId,
+          );
           attempt.rules = plan.rules;
           final timing = attempt.allocatedWorldbookTiming;
           if (timing != null) {
@@ -3787,15 +4088,17 @@ final class ChatViewModel extends ChangeNotifier
             attempt.allocatedWorldbookTiming = checkpoint;
             session.worldbookTiming = checkpoint;
             if (!attempt.isContinuation) {
-              attempt.updateReply((reply) => ChatReply(
-                text: reply.text,
-                status: reply.status,
-                failure: reply.failure,
-                routing: reply.routing,
-                resourcePins: plan.pins,
-                sampling: reply.sampling,
-                mvuRanges: reply.mvuRanges,
-              ));
+              attempt.updateReply(
+                (reply) => ChatReply(
+                  text: reply.text,
+                  status: reply.status,
+                  failure: reply.failure,
+                  routing: reply.routing,
+                  resourcePins: plan.pins,
+                  sampling: reply.sampling,
+                  mvuRanges: reply.mvuRanges,
+                ),
+              );
             }
             _changed(session);
           }
@@ -3819,7 +4122,7 @@ final class ChatViewModel extends ChangeNotifier
         attempt.sampling = session.samplingOverrides.apply(
           _resolveSampling(compiled.preset?.sampling),
         );
-        attempt.messages = assemble(compiled);
+        attempt.messages = await assemble(compiled, primaryTokenizer);
         _checkNativePromptSnapshot(attempt);
         await runWithUsagePurpose(
           UsagePurpose.chat,
@@ -3893,11 +4196,15 @@ final class ChatViewModel extends ChangeNotifier
             ? previous.replies[previous.selectedReply].mvuRanges
             : const [],
       );
-      attempt.installPending(reply, userText: compiled.userText);
       // Resources read the conversation alone; the prompts around it are
       // laid out only now, by the preset in effect, with token/byte budget pruning.
       try {
-        attempt.messages = assemble(compiled);
+        attempt.messages = await assemble(compiled, primaryTokenizer);
+        if (!_current(attempt)) {
+          attempt.rollbackAllocation();
+          return;
+        }
+        attempt.installPending(reply, userText: compiled.userText);
       } on ChatRequestBudgetExceeded {
         attempt.rollbackPending();
         attempt.rollbackAllocation();
@@ -3929,7 +4236,10 @@ final class ChatViewModel extends ChangeNotifier
       _acceptanceSaves.remove(session.id);
       acceptance.complete(accepted);
       if (!accepted) return;
-      if (!attempt.assistantOnly && !attempt.isRegeneration && !attempt.isContinuation) {
+      if (attempt.images.isNotEmpty) _imageDrafts.remove(session.id);
+      if (!attempt.assistantOnly &&
+          !attempt.isRegeneration &&
+          !attempt.isContinuation) {
         _turnEventIdBySession[session.id] = attempt.turnId;
         _turnEventSerialBySession.update(
           session.id,
@@ -3994,6 +4304,112 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
+  Future<void> _prepareGroupSpeaker(
+    ChatGenerationAttempt attempt,
+    ChatTurn? previous,
+    ModelConfiguration configuration,
+  ) async {
+    final session = attempt.session;
+    final group = session.group;
+    if (group == null || attempt.isImpersonation) return;
+    ChatGroupMember? member;
+    // 重试、替代和续写保留原楼层发言者，不重新抽签。
+    if (previous != null) {
+      for (final link in session.messageStream.turnLinks) {
+        if (link.state.id != previous.id) continue;
+        final record = session.messageStream.messageAt(
+          session.messageStream.indexOfId(link.assistantMessageId),
+        );
+        member = group.member(
+          record == null ? null : ChatGroupSpeaker.of(record),
+        );
+        if (member == null || !member.canSpeak) {
+          throw const ChatFailure(ChatFailureKind.resourcesUnavailable);
+        }
+        session.pendingGroupSpeaker = member;
+        return;
+      }
+    }
+    // 用户在输入框旁指定的人选优先；手动模式下保持，其他模式只用一轮。
+    member = group.manualSpeaker;
+    if (member != null && group.turnMode != ChatGroupTurnMode.manual) {
+      session.group = group.withManualSpeaker(null);
+    } else if (member == null) {
+      switch (group.turnMode) {
+        case ChatGroupTurnMode.manual:
+          break;
+        case ChatGroupTurnMode.roundRobin:
+          member = group.nextSpeaker(lastSpeakerId: session.lastGroupSpeakerId);
+        case ChatGroupTurnMode.modelPicks:
+          member = await _pickGroupSpeaker(attempt, group, configuration);
+      }
+    }
+    if (!_current(attempt)) return;
+    if (member == null || !member.canSpeak) {
+      throw const ChatFailure(ChatFailureKind.resourcesUnavailable);
+    }
+    session.pendingGroupSpeaker = member;
+    _notify();
+  }
+
+  Future<ChatGroupMember?> _pickGroupSpeaker(
+    ChatGenerationAttempt attempt,
+    ChatGroup group,
+    ModelConfiguration configuration,
+  ) async {
+    final candidates = group.modelCandidates;
+    if (candidates.isEmpty) return null;
+    if (candidates.length == 1) return candidates.single;
+    final session = attempt.session;
+    // 小请求前也确认会话可持久化；失败不得发出付费网络请求。
+    if (!await _trackWrite(_persistence.save(session)) || !_current(attempt)) {
+      throw const ChatFailure(ChatFailureKind.resourcesUnavailable);
+    }
+    final allocation = ChatRouteAllocation.prepare(
+      configuration: configuration.select(
+        _decisionTarget(configuration, session),
+      ),
+      cursors: session.routingCursors,
+      tokenizerProvider: _tokenizerProvider,
+    );
+    ChatGroupMember? selected;
+    if (allocation != null) {
+      final selector = ChatGroupSpeakerSelector(_runner.repository);
+      _groupSpeakerSelector = selector;
+      try {
+        selected = await runWithUsagePurpose(
+          UsagePurpose.chat,
+          () => selector.select(
+            connection: allocation.plan.candidates.first.connection,
+            candidates: candidates,
+            recentLines: _groupSelectionLines(session, attempt.text),
+          ),
+        );
+      } finally {
+        if (identical(_groupSpeakerSelector, selector))
+          _groupSpeakerSelector = null;
+      }
+    }
+    if (!_current(attempt)) return null;
+    // 选人失败、非法结果或取消都不冒充成功，也不静默改用任意角色。
+    return selected;
+  }
+
+  List<String> _groupSelectionLines(ChatSession session, String input) {
+    final records = session.messageStream.messages
+        .where((message) => !message.hidden && message.mes.trim().isNotEmpty)
+        .toList();
+    final start = (records.length - 8).clamp(0, records.length);
+    String short(String text) =>
+        text.length <= 1000 ? text : text.substring(0, 1000);
+    return [
+      for (final message in records.skip(start))
+        '${message.name}: ${short(message.mes)}',
+      if (input.trim().isNotEmpty)
+        '${session.persona?.name ?? 'User'}: ${short(input)}',
+    ];
+  }
+
   /// 插件辅助生成的目标：决策用途单独指定的连接优先，其次是会话模型，
   /// 最后是当前目标，与翻译和记忆摘要的优先级一致。
   static ModelTarget? _decisionTarget(
@@ -4030,6 +4446,9 @@ final class ChatViewModel extends ChangeNotifier
       if (allocation == null) {
         throw const ChatFailure(ChatFailureKind.notConfigured);
       }
+      final contentTokenizer =
+          allocation.plan.candidates.first.worldbookTokenizer;
+      final counter = chatTokenCounter(contentTokenizer);
       if (raw != null) {
         // 显式顺序不读取角色提示词、历史、记忆或世界书。路由始终由宿主选择。
         final sampling = session.samplingOverrides.apply(
@@ -4045,7 +4464,11 @@ final class ChatViewModel extends ChangeNotifier
         final tokens = budget.promptTokens;
         final bytes = budget.maxRequestBytes;
         if ((tokens != null &&
-                estimateRequestTokens(raw.map((m) => m.content)) > tokens) ||
+                countRequestTokens(
+                      raw.map((m) => m.content),
+                      counter: counter,
+                    ).total.value >
+                    tokens) ||
             (bytes != null && estimateChatRequestBytes(raw) > bytes)) {
           throw const ChatFailure(ChatFailureKind.requestTooLarge);
         }
@@ -4081,6 +4504,7 @@ final class ChatViewModel extends ChangeNotifier
         null,
         promptVariables: inputs.variables,
         includeUserInput: input.isNotEmpty,
+        tokenizer: contentTokenizer,
       );
       checkCurrent();
       final sampling = snapshot.samplingOverrides.apply(
@@ -4095,12 +4519,14 @@ final class ChatViewModel extends ChangeNotifier
           compiled: compiled,
           promptVariables: inputs.variables,
           memoryNote: inputs.memoryNote,
+          recall: inputs.recall,
           extraSystemText: inputs.extraSystemText,
           extraNotes: inputs.extraNotes,
           modelContextTokens: configuration.contextTokens,
           sampling: sampling,
           defaultReplyTokens: _defaultMaxTokens,
           maxRequestBytes: _maxRequestBytes,
+          counter: counter,
         ),
       );
     } on ChatRequestBudgetExceeded {
@@ -4129,6 +4555,7 @@ final class ChatViewModel extends ChangeNotifier
     ChatPromptDryRun? dryRun,
     required ChatPromptVariables promptVariables,
     bool includeUserInput = true,
+    WorldbookTokenizer? tokenizer,
   }) async {
     final compile = await _prepareResourceCompiler(
       session,
@@ -4138,7 +4565,7 @@ final class ChatViewModel extends ChangeNotifier
       promptVariables: promptVariables,
       includeUserInput: includeUserInput,
     );
-    return compile(null);
+    return compile(tokenizer);
   }
 
   /// 冻结本轮历史、资源目录和计时起点，每个候选只替换精确分词器。
@@ -4160,6 +4587,14 @@ final class ChatViewModel extends ChangeNotifier
       variables: promptVariables.macros,
       templateVariables: promptVariables.template,
     );
+    if (attempt.images.isNotEmpty && history.isNotEmpty) {
+      final last = history.last;
+      history[history.length - 1] = ChatMessage(
+        role: last.role,
+        content: last.content,
+        images: attempt.images,
+      );
+    }
     final messages = includeUserInput
         ? history
         : history.take(history.length - 1).toList(growable: false);
@@ -4178,7 +4613,8 @@ final class ChatViewModel extends ChangeNotifier
     Future<ChatTurnPlan> plain(WorldbookTokenizer? _) async =>
         ChatTurnPlan.plain(messages);
     if (pins != null && pins.isEmpty) return plain;
-    final timing = session.worldbookTiming?.forTurn(
+    final timing =
+        session.worldbookTiming?.forTurn(
           attempt.isContinuation ? null : attempt.retryId,
         ) ??
         const WorldbookTimingState.empty();
@@ -4207,7 +4643,7 @@ final class ChatViewModel extends ChangeNotifier
           ? selection.presetId
           : null;
       catalog = await resources!.loadForCharacter(
-        characterId: session.character.id,
+        characterId: session.promptCharacter.id,
         presetId: presetId,
         useDefaultPreset:
             pins == null && selection.presetMode == ChatPresetMode.inherit,
@@ -4229,7 +4665,7 @@ final class ChatViewModel extends ChangeNotifier
       generationMode: attempt.promptMode,
       rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
       hasCurrentUserMessage: includeUserInput,
-      character: session.character,
+      character: session.promptCharacter,
       timing: timing,
       messageCount: messageCount,
       worldbookSettings: worldbookSettings,
@@ -4245,6 +4681,7 @@ final class ChatViewModel extends ChangeNotifier
     attempt.rollbackAllocation();
     attempt.rollbackPending();
     attempt.restoreAfterBlockedSave();
+    session.pendingGroupSpeaker = null;
     session.changed(DateTime.now().toUtc());
     if (identical(_attempt, attempt)) _attempt = null;
     _notify(); // Explicit retry-save only; never auto-generates or retries IO.
@@ -4265,11 +4702,8 @@ final class ChatViewModel extends ChangeNotifier
     }
     attempt.session.failure = kind;
     attempt.updateReply(
-      (reply) => reply.withReply(
-        text: reply.text,
-        status: status,
-        failure: kind,
-      ),
+      (reply) =>
+          reply.withReply(text: reply.text, status: status, failure: kind),
     );
     attempt.restoreDraft();
     _finish(attempt);
@@ -4290,7 +4724,8 @@ final class ChatViewModel extends ChangeNotifier
       prefix: attempt.continuationPrefix,
     );
     try {
-      final notices = attempt.nativeRules?.complete(session, completedTurn) ?? const [];
+      final notices =
+          attempt.nativeRules?.complete(session, completedTurn) ?? const [];
       if (identical(currentSession, session)) {
         _nativeRuleNoticeSessionId = session.id;
         _nativeRuleNotices.value = List.unmodifiable(notices);
@@ -4315,11 +4750,19 @@ final class ChatViewModel extends ChangeNotifier
       session.restoredTurnId = null;
     }
     _finish(attempt);
+    unawaited(
+      scheduleChatMemoryIndex(
+        repository: _memory,
+        indexer: _memoryVectors,
+        session: session,
+      ),
+    );
   }
 
   void _finish(ChatGenerationAttempt attempt) {
     if (!_current(attempt)) return;
     attempt.discardEmptyRegeneration();
+    attempt.session.pendingGroupSpeaker = null;
     _attempt = null;
     attempt.operation?.cancel();
     _changed(attempt.session, immediate: true);
@@ -4329,6 +4772,8 @@ final class ChatViewModel extends ChangeNotifier
   void stop() => _stop(notify: true, persist: !_writesFrozen);
 
   void _stop({required bool notify, bool persist = true}) {
+    _groupSpeakerSelector?.cancel();
+    _groupSpeakerSelector = null;
     final stoppedPlugin = _cancelPluginGeneration();
     final stoppedCard = _cancelCardGeneration();
     final attempt = _attempt;
@@ -4337,6 +4782,7 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     _settleImpersonationDraft(persist: persist);
+    attempt.session.pendingGroupSpeaker = null;
     _attempt = null;
     if (attempt.isImpersonation) {
       attempt.operation?.cancel();

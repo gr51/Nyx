@@ -16,6 +16,7 @@ class ChatActionSheet extends StatefulWidget {
     this.onInsertDialogue,
     this.onContinue,
     this.onImpersonate,
+    this.onAttachImage,
   });
 
   final ResourceCatalogRepository? repository;
@@ -25,6 +26,7 @@ class ChatActionSheet extends StatefulWidget {
   final VoidCallback? onInsertDialogue;
   final VoidCallback? onContinue;
   final VoidCallback? onImpersonate;
+  final VoidCallback? onAttachImage;
 
   @override
   State<ChatActionSheet> createState() => _ChatActionSheetState();
@@ -81,6 +83,15 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                   spacing: gap,
                   runSpacing: gap,
                   children: [
+                    _ActionGridCard(
+                      key: const Key('chat-action-attach-image'),
+                      width: tileWidth,
+                      icon: Icons.image_outlined,
+                      label: '添加图片',
+                      tooltip: '从文件中选择图片',
+                      onTap: widget.onAttachImage == null ? null
+                          : () => _runAndClose(widget.onAttachImage!),
+                    ),
                     _ActionGridCard(
                       key: const Key('chat-action-insert-action'),
                       width: tileWidth,

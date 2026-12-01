@@ -8,6 +8,7 @@ import 'chat_appearance_overrides.dart';
 import 'chat_auto_summary.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
+import 'chat_group.dart';
 import 'chat_message_visibility.dart';
 import 'chat_message_stream.dart';
 import 'chat_plugin_grant.dart';
@@ -39,6 +40,7 @@ final class ChatSessionSnapshot {
     this.appearanceOverrides,
     this.resources = const ChatResourceSelection.empty(),
     this.worldbookSettings = const ChatWorldbookSettings.defaults(),
+    this.group,
     this.worldbookTiming,
     Iterable<ChatPluginGrant> pluginGrants = const [],
     this.pluginGenerationMode = PluginGenerationMode.confirmEachCall,
@@ -75,6 +77,9 @@ final class ChatSessionSnapshot {
   final ChatResourceSelection resources;
   final WorldbookTimingCheckpoint? worldbookTiming;
   final ChatWorldbookSettings worldbookSettings;
+
+  /// 群聊配置与成员快照；null 表示单角色会话。
+  final ChatGroup? group;
   final List<ChatPluginGrant> pluginGrants;
   final PluginGenerationMode pluginGenerationMode;
   final List<ChatTurn> turns;
@@ -102,6 +107,8 @@ final class ChatSessionSnapshot {
     ChatFailureKind? failure,
     bool? wasInterrupted,
     PluginGenerationMode? pluginGenerationMode,
+    ChatGroup? group,
+    bool clearGroup = false,
   }) => ChatSessionSnapshot(
     id: id,
     character: character ?? this.character,
@@ -121,6 +128,7 @@ final class ChatSessionSnapshot {
     resources: resources,
     worldbookTiming: worldbookTiming,
     worldbookSettings: worldbookSettings,
+    group: clearGroup ? null : group ?? this.group,
     pluginGrants: pluginGrants,
     pluginGenerationMode: pluginGenerationMode ?? this.pluginGenerationMode,
     turns: turns ?? this.turns,

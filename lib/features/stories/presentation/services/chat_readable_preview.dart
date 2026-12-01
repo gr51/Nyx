@@ -2,6 +2,8 @@
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
 
+import '../../domain/variables/reply_variable_projection.dart';
+
 const embeddedCardText = '内嵌卡片 · 可在消息菜单查看原文';
 
 final _documentStart = RegExp(
@@ -116,7 +118,7 @@ String _readableCharacterCardText(String source, String replacement) {
 }
 
 final _control = RegExp(
-  r'<(character_init|UpdateVariable)\b[^>]*>[\s\S]*?(?:</\1\s*>|$)',
+  r'<character_init\b[^>]*>[\s\S]*?(?:</character_init\s*>|$)',
   caseSensitive: false,
 );
 final _markers = RegExp(
@@ -133,7 +135,9 @@ String readableChatHistoryPreview(String source) {
   if (source.isEmpty) return '';
   final truncated = source.length > 4096;
   final prefix = truncated ? source.substring(0, 4096) : source;
-  final cleaned = prefix.replaceAll(_comment, ' ').replaceAll(_control, ' ');
+  final cleaned = ReplyVariableProjection.stripDirectives(
+    prefix.replaceAll(_comment, ' ').replaceAll(_control, ' '),
+  );
   if (_documentStart.hasMatch(cleaned)) return '内嵌卡片';
   final block = _cardFences(cleaned, truncated: truncated).firstOrNull;
   // 摘要在首个卡片处止步；卡片后的剧情仍保留在聊天正文里。

@@ -2,7 +2,8 @@
 import 'dart:math' as math;
 
 import 'package:nyx/domain/models/sampling_parameters.dart';
-import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
@@ -22,7 +23,7 @@ import '../models/chat_message_stream.dart';
 import '../models/chat_routing.dart';
 import '../models/chat_session.dart';
 import '../repositories/chat_generation_repository.dart';
-import '../variables/mvu_patch_engine.dart';
+import '../variables/reply_variable_projection.dart';
 import 'chat_generation_prompt_planner.dart';
 import 'chat_generation_service.dart';
 import 'chat_request_byte_estimator.dart';
@@ -56,7 +57,7 @@ final class ChatMessageTranslation {
       final text = record.id == stream.openingMessageId
           ? session.openingText
           : record.role == ChatMessageRole.assistant
-          ? MvuPatchEngine.stripMvuBlocks(record.mes)
+          ? ReplyVariableProjection.stripDirectives(record.mes)
           : record.mes;
       if (text.trim().isEmpty) continue;
       ids.add(record.id);
@@ -144,13 +145,17 @@ final class ChatMessageTranslation {
       if (estimateChatRequestBytes(messages) > byteLimit) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }
+      final counter = chatTokenCounter(
+        allocation.plan.candidates.first.worldbookTokenizer,
+      );
       final replyTokens = _replyTokens(
-        promptTokens: estimateRequestTokens(
+        promptTokens: countRequestTokens(
           messages.map((message) => message.content),
-        ),
+          counter: counter,
+        ).total.value,
         sourceTokens: _sources.fold(
           0,
-          (sum, text) => sum + estimateTokens(text),
+          (sum, text) => sum + counter.count(text).value,
         ),
         contextTokens: configuration.contextTokens,
       );

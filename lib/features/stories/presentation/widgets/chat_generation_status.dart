@@ -37,6 +37,7 @@ class ChatGenerationStatus extends StatelessWidget {
       ChatFailureKind.emptyResponse => '模型没有返回文字。重试或更换模型。',
       ChatFailureKind.unsupportedResponse => '模型返回了暂不支持的内容。选择支持文字对话的模型。',
       ChatFailureKind.invalidResponse => '接口返回格式不兼容。检查接口地址或更换模型。',
+      ChatFailureKind.imageTooLarge => '图片过大',
       ChatFailureKind.requestTooLarge => '角色资料或对话过长。请缩短输入、精简角色资料，或新建对话。',
       ChatFailureKind.responseTooLarge => '回复超过大小限制。修改输入，要求简短回复后发送。',
       ChatFailureKind.length => '回复达到长度上限。修改输入，要求简短回复后发送。',

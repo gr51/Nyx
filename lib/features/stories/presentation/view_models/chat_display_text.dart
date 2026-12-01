@@ -12,7 +12,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart'
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
-import '../../domain/variables/mvu_patch_engine.dart';
+import '../../domain/variables/reply_variable_projection.dart';
 
 /// One message as the conversation holds it. A reply still being written is
 /// not [settled]: the rules that rewrite it for keeping have yet to run.
@@ -221,15 +221,13 @@ final class ChatDisplayText extends ChangeNotifier {
             (shown.raw == raw || (!shown.settled && raw.startsWith(shown.raw)))
         ? shown.text
         : raw;
-    return _stripMvuIfPresent(candidate);
+    return _stripDirectives(candidate);
   }
 
-  static String _stripMvuIfPresent(String text) {
-    if (!text.contains('<') ||
-        !text.toLowerCase().contains('<updatevariable>')) {
-      return text;
-    }
-    return MvuPatchEngine.stripMvuBlocks(text);
+  /// 指令块的识别与剥离由插件提供；没有安装实现时原样返回。
+  static String _stripDirectives(String text) {
+    if (!text.contains('<')) return text;
+    return ReplyVariableProjection.stripDirectives(text);
   }
 
   /// The separate, transient reasoning projection; it never joins reply text.

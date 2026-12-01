@@ -19,6 +19,8 @@ class CurrentSessionDrawer extends StatelessWidget {
     this.onNavigateAfterClose,
     this.onUseGlobalModel,
     this.onOpenPersona,
+    this.onOpenGroup,
+    this.groupSummary = '添加群聊成员',
     this.onOpenSessionNote,
     this.onOpenSessionMemory,
     this.onOpenBookmarks,
@@ -64,6 +66,8 @@ class CurrentSessionDrawer extends StatelessWidget {
 
   /// Null where personas are not available; the entry is then hidden.
   final VoidCallback? onOpenPersona;
+  final VoidCallback? onOpenGroup;
+  final String groupSummary;
   final VoidCallback? onOpenSessionNote;
   final VoidCallback? onOpenSessionMemory;
   final VoidCallback? onOpenBookmarks;
@@ -176,6 +180,16 @@ class CurrentSessionDrawer extends StatelessWidget {
                           title: '人设',
                           trailingValue: personaLabel,
                           trailingNote: followsDefaultPersona ? null : '仅此会话',
+                          onTap: hasSession && canChangeModel
+                              ? _afterClose(context, open)
+                              : null,
+                        ),
+                      if (onOpenGroup case final open?)
+                        _DrawerEntryTile(
+                          tileKey: const Key('current-session-group'),
+                          icon: Icons.group_outlined,
+                          title: '群聊成员',
+                          trailingValue: groupSummary,
                           onTap: hasSession && canChangeModel
                               ? _afterClose(context, open)
                               : null,

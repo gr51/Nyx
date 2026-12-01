@@ -11,10 +11,11 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_image_attachment.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_session_note.dart';
 import '../models/chat_turn.dart';
-import '../variables/mvu_patch_engine.dart';
+import '../variables/reply_variable_projection.dart';
 
 /// Where notes without an order of their own are sorted at a depth.
 const defaultNoteOrder = 100;
@@ -54,13 +55,17 @@ List<ChatMessage> buildChatHistory({
       final content = record.id == messageStream.openingMessageId
           ? opening
           : record.role == ChatMessageRole.assistant
-          ? MvuPatchEngine.stripMvuBlocks(record.mes)
+          ? ReplyVariableProjection.stripDirectives(record.mes)
           : record.mes;
-      if (content.isNotEmpty) {
-        history.add(ChatMessage(role: record.role, content: content));
+      final images = ChatImageAttachment.fromExtra(record.extra);
+      if (content.isNotEmpty || images.isNotEmpty) {
+        history.add(ChatMessage(role: record.role, content: content, images: images));
       }
     }
-    history.add(ChatMessage(role: ChatMessageRole.user, content: pending.userText));
+    final userRecord = target?.userMessageId == null ? null : messageStream.messages
+        .where((m) => m.id == target!.userMessageId).firstOrNull;
+    history.add(ChatMessage(role: ChatMessageRole.user, content: pending.userText,
+      images: userRecord == null ? const [] : ChatImageAttachment.fromExtra(userRecord.extra)));
     return history;
   }
   final history = <ChatMessage>[
@@ -76,7 +81,7 @@ List<ChatMessage> buildChatHistory({
       );
     }
     if (turn.assistantVisibility.includedInHistory) {
-      final text = MvuPatchEngine.stripMvuBlocks(turn.assistantText);
+      final text = ReplyVariableProjection.stripDirectives(turn.assistantText);
       if (text.isNotEmpty) {
         history.add(
           ChatMessage(role: ChatMessageRole.assistant, content: text),

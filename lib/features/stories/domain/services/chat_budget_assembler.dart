@@ -1,7 +1,7 @@
 // 按上下文词元和传输字节预算装配预设请求，依次裁剪示例对话和较早历史，保留核心提示与当前消息。
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
-import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -12,6 +12,7 @@ import '../models/chat_message.dart';
 import '../models/chat_request_budget.dart';
 import '../models/chat_session_note.dart';
 import 'chat_preset_assembler.dart';
+import 'chat_image_token_estimator.dart';
 import 'chat_prompt_parts.dart';
 import 'chat_request_byte_estimator.dart';
 
@@ -41,11 +42,19 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   MacroVariableResolver? variables,
   List<ChatMessage> trailing = const [],
   bool throwOnExceeded = true,
+  TextTokenCounter counter = const EstimatedTextTokenCounter(),
+  String imageModelId = '',
 }) {
   final promptTokenLimit = budget.promptTokens;
   final byteLimit = budget.maxRequestBytes;
   final hasTokenLimit = promptTokenLimit != null;
   final hasByteLimit = byteLimit != null;
+
+  RequestTokenCount count(List<ChatMessage> messages) => countChatMessageTokens(
+    messages,
+    imageModelId: imageModelId,
+    counter: counter,
+  );
 
   bool fits(List<ChatMessage> messages, int tokens) {
     if (hasTokenLimit && tokens > promptTokenLimit) return false;
@@ -87,11 +96,13 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
 
   // Fast path: try the full unpruned request first.
   final full = build(history);
-  final fullTokens = estimateRequestTokens(full.map((m) => m.content));
-  if ((!hasTokenLimit && !hasByteLimit) || fits(full, fullTokens)) {
+  final fullTokens = count(full);
+  if ((!hasTokenLimit && !hasByteLimit) || fits(full, fullTokens.total.value)) {
     return ChatAssembledRequest(
       messages: full,
-      estimatedTokens: fullTokens,
+      estimatedTokens: fullTokens.total.value,
+      contentTokens: fullTokens.content.value,
+      contentTokensExact: fullTokens.content.isExact,
       keptHistoryMessages: history.length,
       droppedHistoryMessages: 0,
       droppedExampleBlocks: 0,
@@ -113,11 +124,13 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   if (totalExamples > 0) {
     for (var keep = totalExamples - 1; keep >= 0; keep--) {
       final candidate = buildWith(keepExamples: keep, dropHistory: 0);
-      final tokens = estimateRequestTokens(candidate.map((m) => m.content));
-      if (fits(candidate, tokens)) {
+      final tokens = count(candidate);
+      if (fits(candidate, tokens.total.value)) {
         return ChatAssembledRequest(
           messages: candidate,
-          estimatedTokens: tokens,
+          estimatedTokens: tokens.total.value,
+          contentTokens: tokens.content.value,
+          contentTokensExact: tokens.content.isExact,
           keptHistoryMessages: history.length,
           droppedHistoryMessages: 0,
           droppedExampleBlocks: totalExamples - keep,
@@ -132,8 +145,8 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   final maxDroppable = history.length > 1 ? history.length - 1 : 0;
   if (maxDroppable > 0) {
     final minimal = buildWith(keepExamples: 0, dropHistory: maxDroppable);
-    final minimalTokens = estimateRequestTokens(minimal.map((m) => m.content));
-    if (fits(minimal, minimalTokens)) {
+    final minimalTokens = count(minimal);
+    if (fits(minimal, minimalTokens.total.value)) {
       var low = 1;
       var high = maxDroppable;
       var bestDrop = maxDroppable;
@@ -142,8 +155,8 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
       while (low <= high) {
         final mid = (low + high) >> 1;
         final candidate = buildWith(keepExamples: 0, dropHistory: mid);
-        final tokens = estimateRequestTokens(candidate.map((m) => m.content));
-        if (fits(candidate, tokens)) {
+        final tokens = count(candidate);
+        if (fits(candidate, tokens.total.value)) {
           bestDrop = mid;
           bestMessages = candidate;
           bestTokens = tokens;
@@ -154,7 +167,9 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
       }
       return ChatAssembledRequest(
         messages: bestMessages,
-        estimatedTokens: bestTokens,
+        estimatedTokens: bestTokens.total.value,
+        contentTokens: bestTokens.content.value,
+        contentTokensExact: bestTokens.content.isExact,
         keptHistoryMessages: history.length - bestDrop,
         droppedHistoryMessages: bestDrop,
         droppedExampleBlocks: totalExamples,
@@ -163,7 +178,9 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
     }
     final exceeded = ChatAssembledRequest(
       messages: minimal,
-      estimatedTokens: minimalTokens,
+      estimatedTokens: minimalTokens.total.value,
+      contentTokens: minimalTokens.content.value,
+      contentTokensExact: minimalTokens.content.isExact,
       keptHistoryMessages: history.length - maxDroppable,
       droppedHistoryMessages: maxDroppable,
       droppedExampleBlocks: totalExamples,
@@ -179,10 +196,12 @@ ChatAssembledRequest assembleBudgetedPresetRequest({
   final minimal = totalExamples > 0
       ? buildWith(keepExamples: 0, dropHistory: 0)
       : full;
-  final minimalTokens = estimateRequestTokens(minimal.map((m) => m.content));
+  final minimalTokens = count(minimal);
   final exceeded = ChatAssembledRequest(
     messages: minimal,
-    estimatedTokens: minimalTokens,
+    estimatedTokens: minimalTokens.total.value,
+    contentTokens: minimalTokens.content.value,
+    contentTokensExact: minimalTokens.content.isExact,
     keptHistoryMessages: history.length,
     droppedHistoryMessages: 0,
     droppedExampleBlocks: totalExamples,

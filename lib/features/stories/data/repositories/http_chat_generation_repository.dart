@@ -21,6 +21,8 @@ import '../../domain/repositories/chat_generation_repository.dart';
 import '../../domain/services/chat_reasoning_splitter.dart';
 import '../../domain/services/chat_usage_purpose.dart';
 import '../services/chat_completion_json_parser.dart';
+import '../../domain/repositories/chat_image_repository.dart';
+import 'local_chat_image_repository.dart';
 import '../services/chat_completion_sse_parser.dart';
 import '../services/chat_response_usage.dart';
 import '../services/native_chat_protocol_codec.dart';
@@ -39,6 +41,7 @@ final class HttpChatGenerationRepository
     HttpClientFactory? clientFactory,
     StreamingHttpTransport Function()? transportFactory,
     this.usageStatsRepository,
+    this.images = const LocalChatImageRepository(),
     this.headerTimeout = const Duration(seconds: 90),
     this.startTimeout = const Duration(minutes: 5),
     this.idleTimeout = const Duration(seconds: 90),
@@ -69,6 +72,7 @@ final class HttpChatGenerationRepository
   final HttpClientFactory? _clientFactory;
   final StreamingHttpTransport Function()? _transportFactory;
   final UsageStatsRepository? usageStatsRepository;
+  final ChatImageRepository images;
   final Duration headerTimeout;
   final Duration startTimeout;
   final Duration idleTimeout;
@@ -204,7 +208,20 @@ final class _HttpChatGeneration implements ChatGeneration {
       if (messages == null) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }
-      final bytes = _encodeRequest(connection, messages);
+      var prepared = messages;
+      if (messages.any((m) => m.images.isNotEmpty)) {
+        prepared = await _settings.images.fitRequest(messages, fits: (candidate) {
+          if (_stopped) throw const ChatFailure(ChatFailureKind.interrupted);
+          try {
+            return _encodeRequest(connection, candidate).length <= _settings.maxRequestBytes;
+          } on ChatFailure catch (e) {
+            if (e.kind != ChatFailureKind.requestTooLarge) rethrow;
+            return false;
+          }
+        });
+        if (_stopped) return;
+      }
+      final bytes = _encodeRequest(connection, prepared);
       final url = NativeChatProtocolCodec.endpoint(connection, stream: true);
       _pluginLease = _pluginScope?.acquire();
       final transport =
@@ -365,7 +382,7 @@ final class _HttpChatGeneration implements ChatGeneration {
     for (var i = 0; i < messages.length; i++) {
       if (i > 0) sink.add(const [44]);
       final message = messages[i];
-      json({'role': message.role.value, 'content': message.content});
+      json({'role': message.role.value, 'content': message.openAiContent});
     }
     sink.add(utf8.encode('],"stream":true'));
     if (_usage != null && !connection.extraBody.containsKey('stream_options')) {

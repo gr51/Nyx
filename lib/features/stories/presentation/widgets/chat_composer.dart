@@ -13,6 +13,7 @@ import 'package:nyx/features/speech_input/presentation/widgets/speech_input_butt
 
 import '../view_models/chat_input_state.dart';
 import 'chat_send_key_scope.dart';
+import 'chat_image_strip.dart';
 
 /// 将会话快照缩减为输入权限，草稿和菜单变化不触发整块输入区重建。
 class ChatInputStateBuilder extends StatefulWidget {
@@ -110,7 +111,7 @@ class _ChatComposerState extends State<ChatComposer> {
 
   void _submit() {
     final text = widget.controller.text.trim();
-    if (text.isEmpty || !_canSend) return;
+    if ((text.isEmpty && !ChatImageDraftScope.hasImages(context)) || !_canSend) return;
     if (widget.onSubmit != null) {
       widget.onSubmit!(
         text,
@@ -215,6 +216,7 @@ class _ChatComposerState extends State<ChatComposer> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const PluginSlotHost(slot: PluginSlotId.composerSuggestions),
+              const ChatDraftImageStrip(),
               if (toolbar)
                 DecoratedBox(
                   decoration: BoxDecoration(
@@ -304,7 +306,7 @@ class _ChatComposerState extends State<ChatComposer> {
                               : (canSend ? '发送' : '发送（暂不可用）'),
                           onPressed:
                               onStop ??
-                              (canSend && draft.text.trim().isNotEmpty
+                              (canSend && (draft.text.trim().isNotEmpty || ChatImageDraftScope.hasImages(context))
                                   ? _submit
                                   : null),
                           background: colors.primary,

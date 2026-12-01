@@ -18,6 +18,7 @@ enum ChatFailureKind {
   emptyResponse,
   unsupportedResponse,
   requestTooLarge,
+  imageTooLarge,
   responseTooLarge,
   length,
   contentFilter,

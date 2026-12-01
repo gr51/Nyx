@@ -62,7 +62,7 @@ abstract final class NativeChatProtocolCodec {
           'model': connection.modelId,
           'messages': [
             for (final m in messages)
-              {'role': m.role.value, 'content': m.content},
+              {'role': m.role.value, 'content': m.openAiContent},
           ],
           'stream': true,
         });
@@ -88,7 +88,13 @@ abstract final class NativeChatProtocolCodec {
                 'role': m.role == ChatMessageRole.assistant
                     ? 'assistant'
                     : 'user',
-                'content': m.content,
+                'content': m.images.isEmpty ? m.content : [
+                  if (m.content.isNotEmpty) {'type': 'text', 'text': m.content},
+                  for (final image in m.images) {
+                    'type': 'image',
+                    'source': {'type': 'base64', 'media_type': 'image/jpeg', 'data': image.base64},
+                  },
+                ],
               },
           ],
           'stream': true,
@@ -123,7 +129,9 @@ abstract final class NativeChatProtocolCodec {
               {
                 'role': m.role == ChatMessageRole.assistant ? 'model' : 'user',
                 'parts': [
-                  {'text': m.content},
+                  if (m.content.isNotEmpty || m.images.isEmpty) {'text': m.content},
+                  for (final image in m.images)
+                    {'inline_data': {'mime_type': 'image/jpeg', 'data': image.base64}},
                 ],
               },
           ],

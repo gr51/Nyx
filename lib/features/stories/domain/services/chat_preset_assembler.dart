@@ -11,6 +11,7 @@ import 'package:nyx/features/library/domain/services/character_macros.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
 import '../models/chat_message.dart';
+import '../models/chat_image_attachment.dart';
 import '../models/chat_character_overrides.dart';
 import '../models/chat_session_note.dart';
 import 'chat_prompt_parts.dart';
@@ -165,7 +166,7 @@ PreparedPresetRequest preparePresetRequest({
             exampleParts.add((
               role: messageRole(prompt.role),
               text: heading.isEmpty ? block : '$heading\n$block',
-              joins: false,
+              joins: false, images: const [],
             ));
           }
         }
@@ -180,7 +181,7 @@ PreparedPresetRequest preparePresetRequest({
             text: text,
           ));
         } else {
-          parts.add((role: messageRole(prompt.role), text: text, joins: true));
+          parts.add((role: messageRole(prompt.role), text: text, joins: true, images: const []));
         }
     }
   }
@@ -212,11 +213,11 @@ PreparedPresetRequest preparePresetRequest({
         ...leading,
         // 外部贡献已经完成格式化，不能再次执行宏或模板。
         if (extraSystemText != null && extraSystemText.trim().isNotEmpty)
-          (role: ChatMessageRole.system, text: extraSystemText, joins: true),
+          (role: ChatMessageRole.system, text: extraSystemText, joins: true, images: const []),
         if (newChat.isNotEmpty)
-          (role: ChatMessageRole.system, text: newChat, joins: false),
+          (role: ChatMessageRole.system, text: newChat, joins: false, images: const []),
         for (final message in injectAtDepth(candidateHistory, notes))
-          (role: message.role, text: message.content, joins: true),
+          (role: message.role, text: message.content, joins: true, images: message.images),
         ...trailing,
       ];
       return List.unmodifiable(
@@ -235,7 +236,7 @@ typedef PreparedPresetRequest = ({
 Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {
   StringBuffer? pending;
   for (final part in parts) {
-    if (part.role == ChatMessageRole.system && part.joins) {
+    if (part.role == ChatMessageRole.system && part.joins && part.images.isEmpty) {
       if (pending == null) {
         pending = StringBuffer(part.text);
       } else {
@@ -263,8 +264,8 @@ Iterable<ChatMessage> _squashed(List<_Part> parts) sync* {
 }
 
 ChatMessage _message(_Part part) =>
-    ChatMessage(role: part.role, content: part.text);
+    ChatMessage(role: part.role, content: part.text, images: part.images);
 
 /// A message to send. [joins] tells whether squashing may merge it with a
 /// neighbouring system message.
-typedef _Part = ({ChatMessageRole role, String text, bool joins});
+typedef _Part = ({ChatMessageRole role, String text, bool joins, List<ChatImageAttachment> images});

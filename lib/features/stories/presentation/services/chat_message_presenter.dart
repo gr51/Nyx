@@ -4,9 +4,12 @@ import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_message_part.dart';
+import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/models/chat_bookmark.dart';
 import '../view_models/chat_message_target.dart';
 import '../view_models/chat_bookmarks_view_model.dart';
+import '../../domain/models/chat_group.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
 import '../../domain/models/chat_message_stream.dart';
@@ -22,6 +25,8 @@ List<Widget> presentChatMessages({
   /// unlinked rows (narrator, system, script-inserted) become their own bubble
   /// at their stored position instead of disappearing.
   List<ChatMessageStreamEntry>? entries,
+  /// 群聊成员；用于按消息记录的发言者 id 显示名字和头像。
+  ChatGroup? group,
   List<Widget> fixtures = const [],
   ChatDisplayText? display,
   String? sessionId,
@@ -41,16 +46,21 @@ List<Widget> presentChatMessages({
       display == null || sessionId == null
       ? text
       : display.of(key(sessionId), text);
+  ChatGroupMember? memberOf(ChatMessageRecord record) =>
+      group?.member(ChatGroupSpeaker.of(record));
   ChatDialogueMessage message({
     required Key key,
     required String body,
     required bool isUser,
     required ChatMessagePart part,
     required ChatMessageVisibility visibility,
+    List<ChatImageAttachment> images = const [],
     String? turnId,
     String? sourceRecordId,
     String? compatibilityKey,
     String? speaker,
+    String? speakerPortraitPath,
+    ChatGroupMember? speakerMember,
     String? statusLabel,
     ChatTurn? replyTurn,
     Widget? greetingControls,
@@ -73,7 +83,14 @@ List<Widget> presentChatMessages({
       }
     }
 
-    final portraitPath = isUser ? null : character?.portraitPath;
+    // 群聊按消息上的发言者取成员名字与头像；单角色会话沿用角色卡。
+    final memberName = speakerMember?.name.trim();
+    final resolvedSpeaker = isUser
+        ? null
+        : (memberName != null && memberName.isNotEmpty ? memberName : speaker);
+    final portraitPath = isUser
+        ? null
+        : speakerPortraitPath ?? character?.portraitPath;
     final bookmark = sessionId == null
         ? null
         : ChatBookmark(sessionId: sessionId, part: part, turnId: turnId);
@@ -81,6 +98,7 @@ List<Widget> presentChatMessages({
     return ChatDialogueMessage(
       key: key,
       body: body,
+      images: images.isNotEmpty ? images : ChatImageAttachment.fromExtra(target?.record?.extra ?? const {}),
       isUser: isUser,
       sourceMessageId: isUser ? null : turnId,
       sourceRecordId: sourceRecordId ?? target?.record?.id,
@@ -91,7 +109,7 @@ List<Widget> presentChatMessages({
           (turnId == null
               ? ChatDisplayText.openingKey(sessionId)
               : ChatDisplayText.replyKey(sessionId, turnId)),
-      speaker: speaker,
+      speaker: resolvedSpeaker,
       portrait: portraitPath == null ? null : localImageProvider(portraitPath),
       isStreaming: isStreaming,
       hasInlineCardSlot:
@@ -291,6 +309,7 @@ List<Widget> presentChatMessages({
                 ChatMessageVisibility.deleted)
               message(
                 key: ValueKey('user:${link.state.id}'),
+                images: ChatImageAttachment.fromExtra(entry.record.extra),
                 part: ChatMessagePart.user,
                 turnId: link.state.id,
                 visibility:
@@ -315,6 +334,8 @@ List<Widget> presentChatMessages({
                 turnId: turn.id,
                 visibility: turn.assistantVisibility,
                 speaker: character?.name,
+                speakerMember: memberOf(entry.record),
+                speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
                 replyTurn: turn,
                 isLatest: identical(turn, lastTurn),
                 body: shown(
@@ -343,6 +364,7 @@ List<Widget> presentChatMessages({
         else
           message(
             key: ValueKey('row:${entry.record.id}'),
+            images: ChatImageAttachment.fromExtra(entry.record.extra),
             part: ChatMessagePart.assistant,
             compatibilityKey: sessionId == null
                 ? null
@@ -353,6 +375,8 @@ List<Widget> presentChatMessages({
             speaker: entry.record.role.value == 'user'
                 ? null
                 : entry.record.name,
+            speakerMember: memberOf(entry.record),
+            speakerPortraitPath: memberOf(entry.record)?.character.portraitPath,
             body: shown(
               (id) => ChatDisplayText.rowKey(id, entry.record.id),
               entry.record.mes,

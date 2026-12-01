@@ -8,10 +8,12 @@ class ChatPreferencesScope extends InheritedWidget {
     super.key,
     required this.immersiveMode,
     required this.confirmations,
+    this.characterExpressions = defaultCharacterExpressions,
     required super.child,
   });
 
   final bool immersiveMode;
+  final bool characterExpressions;
   final ChatConfirmationSettings confirmations;
 
   static ({bool immersiveMode, ChatConfirmationSettings confirmations}) of(
@@ -31,8 +33,13 @@ class ChatPreferencesScope extends InheritedWidget {
   static bool immersiveModeOf(BuildContext context) =>
       of(context).immersiveMode;
 
+  static bool characterExpressionsOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatPreferencesScope>()
+          ?.characterExpressions ?? defaultCharacterExpressions;
+
   @override
   bool updateShouldNotify(ChatPreferencesScope oldWidget) =>
       immersiveMode != oldWidget.immersiveMode ||
+      characterExpressions != oldWidget.characterExpressions ||
       confirmations != oldWidget.confirmations;
 }

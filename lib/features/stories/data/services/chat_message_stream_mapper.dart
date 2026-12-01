@@ -129,7 +129,8 @@ abstract final class _StreamMapper {
         }
         final legacy = ChatSessionMapper._readTurn({
           ...entry, 'userText': userText, 'assistantText': assistant.mes,
-        }, 15, assistantOnly: userId == null);
+        }, 15, assistantOnly: userId == null,
+          hasAttachments: user != null && ChatImageAttachment.fromExtra(user.extra).isNotEmpty);
         turnState = ChatTurn.withReplies(
           id: legacy.id,
           userText: legacy.userText,

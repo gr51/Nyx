@@ -162,6 +162,7 @@ ChatSessionSnapshot? forkChatSession(
     appearanceOverrides: source.appearanceOverrides,
     resources: source.resources,
     worldbookSettings: source.worldbookSettings,
+    group: source.group,
     pluginGenerationMode: source.pluginGenerationMode,
     worldbookTiming: timing == null
         ? null

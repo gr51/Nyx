@@ -5,8 +5,12 @@ import 'dart:typed_data';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_depth_prompt.dart';
+import 'package:nyx/features/library/domain/models/character_expression.dart';
+import 'package:nyx/features/library/data/services/character_offline_assets.dart';
 
 import '../../domain/models/chat_failure.dart';
+import '../../domain/models/chat_image_attachment.dart';
+import '../../domain/models/chat_group.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
@@ -138,33 +142,9 @@ abstract final class ChatSessionMapper {
       ChatAutoSummaryMapper.key: ?ChatAutoSummaryMapper.encode(value.autoSummary),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
-      'character': <String, Object?>{
-        'id': value.character.id,
-        'name': value.character.name,
-        'description': value.character.description,
-        'personality': value.character.personality,
-        'scenario': value.character.scenario,
-        'tags': value.character.tags,
-        'openingMessage': value.character.openingMessage,
-        'format': value.character.format.name,
-        'hasLorebook': value.character.hasLorebook,
-        if (value.character.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
-        if (value.character.runtimeProtocol !=
-            CharacterCardRuntimeProtocol.nyxNative)
-          'runtimeProtocol': value.character.runtimeProtocol.name,
-        'systemPrompt': value.character.systemPrompt,
-        'postHistoryInstructions': value.character.postHistoryInstructions,
-        'messageExample': value.character.messageExample,
-        'alternateGreetings': value.character.alternateGreetings,
-        'depthPrompt': switch (value.character.depthPrompt) {
-          null => null,
-          final note => <String, Object?>{
-            'prompt': note.prompt,
-            'depth': note.depth,
-            'role': note.role.name,
-          },
-        },
-      },
+      // 群聊标记：存在 group 键即群聊；单角色会话不写入，旧存档按单角色读取。
+      if (value.group case final group?) 'group': _groupDocument(group),
+      'character': _characterDocument(value.character),
       // The rendered greeting and the original character template are distinct.
       'draft': value.draft,
       'restoredTurnId': value.restoredTurnId,
@@ -239,6 +219,8 @@ abstract final class ChatSessionMapper {
       // 自动摘要默认关闭时不写入，旧文档与新文档共用同一版本号。
       if (version >= 21 && value.containsKey(ChatAutoSummaryMapper.key))
         ChatAutoSummaryMapper.key,
+      // 群聊与自动摘要一样按需写入；缺少该键的旧文档仍是单角色会话。
+      if (version >= 21 && value.containsKey('group')) 'group',
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -253,6 +235,7 @@ abstract final class ChatSessionMapper {
       _invalid();
     }
     final character = _character(root['character'], version);
+    final group = _group(root['group']);
     final personaId = root['personaId'];
     if (personaId != null &&
         (personaId is! String ||
@@ -335,6 +318,7 @@ abstract final class ChatSessionMapper {
           ? ChatAutoSummaryMapper.read(root[ChatAutoSummaryMapper.key])
           : const ChatAutoSummary(),
       character: character,
+      group: group,
       opening: opening,
       openingVisibility: openingVisibility,
       createdAt: created,
@@ -432,6 +416,7 @@ abstract final class ChatSessionMapper {
     Map<String, Object?> entry,
     int version, {
     bool assistantOnly = false,
+    bool hasAttachments = false,
   }) {
     final id = _text(entry, 'id', 160, nonempty: true);
     if (_turnId.stringMatch(id) != id) {
@@ -447,7 +432,7 @@ abstract final class ChatSessionMapper {
       entry,
       'userText',
       maxUserText,
-      nonempty: userVisibility != ChatMessageVisibility.deleted,
+      nonempty: userVisibility != ChatMessageVisibility.deleted && !hasAttachments,
     );
     final reply = _reply(entry, version, assistantVisibility);
     if ((userVisibility == ChatMessageVisibility.deleted && user.isNotEmpty) ||
@@ -472,6 +457,93 @@ abstract final class ChatSessionMapper {
     );
   }
 
+  /// 角色卡写入文档的形状；会话主角色与群聊成员共用。
+  static Map<String, Object?> _characterDocument(CharacterCard value) => {
+    'id': value.id,
+    'name': value.name,
+    'description': value.description,
+    'personality': value.personality,
+    'scenario': value.scenario,
+    'tags': value.tags,
+    'openingMessage': value.openingMessage,
+    'format': value.format.name,
+    'hasLorebook': value.hasLorebook,
+    if (value.hasEmbeddedScripts) 'hasEmbeddedScripts': true,
+    if (value.runtimeProtocol != CharacterCardRuntimeProtocol.nyxNative)
+      'runtimeProtocol': value.runtimeProtocol.name,
+    'systemPrompt': value.systemPrompt,
+    'postHistoryInstructions': value.postHistoryInstructions,
+    'messageExample': value.messageExample,
+    'alternateGreetings': value.alternateGreetings,
+    // 表情映射只保存标签与逻辑素材路径；图片字节留在离线素材侧车。
+    if (value.expressionSprites.isNotEmpty)
+      'expressionSprites': value.expressionSprites,
+    'depthPrompt': switch (value.depthPrompt) {
+      null => null,
+      final note => <String, Object?>{
+        'prompt': note.prompt,
+        'depth': note.depth,
+        'role': note.role.name,
+      },
+    },
+  };
+
+  /// 群聊成员与轮转模式；成员保存完整卡片快照，角色卡被删也能继续读取。
+  static Map<String, Object?> _groupDocument(ChatGroup group) => {
+    'turnMode': group.turnMode.storageValue,
+    'manualSpeakerId': group.manualSpeakerId,
+    'members': [
+      for (final member in group.members)
+        {
+          'character': _characterDocument(member.character),
+          'muted': member.muted,
+          'trigger': member.trigger,
+        },
+    ],
+  };
+
+  static ChatGroup? _group(Object? value) {
+    if (value == null) return null;
+    final fields = _object(value, const {'turnMode', 'manualSpeakerId', 'members'});
+    final turnMode = fields['turnMode'];
+    final mode = ChatGroupTurnMode.values
+        .where((item) => item.storageValue == turnMode)
+        .firstOrNull;
+    final members = _StreamMapper._list(
+      fields['members'],
+      ChatGroup.maxMembers,
+    );
+    final manual = fields['manualSpeakerId'];
+    if (mode == null || members.isEmpty || (manual != null && manual is! String)) {
+      _invalid();
+    }
+    final parsed = <ChatGroupMember>[];
+    for (final raw in members) {
+      final entry = _object(raw, const {'character', 'muted', 'trigger'});
+      final muted = entry['muted'];
+      final trigger = entry['trigger'];
+      if (muted is! bool || trigger is! bool) {
+        _invalid();
+      }
+      parsed.add(
+        ChatGroupMember(
+          character: _character(entry['character'], currentVersion),
+          muted: muted,
+          trigger: trigger,
+        ),
+      );
+    }
+    try {
+      return ChatGroup(
+        members: parsed,
+        turnMode: mode,
+        manualSpeakerId: manual as String?,
+      );
+    } on ArgumentError {
+      _invalid();
+    }
+  }
+
   static CharacterCard _character(Object? value, int version) {
     final prompts = version >= 6;
     // v17 adds the sparse script hint; v18 adds explicit runtime protocol.
@@ -481,10 +553,14 @@ abstract final class ChatSessionMapper {
     final hasRuntimeProtocol = version >= 18 &&
         value is Map<String, Object?> &&
         value.containsKey('runtimeProtocol');
+    // 表情映射按需写入；旧快照没有该键时保持空映射。
+    final hasExpressions = value is Map<String, Object?> &&
+        value.containsKey('expressionSprites');
     final fields = _object(value, {
       ..._characterKeys,
       if (hasScriptFlag) 'hasEmbeddedScripts',
       if (hasRuntimeProtocol) 'runtimeProtocol',
+      if (hasExpressions) 'expressionSprites',
       if (prompts) ..._promptCharacterKeys,
     });
     final tags = fields['tags'];
@@ -551,7 +627,26 @@ abstract final class ChatSessionMapper {
       messageExample: prompt('messageExample'),
       alternateGreetings: List<String>.unmodifiable(greetings.cast<String>()),
       depthPrompt: prompts ? _depthPrompt(fields['depthPrompt']) : null,
+      expressionSprites: hasExpressions
+          ? _expressionSprites(fields['expressionSprites'])
+          : const {},
     );
+  }
+
+  static CharacterExpressionSprites _expressionSprites(Object? value) {
+    if (value is! Map<String, Object?>) _invalid();
+    if (value.length > CharacterOfflineAssetSelection.maxEntries) _tooLarge();
+    final result = <String, String>{};
+    for (final entry in value.entries) {
+      final path = entry.value;
+      if (normalizeCharacterExpression(entry.key) != entry.key ||
+          path is! String ||
+          !isCharacterOfflineAssetPath(path)) {
+        _invalid();
+      }
+      result[entry.key] = path;
+    }
+    return Map.unmodifiable(result);
   }
 
   static CharacterDepthPrompt? _depthPrompt(Object? value) {

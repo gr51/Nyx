@@ -42,6 +42,8 @@ import '../services/nyx_card_native_plugin_adapter.dart';
 
 import '../widgets/chat_plugin_panels.dart';
 
+import '../../domain/models/chat_group.dart';
+import 'chat_group_settings_page.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_resource_selection.dart';
@@ -86,6 +88,7 @@ import '../view_models/chat_providers.dart';
 import '../widgets/chat_action_sheet.dart';
 import '../widgets/chat_batch_action_bar.dart';
 import '../widgets/chat_compatibility_surface.dart';
+import '../widgets/chat_script_buttons_bar.dart';
 import '../widgets/chat_conversation.dart';
 import '../widgets/chat_preferences_scope.dart';
 import '../widgets/chat_dialogue_message.dart';
@@ -93,13 +96,22 @@ import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_greeting_picker.dart';
 import '../widgets/chat_header.dart';
 import '../widgets/chat_history_drawer.dart';
+import '../widgets/chat_group_speaker_bar.dart';
 import '../widgets/chat_message_editor.dart';
 import '../widgets/chat_session_status.dart';
 import '../widgets/chat_session_actions.dart';
 import '../widgets/current_session_drawer.dart';
 import '../widgets/chat_prompt_preview_sheet.dart';
+import '../widgets/chat_image_strip.dart';
+import '../../domain/models/chat_image_attachment.dart';
+import '../../domain/models/chat_failure.dart';
+import '../../domain/repositories/chat_image_repository.dart';
+import '../../data/repositories/local_chat_image_repository.dart';
+import 'package:nyx/core/platform/local_document_port.dart';
+import 'package:nyx/core/platform/android_local_document_adapter.dart';
 
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
+import 'package:nyx/features/memory/domain/services/memory_vector_indexer.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
 /// 当前会话变量 owner 提供的快照和消息显示 key 对应的真实 swipe 地址。
@@ -125,6 +137,8 @@ class ChatPage extends StatefulWidget {
     this.onOpenRegex,
     this.appearanceDefaults,
     this.onOpenComposerActions,
+    this.pickImageFile,
+    this.imageRepository = const LocalChatImageRepository(),
     required this.onOpenImport,
     this.onSelectTheme,
     this.onLayoutChanged,
@@ -155,6 +169,7 @@ class ChatPage extends StatefulWidget {
     this.readCompatibilityVariables,
     this.personaRepository,
     this.memoryRepository,
+    this.memoryVectors,
     this.pluginPackageRepository,
     this.pluginStateRepository,
     this.nativePlugins,
@@ -183,6 +198,8 @@ class ChatPage extends StatefulWidget {
   final VoidCallback? onOpenRegex;
   final NyxAppearance? appearanceDefaults;
   final VoidCallback? onOpenComposerActions;
+  final PickLocalFile? pickImageFile;
+  final ChatImageRepository imageRepository;
   final VoidCallback onOpenImport;
   final ValueChanged<NyxTheme>? onSelectTheme;
   final ValueChanged<NyxLayoutMode>? onLayoutChanged;
@@ -219,6 +236,7 @@ class ChatPage extends StatefulWidget {
   /// Null leaves every conversation without a persona.
   final PersonaRepository? personaRepository;
   final MemoryRepository? memoryRepository;
+  final MemoryVectorIndexer? memoryVectors;
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
 
@@ -529,6 +547,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         regexMatcher: widget.regexMatcher,
         personas: widget.personaRepository,
         memory: widget.memoryRepository,
+        memoryVectors: widget.memoryVectors,
         tables: widget.tableRepository,
         rules: widget.ruleRepository,
         tokenizerProvider: widget.tokenizerProvider,
@@ -539,10 +558,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         initialCharacter: widget.initialCharacter,
         nativePluginPrompts: () =>
             _nativePluginHost?.activePromptContributions() ?? const [],
-        nativePluginInjections: () =>
-            _nativePluginHost?.activePromptInjections() ?? const [],
-        consumeNativePluginEphemeral: (used) =>
-            _nativePluginHost?.consumeEphemeralPrompts(used),
+        // 卡片脚本注入与原生插件注入共用同一入口；端口按当前会话与授权实时投影。
+        nativePluginInjections: () => [
+          ...?_nativePluginHost?.activePromptInjections(),
+          ...?_cardSessionPort()?.promptInjections(),
+        ],
+        consumeNativePluginEphemeral: (used) {
+          _nativePluginHost?.consumeEphemeralPrompts(used);
+          _cardSessionPort()?.consumePromptInjections(used);
+        },
         nativePluginVariables: () =>
             _nativePluginHost?.activeVariables() ?? const {},
       );
@@ -724,6 +748,75 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         defaults: _appearanceDefaults,
       ),
     );
+  }
+
+  /// 输入区上方固定显示群聊发言者；插件面板保持原有位置与条件。
+  Widget? _composerPanel(ChatViewModel? model, bool canChangeModel) {
+    final group = model?.currentSession?.group;
+    final speakerBar = group == null || model == null
+        ? null
+        : ChatGroupSpeakerBar(
+            group: group,
+            speaker: model.currentSession!.groupSpeaker,
+            enabled: _ready && canChangeModel && !model.busy,
+            onSelect: (id) => unawaited(model.selectGroupSpeaker(id)),
+            onOpenSettings: () => unawaited(_openGroupSettings()),
+          );
+    final panels =
+        model != null &&
+            _ready &&
+            widget.pluginPackageRepository != null &&
+            widget.pluginStateRepository != null
+        ? ChatPluginPanels(
+            model: model,
+            packages: widget.pluginPackageRepository!,
+            states: widget.pluginStateRepository!,
+            draft: _draft,
+            onOpenSettings: _openSessionPlugins,
+          )
+        : null;
+    if (speakerBar == null) return panels;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [speakerBar, ?panels],
+    );
+  }
+
+  Future<void> _openGroupSettings() async {
+    final model = _model;
+    final token = model?.captureSettings();
+    final session = model?.currentSession;
+    if (model == null || token == null || session == null) return;
+    final initial = session.group ??
+        ChatGroup(members: [ChatGroupMember(character: session.character)]);
+    final repository = widget.characterRepository;
+    List<CharacterCard> available = const [];
+    if (repository != null) {
+      try {
+        available = await repository.loadImported();
+      } catch (_) {
+        if (mounted) {
+          showNyxNotice(context, '角色库暂时无法读取', isError: true);
+        }
+        return;
+      }
+    }
+    if (!mounted || !model.isSettingsCurrent(token)) return;
+    final edited = await Navigator.of(context).push<ChatGroup>(
+      MaterialPageRoute(
+        builder: (_) => ChatGroupSettingsPage(
+          initialGroup: initial,
+          availableCharacters: available,
+        ),
+      ),
+    );
+    if (edited == null || !model.isSettingsCurrent(token)) return;
+    // 只剩会话角色时回到单角色会话，不保留空壳群聊标记。
+    final value = edited.members.length == 1 ? null : edited;
+    final saved = await model.setGroup(token, value, expected: session.group);
+    if (!saved && mounted && model.isSettingsCurrent(token)) {
+      showNyxNotice(context, '群聊设置未保存，请重试', isError: true);
+    }
   }
 
   Future<void> _openSessionMemory() async {
@@ -1443,6 +1536,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     ];
   }
 
+  /// 卡片运行时插件提供的会话级端口；插件未接管、未授权或已释放时为 null。
+  ChatCardSessionPort? _cardSessionPort() =>
+      _cardSurfacesKey.currentState?.sessionPort;
+
+  /// 脚本按钮栏贴在输入区上方；没有按钮时自身不占位，会话插件面板随后排列。
+  Widget? _withScriptButtons(Widget? panel, ChatViewModel? model) {
+    final bar = ChatScriptButtonsBar(chat: model, port: _cardSessionPort);
+    if (panel == null) return bar;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [bar, panel],
+    );
+  }
+
   Widget _withNativePluginScope(Widget conversation) {
     final host = _nativePluginHost;
     if (host == null) return conversation;
@@ -1475,6 +1582,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _focusDraftWithCursor(start + text.length);
       },
       child: ChatMessageSourceScope(
+        characterRepository: widget.characterRepository,
         readSession: () => host.isCurrent ? _model?.currentSession : null,
         child: conversation,
       ),
@@ -1490,6 +1598,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         builder: (_) => RulesPage(sessionId: sessionId, repository: repo),
       ),
     );
+  }
+
+  bool _pickingImage = false;
+
+  Future<void> _pickChatImage() async {
+    final model = _model;
+    final sessionId = model?.sessionId;
+    if (_pickingImage || model == null || sessionId == null || !model.canSend) return;
+    if (model.draftImages.length >= ChatImageAttachment.maxPerMessage) {
+      showNyxNotice(context, '最多添加 4 张图片', isError: true);
+      return;
+    }
+    final token = model.captureSettings();
+    _pickingImage = true;
+    try {
+      final pick = widget.pickImageFile ?? const AndroidLocalDocumentAdapter().pickFile;
+      final file = await pick(extensions: const ['jpg', 'jpeg', 'png', 'webp'],
+        maxBytes: ChatImageAttachment.maxSourceBytes);
+      if (file == null || !mounted || token == null || !model.isSettingsCurrent(token)) return;
+      final image = await widget.imageRepository.prepare(file.bytes);
+      if (!mounted || !model.isSettingsCurrent(token)) return;
+      if (!model.addDraftImage(image, expectedSessionId: sessionId)) {
+        showNyxNotice(context, '暂时无法添加图片，请稍后重试', isError: true);
+      }
+    } on LocalDocumentTooLarge {
+      if (mounted && model.sessionId == sessionId) {
+        showNyxNotice(context, '图片过大', isError: true);
+      }
+    } on ChatFailure catch (failure) {
+      if (mounted && model.sessionId == sessionId) {
+        showNyxNotice(context,
+          failure.kind == ChatFailureKind.imageTooLarge ? '图片过大' : '图片无法读取', isError: true);
+      }
+    } catch (_) {
+      if (mounted && model.sessionId == sessionId) {
+        showNyxNotice(context, '图片无法读取，请重新选择', isError: true);
+      }
+    } finally { _pickingImage = false; }
   }
 
   Future<void> _openComposerActions(BuildContext context) async {
@@ -1551,6 +1697,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       }
                       return inserted;
                     },
+                    onAttachImage: model.canSend ? _pickChatImage : null,
                     onInsertAction: _ready && !model.isCurrentSessionDeleting
                         ? () =>
                               scheduleDraftFocus(_insertDraftWrapper('*', '*'))
@@ -1675,7 +1822,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           : (sessionTitle?.trim().isNotEmpty == true
                 ? sessionTitle!
                 : widget.title),
-      subtitle: hasCharacter ? '角色对话' : '未选择角色',
+      subtitle: model?.currentSession?.group != null
+          ? '群聊 · ${model!.currentSession!.group!.members.length} 人 · '
+                '${model.currentSession!.groupSpeaker?.name ?? '待选择发言者'}'
+          : hasCharacter
+          ? '角色对话'
+          : '未选择角色',
       portrait: !hasCharacter
           ? null
           : CharacterPortrait(
@@ -1740,6 +1892,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               : previewCharacterText(character, character.openingMessage)),
       turns: messageStream?.turns ?? const [],
       entries: messageStream?.entries,
+      group: model?.currentSession?.group,
       fixtures: model == null ? widget.messages : const [],
       display: _display,
       sessionId: model?.sessionId,
@@ -1858,6 +2011,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenPersona: model == null || widget.personaRepository == null
             ? null
             : _openPersonaPicker,
+        onOpenGroup: model == null ? null : _openGroupSettings,
+        groupSummary: model?.currentSession?.group == null
+            ? '添加群聊成员'
+            : '${model!.currentSession!.group!.members.length} 人 · '
+                  '${switch (model.currentSession!.group!.turnMode) {
+                    ChatGroupTurnMode.roundRobin => '轮转',
+                    ChatGroupTurnMode.modelPicks => '模型选人',
+                    ChatGroupTurnMode.manual => '手动',
+                  }}',
         personaLabel: model?.persona?.name ?? '未设置人设',
         followsDefaultPersona:
             model?.currentSession?.personaId == null ||
@@ -1974,7 +2136,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           model,
           messages,
           (binding) => _withNativePluginScope(
-            ChatConversation(
+            ChatImageDraftScope(
+              images: model?.draftImages ?? const [],
+              onRemove: model?.canSend == true ? model!.removeDraftImage : null,
+              repository: widget.imageRepository,
+              child: ChatConversation(
               key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
               header: header,
               searchOpen: _searchOpen,
@@ -2033,19 +2199,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       onCancel: _clearBatchSelection,
                     )
                   : null,
-              pluginPanel:
-                  model != null &&
-                      _ready &&
-                      widget.pluginPackageRepository != null &&
-                      widget.pluginStateRepository != null
-                  ? ChatPluginPanels(
-                      model: model,
-                      packages: widget.pluginPackageRepository!,
-                      states: widget.pluginStateRepository!,
-                      draft: _draft,
-                      onOpenSettings: _openSessionPlugins,
-                    )
-                  : null,
+              pluginPanel: _withScriptButtons(
+                _composerPanel(model, permissions?.canChangeModel ?? true),
+                model,
+              ),
+            ),
             ),
           ),
         ),

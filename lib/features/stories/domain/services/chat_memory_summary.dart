@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:nyx/domain/models/sampling_parameters.dart';
-import 'package:nyx/domain/services/token_estimator.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/features/stories/domain/services/chat_token_counter.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_entry.dart';
 import 'package:nyx/features/memory/domain/models/memory_settings.dart';
@@ -27,7 +28,7 @@ import '../models/chat_session.dart';
 import '../models/chat_turn.dart';
 import '../repositories/chat_generation_repository.dart';
 import 'chat_worldbook_tokenizer_provider.dart';
-import '../variables/mvu_patch_engine.dart';
+import '../variables/reply_variable_projection.dart';
 import 'chat_generation_prompt_planner.dart';
 import 'chat_generation_service.dart';
 import 'chat_request_byte_estimator.dart';
@@ -120,6 +121,7 @@ final class ChatMemorySummary {
           replyTokens: replyTokens,
           maxRequestBytes: maxRequestBytes,
         ),
+        chatTokenCounter(allocation.plan.candidates.first.worldbookTokenizer),
       );
       final service = ChatGenerationService(generation);
       try {
@@ -197,7 +199,11 @@ final class ChatMemorySummary {
     throw const ChatFailure(ChatFailureKind.resourcesUnavailable);
   }
 
-  _SummaryRequest _prepare(MemorySettings settings, ChatRequestBudget budget) {
+  _SummaryRequest _prepare(
+    MemorySettings settings,
+    ChatRequestBudget budget,
+    TextTokenCounter counter,
+  ) {
     const marker = '{{conversation}}';
     final configured = settings.summaryPrompt.trim();
     final prompt = configured.isEmpty
@@ -222,7 +228,10 @@ final class ChatMemorySummary {
       budget.maxRequestBytes ?? ChatGenerationPromptPlanner.maxAssembledBytes,
       ChatGenerationPromptPlanner.maxAssembledBytes,
     );
-    var tokens = estimateRequestTokens(base.map((message) => message.content));
+    var tokens = countRequestTokens(
+      base.map((message) => message.content),
+      counter: counter,
+    ).total.value;
     var bytes = estimateChatRequestBytes(base);
     final kept = <_SummaryTurn>[];
     for (var i = _turns.length - 1; i >= 0 && kept.length < settings.shortTermLimit; i--) {
@@ -240,7 +249,9 @@ final class ChatMemorySummary {
       final addedBytes = copies *
           (utf8.encode(jsonEncode(text)).length - 2 + (kept.isEmpty ? 0 : 4));
       if (bytes + addedBytes > byteLimit) break;
-      final addedTokens = tokenLimit == null ? 0 : copies * estimateTokens(text);
+      final addedTokens = tokenLimit == null
+          ? 0
+          : copies * counter.count(text).value;
       if (tokenLimit != null && tokens + addedTokens > tokenLimit) break;
       kept.add((id: turn.id, number: i + 1, text: text));
       bytes += addedBytes;
@@ -263,7 +274,7 @@ final class ChatMemorySummary {
 
   static String _visibleAssistant(ChatTurn turn) =>
       turn.assistantVisibility.includedInHistory
-          ? MvuPatchEngine.stripMvuBlocks(turn.assistantText).trim()
+          ? ReplyVariableProjection.stripDirectives(turn.assistantText).trim()
           : '';
 
   static String _completedText(ChatGenerationResult result) {

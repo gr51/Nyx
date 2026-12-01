@@ -146,7 +146,7 @@ final class ChatTurnPlanner {
         if (rewritten != written && rewritten.trim().isNotEmpty) {
           kept = [
             ...messages.take(messages.length - 1),
-            ChatMessage(role: ChatMessageRole.user, content: rewritten),
+            ChatMessage(role: ChatMessageRole.user, content: rewritten, images: messages.last.images),
           ];
         }
       }
@@ -218,7 +218,7 @@ final class ChatTurnPlanner {
       return ChatTurnPlan(
         messages: [
           for (final (index, message) in kept.indexed)
-            ChatMessage(role: message.role, content: sent[index]),
+            ChatMessage(role: message.role, content: sent[index], images: message.images),
         ],
         userText: hasCurrentUserMessage ? kept.last.content : '',
         pins: compiled.pins,

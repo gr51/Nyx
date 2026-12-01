@@ -1,5 +1,6 @@
 // 展示共享草稿的全高编辑界面；收起只返回对话，发送和停止始终由独立按钮触发。
 import 'package:material_ui/material_ui.dart';
+import 'chat_image_strip.dart';
 
 class ChatExpandedDraftEditor extends StatelessWidget {
   const ChatExpandedDraftEditor({
@@ -29,6 +30,7 @@ class ChatExpandedDraftEditor extends StatelessWidget {
             children: [
               _toolbar(context),
               const Divider(height: 1),
+              const ChatDraftImageStrip(),
               Expanded(child: editor),
               if (status != null)
                 ConstrainedBox(
@@ -66,7 +68,7 @@ class ChatExpandedDraftEditor extends StatelessWidget {
             tooltip: onStop != null
                 ? '停止生成'
                 : (onSend != null ? '发送' : '发送（暂不可用）'),
-            onPressed: onStop ?? (value.text.trim().isNotEmpty ? onSend : null),
+            onPressed: onStop ?? ((value.text.trim().isNotEmpty || ChatImageDraftScope.hasImages(context)) ? onSend : null),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
             icon: Icon(
               onStop != null ? Icons.stop_rounded : Icons.send_rounded,

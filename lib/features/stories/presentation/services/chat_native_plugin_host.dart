@@ -131,18 +131,22 @@ final class ChatNativePluginHost
   /// 一键接入可信目录；显式传给 plugins 时设置 includeTableTracker: false，
   /// 并保留 includeBuiltinCatalog: false，以避免重复 ID。
   /// 保留表格插件原有 release 身份，目录入口仍校验完整发布标识。
+  /// [enabledIds] 为 null 时登记全部内置插件（插件中心将这些条目作为常驻
+  /// 内置能力展示）；传入集合时只登记其中已启用的插件，停用项不进入宿主。
   static List<ChatNativePluginRegistration> builtinRegistrations({
     BuiltinNativePluginCatalog? catalog,
+    Set<String>? enabledIds,
   }) {
     final builtins = catalog ?? BuiltinNativePluginCatalog();
     return List.unmodifiable([
       for (final entry in builtins.entries)
-        ChatNativePluginRegistration(
-          release: entry.id == SampleTableTrackerPlugin.id
-              ? tableTrackerRelease
-              : entry.release,
-          start: builtins.startPlugin,
-        ),
+        if (enabledIds == null || enabledIds.contains(entry.id))
+          ChatNativePluginRegistration(
+            release: entry.id == SampleTableTrackerPlugin.id
+                ? tableTrackerRelease
+                : entry.release,
+            start: builtins.startPlugin,
+          ),
     ]);
   }
 
@@ -328,7 +332,8 @@ final class ChatNativePluginHost
     ChatMessageStream stream,
   ) {
     final turnIds = {
-      for (final link in stream.turnLinks) link.assistantMessageId: link.state.id,
+      for (final link in stream.turnLinks)
+        link.assistantMessageId: link.state.id,
     };
     return {
       for (final message in stream.messages)
@@ -455,7 +460,8 @@ final class ChatNativePluginHost
     final stream = session.messageStream;
     final index = stream.indexOfId(messageId);
     final message = index < 0 ? null : stream.messageAt(index);
-    if (message == null || message.hidden ||
+    if (message == null ||
+        message.hidden ||
         message.candidateIdAt(swipeIndex) == null ||
         message.swipes[swipeIndex] != text) {
       throw StateError('来源消息已变化，请重新打开操作');
@@ -555,20 +561,24 @@ final class ChatNativePluginHost
     final repository = _repositoryFor(access);
     final session = model.currentSession!;
     var open = true;
-    ({TableDocument table, ChatMessageRecord source,
-      TableApprovalGuard guard})? captured;
+    ({TableDocument table, ChatMessageRecord source, TableApprovalGuard guard})?
+    captured;
 
     TableApprovalGuard? captureSource(TableDocument table) {
       _check(access);
       final token = model.captureSettings();
       if (token == null ||
-          !model.canManageSession(sessionId) || table.sessionId != sessionId) {
+          !model.canManageSession(sessionId) ||
+          table.sessionId != sessionId) {
         return null;
       }
       final source = session.messageStream.messages.reversed
-          .where((message) => !message.hidden &&
-              message.role == ChatMessageRole.assistant &&
-              message.mes.trim().isNotEmpty)
+          .where(
+            (message) =>
+                !message.hidden &&
+                message.role == ChatMessageRole.assistant &&
+                message.mes.trim().isNotEmpty,
+          )
           .firstOrNull;
       if (source == null) return null;
       TableApprovalContext readCurrent() {
@@ -577,24 +587,31 @@ final class ChatNativePluginHost
         return (
           sessionId: session.id,
           sessionRevision: session.revision,
-          source: latest == null || latest.hidden ? null : (
-            messageId: latest.id,
-            swipeIndex: latest.swipeId,
-            candidateValue: latest.mes,
-          ),
+          source: latest == null || latest.hidden
+              ? null
+              : (
+                  messageId: latest.id,
+                  swipeIndex: latest.swipeId,
+                  candidateValue: latest.mes,
+                ),
         );
       }
+
       final guard = TableApprovalGuard(
         expected: readCurrent(),
         readCurrent: readCurrent,
-        isLeaseCurrent: () => open && isCurrent && access.isCurrent &&
+        isLeaseCurrent: () =>
+            open &&
+            isCurrent &&
+            access.isCurrent &&
             model.isSettingsCurrent(token),
         sourceCandidateId: source.candidateIdAt(source.swipeId),
         readCurrentCandidateId: () {
           final stream = session.messageStream;
           final latest = stream.messageAt(stream.indexOfId(source.id));
           return latest == null || latest.hidden
-              ? null : latest.candidateIdAt(latest.swipeId);
+              ? null
+              : latest.candidateIdAt(latest.swipeId);
         },
       );
       captured = (table: table, source: source, guard: guard);
@@ -692,7 +709,10 @@ final class ChatNativePluginHost
     final guard = TableApprovalGuard(
       expected: expected,
       readCurrent: readCurrent,
-      isLeaseCurrent: () => _reviewing && isCurrent && access.isCurrent &&
+      isLeaseCurrent: () =>
+          _reviewing &&
+          isCurrent &&
+          access.isCurrent &&
           model.isSettingsCurrent(token),
       sourceCandidateId: candidateId,
       readCurrentCandidateId: () {
@@ -964,8 +984,12 @@ final class ChatNativePluginHost
       case NyxVariableScope.chat:
         return Map.unmodifiable(stream.chatVariables);
       case NyxVariableScope.character:
-        if (!session.character.isLibraryManaged) {
-          return Map.unmodifiable(stream.characterVariables);
+        final character = session.promptCharacter;
+        if (!character.isLibraryManaged) {
+          // 只有会话角色本身有冻结的会话副本；群聊其他成员没有权威表。
+          return character.id == session.character.id
+              ? Map.unmodifiable(stream.characterVariables)
+              : const <String, Object?>{};
         }
         final snapshot = await model.readVariableScope(
           NyxVariableScope.character,
@@ -996,8 +1020,12 @@ final class ChatNativePluginHost
     switch (scope) {
       case NyxVariableScope.global:
       case NyxVariableScope.character:
+        final character = session.promptCharacter;
         if (scope == NyxVariableScope.character &&
-            !session.character.isLibraryManaged) {
+            !character.isLibraryManaged) {
+          if (character.id != session.character.id) {
+            throw StateError('当前发言角色没有变量持久化仓库');
+          }
           await _sessionVariableWriter.serialize(
             session,
             () async {
@@ -1085,9 +1113,9 @@ final class ChatNativePluginHost
       return;
     }
     final session = model.currentSession!;
+    final character = session.promptCharacter;
     if (scope == NyxVariableScope.global ||
-        (scope == NyxVariableScope.character &&
-            session.character.isLibraryManaged)) {
+        (scope == NyxVariableScope.character && character.isLibraryManaged)) {
       await _sessionVariableWriter.serializeScope<void>(
         _scopeQueueKey(session, scope),
         () => model.mutateSharedPluginVariableScope(
@@ -1108,8 +1136,8 @@ final class ChatNativePluginHost
       _check(access);
       return;
     }
-    final target = scope == NyxVariableScope.message ||
-            scope == NyxVariableScope.swipe
+    final target =
+        scope == NyxVariableScope.message || scope == NyxVariableScope.swipe
         ? _boundPluginMessage(session.messageStream)
         : null;
     final candidateId = target == null
@@ -1122,6 +1150,9 @@ final class ChatNativePluginHost
         final SessionVariableWriteResult result;
         switch (scope) {
           case NyxVariableScope.character:
+            if (character.id != session.character.id) {
+              throw StateError('当前发言角色没有变量持久化仓库');
+            }
             result = _sessionVariableWriter.prepareCharacter(
               session,
               mutate,
@@ -1151,7 +1182,7 @@ final class ChatNativePluginHost
   }
 
   String _scopeQueueKey(ChatSession session, NyxVariableScope scope) =>
-      '${scope.name}:${scope == NyxVariableScope.character ? session.character.id : session.id}';
+      '${scope.name}:${scope == NyxVariableScope.character ? session.promptCharacter.id : session.id}';
 
   void _requireSessionVariableWrite(NyxPluginAccess access) {
     _require(access, 'variables.write');
@@ -1205,16 +1236,20 @@ final class ChatNativePluginHost
   List<NyxPromptInjection> activePromptInjections({
     bool includeEphemeral = true,
   }) => isCurrent
-      ? promptInjectionLedger.activeInjections(includeEphemeral: includeEphemeral)
+      ? promptInjectionLedger.activeInjections(
+          includeEphemeral: includeEphemeral,
+        )
       : const [];
 
   void _observePromptLease(NyxPluginAccess access) {
     if (!_promptLeases.add(access)) return;
-    unawaited(access.revoked.then((_) {
-      if (promptInjectionLedger.revoke(access) && isCurrent) {
-        model.invalidateNativePluginInputs();
-      }
-    }));
+    unawaited(
+      access.revoked.then((_) {
+        if (promptInjectionLedger.revoke(access) && isCurrent) {
+          model.invalidateNativePluginInputs();
+        }
+      }),
+    );
   }
 
   @override
@@ -1327,7 +1362,8 @@ final class ChatNativePluginHost
     _ChatNativeGenerationLease lease,
   ) async {
     final preview = [
-      if (request.systemPrompt != null && request.systemPrompt!.trim().isNotEmpty)
+      if (request.systemPrompt != null &&
+          request.systemPrompt!.trim().isNotEmpty)
         '系统：\n${request.systemPrompt!.trim()}',
       for (final message in request.messages)
         '${message.role}：\n${message.text}',
@@ -1338,9 +1374,7 @@ final class ChatNativePluginHost
         context: _context(),
         builder: (context) => AlertDialog(
           title: const Text('允许本次原生生成？'),
-          content: SingleChildScrollView(
-            child: Text('仅发送以下内容：\n\n$preview'),
-          ),
+          content: SingleChildScrollView(child: Text('仅发送以下内容：\n\n$preview')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -1681,7 +1715,6 @@ final class ChatNativePluginHost
     }
   }
 
-
   @override
   Future<NyxPluginNetworkResponse> sendNetwork(
     NyxPluginAccess access,
@@ -1691,10 +1724,11 @@ final class ChatNativePluginHost
     final client = http.Client();
     final revoked = access.revoked.then((_) => client.close());
     try {
-      final response = await (request.method == NyxPluginHttpMethod.post
-              ? client.post(request.uri, body: request.body)
-              : client.get(request.uri))
-          .timeout(const Duration(seconds: 30));
+      final response =
+          await (request.method == NyxPluginHttpMethod.post
+                  ? client.post(request.uri, body: request.body)
+                  : client.get(request.uri))
+              .timeout(const Duration(seconds: 30));
       _check(access);
       final bytes = response.bodyBytes;
       if (bytes.length > _networkBodyLimit) {

@@ -142,6 +142,9 @@ final class ChatGenerationPromptPlanner {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }
       assembledBytes += _assembledContentBytes(message.content);
+      for (final image in message.images) {
+        assembledBytes += image.base64Length + 160;
+      }
       if (assembledBytes > maxAssembledBytes) {
         throw const ChatFailure(ChatFailureKind.requestTooLarge);
       }

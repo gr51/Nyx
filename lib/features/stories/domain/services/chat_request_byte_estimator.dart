@@ -15,6 +15,10 @@ int estimateChatRequestBytes(Iterable<ChatMessage> messages) {
   for (final message in messages) {
     bytes +=
         chatMessageJsonOverheadBytes + utf8.encode(jsonEncode(message.content)).length;
+    for (final image in message.images) {
+      // data URI、内容块键和提供方封装；base64 为 ASCII，无额外 UTF-8 膨胀。
+      bytes += image.base64Length + 160;
+    }
   }
   return bytes;
 }

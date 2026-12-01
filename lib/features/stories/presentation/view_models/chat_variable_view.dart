@@ -19,21 +19,26 @@ final class ChatVariableView {
   final ChatSession session;
   final ChatSharedVariables shared;
 
-  VariableSnapshot snapshot({String? beforeTurnId}) => VariableSnapshot.fromValues(
-    revision: session.revision,
-    values: _tables(beforeTurnId: beforeTurnId),
-  );
+  VariableSnapshot snapshot({String? beforeTurnId}) =>
+      VariableSnapshot.fromValues(
+        revision: session.revision,
+        values: _tables(beforeTurnId: beforeTurnId),
+      );
 
   ChatCompatibilityVariables compatibility(Set<String> keys) {
     final tables = _tables();
     final addresses = <String, VariableAddress>{};
     final stream = session.messageStream;
-    var bytes = tables.values.fold<int>(0, (total, table) => total + table.byteLength);
+    var bytes = tables.values.fold<int>(
+      0,
+      (total, table) => total + table.byteLength,
+    );
 
     void include(String key, ChatMessageRecord? record) {
       if (!keys.contains(key) || record == null) return;
       final table = _valid(record.selectedVariables);
-      if (table == null || bytes + table.byteLength > VariableSnapshot.maxBytes) {
+      if (table == null ||
+          bytes + table.byteLength > VariableSnapshot.maxBytes) {
         return;
       }
       final address = VariableAddress.message(
@@ -51,27 +56,36 @@ final class ChatVariableView {
       final key = link == null
           ? ChatDisplayText.rowKey(session.id, entry.record.id)
           : entry.isUserSide
-              ? ChatDisplayText.userKey(session.id, link.state.id)
-              : ChatDisplayText.replyKey(session.id, link.state.id);
+          ? ChatDisplayText.userKey(session.id, link.state.id)
+          : ChatDisplayText.replyKey(session.id, link.state.id);
       include(key, entry.record);
     }
     include(ChatDisplayText.openingKey(session.id), stream.opening);
     return (
-      snapshot: VariableSnapshot.fromValues(revision: session.revision, values: tables),
+      snapshot: VariableSnapshot.fromValues(
+        revision: session.revision,
+        values: tables,
+      ),
       messageVariables: Map.unmodifiable(addresses),
     );
   }
 
   Map<VariableAddress, VariableValues> _tables({String? beforeTurnId}) {
-    final chat = _valid(session.projectedChatVariables(beforeTurnId: beforeTurnId));
+    final chat = _valid(
+      session.projectedChatVariables(beforeTurnId: beforeTurnId),
+    );
+    // 群聊的角色作用域跟随当前发言成员，与提示词里的 {{char}} 一致。
+    final character = session.promptCharacter;
     // For a managed character only the library document is authoritative.
     // A detached card can only supply its own frozen session copy.
-    final character = session.character.isLibraryManaged
+    final values = character.isLibraryManaged
         ? shared.character
-        : _valid(session.detachedCharacterVariables);
+        : character.id == session.character.id
+        ? _valid(session.detachedCharacterVariables)
+        : null;
     return {
       VariableAddress.global(): ?shared.global,
-      VariableAddress.character(session.character.id): ?character,
+      VariableAddress.character(character.id): ?values,
       VariableAddress.chat(session.id): ?chat,
     };
   }

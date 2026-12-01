@@ -2,6 +2,7 @@
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
 import 'package:nyx/features/chat_resources/domain/models/activated_lore.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_timing.dart';
@@ -16,12 +17,14 @@ import '../services/chat_budget_assembler.dart';
 import '../services/chat_opening_origin.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
-import '../variables/chat_mvu_state.dart';
+import '../variables/reply_variable_projection.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_auto_summary.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
+import 'chat_group.dart';
 import 'chat_message.dart';
+import 'chat_image_attachment.dart';
 import 'chat_message_record.dart';
 import 'chat_message_stream.dart';
 import 'chat_message_stream_writes.dart';
@@ -70,6 +73,7 @@ final class ChatSession {
       resources = snapshot.resources,
       worldbookTiming = snapshot.worldbookTiming,
       worldbookSettings = snapshot.worldbookSettings,
+      group = snapshot.group,
       pluginGrants = snapshot.pluginGrants,
       pluginGenerationMode = snapshot.pluginGenerationMode,
       revision = snapshot.revision + (snapshot.wasInterrupted ? 1 : 0),
@@ -104,9 +108,72 @@ final class ChatSession {
   ChatResourceSelection resources;
   WorldbookTimingCheckpoint? worldbookTiming;
   ChatWorldbookSettings worldbookSettings;
+
+  /// 群聊成员与轮转配置；null 表示单角色会话。群聊同样只写入规范消息流。
+  ChatGroup? group;
+
+  /// 生成前确定的下一位发言者，仅运行时使用，不进入存档。
+  ChatGroupMember? pendingGroupSpeaker;
+
+  bool get isGroup => group != null;
+
+  /// 当前发言成员：生成期间为已确定的发言者，其余时候按轮转模式预测。
+  ChatGroupMember? get groupSpeaker {
+    final group = this.group;
+    if (group == null) return null;
+    final pending = pendingGroupSpeaker;
+    if (pending != null) {
+      final current = group.member(pending.id);
+      if (current != null && current.canSpeak) return current;
+    }
+    // 手动指定优先；非手动模式下它只覆盖下一轮，由生成钩子清除。
+    return group.manualSpeaker ??
+        group.nextSpeaker(lastSpeakerId: lastGroupSpeakerId);
+  }
+
+  /// 规范消息流里最近一次发言的群成员 id，由消息自身的发言者字段决定。
+  String? get lastGroupSpeakerId {
+    final stream = messageStream;
+    String? id;
+    for (final link in stream.turnLinks) {
+      final record = stream.messageAt(
+        stream.indexOfId(link.assistantMessageId),
+      );
+      if (record == null) continue;
+      id = ChatGroupSpeaker.of(record) ?? id;
+    }
+    return id;
+  }
+
+  /// 群聊装配请求时使用的角色卡：当前发言成员；单角色会话即会话角色。
+  CharacterCard get promptCharacter {
+    final speaker = group == null ? null : groupSpeaker;
+    if (speaker == null || speaker.id == character.id) return character;
+    return speaker.character;
+  }
+
+  /// 场角色列表与当前发言者说明，只进入提示词，不写入消息。
+  String? get groupSystemText {
+    final group = this.group;
+    final speaker = group == null ? null : groupSpeaker;
+    if (group == null || speaker == null) return null;
+    final roster = [
+      for (final member in group.members)
+        member.id == speaker.id
+            ? '${member.name} (speaking now)'
+            : member.canSpeak
+            ? member.name
+            : '${member.name} (away, silent)',
+    ].join(', ');
+    return 'Group chat participants: $roster.\n'
+        'Write the next reply only as ${speaker.name}. '
+        'Do not write dialogue or narration for the other participants or the user.';
+  }
+
   List<ChatPluginGrant> pluginGrants = const [];
   PluginGenerationMode pluginGenerationMode =
       PluginGenerationMode.confirmEachCall;
+
   /// 由 [messageStream] 派生的只读投影；写入一律经消息流按消息与候选身份进行。
   List<ChatTurn> _turns = const [];
   List<ChatTurn> get turns => _turns;
@@ -117,7 +184,19 @@ final class ChatSession {
   List<ChatMessageStreamEntry> get entries => _entries;
   ChatMessageStream? _messageStream;
   Map<String, Object?> _variableBase = const {};
-  final _mvu = ChatMvuState();
+
+  /// 由插件安装的只读投影；插件未启用时内核不投影回复变量。
+  int _replyProjectionGeneration = -1;
+  ReplyVariableProjector? _replyProjector;
+
+  ReplyVariableProjector? get _replyProjection {
+    final generation = ReplyVariableProjection.generation;
+    if (generation != _replyProjectionGeneration) {
+      _replyProjectionGeneration = generation;
+      _replyProjector = ReplyVariableProjection.createProjector(sessionId: id);
+    }
+    return _replyProjector;
+  }
 
   Map<String, Object?> get detachedCharacterVariables =>
       _messageStream?.characterVariables ?? const {};
@@ -125,10 +204,12 @@ final class ChatSession {
   /// Retry/regenerate read the state before their target; a continuation
   /// reads the approved part of the selected reply it is extending.
   Map<String, Object?> projectedChatVariables({String? beforeTurnId}) {
+    final projector = _replyProjection;
+    if (projector == null) return _variableBase;
     final boundary = beforeTurnId == null
         ? -1
         : turns.indexWhere((turn) => turn.id == beforeTurnId);
-    return _mvu.project(
+    return projector.project(
       base: _variableBase,
       turns: turns,
       endBefore: boundary < 0 ? null : boundary,
@@ -153,19 +234,23 @@ final class ChatSession {
         (ranges.isNotEmpty && ranges.last.end > start)) {
       return;
     }
+    final projector = _replyProjection;
+    if (projector == null) return;
     final range = (start: start, end: end);
-    if (!ChatMvuState.acceptsRelease(
+    if (!projector.acceptsRelease(
       variables: projectedChatVariables(),
       turn: completed,
       range: range,
     )) {
       return;
     }
-    replaceMessageStream(messageStream.withCandidate(
-      completed.id,
-      completed.assistantCandidateIds[completed.selectedReply],
-      (reply) => reply.withMvuRanges([...ranges, range]),
-    ));
+    replaceMessageStream(
+      messageStream.withCandidate(
+        completed.id,
+        completed.assistantCandidateIds[completed.selectedReply],
+        (reply) => reply.withMvuRanges([...ranges, range]),
+      ),
+    );
   }
 
   /// 唯一消息流真相：无 stream 时从只读 turns 投影构造，绝不双向缝合。
@@ -186,7 +271,8 @@ final class ChatSession {
     final isHidden = !openingVisibility.includedInHistory;
     final targetMes = isDeleted ? '' : opening;
     if (openingRecord == null) {
-      if (opening.isEmpty && openingVisibility == ChatMessageVisibility.visible) {
+      if (opening.isEmpty &&
+          openingVisibility == ChatMessageVisibility.visible) {
         return stored;
       }
       final record = ChatMessageRecord(
@@ -243,7 +329,9 @@ final class ChatSession {
   /// [ChatMessageStreamWrites] 按 messageId/candidateId 改写消息流。
   void updateTurn(String turnId, ChatTurn Function(ChatTurn) mutation) {
     final stream = messageStream;
-    final index = stream.turnLinks.indexWhere((link) => link.state.id == turnId);
+    final index = stream.turnLinks.indexWhere(
+      (link) => link.state.id == turnId,
+    );
     if (index == -1) return;
 
     final link = stream.turnLinks[index];
@@ -265,8 +353,9 @@ final class ChatSession {
         ? const ['']
         : [for (final reply in updatedTurn.replies) reply.text];
     final swipeId = eraseAssistant ? 0 : updatedTurn.selectedReply;
-    final assistantRecord =
-        stream.messageAt(stream.indexOfId(link.assistantMessageId))!;
+    final assistantRecord = stream.messageAt(
+      stream.indexOfId(link.assistantMessageId),
+    )!;
     final List<String> candidateIds;
     if (eraseAssistant) {
       candidateIds = [
@@ -305,16 +394,20 @@ final class ChatSession {
             swipeId: swipeId,
             variables: eraseAssistant
                 ? const []
-                : [for (final id in candidateIds)
-                    record.candidateIds.contains(id)
-                        ? record.variables[record.candidateIds.indexOf(id)]
-                        : const <String, Object?>{}],
+                : [
+                    for (final id in candidateIds)
+                      record.candidateIds.contains(id)
+                          ? record.variables[record.candidateIds.indexOf(id)]
+                          : const <String, Object?>{},
+                  ],
             swipeInfo: eraseAssistant
                 ? const []
-                : [for (final id in candidateIds)
-                    record.candidateIds.contains(id)
-                        ? record.swipeInfo[record.candidateIds.indexOf(id)]
-                        : const <String, Object?>{}],
+                : [
+                    for (final id in candidateIds)
+                      record.candidateIds.contains(id)
+                          ? record.swipeInfo[record.candidateIds.indexOf(id)]
+                          : const <String, Object?>{},
+                  ],
             extra: record.extra,
           )
         else
@@ -326,10 +419,9 @@ final class ChatSession {
       userMessageId: link.userMessageId,
       assistantMessageId: link.assistantMessageId,
     );
-    replaceMessageStream(stream.copyWith(
-      messages: messages,
-      turnLinks: currentLinks,
-    ));
+    replaceMessageStream(
+      stream.copyWith(messages: messages, turnLinks: currentLinks),
+    );
   }
 
   /// 追加待定回合，可复用已有用户楼，或只追加助手楼，不合成用户消息。
@@ -339,8 +431,10 @@ final class ChatSession {
     bool assistantOnly = false,
   }) {
     final stream = messageStream;
-    if (assistantOnly && (existingUser != null || turn.userText.isNotEmpty ||
-        turn.userVisibility != ChatMessageVisibility.deleted)) {
+    if (assistantOnly &&
+        (existingUser != null ||
+            turn.userText.isNotEmpty ||
+            turn.userVisibility != ChatMessageVisibility.deleted)) {
       throw StateError('invalid');
     }
     if (existingUser != null &&
@@ -353,54 +447,64 @@ final class ChatSession {
             ))) {
       throw StateError('stale');
     }
+    // 群聊回复的发言者记在消息上：名字用于显示与历史标注，id 用于轮转。
+    final speaker = group == null ? null : pendingGroupSpeaker;
     final fresh = ChatMessageStream.fromTurns(
       opening: '',
       openingVisibility: stream.openingVisibility,
       turns: [turn],
-      characterName: character.name,
+      characterName: speaker?.name ?? character.name,
       createdAt: createdAt,
     );
     final link = fresh.turnLinks.single;
-    replaceMessageStream(stream.copyWith(
-      messages: [
-        ...stream.messages,
-        for (final message in fresh.messages)
-          if (message.id != fresh.openingMessageId &&
-              ((!assistantOnly && existingUser == null) ||
-                  message.id != link.userMessageId))
-            message,
-      ],
-      turnLinks: [
-        ...stream.turnLinks,
-        if (!assistantOnly && existingUser == null)
-          link
-        else
-          ChatTurnLink(
-            state: turn,
-            userMessageId: existingUser?.id,
-            assistantMessageId: link.assistantMessageId,
-          ),
-      ],
-    ));
+    replaceMessageStream(
+      stream.copyWith(
+        messages: [
+          ...stream.messages,
+          for (final message in fresh.messages)
+            if (message.id != fresh.openingMessageId &&
+                ((!assistantOnly && existingUser == null) ||
+                    message.id != link.userMessageId))
+              speaker != null && message.id == link.assistantMessageId
+                  ? speaker.tagAssistant(message)
+                  : message,
+        ],
+        turnLinks: [
+          ...stream.turnLinks,
+          if (!assistantOnly && existingUser == null)
+            link
+          else
+            ChatTurnLink(
+              state: turn,
+              userMessageId: existingUser?.id,
+              assistantMessageId: link.assistantMessageId,
+            ),
+        ],
+      ),
+    );
   }
 
   void removeTurn(String turnId, {bool keepUserMessage = false}) {
     final stream = messageStream;
-    final link = stream.turnLinks
-        .firstWhere((item) => item.state.id == turnId, orElse: () => throw StateError('stale'));
+    final link = stream.turnLinks.firstWhere(
+      (item) => item.state.id == turnId,
+      orElse: () => throw StateError('stale'),
+    );
     final messages = [
       for (final message in stream.messages)
         if (message.id != link.assistantMessageId &&
             (keepUserMessage || message.id != link.userMessageId))
           message,
     ];
-    replaceMessageStream(stream.copyWith(
-      messages: messages,
-      turnLinks: [
-        for (final item in stream.turnLinks)
-          if (item.state.id != turnId) item,
-      ],
-    ));
+    replaceMessageStream(
+      stream.copyWith(
+        messages: messages,
+        turnLinks: [
+          for (final item in stream.turnLinks)
+            if (item.state.id != turnId) item,
+        ],
+      ),
+    );
   }
 
   /// 通过唯一的 stream 写入口追加多个回合；调用方仍拥有修订与保存调度。
@@ -455,14 +559,16 @@ final class ChatSession {
       links.add(link);
     }
     if (!insertedDone) links.addAll(fresh.turnLinks);
-    replaceMessageStream(stream.copyWith(
-      messages: [
-        ...stream.messages.take(safeAnchor),
-        ...inserted,
-        ...stream.messages.skip(safeAnchor),
-      ],
-      turnLinks: links,
-    ));
+    replaceMessageStream(
+      stream.copyWith(
+        messages: [
+          ...stream.messages.take(safeAnchor),
+          ...inserted,
+          ...stream.messages.skip(safeAnchor),
+        ],
+        turnLinks: links,
+      ),
+    );
   }
 
   List<ChatRoutingCursor> routingCursors = const [];
@@ -505,10 +611,14 @@ final class ChatSession {
     if (prepared != null) {
       if (prepared.swipeId == index) return true;
       final selected = prepared.selectSwipe(index)!;
-      replaceMessageStream(_messageStream!.copyWith(messages: [
-        for (final record in _messageStream!.messages)
-          record.id == selected.id ? selected : record,
-      ]));
+      replaceMessageStream(
+        _messageStream!.copyWith(
+          messages: [
+            for (final record in _messageStream!.messages)
+              record.id == selected.id ? selected : record,
+          ],
+        ),
+      );
       return true;
     }
     if (opening == choices[index]) {
@@ -553,31 +663,37 @@ final class ChatSession {
   }
 
   /// What macros in this conversation's prompts and resources resolve to.
-  MacroContext get macros => _macros();
+  /// 群聊按当前发言成员解析 `{{char}}` 等角色宏。
+  MacroContext get macros =>
+      _macros(speaker: group == null ? null : promptCharacter);
 
   MacroContext _macros({
     DateTime Function() now = DateTime.now,
     bool repeatable = false,
     bool includeOverrides = true,
-  }) =>
-      characterMacros(
-        character,
-        userName: persona?.name ?? MacroContext.defaultUserName,
-        persona: persona?.description ?? '',
-        now: now,
-        stableSeed: id,
-        repeatable: repeatable,
-      ).withValues({
-        MacroValue.greeting: opening,
-        if (includeOverrides) ...{
-          MacroValue.description:
-              characterOverrides.description ?? character.description,
-          MacroValue.personality:
-              characterOverrides.personality ?? character.personality,
-          MacroValue.scenario:
-              characterOverrides.scenario ?? character.scenario,
-        },
-      });
+    CharacterCard? speaker,
+  }) {
+    final card = speaker ?? character;
+    // 角色覆盖只属于会话角色本身，发言成员是别人时不能套用。
+    final overrides = includeOverrides && card.id == character.id;
+    return characterMacros(
+      card,
+      userName: persona?.name ?? MacroContext.defaultUserName,
+      persona: persona?.description ?? '',
+      now: now,
+      stableSeed: id,
+      repeatable: repeatable,
+    ).withValues({
+      MacroValue.greeting: opening,
+      if (overrides) ...{
+        MacroValue.description:
+            characterOverrides.description ?? character.description,
+        MacroValue.personality:
+            characterOverrides.personality ?? character.personality,
+        MacroValue.scenario: characterOverrides.scenario ?? character.scenario,
+      },
+    });
+  }
 
   static const maxTitleLength = 120;
 
@@ -683,6 +799,7 @@ final class ChatSession {
     resources: resources,
     worldbookTiming: worldbookTiming,
     worldbookSettings: worldbookSettings,
+    group: group,
     pluginGrants: pluginGrants,
     pluginGenerationMode: pluginGenerationMode,
     turns: turns,
@@ -694,24 +811,92 @@ final class ChatSession {
   );
 
   /// The conversation up to and including [pending], as resources read it.
+  /// 群聊给历史助手消息加上发言者名字，模型才能分清谁说了什么。
   List<ChatMessage> historyFor(
     ChatTurn pending, {
     MacroVariableResolver? variables,
     Map<String, Object?>? templateVariables,
-  }) => buildChatHistory(
-    opening: !openingVisibility.includedInHistory
-        ? ''
-        : variables == null && templateVariables == null
-        ? openingText
-        : _expandOpening(
-            opening,
-            variables: variables,
-            templateVariables: templateVariables,
-          ),
-    turns: turns,
-    pending: pending,
-    messageStream: messageStream,
-  );
+  }) {
+    final history = buildChatHistory(
+      opening: !openingVisibility.includedInHistory
+          ? ''
+          : variables == null && templateVariables == null
+          ? openingText
+          : _expandOpening(
+              opening,
+              variables: variables,
+              templateVariables: templateVariables,
+            ),
+      turns: turns,
+      pending: pending,
+      messageStream: messageStream,
+    );
+    if (group == null) return history;
+    final labels = _historySpeakerLabels(pending);
+    if (labels.length != history.length - 1) return history;
+    return [
+      for (var index = 0; index < history.length; index++)
+        if (index < labels.length &&
+            labels[index] != null &&
+            history[index].role == ChatMessageRole.assistant)
+          ChatMessage(
+            role: history[index].role,
+            content: '${labels[index]}: ${history[index].content}',
+            images: history[index].images,
+          )
+        else
+          history[index],
+    ];
+  }
+
+  /// 与 [buildChatHistory] 的可见消息顺序对齐的发言者名字，无法确定时为空。
+  List<String?> _historySpeakerLabels(ChatTurn pending) {
+    final stream = messageStream;
+    final target = stream.turnLinks
+        .where((link) => link.state.id == pending.id)
+        .firstOrNull;
+    final stop = target == null
+        ? stream.messages.length
+        : stream.indexOfId(target.firstMessageId);
+    final unfinished = <String>{
+      for (final link in stream.turnLinks)
+        if (link.state.status != ChatTurnStatus.complete) ...[
+          ?link.userMessageId,
+          link.assistantMessageId,
+        ],
+    };
+    final labels = <String?>[];
+    for (final record in stream.messages.take(stop)) {
+      if (record.hidden || unfinished.contains(record.id)) continue;
+      if (record.mes.isEmpty &&
+          ChatImageAttachment.fromExtra(record.extra).isEmpty)
+        continue;
+      labels.add(
+        record.role == ChatMessageRole.assistant &&
+                record.name.trim().isNotEmpty
+            ? record.name
+            : null,
+      );
+    }
+    return labels;
+  }
+
+  /// 群聊的在场角色与当前发言者说明并入系统提示。
+  String? _withGroupSystemText(String? extraSystemText) {
+    final groupText = groupSystemText;
+    if (groupText == null) return extraSystemText;
+    final own = extraSystemText?.trim() ?? '';
+    return own.isEmpty ? groupText : '$own\n\n$groupText';
+  }
+
+  /// 群聊以当前发言成员的卡片装配请求；单角色会话与原先一致。
+  CharacterCard get _requestCharacter =>
+      group == null ? character : promptCharacter;
+
+  ChatCharacterOverrides get _requestCharacterOverrides =>
+      _requestCharacter.id == character.id
+      ? characterOverrides
+      : const ChatCharacterOverrides();
 
   /// 按规范历史投影计数，不使用隐藏/删除槽位的物理下标。
   int worldbookMessageCountFor(ChatTurn pending) => historyFor(pending).length;
@@ -730,16 +915,16 @@ final class ChatSession {
     MacroVariableResolver? variables,
   }) => assemblePresetRequest(
     preset: preset ?? standardPreset,
-    character: character,
+    character: _requestCharacter,
     history: history,
     macros: macroContext ?? macros,
     persona: persona,
     sessionNote: sessionNote,
-    characterOverrides: characterOverrides,
+    characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
     extraNotes: extraNotes,
-    extraSystemText: extraSystemText,
+    extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,
   );
@@ -758,22 +943,26 @@ final class ChatSession {
     MacroVariableResolver? variables,
     List<ChatMessage> trailing = const [],
     bool throwOnExceeded = true,
+    TextTokenCounter counter = const EstimatedTextTokenCounter(),
+    String imageModelId = '',
   }) => assembleBudgetedPresetRequest(
     preset: preset ?? standardPreset,
-    character: character,
+    character: _requestCharacter,
     history: history,
     budget: budget,
     macros: macroContext ?? macros,
     persona: persona,
     sessionNote: sessionNote,
-    characterOverrides: characterOverrides,
+    characterOverrides: _requestCharacterOverrides,
     lore: lore,
     memoryNote: memoryNote,
     extraNotes: extraNotes,
-    extraSystemText: extraSystemText,
+    extraSystemText: _withGroupSystemText(extraSystemText),
     templateVariables: templateVariables,
     variables: variables,
     trailing: trailing,
     throwOnExceeded: throwOnExceeded,
+    counter: counter,
+    imageModelId: imageModelId,
   );
 }

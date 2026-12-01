@@ -73,9 +73,12 @@ final class ChatCardEventAdapter {
     required this._isCurrent,
     required this._deliver,
     Iterable<String> hostEvents = const [],
+    // ignore: prefer_initializing_formals
+    bool Function(String event)? customHostEvent,
     Duration ackTimeout = const Duration(seconds: 2),
   }) :
        _hostEvents = Set.unmodifiable(hostEvents.map(_name)),
+       _customHostEvent = customHostEvent,
        _ackTimeout = ackTimeout {
     if (ackTimeout <= Duration.zero ||
         ackTimeout > const Duration(seconds: 5)) {
@@ -116,6 +119,10 @@ final class ChatCardEventAdapter {
   final bool Function() _isCurrent;
   final ChatCardEventTransport _deliver;
   final Set<String> _hostEvents;
+
+  /// 宿主已持久化、可安全广播的自定义事件（如脚本按钮）。
+  /// 名称仍由宿主持有的白名单判定，脚本负载不能扩大这一范围。
+  final bool Function(String event)? _customHostEvent;
   final Duration _ackTimeout;
   final _clock = Stopwatch()..start();
   final _documents = <String, _BoundDocument>{};
@@ -180,7 +187,10 @@ final class ChatCardEventAdapter {
     bool Function()? requestCurrent,
   }) async {
     _checkActivation();
-    if (!_isHostEvent(_name(event))) _fail(ChatCardEventError.invalidArgument);
+    _name(event);
+    if (!_isHostEvent(event) && !_isCustomHostEvent(event)) {
+      _fail(ChatCardEventError.invalidArgument);
+    }
     return _hub.dispatch(
       event,
       args,
@@ -380,6 +390,18 @@ final class ChatCardEventAdapter {
       timer.cancel();
       pending.finish(false);
       _pending.remove(id);
+    }
+  }
+
+  /// 只在宿主声明的事件表内判定；脚本的 `event.emit` 仍按生命周期白名单拒绝。
+  bool _isCustomHostEvent(String event) {
+    if (event.isEmpty || event.trim().isEmpty || event.length > 128) {
+      return false;
+    }
+    try {
+      return _customHostEvent?.call(event) ?? false;
+    } catch (_) {
+      return false;
     }
   }
 

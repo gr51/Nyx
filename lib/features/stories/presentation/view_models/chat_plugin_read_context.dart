@@ -6,7 +6,7 @@ import 'package:nyx/core/platform/local_plugin_runtime.dart'
 
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
-import '../../domain/variables/mvu_patch_engine.dart';
+import '../../domain/variables/reply_variable_projection.dart';
 
 const _maxText = 2000;
 const _maxTurns = 20;
@@ -16,7 +16,7 @@ String pluginUserText(ChatTurn turn) =>
 
 String pluginAssistantText(ChatTurn turn) =>
     turn.assistantVisibility.includedInHistory
-        ? _clip(MvuPatchEngine.stripMvuBlocks(turn.assistantText))
+        ? _clip(ReplyVariableProjection.stripDirectives(turn.assistantText))
         : '';
 
 Map<String, Object?> buildPluginChatContext(

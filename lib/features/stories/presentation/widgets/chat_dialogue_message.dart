@@ -5,6 +5,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/library/domain/services/character_expression_marker.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -22,6 +24,8 @@ import '../../domain/services/chat_tts_narration.dart';
 import '../../domain/services/chat_tts_service.dart';
 import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
+import 'chat_image_strip.dart';
+import '../../domain/models/chat_image_attachment.dart';
 import 'chat_reasoning_panel.dart';
 import 'chat_compatibility_surface.dart';
 import 'chat_search_text.dart';
@@ -42,10 +46,12 @@ class ChatMessageSourceScope extends InheritedWidget {
   const ChatMessageSourceScope({
     super.key,
     required this.readSession,
+    this.characterRepository,
     required super.child,
   });
 
   final ChatSession? Function() readSession;
+  final CharacterRepository? characterRepository;
 
   static ChatMessageSourceScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ChatMessageSourceScope>();
@@ -60,7 +66,8 @@ class ChatMessageSourceScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ChatMessageSourceScope oldWidget) =>
-      oldWidget.readSession != readSession;
+      oldWidget.readSession != readSession ||
+      oldWidget.characterRepository != characterRepository;
 }
 
 /// A conversation turn. Alternatives are additional versions of [body].
@@ -68,6 +75,7 @@ class ChatDialogueMessage extends StatelessWidget {
   const ChatDialogueMessage({
     super.key,
     required this.body,
+    this.images = const [],
     required this.isUser,
     this.sourceMessageId,
     this.sourceRecordId,
@@ -103,6 +111,7 @@ class ChatDialogueMessage extends StatelessWidget {
   });
 
   final String body;
+  final List<ChatImageAttachment> images;
   final bool isUser;
   final String? sourceMessageId;
   final String? sourceRecordId;
@@ -146,13 +155,17 @@ class ChatDialogueMessage extends StatelessWidget {
   int get replyCount =>
       isUser ? 1 : replyControls?.total ?? alternatives.length + 1;
 
+  String get visibleText => isUser
+      ? body
+      : stripCharacterExpressionMarkers(body, streaming: isStreaming);
+
   String textAt(int replyIndex) => isHidden
       ? '消息已隐藏'
       : isFolded
       ? '消息已折叠'
       : replyControls != null || replyIndex == 0
-      ? body
-      : alternatives[replyIndex - 1];
+      ? visibleText
+      : stripCharacterExpressionMarkers(alternatives[replyIndex - 1]);
 
   VoidCallback? get onReveal => isHidden
       ? onHide
@@ -165,6 +178,7 @@ class ChatDialogueMessage extends StatelessWidget {
       : ChatDialogueMessage(
           key: key,
           body: textAt(replyIndex),
+          images: images,
           isUser: isUser,
           sourceMessageId: sourceMessageId,
           sourceRecordId: sourceRecordId,
@@ -197,7 +211,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final speechKey = key;
     if (speechKey == null || isHidden || isFolded || isStreaming) return null;
     final text = narrationText(
-      isUser ? body : _stripVisibleThoughtTags(body),
+      isUser ? body : _stripVisibleThoughtTags(visibleText),
       macros: macros,
     );
     return text.isEmpty ? null : (key: speechKey, text: text);
@@ -214,7 +228,7 @@ class ChatDialogueMessage extends StatelessWidget {
         useSafeArea: true,
         showDragHandle: true,
         builder: (context) => MessageContextSheet(
-          preview: isHidden || isFolded ? null : body,
+          preview: isHidden || isFolded ? null : visibleText,
           onCopy: onCopy,
           onSpeak: item == null
               ? null
@@ -420,6 +434,8 @@ class ChatDialogueMessage extends StatelessWidget {
                     reasoning != null &&
                     reasoning!.isNotEmpty)
                   ChatReasoningPanel(text: reasoning!),
+                if (!isHidden && !isFolded && images.isNotEmpty)
+                  ChatImageStrip(images: images),
                 if (isHidden || isFolded)
                   TextButton.icon(
                     onPressed: onReveal,
@@ -434,8 +450,8 @@ class ChatDialogueMessage extends StatelessWidget {
                   Builder(
                     builder: (context) {
                       final visibleBody = (!isUser && !searching)
-                          ? _stripVisibleThoughtTags(body)
-                          : body;
+                          ? _stripVisibleThoughtTags(visibleText)
+                          : visibleText;
                       if (visibleBody.isEmpty) return const SizedBox.shrink();
                       Widget markdown(BuildContext context, String text) =>
                           ChatMarkdownBody(

@@ -5,10 +5,15 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
+import 'package:nyx/core/platform/local_image_provider.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import '../../domain/models/chat_group.dart';
+import 'chat_expression_sprite_builder.dart';
 
 import '../../domain/services/chat_tts_service.dart';
 import '../view_models/chat_input_state.dart';
 import 'chat_composer.dart';
+import 'chat_image_strip.dart';
 import 'chat_preferences_scope.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
@@ -190,7 +195,7 @@ class _ChatConversationState extends State<ChatConversation> {
         builder: (context) => AlertDialog(
           title: const Text('发送这条消息？'),
           content: Text(
-            text,
+            text.isEmpty ? '发送所选图片' : text,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),
@@ -258,7 +263,7 @@ class _ChatConversationState extends State<ChatConversation> {
   void _sendExpanded() {
     if (!_canSend) return;
     final text = _draft.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && !ChatImageDraftScope.hasImages(context)) return;
     if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeSend) {
       unawaited(_confirmAndDispatch(text));
       return;
@@ -495,6 +500,61 @@ class _ChatConversationState extends State<ChatConversation> {
     );
   }
 
+  /// 用户发言时舞台沿用最近一条角色回复的表情，而不是回到无表情。
+  ChatDialogueMessage _expressionTurn(ChatDialogueMessage shown) {
+    if (!shown.isUser) return shown;
+    for (final message in widget.messages.reversed) {
+      if (message is ChatDialogueMessage &&
+          !message.isUser &&
+          !message.isHidden &&
+          !message.isFolded) {
+        return message;
+      }
+    }
+    return shown;
+  }
+
+  Widget _expressionStage(
+    ChatDialogueMessage shownTurn,
+    int shownIndex,
+    Widget Function(BuildContext, ImageProvider?) builder,
+  ) => Builder(
+    builder: (context) {
+      final turn = _expressionTurn(shownTurn);
+      final replyIndex = identical(turn, shownTurn) ? shownIndex : 0;
+      final source = ChatMessageSourceScope.maybeOf(context);
+      final session = source?.readSession();
+      final stream = session?.messageStream;
+      final recordId = turn.sourceRecordId;
+      final record = stream == null || recordId == null
+          ? null
+          : stream.messageAt(stream.indexOfId(recordId));
+      final group = session?.group;
+      final character = group == null
+          ? session?.character
+          : group.member(record == null ? null : ChatGroupSpeaker.of(record))?.character;
+      final repository = switch (source?.characterRepository) {
+        final CharacterExpressionSpriteRepository sprites => sprites,
+        _ => null,
+      };
+      final portrait = character?.portraitPath;
+      final raw = record?.mes ?? (replyIndex == 0 || turn.alternatives.isEmpty
+          ? turn.body
+          : turn.alternatives[replyIndex - 1]);
+      return ChatExpressionSpriteBuilder(
+        character: character,
+        repository: repository,
+        text: raw,
+        enabled: ChatPreferencesScope.characterExpressionsOf(context) &&
+            !turn.isUser && !turn.isHidden && !turn.isFolded,
+        isStreaming: turn.isStreaming,
+        fallback: widget.stageSprite ??
+            (portrait == null ? turn.portrait : localImageProvider(portrait)),
+        builder: builder,
+      );
+    },
+  );
+
   Widget _buildConversation(Widget editor) {
     final turn =
         !widget.searchOpen &&
@@ -524,7 +584,7 @@ class _ChatConversationState extends State<ChatConversation> {
     Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
-      content = ChatInputStateBuilder(
+      content = _expressionStage(turn, index, (context, sprite) => ChatInputStateBuilder(
         inputState: widget.inputState,
         builder: (context, _) => NyxGalgameStage(
           header: stageHeader,
@@ -567,7 +627,7 @@ class _ChatConversationState extends State<ChatConversation> {
           onMessageActions: () => turn.showContextSheet(_menuContext),
           onReveal: turn.onReveal,
           background: widget.stageBackground,
-          sprite: widget.stageSprite,
+          sprite: sprite,
           draft: _draft,
           draftEditor: editor,
           draftFocus: _draftFocus,
@@ -594,7 +654,7 @@ class _ChatConversationState extends State<ChatConversation> {
                 ),
           bottomOverlay: widget.bottomOverlay,
         ),
-      );
+      ));
     } else {
       final messages = [
         for (final message in widget.messages)

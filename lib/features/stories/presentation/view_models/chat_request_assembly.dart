@@ -1,5 +1,7 @@
 // 统一装配真实生成与预览请求，将资源、变量、记忆及表格规则贡献纳入提示词预算。
 import 'package:nyx/domain/models/sampling_parameters.dart';
+import 'package:nyx/domain/services/text_token_counter.dart';
+import 'package:nyx/features/memory/domain/services/memory_recall_injector.dart';
 
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_request_budget.dart';
@@ -22,6 +24,7 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   ChatPromptDryRun? dryRun,
   ChatPromptVariables? promptVariables,
   DepthNote? memoryNote,
+  MemoryRecallCandidates? recall,
   List<DepthNote> extraNotes = const [],
   String? extraSystemText,
   List<ChatMessage> trailing = const [],
@@ -31,6 +34,8 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
   int defaultReplyTokens = 1024,
   int? maxRequestBytes,
   bool throwOnExceeded = true,
+  TextTokenCounter counter = const EstimatedTextTokenCounter(),
+  String imageModelId = '',
 }) {
   final contextTokens = resolveEffectiveContextTokens(
     sessionContextTokens: sessionContextTokens,
@@ -48,24 +53,51 @@ ChatAssembledRequest assembleBudgetedChatTurnRequest({
     maxRequestBytes: maxRequestBytes,
   );
 
-  ChatAssembledRequest build(DepthNote? note) => session.budgetedRequestFor(
+  ChatAssembledRequest build(
+    DepthNote? note, {
+    List<DepthNote> notes = const [],
+  }) => session.budgetedRequestFor(
     compiled.messages,
     budget: budget,
     preset: compiled.preset,
     lore: compiled.lore,
     macroContext: dryRun?.macros,
     memoryNote: note,
-    extraNotes: extraNotes,
+    extraNotes: [...extraNotes, ...notes],
     extraSystemText: extraSystemText,
     templateVariables: promptVariables?.template,
     variables: promptVariables?.macros,
     trailing: trailing,
     throwOnExceeded: false,
+    counter: counter,
+    imageModelId: imageModelId,
   );
 
   var result = build(memoryNote);
   // Optional memory must not prevent a request that fits without it.
-  if (result.budgetExceeded && memoryNote != null) result = build(null);
+  var usedMemoryNote = memoryNote;
+  if (result.budgetExceeded && memoryNote != null) {
+    usedMemoryNote = null;
+    result = build(null);
+  }
+  // 向量召回只填充剩余预算：先排除本轮实际保留的历史，放不下就整段放弃。
+  if (recall != null && !result.budgetExceeded) {
+    final kept = result.keptHistoryMessages.clamp(0, compiled.messages.length);
+    final recallNote = recall.build([
+      for (final message in compiled.messages.sublist(
+        compiled.messages.length - kept,
+      ))
+        message.content,
+    ], counter: counter);
+    if (recallNote != null) {
+      final withRecall = build(usedMemoryNote, notes: [recallNote]);
+      if (!withRecall.budgetExceeded &&
+          withRecall.keptHistoryMessages == result.keptHistoryMessages &&
+          withRecall.droppedExampleBlocks == result.droppedExampleBlocks) {
+        result = withRecall;
+      }
+    }
+  }
   if (throwOnExceeded && result.budgetExceeded) {
     throw ChatRequestBudgetExceeded(result);
   }
@@ -79,6 +111,7 @@ List<ChatMessage> assembleChatTurnRequest({
   ChatPromptDryRun? dryRun,
   ChatPromptVariables? promptVariables,
   DepthNote? memoryNote,
+  MemoryRecallCandidates? recall,
   List<DepthNote> extraNotes = const [],
   String? extraSystemText,
   List<ChatMessage> trailing = const [],
@@ -87,12 +120,15 @@ List<ChatMessage> assembleChatTurnRequest({
   SamplingParameters? sampling,
   int defaultReplyTokens = 1024,
   int? maxRequestBytes,
+  TextTokenCounter counter = const EstimatedTextTokenCounter(),
+  String imageModelId = '',
 }) => assembleBudgetedChatTurnRequest(
   session: session,
   compiled: compiled,
   dryRun: dryRun,
   promptVariables: promptVariables,
   memoryNote: memoryNote,
+  recall: recall,
   extraNotes: extraNotes,
   extraSystemText: extraSystemText,
   trailing: trailing,
@@ -101,4 +137,5 @@ List<ChatMessage> assembleChatTurnRequest({
   sampling: sampling,
   defaultReplyTokens: defaultReplyTokens,
   maxRequestBytes: maxRequestBytes,
+  counter: counter,
 ).messages;

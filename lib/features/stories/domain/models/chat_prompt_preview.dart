@@ -13,6 +13,8 @@ final class ChatPromptPreview {
     this.droppedHistoryMessages = 0,
     this.droppedExampleBlocks = 0,
     this.budgetExceeded = false,
+    this.contentTokens,
+    this.contentTokensExact = false,
   });
   static const maxMessages = 200;
   static const maxTextCodeUnits = 65536;
@@ -44,6 +46,7 @@ final class ChatPromptPreview {
         ChatMessage(
           role: message.role,
           content: message.content.substring(0, end),
+          images: message.images,
         ),
       );
       remaining -= end;
@@ -59,6 +62,8 @@ final class ChatPromptPreview {
       droppedHistoryMessages: assembled?.droppedHistoryMessages ?? 0,
       droppedExampleBlocks: assembled?.droppedExampleBlocks ?? 0,
       budgetExceeded: assembled?.budgetExceeded ?? false,
+      contentTokens: assembled?.contentTokens,
+      contentTokensExact: assembled?.contentTokensExact ?? false,
     );
   }
   final List<ChatMessage> messages;
@@ -70,8 +75,13 @@ final class ChatPromptPreview {
   final int droppedHistoryMessages;
   final int droppedExampleBlocks;
   final bool budgetExceeded;
+
+  /// 仅正文的词元数，与含包装预留的估算总量区分展示。
+  final int? contentTokens;
+  final bool contentTokensExact;
   String get requestText => [
     for (final message in messages)
-      '[${message.role.value}]\n${message.content}',
+      '[${message.role.value}]\n${message.content}'
+      '${[for (final image in message.images) '\n[图片 ${image.width}×${image.height}，image/jpeg]'].join()}',
   ].join('\n\n');
 }
