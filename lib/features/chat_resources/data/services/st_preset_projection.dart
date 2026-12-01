@@ -458,6 +458,38 @@ void _diagnoseSettings(
           contextTokens > ResourceCatalogLimits.contextTokens)) {
     unsupported.add(const StPresetUnsupported('openai_max_context'));
   }
+  for (final entry in <String, (num, num)>{
+    'min_p': (0, 1),
+    'repetition_penalty': (0, SamplingParameters.maxRepetitionPenalty),
+  }.entries) {
+    final value = root[entry.key];
+    if (root.containsKey(entry.key) &&
+        (value is! num || value < entry.value.$1 || value > entry.value.$2)) {
+      unsupported.add(StPresetUnsupported(entry.key));
+    }
+  }
+  final topK = root['top_k'];
+  if (root.containsKey('top_k') &&
+      (topK is! int || topK < 0 || topK > SamplingParameters.maxTopK)) {
+    unsupported.add(const StPresetUnsupported('top_k'));
+  }
+  // ST 用 -1 表示随机种子，按未设置处理。
+  final seed = root['seed'];
+  if (root.containsKey('seed') &&
+      (seed is! int || seed < -1 || seed > SamplingParameters.maxSeed)) {
+    unsupported.add(const StPresetUnsupported('seed'));
+  }
+  for (final key in stPresetStopFields) {
+    final value = root[key];
+    if (root.containsKey(key) &&
+        (value is! List ||
+            !value.every((item) => item is String) ||
+            !SamplingParameters.validStop(
+              [for (final item in value.cast<String>()) if (item.isNotEmpty) item],
+            ))) {
+      unsupported.add(StPresetUnsupported(key));
+    }
+  }
   final tokens = root['openai_max_tokens'];
   if (root.containsKey('openai_max_tokens') &&
       (tokens is! int || tokens < 1 || tokens > SamplingParameters.maxTokensLimit)) {
@@ -498,7 +530,25 @@ SamplingParameters _sampling(Map<String, dynamic> root) {
   }
 
   final maxTokens = root['openai_max_tokens'];
+  final topK = root['top_k'];
+  final seed = root['seed'];
+  // ST 默认值 top_k 0、min_p 0、repetition_penalty 1 均为关闭，不发送。
+  final minP = number('min_p', 0, 1);
+  final repetition = number(
+    'repetition_penalty',
+    0,
+    SamplingParameters.maxRepetitionPenalty,
+  );
   return SamplingParameters(
+    topK: topK is num && topK.isFinite && topK >= 1
+        ? topK.round().clamp(1, SamplingParameters.maxTopK)
+        : null,
+    minP: minP == 0 ? null : minP,
+    repetitionPenalty: repetition == 0 || repetition == 1 ? null : repetition,
+    stop: _stop(root),
+    seed: seed is int && seed >= 0 && seed <= SamplingParameters.maxSeed
+        ? seed
+        : null,
     temperature: number('temperature', 0, SamplingParameters.maxTemperature),
     topP: number('top_p', 0, 1),
     frequencyPenalty: penalty('frequency_penalty'),
@@ -507,6 +557,23 @@ SamplingParameters _sampling(Map<String, dynamic> root) {
         ? maxTokens.round().clamp(1, SamplingParameters.maxTokensLimit)
         : null,
   );
+}
+
+/// 取第一个存在的停止序列键；丢弃空项与非字符串，超出上限的部分截断。
+List<String>? _stop(Map<String, dynamic> root) {
+  for (final key in stPresetStopFields) {
+    final value = root[key];
+    if (value is! List) continue;
+    final items = [
+      for (final item in value)
+        if (item is String && item.isNotEmpty)
+          item.length > SamplingParameters.maxStopLength
+              ? item.substring(0, SamplingParameters.maxStopLength)
+              : item,
+    ].take(SamplingParameters.maxStopSequences).toList();
+    return items.isEmpty ? null : items;
+  }
+  return null;
 }
 
 String _heading(Object? value, String fallback) {

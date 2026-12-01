@@ -1,4 +1,4 @@
-// 严格映射预设的原文绑定、上下文预算与生成触发条件，并兼容旧目录。
+// 严格映射预设的原文绑定、上下文预算、采样参数与生成触发条件，并兼容旧目录。
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
@@ -53,6 +53,8 @@ abstract final class PresetMapper {
         'presencePenalty': preset.sampling.presencePenalty,
         'maxTokens': preset.sampling.maxTokens,
       },
+      // 后加的采样项单独存放且仅在设置时写出，旧目录的 sampling 结构保持不变。
+      'samplingExtra': ?_extraSampling(preset.sampling),
       'contextTokens': preset.contextTokens,
       'newChatPrompt': preset.newChatPrompt,
       'newExampleChatPrompt': preset.newExampleChatPrompt,
@@ -101,10 +103,13 @@ abstract final class PresetMapper {
     required bool hasContextTokens,
     required bool allowGenerationFields,
   }) {
+    final hasExtra = allowGenerationFields &&
+        value is Map<String, dynamic> && value.containsKey('samplingExtra');
     final map = jsonObject(value, {
       ..._keys,
       if (hasContextTokens) 'contextTokens',
       if (hasSource) 'stSource',
+      if (hasExtra) 'samplingExtra',
     });
     final sampling = jsonObject(map['sampling'], const {
       'temperature',
@@ -113,6 +118,7 @@ abstract final class PresetMapper {
       'presencePenalty',
       'maxTokens',
     });
+    final extra = hasExtra ? _readExtraSampling(map['samplingExtra']) : null;
     return Preset(
       id: jsonString(map, 'id'),
       name: jsonString(map, 'name'),
@@ -132,6 +138,11 @@ abstract final class PresetMapper {
         frequencyPenalty: _number(sampling, 'frequencyPenalty'),
         presencePenalty: _number(sampling, 'presencePenalty'),
         maxTokens: jsonOptional<int>(sampling, 'maxTokens'),
+        topK: extra?.topK,
+        minP: extra?.minP,
+        repetitionPenalty: extra?.repetitionPenalty,
+        stop: extra?.stop,
+        seed: extra?.seed,
       ),
       newChatPrompt: jsonString(map, 'newChatPrompt'),
       newExampleChatPrompt: jsonString(map, 'newExampleChatPrompt'),
@@ -277,6 +288,38 @@ abstract final class PresetMapper {
     }
     if (modes.isEmpty) throw const FormatException();
     return PresetGenerationTriggers.only(modes);
+  }
+
+  static Map<String, Object?>? _extraSampling(SamplingParameters value) {
+    final extra = {
+      if (value.topK != null) 'topK': value.topK,
+      if (value.minP != null) 'minP': value.minP,
+      if (value.repetitionPenalty != null)
+        'repetitionPenalty': value.repetitionPenalty,
+      if (value.stop != null) 'stop': value.stop,
+      if (value.seed != null) 'seed': value.seed,
+    };
+    return extra.isEmpty ? null : extra;
+  }
+
+  /// 只含已设置项；空对象或未知键视为损坏。
+  static SamplingParameters _readExtraSampling(Object? value) {
+    const keys = {'topK', 'minP', 'repetitionPenalty', 'stop', 'seed'};
+    if (value is! Map<String, dynamic> ||
+        value.isEmpty ||
+        !value.keys.every(keys.contains) ||
+        value.values.any((item) => item == null)) {
+      throw const FormatException();
+    }
+    return SamplingParameters(
+      topK: jsonOptional<int>(value, 'topK'),
+      minP: _number(value, 'minP'),
+      repetitionPenalty: _number(value, 'repetitionPenalty'),
+      stop: value.containsKey('stop')
+          ? jsonStrings(value, 'stop', max: SamplingParameters.maxStopSequences)
+          : null,
+      seed: jsonOptional<int>(value, 'seed'),
+    );
   }
 
   static double? _number(Map<String, dynamic> map, String key) {

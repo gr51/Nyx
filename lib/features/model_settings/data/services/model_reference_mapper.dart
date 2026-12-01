@@ -1,6 +1,7 @@
-// 严格映射非凭据模型引用与目标类型，供配置和会话持久化共同使用。
+// 严格映射非凭据模型引用、目标类型与按用途目标，供配置和会话持久化共同使用。
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_target.dart';
+import '../../domain/models/model_usage_purpose.dart';
 
 abstract final class ModelReferenceMapper {
   static Map<String, Object?> reference(ModelReference value) => {
@@ -37,6 +38,30 @@ abstract final class ModelReferenceMapper {
       ),
       _ => throw const FormatException(),
     };
+  }
+
+  /// 键为用途名；主聊天沿用当前目标，不允许出现在映射里。
+  static Map<String, Object?> purposeTargets(
+    Map<ModelUsagePurpose, ModelTarget> value,
+  ) => {
+    for (final purpose in ModelUsagePurpose.assignable)
+      if (value[purpose] case final assigned?) purpose.name: target(assigned),
+  };
+
+  static Map<ModelUsagePurpose, ModelTarget> readPurposeTargets(
+    Object? value,
+  ) {
+    if (value is! Map<String, dynamic>) throw const FormatException();
+    final result = <ModelUsagePurpose, ModelTarget>{};
+    for (final entry in value.entries) {
+      final purpose = ModelUsagePurpose.assignable
+          .where((item) => item.name == entry.key)
+          .firstOrNull;
+      final target = readTarget(entry.value);
+      if (purpose == null || target == null) throw const FormatException();
+      result[purpose] = target;
+    }
+    return result;
   }
 
   static Map<String, dynamic> object(Object? value, Set<String> keys) {

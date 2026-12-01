@@ -1,4 +1,4 @@
-// 严格交换无凭据模型配置，并为全量备份保留身份、目标和请求字段。
+// 严格交换无凭据模型配置与按用途目标，并为全量备份保留身份、目标和请求字段。
 import 'dart:convert';
 
 import 'package:nyx/core/storage/strict_json.dart';
@@ -11,6 +11,8 @@ import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_request_parameters_validation.dart';
 import '../../domain/models/model_routing_group.dart';
+import '../../domain/models/model_target.dart';
+import '../../domain/models/model_usage_purpose.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import '../../domain/services/model_credential_guard.dart';
 import 'model_reference_mapper.dart';
@@ -70,6 +72,10 @@ abstract final class ModelConfigurationExchange {
       ],
       if (backup)
         'currentTarget': ModelReferenceMapper.target(value.currentTarget),
+      if (value.purposeTargets.isNotEmpty)
+        'purposeTargets': ModelReferenceMapper.purposeTargets(
+          value.purposeTargets,
+        ),
     });
     // A credential copied into a name, URL path or arbitrary body value must
     // fail closed too, including secrets belonging to a different provider.
@@ -133,6 +139,8 @@ abstract final class ModelConfigurationExchange {
       _invalid();
     }
     final version = versionValue;
+    // 按用途目标为后加的可选键，旧文件缺少时全部沿用当前目标。
+    final hasPurposes = version >= 4 && decoded.containsKey('purposeTargets');
     final root = _map(decoded, {
       'format',
       'version',
@@ -140,6 +148,7 @@ abstract final class ModelConfigurationExchange {
       'groups',
       if (version >= 3) 'contextTokens',
       if (backup) 'currentTarget',
+      if (hasPurposes) 'purposeTargets',
     });
     final contextTokens = version >= 3 ? root['contextTokens'] : null;
     if (contextTokens != null && contextTokens is! int) {
@@ -219,7 +228,7 @@ abstract final class ModelConfigurationExchange {
     }
 
     final groups = <ModelRoutingGroup>[];
-    final groupIds = <String>{};
+    final groupIds = <String, String>{};
     for (final entry in _list(root['groups'], 64)) {
       final item = _map(entry, {
         'id',
@@ -230,9 +239,12 @@ abstract final class ModelConfigurationExchange {
         'maxAttempts',
       });
       final old = _string(item['id'], 96);
-      if (!ModelConfigurationValidation.validId(old) || !groupIds.add(old)) {
+      if (!ModelConfigurationValidation.validId(old) ||
+          groupIds.containsKey(old)) {
         _invalid();
       }
+      final groupId = backup ? old : 'import-${newOpaqueId()}';
+      groupIds[old] = groupId;
       final strategy = ModelRoutingStrategy.values
           .where((value) => value.name == item['strategy'])
           .firstOrNull;
@@ -241,7 +253,7 @@ abstract final class ModelConfigurationExchange {
       }
       groups.add(
         ModelRoutingGroup(
-          id: backup ? old : 'import-${newOpaqueId()}',
+          id: groupId,
           name: _string(item['name'], 80),
           members: [
             for (final value in _list(item['members'], 8)) reference(value),
@@ -252,6 +264,22 @@ abstract final class ModelConfigurationExchange {
         ),
       );
     }
+    ModelTarget remapTarget(ModelTarget target) => switch (target) {
+      DirectModelTarget(reference: final ref) => DirectModelTarget(
+        reference(ModelReferenceMapper.reference(ref)),
+      ),
+      RoutingModelTarget(:final groupId) => RoutingModelTarget(
+        groupIds[groupId] ?? _invalid(),
+      ),
+    };
+    final purposes = hasPurposes
+        ? <ModelUsagePurpose, ModelTarget>{
+            for (final entry in ModelReferenceMapper.readPurposeTargets(
+              root['purposeTargets'],
+            ).entries)
+              entry.key: remapTarget(entry.value),
+          }
+        : const <ModelUsagePurpose, ModelTarget>{};
     final configuration = ModelConfiguration(
       providers: providers,
       groups: groups,
@@ -259,6 +287,7 @@ abstract final class ModelConfigurationExchange {
       currentTarget: backup
           ? ModelReferenceMapper.readTarget(root['currentTarget'])
           : null,
+      purposeTargets: purposes,
     );
     ModelConfigurationValidation.check(configuration);
     return configuration;

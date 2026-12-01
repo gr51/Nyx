@@ -1,4 +1,4 @@
-// 写入有总大小限制的第五版加密配置、默认上下文窗口与可选请求超时，并只读兼容旧版记录。
+// 写入有总大小限制的第五版加密配置、默认上下文窗口、可选请求超时与按用途目标，并只读兼容旧版记录。
 import 'dart:convert';
 
 import '../../domain/models/model_configuration.dart';
@@ -67,6 +67,8 @@ abstract final class ModelConfigurationMapper {
       if (version is! int || version < 2 || version > 5) {
         throw const FormatException();
       }
+      // 按用途目标为后加的可选键，缺少时全部沿用当前目标。
+      final hasPurposes = version >= 5 && root.containsKey('purposeTargets');
       final v2 = ModelReferenceMapper.object(root, {
         'version',
         'revision',
@@ -74,6 +76,7 @@ abstract final class ModelConfigurationMapper {
         'groups',
         'currentTarget',
         if (version >= 4) 'contextTokens',
+        if (hasPurposes) 'purposeTargets',
       });
       final contextTokens = version >= 4 ? v2['contextTokens'] : null;
       if (contextTokens != null && contextTokens is! int) {
@@ -91,6 +94,9 @@ abstract final class ModelConfigurationMapper {
           'groups',
         ).map(_readGroup).toList(),
         currentTarget: ModelReferenceMapper.readTarget(v2['currentTarget']),
+        purposeTargets: hasPurposes
+            ? ModelReferenceMapper.readPurposeTargets(v2['purposeTargets'])
+            : const {},
       );
       ModelConfigurationValidation.check(result);
       return result;
@@ -137,6 +143,10 @@ abstract final class ModelConfigurationMapper {
           },
       ],
       'currentTarget': ModelReferenceMapper.target(value.currentTarget),
+      if (value.purposeTargets.isNotEmpty)
+        'purposeTargets': ModelReferenceMapper.purposeTargets(
+          value.purposeTargets,
+        ),
     });
     _size(record);
     return record;

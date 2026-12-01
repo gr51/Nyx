@@ -1,4 +1,4 @@
-// 校验整个配置及引用完整性，复用连接字段校验并限制目录规模。
+// 校验整个配置、当前目标与按用途目标的引用完整性，复用连接字段校验并限制目录规模。
 import '../models/model_configuration.dart';
 import '../models/model_configuration_failure.dart';
 import '../models/model_connection.dart';
@@ -7,6 +7,7 @@ import '../models/model_request_parameters_validation.dart';
 import '../models/model_reference.dart';
 import '../models/model_routing_group.dart';
 import '../models/model_target.dart';
+import '../models/model_usage_purpose.dart';
 
 abstract final class ModelConfigurationValidation {
   static const maxProviders = 32,
@@ -106,6 +107,10 @@ abstract final class ModelConfigurationValidation {
         if (value.group(groupId) == null) missingReference();
       case null:
         break;
+    }
+    for (final entry in value.purposeTargets.entries) {
+      if (entry.key == ModelUsagePurpose.chat) invalid();
+      if (!value.contains(entry.value)) missingReference();
     }
   }
 

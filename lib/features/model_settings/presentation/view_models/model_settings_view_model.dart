@@ -1,10 +1,11 @@
-// 管理模型配置列表与显式目标切换，只在提交验证成功后更新当前快照。
+// 管理模型配置列表、显式目标切换与按用途分配，只在提交验证成功后更新当前快照。
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_reference.dart';
 import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
+import '../../domain/models/model_usage_purpose.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/repositories/model_configuration_exchange_repository.dart';
 import '../../domain/services/model_configuration_import.dart';
@@ -130,6 +131,12 @@ final class ModelSettingsViewModel extends ChangeNotifier {
 
   Future<ModelConfiguration?> select(ModelTarget? target) =>
       commit(configuration.select(target));
+
+  /// 为用途指定目标；null 恢复沿用主模型。
+  Future<ModelConfiguration?> assignPurpose(
+    ModelUsagePurpose purpose,
+    ModelTarget? target,
+  ) => commit(configuration.assignPurpose(purpose, target));
 
   Future<ModelConfiguration?> pickMember(
     ModelRoutingGroup group,

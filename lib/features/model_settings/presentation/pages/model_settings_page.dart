@@ -1,4 +1,4 @@
-// 组装模型、路由和供应商三类列表，显式提交当前目标与安全删除关联更新。
+// 组装模型、路由和供应商三类列表与按用途分配入口，显式提交当前目标与安全删除关联更新。
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -21,6 +21,7 @@ import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_management_lists.dart';
 import 'model_provider_page.dart';
+import 'model_purpose_page.dart';
 import 'model_routing_page.dart';
 
 class ModelSettingsPage extends StatefulWidget {
@@ -224,6 +225,44 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
     }
   }
 
+  Future<void> _openPurposes() async {
+    if (_opening || _model.busy || !_model.loaded) return;
+    _opening = true;
+    try {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) =>
+              ModelPurposePage(model: _model, onChanged: widget.onChanged),
+        ),
+      );
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Widget _purposeEntry() {
+    final assigned = _model.configuration.purposeTargets.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          key: const Key('model-settings-purposes'),
+          leading: const Icon(Icons.call_split_rounded),
+          title: const Text('按用途分配模型'),
+          subtitle: Text(
+            assigned == 0 ? '摘要、翻译、后台决策沿用主模型' : '已单独指定 $assigned 项',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _model.busy ? null : _openPurposes,
+        ),
+      ),
+    );
+  }
+
   Future<void> _clearCurrent() async {
     final result = await confirmModelDeletion(
       context,
@@ -400,6 +439,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
               message: '已添加模型，点击下方任意一项的“使用”即可设为当前模型。',
             ),
           ),
+        if (_model.configuration.currentTarget != null &&
+            _search.text.isEmpty)
+          _purposeEntry(),
         Expanded(
           child: visible.isEmpty
               ? Center(

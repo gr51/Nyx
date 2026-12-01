@@ -211,7 +211,20 @@ final class _Merge {
     set('presence_penalty', preset.sampling.presencePenalty, previous.sampling.presencePenalty);
     set('openai_max_tokens', preset.sampling.maxTokens, previous.sampling.maxTokens);
     set('openai_max_context', preset.contextTokens, previous.contextTokens);
+    set('top_k', preset.sampling.topK, previous.sampling.topK);
+    set('min_p', preset.sampling.minP, previous.sampling.minP);
+    set('repetition_penalty', preset.sampling.repetitionPenalty, previous.sampling.repetitionPenalty);
+    set('seed', preset.sampling.seed, previous.sampling.seed);
+    if (!_sameStop(preset.sampling.stop, previous.sampling.stop)) {
+      set(stPresetStopKey(root), preset.sampling.stop, previous.sampling.stop);
+    }
   }
+
+  static bool _sameStop(List<String>? a, List<String>? b) =>
+      a == null || b == null
+          ? a == b
+          : a.length == b.length &&
+                [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((v) => v);
 }
 
 bool _fieldsChanged(PresetPrompt prompt, PresetPrompt previous) =>

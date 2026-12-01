@@ -47,6 +47,7 @@ final class ModelConfigurationStore {
         providers: value.providers,
         currentTarget: value.currentTarget,
         contextTokens: value.contextTokens,
+        purposeTargets: value.purposeTargets,
         groups: [
           for (final group in value.groups)
             group.withVersion(

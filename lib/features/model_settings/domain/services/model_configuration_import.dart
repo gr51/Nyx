@@ -1,4 +1,4 @@
-// 为导入模型配置分配全新身份并保留当前配置、密钥与目标选择。
+// 为导入模型配置分配全新身份并保留当前配置、密钥、目标选择与按用途目标。
 import 'package:nyx/domain/services/opaque_id.dart';
 import '../models/model_configuration.dart';
 import '../models/model_provider.dart';
@@ -19,6 +19,7 @@ ModelConfiguration appendModelConfiguration(ModelConfiguration current, ModelCon
   final result = ModelConfiguration(
     revision: current.revision, currentTarget: current.currentTarget,
     contextTokens: current.contextTokens,
+    purposeTargets: current.purposeTargets,
     providers: [...current.providers, for (final p in imported.providers)
       ModelProvider(id: ids[p.id]!, name: p.name, baseUrl: p.baseUrl, apiKey: '',
         headers: {for (final name in p.headers.keys) name: ''},

@@ -31,8 +31,16 @@ final stPresetIdentifiers = {
 const stPresetDocumentFields = {
   'prompts', 'prompt_order', 'temperature', 'top_p', 'frequency_penalty',
   'presence_penalty', 'openai_max_tokens', 'openai_max_context', 'new_chat_prompt',
-  'new_example_chat_prompt', 'squash_system_messages',
+  'new_example_chat_prompt', 'squash_system_messages', 'top_k', 'min_p',
+  'repetition_penalty', 'seed', ...stPresetStopFields,
 };
+
+/// 停止序列的两种写法；读取时优先 stopping_strings。
+const stPresetStopFields = ['stopping_strings', 'stop'];
+
+/// 原文已有的停止序列键，没有时写入 stopping_strings。
+String stPresetStopKey(Map<String, dynamic> root) => stPresetStopFields
+    .firstWhere(root.containsKey, orElse: () => stPresetStopFields.first);
 
 const stPresetPromptFields = {
   'identifier', 'name', 'role', 'content', 'system_prompt', 'marker',

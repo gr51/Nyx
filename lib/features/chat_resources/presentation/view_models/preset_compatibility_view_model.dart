@@ -166,7 +166,8 @@ List<String> _compatibilityMessages(
       '额外字段仅保留原文，不参与请求。',
     if (take({
       'temperature', 'top_p', 'frequency_penalty', 'presence_penalty',
-      'openai_max_tokens', 'new_chat_prompt', 'new_example_chat_prompt',
+      'openai_max_tokens', 'top_k', 'min_p', 'repetition_penalty', 'seed',
+      'stopping_strings', 'stop', 'new_chat_prompt', 'new_example_chat_prompt',
       'squash_system_messages', 'name',
     }))
       '部分参数已采用兼容值，请检查采样与格式。',

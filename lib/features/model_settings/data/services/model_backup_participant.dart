@@ -63,6 +63,7 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
     groups: backup.groups,
     currentTarget: backup.currentTarget,
     contextTokens: backup.contextTokens,
+    purposeTargets: backup.purposeTargets,
   );
 
   static ModelProvider _retainProviderCredentials(
