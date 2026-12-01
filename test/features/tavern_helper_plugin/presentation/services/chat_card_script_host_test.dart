@@ -51,20 +51,7 @@ void main() {
     await entered.future;
     final session = f.model.currentSession!;
     final stream = session.messageStream;
-    final previous = stream.messages[3];
-    final changed = ChatMessageRecord(
-      id: 'replacement-id',
-      role: previous.role,
-      name: previous.name,
-      hidden: previous.hidden,
-      mes: previous.mes,
-      createdAt: previous.createdAt,
-      swipes: previous.swipes,
-      swipeId: previous.swipeId,
-      variables: previous.variables,
-      swipeInfo: previous.swipeInfo,
-      extra: previous.extra,
-    );
+    final changed = stream.messages[3].selectSwipe(1)!;
     session.replaceMessageStream(stream.copyWith(messages: [
       for (final (index, item) in stream.messages.indexed)
         index == 3 ? changed : item,
@@ -132,20 +119,7 @@ void main() {
     await entered.future;
     final session = f.model.currentSession!;
     final stream = session.messageStream;
-    final previous = stream.messages[3];
-    final changed = ChatMessageRecord(
-      id: 'replacement-id',
-      role: previous.role,
-      name: previous.name,
-      hidden: previous.hidden,
-      mes: previous.mes,
-      createdAt: previous.createdAt,
-      swipes: previous.swipes,
-      swipeId: previous.swipeId,
-      variables: previous.variables,
-      swipeInfo: previous.swipeInfo,
-      extra: previous.extra,
-    );
+    final changed = stream.messages[3].selectSwipe(1)!;
     session.replaceMessageStream(stream.copyWith(messages: [
       for (final (index, item) in stream.messages.indexed)
         index == 3 ? changed : item,
@@ -527,8 +501,10 @@ void main() {
   test(
     'write capability cannot be assumed from a read-write repository',
     () async {
-      final sessions = MemoryChatSessionRepository();
-      sessions.records['session-card'] = storageSnapshot(id: 'session-card');
+      final sessions = _ReadWriteOnlySessions();
+      sessions.memory.records['session-card'] = storageSnapshot(
+        id: 'session-card',
+      );
       final generation = MemoryChatGenerationRepository();
       final model = ChatViewModel(
         connections: MemoryModelConnectionRepository(),
@@ -557,7 +533,7 @@ void main() {
         ),
         throwsStateError,
       );
-      expect(sessions.records['session-card']!.revision, 1);
+      expect(sessions.memory.records['session-card']!.revision, 1);
       model.dispose();
       await generation.dispose();
     },
@@ -617,12 +593,20 @@ void main() {
         'characterId': 'synthetic-character',
         'userName': 'User',
         'characterName': '合成角色',
+        'characterData': {
+          'version': '',
+          'creator': '',
+          'creator_notes': '',
+          'description': '仅用于存储测试的描述。',
+          'first_messages': ['你好，我是 {{char}}。'],
+        },
         'worldbooks': {
           'status': 'unavailable',
-          'names': <String>[],
-          'character': {'primary': null, 'additional': <String>[]},
+          'names': null,
+          'character': null,
           'chat': {'status': 'unavailable', 'name': null},
         },
+        'script_buttons': <String, Object?>{},
       });
       expect(jsonEncode(snapshot), isNot(contains('apiKey')));
       expect(f.model.currentSession!.pluginGrants, isEmpty);
@@ -711,7 +695,9 @@ void main() {
       {'a': 1},
       {'b': 2},
     ]);
-    expect(stream.projectTurns().single.replies.first.mvuRanges, isEmpty);
+    expect(stream.projectTurns().single.replies.first.mvuRanges, [
+      (start: 0, end: 13),
+    ]);
     expect(stream.projectTurns().single.replies[1].mvuRanges, [
       (start: 0, end: 7),
     ]);
@@ -1002,7 +988,9 @@ void main() {
         stream.projectTurns().single.id,
         original.projectTurns().single.id,
       );
-      expect(stream.projectTurns().single.replies.first.mvuRanges, isEmpty);
+      expect(stream.projectTurns().single.replies.first.mvuRanges, [
+        (start: 0, end: 8),
+      ]);
       expect(
         stream.projectTurns().single.replies[1],
         original.projectTurns().single.replies[1],
@@ -1078,7 +1066,9 @@ void main() {
         original.projectTurns().single.replies.first,
       );
       expect(saved.turns.single.replies[1].text, 'edited-b');
-      expect(saved.turns.single.replies[1].mvuRanges, isEmpty);
+      expect(saved.turns.single.replies[1].mvuRanges, [
+        (start: 0, end: 8),
+      ]);
     },
   );
 
@@ -1393,8 +1383,9 @@ void main() {
             );
           },
         );
-        await expectLater(
-          f.dispatch(
+        // 正文编辑保留源回复的状态与冻结元数据，不静默丢弃授权信息。
+        expect(
+          await f.dispatch(
             'chat.set',
             _set(1, [
               {
@@ -1403,25 +1394,41 @@ void main() {
               },
             ]),
           ),
-          _state('unavailable'),
+          {'revision': 2},
         );
-        expect(f.repository.guardedWrites, 0);
+        expect(f.repository.guardedWrites, 1);
+        final edited = f
+            .model
+            .currentSession!
+            .messageStream
+            .projectTurns()
+            .single
+            .replies
+            .first;
+        expect(edited.text, 'changed-a');
+        expect(edited.status, state.$2.status);
+        expect(edited.failure, state.$2.failure);
+        expect(edited.sampling, state.$2.sampling);
+        expect(edited.resourcePins, state.$2.resourcePins);
         // Switching candidates without editing text retains the original state.
         expect(
           await f.dispatch(
             'chat.set',
-            _set(1, [
+            _set(2, [
               {'message_id': 3, 'swipe_id': 1},
-            ]),
+            ], opId: 'set-switch'),
           ),
-          {'revision': 2},
+          {'revision': 3},
         );
         final saved = f.repository.memory.records['session-card']!;
         final restored = ChatSessionMapper.decode(
           ChatSessionMapper.encodeBytes(saved),
           fileId: saved.id,
         );
-        expect(restored.turns.single.replies.first, state.$2);
+        expect(
+          restored.turns.single.replies.first,
+          state.$2.withEditedText('changed-a'),
+        );
         expect(restored.messageStream.messages[3].selectedVariables, {'b': 2});
       },
     );
@@ -1522,6 +1529,8 @@ ChatCardScriptHost _structuralHost(_Fixture fixture) {
     isCurrent: () => true,
     isAuthorized: () => fixture.authorized,
     enableStructuralWrites: true,
+    confirmStructural: (proposal, {required isCurrent, required revoked}) =>
+        isCurrent(),
   );
   addTearDown(host.dispose);
   return host;
@@ -1575,8 +1584,12 @@ CompatibilityScriptIdentity _identity() => (
 Matcher _state(String code) =>
     throwsA(isA<StateError>().having((error) => error.message, 'code', code));
 
-Map<String, Object?> _set(int revision, List<Map<String, Object?>> patches) => {
-  'opId': 'set',
+Map<String, Object?> _set(
+  int revision,
+  List<Map<String, Object?>> patches, {
+  String opId = 'set',
+}) => {
+  'opId': opId,
   'expectedRevision': revision,
   'messages': patches,
 };
@@ -1742,4 +1755,13 @@ final class _GuardedRepository
     );
     return true;
   }
+}
+
+/// 只实现普通保存，不提供会话守卫写入能力的仓库。
+final class _ReadWriteOnlySessions implements ChatSessionRepository {
+  final memory = MemoryChatSessionRepository();
+  @override
+  Future<ChatSessionsLoadResult> loadAll() => memory.loadAll();
+  @override
+  Future<void> save(ChatSessionSnapshot snapshot) => memory.save(snapshot);
 }

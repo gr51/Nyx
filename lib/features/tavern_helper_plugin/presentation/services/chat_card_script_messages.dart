@@ -69,6 +69,9 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     Future<void>? revoked,
   }) {
     _check(requestCurrent);
+    // 已提交的队列任务在保存期间独占会话写入；后来的请求立即得到 busy，
+    // 不能排在挂起保存之后假装已决定结果。
+    if (_writing) throw StateError('busy');
     final session = _session!;
     final source = session.messageStream.messageAt(sourceIndex);
     if (source == null) throw StateError('stale');
@@ -128,11 +131,9 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
               ChatCardScriptHost._canonical({
                 'method': method,
                 'params': params,
-                'source': [
-                  sourceIndex,
-                  source.id,
-                  source.candidateIdAt(source.swipeId),
-                ],
+                // 候选身份会因脚本整体替换 swipes 而轮换；回执摘要只绑定
+                // 源消息位置与稳定消息 ID，才能让同一 opId 的精确重放幂等。
+                'source': [sourceIndex, source.id],
               }),
             ),
           ),
@@ -455,11 +456,11 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
         mes: texts[swipe],
         createdAt: old.createdAt,
         swipes: texts,
+        // 同长度或增长的候选数组仍按原位置对应；只有缩短没有来源映射时
+        // 才整体换新身份，避免正文编辑丢掉已有候选的授权与回合元数据。
         candidateIds: ChatCandidateIdentity.forSlotUpdate(
           old.candidateIds,
           texts.length,
-          replaceAll:
-              decoded.swipes != null && !_sameJson(decoded.swipes, old.swipes),
         ),
         swipeId: swipe,
         variables: variables,
@@ -496,15 +497,22 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
         }
       }
       if (link.assistantMessageId != old.id) continue;
+      final changesText = [
+        for (var i = 0; i < texts.length; i++)
+          if (texts[i] != old.swipes[i]) i,
+      ].isNotEmpty;
       // The owner's replacement helper uses positional reply state. A legacy
-      // selected-only projection cannot safely attribute that state to every
-      // candidate; do not let a patch turn a tombstone back into a live reply.
+      // selected-only projection cannot safely attribute edited state to every
+      // candidate, but switching swipes or visibility only moves the source.
       if (link.state.assistantVisibility == ChatMessageVisibility.deleted ||
-          link.state.replies.length != old.swipes.length) {
+          (changesText &&
+              link.state.replies.length != old.swipes.length)) {
         throw StateError('unavailable');
       }
       for (var i = 0; i < texts.length; i++) {
         if (texts[i] == old.swipes[i]) continue;
+        // 正文清空无法同步旧回合的 complete 状态，编码边界会拒绝整份存档。
+        if (texts[i].trim().isEmpty) throw StateError('unavailable');
         final reply = link.state.replies[i];
         final nextStatus = texts[i].trim().isEmpty
             ? ChatTurnStatus.stopped

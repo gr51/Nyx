@@ -22,6 +22,7 @@ import 'package:nyx/features/stories/presentation/view_models/chat_view_model.da
 import 'package:nyx/features/tavern_helper_plugin/data/services/jsr_compat_bridge_script.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
+import '../../../../support/compatibility_web_host_bridge.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -31,7 +32,6 @@ const _session = 'session-card-contract';
 const _book = 'Rain Atlas';
 const _document = '<!doctype html><html><body>Fixture</body></html>';
 const _viewId = 529;
-const _channel = MethodChannel('$compatibilitySurfaceViewType/$_viewId');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -49,7 +49,7 @@ void main() {
     final start = f.commands.single;
     expect(start.method, 'start');
     final arguments = start.arguments as Map;
-    expect(arguments['scriptsEnabled'], isTrue);
+    expect(arguments['bridgeScript'], isNotNull);
     final frames = arguments['frames'] as List;
     expect(frames.map((dynamic frame) => frame['messageIndex']), [0, 2]);
     final config = _bridgeConfiguration(arguments['bridgeScript'] as String);
@@ -346,15 +346,14 @@ final class _Composition {
   final _GuardedStore sessions;
   final MemoryResourceCatalogRepository resources;
   final MemoryChatGenerationRepository generation;
-  final commands = <MethodCall>[];
+  final bridge = CompatibilityWebHostBridge()..installView(_viewId);
+  List<MethodCall> get commands => bridge.commands;
   final leases = <CompatibilityScriptLease>[];
   late final ChatCardScriptHost host;
   late final CompatibilitySurface surface;
   var resourceChanges = 0;
   var _requestId = 0;
   int get revision => model.currentSession!.revision;
-  static final _messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   static Future<_Composition> create() async {
     final sessions = _GuardedStore();
@@ -397,17 +396,13 @@ final class _Composition {
       characterWorldbookId: 'rain',
     );
     final f = _Composition(model, sessions, resources, generation);
-    _messenger.setMockMethodCallHandler(_channel, (call) async {
-      f.commands.add(call);
-      return true;
-    });
     addTearDown(() async {
       f.surface.dispose();
       f.host.dispose();
       await model.flush();
       model.dispose();
       await generation.dispose();
-      _messenger.setMockMethodCallHandler(_channel, null);
+      f.bridge.dispose();
     });
     return f;
   }
@@ -433,7 +428,8 @@ final class _Composition {
       'id': id,
       'messageIndex': index,
       'selection': 0,
-      'documentUrl': 'https://offline.invalid/frame/$id',
+      'documentUrl':
+          'https://aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.invalid/frame/$id/1',
       'documentLeaseId': (index + 1).toRadixString(16).padLeft(48, 'a'),
       'revision': 1,
       'requestId': requestId,
@@ -447,21 +443,24 @@ final class _Composition {
       native('scriptRequest', request(index, method, params));
 
   Future<Object?> native(String method, Map<String, Object?> payload) async {
-    final response = Completer<ByteData?>();
-    await _messenger.handlePlatformMessage(
-      _channel.name,
-      _channel.codec.encodeMethodCall(
-        MethodCall(method, {
-          'sessionId': _session,
-          'epoch': 1,
-          'generation': 1,
-          ...payload,
-        }),
-      ),
-      response.complete,
-    );
-    final bytes = await response.future;
-    return bytes == null ? null : _channel.codec.decodeEnvelope(bytes);
+    final message = {
+      'sessionId': _session,
+      'epoch': 1,
+      'generation': 1,
+      ...payload,
+    };
+    switch (method) {
+      case 'state':
+        await bridge.signal(bridge.starts.single, payload['state']! as String);
+        return null;
+      case 'scriptRequest':
+        return bridge.scriptRequest(message);
+      case 'scriptRequestRevoked':
+        await bridge.revoke(message, payload['reason']! as String);
+        return null;
+      default:
+        throw ArgumentError.value(method);
+    }
   }
 }
 

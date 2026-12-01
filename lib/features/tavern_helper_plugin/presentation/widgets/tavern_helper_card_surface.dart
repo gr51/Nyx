@@ -1015,7 +1015,6 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
   }
 
   Future<void> _onCardResourcesChanged(ChatSession session) async {
-    final activation = _activation;
     final chat = widget.chat;
     final revoke = CardViewAuthorizationStore.revoke(
       sessionId: session.id,
@@ -1027,6 +1026,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       _promptedSessionId = session.id;
       _dropSurface();
     });
+    // _dropSurface 会推进激活号以取消旧挂载；撤销后的恢复只与本次
+    // 新激活绑定，否则资源变化永远无法重新弹出授权入口。
+    final activation = _activation;
     try {
       await revoke;
     } catch (_) {

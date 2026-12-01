@@ -126,7 +126,9 @@ abstract final class TavernProtocol {
         return normalized;
       }
       if (item is String) {
-        if (item.length > 65536) {
+        // 与原生 CompatibilityScriptProtocol.MAX_BYTES 保持一致；总字节预算
+        // 仍由下方统一校验，单个字符串不能独占更小的私有上限。
+        if (item.length > maxBytes) {
           fail(TavernError.limit);
         }
         addString(item);

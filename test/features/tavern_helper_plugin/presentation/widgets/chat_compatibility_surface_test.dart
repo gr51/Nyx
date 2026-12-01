@@ -1,8 +1,6 @@
 // 验证进入卡片前的会话授权，以及不可显示文档的楼层内错误。
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
@@ -11,6 +9,7 @@ import 'package:nyx/features/stories/presentation/view_models/chat_display_text.
 import 'package:nyx/features/tavern_helper_plugin/presentation/widgets/tavern_helper_card_surface.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_markdown_body.dart';
 
+import '../../../../support/compatibility_web_host_bridge.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -81,32 +80,10 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('显式酒馆协议经授权后才注入兼容脚本', (tester) async {
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final channels = <MethodChannel>[];
-    Map<Object?, Object?>? startArguments;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
-      final args = call.arguments as Map;
-      if (call.method == 'resize') {
-        return {'width': args['width'], 'height': args['height']};
-      }
-      if (call.method != 'create') return null;
-      final id = args['id'] as int;
-      final channel = MethodChannel('$compatibilitySurfaceViewType/$id');
-      channels.add(channel);
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') {
-          startArguments = Map<Object?, Object?>.from(call.arguments as Map);
-        }
-        return true;
-      });
-      return id + 1000;
-    });
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-      for (final channel in channels) {
-        messenger.setMockMethodCallHandler(channel, null);
-      }
-    });
+    final bridge = CompatibilityWebHostBridge()
+      ..autoReadyOnStart = true
+      ..installPlatformViews();
+    addTearDown(bridge.dispose);
     await tester.pumpWidget(MaterialApp(home: Scaffold(
       body: TavernHelperSurfaceView(chat: chat, fallback: transcript(chat)),
     )));
@@ -115,40 +92,16 @@ void main() {
     await tester.tap(find.text('允许并进入'));
     await tester.pumpAndSettle();
     await tester.pump();
-    expect(startArguments, isNotNull);
-    expect(startArguments!['scriptsEnabled'], isTrue);
-    expect(startArguments!['bridgeScript'], isA<String>());
+    final start = bridge.starts.single;
+    expect(start['bridgeScript'], isA<String>());
+    expect(start['externalResourcesEnabled'], isTrue);
     expect(find.byType(AlertDialog), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('原生 HTML 以静态文档显示，不注入脚本或申请酒馆权限', (tester) async {
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final channels = <MethodChannel>[];
-    Map<Object?, Object?>? startArguments;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
-      final args = call.arguments as Map;
-      if (call.method == 'resize') {
-        return {'width': args['width'], 'height': args['height']};
-      }
-      if (call.method != 'create') return null;
-      final id = args['id'] as int;
-      final channel = MethodChannel('$compatibilitySurfaceViewType/$id');
-      channels.add(channel);
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') {
-          startArguments = Map<Object?, Object?>.from(call.arguments as Map);
-        }
-        return true;
-      });
-      return id + 1000;
-    });
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-      for (final channel in channels) {
-        messenger.setMockMethodCallHandler(channel, null);
-      }
-    });
+    final bridge = CompatibilityWebHostBridge()..installPlatformViews();
+    addTearDown(bridge.dispose);
     final native = ChatViewModel(
       connections: MemoryModelConnectionRepository(),
       generation: generation,
@@ -169,11 +122,10 @@ void main() {
     await tester.pump();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.byType(PlatformViewLink), findsOneWidget);
-    expect(startArguments, isNotNull);
-    expect(startArguments!.containsKey('scriptsEnabled'), isFalse);
-    expect(startArguments!.containsKey('externalResourcesEnabled'), isFalse);
-    expect(startArguments!.containsKey('bridgeScript'), isFalse);
-    expect(startArguments!.containsKey('backgroundScripts'), isFalse);
+    final start = bridge.starts.single;
+    expect(start['bridgeScript'], isNull);
+    expect(start['externalResourcesEnabled'], isFalse);
+    expect(start['backgroundScripts'], isEmpty);
     expect(find.text('相邻楼层的正文'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     native.dispose();
@@ -187,7 +139,8 @@ void main() {
       sessions: MemoryChatSessionRepository(),
       initialCharacter: CharacterCard(
         id: 'oversized-card', name: '大卡', description: '', tags: const [],
-        openingMessage: '<html><head></head><body>${'x' * (256 * 1024)}</body></html>',
+        openingMessage:
+            '<html><head></head><body>${'x' * (1024 * 1024)}</body></html>',
         runtimeProtocol: CharacterCardRuntimeProtocol.tavernCompatibility,
       ),
     );
@@ -206,32 +159,10 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('已持有会话授权的旧快照降级后仍恢复兼容脚本执行', (tester) async {
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final channels = <MethodChannel>[];
-    Map<Object?, Object?>? startArguments;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
-      final args = call.arguments as Map;
-      if (call.method == 'resize') {
-        return {'width': args['width'], 'height': args['height']};
-      }
-      if (call.method != 'create') return null;
-      final id = args['id'] as int;
-      final channel = MethodChannel('$compatibilitySurfaceViewType/$id');
-      channels.add(channel);
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') {
-          startArguments = Map<Object?, Object?>.from(call.arguments as Map);
-        }
-        return true;
-      });
-      return id + 1000;
-    });
-    addTearDown(() {
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-      for (final channel in channels) {
-        messenger.setMockMethodCallHandler(channel, null);
-      }
-    });
+    final bridge = CompatibilityWebHostBridge()
+      ..autoReadyOnStart = true
+      ..installPlatformViews();
+    addTearDown(bridge.dispose);
     final legacy = ChatViewModel(
       connections: MemoryModelConnectionRepository(),
       generation: generation,
@@ -258,10 +189,9 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(startArguments, isNotNull);
-    expect(startArguments!['scriptsEnabled'], isTrue);
-    expect(startArguments!['externalResourcesEnabled'], isTrue);
-    expect(startArguments!['bridgeScript'], isA<String>());
+    final start = bridge.starts.single;
+    expect(start['bridgeScript'], isA<String>());
+    expect(start['externalResourcesEnabled'], isTrue);
     await tester.pumpWidget(const SizedBox.shrink());
     legacy.dispose();
     await legacy.flush();

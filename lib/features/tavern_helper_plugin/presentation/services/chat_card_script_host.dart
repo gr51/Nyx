@@ -442,8 +442,17 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     final matches = _nativeMethods.entries.where(
       (entry) => entry.value == method,
     );
+    // 会话与消息级变量仍走脚本写入器，校验来源帧；只有预设、脚本与
+    // 全局/角色作用域才进入通用替换路径。
+    final varType = switch (params['target']) {
+      final Map<Object?, Object?> target => target['type'],
+      _ => null,
+    };
     final operation = switch (method) {
-      'vars.replace' => 'vars.replace',
+      'vars.replace' =>
+        varType == 'chat' || varType == 'message'
+            ? 'vars.set'
+            : 'vars.replace',
       'vars.get' => 'vars.get',
       'resource.worldbook.globalNames' => 'worldbook.globalNames',
       'resource.worldbook.names' => 'worldbook.names',
@@ -1055,9 +1064,20 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     String method,
     Map<String, Object?> params, {
     required ChatCardScriptRequestContext request,
-  }) {
-    final call = _nativeCall(method, params);
-    return dispatchNativeTrusted(call.$1, call.$2, request: request);
+  }) async {
+    final native = _nativeMethods[method];
+    if (native != null && !supportedNativeMethods.contains(native)) {
+      throw StateError('unavailable');
+    }
+    final nativeCall = _nativeCall(method, params);
+    // 可信本地入口复用与原生相同的租约、权限和并发检查，但不套用线上
+    // JSON 字节上限；世界书稀疏写入与本地存储有自己的有界预算。
+    final call = _operationCall(nativeCall.$1, nativeCall.$2);
+    try {
+      return await _dispatchWithLease(call.$1, call.$2, request: request);
+    } on TavernFailure catch (failure) {
+      throw StateError(failure.code.name);
+    }
   }
 
   Future<Object?> _dispatchWithLease(
@@ -1351,7 +1371,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           messageIndex,
           documentId,
           requestCurrent,
-          revoked: requestRevoked ?? Future<void>.value(),
+          revoked: requestRevoked ?? _neverRevoked,
         );
       case 'vars.get':
         if (requestCurrent == null) throw StateError('unavailable');
@@ -1363,7 +1383,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           messageIndex,
           documentId,
           requestCurrent,
-          requestRevoked ?? Future<void>.value(),
+          requestRevoked ?? _neverRevoked,
         );
       case 'chat.create':
       case 'chat.delete':
@@ -1380,7 +1400,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           throw StateError('unavailable');
         }
         final input = _safe(params);
-        final revoked = requestRevoked ?? Future<void>.value();
+        final revoked = requestRevoked ?? _neverRevoked;
         if (input.containsKey('v')) {
           return _stageWorldbook(
             input,
@@ -1526,7 +1546,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
           _safe(params),
           messageIndex: messageIndex,
           requestCurrent: requestCurrent,
-          revoked: requestRevoked ?? Future<void>.value(),
+          revoked: requestRevoked ?? _neverRevoked,
         );
       case 'generate.start':
       case 'generate.raw':

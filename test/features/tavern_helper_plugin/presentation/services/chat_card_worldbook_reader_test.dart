@@ -421,7 +421,7 @@ void main() {
       lessThanOrEqualTo(TavernProtocol.maxBytes),
     );
     final huge = await _single([
-      WorldbookEntry(id: 'huge', content: 'x' * 65537),
+      WorldbookEntry(id: 'huge', content: 'x' * (TavernProtocol.maxBytes + 1)),
     ]);
     await expectLater(
       huge.getWorldbookPage('Selected', offset: 0, requestCurrent: _current),

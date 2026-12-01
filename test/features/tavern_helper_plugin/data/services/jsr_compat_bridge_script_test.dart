@@ -59,7 +59,12 @@ void main() {
         ),
       );
       expect(api, contains("generateUsing('generate.start',input)"));
-      expect(api, contains("request('worldbook.entries',{ name, options })"));
+      expect(
+        script,
+        contains(
+          "return exposeWorldbookRead(await readWorldbook(name, 'worldbook.entries', options));",
+        ),
+      );
     });
 
     test('getVariables 包含七个受校验作用域及消息、脚本和扩展定位', () {
@@ -178,7 +183,12 @@ void main() {
       expect(script, contains("? 'unknown' : declaredCapabilities[key] === 'partial' ? 'partial'"));
       expect(script, contains('if (signal?.aborted) fail(\'cancelled\')'));
       expect(script, contains('state = clone(committed); mutation++;'));
-      expect(script, contains("await request('state.flush', { revision: committed.revision }, {signal})"));
+      expect(
+        script,
+        contains(
+          "request('state.flush', { revision: committed.revision }, {signal: persistSignal})",
+        ),
+      );
       expect(script, contains("return ['vars.get', params]"));
       expect(script, contains("'vars.read.' + t.type"));
       expect(script, contains("injects: [...(Array.isArray(config.injects) ? config.injects : []), ...injected]"));
@@ -190,10 +200,15 @@ void main() {
 
     test('世界书读写缓存入口使用当前作用域并拒绝全局世界书写入', () {
       final script = const JsrCompatBridgeScript().generate();
-      expect(script, contains("request('worldbook.get', {"));
       expect(
         script,
-        contains('name, offset, ...(revision === undefined ? {} : {revision})'),
+        contains(
+          "const params = {name, ...(method === 'worldbook.entries' ? {options} : {}),",
+        ),
+      );
+      expect(
+        script,
+        contains('offset, ...(revision === undefined ? {} : {revision})'),
       );
       expect(script, contains("books.status !== 'ready'"));
       expect(script, contains("chat.status !== 'ready'"));
@@ -244,25 +259,21 @@ void main() {
       );
     });
 
-    test('全局 Vue/YAML/Lodash/Zod 桩与内联 module 脚本等待逻辑完整兼容', () {
+    test('离线 Vue/YAML/Zod 库与 Lodash 回退、内联 module 等待逻辑完整', () {
       final script = const JsrCompatBridgeScript().generate();
       for (final symbol in [
-        'effectScope,',
-        'getCurrentScope,',
-        'onScopeDispose,',
-        'hasInjectionContext:',
-        'markRaw:',
-        'toRaw:',
-        'window.YAML = {',
-        'loose: () => schema,',
-        'looseObject:',
-        'strictObject:',
-        'prettifyError:',
-        'mapValues:',
-        'pickBy:',
-        'takeRight:',
-        'const zns = v.z || v;',
-        'window.z = zns && zns.z ? zns : Object.assign({}, zns, v, { z: zns });',
+        'const offlineLibraries = bridge.offlineLibraries ?? {};',
+        'const offlineLibraryModules = bridge.offlineLibraryModules ?? {};',
+        "for (const name of ['Vue', 'z', 'YAML'])",
+        'if (!module) {',
+        'parse: module.load, stringify: module.dump',
+        'initializeGlobal(name, value);',
+        'bridge.offlineLibrariesReady = Promise.resolve();',
+        'if (!window._) {',
+        'takeRight: n =>',
+        'mapValues: fn =>',
+        'pickBy: fn =>',
+        "if (['__proto__','prototype','constructor'].includes(k)) return obj;",
         '__nyx_mod_done_',
       ]) {
         expect(script, contains(symbol), reason: symbol);

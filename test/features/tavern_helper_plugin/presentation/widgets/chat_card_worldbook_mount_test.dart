@@ -3,10 +3,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/platform/compatibility/compatibility_surface.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -24,6 +22,7 @@ import 'package:nyx/features/stories/presentation/services/chat_message_presente
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 import 'package:nyx/features/tavern_helper_plugin/presentation/widgets/tavern_helper_card_surface.dart';
 
+import '../../../../support/compatibility_web_host_bridge.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -284,20 +283,22 @@ void main() {
         chat.sessionId,
         reason: 'native lease must use the real session identity',
       );
-      final entries = await tester.runAsync(
-        () => platform.request(start, 'worldbook.get', {'name': 'Selected'}),
-      ) as List;
+      final worldbookPending = platform.request(start, 'worldbook.get', {
+        'name': 'Selected',
+      });
+      await tester.pumpAndSettle();
+      final entries = await tester.runAsync(() => worldbookPending) as List;
       expect(entries, hasLength(1));
       expect(entries.single, containsPair('content', 'Real selected content'));
       final revision = chat.currentSession!.revision;
-      final ack = await tester.runAsync(
-        () => platform.request(start, 'vars.set', {
-          'opId': 'native-write-1',
-          'expectedRevision': revision,
-          'target': {'type': 'chat'},
-          'variables': {'mounted': true},
-        }),
-      ) as Map;
+      final writePending = platform.request(start, 'vars.set', {
+        'opId': 'native-write-1',
+        'expectedRevision': revision,
+        'target': {'type': 'chat'},
+        'variables': {'mounted': true},
+      });
+      await tester.pumpAndSettle();
+      final ack = await tester.runAsync(() => writePending) as Map;
       expect(ack['revision'], greaterThan(revision));
       expect(chat.currentSession!.messageStream.chatVariables, {
         'mounted': true,
@@ -335,7 +336,7 @@ void main() {
         original.map((f) => f['document']),
       );
       expect(platform.starts, hasLength(1));
-      expect(platform.channels, hasLength(1));
+      expect(platform.views, hasLength(1));
       expect(find.text('Ordinary reply', findRichText: true), findsOneWidget);
       await unmount(tester);
     },
@@ -420,95 +421,24 @@ final class _GuardedSessions
 }
 
 final class _PlatformBridge {
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  final channels = <MethodChannel>[];
-  final starts = <Map<String, Object?>>[];
-  final projections = <Map<String, Object?>>[];
-  final owners = <Map<String, Object?>, MethodChannel>{};
-  int sequence = 0;
-  int stops = 0;
+  final bridge = CompatibilityWebHostBridge()..autoReadyOnStart = true;
+  List<Map<String, Object?>> get starts => bridge.starts;
+  List<Map<String, Object?>> get projections => bridge.projections;
+  List<int> get views => bridge.views;
+  int get stops => bridge.stops;
   List<Map<String, Object?>> get scriptStarts =>
-      starts.where((s) => s['scriptsEnabled'] == true).toList();
+      starts.where((s) => s['bridgeScript'] != null).toList();
 
-  void install() {
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
-      call,
-    ) async {
-      final args = call.arguments as Map;
-      if (call.method == 'resize') {
-        return {'width': args['width'], 'height': args['height']};
-      }
-      if (call.method != 'create') return null;
-      final id = args['id'] as int;
-      final channel = MethodChannel('$compatibilitySurfaceViewType/$id');
-      channels.add(channel);
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        if (call.method == 'start') {
-          final start = Map<String, Object?>.from(call.arguments as Map);
-          starts.add(start);
-          owners[start] = channel;
-          scheduleMicrotask(() => unawaited(signal(start, 'ready')));
-        } else if (call.method == 'syncProjection') {
-          projections.add(Map<String, Object?>.from(call.arguments as Map));
-        } else if (call.method == 'stop') {
-          stops++;
-        }
-        return true;
-      });
-      return id + 1000;
-    });
-  }
+  void install() => bridge.installPlatformViews();
 
-  Future<void> signal(Map<String, Object?> start, String state) async {
-    final channel = owners[start]!;
-    await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(MethodCall('state', {
-        for (final key in ['sessionId', 'epoch', 'generation']) key: start[key],
-        'state': state,
-      })),
-      (_) {},
-    );
-  }
+  Future<void> signal(Map<String, Object?> start, String state) =>
+      bridge.signal(start, state);
 
   Future<Object?> request(
     Map<String, Object?> start,
     String method,
     Map<String, Object?> params,
-  ) async {
-    final channel = owners[start]!;
-    final frame = (start['frames'] as List).single as Map;
-    final id = ++sequence;
-    final response = Completer<ByteData?>();
-    await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(
-        MethodCall('scriptRequest', {
-          for (final key in ['sessionId', 'epoch', 'generation'])
-            key: start[key],
-          'id': frame['id'],
-          'messageIndex': frame['messageIndex'],
-          'selection': frame['selection'],
-          'documentUrl': 'https://fixture.invalid/frame/${frame['id']}/1',
-          'revision': 1,
-          'requestId': id,
-          'requestLeaseId': id.toRadixString(16).padLeft(48, '0'),
-          'documentLeaseId': 'a' * 48,
-          'remainingTimeoutMs': 30000,
-          'method': method,
-          'params': params,
-        }),
-      ),
-      response.complete,
-    );
-    return channel.codec.decodeEnvelope((await response.future)!);
-  }
+  ) => bridge.request(start, method, params);
 
-  void dispose() {
-    for (final channel in channels) {
-      messenger.setMockMethodCallHandler(channel, null);
-    }
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-  }
+  void dispose() => bridge.dispose();
 }
