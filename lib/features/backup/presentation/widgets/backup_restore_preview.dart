@@ -82,13 +82,13 @@ class _BackupRestorePreviewState extends State<BackupRestorePreview> {
             .formatFullDate(widget.preview.createdAt.toLocal()),
       ),
       const SizedBox(height: 8),
-      const Text('所选类别将整体替换。模型密钥和请求头密钥不在备份中。'),
+      const Text('所选类别将整体替换。备份不含 API Key。'),
       if (widget.preview.containsRetiredCompatibility) ...[
         const SizedBox(height: 8),
         Text(
           widget.preview.availableSections.isEmpty
-              ? '此备份仅包含已停用的旧版兼容运行时数据，当前没有可恢复内容。'
-              : '旧版兼容运行时数据不再恢复，其他所选数据可正常恢复。',
+              ? '此备份没有可恢复的内容。'
+              : '备份中已停用的旧版数据会被跳过，其他内容正常恢复。',
           key: const Key('backup-retired-compatibility-notice'),
         ),
       ],

@@ -48,7 +48,7 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
       children: [
         Text('导出副本', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text('模型密钥和请求头密钥不会导出。请妥善保管包含会话内容的备份。'),
+        const Text('API Key 不会导出。备份包含聊天内容，请妥善保管。'),
         const SizedBox(height: 12),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,

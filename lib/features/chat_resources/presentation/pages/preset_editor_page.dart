@@ -318,11 +318,8 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
             if (_prompts.visiblePrompts.isEmpty)
               SliverToBoxAdapter(
                 child: _prompts.isSearching
-                    ? const NyxEmptyNote(
-                        '没有匹配的提示词',
-                        hint: '试试缩短或更换搜索关键词',
-                      )
-                    : const NyxEmptyNote('还没有提示词', hint: '点击「添加」新建提示词'),
+                    ? const NyxEmptyNote('没有匹配的提示词')
+                    : const NyxEmptyNote('还没有提示词'),
               ),
             SliverReorderableList(
               itemCount: _prompts.visiblePrompts.length,

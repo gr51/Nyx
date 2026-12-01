@@ -83,7 +83,7 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
     StorageCategory.plugins => '插件与状态',
     StorageCategory.trash => '回收站',
     StorageCategory.temporaryCache => '临时缓存',
-    StorageCategory.database => '表格、规则与卡片数据库',
+    StorageCategory.database => '表格、规则与角色卡数据',
     StorageCategory.applicationState => '本机设置与用量记录',
   };
 
@@ -164,13 +164,6 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
                                   _formatBytes(snapshot.totalBytes),
                                   key: const Key('storage-total-bytes'),
                                   style: theme.textTheme.headlineSmall,
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  '共 ${snapshot.totalFiles} 个本地文件',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                  ),
                                 ),
                               ],
                             ),
@@ -261,7 +254,7 @@ class _CategoryUsageRow extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
               Text(
-                '${usage.fileCount} 项 · ${formatBytes(usage.byteCount)}',
+                formatBytes(usage.byteCount),
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),

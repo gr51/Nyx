@@ -17,7 +17,7 @@ class PersonaImportPage extends StatelessWidget {
           if (await model.confirmImport() && context.mounted) Navigator.of(context).pop();
         }, child: const Text('确认导入'))],
         body: ListView(padding: const EdgeInsets.all(20), children: [
-          const Text('新增副本，不修改默认人设或会话绑定。'),
+          const Text('导入的人设会作为新条目添加。'),
           if (model.preview?.notice case final notice?) Padding(
             padding: const EdgeInsets.symmetric(vertical: 12), child: Text(notice)),
           if (model.failure case final failure?) Text(personaIssueMessage(failure)),

@@ -108,7 +108,7 @@ class PresetPromptsViewModel extends ChangeNotifier {
     final source = promptById(id);
     if (source == null || source.slot != null) return '只能复制自定义提示词。';
     final fresh = _freshId();
-    if (fresh == null) return '无法生成提示词身份，请重试。';
+    if (fresh == null) return '无法复制提示词，请重试。';
     final name = source.name.runes
         .take(ResourceCatalogLimits.name - 8)
         .map(String.fromCharCode)
@@ -124,7 +124,7 @@ class PresetPromptsViewModel extends ChangeNotifier {
     final defaults = standardPresetPrompts();
     final source = defaults.firstWhere((p) => p.slot == slot);
     final id = _freshId();
-    if (id == null) return '无法生成提示词身份，请重试。';
+    if (id == null) return '无法恢复提示词，请重试。';
     final next = List.of(_prompts);
     var insertion = next.length;
     for (final following in defaults.skip(defaults.indexOf(source) + 1)) {

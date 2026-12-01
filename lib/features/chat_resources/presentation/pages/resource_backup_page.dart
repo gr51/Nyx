@@ -56,7 +56,7 @@ class _ResourceBackupPageState extends State<ResourceBackupPage> {
             const SizedBox(height: 24),
             Text('追加恢复', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            const Text('以新副本追加，不覆盖现有资源或更改默认与会话选择。正则副本保持停用。'),
+            const Text('作为新副本添加，不覆盖现有资源。导入的正则默认停用。'),
             for (final kind in ResourceKind.values)
               if (preview.resources.any((resource) => resource.kind == kind))
                 ListTile(

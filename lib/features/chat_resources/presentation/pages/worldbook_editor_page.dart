@@ -131,7 +131,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     }
     final entry = _model.newEntry();
     if (entry == null) {
-      _report('无法生成词条身份，请重试。');
+      _report('无法添加词条，请重试。');
       return;
     }
     final edit = await _open(entry, isNew: true);
@@ -180,7 +180,7 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             key: const Key('worldbook-trial-open'),
             onPressed: saving ? null : _trial,
             icon: const Icon(Icons.play_arrow_outlined, size: 18),
-            label: const Text('离线试算'),
+            label: const Text('试算'),
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 36),
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -295,8 +295,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
               ),
             if (filtered.isEmpty)
               _model.entries.isEmpty
-                  ? _note('还没有词条', hint: '点击「添加」新建词条')
-                  : _note('没有匹配的词条', hint: '试试缩短或更换搜索关键词')
+                  ? _note('还没有词条')
+                  : _note('没有匹配的词条')
             else
               SliverList.builder(
                 itemCount: filtered.length,

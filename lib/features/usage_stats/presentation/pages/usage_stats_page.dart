@@ -146,7 +146,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
               subtitle: '成功率 ${((rate ?? 0) * 100).toStringAsFixed(0)}%',
             ),
             _MetricCard(
-              title: '已报告 Token',
+              title: 'Token 用量',
               value: formatTokenAmount(report.total),
               subtitle:
                   '入 ${formatTokenAmount(report.input)} · 出 ${formatTokenAmount(report.output)}',
@@ -177,7 +177,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
             children: [
               Semantics(
                 header: true,
-                child: Text('每日已报告 Token', style: theme.textTheme.titleSmall),
+                child: Text('每日 Token 用量', style: theme.textTheme.titleSmall),
               ),
               const SizedBox(height: 6),
               Text('上段输入 · 下段输出 · ？含未知用量', style: muted),
@@ -205,7 +205,7 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
       ],
       if (report.query.purpose != null && report.untaggedCount > 0) ...[
         const SizedBox(height: 4),
-        Text('${report.untaggedCount} 次请求未标注用途，仅计入全部用途', style: muted),
+        Text('另有 ${report.untaggedCount} 次请求未区分用途，只计入“全部用途”', style: muted),
       ],
     ];
   }

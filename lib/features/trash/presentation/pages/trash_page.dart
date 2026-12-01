@@ -327,14 +327,16 @@ class _TrashPageState extends State<TrashPage> {
                                   '回收站为空',
                                   style: theme.textTheme.titleSmall,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  canRestore ? '删除的条目保留 30 天' : '暂无条目',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
+                                if (canRestore) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '删除的条目保留 30 天',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),

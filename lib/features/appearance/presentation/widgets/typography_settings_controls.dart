@@ -85,8 +85,8 @@ class _TypographySettingsControlsState
               onChanged: widget.onReadingFontChanged,
             ),
             const AppearanceSectionHeading(
-              '预览配色（仅用于本页预览）',
-              detail: '实际对话配色跟随主题预设',
+              '预览配色',
+              detail: '只影响本页预览，对话配色跟随主题',
             ),
             PreviewColorControl(
               label: '引号对话高亮色 (“…”)',

@@ -153,20 +153,20 @@ class _StudioPageState extends State<StudioPage> {
         StudioModuleTile(
           title: '长期记忆',
           icon: Icons.psychology_outlined,
-          group: '扩展与运维',
+          group: '扩展',
           onTap: open,
         ),
       StudioModuleTile(
         title: '插件',
         icon: Icons.extension_outlined,
-        group: '扩展与运维',
+        group: '扩展',
         onTap: widget.onOpenPlugins,
       ),
       if (widget.onOpenResourceBackup case final open?)
         StudioModuleTile(
           title: '资源备份',
           icon: Icons.cloud_sync_outlined,
-          group: '扩展与运维',
+          group: '扩展',
           onTap: open,
         ),
       if (widget.onOpenSettings case final open?)

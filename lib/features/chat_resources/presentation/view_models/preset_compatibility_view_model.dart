@@ -129,10 +129,11 @@ final class PresetCompatibilityViewModel extends ChangeNotifier {
 
   String orderChoiceLabel(String? owner) => switch (owner) {
     null => '共享顺序（自动）',
-    '100001' => '共享顺序 · 100001',
-    '100000' => '共享顺序 · 100000',
+    '100001' => '共享顺序 1',
+    '100000' => '共享顺序 2',
     _ when currentCharacter && owner == characterId => '当前角色顺序',
-    _ => '角色顺序 · ${owner.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), '')}',
+    // 原文角色顺序以内部编号区分，界面按出现次序编号。
+    _ => '角色顺序 ${_owners.where((item) => item != null && item != '100001' && item != '100000').toList().indexOf(owner) + 1}',
   };
 }
 
@@ -148,7 +149,7 @@ List<String> _compatibilityMessages(
   }
   return [
     if (take({'openai_max_context'}))
-      '原文件的上下文上限（openai_max_context）无效或不受支持，未采用；请修正后重新导入。',
+      '原文件的上下文上限无效，未采用；请修正后重新导入。',
     if (take({'prompt_order_missing', 'prompt_order_unmatched'}))
       currentCharacter
           ? '当前角色没有可用的提示词顺序。可改选预设，或在工坊设置共享顺序。'
@@ -163,7 +164,7 @@ List<String> _compatibilityMessages(
       'unknown_document_field', 'unknown_prompt_field',
       'unknown_order_owner_field', 'unknown_order_entry_field',
     }))
-      '额外字段仅保留原文，不参与请求。',
+      '部分设置 Nyx 不使用，已原样保留。',
     if (take({
       'temperature', 'top_p', 'frequency_penalty', 'presence_penalty',
       'openai_max_tokens', 'top_k', 'min_p', 'repetition_penalty', 'seed',

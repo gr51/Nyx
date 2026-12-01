@@ -69,7 +69,7 @@ class OnboardingPage extends StatelessWidget {
                     number: 1,
                     title: '选择角色',
                     summary: selected == null
-                        ? '导入自己的角色卡，或先浏览内置与已导入角色。'
+                        ? '导入角色卡，或从角色库中选择。'
                         : '已选择 ${selected.name}',
                     configured: selected != null,
                     actions: [
@@ -137,12 +137,6 @@ class OnboardingPage extends StatelessWidget {
                         key: continueKey,
                         onPressed: enabled ? viewModel.complete : null,
                         child: Text(enabled ? '进入 Nyx' : '正在处理…'),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        '配置模型并选择角色后即可对话。',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall,
                       ),
                     ],
                   ),

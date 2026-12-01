@@ -125,8 +125,8 @@ class _CharacterFilterFields extends StatelessWidget {
           maxLines: 4,
           minLines: 1,
           decoration: const InputDecoration(
-            labelText: '角色名称或标识',
-            helperText: '每行一个：角色名、内部 ID 或原头像文件名（不含后缀）',
+            labelText: '角色名称',
+            helperText: '每行一个角色名或头像文件名（不含后缀）',
             helperMaxLines: 2,
             alignLabelWithHint: true,
           ),
@@ -135,7 +135,7 @@ class _CharacterFilterFields extends StatelessWidget {
             return worldbookFilterSelectorsProblem(names) ??
                 (names.isEmpty &&
                     worldbookFilterSelectorsFromText(draft.filterTags.text).isEmpty
-                    ? '请填写角色名称、标识或标签' : null);
+                    ? '请填写角色名称或标签' : null);
           },
         ),
         const SizedBox(height: 16),

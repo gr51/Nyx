@@ -127,7 +127,7 @@ class WorldbookEditorViewModel extends ChangeNotifier {
     final problem = addProblem;
     if (problem != null) return problem;
     if (entry.content.length > contentLimitFor()) return '词条正文总长度超出限制。';
-    if (entryById(entry.id) != null) return '词条身份重复，请重新添加。';
+    if (entryById(entry.id) != null) return '词条重复，请重新添加。';
     _entries.add(entry);
     notifyListeners();
     return null;
@@ -149,7 +149,7 @@ class WorldbookEditorViewModel extends ChangeNotifier {
     if (problem != null) return problem;
     if (source.content.length > contentLimitFor()) return '词条正文总长度超出限制。';
     final fresh = _freshId();
-    if (fresh == null) return '无法生成词条身份，请重试。';
+    if (fresh == null) return '无法复制词条，请重试。';
     final index = _entries.indexWhere((entry) => entry.id == id);
     _entries.insert(index + 1, source.copyWith(id: fresh));
     notifyListeners();

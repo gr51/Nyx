@@ -185,7 +185,7 @@ class _PersonasPageState extends State<PersonasPage> {
                         key: const ValueKey('empty'),
                         icon: Icons.face_outlined,
                         title: '还没有人设',
-                        description: '创建用于不同剧情的身份设定，可设为全局默认或在会话内切换',
+                        description: '为不同剧情创建你的身份设定',
                         primaryAction: FilledButton.icon(
                           onPressed: _model.canAdd ? _edit : null,
                           icon: const Icon(Icons.add),

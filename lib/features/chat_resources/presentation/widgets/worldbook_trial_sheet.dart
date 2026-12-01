@@ -55,10 +55,10 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
     }
     final supported = enabled.where((entry) => entry.runtimeSupported);
     if (supported.isEmpty) {
-      return '已启用词条的兼容设置暂不支持试算，请返回编辑器调整。';
+      return '已启用的词条都含暂不支持的设置，请返回编辑器调整。';
     }
     if (!supported.any((entry) => entry.content.trim().isNotEmpty)) {
-      return '可试算词条的正文为空，请返回编辑器填写。';
+      return '词条正文为空，请返回编辑器填写。';
     }
     return null;
   }
@@ -95,8 +95,8 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
         maxLength: ResourceCatalogLimits.sample,
         keyboardType: TextInputType.multiline,
         decoration: const InputDecoration(
-          labelText: '示例最近对话',
-          helperText: '每个非空行一条消息，由旧到新',
+          labelText: '最近对话',
+          helperText: '每行一条消息，从旧到新',
           alignLabelWithHint: true,
         ),
       ),
@@ -109,29 +109,28 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
         title: const Text('试算范围'),
         children: [
           if (_showCharacter)
-            const Text('未提供示例角色时，跳过设有角色筛选的词条。'),
+            const Text('不填角色时，跳过限定了角色的词条。'),
           Text(
             switch (widget.book.source?.bookSettings.scanDepth) {
-              final depth? => '书级扫描深度 $depth 条消息。',
-              null => '书级扫描深度未设置，继承运行配置。',
+              final depth? => '在最近 $depth 条消息里找关键词。',
+              null => '扫描范围使用默认值。',
             },
           ),
-          const Text('扫描深度优先级：词条 > 显式会话覆盖 > 书级 > 默认。'),
           Text(
             switch (widget.book.source?.bookSettings.recursiveScanning) {
-              true => '书级递归已开启，优先于运行配置。',
-              false => '书级递归已关闭，优先于运行配置。',
-              null => '书级递归未设置，继承运行配置。',
+              true => '词条可以触发其他词条。',
+              false => '词条不会触发其他词条。',
+              null => '词条连锁触发使用默认设置。',
             },
           ),
           Text(
             switch (widget.book.source?.bookSettings.tokenBudget) {
-              final budget? => '书级 Token 预算 $budget；是否应用以试算结果为准。',
-              null => '未声明书级 Token 预算。',
+              final budget? => '长度上限 $budget Token。',
+              null => '未设长度上限。',
             },
           ),
           const Text(
-            '使用固定时间和概率种子，不保存、不联网。正则关键词参与扫描；不执行预设或消息正则，也不使用角色描述、人设或作者备注。',
+            '试算不保存、不联网，只扫描上面填写的对话。',
           ),
         ],
       ),
@@ -165,7 +164,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           key: const Key('worldbook-trial-character-name'),
           controller: _characterName,
           onChanged: (_) => _model.cancel(),
-          decoration: const InputDecoration(labelText: '示例角色名'),
+          decoration: const InputDecoration(labelText: '角色名'),
           validator: _characterLabelProblem,
         ),
         const SizedBox(height: 12),
@@ -174,8 +173,8 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           controller: _characterAlias,
           onChanged: (_) => _model.cancel(),
           decoration: const InputDecoration(
-            labelText: '角色内部 ID 或原头像名',
-            helperText: '头像名不含后缀',
+            labelText: '头像文件名',
+            helperText: '不含后缀',
           ),
           validator: _characterLabelProblem,
         ),
@@ -188,8 +187,8 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           minLines: 1,
           keyboardType: TextInputType.multiline,
           decoration: const InputDecoration(
-            labelText: '示例角色标签',
-            helperText: '每行一个；留空表示没有标签',
+            labelText: '角色标签',
+            helperText: '每行一个',
           ),
           validator: (value) => worldbookFilterSelectorsProblem(
             worldbookFilterSelectorsFromText(value ?? ''),
@@ -215,7 +214,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    '世界书离线试算',
+                    '试算世界书',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
                 ),
@@ -275,8 +274,8 @@ class _TrialResult extends StatelessWidget {
       ).toInt();
 
   String get _scanDepthSource => result.scanSettings.scanDepthOverride != null
-      ? '显式会话覆盖'
-      : result.bookSettings.scanDepth != null ? '书级设置' : '运行默认';
+      ? '会话设置'
+      : result.bookSettings.scanDepth != null ? '世界书设置' : '默认值';
 
   String get _recursion =>
       (result.bookSettings.recursiveScanning ?? result.scanSettings.recursive)
@@ -289,13 +288,13 @@ class _TrialResult extends StatelessWidget {
     final budget = result.bookSettings.tokenBudget;
     if (budget == null) {
       return result.unappliedBookSettings.contains(WorldbookBookSetting.tokenBudget)
-          ? '原书 Token 预算无有效值，未应用。'
-          : '未声明书级 Token 预算。';
+          ? '原文件的长度上限无效，未采用。'
+          : '未设长度上限。';
     }
     if (_missingTokenizer) {
-      return '书级 Token 预算 $budget 未应用：没有与实际模型匹配的分词器。';
+      return '长度上限 $budget Token 未生效：当前模型无法计算 Token。';
     }
-    return '书级 Token 预算 $budget 已应用。';
+    return '长度上限 $budget Token 已生效。';
   }
 
   @override
@@ -313,17 +312,11 @@ class _TrialResult extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          '激活文本（含逐条换行）${result.usedCharacters} 字符 · 普通位置正文 ${result.injectedCharacters} 字符（均按 UTF-16）',
+          '共 ${result.usedCharacters} 字',
         ),
-        Text('有效扫描深度 $_scanDepth 条消息（$_scanDepthSource，词条覆盖优先）'),
-        Text(
-          '有效递归$_recursion（${result.bookSettings.recursiveScanning == null ? '运行配置' : '书级设置优先'}）',
-        ),
-        Text(
-          result.tokenizerAvailable
-              ? '分词器：已注入匹配模型的本地分词器。'
-              : '分词器：未提供匹配模型的分词器，Token 数未知。',
-        ),
+        Text('扫描最近 $_scanDepth 条消息（$_scanDepthSource）'),
+        Text('连锁触发：$_recursion'),
+        if (!result.tokenizerAvailable) const Text('当前模型无法计算 Token 数。'),
         Text(_tokenBudgetStatus),
         if (result.unappliedBookSettings.any(
           (setting) => setting != WorldbookBookSetting.tokenBudget,
@@ -334,30 +327,29 @@ class _TrialResult extends StatelessWidget {
               '原书的${result.unappliedBookSettings
                   .where((setting) => setting != WorldbookBookSetting.tokenBudget)
                   .map((setting) => switch (setting) {
-                    WorldbookBookSetting.scanDepth => '扫描深度',
-                    WorldbookBookSetting.recursiveScanning => '递归开关',
-                    WorldbookBookSetting.tokenBudget => 'Token 预算',
-                  }).join('、')}声明未应用；有效配置见上方。',
+                    WorldbookBookSetting.scanDepth => '扫描范围',
+                    WorldbookBookSetting.recursiveScanning => '连锁触发',
+                    WorldbookBookSetting.tokenBudget => '长度上限',
+                  }).join('、')}设置无效，已按上方设置试算。',
             ),
           ),
         for (final entry in result.entries)
           Text(
             '${entry.name.isEmpty ? '未命名词条' : entry.name} · '
-            '扫描深度 ${entry.scanDepth ?? _scanDepth} 条消息'
-            '${entry.scanDepth == null ? '' : '（词条覆盖）'}'
-            '${entry.ignoreBudget ? ' · 忽略预算' : ''}',
+            '扫描最近 ${entry.scanDepth ?? _scanDepth} 条'
+            '${entry.ignoreBudget ? ' · 不受长度上限' : ''}',
           ),
         if (result.entries.isEmpty)
-          const Text('本次没有激活词条，可修改示例对话或返回编辑器调整触发条件。'),
+          const Text('没有词条被触发，可修改对话或调整关键词。'),
         for (final (title, text) in [
           ('角色设定之前', result.lore.before.join('\n')),
           ('角色设定之后', result.lore.after.join('\n')),
           ('示例对话之前', result.lore.examplesTop.join('\n')),
           ('示例对话之后', result.lore.examplesBottom.join('\n')),
-          ('作者注释之前 · 需作者注释启用', result.lore.beforeAuthorNote.join('\n')),
-          ('作者注释之后 · 需作者注释启用', result.lore.afterAuthorNote.join('\n')),
+          ('作者注释之前', result.lore.beforeAuthorNote.join('\n')),
+          ('作者注释之后', result.lore.afterAuthorNote.join('\n')),
           for (final outlet in result.lore.outlets.entries)
-            ('Outlet · ${outlet.key} · 仅供宏引用', outlet.value.join('\n')),
+            ('插槽 · ${outlet.key}', outlet.value.join('\n')),
           for (final block in result.lore.atDepth)
             (
               '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {

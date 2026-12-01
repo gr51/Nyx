@@ -96,7 +96,6 @@ Future<bool> confirmWorldbookEntryDeletion(
                       itemBuilder: (context, index) => ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: Text(worldbookEntryTitle(entries[index])),
-                        subtitle: Text(entries[index].id),
                       ),
                     ),
                   ),

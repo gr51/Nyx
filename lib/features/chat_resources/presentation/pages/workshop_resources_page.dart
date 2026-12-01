@@ -349,10 +349,10 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                   },
                   title: '还没有${resourceKindTitle(widget.kind)}',
                   description: switch (widget.kind) {
-                    ResourceKind.preset => '用于编排系统提示词、采样温度与全局默认对话指令',
-                    ResourceKind.worldbook => '按关键词动态注入设定词条与世界观背景',
-                    ResourceKind.regex => '用于清洗或美化消息展示与模型输入输出文本',
-                    ResourceKind.quickPhrase => '把常用剧情指令保存为快捷动作，随点随插',
+                    ResourceKind.preset => '控制提示词与回复参数',
+                    ResourceKind.worldbook => '按关键词补充世界观设定',
+                    ResourceKind.regex => '替换或美化消息文字',
+                    ResourceKind.quickPhrase => '常用指令一键插入',
                   },
                   primaryAction: FilledButton.icon(
                     onPressed: canAdd ? () => _edit() : null,
@@ -372,7 +372,6 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                 child: NyxEmptyStateCard(
                   icon: Icons.search_off_rounded,
                   title: '没有匹配的资源',
-                  description: '试试缩短或更换搜索关键词',
                   primaryAction: OutlinedButton(
                     onPressed: _controller.search.clear,
                     child: const Text('清除搜索'),
@@ -505,7 +504,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                   if (widget.exportRepository != null)
                                     const PopupMenuItem(
                                       value: 'export',
-                                      child: Text('导出 JSON'),
+                                      child: Text('导出'),
                                     ),
                                   PopupMenuItem(
                                     value: 'duplicate',

@@ -216,7 +216,7 @@ String describeUsageDay(DailyUsageCounters usage) {
   String amount(TokenAmount value) => formatTokenAmount(value, (v) => '$v');
   final missing = math.max(usage.input.unknownCount, usage.output.unknownCount);
   return '$head请求 ${usage.requestCount} 次，成功 ${usage.successCount} 次。'
-      '已报告 Token：输入 ${amount(usage.input)}，'
+      'Token 输入 ${amount(usage.input)}，'
       '输出 ${amount(usage.output)}，'
       '总量 ${amount(usage.total)}。'
       '${missing > 0 ? '$missing 次请求用量未知。' : ''}';

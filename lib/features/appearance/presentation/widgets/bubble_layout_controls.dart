@@ -98,8 +98,8 @@ class ComposerAppearanceControls extends StatelessWidget {
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
-        title: const Text('低性能材质降级'),
-        subtitle: const Text('跳过输入区玻璃模糊，减少渲染开销'),
+        title: const Text('关闭输入区模糊'),
+        subtitle: const Text('低配设备上更流畅'),
         value: glassDegradeOnLowPerf,
         onChanged: onGlassDegradeChanged,
       ),
