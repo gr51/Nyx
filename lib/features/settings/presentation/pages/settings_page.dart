@@ -29,6 +29,8 @@ class SettingsPage extends StatelessWidget {
     this.onConfirmBeforeDeleteChanged,
     this.smoothPriority = defaultSmoothPriority,
     this.onSmoothPriorityChanged,
+    this.characterExpressions = defaultCharacterExpressions,
+    this.onCharacterExpressionsChanged,
   });
 
   final ThemeMode themeMode;
@@ -57,6 +59,8 @@ class SettingsPage extends StatelessWidget {
   final ValueChanged<bool>? onConfirmBeforeDeleteChanged;
   final bool smoothPriority;
   final ValueChanged<bool>? onSmoothPriorityChanged;
+  final bool characterExpressions;
+  final ValueChanged<bool>? onCharacterExpressionsChanged;
 
   static String sendKeyLabel(ChatSendKey key) => switch (key) {
     ChatSendKey.newline => '回车换行',
@@ -206,6 +210,24 @@ class SettingsPage extends StatelessWidget {
                       subtitle: const Text('聊天时隐藏顶部栏，轻点消息区或上滑显示'),
                       value: immersiveMode,
                       onChanged: onImmersiveModeChanged,
+                    ),
+                  ],
+                  if (onCharacterExpressionsChanged != null) ...[
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      key: const Key('settings-character-expressions'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      secondary: Icon(
+                        Icons.face_retouching_natural_outlined,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      title: const Text('角色表情'),
+                      subtitle: const Text('舞台立绘随回复情绪切换'),
+                      value: characterExpressions,
+                      onChanged: onCharacterExpressionsChanged,
                     ),
                   ],
                   if (saveFailed)

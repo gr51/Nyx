@@ -66,8 +66,8 @@ abstract final class PersonaExchangeJson {
             data['depth'] ?? Persona.defaultDepth, PromptRole.values[role]));
         }
         return _preview(personas, notice: legacy
-          ? '不导入头像、默认选择或绑定；旧版位置按提示词人设导入。'
-          : '不导入头像、默认选择或绑定。');
+          ? '头像和默认设置不会导入；旧版的发送位置改为“随角色设定”。'
+          : '头像和默认设置不会导入。');
       }
       if (names is List && root.containsKey('current') && root['byCard'] is Map) {
         final ids = <String>{};
@@ -79,7 +79,7 @@ abstract final class PersonaExchangeJson {
           }
           personas.add(_persona(value['name'], value['persona'], PersonaPlacement.inPrompt, Persona.defaultDepth, PromptRole.system));
         }
-        return _preview(personas, notice: '按提示词人设导入，不导入头像、默认选择或角色绑定。');
+        return _preview(personas, notice: '头像和默认设置不会导入，发送位置统一为“随角色设定”。');
       }
       _invalid();
     } on PersonaExchangeException { rethrow; }

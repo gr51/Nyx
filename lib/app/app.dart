@@ -73,6 +73,7 @@ import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_pr
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
 import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
+import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
@@ -85,6 +86,10 @@ import 'routes.dart';
 import 'theme/app_theme.dart';
 import 'theme/nyx_appearance_controller.dart';
 import 'widgets/nyx_entrance.dart';
+
+/// 内置第一方插件随应用发布，没有安装记录；插件中心将其列为常驻内置能力，
+/// 因此默认全部启用。列表只构建一次，保证会话宿主比较注册对象时身份稳定。
+final _builtinNativePlugins = ChatNativePluginHost.builtinRegistrations();
 
 class NyxApp extends StatefulWidget {
   const NyxApp({
@@ -588,6 +593,7 @@ class _NyxAppState extends State<NyxApp> {
           final scoped = ChatPreferencesScope(
             immersiveMode: shell.appearance.immersiveMode,
             confirmations: shell.appearance.confirmations,
+            characterExpressions: shell.appearance.characterExpressions,
             child: ChatSendKeyScope(
               sendKey: shell.appearance.sendKey,
               child: CustomStyleScope(
@@ -770,8 +776,10 @@ class _NyxHome extends ConsumerWidget {
       regexMatcher: dependencies.regex,
       personaRepository: personas,
       memoryRepository: dependencies.memory,
+      memoryVectors: shell.memoryVectors.indexer,
       pluginPackageRepository: dependencies.plugins,
       pluginStateRepository: dependencies.pluginStates,
+      nativePlugins: (_) => _builtinNativePlugins,
       registerBackupWriter: dependencies.backupLifecycle.register,
       tokenizerProvider: dependencies.tokenizerProvider,
       onOpenCharacters: () =>

@@ -112,6 +112,7 @@ final class NyxThemeTokens {
     immersiveMode: defaultImmersiveMode,
     confirmations: defaultChatConfirmations,
     smoothPriority: defaultSmoothPriority,
+    characterExpressions: defaultCharacterExpressions,
   );
 
   NyxThemeTokens clamped() => NyxThemeTokens(

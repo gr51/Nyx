@@ -175,6 +175,8 @@ abstract final class NyxRoutes {
           onConfirmBeforeDeleteChanged: appearance.setConfirmBeforeDelete,
           smoothPriority: appearance.smoothPriority,
           onSmoothPriorityChanged: appearance.setSmoothPriority,
+          characterExpressions: appearance.characterExpressions,
+          onCharacterExpressionsChanged: appearance.setCharacterExpressions,
         ),
       ),
       if (backupViewModel != null)

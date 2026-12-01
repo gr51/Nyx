@@ -14,6 +14,8 @@ import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 
+import 'app_memory_services.dart';
+
 import '../data/chat_persistence_owner.dart';
 import '../theme/nyx_appearance_controller.dart';
 
@@ -30,6 +32,7 @@ final class AppShellScope {
     RuleRepository? rules,
     CardStorageRepository? cardStorage,
   }) : appearance = NyxAppearanceController(repository: appearanceRepository),
+       memoryVectors = AppMemoryServices(connections: connections),
        backgrounds = BackgroundImageViewModel(backgroundImageRepository),
        customStyle = CustomStyleViewModel(repository: customStyleRepository),
        chatPersistence = ChatPersistenceOwner(
@@ -47,6 +50,7 @@ final class AppShellScope {
          },
        );
 
+  final AppMemoryServices memoryVectors;
   final NyxAppearanceController appearance;
   final BackgroundImageViewModel backgrounds;
   final CustomStyleViewModel customStyle;
@@ -87,6 +91,7 @@ final class AppShellScope {
     appearance.dispose();
     backgrounds.dispose();
     customStyle.dispose();
+    await memoryVectors.close();
     await chatPersistence.close();
   }
 }

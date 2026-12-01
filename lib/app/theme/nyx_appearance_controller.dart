@@ -122,6 +122,7 @@ enum _Field {
   confirmBeforeRegenerate,
   confirmBeforeDelete,
   smoothPriority,
+  characterExpressions,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -157,6 +158,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   bool _immersiveMode = defaultImmersiveMode;
   ChatConfirmationSettings _confirmations = defaultChatConfirmations;
   bool _smoothPriority = defaultSmoothPriority;
+  bool _characterExpressions = defaultCharacterExpressions;
+
+  bool get characterExpressions => _characterExpressions;
 
   /// 聊天输入框的回车键行为，随外观文档一并保存。
   ChatSendKey get sendKey => _sendKey;
@@ -183,6 +187,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     immersiveMode: _immersiveMode,
     confirmations: _confirmations,
     smoothPriority: _smoothPriority,
+    characterExpressions: _characterExpressions,
   );
 
   NyxTheme tokensFor(Brightness brightness) => value.tokensFor(
@@ -208,6 +213,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     bool immersiveMode,
     ChatConfirmationSettings confirmations,
     bool smoothPriority,
+    bool characterExpressions,
   })?
   _pending;
   Future<void>? _loading;
@@ -270,6 +276,11 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           : storedSettings?.smoothPriority ??
                 _pending?.smoothPriority ??
                 _smoothPriority;
+      final restoredCharacterExpressions = _edited.contains(_Field.characterExpressions)
+          ? _pending?.characterExpressions ?? _characterExpressions
+          : storedSettings?.characterExpressions ??
+                _pending?.characterExpressions ??
+                _characterExpressions;
       final restored = stored == null
           ? local
           : (
@@ -333,6 +344,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           immersiveMode: restoredImmersiveMode,
           confirmations: restoredConfirmations,
           smoothPriority: restoredSmoothPriority,
+          characterExpressions: restoredCharacterExpressions,
         );
       }
       _edited.clear();
@@ -345,6 +357,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           immersiveMode: restoredImmersiveMode,
           confirmations: restoredConfirmations,
           smoothPriority: restoredSmoothPriority,
+          characterExpressions: restoredCharacterExpressions,
         );
       }
       _report(null);
@@ -452,6 +465,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   void setConfirmBeforeDelete(bool enabled) =>
       _update(confirmBeforeDelete: enabled);
   void setSmoothPriority(bool enabled) => _update(smoothPriority: enabled);
+  void setCharacterExpressions(bool enabled) =>
+      _update(characterExpressions: enabled);
 
   void applyThemeTokens(NyxThemeTokens tokens) {
     final settings = tokens.clamped().toAppearanceSettings();
@@ -487,18 +502,21 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     bool? immersiveMode,
     ChatConfirmationSettings? confirmations,
     bool? smoothPriority,
+    bool? characterExpressions,
   }) {
     final extraChanged =
         _composer != composer ||
         (sendKey != null && sendKey != _sendKey) ||
         (immersiveMode != null && immersiveMode != _immersiveMode) ||
         (confirmations != null && confirmations != _confirmations) ||
-        (smoothPriority != null && smoothPriority != _smoothPriority);
+        (smoothPriority != null && smoothPriority != _smoothPriority) ||
+        (characterExpressions != null && characterExpressions != _characterExpressions);
     _composer = composer;
     if (sendKey != null) _sendKey = sendKey;
     if (immersiveMode != null) _immersiveMode = immersiveMode;
     if (confirmations != null) _confirmations = confirmations;
     if (smoothPriority != null) _smoothPriority = smoothPriority;
+    if (characterExpressions != null) _characterExpressions = characterExpressions;
     if (next != value) {
       value = next;
     } else if (extraChanged) {
@@ -533,6 +551,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     bool? confirmBeforeRegenerate,
     bool? confirmBeforeDelete,
     bool? smoothPriority,
+    bool? characterExpressions,
   }) {
     if (_pausedForBackup || _retiredAfterRestore || _disposed) {
       return;
@@ -572,6 +591,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           confirmBeforeDelete ?? _confirmations.confirmBeforeDelete,
     );
     final nextSmoothPriority = smoothPriority ?? _smoothPriority;
+    final nextCharacterExpressions = characterExpressions ?? _characterExpressions;
     if (_repository != null) {
       if (!_loaded) {
         // 即使所选值等于启动占位值，也不能被迟到的旧值覆盖。
@@ -647,6 +667,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         if (confirmBeforeDelete != null) {
           _edited.add(_Field.confirmBeforeDelete);
         }
+        if (characterExpressions != null) {
+          _edited.add(_Field.characterExpressions);
+        }
         if (smoothPriority != null) {
           _edited.add(_Field.smoothPriority);
         }
@@ -655,7 +678,8 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           nextSendKey == _sendKey &&
           nextImmersiveMode == _immersiveMode &&
           nextConfirmations == _confirmations &&
-          nextSmoothPriority == _smoothPriority) {
+          nextSmoothPriority == _smoothPriority &&
+          nextCharacterExpressions == _characterExpressions) {
         return;
       }
       _pending = (
@@ -665,6 +689,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         immersiveMode: nextImmersiveMode,
         confirmations: nextConfirmations,
         smoothPriority: nextSmoothPriority,
+        characterExpressions: nextCharacterExpressions,
       );
       _scheduleSave();
     }
@@ -675,6 +700,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
       immersiveMode: nextImmersiveMode,
       confirmations: nextConfirmations,
       smoothPriority: nextSmoothPriority,
+      characterExpressions: nextCharacterExpressions,
     );
   }
 
@@ -707,6 +733,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
                 immersiveMode: snapshot.immersiveMode,
                 confirmations: snapshot.confirmations,
                 smoothPriority: snapshot.smoothPriority,
+                characterExpressions: snapshot.characterExpressions,
               ));
             } else {
               await repository.save(defaults);

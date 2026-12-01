@@ -7,7 +7,7 @@ abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
   // 旧接口仍可编写不包含输入区设置的第四版文档。
   static const currentVersion = 4;
-  static const currentSettingsVersion = 7;
+  static const currentSettingsVersion = 8;
   static const _v1Keys = {
     'version',
     'mode',
@@ -44,6 +44,8 @@ abstract final class AppearanceDefaultsMapper {
     'smoothPriority',
   };
 
+  static const _v8Keys = {..._v7Keys, 'characterExpressions'};
+
   static AppearanceDefaults decode(List<int> bytes) =>
       decodeSettings(bytes).defaults;
 
@@ -54,7 +56,7 @@ abstract final class AppearanceDefaultsMapper {
       utf8.decode(bytes),
       reviver: (key, value) {
         if (key != null &&
-            (key is! String || !_v7Keys.contains(key) || !seen.add(key))) {
+            (key is! String || !_v8Keys.contains(key) || !seen.add(key))) {
           throw const FormatException('未知或重复的外观字段');
         }
         return value;
@@ -71,7 +73,8 @@ abstract final class AppearanceDefaultsMapper {
       4 => _v4Keys,
       5 => _v5Keys,
       6 => _v6Keys,
-      currentSettingsVersion => _v7Keys,
+      7 => _v7Keys,
+      currentSettingsVersion => _v8Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
@@ -124,10 +127,10 @@ abstract final class AppearanceDefaultsMapper {
       sendKey: version >= 6
           ? _choice(json['sendKey'], ChatSendKey.values)
           : defaultChatSendKey,
-      immersiveMode: version >= currentSettingsVersion
+      immersiveMode: version >= 7
           ? _boolean(json['immersiveMode'])
           : defaultImmersiveMode,
-      confirmations: version >= currentSettingsVersion
+      confirmations: version >= 7
           ? (
               confirmBeforeSend: _boolean(json['confirmBeforeSend']),
               confirmBeforeRegenerate: _boolean(
@@ -136,9 +139,12 @@ abstract final class AppearanceDefaultsMapper {
               confirmBeforeDelete: _boolean(json['confirmBeforeDelete']),
             )
           : defaultChatConfirmations,
-      smoothPriority: version >= currentSettingsVersion
+      smoothPriority: version >= 7
           ? _boolean(json['smoothPriority'])
           : defaultSmoothPriority,
+      characterExpressions: version >= 8
+          ? _boolean(json['characterExpressions'])
+          : defaultCharacterExpressions,
     );
   }
 
@@ -170,6 +176,7 @@ abstract final class AppearanceDefaultsMapper {
     immersiveMode: settings.immersiveMode,
     confirmations: settings.confirmations,
     smoothPriority: settings.smoothPriority,
+    characterExpressions: settings.characterExpressions,
   );
 
   static List<int> _encode(
@@ -179,6 +186,7 @@ abstract final class AppearanceDefaultsMapper {
     bool immersiveMode = defaultImmersiveMode,
     ChatConfirmationSettings confirmations = defaultChatConfirmations,
     bool smoothPriority = defaultSmoothPriority,
+    bool characterExpressions = defaultCharacterExpressions,
   }) => utf8.encode(
     jsonEncode({
       'version': composer == null ? currentVersion : currentSettingsVersion,
@@ -210,6 +218,7 @@ abstract final class AppearanceDefaultsMapper {
         'confirmBeforeRegenerate': confirmations.confirmBeforeRegenerate,
         'confirmBeforeDelete': confirmations.confirmBeforeDelete,
         'smoothPriority': smoothPriority,
+        'characterExpressions': characterExpressions,
       },
     }),
   );

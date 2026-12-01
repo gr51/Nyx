@@ -41,6 +41,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
       immersiveMode: defaultImmersiveMode,
       confirmations: defaultChatConfirmations,
       smoothPriority: defaultSmoothPriority,
+      characterExpressions: defaultCharacterExpressions,
     ));
     return ThemeTokenExchange.encode(tokens);
   }
