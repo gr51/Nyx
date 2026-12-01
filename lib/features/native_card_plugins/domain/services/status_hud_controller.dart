@@ -7,6 +7,11 @@ import 'native_card_plugin_runtime.dart';
 final class StatusHudController extends NativeCardPluginRuntime<StatusHudConfig> {
   StatusHudController(super.nyx);
 
+  static const showCompactSetting = 'showCompact';
+
+  /// 会话设置关闭时顶栏不显示紧凑状态条，完整面板仍可打开。
+  bool get showCompact => settings[showCompactSetting] != false;
+
   /// 最近读取的 chat 变量快照。
   Map<String, Object?> variables = const {};
 

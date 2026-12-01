@@ -17,7 +17,19 @@ abstract final class RosterSelectorPlugin {
     version: '1.0.0',
     minAppVersion: '1.0.0',
     contributions: PluginContributionManifest(
-      slots: {PluginSlotId.chatStatusHud, PluginSlotId.chatOverlay},
+      slots: {
+        PluginSlotId.chatStatusHud,
+        PluginSlotId.chatOverlay,
+        PluginSlotId.pluginSettings,
+      },
+      settingsSchema: [
+        PluginSettingField(
+          key: RosterSelectorController.injectPromptSetting,
+          label: '注入在场角色摘要',
+          type: PluginSettingFieldType.toggle,
+          defaultValue: true,
+        ),
+      ],
       permissions: {
         'ui.render', 'variables.read', 'variables.write', 'prompt.write',
         'events.subscribe',
@@ -27,6 +39,7 @@ abstract final class RosterSelectorPlugin {
 
   static Future<void> start(NyxPluginRelease release, NyxPluginHostContext nyx) async {
     final controller = RosterSelectorController(nyx);
+    registerNativeCardSettings(nyx, '角色编队设置');
     nyx.extensions.registerPromptProcessor(RosterSelectorPromptProcessor(controller));
     final registerLayer = registerLayerWhenConfigured(
       nyx: nyx,

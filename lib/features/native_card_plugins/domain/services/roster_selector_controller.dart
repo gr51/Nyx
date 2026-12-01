@@ -9,6 +9,11 @@ final class RosterSelectorController
     extends NativeCardPluginRuntime<RosterSelectorConfig> {
   RosterSelectorController(super.nyx);
 
+  static const injectPromptSetting = 'injectPrompt';
+
+  /// 会话设置关闭注入时不向请求追加在场角色摘要。
+  bool get injectPrompt => settings[injectPromptSetting] != false;
+
   /// 当前在场队员 ID，按加入顺序。
   List<String> party = const [];
 
@@ -132,7 +137,9 @@ final class RosterSelectorPromptProcessor implements NyxPromptProcessor {
 
   @override
   List<String> process(List<String> fragments) {
-    final fragment = controller.disposed ? null : controller.promptFragment();
+    final fragment = controller.disposed || !controller.injectPrompt
+        ? null
+        : controller.promptFragment();
     return fragment == null ? fragments : [...fragments, fragment];
   }
 }

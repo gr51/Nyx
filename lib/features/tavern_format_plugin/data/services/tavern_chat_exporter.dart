@@ -6,12 +6,17 @@ import 'package:nyx/features/stories/data/services/st_chat_jsonl_codec.dart';
 
 typedef TavernMessageReader = Future<List<NyxPluginMessage>> Function();
 
+/// 导出时读取的署名；返回空白值时沿用构造参数。
+typedef TavernNameReader =
+    Future<({String userName, String characterName})> Function();
+
 /// 只导出消息正文、角色和候选回复；变量、资源与插件状态不进入文件。
 final class TavernChatExporter implements NyxExporter {
   const TavernChatExporter(
     this._readMessages, {
     this.userName = 'User',
     this.characterName = 'Assistant',
+    this.readNames,
   });
 
   /// 宿主单次读取的消息上限。
@@ -20,6 +25,7 @@ final class TavernChatExporter implements NyxExporter {
   final TavernMessageReader _readMessages;
   final String userName;
   final String characterName;
+  final TavernNameReader? readNames;
 
   @override
   String get id => 'st-chat-jsonl';
@@ -36,10 +42,13 @@ final class TavernChatExporter implements NyxExporter {
   @override
   Future<List<int>> export() async {
     final messages = await _readMessages();
+    final names = await readNames?.call();
+    String pick(String? value, String fallback) =>
+        value == null || value.trim().isEmpty ? fallback : value.trim();
     return encodeTavernChat(
       messages,
-      userName: userName,
-      characterName: characterName,
+      userName: pick(names?.userName, userName),
+      characterName: pick(names?.characterName, characterName),
     );
   }
 }

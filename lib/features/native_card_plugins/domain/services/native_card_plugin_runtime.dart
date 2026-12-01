@@ -22,6 +22,9 @@ abstract base class NativeCardPluginRuntime<C extends Object> {
   /// 最近一次需要用户处理的写入失败；成功后清除。
   String? failure;
 
+  /// 清单声明的会话设置快照；启动及设置变更时刷新。
+  Map<String, Object?> settings = const {};
+
   /// 卡片配置中的别名键，例如蓝图里的 `nyx.opening_selector`。
   String get configAlias;
 
@@ -43,11 +46,27 @@ abstract base class NativeCardPluginRuntime<C extends Object> {
   Future<void> start() async {
     unawaited(nyx.revoked.then((_) => _dispose()));
     _subscriptions.add(
+      nyx.settings.changes.listen((_) => background(_reloadSettings)),
+    );
+    _subscriptions.add(
       NativeCardPluginConfigs.instance.changes
           .where((id) => id == nyx.sessionId)
           .listen((_) => background(reload)),
     );
+    await _readSettings();
     await reload();
+  }
+
+  Future<void> _readSettings() async {
+    final values = await nyx.settings.read();
+    if (!disposed) settings = values;
+  }
+
+  Future<void> _reloadSettings() async {
+    await _readSettings();
+    if (disposed) return;
+    render();
+    notify();
   }
 
   Future<void> reload() async {

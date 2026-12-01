@@ -11,6 +11,10 @@ final class OpeningSelectorController
   OpeningSelectorController(super.nyx);
 
   static const storageKey = 'opening.state';
+  static const injectPromptSetting = 'injectPrompt';
+
+  /// 会话设置关闭注入时不向请求追加开局设定。
+  bool get injectPrompt => settings[injectPromptSetting] != false;
 
   /// 当前编辑中的选择：维度 ID → 选项 ID 集合。
   final Map<String, Set<String>> draft = {};
@@ -241,7 +245,9 @@ final class OpeningSelectorPromptProcessor implements NyxPromptProcessor {
 
   @override
   List<String> process(List<String> fragments) {
-    final fragment = controller.disposed ? null : controller.promptFragment();
+    final fragment = controller.disposed || !controller.injectPrompt
+        ? null
+        : controller.promptFragment();
     return fragment == null ? fragments : [...fragments, fragment];
   }
 }

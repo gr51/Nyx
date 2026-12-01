@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../plugins/domain/extensions/nyx_plugin_extensions.dart';
+import '../../../plugins/domain/models/plugin_abi_v2.dart';
 import '../../../plugins/domain/services/nyx_plugin_sdk.dart';
 
 final class NativeCardSessionLayer implements NyxSessionLayer {
@@ -35,6 +36,17 @@ final class NativeCardSessionLayer implements NyxSessionLayer {
             child: content,
           );
   });
+}
+
+/// 登记插件设置入口；字段由清单 settingsSchema 声明，宿主渲染。
+void registerNativeCardSettings(NyxPluginHostContext nyx, String label) {
+  nyx.ui.register(PluginSlotContribution(
+    contributionId: 'settings',
+    pluginId: nyx.pluginId,
+    slot: PluginSlotId.pluginSettings,
+    label: label,
+    iconName: 'settings',
+  ));
 }
 
 /// 卡片配置首次可用时登记一个浮动会话层；无配置的会话不出现入口。

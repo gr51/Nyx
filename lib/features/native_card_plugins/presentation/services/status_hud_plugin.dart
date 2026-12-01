@@ -20,7 +20,15 @@ abstract final class StatusHudPlugin {
     version: '1.0.0',
     minAppVersion: '1.0.0',
     contributions: PluginContributionManifest(
-      slots: {PluginSlotId.chatStatusHud},
+      slots: {PluginSlotId.chatStatusHud, PluginSlotId.pluginSettings},
+      settingsSchema: [
+        PluginSettingField(
+          key: StatusHudController.showCompactSetting,
+          label: '顶栏显示状态条',
+          type: PluginSettingFieldType.toggle,
+          defaultValue: true,
+        ),
+      ],
       permissions: {
         'ui.render', 'variables.read', 'variables.write',
         'events.subscribe', 'events.publish',
@@ -30,6 +38,7 @@ abstract final class StatusHudPlugin {
 
   static Future<void> start(NyxPluginRelease release, NyxPluginHostContext nyx) async {
     final controller = StatusHudController(nyx);
+    registerNativeCardSettings(nyx, '增强状态栏设置');
     final registerLayer = registerLayerWhenConfigured(
       nyx: nyx,
       configured: () => controller.config != null || controller.configError != null,
@@ -52,7 +61,7 @@ abstract final class StatusHudPlugin {
   static void _renderCompact(NyxPluginHostContext nyx, StatusHudController controller) {
     const contributionId = 'status.compact';
     final config = controller.config;
-    if (config == null || config.compact.isEmpty) {
+    if (config == null || config.compact.isEmpty || !controller.showCompact) {
       nyx.ui.unregister(contributionId);
       return;
     }

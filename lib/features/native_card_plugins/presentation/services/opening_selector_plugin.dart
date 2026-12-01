@@ -17,7 +17,15 @@ abstract final class OpeningSelectorPlugin {
     version: '1.0.0',
     minAppVersion: '1.0.0',
     contributions: PluginContributionManifest(
-      slots: {PluginSlotId.chatStatusHud},
+      slots: {PluginSlotId.chatStatusHud, PluginSlotId.pluginSettings},
+      settingsSchema: [
+        PluginSettingField(
+          key: OpeningSelectorController.injectPromptSetting,
+          label: '注入开局设定',
+          type: PluginSettingFieldType.toggle,
+          defaultValue: true,
+        ),
+      ],
       permissions: {
         'ui.render', 'chat.read', 'variables.read', 'variables.write',
         'prompt.write', 'storage.local', 'events.subscribe',
@@ -28,6 +36,7 @@ abstract final class OpeningSelectorPlugin {
   /// 启动只读取配置与已保存选择，不写变量。
   static Future<void> start(NyxPluginRelease release, NyxPluginHostContext nyx) async {
     final controller = OpeningSelectorController(nyx);
+    registerNativeCardSettings(nyx, '开场选择设置');
     nyx.extensions.registerPromptProcessor(OpeningSelectorPromptProcessor(controller));
     final registerLayer = registerLayerWhenConfigured(
       nyx: nyx,
