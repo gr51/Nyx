@@ -1,4 +1,4 @@
-// 定义用户人设：名字、描述，以及描述进入请求的方式。
+// 定义用户人设：名字、描述、可选头像引用，以及描述进入请求的方式。
 import 'package:nyx/domain/models/prompt_role.dart';
 
 /// Where a persona's description goes in a request.
@@ -22,6 +22,7 @@ final class Persona {
     this.placement = PersonaPlacement.inPrompt,
     this.depth = defaultDepth,
     this.role = PromptRole.system,
+    this.avatarId,
   });
 
   static const defaultDepth = 2;
@@ -36,6 +37,9 @@ final class Persona {
   final int depth;
   final PromptRole role;
 
+  /// A managed avatar image, or null to draw the name's first character.
+  final String? avatarId;
+
   @override
   bool operator ==(Object other) =>
       other is Persona &&
@@ -44,11 +48,12 @@ final class Persona {
       other.description == description &&
       other.placement == placement &&
       other.depth == depth &&
-      other.role == role;
+      other.role == role &&
+      other.avatarId == avatarId;
 
   @override
   int get hashCode =>
-      Object.hash(id, name, description, placement, depth, role);
+      Object.hash(id, name, description, placement, depth, role, avatarId);
 
   @override
   String toString() => 'Persona($id, <redacted>)';

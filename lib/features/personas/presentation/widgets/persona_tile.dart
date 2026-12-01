@@ -29,7 +29,7 @@ class PersonaTile extends StatelessWidget {
     final tokens = context.nyx;
     final summary = persona.description.trim();
     return ListTile(
-      leading: PersonaAvatar(name: persona.name),
+      leading: PersonaAvatar(name: persona.name, avatarId: persona.avatarId),
       title: Row(
         children: [
           Flexible(

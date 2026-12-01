@@ -1,5 +1,6 @@
 // 组装工坊记忆默认设置及会话的注入覆盖、条目和手动摘要。
 import 'dart:async';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
@@ -551,15 +552,11 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
         Text('当前会话记忆条目 (${entries.length})', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
         if (entries.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Text(
-                '暂无记忆条目。点击「新增条目」记录剧情要点。',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
+          const Card(
+            child: NyxEmptyNote(
+              '还没有记忆条目',
+              hint: '点击「新增条目」记录剧情要点',
+              padding: EdgeInsets.all(20),
             ),
           )
         else

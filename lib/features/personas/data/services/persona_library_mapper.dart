@@ -1,4 +1,4 @@
-// 严格映射有版本和大小上限的人设库文档，拒绝未知字段与越界内容。
+// 严格映射有版本和大小上限的人设库文档，拒绝未知字段与越界内容；头像引用为可选字段。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -29,6 +29,10 @@ abstract final class PersonaLibraryMapper {
     'role',
   };
 
+  /// Written only when set, so libraries without avatars keep their old bytes
+  /// and documents from before avatars existed still decode.
+  static const _optionalPersonaKeys = {'avatarId'};
+
   /// Throws [PersonaIssue.invalid] or [PersonaIssue.tooLarge] for a library
   /// that must not be stored.
   static Uint8List encode(PersonaLibrary library) {
@@ -47,6 +51,7 @@ abstract final class PersonaLibraryMapper {
               'placement': persona.placement.name,
               'depth': persona.depth,
               'role': persona.role.name,
+              if (persona.avatarId != null) 'avatarId': persona.avatarId,
             },
         ],
       }),
@@ -115,15 +120,17 @@ abstract final class PersonaLibraryMapper {
   }
 
   static Persona _persona(Object? value) {
-    final fields = _object(value, _personaKeys);
+    final fields = _object(value, _personaKeys, optional: _optionalPersonaKeys);
     final id = fields['id'];
     final name = fields['name'];
     final description = fields['description'];
     final depth = fields['depth'];
+    final avatarId = fields['avatarId'];
     if (id is! String ||
         name is! String ||
         description is! String ||
-        depth is! int) {
+        depth is! int ||
+        (fields.containsKey('avatarId') && avatarId is! String)) {
       _fail(PersonaIssue.corrupt);
     }
     return Persona(
@@ -133,13 +140,18 @@ abstract final class PersonaLibraryMapper {
       placement: _enum(PersonaPlacement.values, fields['placement']),
       depth: depth,
       role: _enum(PromptRole.values, fields['role']),
+      avatarId: avatarId as String?,
     );
   }
 
-  static Map<String, Object?> _object(Object? value, Set<String> keys) {
+  static Map<String, Object?> _object(
+    Object? value,
+    Set<String> keys, {
+    Set<String> optional = const {},
+  }) {
     if (value is! Map<String, Object?> ||
-        value.length != keys.length ||
-        !keys.every(value.containsKey)) {
+        !keys.every(value.containsKey) ||
+        value.keys.any((key) => !keys.contains(key) && !optional.contains(key))) {
       _fail(PersonaIssue.corrupt);
     }
     return value;

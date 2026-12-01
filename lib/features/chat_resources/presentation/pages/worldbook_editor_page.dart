@@ -1,5 +1,6 @@
 // 编辑一本世界书：名称与词条列表，可搜索、开关、添加并进入单个词条；保存失败时保留草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
@@ -150,16 +151,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
     if (mounted && confirmed && !saving) _model.remove(ids);
   }
 
-  Widget _note(String text) => SliverToBoxAdapter(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodyMedium
-            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-      ),
-    ),
-  );
+  Widget _note(String text, {String? hint}) =>
+      SliverToBoxAdapter(child: NyxEmptyNote(text, hint: hint));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -301,7 +294,9 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                 ),
               ),
             if (filtered.isEmpty)
-              _note(_model.entries.isEmpty ? '还没有词条' : '没有匹配的词条')
+              _model.entries.isEmpty
+                  ? _note('还没有词条', hint: '点击「添加」新建词条')
+                  : _note('没有匹配的词条', hint: '试试缩短或更换搜索关键词')
             else
               SliverList.builder(
                 itemCount: filtered.length,

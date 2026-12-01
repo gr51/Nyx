@@ -1,5 +1,6 @@
 // 编辑一个预设：名称、提示词条目的顺序与开关、采样参数与格式；保存失败时保留草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/context_token_field.dart';
@@ -314,6 +315,15 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                 ],
               ],
             ),
+            if (_prompts.visiblePrompts.isEmpty)
+              SliverToBoxAdapter(
+                child: _prompts.isSearching
+                    ? const NyxEmptyNote(
+                        '没有匹配的提示词',
+                        hint: '试试缩短或更换搜索关键词',
+                      )
+                    : const NyxEmptyNote('还没有提示词', hint: '点击「添加」新建提示词'),
+              ),
             SliverReorderableList(
               itemCount: _prompts.visiblePrompts.length,
               onReorderItem: _prompts.reorder,

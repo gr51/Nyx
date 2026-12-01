@@ -1,4 +1,4 @@
-// 用现有外观控件编辑当前会话的已生效选项，由调用方接收并保存覆盖值。
+// 用现有外观控件编辑当前会话的已生效选项，“仅此会话”开关切换会话覆盖与继承全局；由调用方接收并保存覆盖值。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
@@ -128,6 +128,23 @@ class ChatAppearancePage extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 16,
       children: [
+        AppearanceControlPanel(
+          children: [
+            SwitchListTile(
+              key: const Key('chat-appearance-session-only'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('仅此会话'),
+              subtitle: const Text('主题、字号与背景只对当前会话生效'),
+              value: overrides != null,
+              // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
+              onChanged: enabled
+                  ? (value) => onChanged(
+                      value ? const ChatAppearanceOverrides.empty() : null,
+                    )
+                  : null,
+            ),
+          ],
+        ),
         themeControls,
         BackgroundImageControls(
           session: true,

@@ -1,16 +1,25 @@
-// 编辑单个人设并复用未保存返回保护，独立控制保存进度与草稿可保存状态。
+// 编辑单个人设（含头像）并复用未保存返回保护，独立控制保存进度与草稿可保存状态。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/draft_page_scaffold.dart';
 import 'package:nyx/core/widgets/form_scroll.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
+import '../../domain/repositories/persona_avatar_repository.dart';
 import '../view_models/persona_editor_view_model.dart';
+import '../widgets/persona_avatar_image.dart';
+import '../widgets/persona_avatar_picker.dart';
 import '../widgets/persona_placement_fields.dart';
 
 class PersonaEditorPage extends StatefulWidget {
-  const PersonaEditorPage({super.key, this.persona, required this.onSave});
+  const PersonaEditorPage({
+    super.key,
+    this.persona,
+    required this.onSave,
+    this.avatars,
+  });
 
   /// The persona to change, or null to create one.
   final Persona? persona;
@@ -19,13 +28,27 @@ class PersonaEditorPage extends StatefulWidget {
   /// show; the page then stays open with the draft intact.
   final Future<String?> Function(Persona persona) onSave;
 
+  /// Null hides the avatar picker.
+  final PersonaAvatarRepository? avatars;
+
   @override
   State<PersonaEditorPage> createState() => _PersonaEditorPageState();
 }
 
 class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
   final _form = GlobalKey<FormState>();
-  late final _model = PersonaEditorViewModel(widget.persona);
+  late final _model = PersonaEditorViewModel(
+    widget.persona,
+    avatars: widget.avatars,
+  );
+
+  Future<void> _pickAvatar() async {
+    await _model.pickAvatar();
+    if (!mounted) return;
+    if (_model.avatarFailure case final issue?) {
+      showNyxNotice(context, personaAvatarIssueMessage(issue), isError: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -65,6 +88,21 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: FormScrollView(
           children: [
+            if (widget.avatars case final avatars?) ...[
+              PersonaAvatarScope(
+                repository: avatars,
+                child: PersonaAvatarPicker(
+                name: _model.name.text,
+                avatarId: _model.avatarId,
+                busy: _model.pickingAvatar,
+                onPick: _model.canPickAvatar ? _pickAvatar : null,
+                onRemove: _model.avatarId != null && _model.canPickAvatar
+                    ? _model.removeAvatar
+                    : null,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             const NyxFieldLabel('名字', required: true),
             TextFormField(
               key: const Key('persona-name'),

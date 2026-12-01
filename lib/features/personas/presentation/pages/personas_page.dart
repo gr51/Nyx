@@ -9,17 +9,28 @@ import 'package:nyx/core/widgets/nyx_notice.dart';
 import '../../domain/models/persona.dart';
 import '../../domain/models/persona_limits.dart';
 import '../../domain/repositories/persona_repository.dart';
+import '../../data/repositories/local_persona_avatar_repository.dart';
+import '../../domain/repositories/persona_avatar_repository.dart';
 import '../../domain/repositories/persona_exchange_repository.dart';
 import '../view_models/personas_view_model.dart';
+import '../widgets/persona_avatar_image.dart';
 import '../widgets/persona_tile.dart';
 import 'persona_editor_page.dart';
 import 'persona_import_page.dart';
 
 class PersonasPage extends StatefulWidget {
-  const PersonasPage({super.key, required this.repository, this.exchange});
+  const PersonasPage({
+    super.key,
+    required this.repository,
+    this.exchange,
+    this.avatars = const LocalPersonaAvatarRepository(),
+  });
 
   final PersonaRepository repository;
   final PersonaExchangeRepository? exchange;
+
+  /// Null hides avatar images and the avatar picker.
+  final PersonaAvatarRepository? avatars;
 
   @override
   State<PersonasPage> createState() => _PersonasPageState();
@@ -61,6 +72,7 @@ class _PersonasPageState extends State<PersonasPage> {
       MaterialPageRoute(
         builder: (_) => PersonaEditorPage(
           persona: persona,
+          avatars: widget.avatars,
           onSave: (value) async => await model.save(value)
               ? null
               : personaIssueMessage(model.failure ?? PersonaIssue.save),
@@ -142,7 +154,7 @@ class _PersonasPageState extends State<PersonasPage> {
             label: const Text('新建'),
           ),
         ],
-        body: Column(
+        body: _withAvatars(Column(
           children: [
             if (_model.failure case final issue?)
               Padding(
@@ -173,7 +185,7 @@ class _PersonasPageState extends State<PersonasPage> {
                         key: const ValueKey('empty'),
                         icon: Icons.face_outlined,
                         title: '还没有人设',
-                        description: '创建用于不同剧情的身份设定，可设为全局默认或在会话内切换。',
+                        description: '创建用于不同剧情的身份设定，可设为全局默认或在会话内切换',
                         primaryAction: FilledButton.icon(
                           onPressed: _model.canAdd ? _edit : null,
                           icon: const Icon(Icons.add),
@@ -213,8 +225,13 @@ class _PersonasPageState extends State<PersonasPage> {
                 child: Text('已达 ${PersonaLimits.personas} 个上限，可编辑或删除现有人设。'),
               ),
           ],
-        ),
+        )),
       );
     },
   );
+
+  Widget _withAvatars(Widget child) => switch (widget.avatars) {
+    final avatars? => PersonaAvatarScope(repository: avatars, child: child),
+    null => child,
+  };
 }

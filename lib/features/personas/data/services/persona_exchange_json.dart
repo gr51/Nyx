@@ -1,4 +1,4 @@
-// 有界解析 Nyx、Tavern 与梨园人设交换文档，显式提示省略的绑定和头像。
+// 有界解析 Nyx、Tavern 与梨园人设交换文档，显式提示省略的绑定和头像；导出不含本机头像引用。
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -17,6 +17,8 @@ abstract final class PersonaExchangeJson {
     if (personas.isEmpty) _invalid();
     final root = jsonDecode(utf8.decode(PersonaLibraryMapper.encode(PersonaLibrary(personas: personas)))) as Map<String, dynamic>;
     root.remove('revision'); root.remove('defaultPersonaId'); root['spec'] = 'nyx_personas';
+    // 头像文件留在本机，交换文件不携带悬空引用。
+    for (final persona in root['personas'] as List) { (persona as Map).remove('avatarId'); }
     final bytes = Uint8List.fromList(utf8.encode(jsonEncode(root)));
     if (bytes.length > maxBytes) _invalid();
     return bytes;
