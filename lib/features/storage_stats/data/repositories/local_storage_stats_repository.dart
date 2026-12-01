@@ -1,7 +1,7 @@
 // 安全扫描应用私有目录，并将缓存删除严格限制在不与用户数据重叠的缓存树。
 import 'dart:io';
 
-import 'package:nyx/data/storage/app_storage_registry.dart';
+import 'package:nyx/core/storage/app_storage_registry.dart';
 import 'package:nyx/features/storage_stats/domain/models/storage_usage.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:path_provider/path_provider.dart';

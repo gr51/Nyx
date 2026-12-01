@@ -2,7 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 
-import '../domain/models/translation_language.dart';
+import '../../domain/models/translation_language.dart';
 
 /// 本次运行内记住上次选择；首次按系统语言区域推断。
 TranslationLanguage? _lastLanguage;

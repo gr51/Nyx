@@ -14,7 +14,7 @@ import 'package:nyx/core/storage/sqlite_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/core/storage/sqlite_driver_store.dart';
 import 'package:nyx/core/storage/sqlite_snapshot_capability.dart';
-import 'package:nyx/data/storage/app_storage_registry.dart';
+import 'package:nyx/core/storage/app_storage_registry.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
 
 import '../../domain/backup_failure.dart';

@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import '../../domain/speech_recognizer.dart';
+import '../../domain/services/speech_recognizer.dart';
 
 enum SpeechInputStatus { idle, preparing, listening }
 

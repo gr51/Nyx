@@ -4,7 +4,7 @@ import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
-import '../../domain/speech_recognizer.dart';
+import '../../domain/services/speech_recognizer.dart';
 
 /// 插件为进程内单例，状态与错误监听只能在初始化时注册一次，因此由本类转发给当前会话。
 final class SystemSpeechRecognizer implements SpeechRecognizer {

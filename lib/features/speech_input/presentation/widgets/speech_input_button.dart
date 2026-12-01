@@ -2,7 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
-import '../../domain/speech_recognizer.dart';
+import '../../domain/services/speech_recognizer.dart';
 import '../view_models/speech_input_controller.dart';
 import 'speech_input_scope.dart';
 

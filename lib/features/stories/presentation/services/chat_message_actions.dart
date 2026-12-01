@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 
 import 'package:nyx/features/translate/domain/models/translation_language.dart';
-import 'package:nyx/features/translate/presentation/translation_language_picker.dart';
+import 'package:nyx/features/translate/presentation/widgets/translation_language_picker.dart';
 
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message_visibility.dart';

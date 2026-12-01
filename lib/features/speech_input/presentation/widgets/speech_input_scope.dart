@@ -2,7 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/services/system_speech_recognizer.dart';
-import '../../domain/speech_recognizer.dart';
+import '../../domain/services/speech_recognizer.dart';
 import '../view_models/speech_input_controller.dart';
 
 /// 未挂载本宿主时输入框不显示麦克风按钮。
