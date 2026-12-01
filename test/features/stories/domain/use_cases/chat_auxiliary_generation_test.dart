@@ -13,7 +13,7 @@ import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 
-import '../../../support/memory_chat_generation_repository.dart';
+import '../../../../support/memory_chat_generation_repository.dart';
 
 const _raw = ChatMessage(role: ChatMessageRole.user, content: 'approved raw');
 const _history = ChatMessage(

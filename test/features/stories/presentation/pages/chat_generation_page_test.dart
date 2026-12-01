@@ -14,7 +14,6 @@ import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
-import 'package:nyx/features/tavern_kernel/presentation/widgets/kernel_session_mount.dart';
 
 import '../../../../support/memory_resource_catalog_repository.dart';
 import '../../../../support/memory_character_repository.dart';
@@ -125,7 +124,6 @@ void main() {
   testWidgets('普通会话不为空握手挂载隐藏 JS WebView', (tester) async {
     await launch(tester);
     expect(find.text(card.openingMessage), findsOneWidget);
-    expect(find.byType(KernelSessionMount), findsNothing);
     expect(find.byType(AndroidView), findsNothing);
   });
 
