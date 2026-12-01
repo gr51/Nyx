@@ -121,13 +121,13 @@ const publicCapabilityAliases = Object.freeze({
   getCharData: 'character.get', getCurrentCharacterName: 'context.characterName', getCurrentCharacterId: 'context.characterId',
   eventOn: 'events.local', eventOnce: 'events.local', eventMakeFirst: 'events.local', eventMakeLast: 'events.local',
   eventRemoveListener: 'events.local', eventClearEvent: 'events.local', eventClearListener: 'events.local', eventClearAll: 'events.local',
-  eventEmit: 'event.emit', eventEmitAndWait: 'event.emitAndWait',
+  eventEmit: 'events.local', eventEmitAndWait: 'events.local',
   initializeGlobal: 'compat.globals', waitGlobalInitialized: 'compat.globals',
   generate: 'generate.start', generateRaw: 'generate.raw', stopGenerationById: 'generate.cancel', stopAllGeneration: 'generate.cancel',
   injectPrompts: 'prompt.inject', uninjectPrompts: 'prompt.inject',
   substitudeMacros: 'macro.substitute', substituteMacros: 'macro.substitute',
   triggerSlash: 'slash.trigger', triggerSlashWithResult: 'slash.trigger',
-  getLorebookEntries: 'worldbook.entries', getLorebookSettings: 'worldbook.settings', getCharLorebooks: 'worldbook.character',
+  getLorebookEntries: 'worldbook.entries', getLorebookSettings: 'worldbook.settings', getCharLorebooks: 'worldbook.characterNames',
   getLorebooks: 'worldbook.names', getWorldbookNames: 'worldbook.names',
   getCurrentCharPrimaryLorebook: 'worldbook.characterNames', getCharWorldbookNames: 'worldbook.characterNames',
   getChatLorebook: 'worldbook.chatName', getChatWorldbookName: 'worldbook.chatName', getWorldbook: 'worldbook.get',
@@ -193,7 +193,8 @@ const localCapabilities = {
     typeof (frameScriptId ?? initialContext.script_id) === 'string' && !!(frameScriptId ?? initialContext.script_id),
   'getLastMessageId': nativeCapabilities['chat.messages.get'] === true || nativeCapabilities['chat.messages.get'] === 'partial',
   'getCurrentMessageId': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id),
-  'getIframeName': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id),
+  'getIframeName': Number.isSafeInteger(window.__nyxCardMessageIndex ?? initialContext.message_id) ||
+    (typeof initialContext.script_id === 'string' && !!initialContext.script_id),
   'getMessageId': true,
   'getScriptId': (frameScriptId ?? initialContext.script_id) !== undefined &&
     typeof (frameScriptId ?? initialContext.script_id) === 'string' && !!(frameScriptId ?? initialContext.script_id),
@@ -226,7 +227,8 @@ declared['vars.read'] = readableScopes.length ? 'partial' : false;
 declared['vars.update'] = readableScopes.some(scope => declared['vars.write.' + scope]) && declared['vars.set'] ? 'partial' : false;
 // Prompt registration is synchronous local state. It is actually consumable
 // only when a real generation route accepts the injected prompt payload.
-declared['prompt.inject'] = declared['generate.start'] || false;
+// 宿主显式声明 prompt.inject 时由宿主生成管线消费；否则只有桥发起的生成能携带注入。
+if (!own(nativeCapabilities, 'prompt.inject')) declared['prompt.inject'] = declared['generate.start'] || false;
 for (const [name, alias] of Object.entries(publicCapabilityAliases)) {
   if (own(declared, alias)) declared[name] = declared[alias];
 }
@@ -449,21 +451,30 @@ function index(value, length = state.messages.length, boundary = false) {
   if (result < 0 || result >= length + (boundary ? 1 : 0)) fail('invalid');
   return result;
 }
+// 与 TH string_to_range 一致：先宏展开，负数按深度换算，两端 clamp 到 [0, len-1] 后排序；格式非法返回 null。
 function range(value) {
-  if (typeof value !== 'string' && typeof value !== 'number') fail('invalid');
-  const text = String(value).replace(/\{\{lastMessageId\}\}/gi, String(state.messages.length - 1));
-  const parts = text.match(/^\s*(-?\d+)(?:\s*-\s*(-?\d+))?\s*$/);
-  if (!parts) fail('invalid');
-  const normalize = n => { const number = integer(Number(n)); return number < 0 ? state.messages.length + number : number; };
-  return [normalize(parts[1]), normalize(parts[2] ?? parts[1])];
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  let text = String(value);
+  if (text.includes('{{')) {
+    try { text = substitudeMacros(text); }
+    catch (_) { text = text.replace(/\{\{lastMessageId\}\}/gi, String(state.messages.length - 1)); }
+  }
+  const parts = text.trim().match(/^(-?\d+)(?:\s*-\s*(-?\d+))?$/);
+  if (!parts) return null;
+  const max = state.messages.length - 1;
+  const clamp = n => { const number = Number(n); return Math.min(Math.max(number < 0 ? max + number + 1 : number, 0), Math.max(max, 0)); };
+  const [begin, end] = [clamp(parts[1]), clamp(parts[2] ?? parts[1])].sort((a, b) => a - b);
+  return Number.isSafeInteger(begin) && Number.isSafeInteger(end) ? [begin, end] : null;
 }
 function getChatMessages(value, options = {}) {
   requireLive();
   options = record(options);
-  const [begin, end] = range(value);
+  const bounds = range(value);
   if (!['all','system','assistant','user'].includes(options.role ?? 'all') ||
       !['all','hidden','unhidden'].includes(options.hide_state ?? 'all') ||
       (options.include_swipes !== undefined && typeof options.include_swipes !== 'boolean')) fail('invalid');
+  if (!bounds) return [];
+  const [begin, end] = bounds;
   return state.messages.flatMap((entry, id) => {
     if (id < begin || id > end || (options.role && options.role !== 'all' && options.role !== entry.role) ||
         (options.hide_state === 'hidden' && !entry.is_hidden) ||
@@ -660,6 +671,26 @@ function unsubscribeNative(event, entry) {
   if (!nativeEventCapable('event.unsubscribe')) return;
   void request('event.unsubscribe', { event, listenerId: entry.id }).catch(() => {});
 }
+// 与 SillyTavern eventSource 一致：应用级就绪事件对迟到的监听器补发上一次参数。
+// 卡片桥加载时宿主应用已完成初始化，故以空参数预置；宿主经 emitEvent 重发时覆盖。
+const autoFireEvents = new Set(['app_ready', 'app_initialized']);
+const autoFireArgs = new Map([...autoFireEvents].map(type => [type, []]));
+function rememberAutoFire(type, args) {
+  if (autoFireEvents.has(type)) autoFireArgs.set(type, [...args]);
+}
+function invokeListener(type, listener, args) {
+  const report = error => console.error('[Nyx event listener]', type, error);
+  try {
+    const result = listener(...args);
+    if (result && typeof result.then === 'function') return Promise.resolve(result).catch(report);
+  } catch (error) { report(error); }
+}
+// 与 SillyTavern EventEmitter.on 相同，注册时同步补发。
+function autoFire(type, entry) {
+  if (!autoFireArgs.has(type) || closed) return;
+  if (entry.once) eventRemoveListener(type, entry.listener);
+  invokeListener(type, entry.listener, autoFireArgs.get(type));
+}
 function eventOn(type, listener, once = false, order) {
   requireCapability('events.local');
   if (typeof type !== 'string' || !type || typeof listener !== 'function') fail('invalid');
@@ -670,6 +701,7 @@ function eventOn(type, listener, once = false, order) {
     if (order === 'first') entries.unshift(entry); else entries.push(entry);
     listeners.set(type, entries);
     subscribeNative(type, entry, order);
+    autoFire(type, entry);
   }
   return { stop: () => eventRemoveListener(type, listener) };
 }
@@ -706,30 +738,40 @@ function clearChatScopedState(type) {
 async function dispatch(type, args, wait) {
   if (closed) return;
   clearChatScopedState(type);
+  rememberAutoFire(type, args);
   for (const entry of [...(listeners.get(type) ?? [])]) {
     if (closed) return;
     if (!(listeners.get(type) ?? []).includes(entry)) continue;
     if (entry.once) eventRemoveListener(type, entry.listener);
-    try {
-      const result = entry.listener(...args);
-      if (wait) await result; else Promise.resolve(result).catch(() => {});
-    } catch (_) { /* 异常不终止其他监听器。 */ }
+    // 单个监听器同步抛错或异步拒绝只记日志，不终止后续监听器。
+    const result = invokeListener(type, entry.listener, args);
+    if (wait) await result;
   }
 }
-// Author emits cross the native event adapter, which targets the emitting
-// document and returns each delivery through eventDelivery. Calling the local
-// listeners here as well would double-deliver, so the adapter is authoritative.
-// eventEmit 返回可 await 的入队确认；eventEmitAndWait 等待监听器投递完成。
-// 两者均按 TavernHelper/JS-Slash-Runner 公共签名解析为 Promise<void>，不泄漏宿主回执 DTO。
-async function eventEmit(type, ...args) {
+// 宿主原生事件适配器声明可用时由它投递（同时在本地调用会重复投递）；
+// 否则在本文档内派发。宿主生命周期事件名只能由宿主经 emitEvent 派发。
+// eventEmit 逐个 await 监听器后解析为 Promise<void>，不泄漏宿主回执 DTO。
+function eventEmit(type, ...args) {
   requireAuthorEvent(type);
-  await request('event.emit', { event: type, args });
+  if (nativeEventCapable('event.emit')) return request('event.emit', { event: type, args }).then(() => {});
+  return dispatch(type, args, true);
 }
-async function eventEmitAndWait(type, ...args) {
+// eventEmitAndWait 与 JS-Slash-Runner 一致为同步 void：监听器按序同步调用，返回值不 await。
+function eventEmitAndWait(type, ...args) {
   requireAuthorEvent(type);
-  await request('event.emitAndWait', { event: type, args });
+  if (nativeEventCapable('event.emitAndWait')) {
+    void request('event.emitAndWait', { event: type, args }).catch(error => console.error(hostError(error)));
+    return;
+  }
+  void dispatch(type, args, false);
 }
-const tavernNames = `APP_READY EXTRAS_CONNECTED MESSAGE_SWIPED MESSAGE_SENT MESSAGE_RECEIVED MESSAGE_EDITED
+// 宿主经 RPC 调用的可信派发入口，可派发生命周期事件并更新 autoFire 参数；不挂到作者 window。
+function emitEvent(name, ...args) {
+  requireLive();
+  if (typeof name !== 'string' || !name) fail('invalid');
+  return dispatch(name, clone(args), true);
+}
+const tavernNames = `APP_READY APP_INITIALIZED EXTRAS_CONNECTED MESSAGE_SWIPED MESSAGE_SENT MESSAGE_RECEIVED MESSAGE_EDITED
 MESSAGE_DELETED MESSAGE_UPDATED MESSAGE_FILE_EMBEDDED MESSAGE_REASONING_EDITED MESSAGE_REASONING_DELETED
 MESSAGE_SWIPE_DELETED MORE_MESSAGES_LOADED IMPERSONATE_READY CHAT_CHANGED GENERATION_AFTER_COMMANDS
 GENERATION_STARTED GENERATION_STOPPED GENERATION_ENDED SD_PROMPT_PROCESSING EXTENSIONS_FIRST_LOAD
@@ -807,24 +849,124 @@ function eventDelivery(packet) {
   }
 }
 window.__nyxCompatEventDelivery = eventDelivery;
+// 脚本按钮：按 script_id 保存在桥状态，变更经 script.buttons.set 交宿主持久化。
+// 宿主可在快照 context.script_buttons（{script_id: ScriptButton[]}）中回填已保存的列表。
+// 按钮事件名与 JS-Slash-Runner 相同：`${script_id}_${getStringHash(name)}`（cyrb53）。
+function stringHash(text, seed = 0) {
+  let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+function normalizeButtons(value) {
+  if (!Array.isArray(value)) fail('invalid');
+  return value.map(button => {
+    if (!button || typeof button !== 'object' || typeof button.name !== 'string' ||
+        (button.visible !== undefined && typeof button.visible !== 'boolean')) fail('invalid');
+    return { name: button.name, visible: button.visible ?? true };
+  });
+}
+const scriptButtons = new Map();
+for (const [id, buttons] of Object.entries(initialContext.script_buttons ?? {})) {
+  try { if (id) scriptButtons.set(id, normalizeButtons(buttons)); } catch (_) {}
+}
+function buttonScriptId(id) {
+  requireLive();
+  if (typeof id !== 'string' || !id) fail('unavailable');
+  return id;
+}
+function buttonEvent(id, name) {
+  if (typeof name !== 'string') fail('invalid');
+  return buttonScriptId(id) + '_' + stringHash(name);
+}
+function scriptButtonsOf(id) { return clone(scriptButtons.get(buttonScriptId(id)) ?? []); }
+function replaceButtonsOf(id, buttons) {
+  const key = buttonScriptId(id), next = normalizeButtons(buttons);
+  if (sameJson(scriptButtons.get(key) ?? [], next)) return;
+  scriptButtons.set(key, next);
+  if (nativeCapabilities['script.buttons.set'] === false) return;
+  void request('script.buttons.set', { script_id: key, buttons: next }).catch(error => console.error(hostError(error)));
+}
+function updateButtonsWith(id, updater) {
+  if (typeof updater !== 'function') fail('invalid');
+  const result = updater(scriptButtonsOf(id));
+  const publish = value => { replaceButtonsOf(id, value); return scriptButtonsOf(id); };
+  return result && typeof result.then === 'function' ? Promise.resolve(result).then(publish) : publish(result);
+}
+function appendButtonsOf(id, buttons) {
+  const additions = normalizeButtons(buttons);
+  updateButtonsWith(id, current => [...current, ...additions.filter(button => !current.some(b => b.name === button.name))]);
+}
+// 两种重载：(buttons) 或 (script_id, buttons)；与 TH 一致，始终作用于调用方脚本。
+const buttonArgs = (first, second) => typeof first === 'string' ? second : first;
+function buttonApi(currentScriptId) {
+  return {
+    getButtonEvent: name => buttonEvent(currentScriptId(), name),
+    getScriptButtons: () => scriptButtonsOf(currentScriptId()),
+    replaceScriptButtons: (first, second) => replaceButtonsOf(currentScriptId(), buttonArgs(first, second)),
+    updateScriptButtonsWith: updater => updateButtonsWith(currentScriptId(), updater),
+    appendInexistentScriptButtons: (first, second) => appendButtonsOf(currentScriptId(), buttonArgs(first, second)),
+  };
+}
+function getAllEnabledScriptButtons() {
+  requireLive();
+  const map = {};
+  scriptButtons.forEach((buttons, id) => {
+    const visible = buttons.filter(button => button.visible);
+    if (visible.length) map[id] = visible.map(button => ({ button_id: buttonEvent(id, button.name), button_name: button.name }));
+  });
+  return map;
+}
+// 提示注入：同步登记到本地表并经 prompt.inject 交宿主；filter 函数不跨边界，只在桥发起的生成中求值。
+// 宿主协议：{action:'inject', prompts, once} 与 {action:'uninject', ids}。
+let promptSequence = 0;
+function sendPromptChange(params) {
+  if (capabilities['prompt.inject'] === 'unsupported') return;
+  void request('prompt.inject', params).catch(error => console.error(hostError(error)));
+}
 function injectPrompts(values, options = {}) {
   requireCapability('prompt.inject');
-  if (!Array.isArray(values)) fail('invalid');
+  if (!Array.isArray(values) || !options || typeof options !== 'object') fail('invalid');
+  const once = options.once === true;
   const entries = values.map(value => {
+    if (!value || typeof value !== 'object') fail('invalid');
     const { filter, ...serializable } = value;
-    const entry = record(serializable);
+    const entry = record({ id: 'nyx-prompt-' + (++promptSequence), position: 'in_chat', depth: 0,
+      role: 'system', content: '', ...serializable });
     if (typeof entry.id !== 'string' || !entry.id || typeof entry.content !== 'string' ||
         !['in_chat','none'].includes(entry.position) || !['system','user','assistant'].includes(entry.role) ||
         !Number.isSafeInteger(entry.depth) || entry.depth < 0 || (filter !== undefined && typeof filter !== 'function')) fail('invalid');
-    return { ...entry, filter, once: options.once === true };
+    return { ...entry, filter, once };
   });
   entries.forEach(entry => prompts.set(entry.id, entry));
-  return { uninject: () => uninjectPrompts(entries.map(entry => entry.id)) };
+  sendPromptChange({ action: 'inject', once, prompts: entries.map(({ filter, once: _, ...prompt }) => prompt) });
+  let removed = false;
+  const stops = [];
+  const uninject = () => {
+    if (removed) return;
+    removed = true;
+    stops.forEach(stop => stop.stop());
+    // 同 id 已被后续注入替换时，旧句柄不撤销新项。
+    const ids = entries.filter(entry => prompts.get(entry.id) === entry).map(entry => entry.id);
+    if (ids.length && !closed) uninjectPrompts(ids);
+  };
+  if (once) {
+    for (const type of [iframe_events.GENERATION_ENDED, tavern_events.GENERATION_ENDED, tavern_events.GENERATION_STOPPED]) {
+      stops.push(eventOnce(type, uninject));
+    }
+  }
+  return { uninject };
 }
 function uninjectPrompts(ids) {
   requireCapability('prompt.inject');
   if (!Array.isArray(ids) || ids.some(id => typeof id !== 'string')) fail('invalid');
   ids.forEach(id => { prompts.delete(id); reservations.delete(id); });
+  sendPromptChange({ action: 'uninject', ids: [...ids] });
 }
 async function generateUsing(method, input = {}) {
   requireCapability(method);
@@ -882,9 +1024,100 @@ function stopGenerationById(id) {
   request('generate.cancel', { generation_id: id }).catch(() => {});
   return true;
 }
+// 变量宏与 JS-Slash-Runner macro_like 一致：路径按 lodash get 语义解析，结果剔除 `$` 开头的键。
+const macroScopes = '(message|chat|character|preset|global)';
+function macroPathValue(variables, path) {
+  const keys = path.trim().replace(/\[(?:(\d+)|["']([^"']*)["'])\]/g, (_, n, key) => '.' + (n ?? key)).split('.').filter(Boolean);
+  let value = variables;
+  for (const key of keys) value = value && typeof value === 'object' && own(value, key) ? value[key] : undefined;
+  const strip = input => Array.isArray(input) ? input.map(strip) : input && typeof input === 'object'
+    ? Object.fromEntries(Object.entries(input).filter(([key]) => !key.startsWith('$')).map(([key, item]) => [key, strip(item)]))
+    : input;
+  return value === undefined ? null : strip(value);
+}
+// 宏只读取已授权作用域；作用域不可读时返回 undefined，宏原样保留。
+function macroVariables(scope) {
+  if (!['supported','partial'].includes(capabilities['vars.read.' + scope])) return undefined;
+  try {
+    if (scope !== 'message') return readVariables({type: scope});
+    const id = Number.isSafeInteger(state.context.message_id) ? state.context.message_id : state.messages.length - 1;
+    if (id < 0 || !state.messages[id]) return {};
+    return readVariables({type: 'message', message_id: id, swipe_id: state.messages[id].swipe_id});
+  } catch (_) { return undefined; }
+}
+// YAML 块样式输出：多行字符串用 literal 块，quoted 模式下字符串一律双引号。
+function yamlScalar(value, quoted) {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'string') return String(value);
+  const plain = !quoted && value !== '' && value.trim() === value &&
+    !/^[-?:,\[\]{}#&*!|>'"%@`]/.test(value) && !/: |\s#/.test(value) && !value.endsWith(':') &&
+    !/^(?:null|~|true|false|yes|no|on|off|[-+]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|0x[0-9a-f]+|\.inf|\.nan)$/i.test(value);
+  return plain ? value : JSON.stringify(value);
+}
+function yamlKey(key) {
+  return /^[^\s\-?:,\[\]{}#&*!|>'"%@`][^:#\n]*$/.test(key) && key.trim() === key ? key : JSON.stringify(key);
+}
+function yamlInline(value, indent, quoted) {
+  if (typeof value === 'string' && value.includes('\n')) {
+    const pad = ' '.repeat(indent + 2);
+    return (value.endsWith('\n') ? '|' : '|-') + '\n' + value.replace(/\n$/, '').split('\n').map(line => line ? pad + line : '').join('\n');
+  }
+  if (value && typeof value === 'object') {
+    if (!(Array.isArray(value) ? value.length : Object.keys(value).length)) return Array.isArray(value) ? '[]' : '{}';
+    return '\n' + yamlBlock(value, indent + 2, quoted);
+  }
+  return yamlScalar(value, quoted);
+}
+function yamlBlock(value, indent, quoted) {
+  const pad = ' '.repeat(indent);
+  if (Array.isArray(value)) {
+    return value.map(item => {
+      if (item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length) {
+        return pad + '- ' + yamlBlock(item, indent + 2, quoted).slice(indent + 2);
+      }
+      const inline = yamlInline(item, indent, quoted);
+      return pad + '-' + (inline.startsWith('\n') ? inline : ' ' + inline);
+    }).join('\n');
+  }
+  return Object.entries(value).map(([key, item]) => {
+    const inline = yamlInline(item, indent, quoted);
+    return pad + yamlKey(key) + ':' + (inline.startsWith('\n') ? inline : ' ' + inline);
+  }).join('\n');
+}
+function yamlStringify(value, quoted) {
+  if (value && typeof value === 'object' && (Array.isArray(value) ? value.length : Object.keys(value).length)) {
+    return yamlBlock(value, 0, quoted);
+  }
+  return yamlInline(value, 0, quoted).replace(/^\n/, '');
+}
+// 同一行多个 format 宏时，`^(.*)` 贪婪匹配最后一个，再递归展开前缀，使缩进按最终前缀宽度计算。
+function formatVariableMacros(text, quoted) {
+  const suffix = quoted ? '_variable_quoted' : '_variable';
+  const single = new RegExp('^(.*)\\{\\{format_' + macroScopes + suffix + '::(.*?)\\}\\}', 'im');
+  const apply = (whole, prefix, scope, path) => {
+    const variables = macroVariables(scope.toLowerCase());
+    if (variables === undefined) return whole;
+    const nested = prefix.match(single);
+    if (nested) prefix = apply(nested[0], nested[1], nested[2], nested[3]) + prefix.slice(nested[0].length);
+    const value = macroPathValue(variables, path);
+    const output = typeof value === 'string' ? value : yamlStringify(value, quoted).trimEnd();
+    return prefix + output.replace(/\n/g, '\n' + ' '.repeat(prefix.length));
+  };
+  return text.replace(new RegExp(single.source, 'gim'), apply);
+}
+function substituteVariableMacros(text) {
+  const expanded = text.replace(new RegExp('\\{\\{get_' + macroScopes + '_variable::(.*?)\\}\\}', 'gi'), (whole, scope, path) => {
+    const variables = macroVariables(scope.toLowerCase());
+    if (variables === undefined) return whole;
+    const value = macroPathValue(variables, path);
+    return typeof value === 'string' ? value : JSON.stringify(value);
+  });
+  return formatVariableMacros(formatVariableMacros(expanded, true), false);
+}
 function substitudeMacros(text) {
   requireLive();
   if (typeof text !== 'string') fail('invalid');
+  text = substituteVariableMacros(text);
   const visible = scope => ['supported','partial'].includes(capabilities['vars.read.' + scope]) ? readVariables({type: scope}) : {};
   const vars = Object.assign({}, visible('global'), visible('character'), visible('chat'));
   const known = { user: state.context.userName ?? '', char: state.context.characterName ?? '',
@@ -1419,23 +1652,77 @@ function waitGlobalInitialized(name, timeoutMs = 8000) {
     const timer = setTimeout(() => finish(window[name]), Math.max(50, Number(timeoutMs) || 8000));
   });
 }
-const getAllVariables = () => {
+// TH 合并顺序：楼层帧 global→character→chat→0..当前楼；脚本帧 global→character→script→chat→0..最新楼。
+function allVariables({messageId, scriptId} = {}) {
   requireLive();
   requireCapability('vars.read');
+  const readable = scope => capabilities['vars.read.' + scope] === 'supported' || capabilities['vars.read.' + scope] === 'partial';
   const merged = {};
-  for (const scope of ['global', 'character', 'chat']) {
-    const capability = 'vars.read.' + scope;
-    if (capabilities[capability] === 'unsupported' || capabilities[capability] === 'unknown') continue;
+  const scopes = Number.isSafeInteger(messageId) ? ['global', 'character', 'chat'] : ['global', 'character', 'script', 'chat'];
+  for (const scope of scopes) {
+    if (!readable(scope)) continue;
+    if (scope === 'script') {
+      const id = scriptId ?? state.context.script_id;
+      if (typeof id === 'string' && id) merge(merged, clone(readVariables({type: 'script', script_id: id})));
+      continue;
+    }
     if (!own(state.variables, scope)) fail('unavailable');
     merge(merged, clone(readVariables({type: scope})));
   }
-  if (capabilities['vars.read.message'] !== 'unsupported' && capabilities['vars.read.message'] !== 'unknown') {
-    const last = (() => { for (let i = state.messages.length - 1; i >= 0; i--) if (!state.messages[i].is_hidden) return i; return -1; })();
-    const readable = capabilities['vars.read.message'] !== 'partial' || last === state.context.message_id;
-    if (last >= 0 && readable) merge(merged, clone(readVariables({type: 'message', message_id: last, swipe_id: state.messages[last].swipe_id})));
+  if (readable('message')) {
+    const last = Number.isSafeInteger(messageId) ? Math.min(messageId, state.messages.length - 1) : state.messages.length - 1;
+    const partial = capabilities['vars.read.message'] === 'partial';
+    for (let id = 0; id <= last; id++) {
+      if (partial && id !== state.context.message_id) continue;
+      const source = state.messages[id];
+      merge(merged, clone(source.swipes_data[source.swipe_id] ?? {}));
+    }
   }
   return merged;
-};
+}
+const getAllVariables = () => allVariables({
+  messageId: Number.isSafeInteger(state.context.message_id) ? state.context.message_id : undefined,
+});
+// 世界书设置走同步镜像：优先宿主快照字段，其次启动时预取的结果。
+let worldbookSettingsMirror = null;
+function getLorebookSettings() {
+  requireCapability('worldbook.settings');
+  const value = state.context.worldbookSettings ?? worldbookSettingsMirror;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('unavailable');
+  return clone(value);
+}
+// 与 TH 一致同步返回当前角色绑定的世界书；镜像缺失时按 TH 当前角色无绑定处理。
+function getCharLorebooks(options = {}) {
+  requireLive();
+  const name = options?.name ?? 'current';
+  if (name !== 'current' && name !== state.context.characterName) fail('unavailable');
+  try {
+    const books = getCharWorldbookNames('current');
+    return {primary: books.primary, additional: [...books.additional]};
+  } catch (error) {
+    if (error?.code === 'unavailable' || error?.code === 'unsupported') return {primary: null, additional: []};
+    throw error;
+  }
+}
+function errorCatched(fn) {
+  if (typeof fn !== 'function') fail('invalid');
+  const onError = error => {
+    try {
+      const text = error?.stack || error?.message || String(error);
+      window.toastr?.error?.(text, error?.name ?? 'Error');
+    } catch (_) {}
+    console.error(error);
+    throw error;
+  };
+  return (...args) => {
+    try {
+      const result = fn(...args);
+      return result && typeof result.then === 'function' ? result.then(undefined, onError) : result;
+    } catch (error) {
+      return onError(error);
+    }
+  };
+}
 // 角色查询只使用 native 授权投影或当前快照，不合成假角色卡。
 const getCurrentCharacterName = () => {
   requireCapability('getCurrentCharacterName');
@@ -1460,20 +1747,51 @@ function getHostVersion(name, key) {
   if (typeof value !== 'string' || !value) fail('unavailable');
   return value;
 }
+// TH 公共函数中桥尚未实现的部分：同步抛出带 code 的错误并计数，不返回挂起的 Promise。
+const unimplementedNames = `appendAudioList audioEnable audioImport audioMode audioPlay audioSelect createCharacter createLorebook
+createOrReplaceCharacter createOrReplacePersona createOrReplacePreset createOrReplaceWorldbook createPersona createPreset
+createWorldbook deleteCharacter deleteLorebook deletePersona deletePreset deleteTavernFile deleteWorldbook
+formatAsDisplayedMessage formatAsTavernRegexedString getAudioList getAudioSettings getCharAvatarPath getCharacter
+getCharacterIds getCharacterNames getChatHistoryBrief getChatHistoryDetail getCurrentAudio getCurrentPersonaId
+getCurrentPersonaName getExtensionStatus getExtensionType getLoadedPresetName getModelList getOrCreateChatLorebook
+getOrCreateChatWorldbook getPersona getPersonaAvatarPath getPersonaIds getPersonaNames getPreset getPresetNames
+getProxyPresetNames getScriptInfo getScriptName getScriptTrees getTavernFile getTavernHelperExtensionId getTavernRegexes
+importRawCharacter importRawChat importRawPreset importRawTavernRegex importRawWorldbook installExtension isAdmin
+isCharacterTavernRegexesEnabled isInstalledExtension isPresetNormalPrompt isPresetPlaceholderPrompt isPresetSystemPrompt
+loadPreset pauseAudio playAudio rebindCharWorldbooks rebindChatWorldbook rebindGlobalWorldbooks refreshOneMessage
+registerMacroLike registerVariableSchema reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
+replacePersona replacePreset replaceScriptInfo replaceScriptTrees replaceTavernRegexes retrieveDisplayedMessage
+setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setLorebookSettings setPreset uninstallExtension
+unregisterMacroLike updateCharacterWith updateExtension updateFrontendVersion updatePersonaWith updatePresetWith
+updateScriptTreesWith updateTavernHelper updateTavernRegexesWith uploadTavernFile`.split(/\s+/);
+const unimplementedCalls = new Map();
+const unimplementedApi = Object.fromEntries(unimplementedNames.map(name => [name, function () {
+  const count = (unimplementedCalls.get(name) ?? 0) + 1;
+  unimplementedCalls.set(name, count);
+  if (count === 1) console.warn('[Nyx unimplemented]', name);
+  const error = Error(name + ' is not implemented by Nyx');
+  error.code = 'unimplemented';
+  throw error;
+}]));
 const api = {
-  getTavernHelperVersion: () => { requireCapability('getTavernHelperVersion'); return config.version; },
+  ...unimplementedApi,
+  getTavernHelperVersion: () => { requireCapability('getTavernHelperVersion'); return config.version.split('+')[0]; },
   getFrontendVersion: () => getHostVersion('getFrontendVersion', 'frontend'),
   getTavernVersion: () => getHostVersion('getTavernVersion', 'tavern'),
   getNyxCapabilities: () => capabilities,
   getNyxCapabilityDetails: () => capabilityDetails,
   getNyxBridgeState: () => Object.freeze({
     lifecycle: closed ? 'closed' : fault ? 'failed' : 'ready', capabilities, capabilityDetails,
+    unimplementedCalls: Object.fromEntries(unimplementedCalls),
   }),
   getChatMessages, setChatMessages, createChatMessages, deleteChatMessages, rotateChatMessages,
   getVariables, getAllVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
   getCharData, getCurrentCharacterName, getCurrentCharacterId,
   eventOn, eventOnce, eventMakeFirst, eventMakeLast, eventEmit, eventEmitAndWait,
   eventRemoveListener, eventClearEvent, eventClearListener, eventClearAll, tavern_events, iframe_events,
+  ...buttonApi(() => state.context.script_id),
+  eventOnButton: (name, listener) => eventOn(buttonEvent(state.context.script_id, name), listener),
+  getAllEnabledScriptButtons,
   initializeGlobal, waitGlobalInitialized,
   generate: input => generateUsing('generate.start',input), generateRaw: input => generateUsing('generate.raw',input),
   stopGenerationById, stopAllGeneration: () => { for (const id of [...generations.keys()]) stopGenerationById(id); return true; },
@@ -1481,8 +1799,7 @@ const api = {
   triggerSlash: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   triggerSlashWithResult: async command => { requireCapability('slash.trigger'); await flush(); return request('slash.trigger',{ command: String(command ?? '') }); },
   getLorebookEntries,
-  getLorebookSettings: () => request('worldbook.settings'),
-  getCharLorebooks: (options = {}) => request('worldbook.character',{ options }),
+  getLorebookSettings, getCharLorebooks,
   getLorebooks: getWorldbookNames,
   getCurrentCharPrimaryLorebook,
   getChatLorebook: () => getChatWorldbookName('current'),
@@ -1492,9 +1809,10 @@ const api = {
   getWorldbookNames, getCharWorldbookNames, getChatWorldbookName, getWorldbook,
   getGlobalWorldbookNames,
   replaceWorldbook, updateWorldbookWith, createWorldbookEntries, deleteWorldbookEntries,
-  getLastMessageId: () => state.messages.length-1,
+  getLastMessageId: () => Math.max(state.messages.length-1, 0),
   getCurrentMessageId: () => state.context.message_id ?? fail('unavailable'),
-  getIframeName: () => 'TH-message--' + (state.context.message_id ?? fail('unavailable')) + '--0',
+  getIframeName: () => Number.isSafeInteger(state.context.message_id) ? 'TH-message--' + state.context.message_id + '--0' :
+    typeof state.context.script_id === 'string' && state.context.script_id ? 'TH-script--' + state.context.script_id : fail('unavailable'),
   getMessageId: name => {
     const parts = String(name ?? '').split('--');
     const id = Number(parts[1]);
@@ -1502,12 +1820,17 @@ const api = {
     return id;
   },
   getScriptId: () => state.context.script_id ?? fail('unavailable'),
-  errorCatched: fn => (...args) => { try { return fn(...args); } catch (e) { console.error(e); } },
+  errorCatched,
 };
 // 能力门禁由每个实现自己声明（读变量按 scope、生成按 generate.*），
 // 不在入口统一包裹：本地 getter 的数据缺失要报 unavailable，而不是把方法判为不存在。
 Object.assign(window, api);
 window.TavernHelper = Object.assign(window.TavernHelper ?? {}, api);
+if (capabilities['worldbook.settings'] === 'supported' || capabilities['worldbook.settings'] === 'partial') {
+  request('worldbook.settings').then(value => {
+    if (value && typeof value === 'object' && !Array.isArray(value)) worldbookSettingsMirror = record(value);
+  }).catch(() => {});
+}
 // 原生卡脚本入口：新卡直接按原生方法名调用，旧酒馆卡继续走上方的 TavernHelper 兼容面。
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
 const nyxMethods = Object.freeze(new Set([
@@ -1845,40 +2168,117 @@ if (!window.SillyTavern) {
     has: key => own(getVariables({ type: 'chat' }), key),
     del: key => deleteVariable(key, { type: 'chat' }),
   };
-  const getContext = () => ({
-    chatId: state.context.chatId ?? 'nyx-chat',
-    getCurrentChatId: () => state.context.chatId ?? 'nyx-chat',
-    characterId: state.context.characterId ?? state.context.characterName ?? 'nyx-char',
-    characters: [{ name: state.context.characterName ?? '', data: { extensions: { world: getCurrentCharPrimaryLorebook() } } }],
-    name1: state.context.userName ?? '',
-    name2: state.context.characterName ?? '',
-    chatMetadata: { variables: clone(state.variables.chat ?? {}), world_info: getCurrentCharPrimaryLorebook() },
-    extensionSettings: {},
-    eventSource,
-    eventTypes: tavern_events,
-    event_types: tavern_events,
-    variables: { local: localVars },
-    substituteParams: substitudeMacros,
-    saveChat: () => flush(),
-    saveMetadata: () => flush(),
-    saveMetadataDebounced: () => void flush().catch(() => {}),
-    executeSlashCommandsWithOptions: async text => ({ pipe: await api.triggerSlash(text), isError: false }),
-    getWorldInfoNames: getWorldbookNames,
-    isMobile: () => true,
-    chat: state.messages.map(m => ({
-      name: m.name,
-      is_user: m.role === 'user',
-      is_system: m.role === 'system',
-      mes: m.swipes[m.swipe_id] ?? '',
-      swipe_id: m.swipe_id,
-      swipes: m.swipes,
-      variables: m.swipes_data,
-    })),
-  });
+  // ST 形态的活镜像：同一数组对象随快照原地刷新；脚本未保存的本地改动在底层楼层未变时保留。
+  const stChat = [], chatMetadata = {}, extensionSettings = {}, chatCompletionSettings = {};
+  const stBases = new WeakMap();
+  let stMutation = -1, stMetadataBase = null;
+  const stMessage = m => {
+    const extra = clone(m.swipes_info[m.swipe_id] ?? {});
+    if (m.role === 'system' && extra.type === undefined) extra.type = 'narrator';
+    return {
+      name: m.name, is_user: m.role === 'user', is_system: m.is_hidden,
+      mes: m.swipes[m.swipe_id] ?? '', swipe_id: m.swipe_id, swipes: clone(m.swipes),
+      variables: clone(m.swipes_data), swipe_info: clone(m.swipes_info), extra,
+    };
+  };
+  const syncStMirror = () => {
+    if (stMutation === mutation && stChat.length === state.messages.length) return;
+    stMutation = mutation;
+    state.messages.forEach((m, i) => {
+      const current = stChat[i];
+      if (current && typeof current === 'object' && sameJson(stBases.get(current), m)) return;
+      // 楼层变化时原地刷新，脚本持有的楼层对象引用保持有效。
+      const next = current && typeof current === 'object' ? current : {};
+      for (const key of Object.keys(next)) delete next[key];
+      Object.assign(next, stMessage(m));
+      stBases.set(next, clone(m));
+      stChat[i] = next;
+    });
+    stChat.length = state.messages.length;
+    const chatVariables = state.variables.chat ?? {};
+    if (!sameJson(stMetadataBase, chatVariables)) {
+      stMetadataBase = clone(chatVariables);
+      chatMetadata.variables = clone(chatVariables);
+    }
+    try { chatMetadata.world_info = getCurrentCharPrimaryLorebook(); } catch (_) { chatMetadata.world_info = null; }
+    const sampling = state.context.chatCompletionSettings ?? state.context.sampling;
+    for (const key of Object.keys(chatCompletionSettings)) delete chatCompletionSettings[key];
+    if (sampling && typeof sampling === 'object' && !Array.isArray(sampling)) Object.assign(chatCompletionSettings, clone(sampling));
+  };
+  // 只写回变量：楼层 variables 按楼层/候选写穿，chatMetadata.variables 写 chat 作用域；其余字段改动不保存。
+  const saveChat = () => {
+    try {
+      syncStMirror();
+      const changes = [];
+      stChat.forEach((entry, id) => {
+        const source = state.messages[id];
+        if (!source || !entry || !Array.isArray(entry.variables)) return;
+        source.swipes_data.forEach((data, swipe) => {
+          const value = entry.variables[swipe] ?? {};
+          if (!sameJson(value, data)) changes.push([value, {type: 'message', message_id: id, swipe_id: swipe}]);
+        });
+      });
+      const metadataVariables = chatMetadata.variables ?? {};
+      if (!sameJson(metadataVariables, state.variables.chat ?? {})) changes.push([metadataVariables, {type: 'chat'}]);
+      changes.forEach(([value, t]) => replaceAt(value, t));
+      return flush();
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
+  const POPUP_TYPE = Object.freeze({ TEXT: 1, CONFIRM: 2, INPUT: 3, DISPLAY: 4, CROP: 5 });
+  const POPUP_RESULT = Object.freeze({ AFFIRMATIVE: 1, NEGATIVE: 0, CANCELLED: null,
+    CUSTOM1: 1001, CUSTOM2: 1002, CUSTOM3: 1003, CUSTOM4: 1004, CUSTOM5: 1005,
+    CUSTOM6: 1006, CUSTOM7: 1007, CUSTOM8: 1008, CUSTOM9: 1009 });
+  // 宿主未提供对话框：文本走通知并记录；确认按否定、输入按取消解析，避免替用户做决定。
+  const callGenericPopup = (content, type = POPUP_TYPE.TEXT, inputValue, options = {}) => {
+    const text = typeof content === 'string' ? content : String(content?.textContent ?? content ?? '');
+    console.info('[Nyx popup]', type, text.slice(0, 500));
+    try { window.toastr?.info?.(text); } catch (_) {}
+    if (type === POPUP_TYPE.CONFIRM) return Promise.resolve(POPUP_RESULT.NEGATIVE);
+    if (type === POPUP_TYPE.INPUT || type === POPUP_TYPE.CROP) return Promise.resolve(POPUP_RESULT.CANCELLED);
+    return Promise.resolve(POPUP_RESULT.AFFIRMATIVE);
+  };
+  // 绝不暴露凭据；脚本拿到的是可自由修改的新空对象。
+  const getRequestHeaders = () => ({});
+  const currentChatId = () => state.context.chatId ?? 'nyx-chat';
+  const getContext = () => {
+    syncStMirror();
+    return {
+      chatId: currentChatId(),
+      getCurrentChatId: currentChatId,
+      characterId: state.context.characterId ?? state.context.characterName ?? 'nyx-char',
+      characters: [{ name: state.context.characterName ?? '', data: { extensions: { world: getCurrentCharPrimaryLorebook() } } }],
+      name1: state.context.userName ?? '',
+      name2: state.context.characterName ?? '',
+      chat: stChat,
+      chatMetadata,
+      extensionSettings,
+      chatCompletionSettings,
+      eventSource,
+      eventTypes: tavern_events,
+      event_types: tavern_events,
+      variables: { local: localVars },
+      substituteParams: substitudeMacros,
+      saveChat,
+      saveMetadata: saveChat,
+      saveMetadataDebounced: () => void saveChat().catch(() => {}),
+      executeSlashCommandsWithOptions: async text => ({ pipe: await api.triggerSlash(text), isError: false }),
+      getWorldInfoNames: getWorldbookNames,
+      isMobile: () => true,
+      callGenericPopup, POPUP_TYPE, POPUP_RESULT, getRequestHeaders,
+    };
+  };
   window.SillyTavern = {
     getContext,
-    getCurrentChatId: () => state.context.chatId ?? 'nyx-chat',
+    get chat() { syncStMirror(); return stChat; },
+    get chatMetadata() { syncStMirror(); return chatMetadata; },
+    extensionSettings,
+    get chatCompletionSettings() { syncStMirror(); return chatCompletionSettings; },
+    getCurrentChatId: currentChatId,
     getCharacterId: () => state.context.characterId ?? state.context.characterName ?? 'nyx-char',
+    saveChat,
+    callGenericPopup, POPUP_TYPE, POPUP_RESULT, getRequestHeaders,
     eventSource,
     eventTypes: tavern_events,
     event_types: tavern_events,
@@ -1965,6 +2365,13 @@ function attachFrame(frame) {
     owned.clear();
   };
   const scoped = { ...api,
+    getIframeName: () => frameName() || api.getIframeName(),
+    getAllVariables: () => {
+      const parts = frameName().split('--'), id = Number(parts[1]);
+      if (parts[0] === 'TH-message' && parts[1] && Number.isSafeInteger(id) && id >= 0) return allVariables({messageId: id});
+      if (parts[0] === 'TH-script') return allVariables({scriptId: scriptId()});
+      return api.getAllVariables();
+    },
     eventOn: (type,listener) => listen(type,listener,false),
     eventOnce: (type,listener) => listen(type,listener,true),
     eventMakeFirst: (type,listener) => listen(type,listener,false,'first'),
@@ -1974,6 +2381,8 @@ function attachFrame(frame) {
     eventClearListener: listener => { owned.forEach((_,type) => stop(type,listener)); },
     eventClearAll: clearOwned,
     getScriptId: scriptId,
+    ...buttonApi(scriptId),
+    eventOnButton: (name, listener) => listen(buttonEvent(scriptId(), name), listener, false),
     getCurrentMessageId: () => {
       const parts = frameName().split('--'), id = Number(parts[1]);
       return parts[0] === 'TH-message' && parts[1] && Number.isSafeInteger(id) && id >= 0 ? id : api.getCurrentMessageId();
@@ -1986,6 +2395,7 @@ function attachFrame(frame) {
     deleteVariable: (path,where) => deleteVariable(path,option(where)),
   };
   Object.assign(frame,scoped); frame.TavernHelper = Object.assign(frame.TavernHelper ?? {},scoped);
+  if (!frame.SillyTavern && window.SillyTavern) frame.SillyTavern = window.SillyTavern;
   frame.__nyxCompatBridge = bridge;
   const doc = frameDocument;
   let observer = null, scheduled = null, hidden = false, lastHeight = -1;
@@ -2085,6 +2495,8 @@ function syncSnapshot(value) {
 }
 Object.assign(bridge, {
   abi: config.abi, compatibility: 'nyx', capabilities, capabilityDetails, api, flush, attachFrame, syncSnapshot, eventDelivery,
+  // 宿主 RPC 事件派发入口：仅宿主持有 bridge 引用，可派发生命周期事件。
+  emitEvent,
   getSnapshot: () => clone(state),
   // 写入尚未确认时不可用外部快照覆盖乐观操作；宿主应稍后重试。
   reset: value => {
