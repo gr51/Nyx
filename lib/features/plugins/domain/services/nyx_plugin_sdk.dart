@@ -534,6 +534,7 @@ final class NyxPluginHostContext {
   final NyxPluginAccess _access;
   String get pluginId => _access.pluginId;
   String get sessionId => _access.sessionId;
+  bool get isCurrent => _access.isCurrent;
   Future<void> get revoked => _access.revoked;
 
   late final NyxPluginEvents events;
@@ -790,17 +791,17 @@ final class NyxPluginVariables {
   Future<void> replaceScope(
     NyxVariableScope scope,
     Map<String, Object?> values,
-  ) {
+  ) => _guarded(() {
     _requirePermission('variables.write');
     final snapshot = _copyMap(values);
     return _mutateScope(scope, (_) => snapshot, readCurrent: false);
-  }
+  });
 
   /// 顶层 null 表示删除该键；其余值按 JSON 数据深拷贝后写入。
   Future<void> patchScope(
     NyxVariableScope scope,
     Map<String, Object?> patch,
-  ) {
+  ) => _guarded(() {
     _requirePermission('variables.write');
     final snapshot = _copyMap(patch);
     return _mutateScope(scope, (current) {
@@ -813,14 +814,19 @@ final class NyxPluginVariables {
       }
       return current;
     });
-  }
+  });
 
   /// 回调仅同步变换传入的可变副本，不得重入同一宿主的变量 API。
   /// 同宿主 SDK 调用按顺序完成；chat 的同步提交由可选原子端口提供。
   Future<void> updateVariablesWith(
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?> current) update,
-  ) => _mutateScope(scope, (current) => _copyMap(update(_mutableMap(current))));
+  ) => _guarded(
+    () => _mutateScope(
+      scope,
+      (current) => _copyMap(update(_mutableMap(current))),
+    ),
+  );
   Future<void> _mutateScope(
     NyxVariableScope scope,
     Map<String, Object?> Function(Map<String, Object?>) mutate, {
@@ -834,8 +840,6 @@ final class NyxPluginVariables {
 
     requireAccess();
     final queue = _queue;
-    final atomic = _ports is NyxPluginScopedVariableMutationPort ||
-        _ports is NyxPluginChatVariableMutationPort;
     Future<void> operation() async {
       requireAccess();
       await _access._call(() async {
@@ -877,7 +881,22 @@ final class NyxPluginVariables {
     return queue.run(operation);
   }
 
+  /// 入口校验与输入复制的错误统一经返回的 Future 交付。
+  static Future<T> _guarded<T>(Future<T> Function() start) {
+    try {
+      return start();
+    } on Object catch (error, stackTrace) {
+      return Future<T>.error(error, stackTrace);
+    }
+  }
+
   Future<T> _run<T>(
+    String permission,
+    Future<T> Function() operation, {
+    bool write = false,
+  }) => _guarded(() => _runChecked(permission, operation, write: write));
+
+  Future<T> _runChecked<T>(
     String permission,
     Future<T> Function() operation, {
     bool write = false,
@@ -1038,6 +1057,9 @@ final class NyxPluginPrompt {
   // 仅兼容未提供共享账本的旧宿主；原生会话不维护第二份注入状态。
   final Map<String, NyxPromptInjection> _fallbackInjections = {};
   final _queue = _SdkMutationQueue();
+
+  /// 宿主共享账本在生成成功后消费一次性片段；旧宿主需由插件自行撤回。
+  bool get hostConsumesEphemeral => _ledger != null;
   Future<void> inject(NyxPromptInjection injection) => _queue.run(() async {
     _require('prompt.write', write: true);
     if (_ledger == null) {
@@ -1108,7 +1130,22 @@ final class NyxPluginPrompt {
       _ledger.revoke(_access);
       return;
     }
+    final keys = _fallbackInjections.keys.toList(growable: false);
     _fallbackInjections.clear();
+    final ports = _ports;
+    if (ports is! NyxPluginPromptPorts) return;
+    // 旧宿主自行保存注入；撤销租约时逐键清理，清理失败不阻断撤销。
+    for (final key in keys) {
+      try {
+        unawaited(
+          (ports as NyxPluginPromptPorts)
+              .uninjectPrompt(_access, key)
+              .catchError((Object _) {}),
+        );
+      } on Object {
+        // 清理失败不影响撤销流程。
+      }
+    }
   }
 }
 
