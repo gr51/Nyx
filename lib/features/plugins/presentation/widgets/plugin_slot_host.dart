@@ -630,6 +630,7 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
         isScrollControlled: false,
         useSafeArea: true,
         showDragHandle: true,
+        requestFocus: false,
         builder: (context) => SafeArea(
           top: false,
           child: SingleChildScrollView(
@@ -656,6 +657,7 @@ class _PluginOverlayOutletState extends State<_PluginOverlayOutlet> {
       route = DialogRoute<void>(
         context: context,
         themes: themes,
+        requestFocus: false,
         builder: (context) => AlertDialog(
           scrollable: true,
           title: Text(item.label),

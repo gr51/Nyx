@@ -19,6 +19,7 @@ const _session = 'session-plugin-widgets';
 const _message = <String, Object?>{
   'sourceMessageId': 'message-assistant',
   'sourceSwipeIndex': 2,
+  'sourceCandidateId': 'candidate-assistant',
   'isUser': false,
   'rawText': '旅人阿青拥有三枚硬币。',
 };
@@ -155,7 +156,7 @@ void main() {
   });
 
   group('PluginSlotHost', () {
-    testWidgets('十个槽位能渲染和交互，编辑焦点保留在输入框', (tester) async {
+    testWidgets('全部槽位能渲染和交互，编辑焦点保留在输入框', (tester) async {
       final actions = <Map<String, Object?>>[];
       final focus = FocusNode();
       addTearDown(focus.dispose);
@@ -211,8 +212,11 @@ void main() {
       expect(focus.hasPrimaryFocus, isTrue);
 
       for (final slot in PluginSlotId.values) {
+        // 消息内联卡的标题与操作按钮使用同一文案，交互控件取按钮本身。
         final control = iconSlots.contains(slot)
             ? find.byTooltip(slot.id)
+            : slot == PluginSlotId.messageInlineCard
+            ? find.widgetWithText(TextButton, slot.id)
             : find.text(slot.id);
         expect(control, findsOneWidget, reason: slot.id);
         await tester.ensureVisible(control);

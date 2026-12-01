@@ -107,7 +107,7 @@ void main() {
     expect((await open().listInstalled()).single.digest, first.digest);
   });
 
-  testWidgets('升级预览对比版本、ABI、摘要及新增权限', (tester) async {
+  testWidgets('升级预览对比版本、ABI、摘要并列出声明权限', (tester) async {
     const validator = PluginArchiveValidator();
     final old = validator.validate(pluginZip());
     final next = validator.validate(
@@ -140,8 +140,9 @@ void main() {
       ),
     );
     expect(find.text('1.0.0 → 2.0.0 · ABI 1 → 1'), findsOneWidget);
-    expect(find.textContaining('新增 · 呈现界面'), findsOneWidget);
-    expect(find.textContaining('新增 · 插件独立本地存储'), findsNothing);
+    expect(find.text('声明权限'), findsOneWidget);
+    expect(find.text('呈现界面（ui.render）'), findsOneWidget);
+    expect(find.text('插件独立本地存储（storage.local）'), findsOneWidget);
     expect(find.text('入口：main.mjs'), findsOneWidget);
     expect(find.text(old.digest), findsOneWidget);
     expect(find.text(next.digest), findsOneWidget);
@@ -262,6 +263,7 @@ void main() {
     );
     expect(find.text('Nyx 原生插件'), findsOneWidget);
     expect(find.text('安装 .tpg'), findsOneWidget);
+    await _scrollTo(tester, find.text('卸载'));
     expect(find.text('卸载'), findsOneWidget);
 
     Navigator.of(tester.element(find.byType(PluginsPage)))
@@ -289,6 +291,22 @@ Future<void> _pumpApp(
       home: home,
     ),
   );
+  await tester.pumpAndSettle();
+}
+
+/// 工坊先展示内置插件目录，已安装列表位于其下方，需要滚动到目标。
+Future<void> _scrollTo(WidgetTester tester, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    final scrollable = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(target, 240, scrollable: scrollable);
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }
 

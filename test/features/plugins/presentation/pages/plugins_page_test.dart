@@ -15,18 +15,20 @@ void main() {
       tester,
       PluginsPage(repository: repository, picker: () async => Uint8List(1)),
     );
+    await _scrollTo(tester, find.text('暂无插件'));
     expect(find.text('暂无插件'), findsOneWidget);
     expect(find.text('管理结构（未接入）'), findsNothing);
     await tester.tap(find.text('安装 .tpg'));
     await _settle(tester);
     expect(repository.previews, 1);
     expect(repository.confirms, 0);
-    expect(find.text('所需权限'), findsOneWidget);
+    expect(find.text('声明权限'), findsOneWidget);
     expect(find.textContaining('storage.local'), findsOneWidget);
     expect(find.text('只安装文件，不会运行插件。'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await _settle(tester);
     expect(repository.confirms, 0);
+    await _scrollTo(tester, find.text('暂无插件'));
     expect(find.text('暂无插件'), findsOneWidget);
   });
 
@@ -43,6 +45,7 @@ void main() {
     expect(repository.confirms, 1);
     expect(repository.lastGrants, {PluginCapability.storageLocal});
     expect(repository.lastExpectedDigest, isNull);
+    await _scrollTo(tester, find.text('本地插件'));
     expect(find.text('本地插件'), findsOneWidget);
     expect(find.text('仅安装 · 未运行'), findsOneWidget);
     expect(find.byType(Switch), findsNothing);
@@ -52,6 +55,7 @@ void main() {
     await tester.tap(find.text('确认卸载'));
     await _settle(tester);
     expect(repository.removals, 1);
+    await _scrollTo(tester, find.text('暂无插件'));
     expect(find.text('暂无插件'), findsOneWidget);
   });
 
@@ -70,6 +74,7 @@ void main() {
     expect(find.text('未找到匹配插件'), findsOneWidget);
     await tester.tap(find.byTooltip('清空搜索'));
     await _settle(tester);
+    await _scrollTo(tester, find.text('本地插件'));
     expect(find.text('本地插件'), findsOneWidget);
   });
 
@@ -83,11 +88,11 @@ void main() {
     await _settle(tester);
     expect(find.text('插件入口文件不存在'), findsOneWidget);
     expect(repository.confirms, 0);
-    expect(find.text('所需权限'), findsNothing);
+    expect(find.text('声明权限'), findsNothing);
     repository.failPreview = false;
     await tester.tap(find.text('重试'));
     await _settle(tester);
-    expect(find.text('所需权限'), findsOneWidget);
+    expect(find.text('声明权限'), findsOneWidget);
     await tester.tap(find.text('取消'));
     await _settle(tester);
   });
@@ -142,4 +147,20 @@ Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump();
   expect(tester.takeException(), isNull);
+}
+
+/// 工坊先展示内置插件目录，已安装列表位于其下方，需要滚动到目标。
+Future<void> _scrollTo(WidgetTester tester, Finder target) async {
+  if (target.evaluate().isEmpty) {
+    final scrollable = find
+        .descendant(
+          of: find.byType(ListView),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(target, 240, scrollable: scrollable);
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
 }

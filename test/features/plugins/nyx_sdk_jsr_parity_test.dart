@@ -4,14 +4,13 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
-import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_event_bus.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 void main() {
-  test('多作用域变量 patch 串行合并、复制输入并拒绝未授权访问', () async {
+  test('多作用域变量 patch 串行合并、复制输入且声明后即可访问', () async {
     final fixture = _Fixture({'variables.read', 'variables.write'});
     addTearDown(fixture.dispose);
     await fixture.start();
@@ -31,19 +30,16 @@ void main() {
       'only': true,
     });
 
-    final denied = _Fixture({'chat.read'});
-    addTearDown(denied.dispose);
-    await denied.start();
-    await expectLater(
-      denied.host.variables.readScope(NyxVariableScope.global),
-      throwsA(
-        isA<PluginPackageException>().having(
-          (e) => e.code,
-          'code',
-          'permission',
-        ),
-      ),
+    // 安装即授予全部声明权限，运行时不再按调用点逐项拒绝。
+    final declared = _Fixture({'chat.read'});
+    addTearDown(declared.dispose);
+    await declared.start();
+    expect(declared.release.grantedPermissions, {'chat.read'});
+    expect(
+      await declared.host.variables.readScope(NyxVariableScope.global),
+      isEmpty,
     );
+    expect(declared.ports.calls, ['readScope']);
   });
 
   test('消息变更与 swipe 使用稳定 ID，并校验内容后转发扩展端口', () async {
@@ -155,7 +151,7 @@ void main() {
     );
   });
 
-  test('资源读取与覆盖只经过可选会话端口并分别受权限和租约保护', () async {
+  test('资源读取与覆盖只经过可选会话端口，声明后即可调用并由租约保护', () async {
     final fixture = _Fixture({'resources.read', 'resources.write'});
     addTearDown(fixture.dispose);
     await fixture.start();
@@ -178,19 +174,12 @@ void main() {
       ],
     });
 
-    final denied = _Fixture({'resources.read'});
-    addTearDown(denied.dispose);
-    await denied.start();
-    await expectLater(
-      () async => denied.host.resources.requestOverrides({'regex': {}}),
-      throwsA(
-        isA<PluginPackageException>().having(
-          (e) => e.code,
-          'code',
-          'permission',
-        ),
-      ),
-    );
+    final readOnly = _Fixture({'resources.read'});
+    addTearDown(readOnly.dispose);
+    await readOnly.start();
+    await readOnly.host.resources.requestOverrides({'regex': {}});
+    expect(readOnly.ports.resourceOverrides, {'regex': {}});
+    expect(readOnly.ports.calls, contains('requestResourceOverrides'));
 
     await fixture.runtime.pause('parity_plugin');
     await expectLater(
@@ -199,7 +188,8 @@ void main() {
     );
   });
 
-  test('每个新 API 都拒绝仅声明但未授予的权限，且不触达宿主', () async {
+  test('每个新 API 不再按旧授权参数逐项拒绝，声明后调用进入宿主', () async {
+    // 旧调用方的 grantedPermissions 参数不参与授权，运行态以清单声明为准。
     final fixture = _Fixture({
       'variables.read',
       'variables.write',
@@ -213,6 +203,10 @@ void main() {
     }, grantedPermissions: {});
     addTearDown(fixture.dispose);
     await fixture.start();
+    expect(
+      fixture.release.grantedPermissions,
+      fixture.release.manifest.contributions.permissions,
+    );
     final host = fixture.host;
     const message = NyxPluginMessage(id: 'm', role: 'assistant', text: 'a');
     for (final call in <FutureOr<Object?> Function()>[
@@ -240,22 +234,28 @@ void main() {
         );
         return null;
       },
-      () => host.commands.unregister('run'),
       () => host.commands.run('run', {}),
+      () => host.commands.unregister('run'),
     ]) {
-      await expectLater(
-        Future.sync(call),
-        throwsA(
-          isA<PluginPackageException>().having(
-            (e) => e.code,
-            'code',
-            'permission',
-          ),
-        ),
-      );
+      await Future.sync(call);
     }
-    expect(fixture.ports.calls, isEmpty);
-    expect(fixture.ports.chatCalls, isEmpty);
+    expect(fixture.ports.calls, containsAll([
+      'readScope',
+      'replaceScope',
+      'requestRaw',
+      'streamRaw',
+      'injectPrompt',
+      'readResources',
+      'requestResourceOverrides',
+    ]));
+    expect(fixture.ports.chatCalls, [
+      'insert:m',
+      'update:m',
+      'delete:m',
+      'hidden:m:true',
+      'selectSwipe:m:0',
+      'addSwipe:m',
+    ]);
   });
 
   test('五个变量作用域隔离，输入立即冻结，MVU 可修改嵌套副本', () async {

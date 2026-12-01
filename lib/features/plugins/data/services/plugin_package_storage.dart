@@ -339,6 +339,12 @@ final class PluginPackageStorage {
       ).containsAll(package.manifest.capabilities)) {
         _fail('capability', '插件声明了不支持的能力');
       }
+      // 显式授权必须与清单声明精确一致；缺失、额外与等量替换均在写入前拒绝。
+      if (grants != null &&
+          (grants.length != package.manifest.capabilities.length ||
+              !grants.containsAll(package.manifest.capabilities))) {
+        _fail('capability', '插件授权与清单声明不一致');
+      }
       final root = await _root(create: true);
       return await _locked(root, () async {
         final installed = await _list(root);

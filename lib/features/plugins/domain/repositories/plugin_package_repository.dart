@@ -10,7 +10,7 @@ abstract interface class PluginPackageVersionReader {
 abstract interface class PluginPackageRepository {
   Future<List<PluginInstallation>> listInstalled();
   Future<PluginInstallPreview> preview(List<int> archiveBytes);
-  /// 安装即授予清单声明的全部能力；[grants] 仅为旧调用方保留，不参与校验。
+  /// 安装即授予清单声明的全部能力；[grants] 必须与声明集合精确一致。
   Future<PluginInstallation> confirm(
     PluginInstallPreview preview, {
     required Set<PluginCapability> grants,

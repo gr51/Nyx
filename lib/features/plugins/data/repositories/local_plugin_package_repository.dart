@@ -82,6 +82,11 @@ final class LocalPluginPackageRepository
     if (package == null) {
       throw const PluginPackageException('preview', '安装预览已失效，请重新选择插件包');
     }
+    // 确认时提交的授权必须与清单声明精确一致，失败同样消费预览。
+    final declared = preview.manifest.capabilities;
+    if (grants.length != declared.length || !grants.containsAll(declared)) {
+      throw const PluginPackageException('capability', '插件授权与清单声明不一致');
+    }
     if (expectedDigest != preview.previousDigest) {
       throw const PluginPackageException('conflict', '插件版本已变化，请重新预览');
     }
