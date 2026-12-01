@@ -1,4 +1,4 @@
-// 在聊天界面展示插件扩展点内容：消息渲染器替换正文，会话层提供浮动入口和全屏层。
+// 在聊天界面展示插件扩展点内容：消息渲染器替换正文，会话层提供浮动入口、全屏层，并按插件请求每会话自动展开一次。
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/extensions/nyx_plugin_extensions.dart';
@@ -73,7 +73,11 @@ class PluginSessionLayers extends StatefulWidget {
 }
 
 class _PluginSessionLayersState extends State<PluginSessionLayers> {
+  /// 已自动展示过的 `会话/插件/会话层`，同一会话每层只自动展示一次（进程内有效）。
+  static final _presented = <String>{};
+
   String? _open;
+  bool _presentScheduled = false;
 
   @override
   Widget build(BuildContext context) {
@@ -82,6 +86,7 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
     return StreamBuilder<int>(
       stream: registry.changes,
       builder: (context, _) {
+        _schedulePresent(registry);
         final layers = registry.sessionLayers;
         if (layers.isEmpty) return const SizedBox.shrink();
         final open = layers
@@ -115,6 +120,44 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
 
   String _key(NyxRegisteredExtension<NyxSessionLayer> item) =>
       '${item.pluginId}/${item.value.id}';
+
+  void _schedulePresent(NyxPluginRuntimeRegistry registry) {
+    if (_presentScheduled || registry.presentRequest == null) return;
+    _presentScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _presentScheduled = false;
+      if (!mounted ||
+          !identical(PluginSlotScope.maybeOf(context)?.registry, registry)) {
+        return;
+      }
+      _present(registry);
+    });
+  }
+
+  /// 插件请求的会话层每会话只自动展示一次；已有展开的会话层时不打断用户。
+  void _present(NyxPluginRuntimeRegistry registry) {
+    final request = registry.presentRequest;
+    if (request == null) return;
+    final item = registry.sessionLayers
+        .where(
+          (item) =>
+              item.pluginId == request.pluginId &&
+              item.value.id == request.layerId,
+        )
+        .firstOrNull;
+    final once = '${registry.sessionId}/${request.pluginId}/${request.layerId}';
+    final route = ModalRoute.of(context);
+    if (item == null ||
+        _presented.contains(once) ||
+        _open != null ||
+        (route != null && !route.isCurrent)) {
+      registry.completePresent(request, false);
+      return;
+    }
+    _presented.add(once);
+    registry.completePresent(request, true);
+    _activate(context, item);
+  }
 
   void _activate(
     BuildContext context,

@@ -1,4 +1,4 @@
-// 开场选择插件（nyx.opening_selector）的清单与启动入口：会话层选择卡片、HUD 状态与开局设定注入。
+// 开场选择插件（nyx.opening_selector）的清单与启动入口：会话层选择卡片、待选时请求自动展开、HUD 状态与开局设定注入。
 import '../../../plugins/domain/extensions/nyx_plugin_extensions.dart';
 import '../../../plugins/domain/models/plugin_abi_v2.dart';
 import '../../../plugins/domain/services/nyx_plugin_sdk.dart';
@@ -10,6 +10,7 @@ abstract final class OpeningSelectorPlugin {
   /// 清单 ID（ABI v2 的 ID 不允许点号）；卡片配置键同时接受 [configAlias]。
   static const id = 'nyx_opening_selector';
   static const configAlias = 'nyx.opening_selector';
+  static const _layerId = 'opening-selector';
 
   static PluginManifestV2 manifest() => PluginManifestV2(
     id: id,
@@ -42,16 +43,24 @@ abstract final class OpeningSelectorPlugin {
       nyx: nyx,
       configured: () => controller.config != null || controller.configError != null,
       layer: NativeCardSessionLayer(
-        id: 'opening-selector',
+        id: _layerId,
         label: '开场选择',
         iconName: 'star',
         kind: NyxSessionLayerKind.floating,
         panel: (_) => OpeningSelectorPanel(controller: controller),
       ),
     );
+    var presenting = false;
     controller.onRender = () {
       registerLayer();
       _renderHud(nyx, controller);
+      // 尚未选择且无用户发言时请求宿主自动展开；宿主保证同一会话只自动展开一次。
+      if (presenting || !controller.pending) return;
+      presenting = true;
+      nyx.extensions
+          .requestPresent(_layerId)
+          .catchError((Object _) => false)
+          .whenComplete(() => presenting = false);
     };
     await controller.start();
   }

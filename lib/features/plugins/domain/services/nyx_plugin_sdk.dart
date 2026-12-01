@@ -1676,6 +1676,19 @@ final class NyxPluginExtensionPoints {
   void registerSessionLayer(NyxSessionLayer value) =>
       _put(_entry.sessionLayers, value.id, value);
 
+  /// 请求宿主主动展示本插件已登记的会话层 [layerId]；是否展示由宿主决定。
+  /// 宿主展示后完成为 true；宿主拒绝、被新请求替换或租约撤销时完成为 false。
+  Future<bool> requestPresent(String layerId) {
+    _host._require('ui.render');
+    if (!_entry.sessionLayers.containsKey(layerId)) {
+      throw ArgumentError.value(layerId, 'layerId', '会话层未登记');
+    }
+    final request = NyxSessionLayerPresentRequest._(_entry, layerId);
+    _runtime._requestPresent(request);
+    unawaited(_host.revoked.then((_) => _runtime.completePresent(request, false)));
+    return request._done.future;
+  }
+
   void registerExporter(NyxExporter value) =>
       _put(_entry.exporters, value.id, value);
 
@@ -1688,6 +1701,17 @@ final class NyxPluginExtensionPoints {
     _entry.importers.add(value.id);
     NyxImporterRegistry.instance.register(_host.pluginId, value);
   }
+}
+
+/// 插件发起的会话层展示请求，宿主处理后以 [NyxPluginRuntimeRegistry.completePresent] 回复。
+final class NyxSessionLayerPresentRequest {
+  NyxSessionLayerPresentRequest._(this._entry, this.layerId);
+
+  final _RuntimePlugin _entry;
+  final String layerId;
+  final _done = Completer<bool>();
+
+  String get pluginId => _entry.release.manifest.id;
 }
 
 final class _RuntimePlugin {
@@ -1756,6 +1780,32 @@ final class NyxPluginRuntimeRegistry {
   int get revision => _revision;
   Set<String> get activePluginIds => Set.unmodifiable(_active.keys);
   NyxPluginOverlay? get overlay => _overlay;
+
+  NyxSessionLayerPresentRequest? _presentRequest;
+
+  /// 待宿主处理的展示请求；插件未激活或会话层已不在时为 null。
+  NyxSessionLayerPresentRequest? get presentRequest {
+    final request = _presentRequest;
+    if (request == null ||
+        !_isActive(request._entry) ||
+        !request._entry.sessionLayers.containsKey(request.layerId)) {
+      return null;
+    }
+    return request;
+  }
+
+  void _requestPresent(NyxSessionLayerPresentRequest request) {
+    final previous = _presentRequest;
+    _presentRequest = request;
+    if (previous != null) completePresent(previous, false);
+    if (_isActive(request._entry)) _notify();
+  }
+
+  /// 宿主展示或拒绝后调用；重复调用无效。
+  void completePresent(NyxSessionLayerPresentRequest request, bool presented) {
+    if (identical(_presentRequest, request)) _presentRequest = null;
+    if (!request._done.isCompleted) request._done.complete(presented);
+  }
 
   /// 可信请求装配器按插件命名空间读取；租约撤销会立即移除对应快照。
   Map<String, List<NyxPromptInjection>> get promptInjections =>
@@ -2039,6 +2089,7 @@ final class NyxPluginRuntimeRegistry {
     }
     _active.clear();
     _overlay = null;
+    if (_presentRequest case final request?) completePresent(request, false);
     _notify();
     _disposed = true;
     unawaited(_changes.close());

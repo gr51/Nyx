@@ -1388,6 +1388,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       tables: () => tables,
       context: () => context,
       packages: widget.pluginPackageRepository,
+      characters: widget.characterRepository,
       plugins: plugins,
       includeTableTracker: false,
       isCurrent: () => mounted && identical(_nativePluginHost, host) && _ready,

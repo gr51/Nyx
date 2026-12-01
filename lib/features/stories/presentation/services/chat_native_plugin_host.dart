@@ -8,6 +8,10 @@ import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
+import 'package:nyx/features/library/domain/repositories/character_repository.dart';
+import 'package:nyx/features/native_card_plugins/domain/services/native_card_plugin_configs.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
@@ -71,6 +75,7 @@ final class ChatNativePluginHost
     required this._context,
     required this._isCurrent,
     this.packages,
+    this.characters,
     List<ChatNativePluginRegistration> plugins = const [],
     bool includeTableTracker = true,
     bool includeBuiltinCatalog = false,
@@ -146,6 +151,11 @@ final class ChatNativePluginHost
   final ChatViewModel model;
   final String sessionId;
   final PluginPackageRepository? packages;
+
+  /// 提供原生卡 `card.native`；未传时取应用依赖中的角色仓库，
+  /// 两者都没有或不支持读取蓝图时插件回落到会话变量配置。
+  final CharacterRepository? characters;
+  Object? _cardPluginConfigs;
   final List<ChatNativePluginRegistration> plugins;
   final TableRepository Function() _tables;
   final BuildContext Function() _context;
@@ -181,10 +191,35 @@ final class ChatNativePluginHost
   /// 页面在确有会话与状态仓库时才调用；不会为展示用聊天创建存储或计时器。
   Future<void> start() => _starting ??= Future<void>.microtask(() async {
     if (!isCurrent) return;
+    await _bindCardPluginConfigs();
+    if (!isCurrent) return;
     await registry.reconcile(
       runnableReleases(_registrations.values.map((item) => item.release)),
     );
   });
+
+  /// 插件启动前绑定当前卡片的 `card.native.plugins`，[dispose] 时解绑。
+  Future<void> _bindCardPluginConfigs() async {
+    final repository = characters;
+    final character = model.currentSession?.character;
+    if (repository is! CharacterNativeBlueprintRepository ||
+        character == null ||
+        character.format != CharacterCardFormat.nyxCard) {
+      return;
+    }
+    final NyxCardNativeBlueprint? blueprint;
+    try {
+      blueprint = await (repository as CharacterNativeBlueprintRepository)
+          .loadNativeBlueprint(character.id);
+    } on Object {
+      return;
+    }
+    if (!isCurrent || blueprint == null) return;
+    _cardPluginConfigs = NativeCardPluginConfigs.instance.bind(
+      sessionId,
+      blueprint.nativeExtras,
+    );
+  }
 
   /// 按依赖拓扑顺序返回可挂载的插件；依赖缺失或未启用、处于循环依赖中的
   /// 插件及其依赖方整组不挂载，其余插件照常运行。
@@ -1685,6 +1720,10 @@ final class ChatNativePluginHost
     _promptLeases.clear();
     if (hadInputs) model.invalidateNativePluginInputs();
     registry.dispose();
+    if (_cardPluginConfigs case final binding?) {
+      NativeCardPluginConfigs.instance.unbind(sessionId, binding);
+      _cardPluginConfigs = null;
+    }
     _generationLease?.dispose(cancel: true);
     for (final close in _closeRoutes.toList()) {
       close();

@@ -20,15 +20,23 @@ final class NativeCardPluginConfigs {
   Stream<String> get changes => _changes.stream;
 
   /// [native] 为卡片的 `card.native`（或 `NyxCardNativeBlueprint.nativeExtras`），
-  /// 读取其中的 `plugins` 对象。
-  void bind(String sessionId, Map<String, Object?> native) {
+  /// 读取其中的 `plugins` 对象。返回本次绑定，解绑时传回以免移除后来者的绑定。
+  Object bind(String sessionId, Map<String, Object?> native) {
     final plugins = readMap(native['plugins']) ?? const <String, Object?>{};
-    _bySession[sessionId] = Map.unmodifiable(plugins);
+    final binding = Map<String, Object?>.unmodifiable(plugins);
+    _bySession[sessionId] = binding;
     _changes.add(sessionId);
+    return binding;
   }
 
-  void unbind(String sessionId) {
-    if (_bySession.remove(sessionId) != null) _changes.add(sessionId);
+  /// 传入 [binding] 时只在它仍是该会话当前绑定时解绑。
+  void unbind(String sessionId, [Object? binding]) {
+    final current = _bySession[sessionId];
+    if (current == null || (binding != null && !identical(current, binding))) {
+      return;
+    }
+    _bySession.remove(sessionId);
+    _changes.add(sessionId);
   }
 
   Object? configFor(String sessionId, String pluginId) =>
