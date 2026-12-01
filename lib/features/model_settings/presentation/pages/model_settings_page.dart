@@ -13,6 +13,7 @@ import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/repositories/model_connection_repository.dart';
 import '../../domain/repositories/model_configuration_exchange_repository.dart';
+import '../../domain/repositories/model_connection_tester.dart';
 import '../view_models/model_settings_view_model.dart';
 import '../widgets/model_choices.dart';
 import '../widgets/model_connection_failure_notice.dart';
@@ -27,10 +28,12 @@ class ModelSettingsPage extends StatefulWidget {
     super.key,
     required this.repository,
     this.exchange,
+    this.connectionTester,
     this.onChanged,
   });
   final ModelConnectionRepository repository;
   final ModelConfigurationExchangeRepository? exchange;
+  final ModelConnectionTester? connectionTester;
   final ValueChanged<ModelConfiguration>? onChanged;
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -255,6 +258,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
             : ModelProviderPage(
                 repository: _repository,
                 configuration: _model.configuration,
+                connectionTester: widget.connectionTester,
                 provider: provider,
                 duplicate: duplicate,
               ),

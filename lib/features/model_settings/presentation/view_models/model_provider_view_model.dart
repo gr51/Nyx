@@ -1,4 +1,5 @@
-// 管理供应商连接及自定义请求参数草稿，隔离目录响应并阻止无效参数保存。
+// 管理供应商连接及自定义请求参数草稿，隔离目录响应、执行可取消的连接测试并阻止无效参数保存。
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -8,7 +9,9 @@ import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_configuration_failure.dart';
+import '../../domain/models/model_connection.dart';
 import '../../domain/models/model_connection_failure.dart';
+import '../../domain/models/model_connection_test.dart';
 import '../../domain/models/model_connection_validation.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/models/model_protocol.dart';
@@ -18,6 +21,7 @@ import '../../domain/models/model_routing_group.dart';
 import '../../domain/models/model_target.dart';
 import '../../domain/models/provider_presets.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/repositories/model_connection_tester.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import 'model_configuration_feedback.dart';
 import 'model_connection_feedback.dart';
@@ -28,6 +32,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
   ModelProviderViewModel({
     required this.repository,
     required ModelConfiguration configuration,
+    this.connectionTester,
     ModelProvider? provider,
     bool duplicate = false,
   }) : assert(!duplicate || provider != null),
@@ -65,6 +70,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
   }
 
   final ModelConnectionRepository repository;
+
+  /// Absent when the host offers no real request path; the test is hidden.
+  final ModelConnectionTester? connectionTester;
   final String id;
   final name = TextEditingController();
   final baseUrl = TextEditingController();
@@ -95,6 +103,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
   int? _fetchingRevision;
   Object? _catalogFetchToken;
   ModelCatalogRequest? _catalogRequest;
+  ModelConnectionTestRun? _testRun;
+  ModelConnectionTestResult? _testResult;
+  String? _testModelId;
   bool _disposed = false, _assigning = false, _saving = false, _showKey = false;
   String? nameError,
       addressError,
@@ -120,6 +131,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
   List<String> get catalog => _catalog ?? const [];
   bool get hasCatalog => _catalog != null;
   bool get saving => _saving;
+  bool get testing => _testRun != null;
+  ModelConnectionTestResult? get testResult => _testResult;
+  String? get testModelId => _testModelId;
   bool get showKey => _showKey;
   int get endpointRevision => _endpointRevision;
   bool get fetching => _fetchingRevision == _endpointRevision;
@@ -441,6 +455,8 @@ final class ModelProviderViewModel extends ChangeNotifier {
 
   void _invalidateCatalog() {
     _cancelCatalogRequest();
+    _cancelTest();
+    _testResult = null;
     _endpointRevision++;
     _catalog = null;
     catalogError = null;
@@ -658,9 +674,79 @@ final class ModelProviderViewModel extends ChangeNotifier {
     }
   }
 
+  /// 用当前草稿发起一次真实请求；无需先保存，地址或密钥变化时作废结果。
+  Future<void> testConnection({String? modelId}) async {
+    final tester = connectionTester;
+    if (_disposed || saving || testing || tester == null) return;
+    final model = modelId ?? _modelIds.firstOrNull;
+    if (_headerErrorKind != null || _extraBodyErrorKind != null) {
+      _testResult = const ModelConnectionTestFailure(
+        ModelConnectionTestFailureKind.invalidConnection,
+      );
+      notifyListeners();
+      return;
+    }
+    final endpoint = _endpoint();
+    if (endpoint == null || model == null) {
+      _testResult = ModelConnectionTestFailure(
+        model == null
+            ? ModelConnectionTestFailureKind.noModel
+            : ModelConnectionTestFailureKind.invalidConnection,
+      );
+      _testModelId = model;
+      notifyListeners();
+      return;
+    }
+    final run = tester.start(
+      ModelConnection(
+        baseUrl: endpoint.$1,
+        apiKey: endpoint.$2,
+        modelId: model,
+        headers: Map<String, String>.of(_headers),
+        extraBody: extraBody.text.trim().isEmpty ? const {} : _extraBody,
+        protocol: _protocol,
+        reasoningEffort: _reasoningEffort,
+        thinkingMode: _thinkingMode,
+      ),
+    );
+    _testRun = run;
+    _testModelId = model;
+    _testResult = null;
+    notifyListeners();
+    ModelConnectionTestResult? result;
+    try {
+      result = await run.result;
+    } catch (_) {
+      result = const ModelConnectionTestFailure(
+        ModelConnectionTestFailureKind.request,
+      );
+    }
+    if (_disposed || !identical(_testRun, run)) return;
+    _testRun = null;
+    _testResult = result;
+    notifyListeners();
+  }
+
+  void cancelConnectionTest() {
+    if (_disposed || !testing) return;
+    _cancelTest();
+    notifyListeners();
+  }
+
+  void _cancelTest() {
+    final run = _testRun;
+    _testRun = null;
+    try {
+      run?.cancel();
+    } catch (_) {
+      // 取消失败不影响编辑，也不向界面暴露底层异常。
+    }
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    _cancelTest();
     _cancelCatalogRequest();
     name.dispose();
     baseUrl.dispose();

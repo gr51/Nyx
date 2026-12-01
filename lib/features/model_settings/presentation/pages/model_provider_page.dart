@@ -1,4 +1,4 @@
-// 组装供应商编辑页面，独立草稿与显式目录选择只在保存后返回配置列表。
+// 组装供应商编辑页面，独立草稿、显式目录选择与连接测试只在保存后返回配置列表。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/widgets/prompt_fields.dart';
 
@@ -6,11 +6,13 @@ import '../../domain/models/model_configuration.dart';
 import '../../domain/models/model_protocol.dart';
 import '../../domain/models/model_provider.dart';
 import '../../domain/repositories/model_connection_repository.dart';
+import '../../domain/repositories/model_connection_tester.dart';
 import '../../domain/services/model_configuration_validation.dart';
 import '../view_models/model_provider_view_model.dart';
 import '../widgets/model_catalog_dialog.dart';
 import '../widgets/model_connection_failure_notice.dart';
 import '../widgets/model_connection_form.dart';
+import '../widgets/model_connection_test_panel.dart';
 import '../widgets/model_delete_dialog.dart';
 import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_extra_body_field.dart';
@@ -22,11 +24,13 @@ class ModelProviderPage extends StatefulWidget {
     super.key,
     required this.repository,
     required this.configuration,
+    this.connectionTester,
     this.provider,
     this.duplicate = false,
   }) : assert(!duplicate || provider != null);
   final ModelConnectionRepository repository;
   final ModelConfiguration configuration;
+  final ModelConnectionTester? connectionTester;
   final ModelProvider? provider;
   final bool duplicate;
   @override
@@ -37,6 +41,7 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   late final _model = ModelProviderViewModel(
     repository: widget.repository,
     configuration: widget.configuration,
+    connectionTester: widget.connectionTester,
     provider: widget.provider,
     duplicate: widget.duplicate,
   );
@@ -178,6 +183,10 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
             addressFocus: _addressFocus,
             keyFocus: _keyFocus,
           ),
+          if (widget.connectionTester != null) ...[
+            const SizedBox(height: 12),
+            ModelConnectionTestPanel(viewModel: _model),
+          ],
           const SizedBox(height: 8),
           FoldedFields(
             title: '高级',
