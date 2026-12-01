@@ -53,20 +53,27 @@ final class SqliteTableRepository
     String sessionId,
     FutureOr<T> Function() action, {
     bool writes = true,
-  }) => _operations.run(() {
-    final previous = _sessionOperations[sessionId] ?? Future<void>.value();
-    final operation = previous
-        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
-        .then((_) => action());
-    final tail = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
-    _sessionOperations[sessionId] = tail;
-    unawaited(tail.then((_) {
-      if (identical(_sessionOperations[sessionId], tail)) {
-        _sessionOperations.remove(sessionId);
-      }
-    }));
-    return operation;
-  }, writes: writes);
+  }) {
+    // 读操作读取已提交快照，不必排在挂起写入之后，否则慢写会阻塞界面读取。
+    if (!writes) return _operations.run(action, writes: false);
+    return _operations.run(() {
+      final previous = _sessionOperations[sessionId] ?? Future<void>.value();
+      final operation = previous
+          .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+          .then((_) => action());
+      final tail = operation.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace _) {},
+      );
+      _sessionOperations[sessionId] = tail;
+      unawaited(tail.then((_) {
+        if (identical(_sessionOperations[sessionId], tail)) {
+          _sessionOperations.remove(sessionId);
+        }
+      }));
+      return operation;
+    });
+  }
 
   String _key(String sessionId) {
     validateTableId(sessionId, '会话 ID');

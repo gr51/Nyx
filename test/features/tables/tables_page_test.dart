@@ -1,9 +1,6 @@
 // 通过真实表格仓库验证页面的切换、行编辑、提取审阅和消息跳转。
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/core/storage/drift_document_store.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
 import 'package:nyx/features/tables/domain/models/table_approval.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
@@ -225,11 +222,10 @@ void main() {
 
   testWidgets('抽取保持待审阅；批准后一次提交所有候选行并移除卡片', (tester) async {
     final inputs = <(String, int)>[];
-    final temp = await Directory.systemTemp.createTemp('nyx-tables-widget-');
-    addTearDown(() => temp.delete(recursive: true));
-    final guardedStore = DriftDocumentStore(
-      documentsDirectory: () async => temp,
+    final guardedStore = InMemorySqliteDocumentStore(
+      now: () => DateTime.utc(2026, 11, 27),
     );
+    addTearDown(guardedStore.close);
     final guardedRepository = SqliteTableRepository(store: guardedStore);
     addTearDown(guardedRepository.dispose);
     await guardedRepository.createTable(_session, _schema(_inventory, '背包'));

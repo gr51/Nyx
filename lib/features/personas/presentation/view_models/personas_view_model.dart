@@ -146,8 +146,7 @@ final class PersonasViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       final value = await operation();
-      if (_disposed) return false;
-      library = value;
+      if (!_disposed) library = value;
     } on PersonaException catch (error) {
       if (!_disposed) failure = error.issue;
       return false;
@@ -158,7 +157,7 @@ final class PersonasViewModel extends ChangeNotifier {
       busy = false;
       if (!_disposed) notifyListeners();
     }
-    return !_disposed;
+    return true;
   }
 
   @override

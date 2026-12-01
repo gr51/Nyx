@@ -33,7 +33,7 @@ void main() {
       ..createSync();
     _file('${sessions.path}/session.json', 'abc');
     _file('${documents.path}/chat-history-organization-v1.json', 'hist');
-    _file('${documents.path}/nyx-chat-bookmarks-v1-one.json', 'bookm');
+    _file('${documents.path}/nyx-chat-bookmarks-v1-session-one.json', 'bookm');
     _file('${documents.path}/unrelated.json', 'ignored-user-document');
 
     final characters = Directory('${documents.path}/characters-v1')

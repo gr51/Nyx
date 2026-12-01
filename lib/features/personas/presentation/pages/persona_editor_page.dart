@@ -57,9 +57,7 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
   }
 
   Future<void> _save() async {
-    if (saving ||
-        !_model.canSave ||
-        !validateAndReveal(context, _form.currentState!)) {
+    if (saving || !validateAndReveal(context, _form.currentState!)) {
       return;
     }
     final draft = _model.draft;
@@ -79,7 +77,6 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
       title: widget.persona == null ? '新建人设' : '编辑人设',
       changes: _model,
       hasChanges: () => _model.hasChanges,
-      saveEnabled: _model.canSave,
       busy: saving,
       error: saveError,
       onSave: _save,

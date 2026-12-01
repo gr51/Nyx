@@ -303,6 +303,8 @@ final class SqliteProcessHarness {
 
   Future<void> start() async {
     _process = await Process.start(Platform.isWindows ? 'python' : 'python3', [
+      '-X',
+      'utf8',
       '-u',
       '-c',
       r'''

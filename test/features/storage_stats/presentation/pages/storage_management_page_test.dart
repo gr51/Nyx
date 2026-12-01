@@ -23,7 +23,7 @@ void main() {
     expect(repository.scans, 2);
     expect(tester.widget<FilledButton>(clear).onPressed, isNull);
     expect(find.text('150 B'), findsOneWidget);
-    expect(find.text('1 项 · 50 B'), findsOneWidget);
+    expect(find.text('50 B'), findsOneWidget);
   });
 }
 

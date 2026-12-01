@@ -4,7 +4,8 @@ import 'dart:convert';
 
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 
-final class InMemorySqliteDocumentStore implements SqliteNamespaceStore {
+final class InMemorySqliteDocumentStore
+    implements SqliteNamespaceStore, SqliteGuardedDocumentStore {
   InMemorySqliteDocumentStore({required this.now});
 
   final DateTime Function() now;
@@ -59,6 +60,35 @@ final class InMemorySqliteDocumentStore implements SqliteNamespaceStore {
     required String key,
     required Map<String, Object?> document,
     int? expectedRevision,
+  }) => _write(
+    namespace: namespace,
+    key: key,
+    document: document,
+    expectedRevision: expectedRevision,
+  );
+
+  /// 修订号核对后、提交前再核对业务发布条件，与真实存储的事务内检查一致。
+  @override
+  Future<int> writeGuarded({
+    required String namespace,
+    required String key,
+    required Map<String, Object?> document,
+    int? expectedRevision,
+    required bool Function() canPublish,
+  }) => _write(
+    namespace: namespace,
+    key: key,
+    document: document,
+    expectedRevision: expectedRevision,
+    canPublish: canPublish,
+  );
+
+  Future<int> _write({
+    required String namespace,
+    required String key,
+    required Map<String, Object?> document,
+    required int? expectedRevision,
+    bool Function()? canPublish,
   }) async {
     _checkOpen();
     writeAttempts++;
@@ -78,6 +108,9 @@ final class InMemorySqliteDocumentStore implements SqliteNamespaceStore {
     final records = _namespaces[namespace] ??= {};
     final current = records[key];
     if (current?.revision != expectedRevision) throw _conflict;
+    if (canPublish != null && !canPublish()) {
+      throw const SqliteDocumentWriteRejected();
+    }
     final revision = (current?.revision ?? 0) + 1;
     records[key] = SqliteRecord(
       namespace: namespace,

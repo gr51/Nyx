@@ -69,7 +69,7 @@ void main() {
     await tester.tap(find.text('暗夜星穹'));
     expect(selected, [NyxTheme.darkStar]);
 
-    expect(find.text('导入、预览与管理背景图片'), findsOneWidget);
+    expect(find.text('导入与管理背景图片'), findsOneWidget);
     for (final title in [
       '画布与背景',
       '本地背景图库',

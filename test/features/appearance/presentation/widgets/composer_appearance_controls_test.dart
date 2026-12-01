@@ -9,7 +9,7 @@ import 'package:nyx/features/stories/domain/models/chat_appearance_overrides.dar
 import 'package:nyx/features/stories/presentation/pages/chat_appearance_page.dart';
 
 final _styles = find.byType(SegmentedButton<ComposerStyle>);
-final _degrade = find.widgetWithText(SwitchListTile, '低性能材质降级');
+final _degrade = find.widgetWithText(SwitchListTile, '关闭输入区模糊');
 final _resetStyle = find.widgetWithText(TextButton, '恢复全局输入区样式');
 final _resetDegrade = find.widgetWithText(TextButton, '恢复全局材质降级设置');
 
