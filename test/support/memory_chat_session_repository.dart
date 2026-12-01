@@ -2,7 +2,8 @@
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 
-final class MemoryChatSessionRepository implements ChatSessionRepository {
+final class MemoryChatSessionRepository
+    implements ChatSessionRepository, ChatSessionGuardedWrite {
   final Map<String, ChatSessionSnapshot> records = {};
   final List<ChatSessionSnapshot> writes = [];
   bool failLoad = false;
@@ -37,5 +38,19 @@ final class MemoryChatSessionRepository implements ChatSessionRepository {
     if (previous == null || previous.revision <= snapshot.revision) {
       records[snapshot.id] = snapshot;
     }
+  }
+
+  /// 与磁盘实现一致：租约失效或版本不衔接时拒绝，不写入。
+  @override
+  Future<bool> saveGuarded(
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent() || snapshot.revision != expectedRevision + 1) {
+      return false;
+    }
+    await save(snapshot);
+    return true;
   }
 }

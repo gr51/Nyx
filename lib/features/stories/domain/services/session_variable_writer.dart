@@ -336,7 +336,9 @@ final class _SessionVariableQueue {
         } catch (error, stack) {
           if (!job.result.isCompleted) job.result.completeError(error, stack);
         } finally {
-          await job.revocation?.cancel();
+          // 订阅取消只是清理监听；等待其返回会把后续任务带到订阅所在的
+          // 根 zone，跳过 fake async 的微任务队列。取消本身是同步生效的。
+          unawaited(job.revocation?.cancel());
           _running = null;
         }
       }
