@@ -96,7 +96,7 @@ void main() {
     expect(find.text('模型、路由与供应商'), findsNothing);
     expect(find.text('外观与人设'), findsOneWidget);
     expect(find.text('创作资产'), findsOneWidget);
-    expect(find.text('扩展与运维'), findsOneWidget);
+    expect(find.text('扩展'), findsOneWidget);
     expect(find.text('7 MODULES'), findsNothing);
     expect(find.text('资源备份'), findsNothing);
     expect(find.text('暂不可用：当前界面不导出、不保存备份。'), findsNothing);
@@ -141,6 +141,31 @@ void main() {
       'personas',
     ]);
   });
+
+  testWidgets('模型入口未配置时行尾引导去配置，已配置时显示当前模型', (tester) async {
+    Future<void> pump(bool? configured, String? label) => tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.paperInk),
+        home: Scaffold(
+          body: StudioModelSummary(
+            onOpenModelSettings: () {},
+            configured: configured,
+            modelLabel: label,
+          ),
+        ),
+      ),
+    );
+
+    await pump(false, null);
+    expect(find.text('去配置模型'), findsOneWidget);
+
+    await pump(true, 'gpt-4o');
+    expect(find.text('gpt-4o'), findsOneWidget);
+    expect(find.text('去配置模型'), findsNothing);
+
+    await pump(null, null);
+    expect(find.text('去配置模型'), findsNothing);
+  });
 }
 
 Future<void> _pumpPage(
@@ -176,29 +201,4 @@ Future<void> _pumpUi(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump();
   expect(tester.takeException(), isNull);
-
-  testWidgets('模型入口未配置时行尾引导去配置，已配置时显示当前模型', (tester) async {
-    Future<void> pump(bool? configured, String? label) => tester.pumpWidget(
-      MaterialApp(
-        theme: buildNyxTheme(NyxTheme.paperInk),
-        home: Scaffold(
-          body: StudioModelSummary(
-            onOpenModelSettings: () {},
-            configured: configured,
-            modelLabel: label,
-          ),
-        ),
-      ),
-    );
-
-    await pump(false, null);
-    expect(find.text('去配置模型'), findsOneWidget);
-
-    await pump(true, 'gpt-4o');
-    expect(find.text('gpt-4o'), findsOneWidget);
-    expect(find.text('去配置模型'), findsNothing);
-
-    await pump(null, null);
-    expect(find.text('去配置模型'), findsNothing);
-  });
 }

@@ -154,7 +154,7 @@ void main() {
     );
     expect(find.byType(FilledButton), findsOneWidget);
     expect(find.text('配置模型'), findsOneWidget);
-    expect(find.text('配置模型并选择角色后即可对话。'), findsOneWidget);
+    expect(find.text('选一位角色，连接你使用的模型。'), findsOneWidget);
     await _tap(tester, OnboardingPage.modelKey);
     expect(modelRequests, 1);
     model.setConfiguredModel('manual-model');

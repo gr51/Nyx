@@ -145,6 +145,8 @@ final class _FakeUsageRepo implements UsageStatsRepository {
       successCount: 11,
       inputTokens: 15000,
       outputTokens: 6000,
+      completeUsageCount: 12,
+      reportedTotalTokens: 21000,
       daily: [
         DailyUsage(
           day: today.subtract(const Duration(days: 1)),
@@ -152,6 +154,8 @@ final class _FakeUsageRepo implements UsageStatsRepository {
           successCount: 5,
           inputTokens: 6000,
           outputTokens: 2500,
+          completeUsageCount: 5,
+          reportedTotalTokens: 8500,
         ),
         DailyUsage(
           day: today,
@@ -159,6 +163,8 @@ final class _FakeUsageRepo implements UsageStatsRepository {
           successCount: 6,
           inputTokens: 9000,
           outputTokens: 3500,
+          completeUsageCount: 7,
+          reportedTotalTokens: 12500,
         ),
       ],
     );
@@ -247,7 +253,11 @@ void main() {
     await tester.tap(find.byKey(const Key('storage-clear-cache')));
     await tester.pumpAndSettle();
     expect(repo.cacheBytes, 0);
-    expect(find.text('10.0 KB'), findsOneWidget);
+    // 清理后总占用与唯一非空分类同为 10.0 KB，按总占用节点核对。
+    expect(
+      tester.widget<Text>(find.byKey(const Key('storage-total-bytes'))).data,
+      '10.0 KB',
+    );
   });
 
   testWidgets('UsageStatsPage 展示周期汇总指标与柱状图', (tester) async {
@@ -260,6 +270,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('12'), findsOneWidget);
     expect(find.text('21.0K'), findsOneWidget);
-    expect(find.text('按日 Token 趋势'), findsOneWidget);
+    expect(find.text('每日 Token 用量'), findsOneWidget);
   });
 }
