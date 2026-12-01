@@ -224,6 +224,7 @@ void main() {
     expect(find.byType(ChatPage), findsNothing);
 
     await _tap(tester, find.text(_character.name));
+    await _tap(tester, find.widgetWithText(FilledButton, '开始新对话'));
 
     _expectWelcome(tester);
     expect(_guide(tester).viewModel.selectedCharacter, same(_character));
@@ -296,7 +297,15 @@ void main() {
     await fillModelSettings(tester);
     await tapModelControl(tester, 'model-editor-save');
     expect(find.byType(ModelSettingsPage), findsOneWidget);
-    expect(models.configuration.currentTarget, isNull);
+    // 87bd9e8：首次建立可用连接时自动选中该供应商的第一个模型。
+    expect(
+      models.configuration.currentTarget,
+      isA<DirectModelTarget>().having(
+        (target) => target.reference.modelId,
+        'modelId',
+        'manual-model',
+      ),
+    );
     await tester.tap(find.text('模型'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('manual-model'));
@@ -340,6 +349,7 @@ void main() {
     await launch(tester);
     await _tapOnboarding(tester, OnboardingPage.browseKey);
     await _tap(tester, find.text(_character.name));
+    await _tap(tester, find.widgetWithText(FilledButton, '开始新对话'));
     await _tapOnboarding(tester, OnboardingPage.continueKey);
     final before = models.loadAttempts;
     await tester.enterText(find.byType(TextField), '合成问题');
@@ -378,7 +388,7 @@ void main() {
     expect(models.fetchAttempts, 0);
   });
 
-  testWidgets('共享会话仓库在应用重建后显示历史，但不自动选择或发送', (tester) async {
+  testWidgets('共享会话仓库在应用重建后恢复最近会话，但不发送', (tester) async {
     onboarding.completed = true;
     await launch(tester);
     expect(
@@ -387,15 +397,25 @@ void main() {
     );
     await _tap(tester, find.text('浏览角色'));
     await _tap(tester, find.text('林渡'));
+    await _tap(tester, find.widgetWithText(FilledButton, '开始新对话'));
     await tester.enterText(find.byType(TextField), '应用重建草稿');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     await launch(tester);
-    _expectUnselectedHome(tester);
+    // 9cdd657：冷启动未指定角色时打开最近更新的会话，只切换选中项。
+    expect(find.byType(OnboardingPage), findsNothing);
+    expect(
+      tester.widget<ChatPage>(find.byType(ChatPage)).initialCharacter,
+      isNull,
+    );
+    expect(find.text('未选择角色'), findsNothing);
     expect(sessions.records, hasLength(1));
-    expect(sessions.loadAttempts, 2);
+    // 两次启动各读一次列表；6355be8 的角色详情页另读一次判断是否已有对话。
+    expect(sessions.loadAttempts, 3);
+    // 恢复的会话把草稿放回输入框，侧栏列表再显示一次。
+    expect(find.widgetWithText(TextField, '应用重建草稿'), findsOneWidget);
     await _tap(tester, find.byTooltip('打开对话抽屉'));
-    expect(find.text('应用重建草稿'), findsOneWidget);
+    expect(find.text('应用重建草稿'), findsNWidgets(2));
     expect(find.text('新建对话'), findsOneWidget);
     expect(generation.calls, isEmpty);
     expect(models.loadAttempts, 0);

@@ -33,29 +33,31 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(repository.exportAttempts, 0);
-    final action = find.byTooltip('导出林渡为 JSON');
-    await tester.ensureVisible(action);
+    final menu = find.byTooltip('林渡的更多操作');
+    await tester.ensureVisible(menu);
     expect(
-      tester.getSemantics(action),
+      tester.getSemantics(menu),
       isSemantics(isButton: true, isEnabled: true, hasTapAction: true),
     );
     semantics.dispose();
-    await tester.tap(action);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出为 JSON'));
     await tester.pump();
     expect(repository.exportAttempts, 1);
     expect(selections, 0);
     expect(imports, 0);
-    final busy = tester.widget<IconButton>(
+    final busy = tester.widget<PopupMenuButton<Object?>>(
       find.ancestor(
         of: find.byTooltip('正在导出林渡'),
-        matching: find.byType(IconButton),
+        matching: find.byWidgetPredicate((w) => w is PopupMenuButton),
       ),
     );
-    expect(busy.onPressed, isNull);
+    expect(busy.enabled, isFalse);
     completion.complete(CharacterExportResult.cancelled);
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
-    expect(find.byTooltip('导出林渡为 JSON'), findsOneWidget);
+    expect(find.byTooltip('林渡的更多操作'), findsOneWidget);
   });
 
   testWidgets('failure offers retry without revealing private error details', (
@@ -76,7 +78,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('导出林渡为 JSON'));
+    await tester.tap(find.byTooltip('林渡的更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出为 JSON'));
     await tester.pumpAndSettle();
     expect(find.textContaining('/data/'), findsNothing);
     expect(find.text('无法保存角色卡，请重试并选择其他位置'), findsOneWidget);

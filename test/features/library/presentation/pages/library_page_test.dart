@@ -71,12 +71,19 @@ void main() {
         onSelect: (_) => selections++,
         onOpenSettings: () {},
       );
-      final edit = find.descendant(
+      final menu = find.descendant(
         of: find.byType(LibraryCharacterTile),
-        matching: find.widgetWithText(TextButton, '标签'),
+        matching: find.byTooltip('林渡的更多操作'),
       );
-      await tester.ensureVisible(edit);
-      await tester.tap(edit);
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+          matching: find.text('标签'),
+        ),
+      );
       await tester.pumpAndSettle();
       final input = find.byWidgetPredicate(
         (widget) =>
@@ -263,12 +270,19 @@ void main() {
       await tester.ensureVisible(find.text('重置筛选'));
       await tester.tap(find.text('重置筛选'));
       await _pump(tester);
-      final edit = find.descendant(
+      final menu = find.descendant(
         of: find.byType(LibraryCharacterTile),
-        matching: find.widgetWithText(TextButton, '标签'),
+        matching: find.byTooltip('林渡的更多操作'),
       );
-      await tester.ensureVisible(edit);
-      await tester.tap(edit);
+      await tester.ensureVisible(menu);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byWidgetPredicate((widget) => widget is PopupMenuItem),
+          matching: find.text('标签'),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('取消'));
       await tester.tap(find.text('取消'));
@@ -378,6 +392,10 @@ void main() {
       expect(name, findsOneWidget);
       expect(repository.cards, hasLength(1));
       await tester.tap(name);
+      await tester.pumpAndSettle();
+      expect(selected, isNull);
+      await tester.tap(find.widgetWithText(FilledButton, '开始新对话'));
+      await tester.pumpAndSettle();
       expect(selected?.id, draft.card.id);
       expect(tester.takeException(), isNull);
     },
@@ -436,9 +454,11 @@ void main() {
           await tester.tap(find.byTooltip('设置'));
           await _pump(tester);
           expect(settings, 1);
-          await tester.tap(
-            find.ancestor(of: find.text('林渡'), matching: find.byType(Card)),
-          );
+          await tester.tap(find.text('林渡'));
+          await _pump(tester);
+          expect(selected, isNull);
+          await tester.tap(find.widgetWithText(FilledButton, '开始新对话'));
+          await _pump(tester);
           expect(selected?.id, 'lin-du');
           expect(tester.takeException(), isNull);
         });

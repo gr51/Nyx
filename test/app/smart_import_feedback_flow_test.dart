@@ -115,6 +115,7 @@ void main() {
         scrollable: libraryScroll,
       );
       await _tap(tester, cardName);
+      await _tap(tester, find.widgetWithText(FilledButton, '开始新对话'));
 
       expect(find.byType(LibraryPage), findsNothing);
       _expectStudio(tester);

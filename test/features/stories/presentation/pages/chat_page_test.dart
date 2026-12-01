@@ -11,6 +11,7 @@ import 'package:nyx/features/library/data/services/character_card_decoder.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/presentation/pages/library_page.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
+import 'package:nyx/features/library/presentation/widgets/library_character_tile.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_action_sheet.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_dialogue_message.dart';
@@ -78,8 +79,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(LibraryPage), findsOneWidget);
       await tester.tap(
-        find.ancestor(of: find.text('林渡'), matching: find.byType(Card)),
+        find.descendant(
+          of: find.byType(LibraryCharacterTile),
+          matching: find.text('林渡'),
+        ),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '开始新对话'));
       await tester.pumpAndSettle();
     }
 
