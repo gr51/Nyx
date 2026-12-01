@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 internal fun compatibilityScriptDocument(
     document: CompatibilityDocument,
-    ticket: String,
+    documentUrl: String,
     bridgeScript: String,
     stylesheet: String?,
     backgroundModuleUrls: List<String> = emptyList(),
@@ -19,9 +19,9 @@ internal fun compatibilityScriptDocument(
     val prelude = """
 (() => {
   'use strict';
-  const ticket = ${compatibilityQuote(ticket)}, marker = 'nyx-card-v1';
+  const marker = 'nyx-card-v1';
   const parentWindow = window.parent, send = parentWindow.postMessage.bind(parentWindow);
-  const hostOrigin = new URL(ticket).origin;
+  const hostOrigin = new URL(${compatibilityQuote(documentUrl)}).origin;
   const sessionScope = Object.freeze({sessionId: ${compatibilityQuote(sessionId)},
     epoch: $epoch, generation: $generation});
   let mount = null;
@@ -42,7 +42,7 @@ internal fun compatibilityScriptDocument(
       if (mountQueue.length >= 64) throw error('busy');
       mountQueue.push(value); return;
     }
-    send(Object.assign({marker, ticket, ...sessionScope, mount}, value), hostOrigin);
+    send(Object.assign({marker, ...sessionScope, mount}, value), hostOrigin);
   };
   const cleanPending = (requestId, item) => {
     if (!pending.delete(requestId)) return false;
@@ -441,7 +441,7 @@ internal fun compatibilityScriptDocument(
   window.addEventListener('message', event => {
     const data = event.data;
     if (closed || event.source !== parentWindow || event.origin !== hostOrigin ||
-        !data || data.marker !== marker || (data.kind !== 'mount' && data.ticket !== ticket) ||
+        !data || data.marker !== marker ||
         data.sessionId !== sessionScope.sessionId || data.epoch !== sessionScope.epoch ||
         data.generation !== sessionScope.generation) return;
     if (data.kind === 'mount') {
@@ -554,7 +554,7 @@ internal fun compatibilityScriptDocument(
   }, {once: true});
   Object.defineProperty(window, '__nyxRequestMeasure', {value: schedule, writable: false});
   window.addEventListener('load', schedule); window.addEventListener('resize', schedule);
-  send({marker, ticket, ...sessionScope, kind: 'mount'}, hostOrigin);
+  send({marker, ...sessionScope, kind: 'mount'}, hostOrigin);
 })();
 """.trimIndent()
     fun script(source: String) = "<script>" +

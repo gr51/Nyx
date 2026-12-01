@@ -201,8 +201,8 @@ internal class PluginResources(config: Map<*, *>) {
 
     companion object {
         private const val MAX_CONTEXT_UNITS = 262144
-        // 所有插件面板共用字节和在途预算，owner 对象仍按独立文档隔离缓存及已打开的流。
-        private val cache = NyxWebResourceCache()
+        // 与卡片共用进程级字节和在途预算，owner 对象仍按独立文档隔离缓存及已打开的流。
+        private val cache = NyxWebResourceCache.shared
         val kvKey = Regex("[A-Za-z0-9_.-]{1,128}")
         private val supported = setOf<Any?>("ui.render", "storage.local", "chat.read", "chat.generate")
         private val mime = mapOf("js" to "text/javascript", "mjs" to "text/javascript", "css" to "text/css",

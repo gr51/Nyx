@@ -1,4 +1,4 @@
-// 宿主只按真实 WindowProxy 识别帧并转交白名单请求，响应绑定票据及投影版本。
+// 宿主只按真实 WindowProxy、会话代次与 mount 识别帧并转交白名单请求，响应绑定文档实例及投影版本。
 package app.nyx.nyx.compatibility
 
 internal val compatibilityScriptHost = """
@@ -23,14 +23,14 @@ internal val compatibilityScriptHost = """
   let scriptState = null, scriptStateRevision = -1;
   const scriptPost = (slot, value) => {
     if (slot.frame && Number.isSafeInteger(slot.mount))
-      slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1', ticket: slot.url,
+      slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1',
         sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
         mount: slot.mount}, value), '*');
   };
   const scriptCancel = (item, reason) => {
     // 撤销只使用接收请求时保存的身份；现代桥与旧 prompt 不双发，也不在失败时重放。
     const body = {kind: 'cancel', sessionId: initial.sessionId, epoch: initial.epoch,
-      generation: initial.generation, id: item.id, documentUrl: item.ticket,
+      generation: initial.generation, id: item.id, documentUrl: item.documentUrl,
       revision: item.revision, mount: item.mount, requestId: item.requestId, reason};
     try {
       nativeForget('script-' + item.requestId);
@@ -41,7 +41,7 @@ internal val compatibilityScriptHost = """
     } catch (_) { /* 撤销发送失败不延长业务截止时间。 */ }
   };
   const scriptReply = (item, value) => {
-    if (item.slot.frame !== item.frame || item.slot.url !== item.ticket || item.slot.mount !== item.mount) return;
+    if (item.slot.frame !== item.frame || item.slot.url !== item.documentUrl || item.slot.mount !== item.mount) return;
     scriptPost(item.slot, {kind: 'result', requestId: item.childId, ...value});
   };
   const scriptRevoke = (item, reason) => {
@@ -77,14 +77,14 @@ internal val compatibilityScriptHost = """
   const scriptResult = args => {
     if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
     const item = scriptPending.get(args.requestId);
-    if (!item || item.revision !== args.revision || item.slot.id !== args.id || item.ticket !== args.documentUrl ||
+    if (!item || item.revision !== args.revision || item.slot.id !== args.id || item.documentUrl !== args.documentUrl ||
         item.mount !== args.mount || args.sessionId !== initial.sessionId ||
         args.epoch !== initial.epoch || args.generation !== initial.generation) return false;
     if (scriptNow() >= item.expiresAt) { scriptRevoke(item, 'timeout'); return false; }
     clearTimeout(item.timer); scriptPending.delete(args.requestId);
     nativeForget('script-' + item.requestId);
     if (stopped || revision !== item.revision || item.slot.frame !== item.frame ||
-        item.slot.url !== item.ticket || item.slot.mount !== item.mount) return false;
+        item.slot.url !== item.documentUrl || item.slot.mount !== item.mount) return false;
     scriptPost(item.slot, {kind: 'result', requestId: item.childId, ok: args.ok === true,
       value: args.value, error: args.error});
     return true;
@@ -94,7 +94,7 @@ internal val compatibilityScriptHost = """
     // 不信任消息体的 id；跨帧伪造只能命中真正的发送者，旧 WindowProxy 永不复用。
     const slot = Array.from(slots.values()).find(item => item.frame && event.source === item.frame.contentWindow);
     const data = event.data;
-    if (!slot || !data || data.marker !== 'nyx-card-v1' || data.ticket !== slot.url ||
+    if (!slot || !data || data.marker !== 'nyx-card-v1' || event.origin !== 'null' ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation) return;
     if (data.kind === 'mount') {
@@ -128,7 +128,7 @@ internal val compatibilityScriptHost = """
     if (data.kind === 'cancel') {
       if (!Number.isSafeInteger(data.requestId) || !['cancelled','timeout','closed'].includes(data.reason)) return;
       const item = Array.from(scriptPending.values()).find(item => item.slot === slot &&
-        item.frame === slot.frame && item.ticket === data.ticket && item.mount === data.mount &&
+        item.frame === slot.frame && item.documentUrl === slot.url && item.mount === data.mount &&
         item.childId === data.requestId);
       if (item) scriptRevoke(item, data.reason);
       return;
@@ -155,7 +155,7 @@ internal val compatibilityScriptHost = """
       if (item) scriptRevoke(item, 'timeout');
     }, Math.max(0, expiresAt - scriptNow()));
     scriptPending.set(requestId, {requestId, id: slot.id, slot, frame: slot.frame,
-      ticket: slot.url, revision, mount: slot.mount, childId: data.requestId, timer, expiresAt});
+      documentUrl: slot.url, revision, mount: slot.mount, childId: data.requestId, timer, expiresAt});
     try {
       if (initial.nativeTransport === 'web-message') {
         const sent = nativeSend('script.request', JSON.parse(encoded), 'script-' + requestId, reply => {
@@ -169,7 +169,7 @@ internal val compatibilityScriptHost = """
               reply.error : 'unavailable';
             // 传输拒绝保留固定错误码，按原业务身份结束；不尝试第二通道或重发副作用。
             scriptResult({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
-              id: item.id, documentUrl: item.ticket, revision: item.revision, mount: item.mount,
+              id: item.id, documentUrl: item.documentUrl, revision: item.revision, mount: item.mount,
               requestId: item.requestId, ok: false, value: null, error});
           }
         });

@@ -1,6 +1,4 @@
-// 声明会话隔离的 WebHost 控制、事件与脚本回执 Pigeon 标准通道契约。
-import 'dart:typed_data';
-
+// 声明会话隔离的 WebHost 控制、事件、脚本回执及本地插件宿主的 Pigeon 标准通道契约。
 import 'package:pigeon/pigeon.dart';
 
 // 使用已锁定的 Pigeon 30.0.4，在允许生成后从仓库根目录执行：
@@ -404,4 +402,57 @@ abstract class NyxWebHostControlApi {
   WebHostCommandResult cancelScriptRequest(
     WebHostScriptCancellationRequest request,
   );
+}
+
+/// 本地插件启动快照；字段与插件业务协议一致，原生按既有路径、能力与字节预算逐项校验。
+/// sessionEpoch/run 与插件消息里的同名 scope 字段一一对应。
+class WebHostPluginStartMessage {
+  WebHostPluginStartMessage({
+    required this.sessionId,
+    required this.instanceId,
+    required this.sessionEpoch,
+    required this.run,
+    required this.entry,
+    required this.css,
+    required this.files,
+    required this.capabilities,
+    required this.contextJson,
+    required this.initialState,
+  });
+
+  String sessionId;
+  String instanceId;
+  int sessionEpoch;
+  int run;
+  String entry;
+  List<String> css;
+  Map<String, Uint8List> files;
+  List<String> capabilities;
+  String contextJson;
+  Map<String, String> initialState;
+}
+
+/// 本地插件在共享宿主视图上的控制命令；与卡片共用视图绑定名作 messageChannelSuffix。
+/// event、generationDelta、stop 的参数为含完整插件 scope 的有界 JSON 对象。
+/// 原生拒绝时以固定错误码失败，不回传原始异常。
+@HostApi()
+abstract class NyxPluginHostApi {
+  void start(WebHostPluginStartMessage request);
+  void event(String messageJson);
+  void generationDelta(String messageJson);
+  void stop(String scopeJson);
+}
+
+/// 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+/// storage 的 get 返回值、generation 的文本均受原有长度上限约束。
+@FlutterApi()
+abstract class NyxPluginHostCallbackApi {
+  @asyncCallback
+  void state(String messageJson);
+
+  @asyncCallback
+  String? storage(String messageJson);
+
+  @asyncCallback
+  String generation(String messageJson);
 }

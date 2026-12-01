@@ -811,8 +811,6 @@ class CompatibilitySurface {
         index < 0 ||
         selection is! int ||
         method is! String ||
-        (!_scriptMethods.contains(method) &&
-            !enabledScriptMethods.contains(method)) ||
         (value.containsKey('remainingTimeoutMs') &&
             (remainingTimeoutMs is! int ||
                 remainingTimeoutMs < 0 ||

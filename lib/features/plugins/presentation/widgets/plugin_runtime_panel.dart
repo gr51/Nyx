@@ -77,6 +77,8 @@ class _PanelState extends State<_Panel> with WidgetsBindingObserver {
             AndroidView(
               key: ValueKey(version),
               viewType: localPluginViewType,
+              creationParams: localPluginCreationParams,
+              creationParamsCodec: localPluginCreationParamsCodec,
               onPlatformViewCreated: (id) async {
                 if (!mounted || generation != version || !foreground) return;
                 try {

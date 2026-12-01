@@ -15,6 +15,9 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 private object WebHostApiPigeonUtils {
 
+  fun createConnectionError(channelName: String): WebHostPigeonError {
+    return WebHostPigeonError("channel-error",  "Unable to establish connection on channel: '$channelName'.", "")  }
+
   fun wrapResult(result: Any?): List<Any?> {
     return listOf(result)
   }
@@ -1210,6 +1213,84 @@ data class WebHostEventMessage (
     return "WebHostEventMessage(scope=$scope, kind=$kind, payloadJson=$payloadJson, document=$document, request=$request, remainingTimeoutMs=$remainingTimeoutMs, revocationReason=$revocationReason)"
   }
 }
+
+/**
+ * 本地插件启动快照；字段与插件业务协议一致，原生按既有路径、能力与字节预算逐项校验。
+ * sessionEpoch/run 与插件消息里的同名 scope 字段一一对应。
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class WebHostPluginStartMessage (
+  val sessionId: String,
+  val instanceId: String,
+  val sessionEpoch: Long,
+  val run: Long,
+  val entry: String,
+  val css: List<String>,
+  val files: Map<String, ByteArray>,
+  val capabilities: List<String>,
+  val contextJson: String,
+  val initialState: Map<String, String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): WebHostPluginStartMessage {
+      val sessionId = pigeonVar_list[0] as String
+      val instanceId = pigeonVar_list[1] as String
+      val sessionEpoch = pigeonVar_list[2] as Long
+      val run = pigeonVar_list[3] as Long
+      val entry = pigeonVar_list[4] as String
+      val css = pigeonVar_list[5] as List<String>
+      val files = pigeonVar_list[6] as Map<String, ByteArray>
+      val capabilities = pigeonVar_list[7] as List<String>
+      val contextJson = pigeonVar_list[8] as String
+      val initialState = pigeonVar_list[9] as Map<String, String>
+      return WebHostPluginStartMessage(sessionId, instanceId, sessionEpoch, run, entry, css, files, capabilities, contextJson, initialState)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      sessionId,
+      instanceId,
+      sessionEpoch,
+      run,
+      entry,
+      css,
+      files,
+      capabilities,
+      contextJson,
+      initialState,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as WebHostPluginStartMessage
+    return WebHostApiPigeonUtils.deepEquals(this.sessionId, other.sessionId) && WebHostApiPigeonUtils.deepEquals(this.instanceId, other.instanceId) && WebHostApiPigeonUtils.deepEquals(this.sessionEpoch, other.sessionEpoch) && WebHostApiPigeonUtils.deepEquals(this.run, other.run) && WebHostApiPigeonUtils.deepEquals(this.entry, other.entry) && WebHostApiPigeonUtils.deepEquals(this.css, other.css) && WebHostApiPigeonUtils.deepEquals(this.files, other.files) && WebHostApiPigeonUtils.deepEquals(this.capabilities, other.capabilities) && WebHostApiPigeonUtils.deepEquals(this.contextJson, other.contextJson) && WebHostApiPigeonUtils.deepEquals(this.initialState, other.initialState)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.sessionId)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.instanceId)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.sessionEpoch)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.run)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.entry)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.css)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.files)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.capabilities)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.contextJson)
+    result = 31 * result + WebHostApiPigeonUtils.deepHash(this.initialState)
+    return result
+  }
+  override fun toString(): String {
+    return "WebHostPluginStartMessage(sessionId=$sessionId, instanceId=$instanceId, sessionEpoch=$sessionEpoch, run=$run, entry=$entry, css=$css, files=$files, capabilities=$capabilities, contextJson=$contextJson, initialState=$initialState)"
+  }
+}
 private open class WebHostApiPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
@@ -1328,6 +1409,11 @@ private open class WebHostApiPigeonCodec : StandardMessageCodec() {
           WebHostEventMessage.fromList(it)
         }
       }
+      152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          WebHostPluginStartMessage.fromList(it)
+        }
+      }
       else -> super.readValueOfType(type, buffer)
     }
   }
@@ -1423,6 +1509,10 @@ private open class WebHostApiPigeonCodec : StandardMessageCodec() {
       }
       is WebHostEventMessage -> {
         stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is WebHostPluginStartMessage -> {
+        stream.write(152)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1826,6 +1916,172 @@ interface NyxWebHostControlApi {
           channel.setMessageHandler(null)
         }
       }
+    }
+  }
+}
+/**
+ * 本地插件在共享宿主视图上的控制命令；与卡片共用视图绑定名作 messageChannelSuffix。
+ * event、generationDelta、stop 的参数为含完整插件 scope 的有界 JSON 对象。
+ * 原生拒绝时以固定错误码失败，不回传原始异常。
+ *
+ * Generated interface from Pigeon that represents a handler of messages from Flutter.
+ */
+interface NyxPluginHostApi {
+  fun start(request: WebHostPluginStartMessage)
+  fun event(messageJson: String)
+  fun generationDelta(messageJson: String)
+  fun stop(scopeJson: String)
+
+  companion object {
+    /** The codec used by NyxPluginHostApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      WebHostApiPigeonCodec()
+    }
+    /** Sets up an instance of `NyxPluginHostApi` to handle messages through the `binaryMessenger`. */
+    @JvmOverloads
+    fun setUp(binaryMessenger: BinaryMessenger, api: NyxPluginHostApi?, messageChannelSuffix: String = "") {
+      val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginHostApi.start$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val requestArg = args[0] as WebHostPluginStartMessage
+            val wrapped: List<Any?> = try {
+              api.start(requestArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginHostApi.event$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val messageJsonArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.event(messageJsonArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginHostApi.generationDelta$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val messageJsonArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.generationDelta(messageJsonArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.nyx.NyxPluginHostApi.stop$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val scopeJsonArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.stop(scopeJsonArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              WebHostApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+    }
+  }
+}
+/**
+ * 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+ * storage 的 get 返回值、generation 的文本均受原有长度上限约束。
+ *
+ * Generated class from Pigeon that represents Flutter messages that can be called from Kotlin.
+ */
+class NyxPluginHostCallbackApi(private val binaryMessenger: BinaryMessenger, private val messageChannelSuffix: String = "") {
+  companion object {
+    /** The codec used by NyxPluginHostCallbackApi. */
+    val codec: MessageCodec<Any?> by lazy {
+      WebHostApiPigeonCodec()
+    }
+  }
+  fun state(messageJsonArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.state$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(messageJsonArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(WebHostPigeonError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
+      } 
+    }
+  }
+  fun storage(messageJsonArg: String, callback: (Result<String?>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.storage$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(messageJsonArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(WebHostPigeonError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else {
+          val output = it[0] as String?
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
+      } 
+    }
+  }
+  fun generation(messageJsonArg: String, callback: (Result<String>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.generation$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(messageJsonArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(WebHostPigeonError(it[0] as String, it[1] as String, it[2] as String?)))
+        } else if (it[0] == null) {
+          callback(Result.failure(WebHostPigeonError("null-error", "Flutter api returned null value for non-null return value.", "")))
+        } else {
+          val output = it[0] as String
+          callback(Result.success(output))
+        }
+      } else {
+        callback(Result.failure(WebHostApiPigeonUtils.createConnectionError(channelName)))
+      } 
     }
   }
 }

@@ -1,4 +1,4 @@
-// 通过统一 WebView owner、会话 Profile 和精确主帧消息桥承载本地插件，并保留能力及取消边界。
+// 在共享宿主平台视图上承载本地插件：统一 WebView owner、会话 Profile、主帧消息桥与 Pigeon 插件通道。
 package app.nyx.nyx.plugins
 
 import android.annotation.SuppressLint
@@ -16,10 +16,13 @@ import androidx.webkit.WebViewFeature
 import app.nyx.nyx.webview.NyxWebHostView
 import app.nyx.nyx.webview.NyxWebMessageBridge
 import app.nyx.nyx.webview.NyxWebProfileLease
+import app.nyx.nyx.webview.NyxPluginHostApi
+import app.nyx.nyx.webview.NyxPluginHostCallbackApi
 import app.nyx.nyx.webview.NyxWebViewCore
-import io.flutter.plugin.common.*
+import app.nyx.nyx.webview.WebHostPigeonError
+import app.nyx.nyx.webview.WebHostPluginStartMessage
+import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.platform.PlatformView
-import io.flutter.plugin.platform.PlatformViewFactory
 import org.json.JSONObject
 
 private const val maxGenerationText = 1024 * 1024
@@ -28,6 +31,7 @@ private const val hostChunkUnits = 16 * 1024
 private const val storageDeadlineMillis = 29_000L
 private const val maxPluginJsonDepth = 64
 private const val maxPluginJsonNodes = 262144
+private val generationErrorCode = Regex("[a-z_]{1,64}")
 
 private fun parsePluginJson(raw: String): JSONObject =
     NyxWebMessageBridge.parseObject(
@@ -41,16 +45,19 @@ private class PluginStartFailure(val code: String) : IllegalStateException(code)
 
 private class PluginStorageLease(val reply: NyxWebMessageBridge.Reply, val deadline: Runnable)
 
-internal class LocalPluginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        LocalPluginView(context, MethodChannel(messenger, "$TYPE/$viewId"))
-
+/** 由共享宿主视图工厂按创建参数 kind 创建；控制与回调共用视图绑定名作通道后缀。 */
+internal class LocalPluginView(
+    context: Context,
+    private val messenger: BinaryMessenger,
+    private val binding: String,
+) : PlatformView, NyxPluginHostApi {
     companion object {
-        const val TYPE = "app.nyx/local_plugin"
-    }
-}
+        const val KIND = "plugin"
 
-private class LocalPluginView(context: Context, private val channel: MethodChannel) : PlatformView {
+        fun matches(args: Any?) = (args as? Map<*, *>)?.get("kind") == KIND
+    }
+
+    private val callbacks = NyxPluginHostCallbackApi(messenger, binding)
     private val frame = FrameLayout(context)
     private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = null
@@ -66,51 +73,70 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
     private val deadline = Runnable { fail("activation_timeout") }
 
     init {
-        channel.setMethodCallHandler { call, result ->
-            try {
-                check(!disposed)
-                when (call.method) {
-                    "start" -> {
-                        stop()
-                        start(PluginResources(call.arguments as Map<*, *>))
-                    }
-                    "event" -> {
-                        val m = parsePluginJson(call.arguments as? String ?: error("invalid_plugin_json"))
-                        val r = resources ?: error("inactive")
-                        require(current(r) && ready && r.matches(m) && m.optString("capability") == "chat.read" && "chat.read" in r.capabilities)
-                        require(m.getString("name") in setOf("draft.changed", "turn.saved", "reply.completed"))
-                        val payload = m.getJSONObject("payload")
-                        require(payload.toString().length <= 262144)
-                        if (m.getString("name") == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
-                        if (!postPluginPayload(r, m.put("kind", "event"))) {
-                            fail("load_failed")
-                            throw PluginStartFailure("load_failed")
-                        }
-                    }
-                    "generationDelta" -> {
-                        val m = parsePluginJson(call.arguments as? String ?: error("invalid_plugin_json"))
-                        val r = resources ?: error("inactive")
-                        val id = m.opt("id") as? Int
-                        val text = m.opt("text") as? String ?: error("invalid_generation_text")
-                        if (current(r) && ready && r.matches(m) && "chat.generate" in r.capabilities &&
-                            id != null && generationId == id && text.length <= maxGenerationText) {
-                            if (!postPluginPayload(r, JSONObject().put("kind", "generationDelta")
-                                    .put("id", id).put("text", text))) fail("load_failed")
-                        }
-                    }
-                    "stop" -> {
-                        val raw = call.arguments as? String ?: error("invalid_plugin_json")
-                        if (resources?.matches(parsePluginJson(raw)) == true) stop()
-                    }
-                    else -> { result.notImplemented(); return@setMethodCallHandler }
-                }
-                result.success(null)
-            } catch (failure: Exception) {
-                if (call.method == "start") stop()
-                result.error((failure as? PluginStartFailure)?.code ?: "runtime_rejected",
-                    "Plugin host rejected operation", null)
-            }
+        NyxPluginHostApi.setUp(messenger, this, binding)
+    }
+
+    private fun <T> command(block: () -> T): T {
+        if (disposed) throw WebHostPigeonError("runtime_rejected", "Plugin host rejected operation")
+        return try {
+            block()
+        } catch (failure: Exception) {
+            throw WebHostPigeonError((failure as? PluginStartFailure)?.code ?: "runtime_rejected",
+                "Plugin host rejected operation")
         }
+    }
+
+    override fun start(request: WebHostPluginStartMessage) {
+        try {
+            command {
+                stop()
+                start(PluginResources(mapOf(
+                    "instanceId" to request.instanceId,
+                    "sessionId" to request.sessionId,
+                    "sessionEpoch" to request.sessionEpoch,
+                    "run" to request.run,
+                    "entry" to request.entry,
+                    "css" to request.css,
+                    "files" to request.files,
+                    "capabilities" to request.capabilities,
+                    "contextJson" to request.contextJson,
+                    "initialState" to request.initialState,
+                )))
+            }
+        } catch (failure: WebHostPigeonError) {
+            if (!disposed) stop()
+            throw failure
+        }
+    }
+
+    override fun event(messageJson: String) = command {
+        val m = parsePluginJson(messageJson)
+        val r = resources ?: error("inactive")
+        require(current(r) && ready && r.matches(m) && m.optString("capability") == "chat.read" && "chat.read" in r.capabilities)
+        require(m.getString("name") in setOf("draft.changed", "turn.saved", "reply.completed"))
+        val payload = m.getJSONObject("payload")
+        require(payload.toString().length <= 262144)
+        if (m.getString("name") == "draft.changed") require(payload.length() == 1 && payload.opt("text") is String)
+        if (!postPluginPayload(r, m.put("kind", "event"))) {
+            fail("load_failed")
+            throw PluginStartFailure("load_failed")
+        }
+    }
+
+    override fun generationDelta(messageJson: String) = command {
+        val m = parsePluginJson(messageJson)
+        val r = resources ?: error("inactive")
+        val id = m.opt("id") as? Int
+        val text = m.opt("text") as? String ?: error("invalid_generation_text")
+        if (current(r) && ready && r.matches(m) && "chat.generate" in r.capabilities &&
+            id != null && generationId == id && text.length <= maxGenerationText) {
+            if (!postPluginPayload(r, JSONObject().put("kind", "generationDelta")
+                    .put("id", id).put("text", text))) fail("load_failed")
+        }
+    }
+
+    override fun stop(scopeJson: String) = command {
+        if (resources?.matches(parsePluginJson(scopeJson)) == true) stop()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -280,7 +306,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                     transport.fail(NyxWebMessageBridge.ReplyError.FORBIDDEN)
                     return
                 }
-                if (transport.success(acknowledgement(r))) channel.invokeMethod("generation", r.transportMessage(m).toString())
+                if (transport.success(acknowledgement(r))) callbacks.generation(r.transportMessage(m).toString()) {}
             }
             "get", "set" -> {
                 val id = m.opt("id") as? Int
@@ -306,26 +332,18 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                     return
                 }
                 try {
-                    channel.invokeMethod("storage", r.transportMessage(m).toString(), object : MethodChannel.Result {
-                        override fun success(result: Any?) {
-                            // run 切换后旧回调不能按复用的业务 id 移除新文档的租约。
-                            if (!current(r)) return
-                            val lease = pending.remove(id) ?: return
-                            main.removeCallbacks(lease.deadline)
-                            val ok = result == null || (result is String && result.length <= 8192)
-                            val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", ok)
-                                .put("value", if (ok) result ?: JSONObject.NULL else JSONObject.NULL)
-                            if (!ok) wire.put("error", "storage_unavailable")
-                            lease.reply.success(wire.toString())
-                        }
-                        override fun error(code: String, message: String?, details: Any?) {
-                            if (!current(r)) return
-                            val lease = pending.remove(id) ?: return
-                            main.removeCallbacks(lease.deadline)
-                            lease.reply.success("{\"kind\":\"reply\",\"id\":$id,\"ok\":false,\"value\":null,\"error\":\"storage_unavailable\"}")
-                        }
-                        override fun notImplemented() = error("unavailable", null, null)
-                    })
+                    callbacks.storage(r.transportMessage(m).toString()) { outcome ->
+                        // run 切换后旧回调不能按复用的业务 id 移除新文档的租约。
+                        if (!current(r)) return@storage
+                        val lease = pending.remove(id) ?: return@storage
+                        main.removeCallbacks(lease.deadline)
+                        val result = outcome.getOrNull()
+                        val ok = outcome.isSuccess && (result == null || result.length <= 8192)
+                        val wire = JSONObject().put("kind", "reply").put("id", id).put("ok", ok)
+                            .put("value", if (ok) result ?: JSONObject.NULL else JSONObject.NULL)
+                        if (!ok) wire.put("error", "storage_unavailable")
+                        lease.reply.success(wire.toString())
+                    }
                 } catch (_: Exception) {
                     pending.remove(id)?.let { main.removeCallbacks(it.deadline); it.reply.fail(NyxWebMessageBridge.ReplyError.UNAVAILABLE) }
                 }
@@ -364,23 +382,19 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
             return
         }
         try {
-            channel.invokeMethod("generation", outbound, object : MethodChannel.Result {
-                override fun success(result: Any?) {
-                    if (!current(r) || generationId != id) return
-                    generationId = null
-                    val text = result as? String
-                    if (text == null || text.length > maxGenerationText) {
+            callbacks.generation(outbound) { outcome ->
+                if (!current(r) || generationId != id) return@generation
+                generationId = null
+                val text = outcome.getOrNull()
+                when {
+                    outcome.isFailure -> sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false)
+                        .put("error", generationFailureCode(outcome.exceptionOrNull())))
+                    text == null || text.length > maxGenerationText ->
                         sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false)
                             .put("error", "response_too_large"))
-                    } else sendPluginText(id, text)
+                    else -> sendPluginText(id, text)
                 }
-                override fun error(code: String, message: String?, details: Any?) {
-                    if (!current(r) || generationId != id) return
-                    generationId = null
-                    sendPluginMessage(JSONObject().put("kind", "reply").put("id", id).put("ok", false).put("error", code))
-                }
-                override fun notImplemented() = error("generation_unavailable", null, null)
-            })
+            }
         } catch (_: Exception) {
             if (current(r) && generationId == id) {
                 generationId = null
@@ -389,6 +403,10 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
             }
         }
     }
+
+    // Dart 以固定码拒绝时原样转交插件；通道断开等其他失败统一为不可用。
+    private fun generationFailureCode(error: Throwable?): String =
+        (error as? WebHostPigeonError)?.code?.takeIf { it.matches(generationErrorCode) } ?: "generation_unavailable"
 
     private fun sendPluginText(id: Int, text: String) {
         val chunks = text.chunked(hostChunkUnits)
@@ -424,7 +442,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
         try {
             val payload = JSONObject(r.transportMessage(JSONObject().put("state", status)
                 .put("capability", "ui.render")).toString())
-            channel.invokeMethod("state", JSONObject().apply {
+            callbacks.state(JSONObject().apply {
                 put("sessionId", r.sessionId)
                 put("instanceId", r.scope.getString("instanceId"))
                 put("sessionEpoch", r.epoch)
@@ -435,7 +453,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
                 put("capability", "ui.render")
                 put("state", status)
                 put("payload", payload)
-            }.toString())
+            }.toString()) {}
         } catch (_: Exception) { }
     }
     private fun fail(reason: String, rendererGone: Boolean = false) {
@@ -476,7 +494,7 @@ private class LocalPluginView(context: Context, private val channel: MethodChann
     override fun dispose() {
         if (disposed) return
         disposed = true
-        channel.setMethodCallHandler(null)
+        NyxPluginHostApi.setUp(messenger, null, binding)
         stop()
     }
 }

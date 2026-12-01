@@ -1,4 +1,4 @@
-// 校验可信宿主下发的后台脚本清单，并生成与消息投影独立的不透明文档和一次性票据。
+// 校验可信宿主下发的后台脚本清单，并生成与消息投影独立、按 mount 与 nonce 识别实例的不透明文档。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONArray
@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: Boolean) {
     private class Script(val id: String, val bytes: ByteArray, val initialData: String)
 
-    internal class Ticket(
+    internal class Document(
         val id: String, val revision: Long, val url: String, val nonce: String,
         val bytes: ByteArray, val initialData: String, val mount: Long,
     ) {
@@ -72,8 +72,8 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     private val revision: Long
     private var scripts: List<Script>
     private var mountSerial = 0L
-    // 由 CompatibilityResources 的同一门闩保护，避免拦截线程看到半发布的票据。
-    private val tickets = linkedMapOf<String, Ticket>()
+    // 由 CompatibilityResources 的同一门闩保护，避免拦截线程看到半发布的文档实例。
+    private val documents = linkedMapOf<String, Document>()
 
     init {
         if (requested) {
@@ -107,35 +107,35 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     }
 
     fun activate(origin: String): JSONArray {
-        check(tickets.isEmpty())
+        check(documents.isEmpty())
         val mount = ++mountSerial
         return JSONArray().apply {
             for (script in scripts) {
-                val ticket = Ticket(script.id, revision, "$origin/background/${UUID.randomUUID()}",
+                val document = Document(script.id, revision, "$origin/background/${UUID.randomUUID()}",
                     UUID.randomUUID().toString(), script.bytes, script.initialData, mount)
-                tickets[ticket.id] = ticket
-                put(ticket.descriptor())
+                documents[document.id] = document
+                put(document.descriptor())
             }
         }
     }
 
     fun descriptors() = JSONArray().apply {
-        tickets.values.forEach { put(it.descriptor()) }
+        documents.values.forEach { put(it.descriptor()) }
     }
 
-    fun resolve(url: String): Ticket? = tickets.values.firstOrNull {
+    fun resolve(url: String): Document? = documents.values.firstOrNull {
         it.permit.get() && (url == it.url || url == it.bootstrapUrl || url == it.moduleUrl)
     }
 
-    fun status(id: String, revision: Long, url: String, nonce: String, mount: Long, state: String): Ticket? {
-        val ticket = tickets[id] ?: return null
-        if (ticket.revision != revision || ticket.url != url || ticket.nonce != nonce || ticket.mount != mount) return null
-        return ticket.takeIf { it.finishStartup(state) }
+    fun status(id: String, revision: Long, url: String, nonce: String, mount: Long, state: String): Document? {
+        val document = documents[id] ?: return null
+        if (document.revision != revision || document.url != url || document.nonce != nonce || document.mount != mount) return null
+        return document.takeIf { it.finishStartup(state) }
     }
 
-    fun revoke() = tickets.values.toList().also {
-        tickets.clear()
-        it.forEach { ticket -> ticket.permit.set(false) }
+    fun revoke() = documents.values.toList().also {
+        documents.clear()
+        it.forEach { document -> document.permit.set(false) }
     }
 
     fun close() {

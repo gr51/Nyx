@@ -83,7 +83,7 @@ internal class CompatibilityPigeonHost(
                 documentUrl = url,
                 documentLeaseId = arguments["documentLeaseId"] as? String ?: return false,
                 revision = (arguments["revision"] as? Number)?.toLong() ?: return false,
-                origin = runCatching { android.net.Uri.parse(url).let { "${it.scheme}://${it.host}" } }.getOrDefault(""),
+                origin = android.net.Uri.parse(url).let { "${it.scheme}://${it.host}" },
                 isMainFrame = false,
             )
             WebHostScriptRequestIdentity(document, requestId, arguments["requestLeaseId"] as? String ?: return false)

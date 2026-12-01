@@ -45,9 +45,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 
+// 共享宿主视图唯一工厂；创建参数 kind=plugin 时承载本地插件，其余为酒馆卡片。
 class CompatibilitySurfaceFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView =
-        CompatibilityPlatformView(context, messenger, viewId.toString())
+        if (app.nyx.nyx.plugins.LocalPluginView.matches(args)) {
+            app.nyx.nyx.plugins.LocalPluginView(context, messenger, viewId.toString())
+        } else {
+            CompatibilityPlatformView(context, messenger, viewId.toString())
+        }
 
     companion object {
         const val TYPE = "app.nyx/compatibility_surface"
@@ -440,7 +445,7 @@ private class CompatibilityPlatformView(
         // 意图反转时先撤销读取和终态身份，不等待旧 JavaScript 回执。
         if (!active && backgroundMounted) {
             backgroundMounted = false
-            for (ticket in current.revokeBackground()) reportBackground(current, ticket, "revoked")
+            for (document in current.revokeBackground()) reportBackground(current, document, "revoked")
         }
         // 同一时刻只允许一个 evaluate；可见性抖动不能不断重置 watchdog。
         if (backgroundCommand != null) return
@@ -501,14 +506,14 @@ private class CompatibilityPlatformView(
             val mount = compatibilityInteger(payload.opt("mount"), 1)
             val status = payload.opt("state") as? String ?: return false
             if (status !in setOf("ready", "failed", "timeout")) return false
-            val ticket = current.backgroundStatus(id, revision, documentUrl, nonce, mount, status) ?: return false
-            reportBackground(current, ticket, status)
+            val document = current.backgroundStatus(id, revision, documentUrl, nonce, mount, status) ?: return false
+            reportBackground(current, document, status)
             true
         } catch (_: Exception) { false }
     }
 
-    private fun reportBackground(current: CompatibilityResources, ticket: CompatibilityBackgroundScripts.Ticket, status: String) {
-        val payload = current.scope + ticket.identity() + ("state" to status)
+    private fun reportBackground(current: CompatibilityResources, document: CompatibilityBackgroundScripts.Document, status: String) {
+        val payload = current.scope + document.identity() + ("state" to status)
         pigeonHost.publish("backgroundScriptState", payload)
     }
 
@@ -884,7 +889,7 @@ private class CompatibilityPlatformView(
         projectionUpdating = false
         if (previous != null) {
             if (releaseLease) CompatibilityLeases.release(previous.sessionId, this)
-            for (ticket in revokedBackground) reportBackground(previous, ticket, "revoked")
+            for (document in revokedBackground) reportBackground(previous, document, "revoked")
         }
         if (backgroundCompletion != null) {
             runCatching { backgroundCompletion("unavailable") }

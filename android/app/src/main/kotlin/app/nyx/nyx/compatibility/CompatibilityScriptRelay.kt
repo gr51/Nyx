@@ -12,11 +12,10 @@ internal class CompatibilityScriptRelay(
     private val main: Handler,
     private val current: CompatibilityResources,
     private val view: WebView,
-    enabledMethods: Set<String> = current.enabledMethods,
     private val publishEvent: (String, Map<String, Any?>) -> Boolean,
     private val live: () -> Boolean,
 ) {
-    private val enabledMethods = CompatibilityScriptProtocol.enabledMethods(enabledMethods.intersect(current.enabledMethods))
+    private val enabledMethods = current.enabledMethods
     private class Request(
         val lease: CompatibilityScriptRequestLeases.Lease,
         val deadline: Runnable,
@@ -97,7 +96,6 @@ internal class CompatibilityScriptRelay(
         val identityKeys = setOf("sessionId", "epoch", "generation", "id", "documentUrl", "revision", "mount", "requestId")
         rejectUnless(body.keys().asSequence().toSet() == identityKeys +
             if (cancel) setOf("kind", "reason") else setOf("method", "params"))
-        if (cancel) rejectUnless(body.get("kind") == "cancel")
         rejectUnless(body.get("sessionId") == current.sessionId &&
             compatibilityInteger(body.get("epoch"), 0) == current.epoch &&
             compatibilityInteger(body.get("generation"), 1) == current.generation, "stale")

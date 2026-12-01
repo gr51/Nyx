@@ -11,9 +11,9 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 
-import 'kernel_protocol.dart';
+import 'tavern_protocol.dart';
 
-abstract final class KernelResourceDtoMapper {
+abstract final class TavernResourceDtoMapper {
   /// Imported numeric UIDs are retained. Native entries get book-local numeric
   /// projection IDs, as in ST export; these are not writable Nyx identities.
   static List<Map<String, Object?>> worldbookEntries(Worldbook book) {
@@ -31,7 +31,7 @@ abstract final class KernelResourceDtoMapper {
           candidate <= 9007199254740991 && reserved.add(candidate)) {
         uid = candidate;
       } else {
-        KernelProtocol.fail(KernelError.unavailable);
+        TavernProtocol.fail(TavernError.unavailable);
       }
       ids.add(uid);
     }
@@ -176,7 +176,7 @@ abstract final class KernelResourceDtoMapper {
   };
 
   static Never _unsupportedPosition() =>
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
 
   static String _role(PromptRole role) => switch (role) {
     PromptRole.system => 'system',

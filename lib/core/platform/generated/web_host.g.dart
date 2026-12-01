@@ -34,6 +34,16 @@ Object? _extractReplyValueOrThrow(
   return replyList.firstOrNull;
 }
 
+
+List<Object?> wrapResponse({Object? result, PlatformException? error, bool empty = false}) {
+  if (empty) {
+    return <Object?>[];
+  }
+  if (error == null) {
+    return <Object?>[result];
+  }
+  return <Object?>[error.code, error.message, error.details];
+}
 bool _deepEquals(Object? a, Object? b) {
   if (identical(a, b)) {
     return true;
@@ -1221,6 +1231,98 @@ class WebHostEventMessage {
   }
 }
 
+/// 本地插件启动快照；字段与插件业务协议一致，原生按既有路径、能力与字节预算逐项校验。
+/// sessionEpoch/run 与插件消息里的同名 scope 字段一一对应。
+class WebHostPluginStartMessage {
+  WebHostPluginStartMessage({
+    required this.sessionId,
+    required this.instanceId,
+    required this.sessionEpoch,
+    required this.run,
+    required this.entry,
+    required this.css,
+    required this.files,
+    required this.capabilities,
+    required this.contextJson,
+    required this.initialState,
+  });
+
+  String sessionId;
+
+  String instanceId;
+
+  int sessionEpoch;
+
+  int run;
+
+  String entry;
+
+  List<String> css;
+
+  Map<String, Uint8List> files;
+
+  List<String> capabilities;
+
+  String contextJson;
+
+  Map<String, String> initialState;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      sessionId,
+      instanceId,
+      sessionEpoch,
+      run,
+      entry,
+      css,
+      files,
+      capabilities,
+      contextJson,
+      initialState,
+    ];
+  }
+
+  Object encode() {
+    return _toList();  }
+
+  static WebHostPluginStartMessage decode(Object result) {
+    result as List<Object?>;
+    return WebHostPluginStartMessage(
+      sessionId: result[0]! as String,
+      instanceId: result[1]! as String,
+      sessionEpoch: result[2]! as int,
+      run: result[3]! as int,
+      entry: result[4]! as String,
+      css: (result[5]! as List<Object?>).cast<String>(),
+      files: (result[6]! as Map<Object?, Object?>).cast<String, Uint8List>(),
+      capabilities: (result[7]! as List<Object?>).cast<String>(),
+      contextJson: result[8]! as String,
+      initialState: (result[9]! as Map<Object?, Object?>).cast<String, String>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! WebHostPluginStartMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(sessionId, other.sessionId) && _deepEquals(instanceId, other.instanceId) && _deepEquals(sessionEpoch, other.sessionEpoch) && _deepEquals(run, other.run) && _deepEquals(entry, other.entry) && _deepEquals(css, other.css) && _deepEquals(files, other.files) && _deepEquals(capabilities, other.capabilities) && _deepEquals(contextJson, other.contextJson) && _deepEquals(initialState, other.initialState);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'WebHostPluginStartMessage(sessionId: $sessionId, instanceId: $instanceId, sessionEpoch: $sessionEpoch, run: $run, entry: $entry, css: $css, files: $files, capabilities: $capabilities, contextJson: $contextJson, initialState: $initialState)';
+  }
+}
+
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -1298,6 +1400,9 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is WebHostEventMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
+    }    else if (value is WebHostPluginStartMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -1358,6 +1463,8 @@ class _PigeonCodec extends StandardMessageCodec {
         return WebHostFrameMeasurementResult.decode(readValue(buffer)!);
       case 151:
         return WebHostEventMessage.decode(readValue(buffer)!);
+      case 152:
+        return WebHostPluginStartMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -1645,5 +1752,177 @@ class NyxWebHostControlApi {
     )
     ;
     return pigeonVar_replyValue! as WebHostCommandResult;
+  }
+}
+
+/// 本地插件在共享宿主视图上的控制命令；与卡片共用视图绑定名作 messageChannelSuffix。
+/// event、generationDelta、stop 的参数为含完整插件 scope 的有界 JSON 对象。
+/// 原生拒绝时以固定错误码失败，不回传原始异常。
+class NyxPluginHostApi {
+  /// Constructor for [NyxPluginHostApi]. The [binaryMessenger] named argument is
+  /// available for dependency injection. If it is left null, the default
+  /// BinaryMessenger will be used which routes to the host platform.
+  NyxPluginHostApi({
+      BinaryMessenger? binaryMessenger, 
+      String messageChannelSuffix = '', 
+      })
+      : pigeonVar_binaryMessenger = binaryMessenger,
+        pigeonVar_messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+
+  final BinaryMessenger? pigeonVar_binaryMessenger;
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  final String pigeonVar_messageChannelSuffix;
+
+
+  Future<void> start(WebHostPluginStartMessage request) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.start$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[request]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> event(String messageJson) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.event$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[messageJson]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> generationDelta(String messageJson) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.generationDelta$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[messageJson]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+
+  Future<void> stop(String scopeJson) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.stop$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scopeJson]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+        pigeonVar_replyList,
+        pigeonVar_channelName,
+        isNullValid: true,
+    )
+    ;
+  }
+}
+
+/// 原生向 Dart 转交插件文档的状态、存储与生成请求；Dart 逐项核对 scope 与能力。
+/// storage 的 get 返回值、generation 的文本均受原有长度上限约束。
+abstract class NyxPluginHostCallbackApi {
+  static const MessageCodec<Object?> pigeonChannelCodec = _PigeonCodec();
+
+  Future<void> state(String messageJson);
+
+  Future<String?> storage(String messageJson);
+
+  Future<String> generation(String messageJson);
+
+  static void setUp(NyxPluginHostCallbackApi? api, {
+    BinaryMessenger? binaryMessenger,
+    String messageChannelSuffix = '',
+  }) 
+{
+    messageChannelSuffix = messageChannelSuffix.isNotEmpty ? '.$messageChannelSuffix' : '';
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.state$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_messageJson = args[0]! as String;
+          try {
+            await api.state(arg_messageJson);
+            return wrapResponse(empty: true);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.storage$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_messageJson = args[0]! as String;
+          try {
+            final String? output = await api.storage(arg_messageJson);
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
+    {
+      final pigeonVar_channel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.generation$messageChannelSuffix', pigeonChannelCodec,
+          binaryMessenger: binaryMessenger);
+      if (api == null) {
+        pigeonVar_channel.setMessageHandler(null);
+      } else {
+        pigeonVar_channel.setMessageHandler((Object? message) async {
+          final List<Object?> args = message! as List<Object?>;
+          final String arg_messageJson = args[0]! as String;
+          try {
+            final String output = await api.generation(arg_messageJson);
+            return wrapResponse(result: output);
+          } on PlatformException catch (e) {
+            return wrapResponse(error: e);
+          }          catch (e) {
+            return wrapResponse(error: PlatformException(code: 'error', message: e.toString()));
+          }
+        });
+      }
+    }
   }
 }

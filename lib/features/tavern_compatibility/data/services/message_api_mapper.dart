@@ -7,7 +7,7 @@ import '../../../stories/domain/services/message_api/message_api_patch.dart';
 import '../../../stories/domain/services/message_api/message_api_planner.dart';
 import '../../../stories/domain/services/message_api/message_api_query.dart';
 import '../../../stories/domain/services/message_api/message_api_view_source.dart';
-import 'kernel_protocol.dart';
+import 'tavern_protocol.dart';
 
 abstract final class MessageApiMapper {
   static const _maxIndex = 9007199254740991;
@@ -250,7 +250,7 @@ abstract final class MessageApiMapper {
 
   static Object? alias(Map<String, Object?> input, String first, String second) {
     if (input.containsKey(first) && input.containsKey(second) &&
-        KernelProtocol.encode(input[first]) != KernelProtocol.encode(input[second])) {
+        TavernProtocol.encode(input[first]) != TavernProtocol.encode(input[second])) {
       _invalid();
     }
     final result = input.containsKey(first) ? input[first] : input[second];

@@ -6,10 +6,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'android_web_host_adapter.dart';
+import 'compatibility/android_compatibility_view.dart'
+    show compatibilitySurfaceViewType;
+import 'generated/web_host.g.dart' as web_host;
 import 'web_host_port.dart';
 import 'plugin_generation_request.dart';
 
-const localPluginViewType = 'app.nyx/local_plugin';
+/// 插件与卡片共用同一宿主平台视图类型，创建参数 kind 选择插件实现。
+const localPluginViewType = compatibilitySurfaceViewType;
+const localPluginCreationParams = <String, Object?>{'kind': 'plugin'};
+const localPluginCreationParamsCodec = StandardMessageCodec();
 const localPluginMaxContextUnits = 262144;
 const localPluginCapabilities = {
   'ui.render',
@@ -122,7 +128,7 @@ class LocalPluginRuntime
   final _state = ValueNotifier(PluginRuntimeState.detached);
   ValueListenable<PluginRuntimeState> get state => _state;
   String? failure;
-  MethodChannel? _channel;
+  _PluginHostBinding? _channel;
   int? _viewId;
   AndroidWebHostAdapter? _sharedAdapter;
   WebHostInstance? _sharedInstance;
@@ -142,36 +148,26 @@ class LocalPluginRuntime
     instanceId: 'plugin-$_viewId-${configuration.instanceId}',
   );
 
-  AndroidWebHostAdapter _createAdapter(WebHostInstance instance, MethodChannel channel) =>
+  // 插件未声明挂起、视口或定向消息原生命令，适配器不会经 invoke 下发命令。
+  AndroidWebHostAdapter _createAdapter(WebHostInstance instance, _PluginHostBinding channel) =>
       AndroidWebHostAdapter(
         instance: instance,
         isCurrent: () => !_disposed && identical(_channel, channel) &&
             _sharedInstance == instance && currentInstance == instance && isCurrent(),
         stop: () => _stopSharedInstance(instance, channel),
-        invoke: (method, arguments) async {
-          try {
-            return await channel.invokeMethod<Object?>(method, {
-              ...arguments,
-              ...configuration._scope(instance.scope.generation),
-            });
-          } on MissingPluginException {
-            throw const WebHostException('unavailable');
-          } on PlatformException catch (error) {
-            throw WebHostException(error.code);
-          }
-        },
+        invoke: (method, arguments) async =>
+            throw const WebHostException('unavailable'),
       );
 
   AndroidWebHostAdapter? _adapter(WebHostInstance instance) =>
       _sharedInstance == instance && currentInstance == instance ? _sharedAdapter : null;
 
-  Future<void> _stopSharedInstance(WebHostInstance instance, MethodChannel channel) async {
+  Future<void> _stopSharedInstance(WebHostInstance instance, _PluginHostBinding channel) async {
     if (_sharedInstance != instance || !identical(_channel, channel) ||
         currentInstance != instance) {
       return;
     }
-    await channel.invokeMethod<void>(
-      'stop',
+    await channel.host.stop(
       jsonEncode(configuration._scope(instance.scope.generation)),
     );
     if (_sharedInstance == instance && identical(_channel, channel) &&
@@ -281,10 +277,10 @@ class LocalPluginRuntime
     if (_disposed || _channel != null || viewId < 0 || !isCurrent()) {
       throw StateError('Plugin view is unavailable');
     }
-    final channel = MethodChannel('$localPluginViewType/$viewId');
+    final channel = _PluginHostBinding('$viewId');
     _channel = channel;
     _viewId = viewId;
-    channel.setMethodCallHandler(_receive);
+    channel.listen(_receive);
     await reload();
   }
 
@@ -318,18 +314,23 @@ class LocalPluginRuntime
           : null;
       // 此前的变更已包含在启动快照中，不再重复投递。
       _eventRun = run;
-      await channel
-          .invokeMethod<void>('start', {
-            ...configuration._scope(run),
-            'entry': configuration.entry,
-            'css': configuration.css,
-            'files': configuration.files,
-            'capabilities': configuration.capabilities.toList(),
-            'contextJson': snapshot == null
-                ? configuration._contextJson
-                : jsonEncode(snapshot),
-            'initialState': initialState,
-          })
+      await channel.host
+          .start(
+            web_host.WebHostPluginStartMessage(
+              sessionId: configuration.sessionId,
+              instanceId: configuration.instanceId,
+              sessionEpoch: configuration.epoch,
+              run: run,
+              entry: configuration.entry,
+              css: configuration.css,
+              files: configuration.files,
+              capabilities: configuration.capabilities.toList(),
+              contextJson: snapshot == null
+                  ? configuration._contextJson
+                  : jsonEncode(snapshot),
+              initialState: initialState,
+            ),
+          )
           .timeout(const Duration(seconds: 15));
     } on Exception {
       if (_live(run)) {
@@ -340,10 +341,9 @@ class LocalPluginRuntime
     }
   }
 
-  Future<Object?> _receive(MethodCall call) async {
+  Future<Object?> _receive(String method, String arguments) async {
     final run = _run;
-    final arguments = call.arguments;
-    if (arguments is! String || arguments.length > localPluginMaxContextUnits) {
+    if (arguments.length > localPluginMaxContextUnits) {
       throw PlatformException(code: 'invalid_parameters');
     }
     final Map<String, dynamic> m;
@@ -360,7 +360,7 @@ class LocalPluginRuntime
         !configuration._scope(run).entries.every((e) => m[e.key] == e.value)) {
       throw PlatformException(code: 'stale_or_denied');
     }
-    if (call.method == 'state' && cap == 'ui.render') {
+    if (method == 'state' && cap == 'ui.render') {
       final status = m['state'];
       if (status == 'ready') {
         final instance = _sharedInstance;
@@ -391,11 +391,11 @@ class LocalPluginRuntime
       }
       return null;
     }
-    if (call.method == 'generation' && cap == localPluginGenerationCapability) {
+    if (method == 'generation' && cap == localPluginGenerationCapability) {
       return _receiveGeneration(m, run);
     }
     final op = m['method'], key = m['key'], value = m['value'];
-    if (call.method != 'storage' ||
+    if (method != 'storage' ||
         cap != 'storage.local' ||
         (op != 'get' && op != 'set') ||
         key is! String ||
@@ -470,9 +470,8 @@ class LocalPluginRuntime
             cancelled: job.ended.future,
             publishDelta: (text) {
               if (!spec.stream || !current()) return;
-              lastDelta = _channel!
-                  .invokeMethod<void>(
-                    'generationDelta',
+              lastDelta = _channel!.host
+                  .generationDelta(
                     jsonEncode({
                       ...configuration._scope(run),
                       'id': id,
@@ -572,8 +571,8 @@ class LocalPluginRuntime
           _state.value == PluginRuntimeState.ready &&
           _events.isNotEmpty) {
         final event = _events.first;
-        await _channel!
-            .invokeMethod<void>('event', event.encoded)
+        await _channel!.host
+            .event(event.encoded)
             .timeout(const Duration(seconds: 10));
         if (!_live(run)) return;
         _events.removeAt(0);
@@ -605,13 +604,9 @@ class LocalPluginRuntime
     _sharedAdapter = null;
     adapter?.publishLifecycle(WebHostLifecycleState.stopped);
     adapter?.close();
-    channel.setMethodCallHandler(null);
+    channel.close();
     // 平台视图若已先销毁，原生 dispose 已撤桥。
-    unawaited(
-      channel
-          .invokeMethod<void>('stop', jsonEncode(scope))
-          .catchError((Object _) {}),
-    );
+    unawaited(channel.host.stop(jsonEncode(scope)).catchError((Object _) {}));
     if (!_disposed) _state.value = PluginRuntimeState.detached;
   }
 
@@ -622,6 +617,47 @@ class LocalPluginRuntime
     _state.value = PluginRuntimeState.disposed;
     _state.dispose();
   }
+}
+
+/// 同一宿主视图绑定名上的插件 Pigeon 控制端与原生回调接收端。
+final class _PluginHostBinding implements web_host.NyxPluginHostCallbackApi {
+  _PluginHostBinding(this._suffix)
+    : host = web_host.NyxPluginHostApi(messageChannelSuffix: _suffix);
+
+  final String _suffix;
+  final web_host.NyxPluginHostApi host;
+  Future<Object?> Function(String method, String arguments)? _receive;
+
+  void listen(Future<Object?> Function(String method, String arguments) receive) {
+    _receive = receive;
+    web_host.NyxPluginHostCallbackApi.setUp(this, messageChannelSuffix: _suffix);
+  }
+
+  void close() {
+    _receive = null;
+    web_host.NyxPluginHostCallbackApi.setUp(null, messageChannelSuffix: _suffix);
+  }
+
+  Future<Object?> _dispatch(String method, String arguments) {
+    final receive = _receive;
+    if (receive == null) {
+      throw PlatformException(code: 'stale_or_denied');
+    }
+    return receive(method, arguments);
+  }
+
+  @override
+  Future<void> state(String messageJson) async {
+    await _dispatch('state', messageJson);
+  }
+
+  @override
+  Future<String?> storage(String messageJson) async =>
+      await _dispatch('storage', messageJson) as String?;
+
+  @override
+  Future<String> generation(String messageJson) async =>
+      (await _dispatch('generation', messageJson) as String?) ?? '';
 }
 
 // 队列项只保留已冻结的当前 run 协议，不携带可变会话对象。

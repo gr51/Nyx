@@ -56,13 +56,13 @@ internal class CompatibilityResources(
     private lateinit var sharedAssetRouter: NyxWebAssetRouter
     private class RegisteredScript(val mime: String, val bytes: ByteArray, val sha256: String)
 
-    private class Ticket(val url: String, val document: CompatibilityDocument) {
-        val unused = AtomicBoolean(true)
+    private class DocumentRoute(val url: String, val document: CompatibilityDocument) {
+        val unloaded = AtomicBoolean(true)
     }
-    private val tickets = mutableMapOf<String, Ticket>()
+    private val routes = mutableMapOf<String, DocumentRoute>()
     var revision = 1L
         private set
-    private var ticketSerial = 0L
+    private var routeSerial = 0L
     private var closed = false
     private val firstPage = AtomicBoolean(true)
 
@@ -78,17 +78,13 @@ internal class CompatibilityResources(
         rejectUnless(surfaceMount > 0, "invalid_input")
         rejectUnless(!input.containsKey("scriptsEnabled") || input["scriptsEnabled"] is Boolean)
         scriptsEnabled = input["scriptsEnabled"] == true
-        enabledMethods = if (input.containsKey("enabledMethods")) {
-            val values = input["enabledMethods"] as? List<*> ?: throw CompatibilityRejection("invalid_input")
-            rejectUnless(scriptsEnabled && values.size <= CompatibilityScriptProtocol.methods.size)
-            val methods = values.map { raw ->
-                val method = raw as? String ?: throw CompatibilityRejection("invalid_input")
-                rejectUnless(method in CompatibilityScriptProtocol.methods)
-                method
-            }.toSet()
-            rejectUnless(methods.size == values.size)
-            methods
-        } else if (scriptsEnabled) CompatibilityScriptProtocol.methods else emptySet()
+        // 方法表由 Pigeon 强类型字段传入；此处只与协议词表求交，作为唯一放行点。
+        enabledMethods = when {
+            !scriptsEnabled -> emptySet()
+            !input.containsKey("enabledMethods") -> CompatibilityScriptProtocol.methods
+            else -> CompatibilityScriptProtocol.enabledMethods(
+                (input["enabledMethods"] as? List<*>).orEmpty().filterIsInstance<String>().toSet())
+        }
         rejectUnless(!input.containsKey("externalResourcesEnabled") || input["externalResourcesEnabled"] is Boolean)
         externalResourcesEnabled = input["externalResourcesEnabled"] == true
         rejectUnless(scriptsEnabled || (!input.containsKey("scriptAssets") && !input.containsKey("backgroundScripts")))
@@ -118,7 +114,7 @@ internal class CompatibilityResources(
         generation = compatibilityInteger(input["generation"], 1)
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
         documents = compatibilityDocuments(input["frames"])
-        documents.forEach { tickets[it.id] = Ticket(nextUrl(it.id), it) }
+        documents.forEach { routes[it.id] = DocumentRoute(nextUrl(it.id), it) }
         val rawFiles = input["files"] as? Map<*, *> ?: throw CompatibilityRejection("invalid_input")
         rejectUnless(rawFiles.size <= 64, "input_too_large")
         var assetBytes = 0L
@@ -211,27 +207,27 @@ internal class CompatibilityResources(
 
     @Synchronized private fun resourceSessionAdmitted(): Boolean = !closed &&
         nativeTransport != NATIVE_TRANSPORT_UNAVAILABLE &&
-        runCatching { isScopeCurrent(sessionId, epoch, generation) }.getOrDefault(false)
+        isScopeCurrent(sessionId, epoch, generation)
 
     // 工厂根据实际桥安装结果选择通道；每次挂载只能发布一次。
     @Synchronized fun setNativeTransport(value: String, mount: Long) {
         rejectUnless(value == NATIVE_TRANSPORT_WEB_MESSAGE || value == NATIVE_TRANSPORT_PROMPT, "unavailable")
         rejectUnless(!closed && mount == surfaceMount && nativeTransport == NATIVE_TRANSPORT_UNAVAILABLE &&
-            runCatching { isScopeCurrent(sessionId, epoch, generation) }.getOrDefault(false), "stale")
+            isScopeCurrent(sessionId, epoch, generation), "stale")
         nativeTransport = value
     }
 
     @Synchronized fun hasDocument(id: String) = documents.any { it.id == id }
-    @Synchronized fun frameToken(id: String): Any? = tickets[id]
-    @Synchronized fun frameUrl(id: String): String? = tickets[id]?.url
-    @Synchronized fun frameDocument(id: String): CompatibilityDocument? = tickets[id]?.document
+    @Synchronized fun frameToken(id: String): Any? = routes[id]
+    @Synchronized fun frameUrl(id: String): String? = routes[id]?.url
+    @Synchronized fun frameDocument(id: String): CompatibilityDocument? = routes[id]?.document
     @Synchronized fun updateBridgeScript(raw: Any?) {
         val next = CompatibilityScriptProtocol.bridgeScript(raw)
         rejectUnless(!scriptsEnabled || next.isNotBlank())
         bridgeScript = next
     }
     @Synchronized fun revokeFrame(id: String) {
-        if (tickets.remove(id) != null) revokeScriptReads()
+        if (routes.remove(id) != null) revokeScriptReads()
     }
 
     private fun revokeScriptReads() {
@@ -242,25 +238,48 @@ internal class CompatibilityResources(
         scriptCacheOwner = sharedResourceCache.newOwner("$sessionId:$epoch:$generation:$cacheMount:registered-scripts")
     }
 
-    private fun nextUrl(id: String) = "$origin/frame/$id/${++ticketSerial}"
+    private fun nextUrl(id: String) = "$origin/frame/$id/${++routeSerial}"
+
+    // 宿主按逻辑顺序直接维护 DOM，不移动已挂载 iframe；只保留旧顺序中的最长有序子序列，其余文档换新路由重新插入。
+    private fun keptInLogicalOrder(next: List<CompatibilityDocument>): Set<String> {
+        val previous = documents.withIndex().associate { (index, document) -> document.id to index }
+        val candidates = next.filter { routes[it.id]?.document == it && it.id in previous }
+        val positions = candidates.map { previous.getValue(it.id) }
+        val length = IntArray(candidates.size) { 1 }
+        val parent = IntArray(candidates.size) { -1 }
+        for (i in candidates.indices) for (j in 0 until i) {
+            if (positions[j] < positions[i] && length[j] + 1 > length[i]) {
+                length[i] = length[j] + 1
+                parent[i] = j
+            }
+        }
+        val kept = mutableSetOf<String>()
+        var cursor = length.indices.maxByOrNull { length[it] } ?: -1
+        while (cursor >= 0) {
+            kept.add(candidates[cursor].id)
+            cursor = parent[cursor]
+        }
+        return kept
+    }
 
     @Synchronized fun rebuildFrame(id: String): JSONObject {
         val document = documents.firstOrNull { it.id == id } ?: throw CompatibilityRejection("invalid_input")
-        val ticket = Ticket(nextUrl(id), document)
-        if (tickets.put(id, ticket) != null) revokeScriptReads()
-        return document.descriptor(ticket.url)
+        val route = DocumentRoute(nextUrl(id), document)
+        if (routes.put(id, route) != null) revokeScriptReads()
+        return document.descriptor(route.url)
     }
 
-    /// 整批校验后发布；未变化的票据保留，正文、选中回复或变量变化只重建对应 iframe。
+    /// 整批校验后发布；内容未变且保持相对顺序的文档保留路由，其余文档换新路由并重建对应 iframe。
     @Synchronized fun replace(raw: Any?, nextRevision: Long): JSONObject {
         rejectUnless(!closed && nextRevision > revision)
         val next = compatibilityDocuments(raw)
         val retained = next.map { it.id }.toSet()
-        tickets.keys.retainAll(retained)
+        routes.keys.retainAll(retained)
+        val kept = keptInLogicalOrder(next)
         var revoked = false
         for (document in next) {
-            if (tickets[document.id]?.document != document) {
-                if (tickets.put(document.id, Ticket(nextUrl(document.id), document)) != null) revoked = true
+            if (document.id !in kept) {
+                if (routes.put(document.id, DocumentRoute(nextUrl(document.id), document)) != null) revoked = true
             }
         }
         // 修订号推进后，已打开的脚本流必须立即停止读取，即使 iframe 内容未变化。
@@ -287,7 +306,7 @@ internal class CompatibilityResources(
         .put("backgroundStatusPrompt", if (backgroundRequested) backgroundStatusPrompt else "")
         .put("frames", JSONArray().apply {
             for (document in documents) {
-                tickets[document.id]?.let { put(document.descriptor(it.url)) }
+                routes[document.id]?.let { put(document.descriptor(it.url)) }
             }
         })
         .put("assets", JSONArray().apply {
@@ -316,34 +335,34 @@ internal class CompatibilityResources(
     ) = if (closed) null else background.status(id, revision, url, nonce, mount, state)
 
     @Synchronized fun allowFrameNavigation(url: String): Boolean = !closed &&
-        (tickets.values.any { it.url == url && it.unused.get() } ||
+        (routes.values.any { it.url == url && it.unloaded.get() } ||
             background.resolve(url)?.let { url == it.url && !it.documentServed } == true)
 
-    // 背景路由保留，不允许错误目的地、过期票据或未知模块落到通用资源匹配。
+    // 背景路由保留，不允许错误目的地、已撤销文档或未知模块落到通用资源匹配。
     private fun serveBackground(url: String, request: WebResourceRequest): WebResourceResponse {
-        val ticket = background.resolve(url) ?: return denied()
+        val document = background.resolve(url) ?: return denied()
         if (request.isRedirect || request.requestHeaders.keys.any {
                 it.equals("Cookie", ignoreCase = true) || it.equals("Authorization", ignoreCase = true)
             }) return denied()
         val destination = request.requestHeaders.entries
             .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
-        if (url == ticket.url) {
-            if (ticket.documentServed || (destination != null && destination != "iframe")) return denied()
-            ticket.documentServed = true
-            val bytes = ticket.html().toByteArray(Charsets.UTF_8)
-            return response("text/html", revocableScriptStream(bytes, ticket.permit), ticket.csp())
+        if (url == document.url) {
+            if (document.documentServed || (destination != null && destination != "iframe")) return denied()
+            document.documentServed = true
+            val bytes = document.html().toByteArray(Charsets.UTF_8)
+            return response("text/html", revocableScriptStream(bytes, document.permit), document.csp())
         }
-        if (!ticket.documentServed || (destination != null && destination != "script")) return denied()
-        val bytes = if (url == ticket.bootstrapUrl) {
-            if (ticket.bootstrapServed) return denied()
-            ticket.bootstrapServed = true
-            ticket.bootstrap(origin).toByteArray(Charsets.UTF_8)
+        if (!document.documentServed || (destination != null && destination != "script")) return denied()
+        val bytes = if (url == document.bootstrapUrl) {
+            if (document.bootstrapServed) return denied()
+            document.bootstrapServed = true
+            document.bootstrap(origin).toByteArray(Charsets.UTF_8)
         } else {
-            if (!ticket.bootstrapServed) return denied()
-            ticket.moduleServed = true
-            ticket.bytes
+            if (!document.bootstrapServed) return denied()
+            document.moduleServed = true
+            document.bytes
         }
-        return response(SCRIPT_MIME, revocableScriptStream(bytes, ticket.permit), ticket.csp())
+        return response(SCRIPT_MIME, revocableScriptStream(bytes, document.permit), document.csp())
     }
 
     /// 精确匹配，不规范化查询串、百分号或点段；没有通配域、文件地址或网络回退。
@@ -374,32 +393,32 @@ internal class CompatibilityResources(
             if (url == "$origin/host.css") {
                 return response("text/css", surfaceCss.toByteArray(Charsets.UTF_8), hostPolicy)
             }
-            val ticket = tickets.values.firstOrNull { it.url == url }
-            if (ticket != null && ticket.unused.compareAndSet(true, false)) {
-                val moduleUrls = backgroundScripts.indices.map { "${ticket.url}$BACKGROUND_SUFFIX$it.mjs" }
+            val route = routes.values.firstOrNull { it.url == url }
+            if (route != null && route.unloaded.compareAndSet(true, false)) {
+                val moduleUrls = backgroundScripts.indices.map { "${route.url}$BACKGROUND_SUFFIX$it.mjs" }
                 val html = if (scriptsEnabled) compatibilityScriptDocument(
-                    ticket.document, ticket.url, bridgeScript,
+                    route.document, route.url, bridgeScript,
                     if ("nyx/document-v1.css" in files) "$ASSET_ORIGIN/assets/nyx/document-v1.css" else null,
                     moduleUrls, offlineLibraries, scope = scope,
-                ) else ticket.document.html
+                ) else route.document.html
                 return response("text/html", html.toByteArray(Charsets.UTF_8),
                     documentPolicy(moduleUrls, reviewedVue = "Vue" in offlineLibraries))
             }
             val destination = request.requestHeaders.entries
                 .firstOrNull { it.key.equals("Sec-Fetch-Dest", ignoreCase = true) }?.value
             val scriptRequest = scriptsEnabled && !request.isRedirect && (destination == null || destination == "script")
-            // 和文档位于相同目录以保留相对导入基址；只向当前已消费票据提供登记的模块。
+            // 和文档位于相同目录以保留相对导入基址；只向已加载的当前文档提供登记的模块。
             if (url.startsWith("$origin/frame/") && url.endsWith(".mjs")) {
                 val base = url.substringBeforeLast(BACKGROUND_SUFFIX, "")
                 val index = url.substringAfterLast(BACKGROUND_SUFFIX).removeSuffix(".mjs").toIntOrNull()
                 val bytes = index?.let(backgroundScripts::getOrNull)
                 if (!scriptRequest || bytes == null || url != "$base$BACKGROUND_SUFFIX$index.mjs" ||
-                    tickets.values.none { it.url == base && !it.unused.get() }) return denied()
+                    routes.values.none { it.url == base && !it.unloaded.get() }) return denied()
                 return response(SCRIPT_MIME, revocableScriptStream(bytes, scriptReadPermit), documentPolicy())
             }
             val script = scripts[url]
             if (script != null) {
-                if (!scriptRequest || tickets.values.none { !it.unused.get() }) return denied()
+                if (!scriptRequest || routes.values.none { !it.unloaded.get() }) return denied()
                 return response(script.mime, revocableScriptStream(script.bytes, scriptReadPermit), documentPolicy())
             }
             val name = resolve(url)
@@ -466,7 +485,7 @@ internal class CompatibilityResources(
         sharedAssetRouter.revoke()
         scriptCacheOwner?.let(sharedResourceCache::revoke)
         scriptCacheOwner = null
-        tickets.clear()
+        routes.clear()
         documents = emptyList()
         files = emptyMap()
         aliases = emptyMap()
@@ -561,16 +580,8 @@ internal class CompatibilityResources(
         private const val NATIVE_TRANSPORT_UNAVAILABLE = "unavailable"
         private const val NATIVE_TRANSPORT_WEB_MESSAGE = "web-message"
         private const val NATIVE_TRANSPORT_PROMPT = "prompt"
-        private val sharedResourceCache = NyxWebResourceCache(
-            totalByteLimit = MAX_EXTERNAL_CACHE_BYTES,
-            responseByteLimit = MAX_EXTERNAL_RESPONSE_BYTES,
-            inFlightByteLimit = MAX_EXTERNAL_IN_FLIGHT_BYTES,
-            inFlightRequestLimit = MAX_EXTERNAL_IN_FLIGHT_REQUESTS,
-        )
-        private const val MAX_EXTERNAL_CACHE_BYTES = 64L * 1024 * 1024
-        private const val MAX_EXTERNAL_RESPONSE_BYTES = 8 * 1024 * 1024
-        private const val MAX_EXTERNAL_IN_FLIGHT_BYTES = 32L * 1024 * 1024
-        private const val MAX_EXTERNAL_IN_FLIGHT_REQUESTS = 8
+        // 与插件共用同一总字节 LRU 与在途预算。
+        private val sharedResourceCache = NyxWebResourceCache.shared
         private const val MAX_EXTERNAL_URL = 16384
         private const val MAX_REDIRECTS = 5
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)

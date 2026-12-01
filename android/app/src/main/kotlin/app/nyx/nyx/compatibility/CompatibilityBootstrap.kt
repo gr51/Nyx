@@ -77,13 +77,13 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     if (nativeBridge) try { nativeBridge.onmessage = null; } catch (_) {}
   };
   let frameOrder = [], mountSequence = 0;
-  // 代次由可信顶层签发，URL 仅定位当前文档；子帧不能自行延长旧 mount。
+  // 子帧身份按实例校验：真实 WindowProxy、沙箱 origin、会话代次与顶层签发的 mount；URL 只用于定位文档。
   const mountedSlot = event => Array.from(slots.values()).find(slot =>
     slot.frame && slot.frame.isConnected && event.source === slot.frame.contentWindow);
   const mountMessage = event => {
     const slot = mountedSlot(event), data = event.data;
     if (!slot || !data || data.marker !== 'nyx-card-v1') return;
-    if (event.origin !== 'null' || data.ticket !== slot.url ||
+    if (event.origin !== 'null' ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation || stopped) {
       event.stopImmediatePropagation(); return;
@@ -426,6 +426,7 @@ ${compatibilityCardActions}
     slot.variables = null; dirty = true;
     return true;
   };
+  // 只在创建时把 anchor 插到逻辑后继之前；已挂载 iframe 不移动，DOM 顺序即阅读与焦点顺序。
   const create = (entry, before = null) => {
     let slot = slots.get(entry.id);
     if (!slot) {
@@ -465,44 +466,33 @@ ${compatibilityCardActions}
   };
   const sync = config => {
     const entries = new Map(config.frames.map(entry => [entry.id, entry]));
-    const retained = config.frames.filter(entry => {
-      const slot = slots.get(entry.id);
-      return slot && slot.frame && slot.url === entry.url;
-    });
-    const retainedSlots = new Set(retained.map(entry => slots.get(entry.id)));
-    const actual = Array.from(root.children).map(anchor =>
-      Array.from(retainedSlots).find(slot => slot.anchor === anchor)).filter(Boolean);
-    const needsMove = retained.some((entry, index) => actual[index] !== slots.get(entry.id));
-    // insertBefore 会卸载已有 iframe 的文档；旧 WebView 不得以重载旧票据假装保留 realm。
-    if (needsMove && typeof root.moveBefore !== 'function') {
-      for (const slot of retainedSlots) issue(slot, 'unsupported_document');
-      return false;
-    }
     if (config.revision !== revision) scriptReject(null, 'stale');
     const saved = scrollState();
+    const drop = (id, slot) => { destroy(id); slot.anchor.remove(); slots.delete(id); };
     for (const [id, slot] of slots) {
       const entry = entries.get(id);
-      if (!entry) {
-        destroy(id); slot.anchor.remove(); slots.delete(id);
-      } else if (!slot.frame || slot.url !== entry.url) {
-        // 仅空 anchor 可以用普通 DOM 插入；新文档随后获得全新 mount。
-        destroy(id); slot.anchor.remove();
-      }
+      // 已移除、空 anchor 或换了文档的帧整体卸载，新文档随后获得全新 mount。
+      if (!entry || !slot.frame || slot.url !== entry.url) drop(id, slot);
+    }
+    // 原生只为保持相对顺序的文档保留路由；若仍有逆序保留帧，按新文档重建而不移动 iframe。
+    let previous = null;
+    for (const entry of config.frames) {
+      const slot = slots.get(entry.id);
+      if (!slot) continue;
+      if (previous && !(previous.compareDocumentPosition(slot.anchor) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        drop(entry.id, slot);
+      } else previous = slot.anchor;
+    }
+    const successors = new Array(config.frames.length);
+    let successor = null;
+    for (let order = config.frames.length - 1; order >= 0; order--) {
+      successors[order] = successor;
+      const slot = slots.get(config.frames[order].id);
+      if (slot) successor = slot.anchor;
     }
     for (let order = 0; order < config.frames.length; order++) {
-      const entry = config.frames[order], next = root.children[order] || null;
-      let slot = slots.get(entry.id);
-      if (!slot) {
-        create(entry, next);
-        continue;
-      }
-      if (next !== slot.anchor) {
-        if (slot.frame) {
-          try { root.moveBefore(slot.anchor, next); }
-          catch (_) { issue(slot, 'unsupported_document'); return false; }
-        } else root.insertBefore(slot.anchor, next);
-      }
-      if (!slot.frame) create(entry);
+      const entry = config.frames[order];
+      if (!slots.has(entry.id)) create(entry, successors[order]);
     }
     frameOrder = config.frames.map(entry => entry.id);
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();

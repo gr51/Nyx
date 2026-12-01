@@ -97,16 +97,14 @@ val kotlinJvmCheckClasspath = files(
     fileTree(kotlinJvmCheckAarDirectory) { include("*.jar") },
 ).builtBy(extractKotlinJvmCheckAars)
 val kotlinJvmCheckMains = listOf(
-    "app.nyx.nyx.kernel.KernelHostPolicyTest",
     "app.nyx.nyx.compatibility.CompatibilityScriptRequestLeasesTest",
     "app.nyx.nyx.compatibility.CompatibilityLeaseAdversarialTest",
     "app.nyx.nyx.compatibility.CompatibilityWebViewLifecycleTest",
     "app.nyx.nyx.compatibility.CompatibilityScriptAssetsResourceTest",
 )
-// 14 个自有生产依赖源码 + 五个既有 main 检查。
+// 13 个自有生产依赖源码 + 四个既有 main 检查。
 val kotlinJvmCheckSources = files(
     listOf(
-        "kernel/KernelHostPolicy.kt",
         "plugins/PluginAssetPolicy.kt",
         "compatibility/CompatibilityBackgroundScripts.kt",
         "compatibility/CompatibilityBootstrap.kt",

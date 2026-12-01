@@ -47,8 +47,6 @@ class MainActivity : FlutterActivity() {
         if (!flutterEngine.plugins.has(ActivityPlatformViews::class.java)) {
             flutterEngine.plugins.add(ActivityPlatformViews())
         }
-        // Kernel 自行监听 Activity；卡片和插件工厂由上面的生命周期插件托管。
-        app.nyx.nyx.kernel.KernelHostFactory.registerWith(flutterEngine)
         splashChannel?.setMethodCallHandler(null)
         splashChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -131,8 +129,6 @@ private class ActivityPlatformViews : FlutterPlugin, ActivityAware {
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val messenger = binding.binaryMessenger
-        register(binding, app.nyx.nyx.plugins.LocalPluginViewFactory.TYPE,
-            app.nyx.nyx.plugins.LocalPluginViewFactory(messenger))
         register(binding, app.nyx.nyx.compatibility.CompatibilitySurfaceFactory.TYPE,
             app.nyx.nyx.compatibility.CompatibilitySurfaceFactory(messenger))
     }

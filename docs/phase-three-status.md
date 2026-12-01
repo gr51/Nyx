@@ -6,8 +6,8 @@
 
 | 能力 | 当前状态与生产消费者 |
 | --- | --- |
-| WebView 统一 owner 与 Profile 租约 | Compatibility、Plugin、Kernel 均从 `NyxWebHostView` 创建/释放视图，并按各自会话绑定 Profile。Compatibility 的 `CompatibilitySurfaceFactory.start` 调用 `NyxWebHostView.create(context, profileLease, configure)`；Kernel 和 Plugin 也消费对应 owner。Profile 删除失败会保留 `PROFILE_RELEASE_FAILED_RETAINED` 与租约记录。 |
-| 现代消息桥与资源路由 | Plugin 和 Kernel 接入 `NyxWebMessageBridge.install(..., isSessionCurrent, onRequest)`；Compatibility 在现代桥支持时使用同一桥，明确 `UNSUPPORTED` 才用受控 prompt 传输。Compatibility 资源由 `CompatibilitySurfaceFactory` 注入真实 scope 闭包，经 `CompatibilityResources.resourceSessionAdmitted()` 逐请求校验当前 owner、session/epoch/generation、mount、关闭状态及 transport。外网仍受显式开关、URL resolver、请求校验与共享缓存预算约束。 |
+| WebView 统一 owner 与 Profile 租约 | Compatibility、Plugin 均从 `NyxWebHostView` 创建/释放视图，并按各自会话绑定 Profile。Compatibility 的 `CompatibilitySurfaceFactory.start` 调用 `NyxWebHostView.create(context, profileLease, configure)`；Plugin 也消费对应 owner。Profile 删除失败会保留 `PROFILE_RELEASE_FAILED_RETAINED` 与租约记录。 |
+| 现代消息桥与资源路由 | Plugin 接入 `NyxWebMessageBridge.install(..., isSessionCurrent, onRequest)`；Compatibility 在现代桥支持时使用同一桥，明确 `UNSUPPORTED` 才用受控 prompt 传输。Compatibility 资源由 `CompatibilitySurfaceFactory` 注入真实 scope 闭包，经 `CompatibilityResources.resourceSessionAdmitted()` 逐请求校验当前 owner、session/epoch/generation、mount、关闭状态及 transport。外网仍受显式开关、URL resolver、请求校验与共享缓存预算约束。 |
 | Pigeon WebHost | `AndroidCompatibilityWebHost` 使用 `NyxWebHostControlApi(messageChannelSuffix: '$viewId')` 和 `events(instanceName: _bindingName)`；Android `CompatibilityPigeonHost` 注册同后缀 API，并转交 `dispatchCommand`、请求回执/取消及事件流。Compatibility 已移除旧 Flutter MethodChannel 监听。 |
 | Pigeon Local Documents | `AndroidLocalDocumentAdapter` 使用 `NyxLocalDocumentsHostApi`；Android `LocalDocumentSavePlugin` 注册 host，`DocumentsPigeonHostApi` 转接既有 SAF dispatcher 和 pending owner。旧 `app.nyx/local_documents` MethodChannel 监听已移除。 |
 | 用量账本 | 默认 `LocalUsageStatsRepository` 使用 `DriftDatabaseDriver.openDocumentStore()`，将请求记录写入 SQLite `usage_stats` 命名空间；旧 `nyx-usage-v1.json` 是幂等迁移源。写入/裁剪后通过 `UsageStatsChanges` 通知真实 ViewModel 刷新。 |
@@ -23,9 +23,8 @@
   - `android/app/src/main/kotlin/app/nyx/nyx/webview/WebHostApi.g.kt`
   - `android/app/src/main/kotlin/app/nyx/nyx/documents/LocalDocumentsApi.g.kt`
 - 四份生成文件均未被 Git 跟踪（`git status` 为 `??`）；工作树已有产物，干净检出缺少生成基线。当前 CI 未配置比较前生成基线，手动 Pigeon job 在依赖解析前即检查产物存在性；因此代码接线已完成，产物可复现交付仍阻塞。需将正确生成产物纳入版本控制，或同步调整为可复现的生成与校验流程。禁止手写替代生成文件。
-- Kernel 继续由 `KernelHostPlatform` 与 `KernelHostView` 使用独立双向 RPC 通道。当前 Pigeon schema 没有覆盖 `start/send/close/receive/closed`、完整 scope 与 session lease 的等价合同；迁移前须先补齐并接线该合同。`KernelSessionMount` 仅找到组件声明，尚无生产 widget tree 挂载点，产品入口仍待决策。
 - tokenizer provider 由 `NyxApp` 经 `AppDependencies`、`ChatPage` 与 `ChatViewModel` 注入生产聊天路由；发送、重试、提示预览、插件生成和记忆摘要（由生产 `ChatViewModel` 创建 `ChatMemorySummary` 并显式传入 provider）共用模型候选精确匹配。`ChatMemorySummary.generate` 与直接创建的 `ChatViewModel` 默认仍使用 `UnsupportedChatWorldbookTokenizerProvider`。仓库依赖和源码没有真实 tokenizer 引擎/词表，故世界书 Token 预算不应用、Token 数按未知显示；生产扩展需由宿主使用本地引擎构造 binding 并注入 `RegisteredChatWorldbookTokenizerProvider`，完整边界见 [集成记录](integrations-2026-11-30.md#当前-tokenizer-路由状态)。
-- Compatibility、Plugin、Kernel 共用 WebView 底座，但业务协议仍分立。Plugin 的可选 suspend/resume 没有原生操作映射，按 unsupported 返回 `false`；接口声明不代表该能力可用。
+- Compatibility、Plugin 共用 WebView 底座，但业务协议仍分立。Plugin 的可选 suspend/resume 没有原生操作映射，按 unsupported 返回 `false`；接口声明不代表该能力可用。
 - `turns` 仍供部分聊天操作与历史 UI 使用；兼容脚本也保留位置化 swipe 身份，规范流尚未成为所有消费端唯一接口。
 - `LocalPluginViewFactory` 仍是独立宿主工厂。原始 CHARX ZIP 不作为回收站档案保留，恢复范围是已托管封面与已接纳离线素材。
 

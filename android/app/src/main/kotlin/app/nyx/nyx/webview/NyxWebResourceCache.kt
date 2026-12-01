@@ -254,6 +254,14 @@ internal class NyxWebResourceCache(
         const val DEFAULT_RESPONSE_BYTES = 4 * 1024 * 1024
         const val DEFAULT_IN_FLIGHT_BYTES = 16L * 1024 * 1024
         const val DEFAULT_IN_FLIGHT_REQUESTS = 8
+
+        /** 卡片与插件共用的进程级实例：总字节、单响应和在途预算统一计费，owner 仍按文档隔离。 */
+        val shared = NyxWebResourceCache(
+            totalByteLimit = DEFAULT_TOTAL_BYTES,
+            responseByteLimit = 8 * 1024 * 1024,
+            inFlightByteLimit = 32L * 1024 * 1024,
+            inFlightRequestLimit = DEFAULT_IN_FLIGHT_REQUESTS,
+        )
         private const val MAX_OWNER_KEY_LENGTH = 256
         private const val MAX_PATH_LENGTH = 1024
         private val MIME = Regex("[A-Za-z0-9!#$&^_.+-]+/[A-Za-z0-9!#$&^_.+-]+")

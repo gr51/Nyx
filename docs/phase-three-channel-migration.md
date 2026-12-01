@@ -20,7 +20,7 @@
 - 卡片：`AndroidCompatibilityWebHost` 实现 `WebHostPort`，调用实例级 Pigeon 控制与事件 API；Android `CompatibilityPigeonHost` 将命令转交同一视图内部业务分发器，并以 MethodChannel.Result 作为内部回调容器，不注册 Flutter MethodChannel。
 - 插件：`LocalPluginRuntime.attach(int viewId)` 使用实例级业务 MethodChannel，承载插件自己的启动、存储、生成和事件协议。
 - 文档：`AndroidLocalDocumentAdapter implements LocalDocumentPort, LocalPrivateDocumentPort` 使用默认后缀 Pigeon API；Android Pigeon host 复用一个 SAF pending owner，旧 `app.nyx/local_documents` 监听已移除。
-- kernel：`KernelHostPlatform` 与 `KernelHostView` 通过 `app.nyx/kernel_host/<viewId>` MethodChannel 承载 `start/send/close/receive/closed` 双向 RPC、scope 和 session lease。现有 Pigeon schema 没有等价合同，迁移需先新增覆盖这些语义的 schema 并接通双端；源码中未找到 `KernelSessionMount` 的生产挂载调用，当前实现链仍保留。
+- kernel：独立内核宿主已删除，包括 Dart 运行时、内核平台视图、Android 内核源码与内核前端资产。卡片脚本仍在用的协议与映射已移至 `tavern_compatibility/data/services/`（`tavern_protocol.dart`、`tavern_native_host_bridge.dart`、`tavern_native_rpc_adapter.dart`、`tavern_resource_dto_mapper.dart`、`message_api_mapper.dart`）。
 
 ## 手动门禁入口
 
@@ -138,10 +138,10 @@ Kotlin 实现与 Dart 调用的实际生成签名须以同批生成结果为准�
 - `WorldbookTrial.evaluateAsync` 与生产 `evaluateWorldbooksAsync` 共用异步正则扫描；试算 runner 在单一可取消/超时终止的专用 isolate 中执行匹配，不再衍生孤儿正则 isolate。结果仍不提交计时检查点；缺少真实 tokenizer 时明确未知且不应用 Token 预算，字符数不冒充 Token。
 - `ChatTurnPlanner.reply` 不再把 `RegexFailure` 静默当原文改写成功；交给生成 owner 标记 `resourceProcessing`，保留已接收正文。合法规则结果为空白时仍保留正文。trim 宏只在实际使用的非空捕获组上展开；模板 Unicode 转义逐位校验四个十六进制字符。
 - 聊天标题切片已由路由容器消费；用量写入通知已接到当前时间窗重读。规则变量动作按单条规则的候选副本提交，任一变量动作失败不发布该规则的部分变量；不据此宣称所有规则副作用组成全局事务。
-- 插件实例通道复用共享严格 JSON 预检，JSONObject 前检查 UTF-8 大小、深度与语法；kernel 每次启动绑定 Profile，后台暂停与显式销毁分离。renderer 不自动重放生成或写入；底层销毁异常后的重试仍未闭合。
+- 插件实例通道复用共享严格 JSON 预检，JSONObject 前检查 UTF-8 大小、深度与语法。renderer 不自动重放生成或写入；底层销毁异常后的重试仍未闭合。
 - 自定义样式的写入冻结与保存中分离，冻结不禁止草稿编辑或用户确认丢弃；人设导入预览期间封闭其他会改变基线的操作。导出不再因未知作者扩展的键名含嵌入定位子串而误拒，但真实资源引用仍校验。资源包系统保存正常返回后若私有暂存清理失败，界面区分“已导出”与“已取消”，明确提示清理缓存，不引导重复导出；系统保存本身失败时优先保留目标核对错误。
 
-**明确未完：** 真实 tokenizer 的生产实现与注册；剩余 turns/UI 双轨退场；三类宿主业务协议统一；KernelSessionMount 的产品入口决策；强杀恢复、真实设备、性能及运行验收。`ChatRouteAllocation` 已把可注册的 tokenizer provider 传给 `ModelRoutePlanner`；应用仍使用默认 `UnsupportedChatWorldbookTokenizerProvider`，真实 token budget 不应用，字符数不冒充 Token。插件变量 serialize API 的会话写入 host 已接入统一队列；`vars.replace` 的 chat 分支传递活动请求撤销信号。当前消息 presenter 已把插件 `messageInlineCard` 槽位挂到可见的开场与助手消息，槽位读取本会话 registry 贡献并按来源消息/候选筛选；`messageInlineCard` 仍没有内置插件声明者，需由获准注册该槽位的插件发布贡献。本批仅静态修改，未执行测试、脚本、分析、格式化、构建、编译或生成，也未改测试、分支、提交或推送。
+**明确未完：** 真实 tokenizer 的生产实现与注册；剩余 turns/UI 双轨退场；卡片与插件宿主业务协议统一；强杀恢复、真实设备、性能及运行验收。`ChatRouteAllocation` 已把可注册的 tokenizer provider 传给 `ModelRoutePlanner`；应用仍使用默认 `UnsupportedChatWorldbookTokenizerProvider`，真实 token budget 不应用，字符数不冒充 Token。插件变量 serialize API 的会话写入 host 已接入统一队列；`vars.replace` 的 chat 分支传递活动请求撤销信号。当前消息 presenter 已把插件 `messageInlineCard` 槽位挂到可见的开场与助手消息，槽位读取本会话 registry 贡献并按来源消息/候选筛选；`messageInlineCard` 仍没有内置插件声明者，需由获准注册该槽位的插件发布贡献。本批仅静态修改，未执行测试、脚本、分析、格式化、构建、编译或生成，也未改测试、分支、提交或推送。
 
 ### 第二批生产收尾：主线已落位（历史记录：2026-12-01）
 
@@ -156,7 +156,7 @@ Kotlin 实现与 Dart 调用的实际生成签名须以同批生成结果为准�
 - NyxCard 原生诊断按当前会话通过标题栏单一警告按钮进入详情弹窗；加载完成不自动弹窗，也不另增 banner 或布局占位。状态 HUD 节点诊断和 rulePack 禁用诊断共用此入口；原生 HUD 基础渲染已交付，TalkBack 设备验收仍未完成。
 - 模型目录选择器关闭时调用 `cancelCatalogFetch` 取消当前分页/目录请求；已取得目录保留供再次打开，过期请求结果仍受代际检查约束。
 - Anthropic Messages 用量接收 `message_start` 初始 input/cache 快照，并仅在完整响应或带终态 `stop_reason` 的 `message_delta` 确认 output 后提供终态输出及总量；取消或异常不会以初始 output 快照作为最终结算。
-- `NyxWebHostView` 记录底层销毁及 Profile 释放结果；`KernelHostView` 通过 `disposeAndWait` 消费完成状态，只有 `DESTROYED` 才归还 kernel session lease，失败保持 retiring 状态。
+- `NyxWebHostView` 记录底层销毁及 Profile 释放结果，并通过 `disposeAndWait` 回报完成状态。
 - 世界书扫描深度按每条规范消息计数，最新消息优先，单条消息 trim 后以哨兵起始并按既定分隔符拼接；不再将消息内部换行当作消息边界。计时与随机种子使用本轮实际发送历史条数，不使用含隐藏、删除或未完成记录的物理消息下标；试跑深度显式转为整数。
 - CHARX 导入读取声明的头像与允许的离线素材并托管到应用资源，不保留原始 ZIP 作为可完整恢复档案；导出按托管素材重建所支持内容，不承诺原 ZIP 字节或未采纳条目的完整恢复。
 - `SessionVariableWriter.serialize` 已在主线落位，host 的单键写入、chat 变换及 chat/非库角色/message/swipe 作用域替换与变换均接入同会话队列。队列跨 writer 实例共享，最多等待 16 项；入队、执行前后核对租约，撤销移除等待项，同步变换回调重入立即拒绝。准入编辑状态在队列执行时检查，消息与候选身份在入队前固定；持久化仍由原会话 owner 校验 revision 和租约后发布。共享 global/库角色变量继续走原仓库 CAS，不改为会话存储。
@@ -194,7 +194,7 @@ NyxCard v1 是只读原生状态呈现与受限规则包，不是嵌入式脚本
 - Pigeon 30.0.4 的 Dart/Kotlin 四份生成产物已存在；Pigeon 字节门禁与纯 Dart ports 门禁结果见 `docs/p0-validation-2026-12-01.md`。
 - Compatibility 的 Android 控制命令、帧测量、脚本请求及撤销事件均经实例级 Pigeon API/事件流传输；`CompatibilityPigeonHost` 复用内部业务分发器，不再创建实例 MethodChannel。JavaScript prompt 仍用于旧式 WebView 握手和兼容消息传输，不是 Flutter MethodChannel 回退。
 - Local Documents Dart 使用 Pigeon，Android 复用同一 SAF pending owner；旧 `app.nyx/local_documents` MethodChannel 监听已移除。
-- Plugin 仍由 `LocalPluginRuntime` 与 `LocalPluginViewFactory` 的实例 MethodChannel 承载业务协议；其宿主已使用共享 `NyxWebHostView`。Kernel 仍保留独立的生产 host 通道及 session lease，亦使用共享 WebView owner。共享底座不等于三类业务协议统一。
+- Plugin 仍由 `LocalPluginRuntime` 与 `LocalPluginViewFactory` 的实例 MethodChannel 承载业务协议；其宿主已使用共享 `NyxWebHostView`。共享底座不等于卡片与插件业务协议统一。
 - `WebHostLifecyclePort`、`WebHostViewportPort`、`WebHostMessagePort` 是可选能力；Android 适配器没有接通的操作仍按既有 unsupported 语义处理。iframe 文档票据、后台脚本票据及 request/document lease 继续承担各自身份和授权职责，当前记录不宣称可移除票据。
 - 最近 P0 执行结果与未通过/超时的既有回归列于 `docs/p0-validation-2026-12-01.md`；该记录更新了历史“四份产物缺失”状态。此后静态收敛移除了 Compatibility 和 Local Documents 的 Android 旧 Flutter MethodChannel 监听；本轮未追加测试、分析、构建、代码生成或设备验收结果。
 
@@ -203,7 +203,7 @@ NyxCard v1 是只读原生状态呈现与受限规则包，不是嵌入式脚本
 - **本地生成与交付阻塞**：四份 Pigeon 产物在工作树存在且有生产消费者，但均未跟踪；本地 P0 字节门禁通过不解决干净检出的基线缺失。当前 CI 配置有 Flutter、Node、Kotlin、Android APK、Pigeon 五个 job，未取得远端执行结果。
 - **已切换**：Compatibility 控制、帧测量、脚本请求与撤销事件使用实例级 Pigeon API/事件流；本地文档继续由 Pigeon 驱动同一 SAF owner。两端不再注册旧 Android MethodChannel 监听。Compatibility WebView 仍可用 JavaScript prompt 承载旧页面握手及兼容业务消息，该协议不属于 Flutter 通道。
 - **插件宿主**：`NyxWebHostView` 已统一 WebView/Profile 所有权，但插件启动、存储、生成及事件由 `LocalPluginRuntime` 与 `LocalPluginViewFactory` 保持独立协议。`ActivityPlatformViews` 包装插件工厂以统一 Activity 脱离时的视图释放；直接改用工厂便捷注册会绕过此跟踪，不作机械合并。
-- **Kernel**：Dart `KernelHostPlatform` 与 Android `KernelHostView` 仍通过专用实例通道承载 `start/send/close/receive/closed` RPC、scope 和 session lease。现有 Pigeon schema 无等价合同；迁移需覆盖双向消息和销毁归还语义。`KernelSessionMount` 当前仅找到声明，未找到生产 widget tree 挂载点。
+- **Kernel**：独立内核宿主已删除，不再有对应通道或 Pigeon 合同。
 - **WebHost 可选端口**：Compatibility 实际消费 lifecycle observer、dispose、viewport 和定向消息；Plugin 消费 viewport 与消息接口，生命周期的 suspend/resume 无原生方法映射，按 unsupported 返回 false。接口实现不代表每个宿主都支持所有可选操作。
 - **iframe 身份**：文档身份与脚本请求各有独立租约，涵盖重挂载撤销、请求结算、超时与迟到回执。当前没有 Pigeon/宿主路径同时保留其消费顺序与撤销语义的替代实现，因此保留这些租约。
 - **NyxCard v1**：无效或不支持的 `rulePack` 产生诊断并停用，同时保留有效 HUD；具体规则触发与动作边界见四层合同。设备级强杀、SAF 中断、renderer、TalkBack、外接键盘、暗色对比及 D2D 验收等待用户授权执行。

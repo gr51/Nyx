@@ -46,8 +46,7 @@ lib/
     chat_resources/                # domain/ + data/ + presentation/：预设、世界书、正则、快捷短语目录与工坊编辑
     plugins/                       # domain/ + data/ + presentation/：插件包校验、授权与安装
     personas/                      # domain/ + data/ + presentation/：人设库、默认人设与工坊编辑
-    tavern_kernel/                 # Nyx 内部脚本宿主 RPC、原生能力协议与适配器
-    tavern_compatibility/          # 酒馆公开 API → Nyx RPC 的独立兼容桥；不持有业务数据
+    tavern_compatibility/          # 酒馆公开 API 兼容桥、原生请求协议与资源/消息映射；不持有业务数据
     memory/、local_assets/
     settings/presentation/          # 明暗主题选择
 android/                            # 唯一平台工程

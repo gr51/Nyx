@@ -1,19 +1,19 @@
-// 定义内部内核 RPC v1 的严格 JSON 边界、错误分类和资源上限。
+// 定义酒馆兼容原生请求的严格 JSON 边界、错误分类和资源上限。
 import 'dart:convert';
 
 import '../../../../core/storage/strict_json.dart';
 
-enum KernelError { denied, stale, invalid, unavailable, limit }
+enum TavernError { denied, stale, invalid, unavailable, limit }
 
-final class KernelFailure implements Exception {
-  const KernelFailure(this.code);
-  final KernelError code;
+final class TavernFailure implements Exception {
+  const TavernFailure(this.code);
+  final TavernError code;
 
   @override
-  String toString() => 'KernelFailure(${code.name}, <redacted>)';
+  String toString() => 'TavernFailure(${code.name}, <redacted>)';
 }
 
-abstract final class KernelProtocol {
+abstract final class TavernProtocol {
   static const abi = 1;
   static const maxBytes = 256 * 1024;
   static const maxPending = 16;
@@ -86,11 +86,11 @@ abstract final class KernelProtocol {
     'generation_ended', 'generation_stopped',
   };
 
-  static Never fail(KernelError code) => throw KernelFailure(code);
+  static Never fail(TavernError code) => throw TavernFailure(code);
 
   static void keys(Map<String, Object?> value, Set<String> expected) {
     if (value.length != expected.length || !expected.every(value.containsKey)) {
-      fail(KernelError.invalid);
+      fail(TavernError.invalid);
     }
   }
 
@@ -101,7 +101,7 @@ abstract final class KernelProtocol {
     void addBytes(int count) {
       bytes += count;
       if (bytes > maxBytes) {
-        fail(KernelError.limit);
+        fail(TavernError.limit);
       }
     }
 
@@ -111,7 +111,7 @@ abstract final class KernelProtocol {
 
     Object? visit(Object? item, int depth) {
       if (++nodes > 16384 || depth > 24) {
-        fail(KernelError.limit);
+        fail(TavernError.limit);
       }
       if (item == null || item is bool) {
         addBytes(item == false ? 5 : 4);
@@ -119,7 +119,7 @@ abstract final class KernelProtocol {
       }
       if (item is num) {
         if (!item.isFinite || item.abs() > 9007199254740991) {
-          fail(KernelError.invalid);
+          fail(TavernError.invalid);
         }
         final normalized = item == item.truncateToDouble() ? item.toInt() : item;
         addBytes(jsonEncode(normalized).length);
@@ -127,61 +127,61 @@ abstract final class KernelProtocol {
       }
       if (item is String) {
         if (item.length > 65536) {
-          fail(KernelError.limit);
+          fail(TavernError.limit);
         }
         addString(item);
         return item;
       }
       if (item is List) {
         if (item.length > 2048) {
-          fail(KernelError.limit);
+          fail(TavernError.limit);
         }
         addBytes(2 + (item.isEmpty ? 0 : item.length - 1));
         return List<Object?>.unmodifiable(item.map((entry) => visit(entry, depth + 1)));
       }
       if (item is Map<String, Object?>) {
         if (item.length > 1024) {
-          fail(KernelError.limit);
+          fail(TavernError.limit);
         }
         addBytes(2 + (item.isEmpty ? 0 : item.length * 2 - 1));
         final result = <String, Object?>{};
         for (final key in item.keys.toList()..sort()) {
           if (key.isEmpty || key.length > 128 ||
               const {'__proto__', 'prototype', 'constructor'}.contains(key)) {
-            fail(KernelError.invalid);
+            fail(TavernError.invalid);
           }
           addString(key);
           result[key] = visit(item[key], depth + 1);
         }
         return Map<String, Object?>.unmodifiable(result);
       }
-      fail(KernelError.invalid);
+      fail(TavernError.invalid);
     }
 
     final result = visit(value, 0);
     if (utf8.encode(jsonEncode(result)).length > maxBytes) {
-      fail(KernelError.limit);
+      fail(TavernError.limit);
     }
     return result;
   }
 
   static Map<String, Object?> object(Object? value) {
     if (value is! Map<String, Object?>) {
-      fail(KernelError.invalid);
+      fail(TavernError.invalid);
     }
     return copyJson(value) as Map<String, Object?>;
   }
 
   static Map<String, Object?> decode(String raw) {
     if (raw.length > maxBytes || utf8.encode(raw).length > maxBytes) {
-      fail(KernelError.limit);
+      fail(TavernError.limit);
     }
     try {
       return object(decodeStrictJsonText(raw, maxDepth: 24, maxNodes: 16384));
-    } on KernelFailure {
+    } on TavernFailure {
       rethrow;
     } catch (_) {
-      fail(KernelError.invalid);
+      fail(TavernError.invalid);
     }
   }
 
@@ -190,31 +190,4 @@ abstract final class KernelProtocol {
   static bool eventName(Object? value) => value is String &&
       (events.contains(value) ||
           (value.startsWith('th:') && token.hasMatch(value.substring(3))));
-}
-
-final class KernelRequest {
-  KernelRequest.decode(String raw) : this._(KernelProtocol.decode(raw));
-
-  KernelRequest._(Map<String, Object?> value)
-    : id = value['id'],
-      frameId = value['frameId'],
-      method = value['method'],
-      revision = value['revision'],
-      opId = value['opId'],
-      params = KernelProtocol.object(value['params']) {
-    KernelProtocol.keys(value, {
-      'abi', 'frameId', 'id', 'method', 'revision', 'opId', 'params',
-    });
-    if (value['abi'] != KernelProtocol.abi ||
-        frameId is! String || !KernelProtocol.token.hasMatch(frameId as String) ||
-        id is! String || !KernelProtocol.token.hasMatch(id as String) ||
-        method is! String || !KernelProtocol.token.hasMatch(method as String) ||
-        !KernelProtocol.revision(revision) ||
-        (opId != null && (opId is! String || !KernelProtocol.token.hasMatch(opId as String)))) {
-      KernelProtocol.fail(KernelError.invalid);
-    }
-  }
-
-  final Object? id, frameId, method, revision, opId;
-  final Map<String, Object?> params;
 }
