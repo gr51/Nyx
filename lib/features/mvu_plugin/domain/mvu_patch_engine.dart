@@ -1,8 +1,8 @@
 // 解析安全子集 MVU 指令，并将不可变补丁与当前选中 Swipe 的变量事务绑定。
 import 'dart:convert';
 
-import '../models/chat_turn.dart';
-import 'variable_values.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/variables/variable_values.dart';
 
 enum MvuPatchKind { set, add, assign, remove }
 

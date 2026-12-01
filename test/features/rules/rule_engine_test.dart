@@ -1,6 +1,7 @@
 // 验证变量模式默认值/钳制/派生计算、6类事件规则求值、提示词贡献排序与预算、版本迁移回滚、静态草稿检测及 SQLite CAS 持久化。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/features/mvu_plugin/domain/mvu_rule_import_interpreter.dart';
 import 'package:nyx/features/rules/data/repositories/sqlite_rule_repository.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/rule_prompt_contribution.dart';
@@ -460,6 +461,15 @@ void main() {
 
   group('RuleImportDetector', () {
     const detector = RuleImportDetector();
+
+    // MVU 的初始变量与 _.set 由第一方插件解释；核心只合并插件给出的声明。
+    setUp(() {
+      RuleImportInterpreters.instance.register(
+        'test-mvu',
+        const MvuUpdateVariableInterpreter(),
+      );
+    });
+    tearDown(() => RuleImportInterpreters.instance.unregister('test-mvu'));
 
     test('extracts [initvar], _.set, and warns on non-translatable JS without execution', () {
       const sample = '''

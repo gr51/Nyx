@@ -21,6 +21,7 @@ import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dar
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 
 import '../../domain/models/smart_import_detection.dart';
+import '../../domain/services/native_status_hud_source.dart';
 import '../../domain/models/smart_import_preview.dart';
 import 'smart_import_detector.dart';
 
@@ -125,7 +126,7 @@ NativeUpgradeDraft? _nativeUpgradeDraft(String name, Map root) {
       if (raw is! String || raw.trim().isEmpty) continue;
       features.add('tavern_status_bar');
       final staticHud = _parseStaticStatusHudSafely(raw) ??
-          _statusHudFromStaticMvuMacros(raw);
+          _statusHudFromSources(raw);
       if (staticHud == null) {
         warnings.add('状态栏包含动态模板或复杂结构，已保留静态迁移提示。');
       } else {
@@ -138,13 +139,11 @@ NativeUpgradeDraft? _nativeUpgradeDraft(String name, Map root) {
       for (final script in regexScripts) {
         if (script is! Map || script['replaceString'] is! String) continue;
         final replacement = script['replaceString'] as String;
-        if (!RegExp(r'get_message_variable::stat_data(?:\.|[.:：])',
-                caseSensitive: false).hasMatch(replacement)) {
-          continue;
-        }
+        final source = _statusHudSourceFor(replacement);
+        if (source == null) continue;
         features.add('tavern_status_bar');
         final staticHud = _parseStaticStatusHudSafely(replacement) ??
-            _statusHudFromStaticMvuMacros(replacement);
+            _statusHudFromSource(source, replacement);
         if (staticHud == null) {
           warnings.add('酒馆正则状态栏包含动态模板或复杂结构，已保留静态迁移提示。');
         } else {
@@ -191,25 +190,30 @@ String _safeId(String value) {
   return normalized.substring(0, normalized.length > 48 ? 48 : normalized.length);
 }
 
-List<NyxCardStatusHudItem>? _statusHudFromStaticMvuMacros(String source) {
-  if (source.length > 8192) return null;
-  final matches = RegExp(
-    r'([^\r\n:：]{1,80})\s*[:：]\s*\{\{get_message_variable::stat_data(?:\.|[.:：])([^{}]+)\}\}',
-    caseSensitive: false,
-  ).allMatches(source);
-  final items = <NyxCardStatusHudItem>[];
-  final seen = <String>{};
-  for (final match in matches) {
-    final label = match[1]!.trim();
-    final path = match[2]!.trim();
-    final key = path.startsWith('stat_data.')
-        ? path.substring('stat_data.'.length) : path;
-    if (label.isEmpty || !NyxCardStatusHudItem.isValidKey(key) ||
-        !seen.add(key)) continue;
-    items.add(NyxCardStatusHudItem(key: key, label: label));
-    if (items.length >= NyxCardNativeBlueprint.maxStatusHudItems) break;
+NativeStatusHudSource? _statusHudSourceFor(String text) {
+  for (final source in NativeStatusHudSources.instance.sources) {
+    if (source.ownsReplacement(text)) return source;
   }
-  return items.isEmpty ? null : items;
+  return null;
+}
+
+List<NyxCardStatusHudItem>? _statusHudFromSources(String text) {
+  for (final source in NativeStatusHudSources.instance.sources) {
+    final items = _statusHudFromSource(source, text);
+    if (items != null) return items;
+  }
+  return null;
+}
+
+List<NyxCardStatusHudItem>? _statusHudFromSource(
+  NativeStatusHudSource source,
+  String text,
+) {
+  try {
+    return source.parse(text);
+  } on Object {
+    return null;
+  }
 }
 
 List<NyxCardStatusHudItem>? _parseStaticStatusHudSafely(String source) {

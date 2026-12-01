@@ -1,11 +1,22 @@
 // 验证 RulesPage 显示变量模式字段、切换规则启用状态及静态导入规则草稿的界面交互。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/mvu_plugin/domain/mvu_rule_import_interpreter.dart';
+import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/variable_schema.dart';
 import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
 
 void main() {
+  // MVU 初始变量由插件解释；这里按插件已启用登记解释器。
+  setUp(() {
+    RuleImportInterpreters.instance.register(
+      'test-mvu',
+      const MvuUpdateVariableInterpreter(),
+    );
+  });
+  tearDown(() => RuleImportInterpreters.instance.unregister('test-mvu'));
+
   testWidgets('displays schema fields, toggles rule, and imports static draft', (
     tester,
   ) async {

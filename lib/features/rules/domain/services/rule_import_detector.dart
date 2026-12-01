@@ -17,6 +17,96 @@ final class RuleImportDetectionResult {
   final List<String> detectedFeatures;
 }
 
+/// 插件识别出的单条变量：初始值、增量或带旧值条件的赋值由核心统一登记。
+final class RuleImportDeclaration {
+  const RuleImportDeclaration({
+    required this.key,
+    required this.value,
+    this.increment = false,
+    this.defaultValue = false,
+    this.oldValue,
+    this.checksOldValue = false,
+  });
+
+  final String key;
+  final Object? value;
+  final bool increment;
+
+  /// 作为变量初值登记，而不是生成赋值规则。
+  final bool defaultValue;
+
+  /// 仅当变量等于该旧值时才赋值。
+  final Object? oldValue;
+  final bool checksOldValue;
+}
+
+/// 插件解释外部更新块的结果：剥离后的剩余文本、变量声明、特性与提示。
+final class RuleImportBlockResult {
+  const RuleImportBlockResult({
+    this.remaining,
+    this.declarations = const [],
+    this.features = const [],
+    this.warnings = const [],
+  });
+
+  /// 插件已剥离自己识别的块；为 null 表示原文不变，核心继续扫描。
+  final String? remaining;
+  final List<RuleImportDeclaration> declarations;
+  final List<String> features;
+  final List<String> warnings;
+}
+
+/// 结构化节点的解释结果；[handled] 为 true 时核心不再按通用世界书条目处理。
+final class RuleImportNodeResult {
+  const RuleImportNodeResult({
+    this.handled = false,
+    this.declarations = const [],
+    this.features = const [],
+    this.warnings = const [],
+  });
+
+  final bool handled;
+  final List<RuleImportDeclaration> declarations;
+  final List<String> features;
+  final List<String> warnings;
+}
+
+/// 外部导入解释器：核心不识别具体标签，只合并插件给出的变量声明。
+abstract interface class RuleImportBlockInterpreter {
+  String get id;
+
+  /// [text] 是否包含本插件负责的指令，供核心跳过通用世界书条目草稿。
+  bool ownsText(String text);
+
+  /// 剥离 [text] 中本插件负责的块，并给出其中的变量声明。
+  RuleImportBlockResult interpret(String text);
+
+  /// 解释结构化元数据节点，例如插件自己的初始变量包装与条目。
+  RuleImportNodeResult interpretNode(
+    Map node, {
+    String? kind,
+    String? label,
+    String? content,
+  });
+}
+
+/// 进程级解释器登记表：内置插件在启动与组合点安装，租约撤销时移除。
+final class RuleImportInterpreters {
+  RuleImportInterpreters._();
+
+  static final instance = RuleImportInterpreters._();
+
+  final _items = <String, RuleImportBlockInterpreter>{};
+
+  List<RuleImportBlockInterpreter> get interpreters =>
+      List.unmodifiable(_items.values);
+
+  void register(String owner, RuleImportBlockInterpreter interpreter) =>
+      _items[owner] = interpreter;
+
+  void unregister(String owner) => _items.remove(owner);
+}
+
 final class RuleImportDetector {
   const RuleImportDetector();
 
@@ -40,7 +130,6 @@ final class RuleImportDetector {
       } else {
         draft.scan(decoded is String ? decoded : text);
       }
-      draft.finish();
       if (draft.features.isEmpty && draft.warnings.isEmpty) {
         draft.warn('未识别到可导入的变量或规则。');
       }
@@ -72,31 +161,11 @@ Object? _decode(String text) {
 }
 
 final class _ImportDraft {
-  static final _initTag = RegExp(
-    r'\[initvar\]|<initvar>',
-    caseSensitive: false,
-  );
-  static final _initBlock = RegExp(
-    r'\[initvar\]([\s\S]*?)\[/initvar\]|<initvar>([\s\S]*?)</initvar>',
-    caseSensitive: false,
-  );
-  static final _updateTag = RegExp(r'<UpdateVariable>', caseSensitive: false);
-  static final _updateBlock = RegExp(
-    r'<UpdateVariable>([\s\S]*?)</UpdateVariable>',
-    caseSensitive: false,
-  );
-  static final _setStart = RegExp(r'_\s*\.\s*set\s*\(');
   static final _dynamic = RegExp(
     r'\b(?:(eval|Function|fetch|setTimeout|setInterval|import|require)\s*\(|'
     r'(XMLHttpRequest|WebSocket|SillyTavern)\b|(window|document)\s*\.)',
   );
-  static final _additionalMvu = RegExp(
-    r'_\s*\.\s*(?:assign|insert|remove|unset|delete|add)\s*\(',
-  );
   static final _simplePath = RegExp(r'^[^\s.\[\]\x00]+(?:\.[^\s.\[\]\x00]+)*$');
-  static final _yamlLine = RegExp(
-    r'^( *)([^\s:#\[\]{}&*!|>][^:]*):(?:[ \t]+(.*)|\s*)$',
-  );
   static const _regexKeys = {'regex', 'regexScripts', 'regex_scripts'};
   static const _scriptKeys = {
     'scripts',
@@ -110,7 +179,6 @@ final class _ImportDraft {
   final warnings = <String>{};
   final features = <String>{};
   final _scanned = <String>{};
-  final _sets = <(String, Object?, Object?)>[];
 
   void warn(String message) {
     if (warnings.length < 40) {
@@ -195,12 +263,29 @@ final class _ImportDraft {
         }
       }
     }
-    final initEntry =
-        content is String && name != null && _initTag.hasMatch(name);
-    if (initEntry) {
-      features.add('mvu_initvar');
-      if (!_initBlock.hasMatch(content)) _initBody(content);
-    } else if (kind == 'entry' && content is String) {
+    // 插件负责的元数据（初始变量、包装键与条目）由解释器处理，核心不再生成通用草稿。
+    var handledEntry = false;
+    for (final interpreter in RuleImportInterpreters.instance.interpreters) {
+      final RuleImportNodeResult result;
+      try {
+        result = interpreter.interpretNode(
+          node,
+          kind: kind,
+          label: name,
+          content: content is String ? content : null,
+        );
+      } on Object {
+        continue;
+      }
+      if (!result.handled) continue;
+      handledEntry = true;
+      _acceptDeclarations(result.declarations);
+      features.addAll(result.features);
+      for (final message in result.warnings) {
+        warn(message);
+      }
+    }
+    if (!handledEntry && kind == 'entry' && content is String) {
       _loreDraft(node, name, content);
     }
 
@@ -221,24 +306,13 @@ final class _ImportDraft {
         } else {
           inspectChild(value, 'helper');
         }
-      } else if ((key == 'initvar' ||
-              (key == 'variables' && kind != 'helper')) &&
-          value is Map) {
-        features.add('initvar_object');
-        _registerFields(value);
       } else if (value is Map || value is List) {
         inspectChild(value, kind == 'script' ? kind : null);
-      } else if (initEntry &&
-          key != 'content' &&
-          key != 'code' &&
-          key != 'script') {
-        continue;
       } else if (value is String &&
           (key == 'content' ||
               key == 'code' ||
               key == 'script' ||
-              _initTag.hasMatch(value) ||
-              _setStart.hasMatch(value))) {
+              _ownsText(value))) {
         scan(value);
       }
     }
@@ -260,8 +334,7 @@ final class _ImportDraft {
 
   void _loreDraft(Map node, String? name, String content) {
     if (content.trim().isEmpty ||
-        _initTag.hasMatch(content) ||
-        _setStart.hasMatch(content) ||
+        _ownsText(content) ||
         _dynamic.hasMatch(content) ||
         content.contains('<%') ||
         content.toLowerCase().contains('<script')) {
@@ -318,120 +391,64 @@ final class _ImportDraft {
 
   void scan(String text) {
     if (text.trim().isEmpty || !_scanned.add(text)) return;
-    for (final match in _initBlock.allMatches(text)) {
-      features.add('mvu_initvar');
-      _initBody(match[1] ?? match[2]!);
+    // 外部指令块由启用的插件解释，核心只合并声明并继续扫描剩余文本。
+    var remaining = text;
+    for (final interpreter in RuleImportInterpreters.instance.interpreters) {
+      final RuleImportBlockResult result;
+      try {
+        result = interpreter.interpret(remaining);
+      } on Object {
+        continue;
+      }
+      remaining = result.remaining ?? remaining;
+      _acceptDeclarations(result.declarations);
+      features.addAll(result.features);
+      for (final message in result.warnings) {
+        warn(message);
+      }
     }
-    for (final match in _updateBlock.allMatches(text)) {
-      features.add('mvu_update_variable');
-      _updateBody(match[1] ?? match[2] ?? '');
-    }
-    final withoutBlocks = text
-        .replaceAll(_initBlock, ' ')
-        .replaceAll(_updateBlock, ' ');
-    if (_updateTag.hasMatch(withoutBlocks)) {
-      features.add('mvu_update_variable');
-      warn('发现没有结束标记的 <UpdateVariable>；仅完整 JSON 更新块可转换。');
-    }
-    final script = withoutBlocks;
-    if (_initTag.hasMatch(script)) {
-      features.add('mvu_initvar');
-      warn('发现没有结束标记的 [initvar]；请提供完整块或世界书条目。');
-    }
-    if (_additionalMvu.hasMatch(script)) {
-      warn('仅支持静态 _.set；其他 MVU 更新命令已跳过。');
-    }
-    if (_dynamic.hasMatch(script)) {
+    if (_dynamic.hasMatch(remaining)) {
       features.add('non_translatable_js');
       warn('检测到动态 JS、网络或页面 API，无法自动迁移。');
     }
-    for (var index = 0; index < script.length;) {
-      final char = script[index];
-      final match =
-          char == '_' &&
-              (index == 0 || !_identifierChar.hasMatch(script[index - 1]))
-          ? _setStart.matchAsPrefix(script, index)
-          : null;
-      if (char == '"' || char == "'" || char == '`') {
-        index = _afterQuote(script, index);
-      } else if (script.startsWith('//', index)) {
-        final end = script.indexOf('\n', index + 2);
-        index = end < 0 ? script.length : end + 1;
-      } else if (script.startsWith('/*', index)) {
-        final end = script.indexOf('*/', index + 2);
-        index = end < 0 ? script.length : end + 2;
-      } else if (match != null) {
-        features.add('mvu_lodash_set');
-        final call = _splitCall(script, match.end);
-        if (call == null) {
-          warn('有 _.set 语句缺少右括号或参数过长，已跳过。');
-          index = match.end;
-        } else {
-          _inspectSet(call.$1);
-          index = call.$2;
-        }
-      } else {
-        index++;
+  }
+
+  void _acceptDeclarations(Iterable<RuleImportDeclaration> declarations) {
+    for (final declaration in declarations) {
+      if (declaration.defaultValue) {
+        _register(declaration.key, _normalizeMacros(declaration.value));
+        continue;
       }
+      _addDeclaredUpdate(
+        declaration.key,
+        declaration.value,
+        increment: declaration.increment,
+        oldValue: declaration.checksOldValue
+            ? declaration.oldValue
+            : _unsupported,
+      );
     }
   }
 
-  void _updateBody(String source) {
-    var body = source.trim();
-    if (body.startsWith('```') && body.endsWith('```')) {
-      final firstLine = body.indexOf('\n');
-      if (firstLine > 0 && firstLine < body.length - 3) {
-        body = body.substring(firstLine + 1, body.length - 3).trim();
-      }
-    }
-    final decoded = _decode(body);
-    if (decoded is! Map) {
-      warn('<UpdateVariable> 只接受 JSON 对象；表达式与脚本内容未执行、未导入。');
-      return;
-    }
-    _inspectDeclaredUpdates(decoded);
-  }
-
-  void _inspectDeclaredUpdates(Map updates, [String prefix = '']) {
-    for (final entry in updates.entries) {
-      if (entry.key is! String) {
-        warn('声明式变量更新包含非文本键，已跳过。');
+  static bool _ownsText(String text) {
+    for (final interpreter in RuleImportInterpreters.instance.interpreters) {
+      try {
+        if (interpreter.ownsText(text)) return true;
+      } on Object {
         continue;
       }
-      var key = entry.key as String;
-      if (prefix.isEmpty &&
-          const {'stat_data', 'variables', 'mvu_data'}.contains(key)) {
-        if (entry.value is Map) _inspectDeclaredUpdates(entry.value as Map);
-        continue;
-      }
-      key = prefix.isEmpty ? key : '$prefix.$key';
-      final value = entry.value;
-      if (value is Map && value.length == 1 && value.keys.single is String) {
-        final operation = value.keys.single as String;
-        final operand = value[operation];
-        if (const {'\$set', 'set'}.contains(operation)) {
-          _addDeclaredUpdate(key, operand, increment: false);
-          continue;
-        }
-        if (const {'\$add', '\$increment', '\$增量'}.contains(operation)) {
-          _addDeclaredUpdate(key, operand, increment: true);
-          continue;
-        }
-        warn('变量 `$key` 使用不支持的更新操作 `$operation`，已跳过。');
-        continue;
-      }
-      _addDeclaredUpdate(key, value, increment: false);
     }
+    return false;
   }
 
   void _addDeclaredUpdate(
     String key,
     Object? value, {
     required bool increment,
+    Object? oldValue = _unsupported,
   }) {
-    final safeKey = key.startsWith('stat_data.')
-        ? key.substring('stat_data.'.length)
-        : key;
+    // 插件已在声明阶段去掉自己的根包装，核心只校验路径。
+    final safeKey = key;
     if (safeKey.isEmpty ||
         safeKey.length > 160 ||
         !_simplePath.hasMatch(safeKey)) {
@@ -463,13 +480,31 @@ final class _ImportDraft {
       warn('变量 `$safeKey` 的更新与已有模式不兼容，已跳过。');
       return;
     }
+    Object? safeOldValue;
+    if (!identical(oldValue, _unsupported)) {
+      try {
+        safeOldValue = freezeRuleValue(_normalizeMacros(oldValue));
+      } on FormatException {
+        warn('声明式变量更新的旧值过深或不是有限 JSON 数据，已跳过。');
+        return;
+      }
+    }
     if (field == null) _register(safeKey, safeValue, isDefault: false);
     _addRule(
       kind: 'update',
       identity:
-          '$safeKey\u0000${increment ? 'increment:${parseRuleNumber(safeValue)}' : jsonEncode(safeValue)}',
+          '$safeKey\u0000${increment ? 'increment:${parseRuleNumber(safeValue)}' : jsonEncode(safeValue)}'
+          '${identical(oldValue, _unsupported) ? '' : ' ${jsonEncode(safeOldValue)}'}',
       name: increment ? '变量增量：${_short(safeKey)}' : '更新变量：${_short(safeKey)}',
       trigger: RuleTriggerEvent.afterReply,
+      conditions: [
+        if (!identical(oldValue, _unsupported))
+          RuleCondition(
+            path: 'variables.$safeKey',
+            operator: RuleConditionOperator.eq,
+            value: safeOldValue,
+          ),
+      ],
       actions: [
         if (increment)
           RuleAction.incrementVariable(
@@ -480,159 +515,6 @@ final class _ImportDraft {
           RuleAction.setVariable(key: safeKey, value: safeValue),
       ],
     );
-  }
-
-  static final _identifierChar = RegExp(r'[A-Za-z0-9_$.]');
-
-  void _inspectSet(List<String> args) {
-    final offset =
-        args.length == 3 &&
-            const {'stat_data', 'variables', 'mvu_data'}.contains(args.first)
-        ? 1
-        : 0;
-    final checksOldValue = offset == 0 && args.length == 3;
-    if (args.length != offset + 2 && !checksOldValue) {
-      warn('有 _.set 使用动态对象或不支持的参数，已跳过。');
-      return;
-    }
-    final path = _literal(args[offset]);
-    final value = _literal(args.last);
-    final oldValue = checksOldValue ? _literal(args[1]) : _unsupported;
-    if (path is! String ||
-        path.length > 160 ||
-        !_simplePath.hasMatch(path) ||
-        identical(value, _unsupported) ||
-        (checksOldValue && identical(oldValue, _unsupported))) {
-      warn('有 _.set 使用动态表达式或非点分隔路径，已跳过。');
-      return;
-    }
-    final key = offset == 1 && path.startsWith('stat_data.')
-        ? path.substring('stat_data.'.length)
-        : path;
-    if (_sets.length >= _limit) {
-      warn('发现过多 _.set 调用，超出的调用已跳过。');
-      return;
-    }
-    _sets.add((key, value, oldValue));
-  }
-
-  void finish() {
-    for (final (key, value, oldValue) in _sets) {
-      Object? safeValue;
-      Object? safeOldValue;
-      try {
-        safeValue = _keepDescription(key, freezeRuleValue(_normalizeMacros(value)));
-        if (!identical(oldValue, _unsupported)) {
-          safeOldValue = freezeRuleValue(_normalizeMacros(oldValue));
-        }
-      } on FormatException {
-        warn('有 _.set 的值过深或不是有限 JSON 数据，已跳过。');
-        continue;
-      }
-      final parts = key.split('.');
-      final exact = fields[key];
-      final root = fields[parts.first];
-      if (exact != null && !exact.acceptsValue(safeValue)) {
-        warn('有 _.set 的值与已有变量类型不符，已跳过。');
-        continue;
-      }
-      if (exact == null && parts.length > 1 && root != null) {
-        if (root.type != VariableValueType.object) {
-          warn('有 _.set 的路径穿过了非对象变量，已跳过。');
-          continue;
-        }
-        Object? next = root.defaultValue;
-        var compatible = true;
-        for (final part in parts.skip(1).take(parts.length - 2)) {
-          next = next is Map ? next[part] : null;
-          if (next != null && next is! Map) {
-            compatible = false;
-            break;
-          }
-        }
-        if (!compatible) {
-          warn('有 _.set 的路径穿过了数组或标量，原路径未转换。');
-          continue;
-        }
-      } else if (exact == null) {
-        _register(key, safeValue, isDefault: false);
-      }
-      _addRule(
-        kind: 'set',
-        identity:
-            '$key\u0000${identical(oldValue, _unsupported) ? 'any' : jsonEncode(safeOldValue)}\u0000${jsonEncode(safeValue)}',
-        name: '设置变量：${_short(key)}',
-        trigger: RuleTriggerEvent.afterReply,
-        conditions: [
-          if (!identical(oldValue, _unsupported))
-            RuleCondition(
-              path: 'variables.$key',
-              operator: RuleConditionOperator.eq,
-              value: safeOldValue,
-            ),
-        ],
-        actions: [RuleAction.setVariable(key: key, value: safeValue)],
-      );
-    }
-    if (rules.values.any((rule) => rule.id.startsWith('imported_set_'))) {
-      warn('_.set 草稿只保留字面量赋值和可确认的旧值条件，原脚本的事件、MVU 包装值及其他条件需要手动复核。');
-    }
-  }
-
-  void _initBody(String source) {
-    var body = source.trim();
-    if (body.startsWith('```') && body.endsWith('```')) {
-      final firstLine = body.indexOf('\n');
-      if (firstLine > 0 && firstLine < body.length - 3) {
-        body = body.substring(firstLine + 1, body.length - 3).trim();
-      }
-    }
-    final decoded = _decode(body);
-    if (decoded is Map) {
-      _registerFields(decoded);
-      return;
-    }
-    // 以 `{` 开头的正文只按 JSON 读；按行退回 YAML 会拆出损坏的变量树。
-    if (body.startsWith('{')) {
-      warn('[initvar] 的 JSON 正文无法解析，请检查括号和逗号。');
-      return;
-    }
-    final yaml = _simpleYaml(body);
-    if (yaml != null && yaml.isNotEmpty) {
-      _registerFields(yaml);
-    } else {
-      warn('无法读取 [initvar]。支持 JSON 对象及简单 YAML 映射；请将复杂 YAML 转成 JSON。');
-    }
-  }
-
-  void _registerFields(Map values) {
-    if (_isLineSplitJson(values)) {
-      features.add('mvu_corrupted_tree');
-      warn('发现旧版把 JSON 按行误拆的损坏变量树，已忽略；变量以 [initvar] 原文为准。');
-      return;
-    }
-    final clean = _normalizeMacros(_stripMeta(values)) as Map;
-    for (final entry in clean.entries) {
-      if (entry.key is String) _register(entry.key as String, entry.value);
-    }
-  }
-
-  /// 旧版按行拆 JSON 的树：键全部带引号，且有值是孤立的 `{` 或 `[`。
-  static bool _isLineSplitJson(Map values) =>
-      values.isNotEmpty &&
-      values.keys.every((key) => key is String && key.startsWith('"')) &&
-      values.values.any((value) => value == '{' || value == '[');
-
-  /// 递归剥除 MVU 的 `$meta` 元数据键。
-  static Object? _stripMeta(Object? node) {
-    if (node is Map) {
-      return {
-        for (final entry in node.entries)
-          if (entry.key != r'$meta') entry.key: _stripMeta(entry.value),
-      };
-    }
-    if (node is List) return [for (final item in node) _stripMeta(item)];
-    return node;
   }
 
   static final _angleMacro = RegExp(r'<\s*(user|char|bot)\s*>', caseSensitive: false);
@@ -757,131 +639,4 @@ final class _ImportDraft {
   static String _short(String text) => text.runes.length <= 100
       ? text
       : '${String.fromCharCodes(text.runes.take(100))}…';
-
-  static int _afterQuote(String text, int index) {
-    final quote = text[index++];
-    while (index < text.length) {
-      final char = text[index++];
-      if (char == quote) return index;
-      if (char == '\\' && index < text.length) index++;
-    }
-    return index;
-  }
-
-  static (List<String>, int)? _splitCall(String text, int start) {
-    final args = <String>[];
-    final stack = <String>[')'];
-    var argStart = start;
-    for (
-      var index = start;
-      index < text.length && index - start <= 8192;
-      index++
-    ) {
-      final char = text[index];
-      if (char == '"' || char == "'" || char == '`') {
-        index = _afterQuote(text, index) - 1;
-      } else if (char == '(' || char == '[' || char == '{') {
-        stack.add(switch (char) {
-          '(' => ')',
-          '[' => ']',
-          _ => '}',
-        });
-      } else if (char == ')' || char == ']' || char == '}') {
-        if (stack.removeLast() != char) return null;
-        if (stack.isEmpty) {
-          args.add(text.substring(argStart, index).trim());
-          return (args, index + 1);
-        }
-      } else if (char == ',' && stack.length == 1) {
-        args.add(text.substring(argStart, index).trim());
-        argStart = index + 1;
-      }
-    }
-    return null;
-  }
-
-  static Object? _literal(String raw) {
-    final value = _decode(raw);
-    if (!identical(value, _unsupported)) return value;
-    if (raw.length < 2 || !raw.startsWith("'") || !raw.endsWith("'")) {
-      return _unsupported;
-    }
-    final buffer = StringBuffer();
-    for (var i = 1; i < raw.length - 1; i++) {
-      final ch = raw[i];
-      if (ch == "'" || ch == '\n' || ch == '\r') return _unsupported;
-      if (ch != '\\') {
-        buffer.write(ch);
-        continue;
-      }
-      if (++i >= raw.length - 1) return _unsupported;
-      final escape = switch (raw[i]) {
-        "'" || '"' || '\\' => raw[i],
-        'n' => '\n',
-        'r' => '\r',
-        't' => '\t',
-        _ => null,
-      };
-      if (escape == null) return _unsupported;
-      buffer.write(escape);
-    }
-    return buffer.toString();
-  }
-
-  static Map<String, Object?>? _simpleYaml(String body) {
-    final root = <String, Object?>{};
-    final stack = <({int indent, Map<String, Object?> map})>[];
-    Map<String, Object?>? pending;
-    for (final raw in body.split('\n')) {
-      final line = raw.trimRight();
-      if (line.isEmpty || line.trimLeft().startsWith('#')) continue;
-      final match = _yamlLine.firstMatch(line);
-      if (match == null) return null;
-      final indent = match[1]!.length;
-      if (stack.isEmpty) {
-        stack.add((indent: indent, map: root));
-      } else if (indent > stack.last.indent) {
-        if (pending == null || stack.length >= 32) return null;
-        stack.add((indent: indent, map: pending));
-      } else {
-        while (stack.isNotEmpty && indent < stack.last.indent) {
-          stack.removeLast();
-        }
-        if (stack.isEmpty || indent != stack.last.indent) return null;
-      }
-      final rawKey = match[2]!.trim();
-      final parsedKey = _literal(rawKey);
-      final key = parsedKey is String ? parsedKey : rawKey;
-      if (key.isEmpty || stack.last.map.containsKey(key)) return null;
-      final value = _stripYamlComment(match[3] ?? '').trim();
-      if (value.isEmpty) {
-        pending = <String, Object?>{};
-        stack.last.map[key] = pending;
-      } else {
-        pending = null;
-        final parsed = _literal(value);
-        if (!identical(parsed, _unsupported)) {
-          stack.last.map[key] = parsed;
-        } else if (RegExp(r'''^[^\s\[\]{}&*!|>"'`%@]|^$''').hasMatch(value) &&
-            !value.contains(': ')) {
-          stack.last.map[key] = value;
-        } else {
-          return null;
-        }
-      }
-    }
-    return root;
-  }
-
-  static String _stripYamlComment(String value) {
-    for (var index = 0; index < value.length; index++) {
-      if (value[index] == '"' || value[index] == "'") {
-        index = _afterQuote(value, index) - 1;
-      } else if (value[index] == '#' &&
-          (index == 0 || value[index - 1] == ' ')) {
-        return value.substring(0, index);
-      }
-    }
-    return value;
-  }
 }

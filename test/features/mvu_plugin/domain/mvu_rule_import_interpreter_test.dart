@@ -1,9 +1,45 @@
-// 验证 MVU 导入：剥除 $meta、保留二元组说明、统一尖括号宏、拒绝按行误拆的 JSON。
+// 验证 MVU 导入解释器：初始变量、声明式更新与 _.set 只在插件登记后参与规则导入。
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nyx/features/mvu_plugin/domain/mvu_rule_import_interpreter.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 
 void main() {
   const detector = RuleImportDetector();
+  const interpreter = MvuUpdateVariableInterpreter();
+
+  setUpAll(() {
+    RuleImportInterpreters.instance.register('test-mvu', interpreter);
+  });
+  tearDownAll(() {
+    RuleImportInterpreters.instance.unregister('test-mvu');
+  });
+
+  test('未登记解释器时核心不识别 MVU 标签', () {
+    RuleImportInterpreters.instance.unregister('test-mvu');
+    addTearDown(() {
+      RuleImportInterpreters.instance.register('test-mvu', interpreter);
+    });
+    final result = detector.detectFromText(
+      '[initvar]{"好感度": 10}[/initvar]\n'
+      '<UpdateVariable>{"好感度": {"\$add": 5}}</UpdateVariable>',
+    );
+    expect(result.draftPack.variableSchema.fields, isEmpty);
+    expect(result.detectedFeatures, isNot(contains('mvu_initvar')));
+    expect(result.detectedFeatures, isNot(contains('mvu_update_variable')));
+  });
+
+  test('声明式更新转成赋值与增量规则', () {
+    final result = detector.detectFromText(
+      '<UpdateVariable>{"好感度": {"\$add": 5}, "hp": 7, '
+      '"角色": "<char>"}</UpdateVariable>',
+    );
+    expect(result.detectedFeatures, contains('mvu_update_variable'));
+    final targets = [
+      for (final rule in result.draftPack.rules)
+        for (final action in rule.actions) action.target,
+    ];
+    expect(targets, containsAll(['好感度', 'hp', '角色']));
+  });
 
   Map<String, Object?> defaults(String text) => {
     for (final field in detector.detectFromText(text).draftPack.variableSchema.fields)

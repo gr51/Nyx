@@ -1,10 +1,10 @@
 // 从会话基础变量和已授权的选中回复重放 MVU，缓存历史前缀和尾轮投影。
-import '../models/chat_message_visibility.dart';
-import '../models/chat_reply.dart';
-import '../models/chat_session_failure.dart';
-import '../models/chat_turn.dart';
+import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
+import 'package:nyx/features/stories/domain/models/chat_reply.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
+import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'mvu_patch_engine.dart';
-import 'variable_values.dart';
+import 'package:nyx/features/stories/domain/variables/variable_values.dart';
 
 /// 每个会话单独持有一个实例。投影不会把派生变量写回基础变量。
 final class ChatMvuState {
