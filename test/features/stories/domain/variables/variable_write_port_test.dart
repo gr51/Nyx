@@ -1,10 +1,10 @@
 // 验证宿主签发的结构化操作身份、镜像到 owner 的修订号映射和旧身份拒绝。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
-import 'package:nyx/features/stories/domain/variables/variable_write_port.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
+import 'package:nyx/features/stories/domain/services/variable_write_port.dart';
 
 void main() {
   final address = VariableAddress.chat('chat');

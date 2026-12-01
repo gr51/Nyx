@@ -2,7 +2,7 @@
 import 'dart:convert';
 
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 enum MvuPatchKind { set, add, assign, remove }
 

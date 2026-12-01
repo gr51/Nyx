@@ -2,11 +2,11 @@
 import 'dart:typed_data';
 
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/global_variable_repository.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_document_owner.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_write_port.dart';
+import '../../domain/repositories/global_variable_repository.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/services/variable_document_owner.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/services/variable_write_port.dart';
 import '../services/global_variable_document.dart';
 import '../services/global_variable_mapper.dart';
 import '../services/variable_file_store.dart';

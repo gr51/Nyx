@@ -12,7 +12,7 @@ import 'package:nyx/features/plugins/domain/repositories/plugin_package_reposito
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_runtime_panel.dart';
 
-import '../../application/chat_plugin_generation_operation.dart';
+import '../../domain/use_cases/chat_plugin_generation_operation.dart';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_plugin_grant.dart';

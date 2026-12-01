@@ -1,7 +1,7 @@
 // 声明全局变量权威加载、原子写入和有界日志压缩能力。
-import 'variable_document_owner.dart';
-import 'variable_snapshot.dart';
-import 'variable_write_port.dart';
+import '../services/variable_document_owner.dart';
+import '../models/variable_snapshot.dart';
+import '../services/variable_write_port.dart';
 
 abstract interface class GlobalVariableRepository implements VariableWritePort {
   Future<VariableSnapshot> load();

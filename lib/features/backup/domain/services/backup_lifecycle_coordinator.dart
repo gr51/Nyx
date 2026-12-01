@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 
-import '../../domain/backup_repository.dart';
+import '../backup_repository.dart';
 
 typedef BackupLifecycleAction = Future<void> Function();
 

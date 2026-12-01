@@ -12,7 +12,7 @@ import 'package:nyx/features/chat_resources/domain/services/regex_rewriter.dart'
 import '../../domain/models/chat_message_stream.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_turn.dart';
-import '../../domain/variables/reply_variable_projection.dart';
+import '../../domain/services/reply_variable_projection.dart';
 
 /// One message as the conversation holds it. A reply still being written is
 /// not [settled]: the rules that rewrite it for keeping have yet to run.

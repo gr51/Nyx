@@ -8,7 +8,7 @@ import 'package:nyx/features/backup/domain/backup_preview.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/backup/domain/backup_section.dart';
 import 'package:nyx/features/backup/domain/backup_usage.dart';
-import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
+import 'package:nyx/features/backup/domain/services/backup_lifecycle_coordinator.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 
 final class _Repository implements BackupRepository {

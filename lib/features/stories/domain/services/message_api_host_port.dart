@@ -1,6 +1,6 @@
 // 声明消息流的可信上下文、投影重建和 v20 原子持久化窄接口，不实现会话存储。
-import '../../models/chat_message_record.dart';
-import '../../models/chat_message_stream.dart';
+import '../models/chat_message_record.dart';
+import '../models/chat_message_stream.dart';
 import 'message_api_failure.dart';
 import 'message_api_view_source.dart';
 

@@ -3,7 +3,7 @@ import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
 
 import 'variable_address.dart';
-import 'variable_macro_resolver.dart';
+import '../services/variable_macro_resolver.dart';
 import 'variable_snapshot.dart';
 import 'variable_values.dart';
 

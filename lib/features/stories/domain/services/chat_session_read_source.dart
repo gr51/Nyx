@@ -1,6 +1,6 @@
 // 对外提供当前会话的可撤销只读租约，隐藏可变会话和页面状态实现。
 import '../models/chat_session_snapshot.dart';
-import '../variables/variable_snapshot.dart';
+import '../models/variable_snapshot.dart';
 
 abstract interface class ChatSessionReadSource {
   void addListener(void Function() listener);

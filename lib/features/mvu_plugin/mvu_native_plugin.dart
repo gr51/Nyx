@@ -5,7 +5,7 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:nyx/features/smart_import/domain/services/native_status_hud_source.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 import 'domain/mvu_plugin_ids.dart';
 import 'domain/mvu_reply_projection.dart';

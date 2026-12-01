@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
-import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
+import 'package:nyx/features/backup/domain/services/backup_lifecycle_coordinator.dart';
 
 final class _Owner implements BackupWriterLifecycleOwner {
   _Owner(this.events);

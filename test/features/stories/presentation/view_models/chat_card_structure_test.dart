@@ -13,7 +13,7 @@ import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/domain/services/chat_card_structural_plan.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_failure.dart';
+import 'package:nyx/features/stories/domain/services/message_api_failure.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';

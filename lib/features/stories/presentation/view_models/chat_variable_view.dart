@@ -2,9 +2,9 @@
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_values.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/models/variable_values.dart';
 import 'chat_display_text.dart';
 import 'chat_shared_variable_reader.dart';
 

@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../../../../core/storage/strict_json.dart';
-import '../../../stories/domain/variables/variable_values.dart';
+import '../../../stories/domain/models/variable_values.dart';
 import 'plugin_package.dart';
 
 /// Stage 5 原生插件可注册的 Flutter UI 宿主槽位。

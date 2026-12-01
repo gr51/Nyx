@@ -71,7 +71,7 @@ import 'package:nyx/features/stories/domain/repositories/chat_session_repository
 import 'package:nyx/features/stories/domain/repositories/chat_transfer_repository.dart';
 import 'package:nyx/features/stories/domain/services/chat_worldbook_tokenizer_provider.dart';
 import 'package:nyx/features/stories/domain/repositories/readable_transcript_exporter.dart';
-import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/global_variable_repository.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';

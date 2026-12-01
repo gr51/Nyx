@@ -1,7 +1,7 @@
 // 定义按表值比较的会话变量切片，避免无关的会话修订触发订阅更新。
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_values.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/models/variable_values.dart';
 
 final class ChatVariableState {
   ChatVariableState({required this.sessionId, required VariableSnapshot? snapshot})

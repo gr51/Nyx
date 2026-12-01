@@ -2,9 +2,9 @@
 import '../models/chat_message_record.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_message_visibility.dart';
-import 'message_api/message_api_failure.dart';
-import 'message_api/message_api_host_port.dart';
-import 'message_api/message_api_query.dart';
+import 'message_api_failure.dart';
+import 'message_api_host_port.dart';
+import 'message_api_query.dart';
 
 /// 只规划结构变更。新记录留在规范流，不自动绑定为开场或伪造生成回合。
 final class ChatCardStructuralPlan implements MessageApiProjectionPort {

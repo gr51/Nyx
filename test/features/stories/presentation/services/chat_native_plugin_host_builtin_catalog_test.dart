@@ -16,12 +16,12 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
-import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/repositories/global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 import 'package:nyx/features/tavern_format_plugin/domain/tavern_format_plugin_ids.dart';
 import 'package:nyx/features/tables/domain/models/table_schema.dart';
 

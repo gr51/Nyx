@@ -2,7 +2,7 @@
 import 'dart:async';
 
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 import '../repositories/memory_repository.dart';
 import 'memory_recall_injector.dart';

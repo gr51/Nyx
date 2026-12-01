@@ -3,7 +3,7 @@ import 'dart:async';
 
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 import '../models/memory_vector_chunk.dart';
 import '../models/memory_vector_settings.dart';

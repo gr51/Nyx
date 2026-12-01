@@ -1,6 +1,6 @@
 // 把 MVU 的会话投影与指令块剥离适配成核心的回复变量投影挂载点。
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 import 'chat_mvu_state.dart';
 import 'mvu_patch_engine.dart';

@@ -1,5 +1,5 @@
 // 定义持久变量的作用域与稳定地址，将消息变量精确隔离到聊天、消息和 swipe。
-import '../models/chat_session_failure.dart';
+import 'chat_session_failure.dart';
 
 enum VariableScope { global, character, chat, message }
 

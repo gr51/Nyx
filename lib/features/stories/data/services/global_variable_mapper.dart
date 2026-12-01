@@ -6,10 +6,10 @@ import 'package:crypto/crypto.dart';
 
 import '../../../chat_resources/data/services/bounded_resource_json.dart';
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_values.dart';
-import '../../domain/variables/variable_write_port.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/models/variable_values.dart';
+import '../../domain/services/variable_write_port.dart';
 import 'global_variable_document.dart';
 import 'variable_file_store.dart';
 import 'variable_operation_digest.dart';

@@ -1,7 +1,7 @@
 // 定义当前数组位置的消息查询、负索引和闭区间，不向调用者暴露稳定身份。
-import '../../models/chat_message.dart';
-import '../../models/chat_message_record.dart';
-import '../../models/chat_message_stream.dart';
+import '../models/chat_message.dart';
+import '../models/chat_message_record.dart';
+import '../models/chat_message_stream.dart';
 import 'message_api_failure.dart';
 import 'message_api_view_source.dart';
 

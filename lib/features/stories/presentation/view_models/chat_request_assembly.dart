@@ -9,7 +9,7 @@ import '../../domain/models/chat_session.dart';
 import '../../domain/services/chat_prompt_dry_run.dart';
 import '../../domain/services/chat_prompt_parts.dart';
 import '../../domain/services/chat_turn_planner.dart';
-import '../../domain/variables/chat_prompt_variables.dart';
+import '../../domain/models/chat_prompt_variables.dart';
 
 /// An explicit session override takes precedence over preset and model defaults.
 int? resolveEffectiveContextTokens({

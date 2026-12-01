@@ -5,7 +5,7 @@ import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/backup/data/repositories/local_backup_repository.dart';
 import 'package:nyx/features/backup/data/services/backup_write_barrier.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
-import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
+import 'package:nyx/features/backup/domain/services/backup_lifecycle_coordinator.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/model_settings/data/services/generation_connection_tester.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_tester.dart';

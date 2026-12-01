@@ -3,10 +3,10 @@ import 'dart:typed_data';
 
 import '../../../stories/data/services/variable_operation_digest.dart';
 import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/variables/variable_address.dart';
-import '../../../stories/domain/variables/variable_document_owner.dart';
-import '../../../stories/domain/variables/variable_snapshot.dart';
-import '../../../stories/domain/variables/variable_write_port.dart';
+import '../../../stories/domain/models/variable_address.dart';
+import '../../../stories/domain/services/variable_document_owner.dart';
+import '../../../stories/domain/models/variable_snapshot.dart';
+import '../../../stories/domain/services/variable_write_port.dart';
 import 'character_variable_document.dart';
 
 /// The repository owns availability checks, the per-character queue and atomic

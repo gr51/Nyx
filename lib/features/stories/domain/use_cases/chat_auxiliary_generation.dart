@@ -3,16 +3,16 @@ import 'dart:async';
 
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 
-import '../domain/models/chat_auxiliary_generation_input.dart';
-import '../domain/models/chat_failure.dart';
-import '../domain/models/chat_generation_event.dart';
-import '../domain/models/chat_generation_request.dart';
-import '../domain/models/chat_generation_signal.dart';
-import '../domain/models/chat_message.dart';
-import '../domain/repositories/chat_generation_repository.dart';
-import '../domain/services/chat_generation_prompt_planner.dart';
-import '../domain/services/chat_generation_service.dart';
-import '../domain/services/chat_usage_purpose.dart';
+import '../models/chat_auxiliary_generation_input.dart';
+import '../models/chat_failure.dart';
+import '../models/chat_generation_event.dart';
+import '../models/chat_generation_request.dart';
+import '../models/chat_generation_signal.dart';
+import '../models/chat_message.dart';
+import '../repositories/chat_generation_repository.dart';
+import '../services/chat_generation_prompt_planner.dart';
+import '../services/chat_generation_service.dart';
+import '../services/chat_usage_purpose.dart';
 
 /// 只接受会话 owner 提供的类型化输入和授权回调，不持有会话或可调用的 RPC。
 final class ChatAuxiliaryGeneration {

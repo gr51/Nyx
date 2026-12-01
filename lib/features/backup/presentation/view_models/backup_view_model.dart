@@ -8,7 +8,7 @@ import '../../domain/backup_repository.dart';
 import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
 import '../../domain/restore_diagnosis.dart';
-import '../services/backup_lifecycle_coordinator.dart';
+import '../../domain/services/backup_lifecycle_coordinator.dart';
 
 enum BackupPhase {
   idle,

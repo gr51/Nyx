@@ -1,9 +1,9 @@
 // 保存全局变量检查点、待回放记录和有界幂等回执，压缩不改变逻辑修订号。
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_values.dart';
-import '../../domain/variables/variable_write_port.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/models/variable_values.dart';
+import '../../domain/services/variable_write_port.dart';
 import 'variable_operation_digest.dart';
 
 final class VariableReceipt {

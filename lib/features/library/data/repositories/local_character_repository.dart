@@ -10,8 +10,8 @@ import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../../stories/domain/models/chat_session_failure.dart';
-import '../../../stories/domain/variables/variable_document_owner.dart';
-import '../../../stories/domain/variables/variable_snapshot.dart';
+import '../../../stories/domain/services/variable_document_owner.dart';
+import '../../../stories/domain/models/variable_snapshot.dart';
 import '../services/character_variable_document.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';

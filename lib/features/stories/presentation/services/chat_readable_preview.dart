@@ -2,7 +2,7 @@
 import 'package:nyx/core/platform/compatibility/compatibility_failure.dart';
 import 'package:nyx/core/platform/compatibility/frontend_document_detector.dart';
 
-import '../../domain/variables/reply_variable_projection.dart';
+import '../../domain/services/reply_variable_projection.dart';
 
 const embeddedCardText = '内嵌卡片 · 可在消息菜单查看原文';
 

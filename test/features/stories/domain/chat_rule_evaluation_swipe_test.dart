@@ -14,10 +14,10 @@ import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/mvu_plugin/domain/mvu_reply_projection.dart';
 import 'package:nyx/features/stories/domain/services/chat_rule_evaluation.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 final _rpg = RulePresetTemplates.all
     .singleWhere((item) => item.id == 'preset_rpg_status')

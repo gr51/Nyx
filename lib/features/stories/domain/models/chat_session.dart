@@ -17,7 +17,7 @@ import '../services/chat_budget_assembler.dart';
 import '../services/chat_opening_origin.dart';
 import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
-import '../variables/reply_variable_projection.dart';
+import '../services/reply_variable_projection.dart';
 import 'chat_appearance_overrides.dart';
 import 'chat_auto_summary.dart';
 import 'chat_character_overrides.dart';

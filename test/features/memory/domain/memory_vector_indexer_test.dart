@@ -8,7 +8,7 @@ import 'package:nyx/features/memory/domain/models/memory_vector_settings.dart';
 import 'package:nyx/features/memory/domain/services/memory_vector_indexer.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 import '../support/memory_vector_fixtures.dart';
 

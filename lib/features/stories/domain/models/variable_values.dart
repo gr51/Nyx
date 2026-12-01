@@ -1,7 +1,7 @@
 // 校验并冻结有界的变量值树，拒绝循环、非有限数值和非 JSON 值，避免输入泄漏。
 import 'dart:convert';
 
-import '../models/chat_session_failure.dart';
+import 'chat_session_failure.dart';
 
 final class VariableValues {
   factory VariableValues(Map<String, Object?> values) {

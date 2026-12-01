@@ -2,9 +2,9 @@
 import 'dart:math';
 
 import '../models/chat_session_failure.dart';
-import 'variable_address.dart';
-import 'variable_snapshot.dart';
-import 'variable_values.dart';
+import '../models/variable_address.dart';
+import '../models/variable_snapshot.dart';
+import '../models/variable_values.dart';
 
 /// Identity restoration is for trusted persistence/transport adapters only.
 /// Untrusted APIs accept addresses/values and ask VariableStore to issue IDs;

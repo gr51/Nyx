@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 
 import '../extensions/nyx_plugin_extensions.dart';

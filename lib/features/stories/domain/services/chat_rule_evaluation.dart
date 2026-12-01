@@ -13,9 +13,9 @@ import '../models/chat_message_stream.dart';
 import '../models/chat_message_visibility.dart';
 import '../models/chat_session.dart';
 import '../models/chat_turn.dart';
-import '../variables/variable_address.dart';
-import '../variables/variable_snapshot.dart';
-import '../variables/variable_values.dart';
+import '../models/variable_address.dart';
+import '../models/variable_snapshot.dart';
+import '../models/variable_values.dart';
 import 'chat_prompt_parts.dart';
 
 final class ChatRuleEvaluation {

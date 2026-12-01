@@ -5,7 +5,7 @@ import 'package:nyx/features/mvu_plugin/domain/mvu_patch_engine.dart';
 import 'package:nyx/features/mvu_plugin/domain/mvu_reply_projection.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
-import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/stories/domain/services/reply_variable_projection.dart';
 
 void main() {
   group('MVU 投影', () {

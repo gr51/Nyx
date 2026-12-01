@@ -16,11 +16,11 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
-import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_document_owner.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
-import 'package:nyx/features/stories/domain/variables/variable_write_port.dart';
+import 'package:nyx/features/stories/domain/repositories/global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/services/variable_document_owner.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/services/variable_write_port.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
 import '../../../../support/memory_chat_generation_repository.dart';

@@ -28,7 +28,7 @@ import '../models/chat_session.dart';
 import '../models/chat_turn.dart';
 import '../repositories/chat_generation_repository.dart';
 import 'chat_worldbook_tokenizer_provider.dart';
-import '../variables/reply_variable_projection.dart';
+import 'reply_variable_projection.dart';
 import 'chat_generation_prompt_planner.dart';
 import 'chat_generation_service.dart';
 import 'chat_request_byte_estimator.dart';

@@ -35,8 +35,8 @@ import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
-import '../../domain/variables/session_variable_writer.dart';
-import '../../domain/variables/variable_values.dart';
+import '../../domain/services/session_variable_writer.dart';
+import '../../domain/models/variable_values.dart';
 import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_view_model.dart';
 

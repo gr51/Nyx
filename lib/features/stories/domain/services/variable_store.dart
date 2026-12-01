@@ -3,13 +3,13 @@ import 'dart:async';
 
 import '../models/chat_session_failure.dart';
 import 'runtime_variable_port.dart';
-import 'variable_address.dart';
-import 'variable_snapshot.dart';
-import 'variable_values.dart';
+import '../models/variable_address.dart';
+import '../models/variable_snapshot.dart';
+import '../models/variable_values.dart';
 import 'variable_write_port.dart';
 
 export 'runtime_variable_port.dart';
-export 'variable_snapshot.dart';
+export '../models/variable_snapshot.dart';
 export 'variable_write_port.dart';
 
 /// A variable-only mirror. The host hydrates it from the document owner and

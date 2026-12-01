@@ -18,8 +18,8 @@ import 'package:nyx/features/onboarding/domain/repositories/onboarding_repositor
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/stories/presentation/pages/chat_page.dart';
-import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/repositories/global_variable_repository.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/repositories/table_repository.dart';

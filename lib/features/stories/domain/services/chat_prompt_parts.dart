@@ -15,7 +15,7 @@ import '../models/chat_image_attachment.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_session_note.dart';
 import '../models/chat_turn.dart';
-import '../variables/reply_variable_projection.dart';
+import 'reply_variable_projection.dart';
 
 /// Where notes without an order of their own are sorted at a depth.
 const defaultNoteOrder = 100;

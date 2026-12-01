@@ -52,7 +52,7 @@ import '../../domain/models/chat_session.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 
 import '../../domain/services/chat_rule_evaluation.dart';
-import '../../domain/variables/global_variable_repository.dart';
+import '../../domain/repositories/global_variable_repository.dart';
 import '../view_models/chat_variable_view.dart';
 import '../services/chat_message_actions.dart';
 import '../../domain/repositories/chat_generation_repository.dart';

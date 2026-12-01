@@ -3,10 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_failure.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_host_port.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_planner.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_view_source.dart';
+import 'package:nyx/features/stories/domain/services/message_api_failure.dart';
+import 'package:nyx/features/stories/domain/services/message_api_host_port.dart';
+import 'package:nyx/features/stories/domain/services/message_api_planner.dart';
+import 'package:nyx/features/stories/domain/services/message_api_view_source.dart';
 import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
 import 'package:nyx/features/tavern_kernel/data/services/message_api_mapper.dart';
 

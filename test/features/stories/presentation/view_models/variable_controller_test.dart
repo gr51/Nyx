@@ -3,10 +3,10 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_binding.dart';
-import 'package:nyx/features/stories/domain/variables/variable_document_owner.dart';
-import 'package:nyx/features/stories/domain/variables/variable_store.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_binding.dart';
+import 'package:nyx/features/stories/domain/services/variable_document_owner.dart';
+import 'package:nyx/features/stories/domain/services/variable_store.dart';
 import 'package:nyx/features/stories/presentation/view_models/variable_controller.dart';
 
 void main() {

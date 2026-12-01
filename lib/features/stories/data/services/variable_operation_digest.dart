@@ -3,9 +3,9 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_values.dart';
-import '../../domain/variables/variable_write_port.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_values.dart';
+import '../../domain/services/variable_write_port.dart';
 
 String variableOperationDigest(VariableWriteOperation operation) =>
     variableTableDigest(operation.address, operation.values);

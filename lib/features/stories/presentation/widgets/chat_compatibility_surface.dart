@@ -6,8 +6,8 @@ import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart'
     show NyxPromptInjection;
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_variable_view.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';

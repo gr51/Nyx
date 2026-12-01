@@ -10,10 +10,10 @@ import 'package:nyx/features/stories/data/services/global_variable_document.dart
 import 'package:nyx/features/stories/data/services/global_variable_mapper.dart';
 import 'package:nyx/features/stories/data/services/variable_file_store.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_document_owner.dart';
-import 'package:nyx/features/stories/domain/variables/variable_store.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/services/variable_document_owner.dart';
+import 'package:nyx/features/stories/domain/services/variable_store.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 VariableWriteOperation _operation(int expectedRevision, Object? value) => VariableWriteOperation.issue(
   expectedRevision: expectedRevision,

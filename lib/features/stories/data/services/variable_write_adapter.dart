@@ -1,12 +1,12 @@
 // 将会话变量镜像写入路由到全局仓库与原文档所有者，绑定租约和独立修订号。
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/global_variable_repository.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_binding.dart';
-import '../../domain/variables/variable_document_owner.dart';
-import '../../domain/variables/variable_snapshot.dart';
-import '../../domain/variables/variable_values.dart';
-import '../../domain/variables/variable_write_port.dart';
+import '../../domain/repositories/global_variable_repository.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_binding.dart';
+import '../../domain/services/variable_document_owner.dart';
+import '../../domain/models/variable_snapshot.dart';
+import '../../domain/models/variable_values.dart';
+import '../../domain/services/variable_write_port.dart';
 import 'variable_operation_digest.dart';
 
 /// One adapter per activation. The mirror revision is the sum of the three

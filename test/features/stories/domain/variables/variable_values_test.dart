@@ -3,10 +3,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
-import 'package:nyx/features/stories/domain/variables/variable_write_port.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
+import 'package:nyx/features/stories/domain/services/variable_write_port.dart';
 
 Matcher _failure(ChatSessionFailureKind kind) => isA<ChatSessionFailure>()
     .having((failure) => failure.kind, 'kind', kind);

@@ -1,5 +1,5 @@
 // 定义变量原文档所有者的原子事务、持久回执及会话租约边界。
-import 'variable_snapshot.dart';
+import '../models/variable_snapshot.dart';
 import 'variable_write_port.dart';
 
 /// One activation only. Reopening even the same chat requires a new lease.

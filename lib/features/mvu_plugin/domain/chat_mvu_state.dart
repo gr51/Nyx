@@ -4,7 +4,7 @@ import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'mvu_patch_engine.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 /// 每个会话单独持有一个实例。投影不会把派生变量写回基础变量。
 final class ChatMvuState {

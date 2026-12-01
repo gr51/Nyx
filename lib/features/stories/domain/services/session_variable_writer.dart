@@ -6,7 +6,7 @@ import 'dart:convert';
 import '../models/chat_message_record.dart';
 import '../models/chat_message_stream.dart';
 import '../models/chat_session.dart';
-import 'variable_values.dart';
+import '../models/variable_values.dart';
 
 typedef SessionVariableCurrent = bool Function();
 typedef SessionVariableTransform = Map<String, Object?> Function(

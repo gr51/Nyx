@@ -1,7 +1,7 @@
 // 冻结消息补丁和创建草稿，复用公共变量及不透明数据边界并保留缺省字段。
-import '../../models/chat_message.dart';
-import '../../models/chat_opaque_data.dart';
-import '../../variables/variable_values.dart';
+import '../models/chat_message.dart';
+import '../models/chat_opaque_data.dart';
+import '../models/variable_values.dart';
 import 'message_api_failure.dart';
 import 'message_api_view_source.dart';
 

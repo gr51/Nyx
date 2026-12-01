@@ -3,10 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_macro_resolver.dart';
-import 'package:nyx/features/stories/domain/variables/variable_store.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/services/variable_macro_resolver.dart';
+import 'package:nyx/features/stories/domain/services/variable_store.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
 
 final class _Writer implements VariableWritePort {
   @override

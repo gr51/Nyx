@@ -3,12 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_failure.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_host_port.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_patch.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_planner.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_query.dart';
-import 'package:nyx/features/stories/domain/services/message_api/message_api_view_source.dart';
+import 'package:nyx/features/stories/domain/services/message_api_failure.dart';
+import 'package:nyx/features/stories/domain/services/message_api_host_port.dart';
+import 'package:nyx/features/stories/domain/services/message_api_patch.dart';
+import 'package:nyx/features/stories/domain/services/message_api_planner.dart';
+import 'package:nyx/features/stories/domain/services/message_api_query.dart';
+import 'package:nyx/features/stories/domain/services/message_api_view_source.dart';
 
 final class _Projection implements MessageApiProjectionPort {
   bool reject = false;

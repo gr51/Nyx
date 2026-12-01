@@ -16,7 +16,7 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_pin.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
 
-import '../variables/chat_prompt_variables.dart';
+import '../models/chat_prompt_variables.dart';
 
 enum ChatResourceCompileFailureKind { missing, changed, invalid, limit }
 

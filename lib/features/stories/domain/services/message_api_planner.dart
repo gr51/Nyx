@@ -1,13 +1,13 @@
 // 在内存中完整规划消息增删改和旋转，保留稳定身份并在宿主投影成功后才生成提交。
 import 'dart:convert';
 
-import '../../models/chat_candidate_identity.dart';
-import '../../models/chat_message.dart';
-import '../../models/chat_message_record.dart';
-import '../../models/chat_message_stream.dart';
-import '../../models/chat_message_visibility.dart';
-import '../../models/chat_opaque_data.dart';
-import '../../models/chat_session_failure.dart';
+import '../models/chat_candidate_identity.dart';
+import '../models/chat_message.dart';
+import '../models/chat_message_record.dart';
+import '../models/chat_message_stream.dart';
+import '../models/chat_message_visibility.dart';
+import '../models/chat_opaque_data.dart';
+import '../models/chat_session_failure.dart';
 import 'message_api_failure.dart';
 import 'message_api_host_port.dart';
 import 'message_api_patch.dart';

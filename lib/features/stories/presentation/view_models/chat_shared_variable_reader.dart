@@ -2,9 +2,9 @@
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 
-import '../../domain/variables/global_variable_repository.dart';
-import '../../domain/variables/variable_address.dart';
-import '../../domain/variables/variable_values.dart';
+import '../../domain/repositories/global_variable_repository.dart';
+import '../../domain/models/variable_address.dart';
+import '../../domain/models/variable_values.dart';
 
 typedef ChatSharedVariables = ({
   VariableValues? global,

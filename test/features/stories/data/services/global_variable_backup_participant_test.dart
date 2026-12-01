@@ -7,9 +7,9 @@ import 'package:nyx/features/stories/data/services/global_variable_backup_partic
 import 'package:nyx/features/stories/data/services/global_variable_document.dart';
 import 'package:nyx/features/stories/data/services/global_variable_mapper.dart';
 import 'package:nyx/features/stories/data/services/variable_file_store.dart';
-import 'package:nyx/features/stories/domain/variables/variable_address.dart';
-import 'package:nyx/features/stories/domain/variables/variable_values.dart';
-import 'package:nyx/features/stories/domain/variables/variable_write_port.dart';
+import 'package:nyx/features/stories/domain/models/variable_address.dart';
+import 'package:nyx/features/stories/domain/models/variable_values.dart';
+import 'package:nyx/features/stories/domain/services/variable_write_port.dart';
 
 void main() {
   late Directory root;

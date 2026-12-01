@@ -7,7 +7,7 @@ import 'package:nyx/features/model_settings/domain/models/model_execution_plan.d
 import 'package:nyx/features/model_settings/domain/models/model_reference.dart';
 import 'package:nyx/features/model_settings/domain/models/model_routing_group.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
-import 'package:nyx/features/stories/application/chat_auxiliary_generation.dart';
+import 'package:nyx/features/stories/domain/use_cases/chat_auxiliary_generation.dart';
 import 'package:nyx/features/stories/domain/models/chat_auxiliary_generation_input.dart';
 import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_generation_event.dart';

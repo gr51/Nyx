@@ -1,5 +1,5 @@
 // 定义宿主提供的不可变变量快照，并限制表数量与整份镜像大小。
-import '../models/chat_session_failure.dart';
+import 'chat_session_failure.dart';
 import 'variable_address.dart';
 import 'variable_values.dart';
 

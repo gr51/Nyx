@@ -4,9 +4,9 @@ import 'dart:convert';
 import 'package:nyx/domain/services/macro_variable_resolver.dart';
 
 import '../models/chat_session_failure.dart';
-import 'variable_address.dart';
+import '../models/variable_address.dart';
 import 'variable_store.dart';
-import 'variable_values.dart';
+import '../models/variable_values.dart';
 
 /// Bind one resolver per expansion target. Display/preview callers keep the
 /// default read-only mode; only an intentional write pass enables allowWrites.

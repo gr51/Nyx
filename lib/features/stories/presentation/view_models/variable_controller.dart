@@ -4,9 +4,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/models/chat_session_failure.dart';
-import '../../domain/variables/variable_binding.dart';
-import '../../domain/variables/variable_document_owner.dart';
-import '../../domain/variables/variable_store.dart';
+import '../../domain/models/variable_binding.dart';
+import '../../domain/services/variable_document_owner.dart';
+import '../../domain/services/variable_store.dart';
 
 /// Construct one per session activation. The composition root supplies owners
 /// via openBinding; pages and generation orchestration are deliberately external.

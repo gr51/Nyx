@@ -1,8 +1,8 @@
 // 定义可信消息视图的数据来源，区分候选缺省状态、公开回退值和内部归档。
-import '../../models/chat_message.dart';
-import '../../models/chat_message_record.dart';
-import '../../models/chat_message_stream.dart';
-import '../../models/chat_opaque_data.dart';
+import '../models/chat_message.dart';
+import '../models/chat_message_record.dart';
+import '../models/chat_message_stream.dart';
+import '../models/chat_opaque_data.dart';
 import 'message_api_failure.dart';
 
 enum MessageApiSwipeInfoPresence { absent, explicitNull, value }
