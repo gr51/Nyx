@@ -154,64 +154,68 @@ final class RuleEngine {
       final candidateGenerationRequests = <RuleGenerationRequest>[];
       var variableActionsValid = true;
 
+      // Stage every variable write before evaluating actions that create side
+      // effects. An invalid write rejects this rule's complete candidate.
       for (final action in rule.actions) {
-        if (action.writesVariable) {
-          final issue = _applyVariableAction(pack, candidateVars, action);
-          if (issue != null) {
-            variableActionsValid = false;
-            diagnostics.add(
-              RuleDiagnostic(
-                code: issue.$1,
-                ruleId: rule.id,
-                target: action.target,
-                message: issue.$2,
-              ),
-            );
-          }
-          continue;
-        }
-        switch (action.type) {
-          case RuleActionType.setVariable ||
-              RuleActionType.incrementVariable ||
-              RuleActionType.clampVariable:
-            break;
-          case RuleActionType.emitPromptContribution:
-            final id = action.target ?? '${rule.id}_prompt';
-            final content = action.value;
-            if (content is! String || content.trim().isEmpty) break;
-            candidateContributions.add(
-              RulePromptContribution(
-                id: id,
-                content: content,
-                position: action.position ?? RulePromptPosition.afterSystem,
-                depth: (action.depth ?? 0) < 0 ? 0 : (action.depth ?? 0),
-                order: action.order ?? 100,
-                tokenBudget: action.tokenBudget,
-                once: action.once,
-              ),
-            );
-          case RuleActionType.emitNotice:
-            final message = action.value;
-            if (message is String && message.trim().isNotEmpty) {
-              candidateNotices.add(message);
-            }
-          case RuleActionType.requestGeneration:
-            final prompt = action.value;
-            if (prompt is String &&
-                prompt.trim().isNotEmpty &&
-                action.hasValidGenerationOutput) {
-              final schema = action.generationSchema;
-              candidateGenerationRequests.add(
-                RuleGenerationRequest(
-                  ruleId: rule.id,
-                  prompt: prompt,
-                  mode: action.generationMode,
-                  stream: action.stream,
-                  output: action.generationOutput,
-                  jsonSchema: schema == null ? null : freezeRuleValues(schema),
+        if (!action.writesVariable) continue;
+        final issue = _applyVariableAction(pack, candidateVars, action);
+        if (issue == null) continue;
+        variableActionsValid = false;
+        diagnostics.add(
+          RuleDiagnostic(
+            code: issue.$1,
+            ruleId: rule.id,
+            target: action.target,
+            message: issue.$2,
+          ),
+        );
+      }
+
+      if (variableActionsValid) {
+        for (final action in rule.actions) {
+          switch (action.type) {
+            case RuleActionType.setVariable ||
+                RuleActionType.incrementVariable ||
+                RuleActionType.clampVariable:
+              break;
+            case RuleActionType.emitPromptContribution:
+              final id = action.target ?? '${rule.id}_prompt';
+              final content = action.value;
+              if (content is! String || content.trim().isEmpty) break;
+              candidateContributions.add(
+                RulePromptContribution(
+                  id: id,
+                  content: content,
+                  position: action.position ?? RulePromptPosition.afterSystem,
+                  depth: (action.depth ?? 0) < 0 ? 0 : (action.depth ?? 0),
+                  order: action.order ?? 100,
+                  tokenBudget: action.tokenBudget,
+                  once: action.once,
                 ),
               );
-            }
+            case RuleActionType.emitNotice:
+              final message = action.value;
+              if (message is String && message.trim().isNotEmpty) {
+                candidateNotices.add(message);
+              }
+            case RuleActionType.requestGeneration:
+              final prompt = action.value;
+              if (prompt is String &&
+                  prompt.trim().isNotEmpty &&
+                  action.hasValidGenerationOutput) {
+                final schema = action.generationSchema;
+                candidateGenerationRequests.add(
+                  RuleGenerationRequest(
+                    ruleId: rule.id,
+                    prompt: prompt,
+                    mode: action.generationMode,
+                    stream: action.stream,
+                    output: action.generationOutput,
+                    jsonSchema: schema == null ? null : freezeRuleValues(schema),
+                  ),
+                );
+              }
+          }
         }
       }
       if (variableActionsValid) {

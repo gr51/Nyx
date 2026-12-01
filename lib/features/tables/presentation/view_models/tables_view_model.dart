@@ -32,10 +32,10 @@ final class TablesViewModel extends ChangeNotifier {
   TablesViewModel(
     this._repository, {
     required this.sessionId,
-    TableExtractor? extractor,
+    this._extractor,
     this.captureApprovalGuard,
     Stream<TableSourceChange>? sourceChanges,
-  }) : _extractor = extractor {
+  }) {
     _changes = _repository.watchChanges(sessionId).listen((_) {
       if (_writing) {
         _refreshPending = true;

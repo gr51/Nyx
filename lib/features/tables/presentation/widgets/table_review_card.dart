@@ -69,7 +69,17 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
   Future<void> _approve() async {
     if (_submitting) return;
     setState(() => _submitting = true);
-    final saved = await widget.model.approveDraft(widget.draft.id);
+    final bool saved;
+    try {
+      saved = await widget.model.approveDraft(widget.draft.id);
+    } on Object {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _error = widget.model.actionError ?? '无法提交草稿';
+      });
+      return;
+    }
     if (!mounted) return;
     if (saved) {
       Navigator.of(context).pop();

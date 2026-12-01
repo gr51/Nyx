@@ -29,6 +29,9 @@ final class TableExtractionService {
   }) {
     snapshot.validate();
     validateTableSource(sourceMessageId, sourceSwipeIndex);
+    if (sourceMessageId != null && sourceCandidateValue == null) {
+      throw const FormatException('缺少来源候选正文，无法建立审批快照');
+    }
     if (text.length > maxInputLength) {
       throw const FormatException('提取内容过长');
     }
