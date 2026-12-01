@@ -30,10 +30,13 @@ abstract final class StChatStreamMapper {
         final date = _date(row.fields['send_date'], now);
         final archive = StChatArchive.payload(row.fields,
           name: name, createdAt: date.toIso8601String());
+        final id = StChatArchive.messageId(archive);
         messages.add(ChatMessageRecord(
-          id: StChatArchive.messageId(archive), role: _role(row), name: name,
+          id: id, role: _role(row), name: name,
           hidden: row.isHidden, mes: row.text, createdAt: date,
           swipes: candidates.texts, swipeId: candidates.selected,
+          // 身份按源槽位编号，窗口外候选也能在写回时被识别。
+          candidateIds: candidates.candidateIds(id),
           variables: candidates.variables, swipeInfo: candidates.info,
           extra: {
             ...?row.extra,
