@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
-import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
@@ -18,7 +17,6 @@ import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/nyx_card_native_blueprint.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/services/character_macros.dart';
-import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
@@ -38,15 +36,17 @@ import 'package:nyx/features/tables/domain/repositories/table_repository.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 
 import '../services/chat_native_plugin_host.dart';
+import '../services/chat_page_actions.dart';
 import '../services/nyx_card_native_plugin_adapter.dart';
 
-import '../widgets/chat_plugin_panels.dart';
+import '../widgets/chat_page_composer_panels.dart';
+import '../widgets/chat_page_drawers.dart';
+import '../widgets/chat_page_header_section.dart';
 
 import '../../domain/models/chat_group.dart';
 import 'chat_group_settings_page.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
-import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
 
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
@@ -65,14 +65,9 @@ import '../view_models/chat_bookmarks_view_model.dart';
 import '../view_models/chat_message_target.dart';
 import '../widgets/chat_bookmarks_sheet.dart';
 import '../view_models/chat_history_view_model.dart';
-import '../widgets/chat_history_controls.dart';
 import '../../domain/repositories/chat_transfer_repository.dart';
 import '../../domain/repositories/readable_transcript_exporter.dart';
-import '../../domain/models/readable_transcript_format.dart';
 import '../view_models/chat_transfer_view_model.dart';
-import '../widgets/chat_transfer_actions.dart';
-import '../widgets/chat_session_stats_dialog.dart';
-import '../../domain/services/chat_session_stats.dart';
 import '../services/chat_message_presenter.dart';
 import '../services/chat_quick_phrase_draft_actions.dart';
 import '../services/chat_session_settings_routes.dart';
@@ -82,27 +77,19 @@ import '../view_models/chat_model_selection_view_model.dart';
 import '../view_models/chat_conversation_state_view_model.dart';
 import '../widgets/chat_appearance_scope.dart';
 import '../view_models/chat_view_model.dart';
-import '../view_models/chat_session_settings_token.dart';
 import '../view_models/chat_input_state.dart';
 import '../view_models/chat_providers.dart';
 import '../widgets/chat_action_sheet.dart';
 import '../widgets/chat_batch_action_bar.dart';
 import '../widgets/chat_compatibility_surface.dart';
-import '../widgets/chat_script_buttons_bar.dart';
 import '../widgets/chat_conversation.dart';
 import '../widgets/chat_preferences_scope.dart';
 import '../widgets/chat_dialogue_message.dart';
 import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_greeting_picker.dart';
-import '../widgets/chat_header.dart';
-import '../widgets/chat_history_drawer.dart';
-import '../widgets/chat_group_speaker_bar.dart';
 import '../widgets/chat_message_editor.dart';
 import '../widgets/chat_session_status.dart';
-import '../widgets/chat_session_actions.dart';
-import '../widgets/current_session_drawer.dart';
 import '../widgets/chat_prompt_preview_sheet.dart';
-import '../widgets/chat_image_strip.dart';
 import '../../domain/models/chat_image_attachment.dart';
 import '../../domain/models/chat_failure.dart';
 import '../../domain/repositories/chat_image_repository.dart';
@@ -272,34 +259,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _nativeCardDiagnosticSessionId;
 
   void _showNativeCardDiagnosticNotice() {
-    if (_nativeCardDiagnostics.isEmpty || !mounted) return;
     unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('NyxCard 诊断'),
-          scrollable: true,
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final diagnostic in _nativeCardDiagnostics)
-                  ListTile(
-                    dense: true,
-                    title: Text(diagnostic.message),
-                    subtitle: Text(diagnostic.path),
-                  ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
-            ),
-          ],
-        ),
+      ChatPageActions.showNativeCardDiagnostics(
+        context,
+        _nativeCardDiagnostics,
       ),
     );
   }
@@ -422,24 +385,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     if (visibility == ChatMessageVisibility.deleted &&
         ChatPreferencesScope.confirmationsOf(context).confirmBeforeDelete) {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: Text('删除选中的 ${_batchSelectedKeys.length} 条消息？'),
-          content: const Text('删除后无法恢复，也不再发送给模型。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('删除'),
-            ),
-          ],
-        ),
+      final confirmed = await ChatPageActions.confirmBatchDelete(
+        context,
+        _batchSelectedKeys.length,
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
     final targets = <ChatMessageTarget>[];
     for (final item in _orderedBatchItems(session)) {
@@ -747,38 +697,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         model: model,
         defaults: _appearanceDefaults,
       ),
-    );
-  }
-
-  /// 输入区上方固定显示群聊发言者；插件面板保持原有位置与条件。
-  Widget? _composerPanel(ChatViewModel? model, bool canChangeModel) {
-    final group = model?.currentSession?.group;
-    final speakerBar = group == null || model == null
-        ? null
-        : ChatGroupSpeakerBar(
-            group: group,
-            speaker: model.currentSession!.groupSpeaker,
-            enabled: _ready && canChangeModel && !model.busy,
-            onSelect: (id) => unawaited(model.selectGroupSpeaker(id)),
-            onOpenSettings: () => unawaited(_openGroupSettings()),
-          );
-    final panels =
-        model != null &&
-            _ready &&
-            widget.pluginPackageRepository != null &&
-            widget.pluginStateRepository != null
-        ? ChatPluginPanels(
-            model: model,
-            packages: widget.pluginPackageRepository!,
-            states: widget.pluginStateRepository!,
-            draft: _draft,
-            onOpenSettings: _openSessionPlugins,
-          )
-        : null;
-    if (speakerBar == null) return panels;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [speakerBar, ?panels],
     );
   }
 
@@ -1224,15 +1142,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _openStats() {
     final session = _model?.currentSession;
     if (session == null) return;
-    unawaited(showChatSessionStats(
-      context,
-      title: session.character.name,
-      stats: ChatSessionStats.of(
-        session.messageStream,
-        createdAt: session.createdAt,
-        now: DateTime.now(),
-      ),
-    ));
+    unawaited(ChatPageActions.showSessionStats(context, session));
   }
 
   void _closeSearch() {
@@ -1519,36 +1429,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  List<({String label, VoidCallback onExport})> _pluginExports() {
-    final host = _nativePluginHost;
-    if (host == null) return const [];
-    return [
-      for (final item in host.registry.exporters)
-        (
-          label: item.value.label,
-          onExport: () => unawaited(
-            host.runExporter(item.value).catchError((Object _) {
-              if (mounted) showNyxNotice(context, '导出失败，请重试', isError: true);
-              return false;
-            }),
-          ),
-        ),
-    ];
-  }
-
   /// 卡片运行时插件提供的会话级端口；插件未接管、未授权或已释放时为 null。
   ChatCardSessionPort? _cardSessionPort() =>
       _cardSurfacesKey.currentState?.sessionPort;
-
-  /// 脚本按钮栏贴在输入区上方；没有按钮时自身不占位，会话插件面板随后排列。
-  Widget? _withScriptButtons(Widget? panel, ChatViewModel? model) {
-    final bar = ChatScriptButtonsBar(chat: model, port: _cardSessionPort);
-    if (panel == null) return bar;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [bar, panel],
-    );
-  }
 
   Widget _withNativePluginScope(Widget conversation) {
     final host = _nativePluginHost;
@@ -1799,8 +1682,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _syncNativePluginHost();
     final model = _model;
     final character = _character;
-    final name = (character?.name ?? widget.characterName)?.trim();
-    final portraitPath = character?.portraitPath;
     final status = model == null
         ? null
         : ChatSessionStatus(
@@ -1809,37 +1690,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onNewResourceSend: model.sendWithCurrentResources,
             onChooseCharacter: _openCharacters,
           );
-    final hasCharacter = name != null && name.isNotEmpty;
     final sessionTitle = _sessionTitle;
-    final header = ChatHeader(
+    final header = ChatPageHeaderSection(
+      character: character,
+      characterName: widget.characterName,
+      sessionTitle: sessionTitle,
+      fallbackTitle: widget.title,
+      group: model?.currentSession?.group,
+      groupSpeakerName: model?.currentSession?.groupSpeaker?.name,
       diagnosticCount:
           model != null && _nativeCardDiagnosticSessionId == model.sessionId
           ? _nativeCardDiagnostics.length
           : 0,
       onShowDiagnostics: _showNativeCardDiagnosticNotice,
-      title: hasCharacter
-          ? name
-          : (sessionTitle?.trim().isNotEmpty == true
-                ? sessionTitle!
-                : widget.title),
-      subtitle: model?.currentSession?.group != null
-          ? '群聊 · ${model!.currentSession!.group!.members.length} 人 · '
-                '${model.currentSession!.groupSpeaker?.name ?? '待选择发言者'}'
-          : hasCharacter
-          ? '角色对话'
-          : '未选择角色',
-      portrait: !hasCharacter
-          ? null
-          : CharacterPortrait(
-              name: name,
-              width: 36,
-              height: 36,
-              radius: 18,
-              showZoomIcon: false,
-              image: portraitPath == null
-                  ? null
-                  : localImageProvider(portraitPath),
-            ),
       onOpenHistory: _openHistory,
       onOpenSessionContext: () {
         if (_drawerNavigating) return;
@@ -1916,71 +1779,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       resizeToAvoidBottomInset: true,
       onDrawerChanged: _drawerChanged,
       onEndDrawerChanged: (open) => _drawerChanged(open, end: true),
-      drawer: ChatHistoryDrawer(
-        key: _historyKey,
-        onOpenCharacters: _openCharacters,
+      drawer: ChatPageHistoryDrawer(
+        drawerKey: _historyKey,
+        model: model,
+        history: _history,
+        ready: _ready,
+        onOpenCharacters: () => unawaited(_openCharacters()),
         onOpenStudio: () => unawaited(_afterDrawer(widget.onOpenStudio)),
         onImport: () => unawaited(_afterDrawer(widget.onOpenImport)),
-        sessions:
-            _history?.visibleSessions(model?.sessions ?? const []) ??
-            model?.sessions ??
-            const [],
-        controls: _history == null
-            ? null
-            : ChatHistoryControls(
-                query: _history!.query,
-                archivedView: _history!.archivedView,
-                enabled: _ready,
-                onQueryChanged: _history!.setQuery,
-                onArchivedViewChanged: _history!.setArchivedView,
-                loadFailed: _history!.loadFailed,
-                saveFailed: _history!.saveFailed,
-                onRetry: _history!.load,
-              ),
-        isPinned: _history?.isPinned,
-        emptyMessage: _history?.query.trim().isNotEmpty == true
-            ? '没有匹配的对话'
-            : _history?.archivedView == true
-            ? '没有已归档的对话'
-            : '还没有对话',
-        selectedSessionId: model?.sessionId,
-        loading: model?.loading ?? false,
-        loadFailed: model?.loadFailed ?? false,
-        hasUnreadableRecords: model?.hasUnreadableRecords ?? false,
         onNewSession: model == null ? null : _newSession,
         onOpenSession: _openSession,
-        onRetryLoad: model?.loadSessions,
-        onRetrySave: (id) => model?.retrySave(id),
-        sessionActions: model == null
-            ? null
-            : (session) => ChatSessionActions(
-                session: session,
-                onRename: model.canManageSession(session.id)
-                    ? (title) => model.renameSession(session.id, title)
-                    : null,
-                onDelete: model.canDeleteSession(session.id)
-                    ? () => model.deleteSession(session.id)
-                    : null,
-                pinned: _history?.isPinned(session.id) ?? false,
-                archived: _history?.isArchived(session.id) ?? false,
-                onTogglePin:
-                    _history?.canOrganize == true &&
-                        model.canManageSession(session.id)
-                    ? () => model.canManageSession(session.id)
-                          ? _history!.togglePin(session.id)
-                          : Future.value(false)
-                    : null,
-                onToggleArchive:
-                    _history?.canOrganize == true &&
-                        model.canManageSession(session.id)
-                    ? () => model.canManageSession(session.id)
-                          ? _history!.toggleArchive(session.id)
-                          : Future.value(false)
-                    : null,
-              ),
       ),
-      endDrawer: CurrentSessionDrawer(
-        key: _sessionDrawerKey,
+      endDrawer: ChatPageSessionDrawer(
+        drawerKey: _sessionDrawerKey,
+        model: model,
+        bookmarks: _bookmarks,
+        modelChoices: _modelChoices,
+        transfer: _transfer,
+        presetNames: _presetNames,
+        pluginExports: ChatPageActions.pluginExports(context, _nativePluginHost),
+        hasSession: model == null ? character != null : model.sessionId != null,
+        canChangeModel: permissions?.canChangeModel ?? true,
+        canUsePlugins: model == null
+            ? widget.onOpenPlugins != null
+            : widget.pluginPackageRepository != null &&
+                  widget.pluginStateRepository != null,
+        hasTransferRepository: widget.transferRepository != null,
+        hasTranscriptExporter: widget.transcriptExporter != null,
         onNavigateAfterClose: (open) =>
             unawaited(_afterDrawer(open, end: true)),
         onOpenBookmarks: _bookmarks == null ? null : _openBookmarks,
@@ -2002,9 +1827,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenSessionMemory: model == null || widget.memoryRepository == null
             ? null
             : _openSessionMemory,
-        sessionNoteEnabled:
-            model?.sessionNote.enabled == true &&
-            (model?.sessionNote.text.trim().isNotEmpty ?? false),
         onOpenAppearance: _openSessionAppearance,
         onOpenModelSettings: _openModelPicker,
         onUseGlobalModel: _useGlobalModel,
@@ -2012,32 +1834,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? null
             : _openPersonaPicker,
         onOpenGroup: model == null ? null : _openGroupSettings,
-        groupSummary: model?.currentSession?.group == null
-            ? '添加群聊成员'
-            : '${model!.currentSession!.group!.members.length} 人 · '
-                  '${switch (model.currentSession!.group!.turnMode) {
-                    ChatGroupTurnMode.roundRobin => '轮转',
-                    ChatGroupTurnMode.modelPicks => '模型选人',
-                    ChatGroupTurnMode.manual => '手动',
-                  }}',
-        personaLabel: model?.persona?.name ?? '未设置人设',
-        followsDefaultPersona:
-            model?.currentSession?.personaId == null ||
-            model?.persona?.id != model?.currentSession?.personaId,
-        modelLabel:
-            _modelChoices?.label(model?.currentSession?.modelTarget) ?? '模型',
-        followsGlobalModel: model?.currentSession?.modelTarget == null,
-        hasSession: model == null ? character != null : model.sessionId != null,
-        canChangeModel: permissions?.canChangeModel ?? true,
         onOpenPresets: () => _openSessionResource(
           ResourceKind.preset,
           '预设',
           widget.onOpenPresets,
         ),
-        canUsePlugins: model == null
-            ? widget.onOpenPlugins != null
-            : widget.pluginPackageRepository != null &&
-                  widget.pluginStateRepository != null,
         onOpenPlugins: _openSessionPlugins,
         onOpenQuickPhrases: () => _openSessionResource(
           ResourceKind.quickPhrase,
@@ -2055,77 +1856,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onRestart: model == null ? null : _newSession,
         onOpenStats: model == null ? null : _openStats,
         onPreviewPrompt: model == null ? null : _openPromptPreview,
-        canPreviewPrompt: model?.canPreviewPrompt ?? false,
         onOpenTables: model == null || widget.tableRepository == null
             ? null
             : _openSessionTables,
         onOpenRules: model?.sessionId == null || widget.ruleRepository == null
             ? null
             : _openSessionRules,
-        presetSummary: switch (model?.currentSession?.resources.presetMode) {
-          ChatPresetMode.selected =>
-            _presetNames[model?.currentSession?.resources.presetId] ?? '已指定',
-          ChatPresetMode.none => '已关闭',
-          ChatPresetMode.inherit => '沿用全局',
-          null => null,
-        },
-        worldbookSummary: () {
-          final r = model?.currentSession?.resources;
-          if (r == null) return null;
-          final count =
-              r.worldbookIds.length + (r.characterWorldbookId != null ? 1 : 0);
-          return count > 0 ? '$count 本' : '未启用';
-        }(),
-        regexSummary: () {
-          final r = model?.currentSession?.resources;
-          if (r == null) return null;
-          return r.regexRuleIds.isNotEmpty
-              ? '${r.regexRuleIds.length} 条'
-              : '未启用';
-        }(),
-        quickPhraseSummary: () {
-          final r = model?.currentSession?.resources;
-          if (r == null) return null;
-          return r.quickPhraseIds.isNotEmpty
-              ? '${r.quickPhraseIds.length} 条'
-              : '未启用';
-        }(),
-        bookmarkSummary: _bookmarks == null
-            ? null
-            : (_bookmarks!.bookmarks.isNotEmpty
-                  ? '${_bookmarks!.bookmarks.length} 条'
-                  : '暂无'),
-        transferActions: _transfer == null
-            ? null
-            : ChatTransferActions(
-                asDrawerTile: true,
-                pluginExports: _pluginExports(),
-                onImport:
-                    _transfer!.available && widget.transferRepository != null
-                    ? _transfer!.importChat
-                    : null,
-                onExportJsonl:
-                    _transfer!.available && widget.transferRepository != null
-                    ? () => _transfer!.exportChat(
-                        () => confirmJsonlExport(context),
-                      )
-                    : null,
-                onExportText:
-                    _transfer!.available && widget.transcriptExporter != null
-                    ? () => _transfer!.exportReadable(
-                        ReadableTranscriptFormat.txt,
-                        () => confirmReadableExport(context),
-                      )
-                    : null,
-                onExportMarkdown:
-                    _transfer!.available && widget.transcriptExporter != null
-                    ? () => _transfer!.exportReadable(
-                        ReadableTranscriptFormat.markdown,
-                        () => confirmReadableExport(context),
-                      )
-                    : null,
-                error: _transfer!.error,
-              ),
         onClose: () => _scaffoldKey.currentState?.closeEndDrawer(),
       ),
       body: SafeArea(
@@ -2136,9 +1872,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           model,
           messages,
           (binding) => _withNativePluginScope(
-            ChatImageDraftScope(
-              images: model?.draftImages ?? const [],
-              onRemove: model?.canSend == true ? model!.removeDraftImage : null,
+            ChatPageComposerAttachmentScope(
+              model: model,
               repository: widget.imageRepository,
               child: ChatConversation(
               key: ValueKey(model?.sessionId ?? character?.id ?? 'unselected'),
@@ -2199,9 +1934,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       onCancel: _clearBatchSelection,
                     )
                   : null,
-              pluginPanel: _withScriptButtons(
-                _composerPanel(model, permissions?.canChangeModel ?? true),
-                model,
+              pluginPanel: ChatPageComposerPanels(
+                model: model,
+                ready: _ready,
+                canChangeModel: permissions?.canChangeModel ?? true,
+                pluginPackageRepository: widget.pluginPackageRepository,
+                pluginStateRepository: widget.pluginStateRepository,
+                draft: _draft,
+                cardSessionPort: _cardSessionPort,
+                onOpenGroupSettings: () => unawaited(_openGroupSettings()),
+                onOpenPluginSettings: _openSessionPlugins,
               ),
             ),
             ),
