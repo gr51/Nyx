@@ -12,7 +12,9 @@ import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
+import 'package:nyx/features/mvu_plugin/domain/mvu_reply_projection.dart';
 import 'package:nyx/features/stories/domain/services/chat_rule_evaluation.dart';
+import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
 import 'package:nyx/features/stories/domain/variables/variable_address.dart';
 import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
 import 'package:nyx/features/stories/domain/variables/variable_values.dart';
@@ -58,6 +60,17 @@ const _counterPack = RulePack(
 );
 
 void main() {
+  // 规则钳位针对 MVU 投影后的变量；投影由第一方插件提供，这里显式安装。
+  setUpAll(() {
+    ReplyVariableProjection.install(
+      owner: 'test-mvu',
+      sessionId: 'session-rule-swipes',
+      create: MvuReplyProjector.new,
+      strip: stripMvuDirectives,
+    );
+  });
+  tearDownAll(() => ReplyVariableProjection.uninstall('test-mvu'));
+
   test('两条 MVU swipe 的规则钳位与提示按选择切换，冷恢复仍隔离', () {
     var session = _session({'affection': 99, 'hp': 88});
     final first = _before(session, _pack);
@@ -114,6 +127,19 @@ void main() {
         ),
       );
     }
+  });
+
+  test('未启用 MVU 的会话不读取其他会话的投影', () {
+    final enabled = _session({});
+    final disabled = _session({}, id: 'session-without-mvu');
+    for (final session in [enabled, disabled]) {
+      _begin(session, 'turn-1');
+      _finish(session, r'<UpdateVariable>_.set("hp", 11);</UpdateVariable>');
+    }
+    expect(enabled.turns.single.replies.single.mvuRanges, isNotEmpty);
+    expect(enabled.projectedChatVariables()['hp'], 11);
+    expect(disabled.turns.single.replies.single.mvuRanges, isEmpty);
+    expect(disabled.projectedChatVariables(), isEmpty);
   });
 
   test('同一 swipe 重复完成不重复结算，重生成从父路径各自结算一次', () {
@@ -254,6 +280,7 @@ void main() {
 ChatSession _session(
   Map<String, Object?> variables, {
   Map<String, Object?>? legacy,
+  String id = 'session-rule-swipes',
 }) {
   final session = ChatSession(
     const CharacterCard(
@@ -263,7 +290,7 @@ ChatSession _session(
       openingMessage: '',
       tags: [],
     ),
-    id: 'session-rule-swipes',
+    id: id,
     now: DateTime.utc(2026, 11, 28),
   );
   session.replaceMessageStream(

@@ -21,6 +21,8 @@ import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
+import 'package:nyx/features/stories/domain/variables/reply_variable_projection.dart';
+import 'package:nyx/features/tavern_format_plugin/domain/tavern_format_plugin_ids.dart';
 import 'package:nyx/features/tables/domain/models/table_schema.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
@@ -74,6 +76,7 @@ void main() {
     await fixture.host.start();
     await tester.pumpAndSettle();
     expect(fixture.host.registry.activePluginIds, {_table});
+    expect(ReplyVariableProjection.isInstalled, isFalse);
     expect(find.text('表格 · 0'), findsOneWidget);
     expect(find.text('动态事件设置'), findsNothing);
     expect(fixture.generation.calls, isEmpty);
@@ -95,15 +98,64 @@ void main() {
           .contributionsFor(PluginSlotId.pluginSettings)
           .map((item) => item.pluginId)
           .toSet(),
-      _catalogIds,
+      {
+        for (final entry in BuiltinNativePluginCatalog().entries)
+          if (entry.manifest.contributions.slots.contains(
+            PluginSlotId.pluginSettings,
+          ))
+            entry.id,
+      },
     );
     expect(fixture.generation.calls, isEmpty);
     expect(fixture.host.activePromptInjections(), isEmpty);
+    // MVU 插件随内置目录启动后才提供投影，租约撤销后核心退回普通变量。
+    expect(ReplyVariableProjection.isInstalled, isTrue);
+    expect(ReplyVariableProjection.isInstalledFor(_session), isTrue);
+    expect(ReplyVariableProjection.isInstalledFor(_other), isFalse);
     fixture.host.dispose();
+    await _drain();
+    expect(ReplyVariableProjection.isInstalled, isFalse);
+    expect(
+      ReplyVariableProjection.createProjector(sessionId: _session),
+      isNull,
+    );
 
     final withoutTable = await _mount(tester, includeTableTracker: false);
     await withoutTable.host.start();
     expect(withoutTable.host.registry.activePluginIds, _catalogIds);
+  });
+
+  testWidgets('只启动已启用的内置插件，停用插件不进入会话宿主', (tester) async {
+    final enabled = {
+      _story,
+      TavernFormatPluginIds.manifestId,
+      TavernFormatPluginIds.tavernHelperManifestId,
+    };
+    final registrations = ChatNativePluginHost.builtinRegistrations(
+      enabledIds: enabled,
+    );
+    expect(
+      registrations.map((item) => item.release.manifest.id).toSet(),
+      enabled,
+    );
+    final fixture = await _mount(
+      tester,
+      includeBuiltinCatalog: false,
+      includeTableTracker: false,
+      plugins: registrations,
+    );
+    await fixture.host.start();
+    expect(fixture.host.registry.activePluginIds, enabled);
+    // MVU 已停用：既不注册运行时，也不为该会话安装变量投影。
+    expect(
+      fixture.host.registry.activePluginIds,
+      isNot(contains(TavernFormatPluginIds.mvuManifestId)),
+    );
+    expect(ReplyVariableProjection.isInstalledFor(_session), isFalse);
+    expect(
+      ReplyVariableProjection.createProjector(sessionId: _session),
+      isNull,
+    );
   });
 
   testWidgets('自动注册与显式注册以及显式列表内部的重复 ID 均被拒绝', (tester) async {

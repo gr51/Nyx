@@ -54,6 +54,9 @@ void main() {
     final assistant = stream.messages.last;
     source.replaceMessageStream(stream.copyWith(messages: [
       ...stream.messages.take(stream.messages.length - 1),
+      // 目标助手楼之前的独立隐藏记录属于保留前缀。
+      ChatMessageRecord(id: 'msg-hidden-before', role: ChatMessageRole.system,
+        name: 'narrator', hidden: true, mes: 'aside', createdAt: assistant.createdAt),
       ChatMessageRecord(id: assistant.id, role: ChatMessageRole.assistant,
         name: assistant.name, hidden: assistant.hidden, mes: 'chosen',
         createdAt: assistant.createdAt, swipes: const ['first', 'chosen'], swipeId: 1,
@@ -75,8 +78,13 @@ void main() {
     expect(copiedAssistant.variables.last, {'candidate': 1});
     expect(copiedAssistant.swipeInfo.last, {'origin': 'selected'});
     expect(copiedAssistant.extra, {'extension': true});
-    expect(copied.messages.last.id, isNot('msg-independent'));
-    expect(copied.messages.last.hidden, isTrue);
+    // 分支边界是目标助手楼；其后的独立消息不进入副本。
+    expect(copied.messages.map((message) => message.id), isNot(contains('msg-independent')));
+    expect(copied.messages,
+      hasLength(source.messageStream.messages.length - 1));
+    final copiedHidden = copied.messages.firstWhere((message) => message.mes == 'aside');
+    expect(copiedHidden.id, isNot('msg-hidden-before'));
+    expect(copiedHidden.hidden, isTrue);
     expect(copied.chatVariables, {'chat': 'kept'});
     expect(copied.characterVariables, {'character': 'kept'});
   });

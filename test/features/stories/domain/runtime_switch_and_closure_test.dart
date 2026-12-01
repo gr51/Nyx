@@ -1,4 +1,4 @@
-// 验证变量候选归属、消息 API、提示注入与宏模板边界。
+// 验证变量作用域隔离、消息 API、提示注入与宏模板边界。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/domain/services/macro_expander.dart';
@@ -7,7 +7,6 @@ import 'package:nyx/features/stories/domain/models/chat_generation_request.dart'
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
-import 'package:nyx/features/stories/domain/models/chat_reply.dart';
 import 'package:nyx/features/stories/domain/models/chat_session_failure.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/services/chat_generation_prompt_planner.dart';
@@ -18,8 +17,6 @@ import 'package:nyx/features/stories/domain/services/message_api/message_api_pat
 import 'package:nyx/features/stories/domain/services/message_api/message_api_planner.dart';
 import 'package:nyx/features/stories/domain/services/message_api/message_api_query.dart';
 import 'package:nyx/features/stories/domain/services/message_api/message_api_view_source.dart';
-import 'package:nyx/features/stories/domain/variables/chat_mvu_state.dart';
-import 'package:nyx/features/stories/domain/variables/mvu_patch_engine.dart';
 import 'package:nyx/features/stories/domain/variables/variable_address.dart';
 import 'package:nyx/features/stories/domain/variables/variable_macro_resolver.dart';
 import 'package:nyx/features/stories/domain/variables/variable_store.dart';
@@ -27,43 +24,7 @@ import 'package:nyx/features/stories/domain/variables/variable_store.dart';
 const _session = 'closure-session';
 
 void main() {
-  group('MVU 与作用域', () {
-    test('双 swipe 往返、前缀变更与重复投影均从基础变量重放', () {
-      final state = ChatMvuState();
-      const base = <String, Object?>{'score': 1};
-      final replies = [_reply("_.add('score', 2)"), _reply("_.add('score', 8)")];
-      final tail = ChatTurn.withReplies(id: 'tail', userText: '',
-        replies: [_reply("_.add('score', 10)")]);
-      for (final selected in [0, 1, 0, 1, 1, 0]) {
-        final turn = ChatTurn.withReplies(id: 'turn', userText: '',
-          replies: replies, selectedReply: selected);
-        for (var repeat = 0; repeat < 2; repeat++) {
-          expect(state.project(base: base, turns: [turn, tail])['score'],
-            selected == 0 ? 13 : 19);
-        }
-      }
-      expect(state.project(base: base, turns: [tail])['score'], 11);
-      expect(base, {'score': 1});
-    });
-
-    test('嵌套合并、JSON Pointer 删除及原子失败不污染基础变量', () {
-      const engine = MvuPatchEngine();
-      const base = <String, Object?>{'actor': {'hp': 3, 'name': 'A'}};
-      final patch = engine.parse('<UpdateVariable>'
-        "_.assign('actor', {hp: 7, level: 2})</UpdateVariable>"
-        '<UpdateVariable>[{"op":"remove","path":"/actor/name"}]</UpdateVariable>',
-        turnId: 't', swipeIndex: 0);
-      expect(applyMvuPatch(base, patch, atomic: true).variables,
-        {'actor': {'hp': 7, 'level': 2}});
-      final invalid = engine.parse("<UpdateVariable>_.set('actor.hp', 20);"
-        "_.set('__proto__.polluted', true)</UpdateVariable>", turnId: 't', swipeIndex: 0);
-      expect(applyMvuPatch(base, invalid, atomic: true).variables, base);
-      final malformed = engine.parse('<UpdateVariable>/* unfinished</UpdateVariable>',
-        turnId: 't', swipeIndex: 0);
-      expect(malformed.diagnostics, isNotEmpty);
-      expect(MvuPatchEngine.stripMvuBlocks('text${'<UpdateVariable>' * 20000}'), 'text');
-    });
-
+  group('变量作用域', () {
     test('全作用域与 swipe 写入独立，原型污染键在嵌套值及路径统一拒绝', () async {
       final writer = _Writer();
       final store = VariableStore(snapshot: VariableSnapshot(revision: 0,
@@ -193,12 +154,6 @@ void main() {
       expect(evaluator.evaluate(unsafe, {'secret': 'DO_NOT_LEAK'}), unsafe);
     });
   });
-}
-
-ChatReply _reply(String commands) {
-  final text = '<UpdateVariable>$commands</UpdateVariable>';
-  return ChatReply(text: text, status: ChatTurnStatus.complete,
-    mvuRanges: [(start: 0, end: text.length)]);
 }
 
 class _Writer implements VariableWritePort {
