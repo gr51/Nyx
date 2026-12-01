@@ -162,7 +162,11 @@ final class BackupLifecycleCoordinator {
         producerStack ??= stack;
       }
       // 所有生产者停止后才封闭仓库，随后排空汇总、后台 flush 和最终账目。
-      lease = await registry.quiesce();
+      // 生产者已在本阶段冻结并排空，注册表只冻结其余存储写入者。
+      lease = await registry.quiesce(
+        prequiesced: Set<BackupWriterLifecycleOwner>.identity()
+          ..addAll(producers),
+      );
       _reloaded = false;
       if (producerError != null) {
         Error.throwWithStackTrace(producerError, producerStack!);
@@ -247,6 +251,10 @@ final class BackupLifecycleCoordinator {
   Future<void> recoverPause() async {
     if (_lease?.rollbackPending ?? false) {
       throw StateError('Backup recovery is incomplete');
+    }
+    // 生产者排空仍由本次 quiesce 持有，恢复会与尚未完成的冻结竞争。
+    if (_preparing) {
+      throw StateError('Producers are still stopping');
     }
     if (registry.replacementCommitted ||
         (_lease?.replacementCommitted ?? false)) {

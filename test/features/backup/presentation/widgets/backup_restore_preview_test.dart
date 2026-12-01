@@ -27,7 +27,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('旧版兼容运行时数据不再恢复，其他所选数据可正常恢复。'), findsOneWidget);
+      expect(find.text('备份中已停用的旧版数据会被跳过，其他内容正常恢复。'), findsOneWidget);
       expect(find.text('兼容'), findsNothing);
       expect(
         tester
@@ -59,7 +59,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('此备份仅包含已停用的旧版兼容运行时数据，当前没有可恢复内容。'), findsOneWidget);
+      expect(find.text('此备份没有可恢复的内容。'), findsOneWidget);
       expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('backup-restore')))

@@ -85,17 +85,26 @@ final class BackupWriterLifecycleRegistry {
     };
   }
 
-  Future<BackupWriterLease> quiesce() async {
+  /// [prequiesced] owners were already frozen and drained by the caller before
+  /// it closed the registry. They stay in this transaction for retirement and
+  /// release, but must not be paused or drained a second time.
+  Future<BackupWriterLease> quiesce({
+    Set<BackupWriterLifecycleOwner> prequiesced = const {},
+  }) async {
     if (paused || _acquiring || _releasing) {
       throw StateError('Writer registry is busy');
     }
     _acquiring = true;
     _frozenOwners = List.of(_owners);
+    final pendingPause = [
+      for (final owner in _frozenOwners)
+        if (!prequiesced.contains(owner)) owner,
+    ];
     final lease = _RegistryLease(this, ++_generation);
     _activeLease = lease;
     var pauseFailed = false;
     try {
-      for (final owner in _frozenOwners) {
+      for (final owner in pendingPause) {
         try {
           owner.pauseForBackup();
         } catch (_) {
@@ -103,7 +112,7 @@ final class BackupWriterLifecycleRegistry {
         }
       }
       // Wait for every owner even when another owner throws synchronously.
-      await _drain(_frozenOwners);
+      await _drain(pendingPause);
       if (pauseFailed) {
         throw StateError('Writer pause failed');
       }

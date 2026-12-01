@@ -20,12 +20,12 @@ ModelConfiguration backupConfiguration({
 );
 
 final class BackupMemorySecureStore implements SecureValueStore {
-  String? value;
+  final Map<String, String> values = {};
   bool failNextWrite = false;
   bool failAfterNextWrite = false;
   int writes = 0;
   @override
-  Future<String?> read(String key) async => value;
+  Future<String?> read(String key) async => values[key];
   @override
   Future<void> write(String key, String next) async {
     writes += 1;
@@ -33,7 +33,7 @@ final class BackupMemorySecureStore implements SecureValueStore {
       failNextWrite = false;
       throw StateError('Synthetic storage failure');
     }
-    value = next;
+    values[key] = next;
     if (failAfterNextWrite) {
       failAfterNextWrite = false;
       throw StateError('Synthetic acknowledgement failure');
