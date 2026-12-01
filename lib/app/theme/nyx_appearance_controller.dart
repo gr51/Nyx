@@ -32,16 +32,20 @@ typedef NyxAppearance = ({
 });
 
 extension NyxAppearanceThemes on NyxAppearance {
-  NyxTheme tokensFor(Brightness brightness, {ComposerAppearance? composer}) {
+  NyxTheme tokensFor(
+    Brightness brightness, {
+    ComposerAppearance? composer,
+    bool smoothPriority = defaultSmoothPriority,
+  }) {
     final preset = brightness == Brightness.light ? lightPreset : darkPreset;
     return preset.copyWith(
       layoutMode: layout,
       fontScale: readingSize / nyxDefaultReadingSize,
       background: background,
       backgroundDim: backgroundDim,
-      backgroundBlur: backgroundBlur,
+      backgroundBlur: smoothPriority ? 0.0 : backgroundBlur,
       bubbleRadius: bubbleRadius,
-      bubbleBlur: bubbleBlur,
+      bubbleBlur: smoothPriority ? 0.0 : bubbleBlur,
       bubbleMaxWidth: bubbleMaxWidth,
       messageSpacing: messageSpacing,
       bubbleAlignment: bubbleAlignment,
@@ -51,7 +55,11 @@ extension NyxAppearanceThemes on NyxAppearance {
       clearLineHeight: lineHeight == null,
       readingFont: readingFont,
       composerStyle: composer?.composerStyle,
-      glassDegradeOnLowPerf: composer?.glassDegradeOnLowPerf,
+      glassDegradeOnLowPerf: smoothPriority
+          ? true
+          : composer?.glassDegradeOnLowPerf,
+      smoothPriority: smoothPriority,
+      blurSigma: smoothPriority ? 0.0 : null,
     );
   }
 
@@ -109,6 +117,11 @@ enum _Field {
   composerStyle,
   glassDegradeOnLowPerf,
   sendKey,
+  immersiveMode,
+  confirmBeforeSend,
+  confirmBeforeRegenerate,
+  confirmBeforeDelete,
+  smoothPriority,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -141,18 +154,42 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   final AppearanceRepository? _repository;
   ComposerAppearance _composer = defaultComposerAppearance;
   ChatSendKey _sendKey = defaultChatSendKey;
+  bool _immersiveMode = defaultImmersiveMode;
+  ChatConfirmationSettings _confirmations = defaultChatConfirmations;
+  bool _smoothPriority = defaultSmoothPriority;
 
   /// 聊天输入框的回车键行为，随外观文档一并保存。
   ChatSendKey get sendKey => _sendKey;
 
+  /// 沉浸模式：聊天页默认隐藏顶部栏，随外观文档一并保存。
+  bool get immersiveMode => _immersiveMode;
+
+  /// 聊天高影响操作的二次确认开关。
+  ChatConfirmationSettings get confirmations => _confirmations;
+  bool get confirmBeforeSend => _confirmations.confirmBeforeSend;
+  bool get confirmBeforeRegenerate => _confirmations.confirmBeforeRegenerate;
+  bool get confirmBeforeDelete => _confirmations.confirmBeforeDelete;
+
+  /// 低端机性能选项：关闭非必要过渡动画与背景模糊，列表使用固定高度。
+  bool get smoothPriority => _smoothPriority;
+
   ComposerStyle get composerStyle => _composer.composerStyle;
   bool get glassDegradeOnLowPerf => _composer.glassDegradeOnLowPerf;
 
-  AppearanceSettings get settings =>
-      (defaults: value._toDefaults(), composer: _composer, sendKey: _sendKey);
+  AppearanceSettings get settings => (
+    defaults: value._toDefaults(),
+    composer: _composer,
+    sendKey: _sendKey,
+    immersiveMode: _immersiveMode,
+    confirmations: _confirmations,
+    smoothPriority: _smoothPriority,
+  );
 
-  NyxTheme tokensFor(Brightness brightness) =>
-      value.tokensFor(brightness, composer: _composer);
+  NyxTheme tokensFor(Brightness brightness) => value.tokensFor(
+    brightness,
+    composer: _composer,
+    smoothPriority: _smoothPriority,
+  );
 
   /// 首次读取已结束（不等待保存）；失败原因见 failure。
   late final Future<void> ready;
@@ -168,6 +205,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     NyxAppearance appearance,
     ComposerAppearance composer,
     ChatSendKey sendKey,
+    bool immersiveMode,
+    ChatConfirmationSettings confirmations,
+    bool smoothPriority,
   })?
   _pending;
   Future<void>? _loading;
@@ -203,6 +243,33 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
       final restoredSendKey = _edited.contains(_Field.sendKey)
           ? _pending?.sendKey ?? _sendKey
           : storedSettings?.sendKey ?? _pending?.sendKey ?? _sendKey;
+      final restoredImmersiveMode = _edited.contains(_Field.immersiveMode)
+          ? _pending?.immersiveMode ?? _immersiveMode
+          : storedSettings?.immersiveMode ??
+                _pending?.immersiveMode ??
+                _immersiveMode;
+      final localConfirmations = _pending?.confirmations ?? _confirmations;
+      final storedConfirmations = storedSettings?.confirmations;
+      final ChatConfirmationSettings restoredConfirmations = (
+        confirmBeforeSend: _edited.contains(_Field.confirmBeforeSend)
+            ? localConfirmations.confirmBeforeSend
+            : storedConfirmations?.confirmBeforeSend ??
+                  localConfirmations.confirmBeforeSend,
+        confirmBeforeRegenerate:
+            _edited.contains(_Field.confirmBeforeRegenerate)
+            ? localConfirmations.confirmBeforeRegenerate
+            : storedConfirmations?.confirmBeforeRegenerate ??
+                  localConfirmations.confirmBeforeRegenerate,
+        confirmBeforeDelete: _edited.contains(_Field.confirmBeforeDelete)
+            ? localConfirmations.confirmBeforeDelete
+            : storedConfirmations?.confirmBeforeDelete ??
+                  localConfirmations.confirmBeforeDelete,
+      );
+      final restoredSmoothPriority = _edited.contains(_Field.smoothPriority)
+          ? _pending?.smoothPriority ?? _smoothPriority
+          : storedSettings?.smoothPriority ??
+                _pending?.smoothPriority ??
+                _smoothPriority;
       final restored = stored == null
           ? local
           : (
@@ -263,12 +330,22 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           appearance: restored,
           composer: restoredComposer,
           sendKey: restoredSendKey,
+          immersiveMode: restoredImmersiveMode,
+          confirmations: restoredConfirmations,
+          smoothPriority: restoredSmoothPriority,
         );
       }
       _edited.clear();
       _loaded = true;
       if (!_disposed) {
-        _publish(restored, restoredComposer, restoredSendKey);
+        _publish(
+          restored,
+          restoredComposer,
+          sendKey: restoredSendKey,
+          immersiveMode: restoredImmersiveMode,
+          confirmations: restoredConfirmations,
+          smoothPriority: restoredSmoothPriority,
+        );
       }
       _report(null);
       _scheduleSave();
@@ -367,6 +444,14 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   void setGlassDegradeOnLowPerf(bool enabled) =>
       _update(glassDegradeOnLowPerf: enabled);
   void setSendKey(ChatSendKey key) => _update(sendKey: key);
+  void setImmersiveMode(bool enabled) => _update(immersiveMode: enabled);
+  void setConfirmBeforeSend(bool enabled) =>
+      _update(confirmBeforeSend: enabled);
+  void setConfirmBeforeRegenerate(bool enabled) =>
+      _update(confirmBeforeRegenerate: enabled);
+  void setConfirmBeforeDelete(bool enabled) =>
+      _update(confirmBeforeDelete: enabled);
+  void setSmoothPriority(bool enabled) => _update(smoothPriority: enabled);
 
   void applyThemeTokens(NyxThemeTokens tokens) {
     final settings = tokens.clamped().toAppearanceSettings();
@@ -397,16 +482,26 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
 
   void _publish(
     NyxAppearance next,
-    ComposerAppearance composer, [
+    ComposerAppearance composer, {
     ChatSendKey? sendKey,
-  ]) {
-    final composerChanged =
-        _composer != composer || (sendKey != null && sendKey != _sendKey);
+    bool? immersiveMode,
+    ChatConfirmationSettings? confirmations,
+    bool? smoothPriority,
+  }) {
+    final extraChanged =
+        _composer != composer ||
+        (sendKey != null && sendKey != _sendKey) ||
+        (immersiveMode != null && immersiveMode != _immersiveMode) ||
+        (confirmations != null && confirmations != _confirmations) ||
+        (smoothPriority != null && smoothPriority != _smoothPriority);
     _composer = composer;
     if (sendKey != null) _sendKey = sendKey;
+    if (immersiveMode != null) _immersiveMode = immersiveMode;
+    if (confirmations != null) _confirmations = confirmations;
+    if (smoothPriority != null) _smoothPriority = smoothPriority;
     if (next != value) {
       value = next;
-    } else if (composerChanged) {
+    } else if (extraChanged) {
       notifyListeners();
     }
   }
@@ -433,6 +528,11 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     ComposerStyle? composerStyle,
     bool? glassDegradeOnLowPerf,
     ChatSendKey? sendKey,
+    bool? immersiveMode,
+    bool? confirmBeforeSend,
+    bool? confirmBeforeRegenerate,
+    bool? confirmBeforeDelete,
+    bool? smoothPriority,
   }) {
     if (_pausedForBackup || _retiredAfterRestore || _disposed) {
       return;
@@ -463,6 +563,15 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
           glassDegradeOnLowPerf ?? _composer.glassDegradeOnLowPerf,
     );
     final nextSendKey = sendKey ?? _sendKey;
+    final nextImmersiveMode = immersiveMode ?? _immersiveMode;
+    final ChatConfirmationSettings nextConfirmations = (
+      confirmBeforeSend: confirmBeforeSend ?? _confirmations.confirmBeforeSend,
+      confirmBeforeRegenerate:
+          confirmBeforeRegenerate ?? _confirmations.confirmBeforeRegenerate,
+      confirmBeforeDelete:
+          confirmBeforeDelete ?? _confirmations.confirmBeforeDelete,
+    );
+    final nextSmoothPriority = smoothPriority ?? _smoothPriority;
     if (_repository != null) {
       if (!_loaded) {
         // 即使所选值等于启动占位值，也不能被迟到的旧值覆盖。
@@ -526,19 +635,47 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         if (sendKey != null) {
           _edited.add(_Field.sendKey);
         }
+        if (immersiveMode != null) {
+          _edited.add(_Field.immersiveMode);
+        }
+        if (confirmBeforeSend != null) {
+          _edited.add(_Field.confirmBeforeSend);
+        }
+        if (confirmBeforeRegenerate != null) {
+          _edited.add(_Field.confirmBeforeRegenerate);
+        }
+        if (confirmBeforeDelete != null) {
+          _edited.add(_Field.confirmBeforeDelete);
+        }
+        if (smoothPriority != null) {
+          _edited.add(_Field.smoothPriority);
+        }
       } else if (next == current &&
           nextComposer == _composer &&
-          nextSendKey == _sendKey) {
+          nextSendKey == _sendKey &&
+          nextImmersiveMode == _immersiveMode &&
+          nextConfirmations == _confirmations &&
+          nextSmoothPriority == _smoothPriority) {
         return;
       }
       _pending = (
         appearance: next,
         composer: nextComposer,
         sendKey: nextSendKey,
+        immersiveMode: nextImmersiveMode,
+        confirmations: nextConfirmations,
+        smoothPriority: nextSmoothPriority,
       );
       _scheduleSave();
     }
-    _publish(next, nextComposer, nextSendKey);
+    _publish(
+      next,
+      nextComposer,
+      sendKey: nextSendKey,
+      immersiveMode: nextImmersiveMode,
+      confirmations: nextConfirmations,
+      smoothPriority: nextSmoothPriority,
+    );
   }
 
   Future<bool>? _scheduleSave({bool retry = false, bool allowPaused = false}) {
@@ -567,6 +704,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
                 defaults: defaults,
                 composer: snapshot.composer,
                 sendKey: snapshot.sendKey,
+                immersiveMode: snapshot.immersiveMode,
+                confirmations: snapshot.confirmations,
+                smoothPriority: snapshot.smoothPriority,
               ));
             } else {
               await repository.save(defaults);

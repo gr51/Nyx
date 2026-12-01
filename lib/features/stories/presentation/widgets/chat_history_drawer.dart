@@ -1,5 +1,6 @@
 // 组装可滚动的本机会话列表、新建入口与角色、工坊和导入导航。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
 import '../../domain/models/chat_session.dart';
 import 'chat_history_state.dart';
@@ -98,23 +99,54 @@ class ChatHistoryDrawer extends StatelessWidget {
                   if (ready)
                     SliverPadding(
                       padding: const EdgeInsets.all(12),
-                      sliver: SliverList.separated(
-                        itemCount: sessions.length,
-                        itemBuilder: (context, index) {
-                          final session = sessions[index];
-                          return ChatHistoryTile(
-                            key: ValueKey('history-session:${session.id}'),
-                            session: session,
-                            selected: session.id == selectedSessionId,
-                            onOpen: () => onOpenSession?.call(session.id),
-                            onRetrySave: () => onRetrySave?.call(session.id),
-                            actions: sessionActions?.call(session),
-                            pinned: isPinned?.call(session.id) ?? false,
-                          );
-                        },
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 2),
-                      ),
+                      sliver:
+                          context.nyx.smoothPriority &&
+                              sessions.every((s) => !s.saveFailed)
+                          ? SliverFixedExtentList.builder(
+                              itemExtent: 68,
+                              itemCount: sessions.length,
+                              itemBuilder: (context, index) {
+                                final session = sessions[index];
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: ChatHistoryTile(
+                                    key: ValueKey(
+                                      'history-session:${session.id}',
+                                    ),
+                                    session: session,
+                                    selected: session.id == selectedSessionId,
+                                    onOpen: () =>
+                                        onOpenSession?.call(session.id),
+                                    onRetrySave: () =>
+                                        onRetrySave?.call(session.id),
+                                    actions: sessionActions?.call(session),
+                                    pinned:
+                                        isPinned?.call(session.id) ?? false,
+                                  ),
+                                );
+                              },
+                            )
+                          : SliverList.separated(
+                              itemCount: sessions.length,
+                              itemBuilder: (context, index) {
+                                final session = sessions[index];
+                                return ChatHistoryTile(
+                                  key: ValueKey(
+                                    'history-session:${session.id}',
+                                  ),
+                                  session: session,
+                                  selected: session.id == selectedSessionId,
+                                  onOpen: () =>
+                                      onOpenSession?.call(session.id),
+                                  onRetrySave: () =>
+                                      onRetrySave?.call(session.id),
+                                  actions: sessionActions?.call(session),
+                                  pinned: isPinned?.call(session.id) ?? false,
+                                );
+                              },
+                              separatorBuilder: (context, index) =>
+                                  const SizedBox(height: 2),
+                            ),
                     ),
                 ],
               ),

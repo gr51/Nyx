@@ -40,6 +40,7 @@ import 'package:nyx/features/plugins/presentation/pages/plugins_page.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
 import 'package:nyx/features/appearance/presentation/widgets/theme_token_exchange_sheet.dart';
 import 'package:nyx/features/backup/presentation/pages/backup_page.dart';
+import 'package:nyx/features/backup/presentation/pages/restore_diagnosis_page.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
@@ -58,6 +59,7 @@ import 'theme/nyx_appearance_controller.dart';
 abstract final class NyxRoutes {
   static const settings = '/settings';
   static const backup = '/settings/backup';
+  static const restoreDiagnosis = '/settings/restore-diagnosis';
   static const trash = '/settings/trash';
   static const storage = '/settings/storage';
   static const usageStats = '/settings/usage-stats';
@@ -159,11 +161,25 @@ abstract final class NyxRoutes {
           onOpenOnboarding: onOpenOnboarding,
           sendKey: appearance.sendKey,
           onSendKeyChanged: appearance.setSendKey,
+          immersiveMode: appearance.immersiveMode,
+          onImmersiveModeChanged: appearance.setImmersiveMode,
+          confirmBeforeSend: appearance.confirmBeforeSend,
+          onConfirmBeforeSendChanged: appearance.setConfirmBeforeSend,
+          confirmBeforeRegenerate: appearance.confirmBeforeRegenerate,
+          onConfirmBeforeRegenerateChanged:
+              appearance.setConfirmBeforeRegenerate,
+          confirmBeforeDelete: appearance.confirmBeforeDelete,
+          onConfirmBeforeDeleteChanged: appearance.setConfirmBeforeDelete,
+          smoothPriority: appearance.smoothPriority,
+          onSmoothPriorityChanged: appearance.setSmoothPriority,
         ),
       ),
       if (backupViewModel != null)
         backup: (context) =>
             BackupPage(model: backupViewModel, onClose: onCloseBackup),
+      if (backupViewModel != null)
+        restoreDiagnosis: (context) =>
+            RestoreDiagnosisPage(backup: backupViewModel),
       if (trashRepository != null)
         trash: (context) => TrashPage(
           repository: trashRepository,

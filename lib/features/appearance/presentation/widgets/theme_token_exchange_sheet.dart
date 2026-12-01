@@ -38,6 +38,9 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
       defaults: widget.currentDefaults,
       composer: widget.composer,
       sendKey: defaultChatSendKey,
+      immersiveMode: defaultImmersiveMode,
+      confirmations: defaultChatConfirmations,
+      smoothPriority: defaultSmoothPriority,
     ));
     return ThemeTokenExchange.encode(tokens);
   }

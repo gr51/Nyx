@@ -19,6 +19,21 @@ enum ComposerStyle { floating, standard, toolbar }
 enum ChatSendKey { newline, enter }
 
 const defaultChatSendKey = ChatSendKey.newline;
+const defaultImmersiveMode = false;
+const defaultSmoothPriority = false;
+
+/// 聊天高影响操作的二次确认开关。
+typedef ChatConfirmationSettings = ({
+  bool confirmBeforeSend,
+  bool confirmBeforeRegenerate,
+  bool confirmBeforeDelete,
+});
+
+const ChatConfirmationSettings defaultChatConfirmations = (
+  confirmBeforeSend: false,
+  confirmBeforeRegenerate: false,
+  confirmBeforeDelete: true,
+);
 
 typedef ComposerAppearance = ({
   ComposerStyle composerStyle,
@@ -62,4 +77,7 @@ typedef AppearanceSettings = ({
   AppearanceDefaults defaults,
   ComposerAppearance composer,
   ChatSendKey sendKey,
+  bool immersiveMode,
+  ChatConfirmationSettings confirmations,
+  bool smoothPriority,
 });

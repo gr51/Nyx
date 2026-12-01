@@ -7,7 +7,7 @@ abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
   // 旧接口仍可编写不包含输入区设置的第四版文档。
   static const currentVersion = 4;
-  static const currentSettingsVersion = 6;
+  static const currentSettingsVersion = 7;
   static const _v1Keys = {
     'version',
     'mode',
@@ -35,6 +35,14 @@ abstract final class AppearanceDefaultsMapper {
   static const _v4Keys = {..._v3Keys, 'lineHeight', 'readingFont'};
   static const _v5Keys = {..._v4Keys, 'composerStyle', 'glassDegradeOnLowPerf'};
   static const _v6Keys = {..._v5Keys, 'sendKey'};
+  static const _v7Keys = {
+    ..._v6Keys,
+    'immersiveMode',
+    'confirmBeforeSend',
+    'confirmBeforeRegenerate',
+    'confirmBeforeDelete',
+    'smoothPriority',
+  };
 
   static AppearanceDefaults decode(List<int> bytes) =>
       decodeSettings(bytes).defaults;
@@ -46,7 +54,7 @@ abstract final class AppearanceDefaultsMapper {
       utf8.decode(bytes),
       reviver: (key, value) {
         if (key != null &&
-            (key is! String || !_v6Keys.contains(key) || !seen.add(key))) {
+            (key is! String || !_v7Keys.contains(key) || !seen.add(key))) {
           throw const FormatException('未知或重复的外观字段');
         }
         return value;
@@ -62,7 +70,8 @@ abstract final class AppearanceDefaultsMapper {
       3 => _v3Keys,
       4 => _v4Keys,
       5 => _v5Keys,
-      currentSettingsVersion => _v6Keys,
+      6 => _v6Keys,
+      currentSettingsVersion => _v7Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
@@ -112,9 +121,24 @@ abstract final class AppearanceDefaultsMapper {
               glassDegradeOnLowPerf: _boolean(json['glassDegradeOnLowPerf']),
             )
           : defaultComposerAppearance,
-      sendKey: version >= currentSettingsVersion
+      sendKey: version >= 6
           ? _choice(json['sendKey'], ChatSendKey.values)
           : defaultChatSendKey,
+      immersiveMode: version >= currentSettingsVersion
+          ? _boolean(json['immersiveMode'])
+          : defaultImmersiveMode,
+      confirmations: version >= currentSettingsVersion
+          ? (
+              confirmBeforeSend: _boolean(json['confirmBeforeSend']),
+              confirmBeforeRegenerate: _boolean(
+                json['confirmBeforeRegenerate'],
+              ),
+              confirmBeforeDelete: _boolean(json['confirmBeforeDelete']),
+            )
+          : defaultChatConfirmations,
+      smoothPriority: version >= currentSettingsVersion
+          ? _boolean(json['smoothPriority'])
+          : defaultSmoothPriority,
     );
   }
 
@@ -139,17 +163,22 @@ abstract final class AppearanceDefaultsMapper {
 
   static List<int> encode(AppearanceDefaults value) => _encode(value);
 
-  static List<int> encodeSettings(AppearanceSettings settings) =>
-      _encode(
-        settings.defaults,
-        composer: settings.composer,
-        sendKey: settings.sendKey,
-      );
+  static List<int> encodeSettings(AppearanceSettings settings) => _encode(
+    settings.defaults,
+    composer: settings.composer,
+    sendKey: settings.sendKey,
+    immersiveMode: settings.immersiveMode,
+    confirmations: settings.confirmations,
+    smoothPriority: settings.smoothPriority,
+  );
 
   static List<int> _encode(
     AppearanceDefaults value, {
     ComposerAppearance? composer,
     ChatSendKey sendKey = defaultChatSendKey,
+    bool immersiveMode = defaultImmersiveMode,
+    ChatConfirmationSettings confirmations = defaultChatConfirmations,
+    bool smoothPriority = defaultSmoothPriority,
   }) => utf8.encode(
     jsonEncode({
       'version': composer == null ? currentVersion : currentSettingsVersion,
@@ -176,6 +205,11 @@ abstract final class AppearanceDefaultsMapper {
         'composerStyle': composer.composerStyle.name,
         'glassDegradeOnLowPerf': composer.glassDegradeOnLowPerf,
         'sendKey': sendKey.name,
+        'immersiveMode': immersiveMode,
+        'confirmBeforeSend': confirmations.confirmBeforeSend,
+        'confirmBeforeRegenerate': confirmations.confirmBeforeRegenerate,
+        'confirmBeforeDelete': confirmations.confirmBeforeDelete,
+        'smoothPriority': smoothPriority,
       },
     }),
   );

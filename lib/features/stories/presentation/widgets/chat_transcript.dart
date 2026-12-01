@@ -12,6 +12,7 @@ class ChatTranscript extends StatefulWidget {
     this.latestRequest = 0,
     this.onImmersiveChanged,
     this.onTapBackground,
+    this.onRevealHeader,
   });
 
   final Widget header;
@@ -27,6 +28,9 @@ class ChatTranscript extends StatefulWidget {
 
   /// 轻点空白阅读区用于切换沉浸显隐。
   final VoidCallback? onTapBackground;
+
+  /// 沉浸模式下用户上滑手势呼出顶栏。
+  final VoidCallback? onRevealHeader;
 
   @override
   State<ChatTranscript> createState() => _ChatTranscriptState();
@@ -94,6 +98,18 @@ class _ChatTranscriptState extends State<ChatTranscript> {
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       _userDragging = true;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null) {
+      final dy = notification.dragDetails!.primaryDelta ?? 0;
+      if (dy < -6) {
+        widget.onRevealHeader?.call();
+      }
+    } else if (notification is OverscrollNotification &&
+        notification.dragDetails != null) {
+      final dy = notification.dragDetails!.primaryDelta ?? 0;
+      if (dy < -6) {
+        widget.onRevealHeader?.call();
+      }
     } else if (notification is ScrollEndNotification) {
       _userDragging = false;
       _scheduleFollow();
@@ -131,6 +147,32 @@ class _ChatTranscriptState extends State<ChatTranscript> {
 
   @override
   Widget build(BuildContext context) {
+    final scrollView = CustomScrollView(
+      controller: _scroll,
+      primary: false,
+      scrollCacheExtent: const ScrollCacheExtent.pixels(640),
+      slivers: [
+        PinnedHeaderSliver(child: widget.header),
+        if (widget.messages.isEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: widget.emptyState)
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
+              16,
+              context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
+              24,
+            ),
+            sliver: SliverList.separated(
+              itemCount: widget.messages.length,
+              itemBuilder: (context, index) => widget.messages[index],
+              separatorBuilder: (context, index) =>
+                  SizedBox(height: context.nyx.messageSpacing),
+            ),
+          ),
+        if (widget.status != null) SliverToBoxAdapter(child: widget.status),
+      ],
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -148,36 +190,13 @@ class _ChatTranscriptState extends State<ChatTranscript> {
               _scheduleFollow();
               return false;
             },
-            child: CustomScrollView(
-              controller: _scroll,
-              primary: false,
-              scrollCacheExtent: const ScrollCacheExtent.pixels(640),
-              slivers: [
-                PinnedHeaderSliver(child: widget.header),
-                if (widget.messages.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: widget.emptyState,
-                  )
-                else
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
-                      16,
-                      context.nyx.layoutMode == NyxLayoutMode.novel ? 18 : 12,
-                      24,
-                    ),
-                    sliver: SliverList.separated(
-                      itemCount: widget.messages.length,
-                      itemBuilder: (context, index) => widget.messages[index],
-                      separatorBuilder: (context, index) =>
-                          SizedBox(height: context.nyx.messageSpacing),
-                    ),
+            child: widget.onTapBackground == null
+                ? scrollView
+                : GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: widget.onTapBackground,
+                    child: scrollView,
                   ),
-                if (widget.status != null)
-                  SliverToBoxAdapter(child: widget.status),
-              ],
-            ),
           ),
         ),
         if (!_follow)

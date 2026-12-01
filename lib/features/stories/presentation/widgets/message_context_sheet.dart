@@ -18,6 +18,9 @@ class MessageContextSheet extends StatelessWidget {
     this.onBookmark,
     this.onFork,
     this.onSelectToHere,
+    this.onSpeak,
+    this.onSpeakAll,
+    this.onStopSpeaking,
     this.bookmarked = false,
     this.isFolded = false,
     this.isHidden = false,
@@ -35,6 +38,11 @@ class MessageContextSheet extends StatelessWidget {
   final VoidCallback? onBookmark;
   final VoidCallback? onFork;
   final VoidCallback? onSelectToHere;
+  final VoidCallback? onSpeak;
+  final VoidCallback? onSpeakAll;
+
+  /// 仅在正在朗读时提供。
+  final VoidCallback? onStopSpeaking;
   final bool bookmarked;
   final bool isFolded;
   final bool isHidden;
@@ -47,6 +55,27 @@ class MessageContextSheet extends StatelessWidget {
     final items =
         <({IconData icon, String label, VoidCallback? onTap, bool danger})>[
           (icon: Icons.copy_rounded, label: '复制', onTap: onCopy, danger: false),
+          if (onStopSpeaking != null)
+            (
+              icon: Icons.stop_circle_outlined,
+              label: '停止朗读',
+              onTap: onStopSpeaking,
+              danger: false,
+            ),
+          if (onSpeak != null)
+            (
+              icon: Icons.volume_up_outlined,
+              label: '朗读',
+              onTap: onSpeak,
+              danger: false,
+            ),
+          if (onSpeakAll != null)
+            (
+              icon: Icons.record_voice_over_outlined,
+              label: '朗读全部',
+              onTap: onSpeakAll,
+              danger: false,
+            ),
           (
             icon: Icons.edit_outlined,
             label: '编辑',

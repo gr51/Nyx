@@ -50,6 +50,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     this.readingFont = ReadingFont.system,
     this.composerStyle = defaultComposerStyle,
     this.glassDegradeOnLowPerf = defaultGlassDegradeOnLowPerf,
+    this.smoothPriority = defaultSmoothPriority,
     this.blurSigma = NyxSurfaceTokens.defaultBlurSigma,
     this.htmlPassthrough = true,
     this.customCss = '',
@@ -99,6 +100,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
   final ReadingFont readingFont;
   final ComposerStyle composerStyle;
   final bool glassDegradeOnLowPerf;
+  final bool smoothPriority;
   String? get readingFontFamily => switch (readingFont) {
     ReadingFont.system => null,
     ReadingFont.sansSerif => 'sans-serif',
@@ -224,6 +226,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     ReadingFont? readingFont,
     ComposerStyle? composerStyle,
     bool? glassDegradeOnLowPerf,
+    bool? smoothPriority,
     double? blurSigma,
     bool? htmlPassthrough,
     String? customCss,
@@ -261,6 +264,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
     readingFont: readingFont ?? this.readingFont,
     composerStyle: composerStyle ?? this.composerStyle,
     glassDegradeOnLowPerf: glassDegradeOnLowPerf ?? this.glassDegradeOnLowPerf,
+    smoothPriority: smoothPriority ?? this.smoothPriority,
     blurSigma: blurSigma ?? this.blurSigma,
     htmlPassthrough: htmlPassthrough ?? this.htmlPassthrough,
     customCss: customCss ?? this.customCss,
@@ -307,6 +311,7 @@ class NyxTheme extends ThemeExtension<NyxTheme> implements NyxSurfaceTokens {
       glassDegradeOnLowPerf: t < 0.5
           ? glassDegradeOnLowPerf
           : other.glassDegradeOnLowPerf,
+      smoothPriority: t < 0.5 ? smoothPriority : other.smoothPriority,
       blurSigma: lerpDouble(blurSigma, other.blurSigma, t)!,
       htmlPassthrough: t < 0.5 ? htmlPassthrough : other.htmlPassthrough,
       customCss: t < 0.5 ? customCss : other.customCss,

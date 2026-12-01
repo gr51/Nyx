@@ -9,6 +9,7 @@ import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/domain/models/macro_context.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
@@ -17,11 +18,14 @@ import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart'
 import '../../domain/models/chat_bookmark.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_session.dart';
+import '../../domain/services/chat_tts_narration.dart';
+import '../../domain/services/chat_tts_service.dart';
 import 'chat_appearance_scope.dart';
 import 'chat_markdown_body.dart';
 import 'chat_reasoning_panel.dart';
 import 'chat_compatibility_surface.dart';
 import 'chat_search_text.dart';
+import 'chat_speech_scope.dart';
 import 'galgame_replies.dart';
 import 'message_context_sheet.dart';
 import 'nyx_streaming_indicator.dart';
@@ -45,6 +49,10 @@ class ChatMessageSourceScope extends InheritedWidget {
 
   static ChatMessageSourceScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ChatMessageSourceScope>();
+
+  /// 只读取一次，不订阅；供点击回调取当前会话。
+  static ChatMessageSourceScope? read(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<ChatMessageSourceScope>();
 
   @override
   bool updateShouldNotify(ChatMessageSourceScope oldWidget) =>
@@ -174,8 +182,24 @@ class ChatDialogueMessage extends StatelessWidget {
           hasInlineCardSlot: hasInlineCardSlot,
         );
 
-  Future<void> showContextSheet(BuildContext context) =>
-      showModalBottomSheet<void>(
+  /// 本条消息的朗读内容：与气泡显示同一份正文，经会话宏展开后再清理。
+  /// 隐藏、折叠、生成中或无稳定键的消息不朗读。
+  ChatSpeechItem? speechItem(MacroContext? macros) {
+    final speechKey = key;
+    if (speechKey == null || isHidden || isFolded || isStreaming) return null;
+    final text = narrationText(
+      isUser ? body : _stripVisibleThoughtTags(body),
+      macros: macros,
+    );
+    return text.isEmpty ? null : (key: speechKey, text: text);
+  }
+
+  Future<void> showContextSheet(BuildContext context) {
+    // 弹层位于独立路由，朗读入口须在打开前从消息所在位置取得。
+    final speech = ChatSpeechScope.read(context);
+    final item = speech == null ? null : speechItem(speech.macros());
+    final speaking = speech?.controller.speakingKey != null;
+    return showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
@@ -183,6 +207,18 @@ class ChatDialogueMessage extends StatelessWidget {
         builder: (context) => MessageContextSheet(
           preview: isHidden || isFolded ? null : body,
           onCopy: onCopy,
+          onSpeak: item == null
+              ? null
+              : _dismissThen(context, () => speech!.controller.speak([item])),
+          onSpeakAll: speech == null
+              ? null
+              : _dismissThen(
+                  context,
+                  () => speech.controller.speak(speech.conversation()),
+                ),
+          onStopSpeaking: speaking
+              ? _dismissThen(context, speech!.controller.stop)
+              : null,
           onEdit: onEdit == null
               ? null
               : () {
@@ -203,6 +239,7 @@ class ChatDialogueMessage extends StatelessWidget {
           isHidden: isHidden,
         ),
       );
+  }
 
   VoidCallback? _dismissThen(BuildContext context, VoidCallback? action) =>
       action == null
@@ -489,6 +526,15 @@ class ChatDialogueMessage extends StatelessWidget {
           )
         : null;
     final greetingBar = searching ? null : greetingControls;
+    final speech = searching ? null : ChatSpeechScope.maybeOf(context);
+    final stopSpeaking = key != null && speech?.controller.speakingKey == key
+        ? _QuickIconAction(
+            tooltip: '停止朗读',
+            icon: Icons.stop_circle_outlined,
+            color: nyx.accent,
+            onPressed: speech!.controller.stop,
+          )
+        : null;
     final interactiveContent = controls == null
         ? content
         : GalgameReplySwipe(
@@ -524,12 +570,18 @@ class ChatDialogueMessage extends StatelessWidget {
                         interactiveContent,
                         if (greetingBar != null ||
                             pager != null ||
-                            quickActions != null)
+                            quickActions != null ||
+                            stopSpeaking != null)
                           Wrap(
                             spacing: 6,
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [?greetingBar, ?pager, ?quickActions],
+                            children: [
+                              ?greetingBar,
+                              ?pager,
+                              ?quickActions,
+                              ?stopSpeaking,
+                            ],
                           ),
                       ],
                     ),
@@ -557,12 +609,18 @@ class ChatDialogueMessage extends StatelessWidget {
                     interactiveContent,
                     if (greetingBar != null ||
                         pager != null ||
-                        quickActions != null)
+                        quickActions != null ||
+                        stopSpeaking != null)
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [?greetingBar, ?pager, ?quickActions],
+                        children: [
+                          ?greetingBar,
+                          ?pager,
+                          ?quickActions,
+                          ?stopSpeaking,
+                        ],
                       ),
                   ],
                 ),
@@ -698,7 +756,8 @@ class ChatDialogueMessage extends StatelessWidget {
                       bubbleSurface,
                       if (greetingBar != null ||
                           pager != null ||
-                          quickActions != null)
+                          quickActions != null ||
+                          stopSpeaking != null)
                         Wrap(
                           spacing: 6,
                           runSpacing: 4,
@@ -707,6 +766,7 @@ class ChatDialogueMessage extends StatelessWidget {
                             ?greetingBar,
                             ?pager,
                             ?quickActions,
+                            ?stopSpeaking,
                             PluginSlotHost(
                               slot: PluginSlotId.messageActionMenu,
                               contextData: pluginData,

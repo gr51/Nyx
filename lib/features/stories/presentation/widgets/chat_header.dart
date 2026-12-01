@@ -38,10 +38,11 @@ class ChatHeader extends StatelessWidget {
     final hasImage =
         BackgroundImageScope.maybeOf(context)?.selection.asset != null;
     final needsBlur =
-        hasImage ||
-        (nyx != null &&
-            (nyx.background != AppearanceBackground.plain ||
-                nyx.layoutMode == NyxLayoutMode.galgame));
+        !(nyx?.smoothPriority ?? false) &&
+        (hasImage ||
+            (nyx != null &&
+                (nyx.background != AppearanceBackground.plain ||
+                    nyx.layoutMode == NyxLayoutMode.galgame)));
     final body = DecoratedBox(
       decoration: BoxDecoration(
         color: needsBlur

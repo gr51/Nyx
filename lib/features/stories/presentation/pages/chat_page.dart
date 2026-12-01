@@ -87,6 +87,7 @@ import '../widgets/chat_action_sheet.dart';
 import '../widgets/chat_batch_action_bar.dart';
 import '../widgets/chat_compatibility_surface.dart';
 import '../widgets/chat_conversation.dart';
+import '../widgets/chat_preferences_scope.dart';
 import '../widgets/chat_dialogue_message.dart';
 import '../widgets/chat_empty_state.dart';
 import '../widgets/chat_greeting_picker.dart';
@@ -401,7 +402,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _batchSelectedKeys.isEmpty) {
       return;
     }
-    if (visibility == ChatMessageVisibility.deleted) {
+    if (visibility == ChatMessageVisibility.deleted &&
+        ChatPreferencesScope.confirmationsOf(context).confirmBeforeDelete) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(

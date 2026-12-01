@@ -38,6 +38,7 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
   NyxAppearance? _defaults;
   Brightness? _brightness;
   ComposerAppearance? _composer;
+  bool? _smoothPriority;
   ThemeData? _theme;
 
   @override
@@ -51,6 +52,7 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
       MediaQuery.platformBrightnessOf(context),
     );
     final globalTheme = context.nyx;
+    final smoothPriority = globalTheme.smoothPriority;
     final ComposerAppearance composer = (
       composerStyle:
           widget.overrides?.composerStyle ?? globalTheme.composerStyle,
@@ -62,13 +64,19 @@ class _ChatAppearanceScopeState extends State<ChatAppearanceScope> {
         _overrides != widget.overrides ||
         _defaults != widget.defaults ||
         _brightness != brightness ||
-        _composer != composer) {
+        _composer != composer ||
+        _smoothPriority != smoothPriority) {
       _overrides = widget.overrides;
       _defaults = widget.defaults;
       _brightness = brightness;
       _composer = composer;
+      _smoothPriority = smoothPriority;
       _theme = buildNyxTheme(
-        appearance.tokensFor(brightness, composer: composer),
+        appearance.tokensFor(
+          brightness,
+          composer: composer,
+          smoothPriority: smoothPriority,
+        ),
       );
     }
     final overlay =

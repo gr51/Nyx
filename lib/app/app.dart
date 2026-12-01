@@ -14,6 +14,7 @@ import 'package:nyx/features/appearance/domain/repositories/background_image_rep
 import 'package:nyx/features/appearance/domain/repositories/custom_style_repository.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_preferences_scope.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_send_key_scope.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
@@ -573,16 +574,30 @@ class _NyxAppState extends State<NyxApp> {
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
-        builder: (context, child) => ChatSendKeyScope(
-          sendKey: shell.appearance.sendKey,
-          child: CustomStyleScope(
-            controller: shell.customStyle,
-            child: BackgroundImageScope(
-              controller: shell.backgrounds,
-              child: child ?? const SizedBox.shrink(),
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          final scoped = ChatPreferencesScope(
+            immersiveMode: shell.appearance.immersiveMode,
+            confirmations: shell.appearance.confirmations,
+            child: ChatSendKeyScope(
+              sendKey: shell.appearance.sendKey,
+              child: CustomStyleScope(
+                controller: shell.customStyle,
+                child: BackgroundImageScope(
+                  controller: shell.backgrounds,
+                  child: child ?? const SizedBox.shrink(),
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+          if (!shell.appearance.smoothPriority || media.disableAnimations) {
+            return scoped;
+          }
+          return MediaQuery(
+            data: media.copyWith(disableAnimations: true),
+            child: scoped,
+          );
+        },
         title: 'Nyx',
         debugShowCheckedModeBanner: false,
         locale: const Locale('zh', 'CN'),

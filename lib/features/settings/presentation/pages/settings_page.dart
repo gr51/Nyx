@@ -1,4 +1,4 @@
-// 提供独立设置页面，切换主题模式与发送键，并协调系统栏外观。
+// 提供独立设置页面，切换主题模式、沉浸模式、发送键、确认项与性能选项，并协调系统栏外观。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
@@ -19,6 +19,16 @@ class SettingsPage extends StatelessWidget {
     this.onOpenOnboarding,
     this.sendKey = defaultChatSendKey,
     this.onSendKeyChanged,
+    this.immersiveMode = defaultImmersiveMode,
+    this.onImmersiveModeChanged,
+    this.confirmBeforeSend = false,
+    this.onConfirmBeforeSendChanged,
+    this.confirmBeforeRegenerate = false,
+    this.onConfirmBeforeRegenerateChanged,
+    this.confirmBeforeDelete = true,
+    this.onConfirmBeforeDeleteChanged,
+    this.smoothPriority = defaultSmoothPriority,
+    this.onSmoothPriorityChanged,
   });
 
   final ThemeMode themeMode;
@@ -37,6 +47,16 @@ class SettingsPage extends StatelessWidget {
 
   /// 未装配时不显示发送键设置。
   final ValueChanged<ChatSendKey>? onSendKeyChanged;
+  final bool immersiveMode;
+  final ValueChanged<bool>? onImmersiveModeChanged;
+  final bool confirmBeforeSend;
+  final ValueChanged<bool>? onConfirmBeforeSendChanged;
+  final bool confirmBeforeRegenerate;
+  final ValueChanged<bool>? onConfirmBeforeRegenerateChanged;
+  final bool confirmBeforeDelete;
+  final ValueChanged<bool>? onConfirmBeforeDeleteChanged;
+  final bool smoothPriority;
+  final ValueChanged<bool>? onSmoothPriorityChanged;
 
   static String sendKeyLabel(ChatSendKey key) => switch (key) {
     ChatSendKey.newline => '回车换行',
@@ -170,6 +190,24 @@ class SettingsPage extends StatelessWidget {
                       ],
                     ),
                   ),
+                  if (onImmersiveModeChanged != null) ...[
+                    const Divider(height: 1),
+                    SwitchListTile(
+                      key: const Key('settings-immersive-mode'),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 4,
+                      ),
+                      secondary: Icon(
+                        Icons.fullscreen_rounded,
+                        color: colors.onSurfaceVariant,
+                      ),
+                      title: const Text('沉浸模式'),
+                      subtitle: const Text('聊天时隐藏顶部栏，轻点消息区或上滑显示'),
+                      value: immersiveMode,
+                      onChanged: onImmersiveModeChanged,
+                    ),
+                  ],
                   if (saveFailed)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 4, 8, 12),
@@ -195,35 +233,136 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
-            if (onSendKeyChanged != null) ...[
+            if (onSendKeyChanged != null ||
+                onSmoothPriorityChanged != null) ...[
               const SizedBox(height: 20),
               Card(
                 clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  key: const Key('settings-send-key'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 4,
-                  ),
-                  leading: Icon(
-                    Icons.keyboard_return_rounded,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  title: const Text('发送键'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 4,
-                    children: [
-                      Text(
-                        sendKeyLabel(sendKey),
-                        style: theme.textTheme.bodyMedium?.copyWith(
+                child: Column(
+                  children: [
+                    if (onSendKeyChanged != null)
+                      ListTile(
+                        key: const Key('settings-send-key'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.keyboard_return_rounded,
                           color: colors.onSurfaceVariant,
                         ),
+                        title: const Text('发送键'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            Text(
+                              sendKeyLabel(sendKey),
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                            const Icon(Icons.chevron_right),
+                          ],
+                        ),
+                        onTap: () => _pickSendKey(context),
                       ),
-                      const Icon(Icons.chevron_right),
-                    ],
-                  ),
-                  onTap: () => _pickSendKey(context),
+                    if (onSendKeyChanged != null &&
+                        onSmoothPriorityChanged != null)
+                      const Divider(height: 1),
+                    if (onSmoothPriorityChanged != null)
+                      SwitchListTile(
+                        key: const Key('settings-smooth-priority'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        secondary: Icon(
+                          Icons.speed_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('流畅优先'),
+                        subtitle: const Text('关闭非必要过渡动画与背景模糊，列表固定行高'),
+                        value: smoothPriority,
+                        onChanged: onSmoothPriorityChanged,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            if (onConfirmBeforeSendChanged != null ||
+                onConfirmBeforeRegenerateChanged != null ||
+                onConfirmBeforeDeleteChanged != null) ...[
+              const SizedBox(height: 20),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+                      child: Semantics(
+                        header: true,
+                        child: Text('操作确认', style: theme.textTheme.titleMedium),
+                      ),
+                    ),
+                    if (onConfirmBeforeSendChanged != null)
+                      SwitchListTile(
+                        key: const Key('settings-confirm-send'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        secondary: Icon(
+                          Icons.send_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('发送前确认'),
+                        subtitle: const Text('点按发送后二次确认再发送'),
+                        value: confirmBeforeSend,
+                        onChanged: onConfirmBeforeSendChanged,
+                      ),
+                    if (onConfirmBeforeSendChanged != null &&
+                        (onConfirmBeforeRegenerateChanged != null ||
+                            onConfirmBeforeDeleteChanged != null))
+                      const Divider(height: 1),
+                    if (onConfirmBeforeRegenerateChanged != null)
+                      SwitchListTile(
+                        key: const Key('settings-confirm-regenerate'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        secondary: Icon(
+                          Icons.refresh_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('重新生成前确认'),
+                        subtitle: const Text('重新生成回复前弹出确认提示'),
+                        value: confirmBeforeRegenerate,
+                        onChanged: onConfirmBeforeRegenerateChanged,
+                      ),
+                    if (onConfirmBeforeRegenerateChanged != null &&
+                        onConfirmBeforeDeleteChanged != null)
+                      const Divider(height: 1),
+                    if (onConfirmBeforeDeleteChanged != null)
+                      SwitchListTile(
+                        key: const Key('settings-confirm-delete'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        secondary: Icon(
+                          Icons.delete_outline_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('删除消息前确认'),
+                        subtitle: const Text('删除单条或批量消息前弹出确认'),
+                        value: confirmBeforeDelete,
+                        onChanged: onConfirmBeforeDeleteChanged,
+                      ),
+                    const SizedBox(height: 8),
+                  ],
                 ),
               ),
             ],
@@ -251,6 +390,7 @@ class SettingsPage extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenBackup,
                       ),
+                    if (_registeredRoute(context, '/settings/restore-diagnosis') case final open?) ...[const Divider(height: 1), ListTile(key: const Key('settings-restore-diagnosis'), contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4), leading: Icon(Icons.fact_check_outlined, color: colors.onSurfaceVariant), title: const Text('恢复诊断'), trailing: const Icon(Icons.chevron_right), onTap: open)],
                     if (openTrash != null) ...[
                       if (onOpenBackup != null) const Divider(height: 1),
                       ListTile(

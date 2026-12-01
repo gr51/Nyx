@@ -109,6 +109,9 @@ final class NyxThemeTokens {
       glassDegradeOnLowPerf: glassDegradeOnLowPerf,
     ),
     sendKey: defaultChatSendKey,
+    immersiveMode: defaultImmersiveMode,
+    confirmations: defaultChatConfirmations,
+    smoothPriority: defaultSmoothPriority,
   );
 
   NyxThemeTokens clamped() => NyxThemeTokens(

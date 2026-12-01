@@ -1,11 +1,15 @@
 // 组装三种聊天排版与有界消息兼容面，保留独立输入区、原生滚动和正文操作。
+import 'dart:async' show unawaited;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
 
+import '../../domain/services/chat_tts_service.dart';
 import '../view_models/chat_input_state.dart';
 import 'chat_composer.dart';
+import 'chat_preferences_scope.dart';
 
 import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
@@ -19,6 +23,7 @@ import 'chat_draft_field.dart';
 import 'chat_markdown_body.dart';
 import 'chat_expanded_draft_editor.dart';
 import 'chat_search_transcript.dart';
+import 'chat_speech_scope.dart';
 import 'chat_bookmark_transcript.dart';
 import '../../domain/models/chat_bookmark.dart';
 import 'chat_transcript.dart';
@@ -97,6 +102,9 @@ class _ChatConversationState extends State<ChatConversation> {
   LocalHistoryEntry? _editorHistory;
   bool _expanded = false;
   bool _immersiveReading = false;
+  bool _immersiveModeEnabled = false;
+  bool _immersiveHeaderVisible = false;
+  bool _confirmingSend = false;
   int _latestRequest = 0;
 
   TextEditingController get _draft => widget.draftController ?? _ownedDraft;
@@ -106,6 +114,16 @@ class _ChatConversationState extends State<ChatConversation> {
   void initState() {
     super.initState();
     _draftFocus.addListener(_onDraftFocus);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = ChatPreferencesScope.immersiveModeOf(context);
+    if (enabled != _immersiveModeEnabled) {
+      _immersiveModeEnabled = enabled;
+      _immersiveHeaderVisible = false;
+    }
   }
 
   void _onDraftFocus() {
@@ -149,11 +167,60 @@ class _ChatConversationState extends State<ChatConversation> {
   bool get _canSend =>
       _inputEnabled && !_canStop && (widget.inputState?.value.canSend ?? true);
 
+  bool _dispatchSubmit(String text) {
+    if (widget.onSubmit != null) {
+      final accepted = widget.onSubmit!.call(text);
+      if (accepted && mounted) setState(() => _latestRequest++);
+      return accepted;
+    }
+    if (widget.onSend != null) {
+      widget.onSend!(text);
+      _draft.clear();
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _confirmAndDispatch(String text) async {
+    if (_confirmingSend || !mounted) return;
+    _confirmingSend = true;
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('发送这条消息？'),
+          content: Text(
+            text,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('发送'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed == true && mounted && _canSend) {
+        _dispatchSubmit(text);
+      }
+    } finally {
+      _confirmingSend = false;
+    }
+  }
+
   bool _submit(String text) {
     if (!_canSend) return false;
-    final accepted = widget.onSubmit?.call(text) ?? false;
-    if (accepted && mounted) setState(() => _latestRequest++);
-    return accepted;
+    if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeSend) {
+      unawaited(_confirmAndDispatch(text));
+      return false;
+    }
+    return _dispatchSubmit(text);
   }
 
   void _openEditor() {
@@ -192,6 +259,10 @@ class _ChatConversationState extends State<ChatConversation> {
     if (!_canSend) return;
     final text = _draft.text.trim();
     if (text.isEmpty) return;
+    if (ChatPreferencesScope.confirmationsOf(context).confirmBeforeSend) {
+      unawaited(_confirmAndDispatch(text));
+      return;
+    }
     if (widget.onSubmit != null) {
       _submit(text);
     } else if (widget.onSend != null) {
@@ -247,7 +318,7 @@ class _ChatConversationState extends State<ChatConversation> {
       ],
       onMessageActions: [
         for (final turn in widget.messages.whereType<ChatDialogueMessage>())
-          () => turn.showContextSheet(context),
+          () => turn.showContextSheet(_menuContext),
       ],
     );
   }
@@ -267,6 +338,36 @@ class _ChatConversationState extends State<ChatConversation> {
             : null,
       ),
     );
+    return ChatSpeechHost(
+      conversation: _speechItems,
+      macros: () =>
+          ChatMessageSourceScope.read(context)?.readSession()?.macros,
+      child: Builder(
+        builder: (inner) {
+          _speechContext = inner;
+          return _buildStack(editor);
+        },
+      ),
+    );
+  }
+
+  /// 位于朗读作用域之下的上下文；舞台和回看列表从这里打开消息菜单。
+  BuildContext? _speechContext;
+  BuildContext get _menuContext => _speechContext ?? context;
+
+  // 整段朗读按显示顺序取每条消息当前所选版本。
+  List<ChatSpeechItem> _speechItems() {
+    final macros = ChatMessageSourceScope.read(context)?.readSession()?.macros;
+    return [
+      for (final message in widget.messages.whereType<ChatDialogueMessage>())
+        ?(message.replyControls == null
+                ? message.withReply(_replyIndex(message)) as ChatDialogueMessage
+                : message)
+            .speechItem(macros),
+    ];
+  }
+
+  Widget _buildStack(Widget editor) {
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -337,12 +438,26 @@ class _ChatConversationState extends State<ChatConversation> {
         status: widget.status,
       );
     }
-    final header = AnimatedOpacity(
-      opacity: _immersiveReading ? 0.35 : 1,
-      duration: NyxMotion.duration(context, NyxMotion.short),
-      curve: Curves.easeOutCubic,
-      child: widget.header,
-    );
+    final immersive = ChatPreferencesScope.immersiveModeOf(context);
+    final Widget header;
+    if (immersive) {
+      header = AnimatedCrossFade(
+        firstChild: widget.header,
+        secondChild: SizedBox(height: MediaQuery.paddingOf(context).top),
+        crossFadeState: _immersiveHeaderVisible
+            ? CrossFadeState.showFirst
+            : CrossFadeState.showSecond,
+        duration: NyxMotion.duration(context, NyxMotion.short),
+        sizeCurve: Curves.easeOutCubic,
+      );
+    } else {
+      header = AnimatedOpacity(
+        opacity: _immersiveReading ? 0.35 : 1,
+        duration: NyxMotion.duration(context, NyxMotion.short),
+        curve: Curves.easeOutCubic,
+        child: widget.header,
+      );
+    }
     final transcript = ChatTranscript(
       header: const SizedBox.shrink(),
       emptyState: widget.emptyState,
@@ -355,6 +470,22 @@ class _ChatConversationState extends State<ChatConversation> {
           setState(() => _immersiveReading = value);
         }
       },
+      onTapBackground: immersive
+          ? () {
+              if (mounted) {
+                setState(
+                  () => _immersiveHeaderVisible = !_immersiveHeaderVisible,
+                );
+              }
+            }
+          : null,
+      onRevealHeader: immersive
+          ? () {
+              if (mounted && !_immersiveHeaderVisible) {
+                setState(() => _immersiveHeaderVisible = true);
+              }
+            }
+          : null,
     );
     return Column(
       children: [
@@ -383,13 +514,20 @@ class _ChatConversationState extends State<ChatConversation> {
               child: PluginSlotHost(slot: PluginSlotId.chatStatusHud),
             ),
           );
+    final confirmSend = ChatPreferencesScope.confirmationsOf(
+      context,
+    ).confirmBeforeSend;
+    final immersive = ChatPreferencesScope.immersiveModeOf(context);
+    final stageHeader = immersive && !_immersiveHeaderVisible
+        ? SizedBox(height: MediaQuery.paddingOf(context).top)
+        : widget.header;
     Widget content;
     if (turn != null) {
       final index = _replyIndex(turn);
       content = ChatInputStateBuilder(
         inputState: widget.inputState,
         builder: (context, _) => NyxGalgameStage(
-          header: widget.header,
+          header: stageHeader,
           speaker: turn.speakerLabel,
           speakerAvatar: turn.isUser
               ? PersonaAvatar(name: turn.speakerLabel, size: 40)
@@ -422,7 +560,7 @@ class _ChatConversationState extends State<ChatConversation> {
           onEdit: turn.onEdit,
           onContinue: turn.onContinue,
           onCopy: turn.onCopy,
-          onMessageActions: () => turn.showContextSheet(context),
+          onMessageActions: () => turn.showContextSheet(_menuContext),
           onReveal: turn.onReveal,
           background: widget.stageBackground,
           sprite: widget.stageSprite,
@@ -432,8 +570,13 @@ class _ChatConversationState extends State<ChatConversation> {
           keepReplyOpen: _expanded || _draftFocus.hasFocus,
           onExpandDraft: widget.allowExpand ? _openEditor : null,
           onOpenActions: widget.onOpenActions,
-          onSend: _canSend ? widget.onSend : null,
-          onSubmit: _canSend && widget.onSubmit != null ? _submit : null,
+          onSend: _canSend && !confirmSend ? widget.onSend : null,
+          onSubmit:
+              _canSend &&
+                  (widget.onSubmit != null ||
+                      (confirmSend && widget.onSend != null))
+              ? _submit
+              : null,
           onStop: _canStop && widget.onStop != null ? _stop : null,
           inputEnabled: _inputEnabled,
           messageId: _turnId(turn),
@@ -472,8 +615,12 @@ class _ChatConversationState extends State<ChatConversation> {
                     inputState: widget.inputState,
                     onExpand: widget.allowExpand ? _openEditor : null,
                     onOpenActions: widget.onOpenActions,
-                    onSend: widget.onSend,
-                    onSubmit: widget.onSubmit == null ? null : _submit,
+                    onSend: confirmSend ? null : widget.onSend,
+                    onSubmit:
+                        widget.onSubmit != null ||
+                            (confirmSend && widget.onSend != null)
+                        ? _submit
+                        : null,
                     onStop: widget.onStop,
                     inputEnabled: widget.inputEnabled,
                   ),

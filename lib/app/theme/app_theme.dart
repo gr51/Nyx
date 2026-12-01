@@ -140,7 +140,21 @@ ThemeData buildNyxTheme(NyxTheme nyx) {
     disabledColor: nyx.muted.withValues(alpha: 0.38),
     hoverColor: nyx.text.withValues(alpha: 0.04),
     focusColor: nyx.accent.withValues(alpha: 0.12),
-    splashFactory: InkRipple.splashFactory,
+    splashFactory: nyx.smoothPriority
+        ? NoSplash.splashFactory
+        : InkRipple.splashFactory,
+    pageTransitionsTheme: nyx.smoothPriority
+        ? const PageTransitionsTheme(
+            builders: {
+              TargetPlatform.android: _NoPageTransitionsBuilder(),
+              TargetPlatform.iOS: _NoPageTransitionsBuilder(),
+              TargetPlatform.linux: _NoPageTransitionsBuilder(),
+              TargetPlatform.macOS: _NoPageTransitionsBuilder(),
+              TargetPlatform.windows: _NoPageTransitionsBuilder(),
+              TargetPlatform.fuchsia: _NoPageTransitionsBuilder(),
+            },
+          )
+        : null,
     applyElevationOverlayColor: false,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     fontFamilyFallback: _systemFontFallback,
@@ -286,3 +300,17 @@ const _readingTextTheme = TextTheme(
   ),
   labelSmall: TextStyle(fontSize: 10, height: 1.4, fontWeight: FontWeight.w500),
 );
+
+/// 流畅优先模式下跳过路由过渡动画，直接呈现目标页面。
+class _NoPageTransitionsBuilder extends PageTransitionsBuilder {
+  const _NoPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => child;
+}
