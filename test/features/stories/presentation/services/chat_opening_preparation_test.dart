@@ -97,7 +97,7 @@ void main() {
     await f.model.flush();
     expect(
       ChatSessionMapper.encode(f.sessions.records[session.id]!)['version'],
-      17,
+      ChatSessionMapper.currentVersion,
     );
   });
 

@@ -129,8 +129,21 @@ void main() {
         model?.dispose();
         matcher.close();
         await generation.dispose();
-        await directory.delete(recursive: true);
+        await _deleteTemporaryDirectory(directory);
       }
     },
   );
+}
+
+/// Windows 上临时目录可能因存储层句柄尚未释放而删除失败（errno 32）。
+/// 这是环境清理问题，不影响本用例对开场白正则的断言；重试后仍占用则保留目录。
+Future<void> _deleteTemporaryDirectory(Directory directory) async {
+  for (var attempt = 0; attempt < 5; attempt++) {
+    try {
+      await directory.delete(recursive: true);
+      return;
+    } on FileSystemException {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+  }
 }

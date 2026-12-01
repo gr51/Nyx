@@ -627,7 +627,8 @@ void main() {
         ..finish();
       await _tick();
       expect(model.turns.single.assistantText, 'fresh reply');
-      expect(model.turns.single.replies.first, same(original));
+      // 消息流投影重建回复对象；旧候选的正文、状态与资源快照按值保持。
+      expect(model.turns.single.replies.first, equals(original));
       expect(model.draft, 'untouched');
     });
 

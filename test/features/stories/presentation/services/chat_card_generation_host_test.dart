@@ -358,7 +358,8 @@ void main() {
       'custom_api': {'model': 'external'},
     },
     {'preset_name': 'in_use'},
-    {'injects': <Object>[]},
+    // config.injects 已由 params.injectedPrompts 取代，空列表是有效配置；
+    // 注入条目的无效形状由下方的 registered prompt injections 用例覆盖。
     {'overrides': <String, Object>{}},
     {'max_chat_history': 0},
     {'image': 'https://example.invalid/image'},

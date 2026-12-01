@@ -222,7 +222,8 @@ void main() {
         turns: [_turn('a', 'q', longer, status: ChatTurnStatus.generating)],
       ),
       ruleIds: ['think', 'shown'],
-      macros: () => MacroContext(charName: '青禾'),
+      // 与上一帧相同的宏上下文；换名字会正确作废旧显示结果。
+      macros: () => MacroContext(charName: '青禾', userName: '旅人'),
     );
     expect(display.of(_reply('a'), longer), '很好');
     await _tick();

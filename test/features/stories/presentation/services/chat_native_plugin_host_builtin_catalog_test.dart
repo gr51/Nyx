@@ -113,7 +113,7 @@ void main() {
     expect(ReplyVariableProjection.isInstalledFor(_session), isTrue);
     expect(ReplyVariableProjection.isInstalledFor(_other), isFalse);
     fixture.host.dispose();
-    await _drain();
+    await _drain(tester);
     expect(ReplyVariableProjection.isInstalled, isFalse);
     expect(
       ReplyVariableProjection.createProjector(sessionId: _session),
@@ -123,6 +123,11 @@ void main() {
     final withoutTable = await _mount(tester, includeTableTracker: false);
     await withoutTable.host.start();
     expect(withoutTable.host.registry.activePluginIds, _catalogIds);
+    // 第二个宿主显式回收，避免 MVU 撤销回调排在测试退场后的 fake 微任务里，
+    // 污染下一个用例的静态投影状态。
+    withoutTable.host.dispose();
+    await _drain(tester);
+    expect(ReplyVariableProjection.isInstalled, isFalse);
   });
 
   testWidgets('只启动已启用的内置插件，停用插件不进入会话宿主', (tester) async {
@@ -395,9 +400,15 @@ Future<void> _completeRaw(
   await pending.timeout(const Duration(seconds: 3));
 }
 
-Future<void> _drain() async {
+/// widget 测试运行在 fake async 中，零时长定时器只有 pump 才会推进；
+/// 纯 Dart 测试仍走真实事件循环。
+Future<void> _drain([WidgetTester? tester]) async {
   for (var i = 0; i < 12; i++) {
-    await Future<void>.delayed(Duration.zero);
+    if (tester != null) {
+      await tester.pump();
+    } else {
+      await Future<void>.delayed(Duration.zero);
+    }
   }
 }
 

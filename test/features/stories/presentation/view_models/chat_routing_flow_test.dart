@@ -160,7 +160,14 @@ void main() {
     expect(model.regenerateLast(), isTrue);
     await _tick();
     expect(transport.calls, hasLength(1));
-    expect(model.turns.single, same(original));
+    // 保存失败回滚经消息流投影重建回合对象，按内容确认原回合未变。
+    final restored = model.turns.single;
+    expect(restored.id, original.id);
+    expect(restored.userText, original.userText);
+    expect(restored.selectedReply, original.selectedReply);
+    expect(restored.replies, original.replies);
+    expect(restored.status, original.status);
+    expect(restored.routing, original.routing);
     expect(model.currentSession!.routingCursors, same(cursors));
 
     storage.failSave = false;
