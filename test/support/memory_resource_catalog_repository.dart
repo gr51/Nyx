@@ -61,6 +61,19 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
       });
 
   @override
+  Future<ResourceCatalogSnapshot> updateGuarded(
+    CatalogResource resource, {
+    required int expectedRevision,
+    required void Function() checkCurrent,
+  }) => _edit((values) {
+    if (catalog.revision != expectedRevision) _conflict();
+    values[_index(values, resource)] = resource.withRevision(
+      catalog.revision + 1,
+    );
+    return catalog.defaultPresetId;
+  }, beforePublish: checkCurrent);
+
+  @override
   Future<ResourceCatalogSnapshot> delete(CatalogResource resource) =>
       _edit((values) {
         values.removeAt(_index(values, resource));
@@ -80,15 +93,16 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
 
   /// [change] edits the resources in place and returns the default preset.
   Future<ResourceCatalogSnapshot> _edit(
-    String? Function(List<CatalogResource> values) change,
-  ) async {
+    String? Function(List<CatalogResource> values) change, {
+    void Function()? beforePublish,
+  }) async {
     saves++;
     if (saveFailure case final issue?) throw ResourceCatalogException(issue);
     final values = <CatalogResource>[
       for (final kind in ResourceKind.values) ...catalog.resources(kind),
     ];
     final defaultPresetId = change(values);
-    catalog = ResourceCatalogSnapshot(
+    final next = ResourceCatalogSnapshot(
       revision: catalog.revision + 1,
       defaultPresetId: defaultPresetId,
       presets: values.whereType<Preset>().toList(),
@@ -96,6 +110,8 @@ class MemoryResourceCatalogRepository extends ResourceCatalogRepository {
       regexRules: values.whereType<RegexRule>().toList(),
       quickPhrases: values.whereType<QuickPhrase>().toList(),
     );
+    beforePublish?.call();
+    catalog = next;
     notifyChanged();
     return catalog;
   }

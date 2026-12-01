@@ -6,6 +6,7 @@ import 'package:nyx/domain/models/prompt_role.dart';
 
 import '../../domain/models/memory_entry.dart';
 import '../../domain/models/memory_settings.dart';
+import '../../domain/models/memory_vector_settings.dart';
 import '../../domain/repositories/memory_repository.dart';
 
 abstract final class MemoryMapper {
@@ -25,6 +26,13 @@ abstract final class MemoryMapper {
     'injectionDepth',
     'injectionRole',
     'summaryPrompt',
+  };
+  static const _settingsV2Keys = {..._settingsKeys, 'vector'};
+  static const _vectorKeys = {
+    'enabled',
+    'topK',
+    'similarityPercent',
+    'maxTokens',
   };
   static const _entriesKeys = {
     'namespace',
@@ -51,15 +59,25 @@ abstract final class MemoryMapper {
 
   static Uint8List encodeSettings(MemorySettings value) {
     _validateSettings(value);
+    // 向量检索保持默认值时继续写 v1，旧版本仍可读取。
+    final vector = value.vector;
+    final hasVector = !vector.isDefault;
     return _encode({
       'namespace': _settingsNamespace,
-      'version': 1,
+      'version': hasVector ? 2 : 1,
       'shortTermLimit': value.shortTermLimit,
       'longTermEnabled': value.longTermEnabled,
       'capacity': value.capacity,
       'injectionDepth': value.injectionDepth,
       'injectionRole': value.injectionRole.name,
       'summaryPrompt': value.summaryPrompt,
+      if (hasVector)
+        'vector': {
+          'enabled': vector.enabled,
+          'topK': vector.topK,
+          'similarityPercent': vector.similarityPercent,
+          'maxTokens': vector.maxTokens,
+        },
     });
   }
 
@@ -71,6 +89,7 @@ abstract final class MemoryMapper {
       bytes,
       namespace: _settingsNamespace,
       keys: _settingsKeys,
+      version2Keys: _settingsV2Keys,
     );
     final roleName = _string(map['injectionRole']);
     final result = MemorySettings(
@@ -80,6 +99,9 @@ abstract final class MemoryMapper {
       injectionDepth: _integer(map['injectionDepth']),
       injectionRole: PromptRole.values.byName(roleName),
       summaryPrompt: _string(map['summaryPrompt']),
+      vector: map['version'] == 2
+          ? _decodeVectorSettings(map['vector'])
+          : const MemoryVectorSettings(),
     );
     _validateSettings(result);
     return result;
@@ -187,6 +209,18 @@ abstract final class MemoryMapper {
     return (
       entries: List<MemoryEntry>.unmodifiable(result),
       injectionSettings: injectionSettings,
+    );
+  }
+
+  static MemoryVectorSettings _decodeVectorSettings(Object? value) {
+    if (value is! Map<String, dynamic> || !_sameKeys(value, _vectorKeys)) {
+      throw const FormatException('Invalid memory vector settings');
+    }
+    return MemoryVectorSettings(
+      enabled: _boolean(value['enabled']),
+      topK: _integer(value['topK']),
+      similarityPercent: _integer(value['similarityPercent']),
+      maxTokens: _integer(value['maxTokens']),
     );
   }
 

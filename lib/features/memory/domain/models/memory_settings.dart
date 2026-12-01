@@ -1,7 +1,9 @@
-// 定义全局记忆默认值与只包含长期记忆注入参数的会话快照。
+// 定义全局记忆默认值（含向量检索参数）与只包含长期记忆注入参数的会话快照。
 import 'dart:convert';
 
 import 'package:nyx/domain/models/prompt_role.dart';
+
+import 'memory_vector_settings.dart';
 
 final class MemorySettings {
   const MemorySettings({
@@ -11,6 +13,7 @@ final class MemorySettings {
     this.injectionDepth = 4,
     this.injectionRole = PromptRole.system,
     this.summaryPrompt = '请根据以下对话更新长期记忆：\n{{conversation}}',
+    this.vector = const MemoryVectorSettings(),
   });
   static const maxShortTermLimit = 200;
   static const maxCapacity = 64 * 1024;
@@ -23,11 +26,15 @@ final class MemorySettings {
   final PromptRole injectionRole;
   final String summaryPrompt;
 
+  /// 向量检索只在工坊设置，会话快照不覆盖。
+  final MemoryVectorSettings vector;
+
   bool get isValid =>
       shortTermLimit >= 0 &&
       shortTermLimit <= maxShortTermLimit &&
       _validInjectionBounds(capacity, injectionDepth) &&
-      utf8.encode(summaryPrompt).length <= maxSummaryPromptBytes;
+      utf8.encode(summaryPrompt).length <= maxSummaryPromptBytes &&
+      vector.isValid;
 
   MemoryInjectionSettings get injectionSettings => MemoryInjectionSettings(
     longTermEnabled: longTermEnabled,
@@ -43,6 +50,7 @@ final class MemorySettings {
     int? injectionDepth,
     PromptRole? injectionRole,
     String? summaryPrompt,
+    MemoryVectorSettings? vector,
   }) => MemorySettings(
     shortTermLimit: shortTermLimit ?? this.shortTermLimit,
     longTermEnabled: longTermEnabled ?? this.longTermEnabled,
@@ -50,6 +58,7 @@ final class MemorySettings {
     injectionDepth: injectionDepth ?? this.injectionDepth,
     injectionRole: injectionRole ?? this.injectionRole,
     summaryPrompt: summaryPrompt ?? this.summaryPrompt,
+    vector: vector ?? this.vector,
   );
 }
 
