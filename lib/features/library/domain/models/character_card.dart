@@ -1,5 +1,6 @@
 // 定义角色卡格式、来源与领域数据，并提供本地头像映射与冻结副本。
 import 'character_depth_prompt.dart';
+import 'character_expression.dart';
 
 enum CharacterCardFormat { builtIn, v1, v2, v3, nyxCard }
 
@@ -30,6 +31,7 @@ class CharacterCard {
     this.characterVersion = '',
     this.hasEmbeddedScripts = false,
     this.runtimeProtocol = CharacterCardRuntimeProtocol.nyxNative,
+    this.expressionSprites = const {},
   });
 
   final String id;
@@ -63,6 +65,10 @@ class CharacterCard {
 
   /// 显式脚本协议路由；HTML/脚本存在本身不隐式授予酒馆协议。
   final CharacterCardRuntimeProtocol runtimeProtocol;
+
+  /// 表情名到托管素材逻辑路径的映射；键为规范化后的 SillyTavern 标签。
+  /// 图片字节仍在离线素材侧车里，不进入卡片正文。
+  final CharacterExpressionSprites expressionSprites;
 
   static final _localIdentity = RegExp(r'^(?:import-[0-9a-f]{64}|[0-9a-f]{32})$');
 
@@ -109,5 +115,8 @@ class CharacterCard {
     hasEmbeddedScripts: hasEmbeddedScripts,
     runtimeProtocol: runtimeProtocol,
     portraitPath: portraitPath ?? this.portraitPath,
+    expressionSprites: freeze
+        ? Map.unmodifiable(expressionSprites)
+        : expressionSprites,
   );
 }

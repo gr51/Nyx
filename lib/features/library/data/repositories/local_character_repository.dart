@@ -15,6 +15,7 @@ import '../../../stories/domain/variables/variable_snapshot.dart';
 import '../services/character_variable_document.dart';
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_export.dart';
+import '../../domain/models/character_expression.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../../domain/models/character_organization.dart';
@@ -30,6 +31,7 @@ import '../services/nyxcard_package_codec.dart';
 import '../services/nyxcard_document_codec.dart';
 import '../services/nyx_card_native_codec.dart';
 import '../../domain/models/nyx_card_native_blueprint.dart';
+import '../services/character_expression_assets.dart';
 import '../services/character_offline_assets.dart';
 import '../services/character_offline_image.dart';
 import '../services/character_organization_mapper.dart';
@@ -44,6 +46,8 @@ final class LocalCharacterRepository
         CharacterPublicDataRepository,
         CharacterNativeBlueprintRepository,
         CharacterPortraitEditRepository,
+        CharacterExpressionEditRepository,
+        CharacterExpressionSpriteRepository,
         CharacterVariableRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
@@ -278,9 +282,11 @@ final class LocalCharacterRepository
   ) async {
     try {
       final stored = await _offlineAssetStorage(directory).read();
-      return stored == null
-          ? const {}
+      final assets = stored == null
+          ? const <String, Uint8List>{}
           : CharacterOfflineAssetDocument.decode(stored, source);
+      final sprites = await _readExpressionSprites(directory, source);
+      return {...assets, ...sprites};
     } on FileSystemException {
       throw const CharacterExportException(
         CharacterExportIssue.unsupportedResources,
@@ -523,6 +529,133 @@ final class LocalCharacterRepository
     CharacterCard draft, {
     CharacterCard? original,
   }) => _saveCard(draft, original: original);
+
+  @override
+  Future<CharacterCard> saveExpression(
+    String characterId,
+    String expression,
+    Uint8List image,
+  ) async {
+    final label = normalizeCharacterExpression(expression);
+    final bytes = Uint8List.fromList(image);
+    final extension = characterExpressionImageExtension(bytes);
+    if (label == null || extension == null) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    return _editExpression(
+      characterId,
+      label: label,
+      path: characterExpressionAssetPath(label, extension),
+      image: bytes,
+    );
+  }
+
+  @override
+  Future<CharacterCard> removeExpression(
+    String characterId,
+    String expression,
+  ) async {
+    final label = normalizeCharacterExpression(expression);
+    if (label == null) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    return _editExpression(characterId, label: label, path: null, image: null);
+  }
+
+  @override
+  Future<Map<String, Uint8List>> loadExpressionSprites(String characterId) async {
+    if (!_validId(characterId)) return const {};
+    try {
+      return await _exclusive<Map<String, Uint8List>>(characterId, (
+        directory,
+      ) async {
+        if (await _type(directory) == FileSystemEntityType.notFound ||
+            (await _removalState(directory))?.single == 49) {
+          return const {};
+        }
+        final source = await _storage(directory).read();
+        if (source == null) return const {};
+        return _readExpressionSprites(directory, source);
+      });
+    } on FileSystemException {
+      return const {};
+    } on DocumentTooLargeException {
+      return const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  /// 表情图片存放在角色目录的独立子目录，不占用兼容渲染器的素材预算。
+  Future<Map<String, Uint8List>> _readExpressionSprites(
+    Directory directory,
+    Uint8List source,
+  ) async {
+    final sprites = characterExpressionSpritesOf(
+      jsonDecode(utf8.decode(source)) as Map<String, dynamic>,
+    );
+    if (sprites.isEmpty) return const {};
+    final result = <String, Uint8List>{};
+    for (final entry in sprites.entries) {
+      final bytes = await _readExpressionFile(directory, entry.value);
+      if (bytes != null) result[entry.key] = bytes;
+    }
+    return Map.unmodifiable(result);
+  }
+
+  Future<Uint8List?> _readExpressionFile(Directory directory, String path) async {
+    try {
+      final file = File.fromUri(directory.uri.resolve(path));
+      final type = await FileSystemEntity.type(file.path, followLinks: false);
+      if (type != FileSystemEntityType.file) return null;
+      final bytes = await file.readAsBytes();
+      return isStaticCharacterOfflineImage(path, bytes) ? bytes : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
+
+  /// 先写图片再替换正文；替换失败时旧声明与旧图仍然一致。
+  /// 删除时先移除声明，再清理图片，避免残留声明指向已删除的文件。
+  Future<CharacterCard> _editExpression(
+    String id, {
+    required String label,
+    required String? path,
+    required Uint8List? image,
+  }) => _exclusive(id, (directory) async {
+    if (await _type(directory) == FileSystemEntityType.notFound ||
+        (await _removalState(directory))?.single == 49) {
+      throw const CharacterSaveException(CharacterSaveIssue.unavailable);
+    }
+    final source = await _readRequiredSource(directory);
+    final edited = editCharacterExpressionDeclaration(
+      source,
+      label: label,
+      path: path,
+    );
+    if (identical(edited.bytes, source) && edited.removedPaths.isEmpty) {
+      return _withPortrait(decodeCharacterDocument(source, id: id), directory);
+    }
+    if (path != null && image != null) {
+      final file = File.fromUri(directory.uri.resolve(path));
+      await _checkDirectory(directory);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(image, flush: true);
+    }
+    await _storage(directory).replace(expected: source, next: edited.bytes);
+    for (final removed in edited.removedPaths) {
+      if (removed == path) continue;
+      final file = File.fromUri(directory.uri.resolve(removed));
+      if (await FileSystemEntity.type(file.path, followLinks: false) ==
+          FileSystemEntityType.file) {
+        await file.delete();
+      }
+    }
+    return _withPortrait(
+      decodeCharacterDocument(edited.bytes, id: id),
+      directory,
+    );
+  });
 
   @override
   Future<SavedCharacter> saveCardWithPortrait(

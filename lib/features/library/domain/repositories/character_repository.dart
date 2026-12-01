@@ -55,6 +55,22 @@ abstract interface class CharacterPortraitEditRepository {
   });
 }
 
+/// 可选能力：单独增删角色表情立绘，图片写入托管离线素材并保留卡片声明。
+/// [image] 必须是已校验的静态图片字节；[expression] 已是规范化标签。
+abstract interface class CharacterExpressionEditRepository {
+  Future<CharacterCard> saveExpression(
+    String characterId,
+    String expression,
+    Uint8List image,
+  );
+  Future<CharacterCard> removeExpression(String characterId, String expression);
+}
+
+/// 读取角色的表情立绘字节；键为规范化标签，不支持时返回空映射。
+abstract interface class CharacterExpressionSpriteRepository {
+  Future<Map<String, Uint8List>> loadExpressionSprites(String characterId);
+}
+
 /// Optional capability; repositories that only export JSON need not implement it.
 abstract interface class CharacterFormatExportRepository {
   Future<CharacterExportResult> exportCardAs(

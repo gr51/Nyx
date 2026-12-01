@@ -9,9 +9,11 @@ import 'package:nyx/features/chat_resources/domain/services/resource_compatibili
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
+import '../../domain/models/character_expression.dart';
 import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import 'character_document_fields.dart';
+import 'character_expression_assets.dart';
 import 'nyxcard_document_codec.dart';
 import 'png_character_metadata.dart';
 
@@ -34,17 +36,29 @@ CharacterImportDraft decodeCharacterFile(Uint8List bytes) {
   if (!_looksLikeJson(bytes)) {
     throw const CharacterImportException(CharacterImportIssue.unsupported);
   }
-  final (format, fields) = _cardFields(_jsonObject(bytes));
+  final root = _jsonObject(bytes);
+  final (format, fields) = _cardFields(root);
   return CharacterImportDraft(
-    card: _mapCard(fields, format: format, id: _idFor(bytes)),
+    card: _mapCard(
+      fields,
+      format: format,
+      id: _idFor(bytes),
+      expressionSprites: characterExpressionSpritesOf(root),
+    ),
     sourceDocument: bytes,
     portraitBytes: _embeddedPortrait(fields['avatar']),
   );
 }
 
 CharacterCard decodeCharacterDocument(Uint8List bytes, {required String id}) {
-  final (format, fields) = _cardFields(_jsonObject(bytes));
-  return _mapCard(fields, format: format, id: id);
+  final root = _jsonObject(bytes);
+  final (format, fields) = _cardFields(root);
+  return _mapCard(
+    fields,
+    format: format,
+    id: id,
+    expressionSprites: characterExpressionSpritesOf(root),
+  );
 }
 
 String _idFor(Uint8List bytes) => 'import-${sha256.convert(bytes)}';
@@ -188,6 +202,7 @@ CharacterCard _mapCard(
   Map<String, dynamic> fields, {
   required String id,
   required CharacterCardFormat format,
+  CharacterExpressionSprites expressionSprites = const {},
 }) {
   final name = _text(fields, 'name').trim();
   if (name.isEmpty || name.length > maxCardNameLength) _invalidCard();
@@ -258,6 +273,7 @@ CharacterCard _mapCard(
     format: format,
     source: TestCharacterSource.imported,
     hasLorebook: entries is List && entries.isNotEmpty,
+    expressionSprites: expressionSprites,
   );
 }
 

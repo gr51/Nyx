@@ -7,6 +7,7 @@ import 'package:nyx/core/widgets/prompt_fields.dart';
 import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../view_models/character_editor_view_model.dart';
+import 'character_expression_field.dart';
 import 'character_portrait_field.dart';
 
 class CharacterCardFields extends StatefulWidget {
@@ -67,6 +68,11 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
           title: '基础设定',
           children: [
             if (draft.canEditPortrait) CharacterPortraitField(draft: draft),
+            if (draft.canEditExpressions)
+              CharacterExpressionField(
+                draft: draft,
+                expressions: draft.expressionLabels,
+              ),
             _fieldWidget(CharacterField.name, requiredName: true),
             _fieldWidget(CharacterField.description),
             _fieldWidget(CharacterField.personality),
