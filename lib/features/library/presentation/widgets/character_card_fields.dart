@@ -1,4 +1,4 @@
-// 编辑角色字段与多开场白，按导入上限校验 UTF-16 长度并保留完整输入。
+// 编辑角色头像、字段与多开场白，按导入上限校验 UTF-16 长度并保留完整输入。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/widgets/nyx_motion.dart';
@@ -7,6 +7,7 @@ import 'package:nyx/core/widgets/prompt_fields.dart';
 import '../../domain/models/character_depth_prompt.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../view_models/character_editor_view_model.dart';
+import 'character_portrait_field.dart';
 
 class CharacterCardFields extends StatefulWidget {
   const CharacterCardFields({super.key, required this.draft});
@@ -65,6 +66,7 @@ class _CharacterCardFieldsState extends State<CharacterCardFields> {
         _EditorSectionCard(
           title: '基础设定',
           children: [
+            if (draft.canEditPortrait) CharacterPortraitField(draft: draft),
             _fieldWidget(CharacterField.name, requiredName: true),
             _fieldWidget(CharacterField.description),
             _fieldWidget(CharacterField.personality),

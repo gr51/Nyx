@@ -38,6 +38,7 @@ import '../../domain/services/chat_turn_planner.dart';
 
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
+import 'package:nyx/features/library/domain/models/character_launch_request.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/repositories/character_variable_repository.dart';
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
@@ -114,6 +115,7 @@ import 'chat_session_persistence.dart';
 import 'chat_session_settings_token.dart';
 import '../services/chat_opening_preparation.dart';
 import '../services/chat_table_extraction_source.dart';
+import '../services/chat_auto_summary_scheduler.dart';
 
 part 'chat_card_generation_authorization.dart';
 part 'chat_plugin_generation_policy.dart';
@@ -234,6 +236,19 @@ final class ChatViewModel extends ChangeNotifier
   ChatAuxiliaryGeneration? _cardGeneration;
   Future<String>? _cardGenerationWork;
   ({ChatMemorySummary attempt, bool Function() isCurrent})? _memorySummary;
+  late final autoSummary = ChatAutoSummaryScheduler(
+    memory: _memory,
+    session: () => currentSession,
+    captureSettings: captureSettings,
+    isSettingsCurrent: isSettingsCurrent,
+    isIdle: () => _memorySummary == null && canChangeModel,
+    canEditSettings: () => canChangeModel,
+    start: (token) => startMemorySummary(token, background: true),
+    persist: (session) {
+      _changed(session);
+      return _trackWrite(_persistence.save(session));
+    },
+  );
   final Map<String, Future<bool>> _acceptanceSaves = {};
   final Map<String, Future<bool>> _pluginGrantSaves = {};
   final Set<Future<void>> _inFlightWrites = {};
@@ -2331,19 +2346,29 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
-      _memory != null && isSettingsCurrent(token) && canChangeModel;
+      _memory != null &&
+      isSettingsCurrent(token) &&
+      canChangeModel &&
+      !autoSummary.running;
 
-  MemorySummaryOperation? startMemorySummary(ChatSessionSettingsToken token) {
+  /// [background] 的自动摘要只在消息流变化时失效，输入草稿不打断它。
+  MemorySummaryOperation? startMemorySummary(
+    ChatSessionSettingsToken token, {
+    bool background = false,
+  }) {
     if (_memorySummary != null || !canGenerateMemorySummary(token)) return null;
     final memory = _memory!;
     final session = currentSession!;
     final revision = session.revision;
+    final stream = session.messageStream;
     final attempt = ChatMemorySummary(session);
     bool current() =>
         identical(_memorySummary?.attempt, attempt) &&
         isSettingsCurrent(token) &&
         identical(currentSession, session) &&
-        session.revision == revision &&
+        (background
+            ? identical(session.messageStream, stream)
+            : session.revision == revision) &&
         !busy;
     _memorySummary = (attempt: attempt, isCurrent: current);
     final result = attempt.generate(
@@ -2871,6 +2896,7 @@ final class ChatViewModel extends ChangeNotifier
     }
     _draftChanges.publish(draft);
     if (!draftOnly) notifyListeners();
+    autoSummary.schedule();
   }
 
   void setDraft(String value) {
@@ -2913,11 +2939,22 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   Future<void> selectCharacter(CharacterCard character) async {
+    final launch = CharacterLaunchRequest.take(character);
     final request = ++_selectionEpoch;
     if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
       return;
     }
     characterSelectionError = null;
+    // 角色详情页明确要求新对话时，不复用该角色已有会话。
+    if (launch?.mode == CharacterLaunchMode.newSession) {
+      await _admitNewSession(
+        character,
+        request,
+        consumeUnselectedDraft: false,
+        openingIndex: launch!.openingIndex,
+      );
+      return;
+    }
     if (character.id == this.character?.id) {
       _notify();
       return;
@@ -3077,6 +3114,12 @@ final class ChatViewModel extends ChangeNotifier
   }
 
   Future<void> newSession([CharacterCard? character]) async {
+    final launch = character == null
+        ? null
+        : CharacterLaunchRequest.take(character);
+    if (launch?.mode == CharacterLaunchMode.resume) {
+      return selectCharacter(character!);
+    }
     if (_disposed || _writesFrozen || _retiredAfterRestore) {
       return;
     }
@@ -3090,13 +3133,19 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     characterSelectionError = null;
-    await _admitNewSession(selected, request, consumeUnselectedDraft: true);
+    await _admitNewSession(
+      selected,
+      request,
+      consumeUnselectedDraft: true,
+      openingIndex: launch?.openingIndex ?? 0,
+    );
   }
 
   Future<void> _admitNewSession(
     CharacterCard selected,
     int request, {
     required bool consumeUnselectedDraft,
+    int openingIndex = 0,
   }) async {
     bool current() =>
         !_disposed &&
@@ -3135,6 +3184,7 @@ final class ChatViewModel extends ChangeNotifier
         latest,
         consumeUnselectedDraft: consumeUnselectedDraft,
         request: request,
+        openingIndex: openingIndex,
       );
     }
   }
@@ -3143,6 +3193,7 @@ final class ChatViewModel extends ChangeNotifier
     CharacterCard selected, {
     required bool consumeUnselectedDraft,
     required int request,
+    int openingIndex = 0,
   }) async {
     if (_disposed || _writesFrozen || _retiredAfterRestore || !_catalog.ready) {
       return;
@@ -3154,6 +3205,7 @@ final class ChatViewModel extends ChangeNotifier
       _createNewSession(
         selected,
         consumeUnselectedDraft: consumeUnselectedDraft,
+        openingIndex: openingIndex,
       );
       return;
     }
@@ -3189,6 +3241,7 @@ final class ChatViewModel extends ChangeNotifier
       selected,
       consumeUnselectedDraft: consumeUnselectedDraft,
       prepared: next,
+      openingIndex: openingIndex,
     );
   }
 
@@ -3196,12 +3249,15 @@ final class ChatViewModel extends ChangeNotifier
     CharacterCard selected, {
     required bool consumeUnselectedDraft,
     ChatSession? prepared,
+    int openingIndex = 0,
   }) {
     _settingsEpoch++;
     final previous = currentSession;
     _stop(notify: false);
     if (previous != null) unawaited(_saveStable(previous));
     final next = prepared ?? _catalog.create(selected, publish: false);
+    // 越界序号（角色在选择后被改短）保留默认开场白。
+    if (openingIndex != 0) next.selectOpening(openingIndex);
     _catalog.publishCreated(next);
     _personas.apply([next]);
     if (consumeUnselectedDraft) _transferDraft(next);
@@ -4502,6 +4558,7 @@ final class ChatViewModel extends ChangeNotifier
       flushOnDispose: !_writesFrozen && !_retiredAfterRestore,
     );
     _draftChanges.dispose();
+    autoSummary.dispose();
     _nativeRuleNotices.dispose();
     super.dispose();
   }

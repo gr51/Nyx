@@ -45,6 +45,16 @@ abstract interface class RestorableCharacterRepository {
   });
 }
 
+/// 可选能力：在同一次角色写入中保存编辑内容并替换托管头像。
+/// [portrait] 必须是已校验的静态图片字节；新建卡同样适用。
+abstract interface class CharacterPortraitEditRepository {
+  Future<SavedCharacter> saveCardWithPortrait(
+    CharacterCard draft, {
+    CharacterCard? original,
+    required Uint8List portrait,
+  });
+}
+
 /// Optional capability; repositories that only export JSON need not implement it.
 abstract interface class CharacterFormatExportRepository {
   Future<CharacterExportResult> exportCardAs(

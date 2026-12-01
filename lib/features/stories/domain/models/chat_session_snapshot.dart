@@ -5,6 +5,7 @@ import 'package:nyx/features/model_settings/domain/models/model_target.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 
 import 'chat_appearance_overrides.dart';
+import 'chat_auto_summary.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message_visibility.dart';
@@ -32,6 +33,7 @@ final class ChatSessionSnapshot {
     this.sessionNote = const ChatSessionNote(),
     this.characterOverrides = const ChatCharacterOverrides(),
     this.samplingOverrides = const ChatSamplingOverrides.empty(),
+    this.autoSummary = const ChatAutoSummary(),
     this.modelTarget,
     this.personaId,
     this.appearanceOverrides,
@@ -64,6 +66,7 @@ final class ChatSessionSnapshot {
   final ChatSessionNote sessionNote;
   final ChatCharacterOverrides characterOverrides;
   final ChatSamplingOverrides samplingOverrides;
+  final ChatAutoSummary autoSummary;
   final ModelTarget? modelTarget;
 
   /// The persona this conversation chose; null follows the default one.
@@ -111,6 +114,7 @@ final class ChatSessionSnapshot {
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
+    autoSummary: autoSummary,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

@@ -65,6 +65,13 @@ class LibraryViewModel extends ChangeNotifier {
   ];
   int get totalCount => _characters.length;
 
+  CharacterCard? find(String id) {
+    for (final card in _characters) {
+      if (card.id == id) return card;
+    }
+    return null;
+  }
+
   CharacterOrganization organizationFor(CharacterCard card) =>
       _organization[card.id] ?? CharacterOrganization();
 

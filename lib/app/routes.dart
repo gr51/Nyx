@@ -1,5 +1,7 @@
 // 集中定义应用二级路由，并为各功能页面注入导航回调与依赖。
 
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
@@ -114,6 +116,7 @@ abstract final class NyxRoutes {
     StorageStatsRepository? storageStatsRepository,
     UsageStatsRepository? usageStatsRepository,
     VoidCallback? onOpenOnboarding,
+    Future<Uint8List?> Function()? pickCharacterPortrait,
   }) {
     Widget page(Widget child) => child;
     final resources = resourceRepository;
@@ -200,6 +203,10 @@ abstract final class NyxRoutes {
         onImport: onImportCharacter,
         repository: characterRepository,
         testCatalog: testCharacterCatalog,
+        pickPortrait: pickCharacterPortrait,
+        hasConversation: (id) async => (await chatSessionRepository.loadAll())
+            .sessions
+            .any((session) => session.character.id == id),
         onSelect: onSelectCharacter,
         onOpenSettings: () => Navigator.of(context).pushNamed(settings),
       ),

@@ -1,10 +1,13 @@
-// 管理角色卡编辑表单，并在保存失败时保留原草稿。
+// 管理角色卡编辑表单与待保存头像，并在保存失败时保留原草稿。
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
 import '../../domain/models/character_card.dart';
 import '../../domain/models/character_depth_prompt.dart';
+import '../../domain/models/character_import_draft.dart';
 import '../../domain/models/character_import_limits.dart';
 import '../../domain/repositories/character_repository.dart';
 
@@ -30,8 +33,15 @@ enum CharacterField {
 }
 
 final class CharacterEditorViewModel extends ChangeNotifier {
-  CharacterEditorViewModel(this.repository, CharacterCard? character)
-    : original = character?.source == TestCharacterSource.imported ? character?.frozen() : null,
+  CharacterEditorViewModel(
+    this.repository,
+    CharacterCard? character, {
+    Future<Uint8List?> Function()? pickPortrait,
+  }) : _pickPortrait = pickPortrait,
+       portraitPath = character?.source == TestCharacterSource.imported
+           ? character?.portraitPath
+           : null,
+       original = character?.source == TestCharacterSource.imported ? character?.frozen() : null,
       _template = character?.frozen(),
       _id = character?.source == TestCharacterSource.imported ? character!.id : newOpaqueId(),
       role = character?.depthPrompt?.role ?? PromptRole.system {
@@ -57,7 +67,19 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   }
 
   final CharacterRepository repository;
+  final Future<Uint8List?> Function()? _pickPortrait;
   final CharacterCard? original;
+
+  /// 已保存的托管头像；副本不继承内置卡图片。
+  final String? portraitPath;
+
+  /// 本次编辑选中、尚未保存的头像。
+  Uint8List? portrait;
+  bool pickingPortrait = false;
+  String? portraitError;
+
+  /// 最近一次成功保存后仓库返回的角色。
+  CharacterCard? saved;
   final CharacterCard? _template;
   final String _id;
   late final List<String> _initial;
@@ -72,11 +94,43 @@ final class CharacterEditorViewModel extends ChangeNotifier {
   TextEditingController _controller(String text) => TextEditingController(text: text)..addListener(_changed);
   void _changed() { if (!_disposed) notifyListeners(); }
   String text(CharacterField field) => fields[field]!.text;
+  bool get canEditPortrait =>
+      _pickPortrait != null && repository is CharacterPortraitEditRepository;
+
+  Future<void> choosePortrait() async {
+    final pick = _pickPortrait;
+    if (_disposed || saving || pickingPortrait || pick == null) return;
+    pickingPortrait = true;
+    portraitError = null;
+    _changed();
+    try {
+      final bytes = await pick();
+      if (_disposed) return;
+      if (bytes != null) portrait = bytes;
+    } on CharacterImportException catch (failure) {
+      if (_disposed) return;
+      portraitError = switch (failure.issue) {
+        CharacterImportIssue.fileTooLarge => '图片尺寸超出限制，请选择较小的图片。',
+        CharacterImportIssue.unreadableFile => '无法读取图片，请重新选择。',
+        _ => '图片损坏或格式不受支持，请换一张图片。',
+      };
+    } on Exception {
+      if (_disposed) return;
+      portraitError = '无法读取图片，请重新选择。';
+    } finally {
+      if (!_disposed) {
+        pickingPortrait = false;
+        _changed();
+      }
+    }
+  }
+
   bool get supportsDepthPrompt => original?.format != CharacterCardFormat.nyxCard;
 
   bool get hasChanges {
     final initialGreetings = _template?.alternateGreetings ?? const <String>[];
-    return CharacterField.values.any((field) => text(field) != _initial[field.index]) ||
+    return portrait != null ||
+        CharacterField.values.any((field) => text(field) != _initial[field.index]) ||
         role != (_template?.depthPrompt?.role ?? PromptRole.system) ||
         greetings.length != initialGreetings.length ||
         Iterable<int>.generate(greetings.length).any((index) => greetings[index].text != initialGreetings[index]);
@@ -125,7 +179,14 @@ final class CharacterEditorViewModel extends ChangeNotifier {
     error = null;
     _changed();
     try {
-      await repository.saveCard(value, original: original);
+      final picked = portrait;
+      final repository = this.repository;
+      final result = picked != null &&
+              repository is CharacterPortraitEditRepository
+          ? await (repository as CharacterPortraitEditRepository)
+              .saveCardWithPortrait(value, original: original, portrait: picked)
+          : await repository.saveCard(value, original: original);
+      saved = result.card;
       return !_disposed;
     } on CharacterSaveException catch (failure) {
       if (_disposed) return false;

@@ -1,4 +1,4 @@
-// 以主次分明的紧凑卡片展示角色头像、摘要、标签与常用操作，并保留原图与完整简介查看入口。
+// 以约 90dp 的单行条目展示角色头像、名字、作者·版本·标签小字行与简介摘要，常用操作收进更多菜单。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
@@ -37,23 +37,6 @@ class LibraryCharacterTile extends StatelessWidget {
   final bool exportEnabled;
   final bool exporting;
 
-  void _showDetails(BuildContext context, String description) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(card.name),
-        scrollable: true,
-        content: SelectableText(description),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
-    );
-  }
-
   static String _cleanCardPreview(String raw) {
     final cleaned = raw
         .replaceAll(RegExp(r'<[^>]{1,64}>'), ' ')
@@ -66,264 +49,193 @@ class LibraryCharacterTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final nyx = context.nyx;
     final path = card.portraitPath;
-    final sourceLabel = switch (card.source) {
-      TestCharacterSource.builtIn => '内置',
-      TestCharacterSource.imported => '已导入',
-      TestCharacterSource.test => '测试',
-    };
-    final description = previewCharacterText(card, card.description);
-    final previewText = _cleanCardPreview(description);
-    final visibleTags = (tags ?? card.tags).take(3).toList();
+    final previewText = _cleanCardPreview(
+      previewCharacterText(card, card.description),
+    );
+    final visibleTags = tags ?? card.tags;
+    final small = theme.textTheme.bodySmall?.copyWith(color: nyx.muted);
+    final meta = <(IconData, String)>[
+      if (card.creator.trim().isNotEmpty)
+        (Icons.account_circle_outlined, card.creator.trim()),
+      if (card.characterVersion.trim().isNotEmpty)
+        (Icons.bookmark_outline_rounded, card.characterVersion.trim()),
+      if (visibleTags.isNotEmpty) (Icons.sell_outlined, visibleTags.join(', ')),
+    ];
 
-    return Card(
-      semanticContainer: false,
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: nyx.border, width: 0.9),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return Material(
+      type: MaterialType.transparency,
       child: InkWell(
         onTap: () => onSelect(card),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 10, 12),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  CharacterPortrait(
-                    name: card.name,
-                    width: 62,
-                    height: 62,
-                    radius: 14,
-                    showZoomIcon: false,
-                    image: path == null ? null : localImageProvider(path),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      spacing: 6,
-                      children: [
+        borderRadius: BorderRadius.circular(16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 90),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(4, 10, 0, 10),
+            child: Row(
+              spacing: 12,
+              children: [
+                CharacterPortrait(
+                  name: card.name,
+                  width: 64,
+                  height: 64,
+                  radius: 32,
+                  showZoomIcon: false,
+                  image: path == null ? null : localImageProvider(path),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 3,
+                    children: [
+                      Text(
+                        card.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (meta.isNotEmpty)
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
+                          spacing: 10,
                           children: [
-                            Expanded(
-                              child: Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    card.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleMedium?.copyWith(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: colors.surfaceContainerHigh,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      sourceLabel,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: nyx.muted,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              tooltip:
-                                  '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
-                              isSelected: isFavorite,
-                              onPressed: onFavorite,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 32,
-                              ),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(
-                                Icons.star_outline_rounded,
-                                size: 20,
+                            for (final (index, (icon, text)) in meta.indexed)
+                              _Meta(
+                                icon: icon,
+                                text: text,
+                                style: small,
                                 color: nyx.muted,
+                                flexible: index == meta.length - 1,
                               ),
-                              selectedIcon: Icon(
-                                Icons.star_rounded,
-                                size: 20,
-                                color: colors.primary,
-                              ),
-                            ),
                           ],
                         ),
-                        if (previewText.isNotEmpty)
-                          Text(
-                            previewText,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: nyx.muted,
-                              height: 1.45,
-                            ),
-                          ),
-                        if (visibleTags.isNotEmpty)
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final tag in visibleTags)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(999),
-                                    border: Border.all(
-                                      color: nyx.border.withValues(alpha: 0.7),
-                                      width: 0.7,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    tag,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: nyx.muted,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerLow.withValues(alpha: 0.45),
-                border: Border(
-                  top: BorderSide(
-                    color: nyx.border.withValues(alpha: 0.65),
-                    width: 0.8,
+                      if (previewText.isNotEmpty)
+                        Text(
+                          previewText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: small,
+                        ),
+                    ],
                   ),
                 ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Wrap(
-                        spacing: 2,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          if (description.isNotEmpty)
-                            TextButton(
-                              onPressed: () =>
-                                  _showDetails(context, description),
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 32),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              child: const Text('简介'),
-                            ),
-                          if (onEdit case final edit?)
-                            TextButton.icon(
-                              onPressed: exportEnabled ? edit : null,
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 32),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
-                              icon: const Icon(Icons.edit_outlined, size: 15),
-                              label: Text(
-                                card.source == TestCharacterSource.builtIn
-                                    ? '创建副本'
-                                    : '编辑',
-                              ),
-                            ),
-                          TextButton.icon(
-                            onPressed: onEditTags,
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 32),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            icon: const Icon(Icons.label_outline, size: 15),
-                            label: const Text('标签'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (onExport case final export?)
-                      IconButton(
-                        tooltip: exporting
-                            ? '正在导出${card.name}'
-                            : chooseExportFormat
-                            ? '导出${card.name}'
-                            : '导出${card.name}为 JSON',
-                        onPressed: exportEnabled ? () => export(card) : null,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.file_download_outlined,
-                          size: 18,
-                          color: nyx.muted,
-                        ),
-                      ),
-                    if (onRemove case final remove?)
-                      IconButton(
-                        tooltip: '移除${card.name}',
-                        onPressed: remove,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: nyx.muted,
-                        ),
-                      ),
-                  ],
+                IconButton(
+                  tooltip: '${isFavorite ? '取消收藏' : '收藏'}${card.name}',
+                  isSelected: isFavorite,
+                  onPressed: onFavorite,
+                  icon: Icon(Icons.star_outline_rounded, color: nyx.muted),
+                  selectedIcon: Icon(
+                    Icons.star_rounded,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
-              ),
+                _TileMenu(
+                  card: card,
+                  onEditTags: onEditTags,
+                  onEdit: exportEnabled ? onEdit : null,
+                  onExport: onExport == null || !exportEnabled
+                      ? null
+                      : () => onExport!(card),
+                  onRemove: onRemove,
+                  exportLabel: chooseExportFormat ? '导出' : '导出为 JSON',
+                  exporting: exporting,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _Meta extends StatelessWidget {
+  const _Meta({
+    required this.icon,
+    required this.text,
+    required this.style,
+    required this.color,
+    required this.flexible,
+  });
+
+  final IconData icon;
+  final String text;
+  final TextStyle? style;
+  final Color color;
+  final bool flexible;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(
+      text,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: [
+        Icon(icon, size: 14, color: color),
+        flexible ? Flexible(child: label) : label,
+      ],
+    );
+    return flexible ? Flexible(child: row) : row;
+  }
+}
+
+enum _TileAction { tags, edit, export, remove }
+
+class _TileMenu extends StatelessWidget {
+  const _TileMenu({
+    required this.card,
+    required this.onEditTags,
+    required this.onEdit,
+    required this.onExport,
+    required this.onRemove,
+    required this.exportLabel,
+    required this.exporting,
+  });
+
+  final CharacterCard card;
+  final VoidCallback? onEditTags;
+  final VoidCallback? onEdit;
+  final VoidCallback? onExport;
+  final VoidCallback? onRemove;
+  final String exportLabel;
+  final bool exporting;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<_TileAction>(
+    tooltip: exporting ? '正在导出${card.name}' : '${card.name}的更多操作',
+    icon: Icon(Icons.more_vert_rounded, color: context.nyx.muted),
+    enabled: !exporting,
+    onSelected: (action) => switch (action) {
+      _TileAction.tags => onEditTags?.call(),
+      _TileAction.edit => onEdit?.call(),
+      _TileAction.export => onExport?.call(),
+      _TileAction.remove => onRemove?.call(),
+    },
+    itemBuilder: (context) => [
+      PopupMenuItem(
+        value: _TileAction.tags,
+        enabled: onEditTags != null,
+        child: const Text('标签'),
+      ),
+      if (onEdit != null)
+        PopupMenuItem(
+          value: _TileAction.edit,
+          child: Text(
+            card.source == TestCharacterSource.builtIn ? '创建副本' : '编辑',
+          ),
+        ),
+      if (onExport != null)
+        PopupMenuItem(value: _TileAction.export, child: Text(exportLabel)),
+      if (onRemove != null)
+        const PopupMenuItem(value: _TileAction.remove, child: Text('移除')),
+    ],
+  );
 }

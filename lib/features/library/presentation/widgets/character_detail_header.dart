@@ -1,0 +1,170 @@
+// 角色详情页头部：立绘、名字、标签、作者与版本，以及可展开的简介。
+import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+
+import '../../domain/models/character_card.dart';
+import '../../domain/services/character_macros.dart';
+import 'character_portrait.dart';
+
+class CharacterDetailHeader extends StatefulWidget {
+  const CharacterDetailHeader({
+    super.key,
+    required this.card,
+    required this.tags,
+    this.image,
+  });
+
+  final CharacterCard card;
+  final List<String> tags;
+  final ImageProvider<Object>? image;
+
+  @override
+  State<CharacterDetailHeader> createState() => _CharacterDetailHeaderState();
+}
+
+class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final nyx = context.nyx;
+    final card = widget.card;
+    final description = previewCharacterText(card, card.description).trim();
+    final width = MediaQuery.sizeOf(context).width;
+    final portraitHeight = (width * 1.1).clamp(240.0, 420.0);
+    final meta = [
+      if (card.creator.trim().isNotEmpty)
+        (Icons.account_circle_outlined, '作者', card.creator.trim()),
+      if (card.characterVersion.trim().isNotEmpty)
+        (Icons.bookmark_outline_rounded, '版本', card.characterVersion.trim()),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CharacterPortrait(
+          name: card.name,
+          width: width,
+          height: portraitHeight,
+          radius: 0,
+          image: widget.image,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            spacing: 8,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  card.name,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (widget.tags.isNotEmpty)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final tag in widget.tags)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          tag,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: nyx.muted,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              if (meta.isNotEmpty)
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 16,
+                  runSpacing: 4,
+                  children: [
+                    for (final (icon, label, value) in meta)
+                      Semantics(
+                        label: '$label $value',
+                        excludeSemantics: true,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 4,
+                          children: [
+                            Icon(icon, size: 16, color: nyx.muted),
+                            Text(
+                              value,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: nyx.muted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              if (description.isNotEmpty)
+                Material(
+                  color: colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => setState(() => _expanded = !_expanded),
+                    child: Semantics(
+                      button: true,
+                      expanded: _expanded,
+                      hint: _expanded ? '收起简介' : '展开简介',
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  description,
+                                  maxLines: _expanded ? null : 4,
+                                  overflow: _expanded
+                                      ? TextOverflow.visible
+                                      : TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    height: 1.55,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                _expanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                color: nyx.muted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

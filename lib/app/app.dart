@@ -619,6 +619,7 @@ class _NyxAppState extends State<NyxApp> {
           onOpenOnboarding: _reopenOnboarding,
           onImport: _showImportPreview,
           onImportCharacter: _showCharacterImport,
+          pickCharacterPortrait: widget.characterImportFiles.pickPortrait,
           characterRepository: dependencies.characters,
           testCharacterCatalog: widget.testCharacterCatalog,
           personaExchange: widget.personaExchange,

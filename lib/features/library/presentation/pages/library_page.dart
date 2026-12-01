@@ -1,5 +1,6 @@
-// 组装角色库页面，协调加载、导入与角色选择回调。
+// 组装角色库页面，协调加载、导入、角色详情与选择回调。
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
@@ -7,14 +8,17 @@ import 'package:nyx/core/widgets/nyx_notice.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 import 'package:nyx/features/library/domain/models/character_export.dart';
+import 'package:nyx/features/library/domain/models/character_launch_request.dart';
 import 'package:nyx/features/library/domain/repositories/read_only_character_catalog.dart';
 
+import 'package:nyx/features/library/presentation/view_models/character_detail_view_model.dart';
 import 'package:nyx/features/library/presentation/view_models/library_view_model.dart';
 import 'package:nyx/features/library/presentation/widgets/character_tags_dialog.dart';
 import 'package:nyx/features/library/presentation/widgets/library_content.dart';
 import 'package:nyx/features/library/presentation/widgets/character_export_feedback.dart';
 
 import '../widgets/character_export_format_dialog.dart';
+import 'character_detail_page.dart';
 import 'character_editor_page.dart';
 import '../widgets/character_removal_dialog.dart';
 
@@ -27,6 +31,8 @@ class LibraryPage extends StatefulWidget {
     required this.onOpenSettings,
     this.repository,
     this.testCatalog,
+    this.hasConversation,
+    this.pickPortrait,
   });
 
   final Future<SavedCharacter?> Function() onImport;
@@ -34,6 +40,12 @@ class LibraryPage extends StatefulWidget {
   final VoidCallback onOpenSettings;
   final CharacterRepository? repository;
   final ReadOnlyCharacterCatalog? testCatalog;
+
+  /// Enables "继续最近对话" on the detail page when a session exists.
+  final CharacterConversationLookup? hasConversation;
+
+  /// Portrait picker shared with the import preview.
+  final Future<Uint8List?> Function()? pickPortrait;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -70,6 +82,11 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _editing = false;
 
   Future<void> _editCharacter([CharacterCard? card]) async {
+    await _openEditor(card);
+  }
+
+  /// Returns the card as saved, or null when the editor closed without saving.
+  Future<CharacterCard?> _openEditor(CharacterCard? card) async {
     final repository = widget.repository;
     if (repository == null ||
         _editing ||
@@ -78,18 +95,26 @@ class _LibraryPageState extends State<LibraryPage> {
         _viewModel.removalOpen ||
         _exportFlowOpen ||
         card?.source == TestCharacterSource.test) {
-      return;
+      return null;
     }
     _editing = true;
     FocusManager.instance.primaryFocus?.unfocus();
+    CharacterCard? result;
     try {
       final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (context) => CharacterEditorPage(repository: repository, character: card),
+        builder: (context) => CharacterEditorPage(
+          repository: repository,
+          character: card,
+          pickPortrait: widget.pickPortrait,
+          onSaved: (card) => result = card,
+        ),
       ));
       if (mounted && saved == true) await _viewModel.loadImported();
     } finally {
       _editing = false;
     }
+    if (!mounted || result == null) return null;
+    return _viewModel.find(result!.id) ?? result;
   }
 
   Future<void> _removeCharacter(CharacterCard card) async {
@@ -109,12 +134,42 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  void _selectCharacter(CharacterCard card) {
+  bool _detailOpen = false;
+
+  Future<void> _openDetail(CharacterCard card) async {
+    if (_detailOpen || _returningSelection || _editing || _importing ||
+        _viewModel.removalOpen || _exportFlowOpen) {
+      return;
+    }
+    _detailOpen = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      final canEdit =
+          widget.repository != null && card.source != TestCharacterSource.test;
+      final result = await Navigator.of(context).push<CharacterDetailResult>(
+        MaterialPageRoute(
+          builder: (context) => CharacterDetailPage(
+            card: card,
+            tags: _viewModel.tagsFor(card),
+            hasConversation: widget.hasConversation,
+            onEdit: canEdit ? _openEditor : null,
+          ),
+        ),
+      );
+      if (!mounted || result == null) return;
+      _selectCharacter(result.card, result.request);
+    } finally {
+      _detailOpen = false;
+    }
+  }
+
+  void _selectCharacter(CharacterCard card, CharacterLaunchRequest request) {
     if (_returningSelection || _editing || _viewModel.removalOpen || _exportFlowOpen) {
       return;
     }
     _returningSelection = true;
     FocusManager.instance.primaryFocus?.unfocus();
+    CharacterLaunchRequest.attach(card, request);
     widget.onSelect(card);
   }
 
@@ -226,7 +281,7 @@ class _LibraryPageState extends State<LibraryPage> {
         listenable: _viewModel,
         builder: (context, _) => LibraryContent(
           viewModel: _viewModel,
-          onSelect: _selectCharacter,
+          onSelect: (card) => unawaited(_openDetail(card)),
           onFavorite: _favorite,
           onEditTags: _editTags,
           onEditCharacter: widget.repository == null ? null : _editCharacter,

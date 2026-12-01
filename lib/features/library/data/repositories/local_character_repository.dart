@@ -43,6 +43,7 @@ final class LocalCharacterRepository
         CharacterOfflineAssetRepository,
         CharacterPublicDataRepository,
         CharacterNativeBlueprintRepository,
+        CharacterPortraitEditRepository,
         CharacterVariableRepository {
   const LocalCharacterRepository({
     this._documentsDirectory = getApplicationDocumentsDirectory,
@@ -521,6 +522,26 @@ final class LocalCharacterRepository
   Future<SavedCharacter> saveCard(
     CharacterCard draft, {
     CharacterCard? original,
+  }) => _saveCard(draft, original: original);
+
+  @override
+  Future<SavedCharacter> saveCardWithPortrait(
+    CharacterCard draft, {
+    CharacterCard? original,
+    required Uint8List portrait,
+  }) {
+    final bytes = Uint8List.fromList(portrait);
+    if (bytes.length > maxCardFileBytes ||
+        !isStaticCharacterOfflineImage(_portraitFileName, bytes)) {
+      throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
+    }
+    return _saveCard(draft, original: original, portrait: bytes);
+  }
+
+  Future<SavedCharacter> _saveCard(
+    CharacterCard draft, {
+    CharacterCard? original,
+    Uint8List? portrait,
   }) async {
     if (draft.source != TestCharacterSource.imported ||
         (original != null && original.source != TestCharacterSource.imported)) {
@@ -559,9 +580,32 @@ final class LocalCharacterRepository
         if (!sameEditableCharacter(draft, decoded)) {
           throw const CharacterSaveException(CharacterSaveIssue.invalidDraft);
         }
+        if (exists && portrait != null) {
+          // 新头像先写入同目录临时文件；正文 CAS 成功后再替换，冲突时旧图不变。
+          await _checkDirectory(directory);
+          final pending = File.fromUri(
+            directory.uri.resolve('.$_portraitFileName.pending'),
+          );
+          try {
+            await pending.writeAsBytes(portrait, flush: true);
+            await _storage(directory).replace(expected: source, next: next);
+            await pending.rename(_portrait(directory).path);
+          } finally {
+            if (await FileSystemEntity.type(pending.path, followLinks: false) ==
+                FileSystemEntityType.file) {
+              await pending.delete();
+            }
+          }
+          return (
+            card: decoded.withPortraitPath(_portrait(directory).path),
+            added: false,
+          );
+        }
         final result = exists
             ? await _withPortrait(decoded, directory)
-            : decoded;
+            : portrait == null
+            ? decoded
+            : decoded.withPortraitPath(_portrait(directory).path);
         if (exists) {
           await _storage(directory).replace(expected: source, next: next);
         } else {
@@ -569,6 +613,9 @@ final class LocalCharacterRepository
           final staging = await root.createTemp('.card-');
           try {
             await _storage(staging).replace(expected: null, next: next);
+            if (portrait != null) {
+              await _portrait(staging).writeAsBytes(portrait, flush: true);
+            }
             if (await _type(directory) != FileSystemEntityType.notFound) {
               throw const CharacterSaveException(CharacterSaveIssue.conflict);
             }

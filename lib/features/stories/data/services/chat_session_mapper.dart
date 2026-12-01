@@ -21,6 +21,8 @@ import '../../../plugins/domain/models/plugin_session_policy.dart';
 import '../../domain/models/chat_session_snapshot.dart';
 import '../../domain/models/chat_turn.dart';
 import 'chat_appearance_mapper.dart';
+import 'chat_auto_summary_mapper.dart';
+import '../../domain/models/chat_auto_summary.dart';
 import 'chat_routing_mapper.dart';
 import 'chat_plugin_grant_mapper.dart';
 import 'chat_session_note_mapper.dart';
@@ -132,6 +134,8 @@ abstract final class ChatSessionMapper {
       'sessionNote': ChatSessionNoteMapper.encode(value.sessionNote),
       'characterOverrides': ChatCharacterOverridesMapper.encode(value.characterOverrides),
       'samplingOverrides': ChatSamplingMapper.write(value.samplingOverrides),
+      // 默认关闭时省略字段，旧文档按关闭读取。
+      ChatAutoSummaryMapper.key: ?ChatAutoSummaryMapper.encode(value.autoSummary),
       'createdAt': value.createdAt.toUtc().toIso8601String(),
       'updatedAt': value.updatedAt.toUtc().toIso8601String(),
       'character': <String, Object?>{
@@ -232,6 +236,9 @@ abstract final class ChatSessionMapper {
       // 策略缺省沿用逐次确认；其余根字段仍按版本严格校验。
       if (version >= 21 && value.containsKey('pluginGenerationMode'))
         'pluginGenerationMode',
+      // 自动摘要默认关闭时不写入，旧文档与新文档共用同一版本号。
+      if (version >= 21 && value.containsKey(ChatAutoSummaryMapper.key))
+        ChatAutoSummaryMapper.key,
     });
     if (root['id'] != fileId || !isSafeId(fileId)) {
       _invalid();
@@ -324,6 +331,9 @@ abstract final class ChatSessionMapper {
       sessionNote: version >= 13
           ? ChatSessionNoteMapper.read(root['sessionNote'])
           : const ChatSessionNote(),
+      autoSummary: root.containsKey(ChatAutoSummaryMapper.key)
+          ? ChatAutoSummaryMapper.read(root[ChatAutoSummaryMapper.key])
+          : const ChatAutoSummary(),
       character: character,
       opening: opening,
       openingVisibility: openingVisibility,

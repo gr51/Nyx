@@ -18,6 +18,7 @@ import '../services/chat_preset_assembler.dart';
 import '../services/chat_prompt_parts.dart';
 import '../variables/chat_mvu_state.dart';
 import 'chat_appearance_overrides.dart';
+import 'chat_auto_summary.dart';
 import 'chat_character_overrides.dart';
 import 'chat_failure.dart';
 import 'chat_message.dart';
@@ -62,6 +63,7 @@ final class ChatSession {
       sessionNote = snapshot.sessionNote,
       characterOverrides = snapshot.characterOverrides,
       samplingOverrides = snapshot.samplingOverrides,
+      autoSummary = snapshot.autoSummary,
       modelTarget = snapshot.modelTarget,
       personaId = snapshot.personaId,
       appearanceOverrides = snapshot.appearanceOverrides,
@@ -588,6 +590,9 @@ final class ChatSession {
 
   String? customTitle;
   ChatSessionNote sessionNote = const ChatSessionNote();
+
+  /// 本会话的自动摘要间隔与上次自动摘要位置。
+  ChatAutoSummary autoSummary = const ChatAutoSummary();
   ChatCharacterOverrides characterOverrides = const ChatCharacterOverrides();
   ChatSamplingOverrides samplingOverrides = const ChatSamplingOverrides.empty();
 
@@ -671,6 +676,7 @@ final class ChatSession {
     sessionNote: sessionNote,
     characterOverrides: characterOverrides,
     samplingOverrides: samplingOverrides,
+    autoSummary: autoSummary,
     modelTarget: modelTarget,
     personaId: personaId,
     appearanceOverrides: appearanceOverrides,

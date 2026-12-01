@@ -754,6 +754,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 sessionTitle: title,
                 canGenerateSummary: model.canGenerateMemorySummary(token),
                 onStartSummary: () => model.startMemorySummary(token),
+                autoSummary: model.isSettingsCurrent(token)
+                    ? model.autoSummary
+                    : null,
                 tablesTabBuilder:
                     tables != null &&
                         tableSource != null &&
