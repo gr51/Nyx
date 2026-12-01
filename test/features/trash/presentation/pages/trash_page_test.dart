@@ -122,21 +122,23 @@ void main() {
     });
     await tester.tap(find.byKey(const Key('trash-restore-legacy')));
     await tester.pumpAndSettle();
-    expect(find.text('恢复失败，点击重试保留条目'), findsOneWidget);
+    expect(find.text('恢复失败，重试保留条目'), findsOneWidget);
     await tester.tap(find.text('重试'));
     await tester.pumpAndSettle();
     expect(repo.items.single.id, 'legacy');
     expect(calls, 1);
-    expect(find.text('恢复失败，条目仍在回收站'), findsOneWidget);
+    expect(find.text('恢复失败，请重试'), findsOneWidget);
   });
 
   testWidgets('筛选的旧请求与旧错误不会覆盖当前分类', (tester) async {
     final repo = _DelayedRepository();
     await _pump(tester, repo);
     repo.delay = true;
-    await tester.tap(find.byKey(const Key('trash-filter-session')));
-    await tester.pump();
+    final first = find.byKey(const Key('trash-filter-session'));
     final latest = find.byKey(const Key('trash-filter-character'));
+    await tester.ensureVisible(first);
+    // 同一帧内连续切换筛选，旧请求晚于当前分类返回。
+    await tester.tap(first);
     await tester.ensureVisible(latest);
     await tester.tap(latest);
     await tester.pump();

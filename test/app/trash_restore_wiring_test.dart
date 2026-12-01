@@ -33,6 +33,7 @@ import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 import 'package:nyx/features/trash/presentation/pages/trash_page.dart';
 
 import '../support/memory_character_repository.dart';
+import '../support/memory_restorable_character_repository.dart';
 import '../support/memory_chat_session_repository.dart';
 import '../support/memory_chat_generation_repository.dart';
 import '../support/memory_model_connection_repository.dart';
@@ -93,7 +94,7 @@ void main() {
       await _restore(tester, fixture.item);
       expect(fixture.trash.items.single, same(fixture.item));
       expect(fixture.writeAttempts, 0);
-      expect(find.text('未能恢复，请重试'), findsOneWidget);
+      expect(find.text('恢复失败，请重试'), findsOneWidget);
     });
   }
 
@@ -126,8 +127,15 @@ void main() {
     final navigator = await _pumpHarness(tester, fixture);
     navigator.pushNamed(NyxRoutes.settings);
     await tester.pumpAndSettle();
-    final entry = find.text('回收站');
+    // 设置项位于惰性列表底部，滚动到回收站入口后再操作。
+    final entry = find.byKey(const Key('settings-trash'));
+    await tester.scrollUntilVisible(
+      entry,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
     await tester.tap(entry);
     await tester.pumpAndSettle();
     expect(find.byType(TrashPage), findsOneWidget);
@@ -135,7 +143,7 @@ void main() {
     navigator.pop();
     await tester.pumpAndSettle();
     expect(find.byType(TrashPage), findsNothing);
-    expect(find.text('回收站'), findsOneWidget);
+    expect(find.byKey(const Key('settings-trash')), findsOneWidget);
   });
 
   testWidgets('cleanup failure retries without writing the target twice', (
@@ -186,6 +194,7 @@ void main() {
     final fixture = _Fixture(
       TrashItemCategory.character,
       originalId: '0123456789abcdef0123456789abcdef',
+      restorableCharacters: false,
     );
     await _openTrash(tester, fixture);
     await _restore(tester, fixture.item);
@@ -198,14 +207,16 @@ void main() {
       final root = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('nyx-created-trash-'),
       ))!;
+      final localTrash = LocalTrashRepository(document: AtomicDocumentFile(
+        fileName: LocalTrashRepository.documentFileName,
+        maxBytes: LocalTrashRepository.maxBytes,
+        documentsDirectory: () async => root,
+      ));
       addTearDown(() async {
+        await localTrash.close();
         await AtomicDocumentFile.drainWrites();
         await root.delete(recursive: true);
       });
-      final localTrash = LocalTrashRepository(document: AtomicDocumentFile(
-        fileName: 'trash.json', maxBytes: LocalTrashRepository.maxBytes,
-        documentsDirectory: () async => root,
-      ));
       const id = '0123456789abcdef0123456789abcdef';
       final card = decodeCharacterDocument(utf8.encode(jsonEncode({
         'spec': 'chara_card_v3', 'spec_version': '3.0',
@@ -242,7 +253,13 @@ void main() {
         expect(await library.confirmRemoval(), isTrue);
         library.dispose();
         fixture.item = (await trash.list()).single;
-        expect(fixture.item.payload, payload);
+        // 新建卡按完整文档信封保存，恢复时不再经过可编辑投影。
+        expect(fixture.item.payload, {
+          'format': 'nyx-character-trash',
+          'version': 1,
+          'characterId': id,
+          'document': payload,
+        });
         deletedBytes = await document.readAsBytes();
         expect(await characters.loadImported(), isEmpty);
       });
@@ -288,18 +305,19 @@ void main() {
       final root = (await tester.runAsync(
         () => Directory.systemTemp.createTemp('nyx-trash-wiring-'),
       ))!;
+      final fixture = _Fixture(category);
+      final trash = LocalTrashRepository(document: AtomicDocumentFile(
+        fileName: LocalTrashRepository.documentFileName,
+        maxBytes: LocalTrashRepository.maxBytes,
+        documentsDirectory: () async => root,
+      ));
       addTearDown(() async {
+        await trash.close();
         await AtomicDocumentFile.drainWrites();
         await LocalResourceCatalogRepository.drainWrites();
         await LocalChatSessionRepository.drainWrites();
         await root.delete(recursive: true);
       });
-      final fixture = _Fixture(category);
-      final trash = LocalTrashRepository(document: AtomicDocumentFile(
-        fileName: 'trash.json',
-        maxBytes: LocalTrashRepository.maxBytes,
-        documentsDirectory: () async => root,
-      ));
       final characters = LocalCharacterRepository(documentsDirectory: () async => root, trashRepository: trash);
       final sessions = LocalChatSessionRepository(documentsDirectory: () async => root, trashRepository: trash);
       final resources = LocalResourceCatalogRepository(directoryProvider: () async => root, trashRepository: trash);
@@ -315,7 +333,13 @@ void main() {
             expect(library.beginRemoval(draft.card), isTrue);
             expect(await library.confirmRemoval(), isTrue);
             library.dispose();
-            expectedPayload = _characterJson;
+            // 删除时保存完整文档信封，恢复时按原 ID 无损写回。
+            expectedPayload = {
+              'format': 'nyx-character-trash',
+              'version': 1,
+              'characterId': draft.card.id,
+              'document': _characterJson,
+            };
             expect(await characters.loadImported(), isEmpty);
             deletedCharacterBytes = await File.fromUri(root.uri.resolve('characters-v1/${draft.card.id}/card.json')).readAsBytes();
           case TrashItemCategory.session:
@@ -429,7 +453,14 @@ Map<String, Object?> _resourceJson(CatalogResource value) => switch (value) {
 };
 
 final class _Fixture {
-  _Fixture(this.category, {Map<String, Object?>? payload, String? originalId}) {
+  _Fixture(
+    this.category, {
+    Map<String, Object?>? payload,
+    String? originalId,
+    bool restorableCharacters = true,
+  }) : characters = restorableCharacters
+           ? MemoryRestorableCharacterRepository()
+           : MemoryCharacterRepository() {
     resource = switch (category) {
       TrashItemCategory.session || TrashItemCategory.character => null,
       _ => _resource(category),
@@ -454,7 +485,7 @@ final class _Fixture {
   late TrashItem item;
   late final CatalogResource? resource;
   final trash = _TrashRepository();
-  final characters = MemoryCharacterRepository();
+  final MemoryCharacterRepository characters;
   final sessions = MemoryChatSessionRepository();
   final resources = MemoryResourceCatalogRepository();
 

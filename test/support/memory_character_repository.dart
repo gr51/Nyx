@@ -5,7 +5,7 @@ import 'package:nyx/features/library/domain/models/character_import_draft.dart';
 import 'package:nyx/features/library/domain/models/character_organization.dart';
 import 'package:nyx/features/library/domain/repositories/character_repository.dart';
 
-final class MemoryCharacterRepository implements CharacterRepository {
+class MemoryCharacterRepository implements CharacterRepository {
   final cards = <String, CharacterCard>{};
   int saveAttempts = 0;
   bool failSave = false;

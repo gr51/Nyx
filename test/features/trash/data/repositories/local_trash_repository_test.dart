@@ -7,48 +7,75 @@ import 'package:nyx/core/storage/atomic_document_file.dart';
 import 'package:nyx/features/trash/data/repositories/local_trash_repository.dart';
 import 'package:nyx/features/trash/domain/models/trash_item.dart';
 
+import '../../support/trash_test_store.dart';
+
 void main() {
   late Directory root;
   late DateTime now;
+  late TrashTestStore store;
   late LocalTrashRepository repository;
 
   AtomicDocumentFile document() => AtomicDocumentFile(
-    fileName: 'trash.json',
+    fileName: LocalTrashRepository.documentFileName,
     maxBytes: LocalTrashRepository.maxBytes,
     documentsDirectory: () async => root,
+  );
+
+  LocalTrashRepository openRepository() => LocalTrashRepository(
+    document: document(),
+    store: store,
+    clock: () => now,
   );
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('nyx-trash-');
     now = DateTime.utc(2026, 11, 26, 12);
-    repository = LocalTrashRepository(document: document(), clock: () => now);
+    store = TrashTestStore(now: () => now);
+    repository = openRepository();
   });
 
   tearDown(() async {
+    await repository.close();
     await AtomicDocumentFile.drainWrites();
+    await store.close();
     await root.delete(recursive: true);
+  });
+
+  /// 汇总索引与分块行，忽略时间戳，用于确认失败路径没有改动任何持久内容。
+  Future<String> storedSnapshot() async => jsonEncode({
+    for (final namespace in [
+      LocalTrashRepository.namespace,
+      LocalTrashRepository.payloadNamespace,
+    ])
+      namespace: [
+        for (final row in await store.readNamespace(namespace))
+          {
+            'key': row.key,
+            'revision': row.revision,
+            'document': row.document,
+          },
+      ],
   });
 
   test('restoration keeps the snapshot until success and serializes retries', () async {
     final item = TrashItem(id: 'restore', category: TrashItemCategory.session,
       originalId: 's1', title: '恢复测试', deletedAt: now, payload: {'version': 1});
     await repository.moveToTrash(item);
-    final file = File('${root.path}/trash.json');
-    final before = await file.readAsBytes();
+    final before = await storedSnapshot();
     expect(await repository.restore(item.id, (_) async => false), isFalse);
-    expect(await file.readAsBytes(), before);
+    expect(await storedSnapshot(), before);
     await expectLater(repository.restore(item.id, (_) async {
       throw const FormatException('Invalid snapshot');
     }), throwsFormatException);
-    expect(await file.readAsBytes(), before);
+    expect(await storedSnapshot(), before);
 
     var calls = 0;
-    final second = LocalTrashRepository(document: document(), clock: () => now);
-    Future<bool> restore(TrashItem snapshot) async {
+    final second = openRepository();
+    Future<bool> restore(TrashItem restored) async {
       calls++;
-      expect(snapshot.payload, {'version': 1});
+      expect(restored.payload, {'version': 1});
       // The durable snapshot remains available throughout target restoration.
-      expect(await file.readAsBytes(), before);
+      expect(await storedSnapshot(), before);
       return true;
     }
     final result = await Future.wait([
@@ -58,30 +85,32 @@ void main() {
     expect(calls, 1);
     expect(await repository.takeForRestore(item.id), isNull);
     expect(await repository.permanentlyDelete(item.id), isFalse);
+    await second.close();
   });
 
   test('permanent deletion is idempotent across concurrent repositories', () async {
     await repository.moveToTrash(TrashItem(id: 'delete', category: TrashItemCategory.character,
       originalId: 'c1', title: '删除测试', deletedAt: now, payload: {}));
-    final second = LocalTrashRepository(document: document(), clock: () => now);
+    final second = openRepository();
     final result = await Future.wait([
       repository.permanentlyDelete('delete'), second.permanentlyDelete('delete'),
     ]);
     expect(result, [true, false]);
     expect(await repository.list(), isEmpty);
     expect(await repository.permanentlyDelete('delete'), isFalse);
+    await second.close();
   });
 
   test('corrupt storage is never overwritten by restore or delete', () async {
-    final file = File('${root.path}/trash.json');
-    const corrupt = '{"version":1,"items":[';
-    await file.writeAsString(corrupt);
+    // 缺少完成标记的现有行会让迁移拒绝打开，后续操作必须保持这份损坏内容。
+    store.seed(LocalTrashRepository.namespace, 'item:corrupt', {'version': 1});
+    final before = await storedSnapshot();
     var calls = 0;
     await expectLater(repository.restore('id', (_) async { calls++; return true; }), throwsFormatException);
     await expectLater(repository.permanentlyDelete('id'), throwsFormatException);
     await expectLater(repository.cleanExpired(), throwsFormatException);
     expect(calls, 0);
-    expect(await file.readAsString(), corrupt);
+    expect(await storedSnapshot(), before);
   });
 
   test(
@@ -138,11 +167,9 @@ void main() {
         isEmpty,
       );
 
-      final restarted = LocalTrashRepository(
-        document: document(),
-        clock: () => now,
-      );
+      final restarted = openRepository();
       expect(await restarted.list(), hasLength(4));
+      await restarted.close();
     },
   );
 
@@ -163,10 +190,9 @@ void main() {
 
       now = now.add(const Duration(seconds: 1));
       expect(await repository.list(), isEmpty);
-      final raw = jsonDecode(
-        await File('${root.path}/trash.json').readAsString(),
-      ) as Map<String, dynamic>;
-      expect(raw['items'], isEmpty);
+      final rows = await store.readNamespace(LocalTrashRepository.namespace);
+      // 过期清理只保留迁移完成标记，不留下任何条目索引或分块。
+      expect(rows.map((row) => row.key), ['meta:manifest']);
     },
   );
 
@@ -208,7 +234,7 @@ void main() {
   );
 
   test('never returns the same item from concurrent restore takers', () async {
-    final second = LocalTrashRepository(document: document(), clock: () => now);
+    final second = openRepository();
     await repository.moveToTrash(
       TrashItem(
         id: 'once',
@@ -226,6 +252,7 @@ void main() {
     expect(results.whereType<TrashItem>(), hasLength(1));
     expect(results.where((item) => item == null), hasLength(1));
     expect(await repository.list(), isEmpty);
+    await second.close();
   });
 
   test(
@@ -296,36 +323,26 @@ void main() {
   test(
     'rejects corrupt documents and snapshots beyond the strict depth',
     () async {
-      File('${root.path}/trash.json').writeAsStringSync('{"version":1}');
-      await expectLater(repository.list(), throwsFormatException);
-
       var deep = <String, Object?>{};
       for (var index = 0; index < 18; index++) {
         deep = {'nested': deep};
       }
-      final deepItem = TrashItem(
-        id: 'deep',
-        category: TrashItemCategory.character,
-        originalId: 'c1',
-        title: 'Deep',
-        deletedAt: now,
-        payload: deep,
+      await expectLater(
+        repository.moveToTrash(
+          TrashItem(
+            id: 'deep',
+            category: TrashItemCategory.character,
+            originalId: 'c1',
+            title: 'Deep',
+            deletedAt: now,
+            payload: deep,
+          ),
+        ),
+        throwsFormatException,
       );
-      File('${root.path}/trash.json').writeAsStringSync(
-        jsonEncode({
-          'version': 1,
-          'items': [
-            {
-              'id': deepItem.id,
-              'category': deepItem.category.name,
-              'originalId': deepItem.originalId,
-              'title': deepItem.title,
-              'deletedAt': deepItem.deletedAt.toIso8601String(),
-              'payload': deepItem.payload,
-            },
-          ],
-        }),
-      );
+
+      // 完成标记存在但索引文档损坏时，读取必须拒绝而不是跳过坏条目。
+      store.seed(LocalTrashRepository.namespace, 'item:corrupt', {'version': 1});
       await expectLater(repository.list(), throwsFormatException);
     },
   );

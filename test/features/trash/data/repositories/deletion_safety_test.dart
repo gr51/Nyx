@@ -20,10 +20,12 @@ import 'package:nyx/features/trash/domain/models/trash_item.dart';
 import 'package:nyx/features/trash/domain/repositories/trash_repository.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
+import '../../support/trash_test_store.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory root;
+  late TrashTestStore trashStore;
   late LocalTrashRepository trash;
   late LocalChatSessionRepository sessions;
   late LocalCharacterRepository characters;
@@ -31,10 +33,15 @@ void main() {
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('nyx-delete-safety-');
-    trash = LocalTrashRepository(document: AtomicDocumentFile(
-      fileName: 'trash.json', maxBytes: LocalTrashRepository.maxBytes,
-      documentsDirectory: () async => root,
-    ));
+    trashStore = TrashTestStore(now: DateTime.now);
+    trash = LocalTrashRepository(
+      store: trashStore,
+      document: AtomicDocumentFile(
+        fileName: LocalTrashRepository.documentFileName,
+        maxBytes: LocalTrashRepository.maxBytes,
+        documentsDirectory: () async => root,
+      ),
+    );
     sessions = LocalChatSessionRepository(documentsDirectory: () async => root, trashRepository: trash);
     characters = LocalCharacterRepository(documentsDirectory: () async => root, trashRepository: trash);
     resources = LocalResourceCatalogRepository(directoryProvider: () async => root, trashRepository: trash);
@@ -43,6 +50,8 @@ void main() {
     await LocalChatSessionRepository.drainWrites();
     await LocalResourceCatalogRepository.drainWrites();
     await AtomicDocumentFile.drainWrites();
+    await trash.close();
+    await trashStore.close();
     await root.delete(recursive: true);
   });
 
@@ -66,17 +75,15 @@ void main() {
           stored = (await resources.create(resource)).resources(resource.kind).single;
       }
       final before = await _files(root);
-      // 真实回收站文件损坏应阻止删除，且不能覆盖损坏文档。
-      await File('${root.path}/trash.json').writeAsString('{corrupt');
+      // 回收站写入失败必须阻止删除，且不改动原资源文件。
+      trashStore.failBatchWrites = true;
       final Future<void> deletion = switch (category) {
         TrashItemCategory.session => sessions.delete(session, savedRevision: session.revision),
         TrashItemCategory.character => characters.deleteImported(draft.card.id),
         _ => resources.delete(stored!).then<void>((_) {}),
       };
       await expectLater(deletion, throwsA(isA<Exception>()));
-      final after = await _files(root)..remove('trash.json');
-      expect(after, before);
-      expect(await File('${root.path}/trash.json').readAsString(), '{corrupt');
+      expect(await _files(root), before);
     });
   }
 
