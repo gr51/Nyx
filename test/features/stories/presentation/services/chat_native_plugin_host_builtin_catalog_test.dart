@@ -1,15 +1,21 @@
 // 验证内置两款原生插件经真实聊天宿主完成注册、独立推演、提示消费及租约回收。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/domain/models/sampling_parameters.dart';
 import 'package:nyx/features/model_settings/domain/models/model_connection.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/builtin_native_plugin_catalog.dart';
 import 'package:nyx/features/plugins/domain/services/dynamic_story_events_native_plugin.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
+import 'package:nyx/features/plugins/domain/services/plugin_model_generation_repository.dart';
 import 'package:nyx/features/plugins/domain/services/sample_table_tracker_plugin.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
+import 'package:nyx/features/stories/domain/models/chat_session_snapshot.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/domain/repositories/chat_session_repository.dart';
 import 'package:nyx/features/stories/domain/variables/global_variable_repository.dart';
 import 'package:nyx/features/stories/domain/variables/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/services/chat_native_plugin_host.dart';
@@ -27,7 +33,9 @@ const _session = 'session-builtin';
 const _other = 'session-builtin-other';
 const _table = SampleTableTrackerPlugin.id;
 const _story = DynamicStoryEventsNativePlugin.id;
-const _catalogIds = {_story};
+final _catalogIds = {
+  for (final entry in BuiltinNativePluginCatalog().entries) entry.id,
+};
 const _event = '{"title":"林间旧信","event":"旅人递来一封尚未拆开的旧信。"}';
 
 final _stale = isA<PluginStateException>().having(
@@ -42,10 +50,10 @@ void main() {
     final registrations = ChatNativePluginHost.builtinRegistrations(
       catalog: catalog,
     );
-    expect(
-      registrations.map((item) => item.release.manifest.id).toSet(),
-      _catalogIds,
-    );
+    final ids = registrations.map((item) => item.release.manifest.id).toList();
+    expect(ids, contains(_story));
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(ids.toSet(), _catalogIds);
     for (final item in registrations) {
       final entry = catalog.byId(item.release.manifest.id)!;
       expect(item.release.digest, entry.release.digest);
@@ -83,8 +91,11 @@ void main() {
     await fixture.host.start();
     expect(fixture.host.registry.activePluginIds, _catalogIds);
     expect(
-      fixture.host.registry.contributionsFor(PluginSlotId.pluginSettings),
-      hasLength(1),
+      fixture.host.registry
+          .contributionsFor(PluginSlotId.pluginSettings)
+          .map((item) => item.pluginId)
+          .toSet(),
+      _catalogIds,
     );
     expect(fixture.generation.calls, isEmpty);
     expect(fixture.host.activePromptInjections(), isEmpty);
@@ -365,7 +376,11 @@ Future<_Fixture> _mount(
   List<ChatNativePluginRegistration> plugins = const [],
 }) async {
   final sessions = MemoryChatSessionRepository();
-  sessions.records[_session] = storageSnapshot(id: _session, draft: '当前会话草稿');
+  // 会话策略默认逐次确认；测试直接验证可信档位下的推演与回收。
+  sessions.records[_session] = storageSnapshot(
+    id: _session,
+    draft: '当前会话草稿',
+  ).copyWith(pluginGenerationMode: PluginGenerationMode.trusted);
   sessions.records[_other] = storageSnapshot(id: _other, draft: '另一会话草稿');
   final connections = MemoryModelConnectionRepository()
     ..connection = const ModelConnection(
@@ -381,8 +396,8 @@ Future<_Fixture> _mount(
   late BuildContext context;
   final model = ChatViewModel(
     connections: connections,
-    generation: generation,
-    sessions: sessions,
+    generation: _PluginPortGeneration(generation),
+    sessions: _GuardedSessions(sessions),
     globalVariables: global,
     nativePluginPrompts: () => host?.activePromptContributions() ?? const [],
     nativePluginInjections: () => host?.activePromptInjections() ?? const [],
@@ -480,5 +495,64 @@ final class _GlobalVariables extends Fake implements GlobalVariableRepository {
   Future<VariableSnapshot> load() async {
     reads++;
     return VariableSnapshot(revision: 0, values: const {});
+  }
+}
+
+/// 插件裸请求只走支持配额端口的仓库；测试替身转发到同一记录列表。
+final class _PluginPortGeneration
+    implements ChatGenerationRepository, PluginModelGenerationPort {
+  _PluginPortGeneration(this._memory);
+
+  final MemoryChatGenerationRepository _memory;
+
+  @override
+  ChatGeneration generate({
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _memory.generate(
+    connection: connection,
+    messages: messages,
+    sampling: sampling,
+  );
+
+  @override
+  ChatGeneration generateForPlugin({
+    required PluginModelGenerationScope scope,
+    required ModelConnection connection,
+    required List<ChatMessage> messages,
+    SamplingParameters sampling = const SamplingParameters(),
+  }) => _memory.generate(
+    connection: connection,
+    messages: messages,
+    sampling: sampling,
+  );
+}
+
+/// 原生插件写会话变量走受保护写入；按修订号比较后写回内存记录。
+final class _GuardedSessions
+    implements ChatSessionRepository, ChatSessionGuardedWrite {
+  _GuardedSessions(this._memory);
+
+  final MemoryChatSessionRepository _memory;
+
+  @override
+  Future<ChatSessionsLoadResult> loadAll() => _memory.loadAll();
+
+  @override
+  Future<void> save(ChatSessionSnapshot snapshot) => _memory.save(snapshot);
+
+  @override
+  Future<bool> saveGuarded(
+    ChatSessionSnapshot snapshot, {
+    required int expectedRevision,
+    required bool Function() isCurrent,
+  }) async {
+    if (!isCurrent() ||
+        _memory.records[snapshot.id]?.revision != expectedRevision) {
+      return false;
+    }
+    _memory.records[snapshot.id] = snapshot;
+    return true;
   }
 }

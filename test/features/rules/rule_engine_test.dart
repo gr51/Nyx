@@ -10,7 +10,7 @@ import 'package:nyx/features/rules/domain/services/rule_engine.dart';
 import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:nyx/features/rules/domain/services/rule_migration.dart';
 
-final class _FakeSqliteDocumentStore implements SqliteDocumentStore {
+final class _FakeSqliteDocumentStore implements SqliteNamespaceStore {
   final Map<String, Map<String, SqliteRecord>> _tables = {};
 
   @override
@@ -91,6 +91,33 @@ final class _FakeSqliteDocumentStore implements SqliteDocumentStore {
 
   @override
   Future<List<String>> namespaces() async => _tables.keys.toList();
+
+  @override
+  Future<List<SqliteRecord>> readNamespace(String namespace) async {
+    checkSqliteNamespace(namespace);
+    final records = _tables[namespace]?.values.toList() ?? <SqliteRecord>[];
+    return records..sort((a, b) => a.key.compareTo(b.key));
+  }
+
+  @override
+  Future<void> replaceNamespace(
+    String namespace,
+    List<SqliteRecord> records, {
+    required List<SqliteRecord> expectedRecords,
+  }) async {
+    checkSqliteNamespace(namespace);
+    final current = _tables[namespace] ?? const <String, SqliteRecord>{};
+    if (current.length != expectedRecords.length ||
+        expectedRecords.any(
+          (expected) => current[expected.key]?.revision != expected.revision,
+        )) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.conflict,
+        'Snapshot mismatch',
+      );
+    }
+    _tables[namespace] = {for (final record in records) record.key: record};
+  }
 
   @override
   Future<void> close() async {}

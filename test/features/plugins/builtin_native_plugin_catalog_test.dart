@@ -27,22 +27,25 @@ const _session = 'session-builtin-catalog';
 void main() {
   test('内置目录条目清单、摘要、权限及按 ID 查询完整且不可变', () {
     final catalog = BuiltinNativePluginCatalog();
-    final expectedPermissions = <String, Set<String>>{
-      _story: {
-        'chat.read',
-        'chat.generate',
-        'variables.read',
-        'variables.write',
-        'prompt.write',
-        'events.subscribe',
-        'commands.register',
-        'ui.render',
-      },
+    const storyPermissions = {
+      'chat.read',
+      'chat.generate',
+      'variables.read',
+      'variables.write',
+      'prompt.write',
+      'events.subscribe',
+      'commands.register',
+      'ui.render',
     };
     final releases = catalog.buildReleases();
-    expect(catalog.entries.map((entry) => entry.id), expectedPermissions.keys);
-    expect(catalog.entries.map((entry) => entry.id).toSet(), hasLength(1));
-    expect(releases.map((release) => release.digest).toSet(), hasLength(1));
+    final ids = catalog.entries.map((entry) => entry.id).toList();
+    expect(ids, contains(_story));
+    expect(ids.toSet(), hasLength(ids.length));
+    expect(releases.map((release) => release.digest).toSet(), hasLength(ids.length));
+    expect(
+      catalog.byId(_story)!.manifest.contributions.permissions,
+      storyPermissions,
+    );
     for (final entry in catalog.entries) {
       expect(entry.validate, returnsNormally);
       expect(entry.manifest.abiVersion, 2);
@@ -58,11 +61,11 @@ void main() {
             .convert(utf8.encode('nyx:${entry.id}:${entry.manifest.version}'))
             .toString(),
       );
+      expect(entry.manifest.contributions.permissions, isNotEmpty);
       expect(
+        entry.release.grantedPermissions,
         entry.manifest.contributions.permissions,
-        expectedPermissions[entry.id],
       );
-      expect(entry.release.grantedPermissions, expectedPermissions[entry.id]);
       expect(
         entry.manifest.contributions.slots,
         contains(PluginSlotId.pluginSettings),
@@ -165,13 +168,16 @@ void main() {
     final runtime = fixture.runtime;
     final releases = fixture.catalog.buildReleases();
     await runtime.reconcile(releases);
-    expect(runtime.activePluginIds, {_story});
+    expect(runtime.activePluginIds, fixture.catalogIds);
     expect(fixture.ports.rawRequests, 0);
     expect(fixture.ports.writes, 0);
     expect(fixture.states.writes, 0);
     expect(runtime.promptInjections.values.expand((items) => items), isEmpty);
     final settingsItems = runtime.contributionsFor(PluginSlotId.pluginSettings);
-    expect(settingsItems.map((item) => item.pluginId).toSet(), {_story});
+    expect(
+      settingsItems.map((item) => item.pluginId).toSet(),
+      fixture.catalogIds,
+    );
     for (final item in settingsItems) {
       final settings = runtime.settingsFor(item)!;
       final defaults = await settings.read();
@@ -225,7 +231,7 @@ void main() {
     expect(fixture.ports.writes, writes);
     expect(fixture.ports.rawRequests, 1);
     await runtime.reconcile(releases);
-    expect(runtime.activePluginIds, {_story});
+    expect(runtime.activePluginIds, fixture.catalogIds);
   });
 
   test('目录启动拒绝被替换的发布标识并保留已运行插件', () async {
@@ -243,10 +249,10 @@ void main() {
       ),
       throwsA(isA<PluginPackageException>()),
     );
-    expect(fixture.runtime.activePluginIds, {_story});
+    expect(fixture.runtime.activePluginIds, fixture.catalogIds);
     expect(
       fixture.runtime.contributionsFor(PluginSlotId.pluginSettings),
-      hasLength(1),
+      hasLength(fixture.catalogIds.length),
     );
   });
 
@@ -464,6 +470,7 @@ final class _RuntimeFixture {
     );
   }
   final catalog = BuiltinNativePluginCatalog();
+  late final catalogIds = {for (final entry in catalog.entries) entry.id};
   final bus = NyxEventBus();
   final states = _States();
   final ports = _Ports();

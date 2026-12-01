@@ -22,7 +22,7 @@ void main() {
       await tester.pumpAndSettle();
       final selector = find.byKey(const Key('usage-period-selector'));
       final label = switch (period) {
-        UsagePeriod.last24Hours => '24 小时',
+        UsagePeriod.last24Hours => '今天',
         UsagePeriod.last7Days => '7 天',
         UsagePeriod.last30Days => '30 天',
         UsagePeriod.all => '全部',
@@ -33,7 +33,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.periods.last, period);
       await tester.scrollUntilVisible(find.text('21.5T'), 120, scrollable: find.byType(Scrollable).first);
-      await tester.scrollUntilVisible(find.text('Token 为估算值'), 120, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('入 10.7T · 出 10.7T'), 120, scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
@@ -72,7 +72,9 @@ void main() {
 UsageSummary _summary(UsagePeriod period, int count, [int tokens = 0]) => UsageSummary(
   period: period, asOf: DateTime.utc(2026, 11, 28), requestCount: count,
   successCount: count, inputTokens: tokens, outputTokens: tokens,
-  daily: tokens == 0 ? [] : [for (var i = 0; i < 30; i++) DailyUsage(day: DateTime.utc(2026, 10, 30 + i), requestCount: 1, successCount: 1, inputTokens: tokens ~/ 30, outputTokens: tokens ~/ 30)],
+  // 页面只展示服务商报告的用量；全部请求报告完整时才显示具体数值。
+  completeUsageCount: count, reportedTotalTokens: tokens * 2,
+  daily: tokens == 0 ? [] : [for (var i = 0; i < 30; i++) DailyUsage(day: DateTime.utc(2026, 10, 30 + i), requestCount: 1, successCount: 1, inputTokens: tokens ~/ 30, outputTokens: tokens ~/ 30, completeUsageCount: 1, reportedTotalTokens: tokens ~/ 15)],
 );
 
 class _UsageRepository implements UsageStatsRepository {

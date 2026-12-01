@@ -1,20 +1,25 @@
-// 验证隐私白名单账本、时间窗、按日聚合、滚动窗口和严格持久化。
+// 验证隐私白名单账本、时间窗、按日聚合、滚动窗口、旧 JSON 账本迁移和严格解析。
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/storage/atomic_document_file.dart';
+import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/features/usage_stats/data/repositories/local_usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 
+import '../../../tables/in_memory_sqlite_document_store.dart';
+
 void main() {
   late Directory root;
+  late InMemorySqliteDocumentStore store;
   late LocalUsageStatsRepository repository;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('nyx-usage-');
-    repository = _repository(root);
+    store = _store();
+    repository = _repository(root, store);
   });
 
   tearDown(() async {
@@ -28,13 +33,14 @@ void main() {
     expect(empty.requestCount, 0);
     expect(empty.successRate, 0);
     expect(empty.daily, isEmpty);
+    // 旧账本只在首次打开空存储时迁移一次。
     _writeLedger(root, [for (var i = 0; i < LocalUsageStatsRepository.maxRecords; i++) {
       ..._rawRecord(now, 'model'),
       'estimatedInputTokens': 0x7fffffff,
       'estimatedOutputTokens': 0x7fffffff,
       'durationMilliseconds': 0x7fffffff,
     }]);
-    final summary = await repository.summarize(now: now);
+    final summary = await _repository(root, _store()).summarize(now: now);
     final expected = LocalUsageStatsRepository.maxRecords * 0x7fffffff;
     expect(summary.inputTokens, expected);
     expect(summary.outputTokens, expected);
@@ -219,8 +225,7 @@ void main() {
       _usage(base.subtract(const Duration(days: 10)), modelId: 'too-old'),
     );
 
-    final ledger = _readLedger(root);
-    final stored = ledger['records'] as List;
+    final stored = await _stored(store);
     expect(stored, hasLength(LocalUsageStatsRepository.maxRecords));
     expect((stored.first as Map)['modelId'], 'old-1');
     expect((stored.last as Map)['modelId'], 'newest');
@@ -242,7 +247,7 @@ void main() {
     for (final modelId in ['first', 'second', 'third']) {
       await repository.record(_usage(timestamp, modelId: modelId));
     }
-    final stored = _readLedger(root)['records'] as List;
+    final stored = await _stored(store);
     expect(stored.map((entry) => (entry as Map)['modelId']), [
       'first',
       'second',
@@ -259,13 +264,13 @@ void main() {
         ),
     ]);
 
-    final restarted = _repository(root);
+    final restarted = _repository(root, store);
     final summary = await restarted.summarize(
       period: UsagePeriod.all,
       now: base.add(const Duration(minutes: 1)),
     );
     expect(summary.requestCount, 40);
-    final stored = _readLedger(root)['records'] as List;
+    final stored = await _stored(store);
     expect(stored.map((entry) => (entry as Map)['modelId']), [
       for (var index = 0; index < 40; index++) 'model-$index',
     ]);
@@ -283,7 +288,7 @@ void main() {
         success: false,
       ),
     );
-    final restarted = await _repository(root)
+    final restarted = await _repository(root, store)
         .summarize(period: UsagePeriod.all, now: DateTime.utc(2026, 4, 9));
     expect(restarted.requestCount, 1);
     expect(restarted.successCount, 0);
@@ -291,11 +296,11 @@ void main() {
     expect(restarted.inputTokens, 17);
     expect(restarted.outputTokens, 23);
 
-    final raw = File('${root.path}/usage.json').readAsStringSync();
+    final raw = jsonEncode(await _stored(store));
     expect(raw, isNot(contains('prompt')));
     expect(raw, isNot(contains('apiKey')));
     expect(raw, isNot(contains('content')));
-    final record = (_readLedger(root)['records'] as List).single as Map;
+    final record = (await _stored(store)).single as Map;
     expect(record.keys.toSet(), {
       'timestamp',
       'modelId',
@@ -398,14 +403,25 @@ void main() {
   });
 }
 
-LocalUsageStatsRepository _repository(Directory root) =>
-    LocalUsageStatsRepository(
-      document: AtomicDocumentFile(
-        fileName: 'usage.json',
-        maxBytes: LocalUsageStatsRepository.maxBytes,
-        documentsDirectory: () async => root,
-      ),
-    );
+LocalUsageStatsRepository _repository(
+  Directory root,
+  SqliteNamespaceStore store,
+) => LocalUsageStatsRepository(
+  document: AtomicDocumentFile(
+    fileName: 'usage.json',
+    maxBytes: LocalUsageStatsRepository.maxBytes,
+    documentsDirectory: () async => root,
+  ),
+  store: store,
+);
+
+/// 每次写入时间严格递增，等时间戳记录按接收顺序排列。
+InMemorySqliteDocumentStore _store() {
+  var tick = 0;
+  return InMemorySqliteDocumentStore(
+    now: () => DateTime.utc(2026).add(Duration(microseconds: tick++)),
+  );
+}
 
 UsageRecord _usage(
   DateTime timestamp, {
@@ -435,9 +451,21 @@ Map<String, Object> _rawRecord(DateTime timestamp, String modelId) => {
   'success': true,
 };
 
-Map<String, dynamic> _readLedger(Directory root) =>
-    jsonDecode(File('${root.path}/usage.json').readAsStringSync())
-        as Map<String, dynamic>;
+/// 按仓库的排序规则读出已提交记录：时间戳、接收时间、键；不含迁移标记。
+Future<List<Object?>> _stored(SqliteNamespaceStore store) async {
+  final rows = (await store.readNamespace(LocalUsageStatsRepository.namespace))
+      .where((row) => row.key != 'legacy-json-v1')
+      .toList()
+    ..sort((a, b) {
+      final time = (a.document['timestamp'] as String).compareTo(
+        b.document['timestamp'] as String,
+      );
+      if (time != 0) return time;
+      final receipt = a.updatedAt.compareTo(b.updatedAt);
+      return receipt == 0 ? a.key.compareTo(b.key) : receipt;
+    });
+  return [for (final row in rows) row.document];
+}
 
 void _writeLedger(Directory root, List<Map<String, Object>> records) {
   File('${root.path}/usage.json')
