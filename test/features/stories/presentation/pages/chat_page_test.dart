@@ -256,9 +256,8 @@ void main() {
         await tester.tap(more);
         await tester.pumpAndSettle();
       }
-      final target = entry.key == '外观'
-          ? find.widgetWithText(FilledButton, entry.key)
-          : find.widgetWithText(ListTile, entry.key);
+      // 侧栏入口统一为列表行，外观不再使用独立按钮；同文案取首个可见入口。
+      final target = find.widgetWithText(ListTile, entry.key).first;
       await tester.scrollUntilVisible(
         target,
         170,

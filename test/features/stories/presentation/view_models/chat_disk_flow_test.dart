@@ -14,6 +14,7 @@ import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/chat_generation_repository.dart';
+import 'package:nyx/features/stories/presentation/view_models/chat_session_catalog.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
 
 import '../../../../support/memory_chat_generation_repository.dart';
@@ -39,6 +40,16 @@ Future<void> _idle(ChatViewModel model) {
 
   model.addListener(changed);
   return done.future;
+}
+
+/// 消息流投影会重建回合对象，回滚结果按内容核对。
+void _expectRestoredTurn(ChatTurn actual, ChatTurn expected) {
+  expect(actual.id, expected.id);
+  expect(actual.userText, expected.userText);
+  expect(actual.selectedReply, expected.selectedReply);
+  expect(actual.replies, expected.replies);
+  expect(actual.assistantText, expected.assistantText);
+  expect(actual.status, expected.status);
 }
 
 void main() {
@@ -105,7 +116,9 @@ void main() {
         ),
       );
       await cold.ready;
-      expect(cold.character, isNull);
+      // 冷启动恢复最近会话，但不读取角色或模型连接。
+      expect(cold.sessionId, stored.id);
+      expect(cold.character?.id, _character.id);
       expect(connections.loadAttempts, before);
       cold.openSession(stored.id);
       expect(cold.opening, 'Hi Synthetic');
@@ -140,7 +153,8 @@ void main() {
     await _idle(model);
     expect(model.currentSession!.saveFailed, isTrue);
     expect(model.currentSession!.dirty, isTrue);
-    expect(model.turns, [same(history)]);
+    expect(model.turns, hasLength(1));
+    _expectRestoredTurn(model.turns.single, history);
     expect(model.draft, large);
     expect(model.currentSession!.restoredTurnId, isNull);
     expect(model.retryableTurn, isNull);
@@ -156,7 +170,7 @@ void main() {
     ]);
     expect(transport.memory.calls, hasLength(2));
     final next = transport.memory.calls.last;
-    expect(model.turns.first, same(history));
+    _expectRestoredTurn(model.turns.first, history);
     expect(next.messages.first.content, contains('Synthetic context'));
     expect(next.messages.skip(1).map((message) => message.content), [
       '[开始新的对话]',
@@ -265,15 +279,12 @@ void main() {
       now: DateTime.utc(2026),
     )..draft = 'B stored draft';
     await storage.save(existing.snapshot());
-    model.dispose();
-    model = ChatViewModel(
-      connections: connections,
-      generation: transport,
-      sessions: storage,
-    );
-    await model.ready;
+    // 无会话时输入的草稿独立保存；并入恢复记录后打开会话不覆盖其存储草稿。
     model.setDraft('A unselected draft');
+    ChatSessionCatalog.markRestored(storage, sessionId: existing.id);
+    expect(await model.refreshRestoredSessions(), isTrue);
     model.openSession(existing.id);
+    expect(model.sessionId, existing.id);
     expect(model.draft, 'B stored draft');
     await model.flush();
     expect((await storage.loadAll()).sessions.single.draft, 'B stored draft');
@@ -347,7 +358,9 @@ void main() {
       );
       await cold.ready;
       await cold.flush();
-      expect(cold.character, isNull);
+      // 冷启动恢复最近会话并直接显示其内容，不重新发送。
+      expect(cold.sessionId, cold.sessions.single.id);
+      expect(cold.character?.id, _character.id);
       expect(cold.sessions.single.turns.single.status, ChatTurnStatus.stopped);
       expect(cold.sessions.single.failure, ChatFailureKind.interrupted);
       cold.openSession(cold.sessions.single.id);

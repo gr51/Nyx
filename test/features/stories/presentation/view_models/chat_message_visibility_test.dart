@@ -41,7 +41,8 @@ void main() {
     final turn = model.turns.single;
     expect(turn.assistantVisibility, ChatMessageVisibility.hidden);
     expect(turn.assistantText, 'new raw reply');
-    expect(turn.resourcePins, same(target.turn!.resourcePins));
+    // 投影重建列表，但资源身份与修订必须逐项保持。
+    expect(turn.resourcePins, equals(target.turn!.resourcePins));
     final history = model.currentSession!.historyFor(
         const ChatTurn(id: 'turn-next', userText: 'next'));
     expect(history.map((message) => message.content), isNot(contains('new raw reply')));
@@ -60,7 +61,7 @@ void main() {
     expect(restored.turns.single.withText(assistantText: 'old').assistantText, '');
   });
 
-  test('deletion keeps physical worldbook slots and retry boundaries', () {
+  test('deletion removes messages from worldbook counting and keeps retry boundaries', () {
     final session = model.currentSession!;
     const pending = ChatTurn(id: 'turn-next', userText: 'next');
     final before = session.worldbookMessageCountFor(pending);
@@ -71,8 +72,10 @@ void main() {
     model.setMessageVisibility(model.captureMessage(ChatMessagePart.assistant, 'turn-edit')!,
         ChatMessageVisibility.deleted);
     expect(session.turns.length, 1);
-    expect(session.worldbookMessageCountFor(pending), before);
-    expect(session.worldbookMessageCountFor(session.turns.single), 2);
+    // 世界书按规范历史计数：隐藏/删除的记录不再计入。
+    expect(before, 4);
+    expect(session.worldbookMessageCountFor(pending), 1);
+    expect(session.worldbookMessageCountFor(session.turns.single), 1);
   });
 
   test('opening menu becomes stale after edit and deletion blocks greeting restore', () async {

@@ -49,6 +49,7 @@ ChatSessionSnapshot _snapshot(
   String? title,
   String? reply,
   String draft = '',
+  String? customTitle,
 }) => ChatSessionSnapshot(
   id: id,
   character: _character,
@@ -57,6 +58,7 @@ ChatSessionSnapshot _snapshot(
   updatedAt: DateTime.utc(2026, 1, day),
   revision: 1,
   draft: draft,
+  customTitle: customTitle,
   turns: [
     if (title != null)
       ChatTurn(
@@ -208,18 +210,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('冷启动只读取列表，按时间排序，打开后恢复完整内容与草稿', (tester) async {
+  testWidgets('冷启动恢复最近会话，按时间排序，切换后恢复完整内容与草稿', (tester) async {
     final longTitle = List.filled(12, '完整合成标题').join('，');
     final old = _snapshot(
       'older',
       title: longTitle,
       reply: '旧会话回复',
       draft: '旧草稿',
+      // 显式命名保留完整标题，用于核对侧栏工具提示与无障碍语义。
+      customTitle: longTitle,
     );
     final latest = _snapshot('latest', day: 2, title: '最近问题', reply: '最近回复');
     sessions.records.addAll({old.id: old, latest.id: latest});
     await launch(tester);
-    expect(find.text('未选择角色'), findsOneWidget);
+    // 冷启动自动打开最近更新的会话，但不读取连接或生成。
+    expect(find.text('最近回复'), findsOneWidget);
     expect(find.text('旧会话回复'), findsNothing);
     expect(connections.loadAttempts, 0);
     expect(generation.calls, isEmpty);
@@ -228,7 +233,7 @@ void main() {
       find.byType(ChatHistoryDrawer),
     );
     expect(drawer.sessions.map((s) => s.id), ['latest', 'older']);
-    expect(drawer.selectedSessionId, isNull);
+    expect(drawer.selectedSessionId, 'latest');
     await tester.scrollUntilVisible(
       _openTile('older'),
       160,
@@ -273,42 +278,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('已有历史但未选会话的空态打开同一侧栏，不自动选择或发送', (tester) async {
+  testWidgets('已有历史时冷启动恢复最近会话，打开侧栏不自动发送', (tester) async {
     final saved = _snapshot('choose-history', title: '历史问题', draft: '历史草稿');
     sessions.records[saved.id] = saved;
     var opened = 0;
     await launch(tester, narrow: true, onOpenHistory: () => opened++);
     tester.view.viewInsets = const FakeViewPadding(bottom: 240);
     await tester.pumpAndSettle();
-    expect(find.text('选择一段对话'), findsOneWidget);
+    expect(
+      tester.widget<ChatConversation>(find.byType(ChatConversation)).key,
+      const ValueKey('choose-history'),
+    );
     expect(find.text('还没有对话'), findsNothing);
-    expect(find.text('历史问题'), findsNothing);
-    expect(find.text('未选择角色'), findsOneWidget);
+    expect(find.text('选择一段对话'), findsNothing);
     expect(sessions.records, hasLength(1));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '历史草稿',
+    );
     await tester.enterText(find.byType(TextField), '未选会话草稿');
     await tester.pumpAndSettle();
-    final history = find.widgetWithText(FilledButton, '打开历史对话');
-    await tester.ensureVisible(history);
+    tester.view.viewInsets = const FakeViewPadding();
     await tester.pumpAndSettle();
-    expect(history.hitTestable(), findsOneWidget);
-    await tester.tap(history);
-    await tester.pumpAndSettle();
+    await openHistory(tester);
     expect(opened, 1);
     expect(find.byType(ChatHistoryDrawer), findsOneWidget);
     expect(
       tester
           .widget<ChatHistoryDrawer>(find.byType(ChatHistoryDrawer))
           .selectedSessionId,
-      isNull,
+      saved.id,
     );
     expect(
       tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus,
       isFalse,
     );
-    tester.view.viewInsets = const FakeViewPadding();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('选择一段对话'), findsOneWidget);
+    expect(
+      tester.widget<ChatConversation>(find.byType(ChatConversation)).key,
+      const ValueKey('choose-history'),
+    );
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,
       '未选会话草稿',
@@ -681,11 +691,14 @@ void main() {
 
   testWidgets('320dp 两倍字号下长标题会话列表可滚动且底部导航可达', (tester) async {
     for (var i = 1; i <= 12; i++) {
+      final longTitle = List.filled(8, '长标题 $i').join('，');
       final saved = _snapshot(
         'narrow-$i',
         day: i,
-        title: List.filled(8, '长标题 $i').join('，'),
+        title: longTitle,
         reply: '完整预览 $i',
+        // 显式命名保留完整标题，用于核对无障碍语义不被截断。
+        customTitle: longTitle,
       );
       sessions.records[saved.id] = saved;
     }

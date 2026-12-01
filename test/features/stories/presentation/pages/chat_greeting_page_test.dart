@@ -135,7 +135,7 @@ void main() {
       final attempts = sessions.saveAttempts;
       await tester.tap(find.byKey(const Key('chat-greeting-picker')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('关闭'));
+      await tester.tap(find.byTooltip('关闭开场白选择'));
       await tester.pumpAndSettle();
       expect(find.text('默认 青禾'), findsOneWidget);
       expect(sessions.saveAttempts, attempts);

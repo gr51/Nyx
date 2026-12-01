@@ -17,6 +17,17 @@ Future<void> _tick() async {
   }
 }
 
+/// 投影重建后回合对象不再复用实例，按内容确认回滚结果。
+void _expectRestoredTurn(ChatTurn actual, ChatTurn expected) {
+  expect(actual.id, expected.id);
+  expect(actual.userText, expected.userText);
+  expect(actual.selectedReply, expected.selectedReply);
+  expect(actual.replies, expected.replies);
+  expect(actual.assistantText, expected.assistantText);
+  expect(actual.status, expected.status);
+  expect(actual.failure, expected.failure);
+}
+
 void main() {
   late MemoryModelConnectionRepository connections;
   late MemoryChatGenerationRepository transport;
@@ -78,7 +89,7 @@ void main() {
     transport.calls.single.fail(const ChatFailure(ChatFailureKind.timeout));
     await _tick();
 
-    expect(model.turns.single, same(original));
+    _expectRestoredTurn(model.turns.single, original);
     expect(model.turns.single.status, ChatTurnStatus.complete);
     expect(model.completedReplySerial, 0);
     expect(model.completedReplyTurnId, isNull);
@@ -95,7 +106,7 @@ void main() {
       ..finish();
     await _tick();
 
-    expect(model.turns.single, same(original));
+    _expectRestoredTurn(model.turns.single, original);
     expect(model.completedReplySerial, 0);
     expect(model.completedReplyTurnId, isNull);
   });
@@ -131,10 +142,16 @@ void main() {
 
   test('selecting a stored alternative does not emit', () {
     final session = model.currentSession!;
-    session.updateTurn(session.turns.single.id, (_) => ChatTurn.withReplies(
-      id: session.turns.single.id,
-      userText: session.turns.single.userText,
+    final current = session.turns.single;
+    session.updateTurn(current.id, (_) => ChatTurn.withReplies(
+      id: current.id,
+      userText: current.userText,
       selectedReply: 0,
+      // 候选数量变化必须显式给出身份。
+      assistantCandidateIds: [
+        ...current.assistantCandidateIds,
+        'candidate-stored-b',
+      ],
       replies: const [
         ChatReply(text: 'candidate a', status: ChatTurnStatus.complete),
         ChatReply(text: 'candidate b', status: ChatTurnStatus.complete),

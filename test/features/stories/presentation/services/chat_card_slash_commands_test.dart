@@ -301,7 +301,8 @@ void main() {
       for (final source in [
         '/setvar key=x 2 | /send hello',
         '/addvar key=x 2 | /trigger',
-        '/send hello | /trigger',
+        // 相邻 /send | /trigger 已成为单个原子操作，这里改用其他链式组合。
+        '/send hello | /getvar x',
         '/trigger | /getvar x',
       ]) {
         expect(

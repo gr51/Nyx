@@ -95,12 +95,8 @@ void main() {
     await _tap(tester, find.bySemanticsLabel('恢复对话界面'));
     expect(find.text('测试页头'), findsOneWidget);
     expect(find.byType(GalgameDialogueBox), findsOneWidget);
-    expect(
-      tester
-          .widget<TextButton>(find.widgetWithText(TextButton, '继续剧情'))
-          .onPressed,
-      isNull,
-    );
+    // 没有接入续写回调时不渲染“继续剧情”入口。
+    expect(find.widgetWithText(TextButton, '继续剧情'), findsNothing);
 
     await _tap(tester, find.widgetWithText(TextButton, '回复'));
     final field = find.byType(TextField);

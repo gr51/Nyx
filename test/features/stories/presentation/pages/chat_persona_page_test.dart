@@ -84,11 +84,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  ({String title, String subtitle}) tile(WidgetTester tester) {
-    final widget = tester.widget<ListTile>(find.byKey(_tile));
+  ({String title, String value, String? note}) tile(WidgetTester tester) {
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(of: find.byKey(_tile), matching: find.byType(Text)),
+        )
+        .map((text) => text.data!)
+        .toList();
     return (
-      title: (widget.title! as Text).data!,
-      subtitle: (widget.subtitle! as Text).data!,
+      title: texts.first,
+      value: texts.last,
+      note: texts.length > 2 ? texts[texts.length - 2] : null,
     );
   }
 
@@ -99,7 +105,7 @@ void main() {
     expect(find.text('旅人，你来了。'), findsOneWidget);
 
     await openDrawer(tester);
-    expect(tile(tester), (title: '旅人', subtitle: '沿用默认'));
+    expect(tile(tester), (title: '人设', value: '旅人', note: null));
     await tester.tap(find.byKey(_tile));
     await tester.pumpAndSettle();
 
@@ -121,7 +127,7 @@ void main() {
     expect(find.text('学者，你来了。'), findsOneWidget);
     expect(personas.saves, 0);
     await openDrawer(tester);
-    expect(tile(tester), (title: '学者', subtitle: '仅此会话'));
+    expect(tile(tester), (title: '人设', value: '学者', note: '仅此会话'));
 
     await tester.tap(find.byKey(_tile));
     await tester.pumpAndSettle();
@@ -168,7 +174,7 @@ void main() {
     expect(find.text('User，你来了。'), findsOneWidget);
 
     await openDrawer(tester);
-    expect(tile(tester), (title: '未设置人设', subtitle: '沿用默认'));
+    expect(tile(tester), (title: '人设', value: '未设置人设', note: null));
     await tester.tap(find.byKey(_tile));
     await tester.pumpAndSettle();
 

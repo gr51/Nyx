@@ -23,6 +23,21 @@ Future<void> _tick() async {
   }
 }
 
+/// 消息流投影会为同一内容重建对象，身份断言改用逐字段与值相等。
+void _expectSameTurn(ChatTurn actual, ChatTurn expected) {
+  expect(actual.id, expected.id);
+  expect(actual.userText, expected.userText);
+  expect(actual.selectedReply, expected.selectedReply);
+  expect(actual.replies, expected.replies);
+  expect(actual.assistantText, expected.assistantText);
+  expect(actual.status, expected.status);
+  expect(actual.failure, expected.failure);
+  expect(actual.userVisibility, expected.userVisibility);
+  expect(actual.assistantVisibility, expected.assistantVisibility);
+  expect(actual.routing, expected.routing);
+  expect(actual.resourcePins, expected.resourcePins);
+}
+
 void main() {
   late MemoryModelConnectionRepository connections;
   late MemoryChatGenerationRepository transport;
@@ -49,7 +64,13 @@ void main() {
   void alternatives({int selected = 0, int count = 3}) {
     final session = model.currentSession!;
     session.updateTurn(session.turns.single.id, (turn) => ChatTurn.withReplies(id: turn.id,
-      userText: session.turns.single.userText, selectedReply: selected, replies: [
+      userText: session.turns.single.userText, selectedReply: selected,
+      // 候选数量变化必须携带显式身份，沿用原候选并补齐其余槽位。
+      assistantCandidateIds: [
+        turn.assistantCandidateIds.first,
+        for (var i = 1; i < count; i++) 'candidate-alternative-$i',
+      ],
+      replies: [
         for (var i = 0; i < count; i++) ChatReply(text: 'reply-$i', status: ChatTurnStatus.complete),
       ]));
   }
@@ -102,7 +123,7 @@ void main() {
     await _tick();
     expect(model.busy, isFalse);
     expect(transport.calls, isEmpty);
-    expect(model.turns.single, same(before));
+    _expectSameTurn(model.turns.single, before);
     expect(session.routingCursors, same(cursors));
     expect(session.worldbookTiming, same(timing));
     expect(session.draftRevision, revision);
@@ -123,7 +144,7 @@ void main() {
         transport.calls.single.fail(const ChatFailure(ChatFailureKind.timeout));
       }
       await _tick();
-      expect(model.turns.single, same(before));
+      _expectSameTurn(model.turns.single, before);
       expect(model.turns.single.selectedReply, 0);
       expect(model.draft, '未发送草稿');
       expect(model.currentSession!.draftRevision, revision);
@@ -145,7 +166,7 @@ void main() {
     expect(model.retryLast(), isTrue);
     await _tick();
     expect(model.turns.single.replies, hasLength(2));
-    expect(model.turns.single.replies.first, same(first));
+    expect(model.turns.single.replies.first, equals(first));
     expect(model.turns.single.selectedReply, 1);
     transport.calls.last.text('retry done');
     transport.calls.last.finish();
@@ -196,7 +217,7 @@ void main() {
     model.regenerateLast();
     await _tick();
     model.stop();
-    expect(model.turns.single, same(before));
+    _expectSameTurn(model.turns.single, before);
     storage.saveBarrier = null;
     gate.complete();
     await _tick();
@@ -274,7 +295,7 @@ void main() {
     gate.complete();
     await _tick();
     expect(model.busy, isFalse);
-    expect(model.turns.single, same(original));
+    _expectSameTurn(model.turns.single, original);
     expect(transport.calls, isEmpty);
     storage.failSave = false;
   });

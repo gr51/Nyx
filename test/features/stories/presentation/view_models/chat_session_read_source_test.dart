@@ -42,8 +42,18 @@ void main() {
     await generation.dispose();
   });
 
-  test('capture needs a selection and keeps activation stable across draft edits', () {
-    expect(source.captureReadSession(), isNull);
+  test('capture needs a selection and keeps activation stable across draft edits', () async {
+    // 冷启动会恢复最近会话；空目录模型用于验证没有选中项时不能捕获。
+    final idle = ChatViewModel(
+      connections: MemoryModelConnectionRepository(),
+      generation: generation,
+      sessions: MemoryChatSessionRepository(),
+    );
+    await idle.ready;
+    expect(source.captureReadSession(), isNotNull);
+    expect(idle.captureReadSession(), isNull);
+    idle.dispose();
+    await idle.flush();
     model.openSession('session-a');
     final lease = source.captureReadSession()!;
     final before = lease.readSession()!;

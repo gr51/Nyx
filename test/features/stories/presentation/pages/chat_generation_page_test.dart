@@ -176,8 +176,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('重试完成'), findsOneWidget);
         if (mode != NyxLayoutMode.galgame) {
-          expect(find.text('合成问题'), findsOneWidget);
           expect(_turnMessages('assistant'), findsOneWidget);
+          // 2x 字号下用户气泡在视口上方，滚动到它确认原消息仍在记录中。
+          final transcript = find.descendant(
+            of: find.byType(ChatTranscript),
+            matching: find.byType(Scrollable),
+          );
+          await tester.scrollUntilVisible(
+            find.text('合成问题'),
+            -160,
+            scrollable: transcript.first,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text('合成问题'), findsOneWidget);
         } else {
           expect(
             tester

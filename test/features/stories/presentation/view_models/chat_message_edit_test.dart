@@ -66,7 +66,8 @@ void main() {
       expect(turn.status, before.status);
       expect(turn.failure, before.failure);
       expect(turn.routing, same(before.routing));
-      expect(turn.resourcePins, same(before.resourcePins));
+      // 投影重建列表，但资源身份与修订必须逐项保持。
+      expect(turn.resourcePins, equals(before.resourcePins));
       expect(model.draft, 'typing the next message');
       expect(session.draftRevision, draftRevision);
       expect(session.dirty, isFalse);

@@ -29,7 +29,15 @@ void main() {
     expect(find.text('当前会话'), findsOneWidget);
     expect(find.text('全局配置'), findsNothing);
     expect(find.text('全局管理'), findsNothing);
-    expect(find.text('沿用全局'), findsOneWidget);
+    // 侧栏只显示当前值；沿用全局状态不另设标签。
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('current-session-model')),
+        matching: find.text('未选择模型'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('仅此会话'), findsNothing);
     await tester.tap(find.byKey(const Key('current-session-model')));
     await tester.pumpAndSettle();
     expect(calls, ['close', 'model']);

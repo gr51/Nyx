@@ -181,7 +181,7 @@ void main() {
   });
 
   test(
-    'startup loads transcripts but never selects or reads a connection',
+    'startup restores the latest transcript without reading a connection',
     () async {
       model.selectCharacter(_a);
       model.setDraft('saved draft');
@@ -200,7 +200,8 @@ void main() {
       );
       await restarted.ready;
       expect(restarted.sessions, hasLength(1));
-      expect(restarted.character, isNull);
+      expect(restarted.sessionId, restarted.sessions.single.id);
+      expect(restarted.character?.id, _a.id);
       expect(connections.loadAttempts, before);
       expect(transport.calls, hasLength(1));
       restarted.openSession(restarted.sessions.single.id);
