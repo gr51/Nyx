@@ -1,4 +1,5 @@
 // 在应用文档目录中读取并原子写入首次引导完成标记。
+import 'dart:async';
 import 'dart:io';
 
 import 'package:nyx/core/storage/app_state_layout.dart';
@@ -15,6 +16,24 @@ final class LocalOnboardingRepository implements OnboardingRepository {
   final Future<Directory> Function() _documentsDirectory;
   static const _contents = 'nyx-onboarding-v1\n';
 
+  /// 同一进程内的读取与发布按顺序执行：Windows 上并发读写同一个标记文件
+  /// 会以共享冲突失败，串行化后并发完成调用只发布一次。
+  static Future<void> _tail = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() operation) {
+    final previous = _tail;
+    final done = Completer<void>();
+    _tail = done.future;
+    return () async {
+      try {
+        await previous;
+        return await operation();
+      } finally {
+        done.complete();
+      }
+    }();
+  }
+
   Future<Directory> _root() async {
     final documents = await _documentsDirectory();
     return Directory.fromUri(documents.uri.resolve('$appStateDirectoryName/'));
@@ -24,7 +43,8 @@ final class LocalOnboardingRepository implements OnboardingRepository {
       File.fromUri(directory.uri.resolve('onboarding-completed'));
 
   @override
-  Future<bool> hasCompleted() async => _isComplete(_marker(await _root()));
+  Future<bool> hasCompleted() =>
+      _serialized(() async => _isComplete(_marker(await _root())));
 
   Future<bool> _isComplete(File marker) async {
     if (!await marker.exists()) return false;
@@ -39,7 +59,9 @@ final class LocalOnboardingRepository implements OnboardingRepository {
   }
 
   @override
-  Future<void> markCompleted() async {
+  Future<void> markCompleted() => _serialized(_publish);
+
+  Future<void> _publish() async {
     final root = await _root();
     await root.create(recursive: true);
     final marker = _marker(root);
