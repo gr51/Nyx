@@ -31,7 +31,7 @@ String worldbookExternalPositionLabel(WorldbookExternalPosition position) =>
     switch (position) {
       WorldbookExternalPosition.beforeAuthorNote => '作者注释之前',
       WorldbookExternalPosition.afterAuthorNote => '作者注释之后',
-      WorldbookExternalPosition.outlet => '插槽',
+      WorldbookExternalPosition.outlet => 'Outlet 插槽',
       WorldbookExternalPosition.unknown => '未识别的位置',
     };
 
@@ -47,14 +47,14 @@ String worldbookMatchSourceLabel(WorldbookMatchSource source) => switch (source)
 String worldbookUnsupportedLabel(WorldbookUnsupportedStrategy strategy) =>
     switch (strategy) {
       WorldbookUnsupportedStrategy.authorNotePosition => '作者注释位置',
-      WorldbookUnsupportedStrategy.outlet => '插槽名称为空或无效',
+      WorldbookUnsupportedStrategy.outlet => 'Outlet 插槽名称为空或无效',
       WorldbookUnsupportedStrategy.unknownPosition => '未识别的位置',
       WorldbookUnsupportedStrategy.additionalMatchSources => '额外匹配来源',
       WorldbookUnsupportedStrategy.vectorMatching => '向量匹配',
       WorldbookUnsupportedStrategy.groupScoring => '分组评分',
       WorldbookUnsupportedStrategy.characterFilter => '无法识别的角色筛选',
       WorldbookUnsupportedStrategy.generationTypeFilter => '生成类型无效或不受支持',
-      WorldbookUnsupportedStrategy.automation => '自动执行',
+      WorldbookUnsupportedStrategy.automation => '自动化调用',
     };
 
 String worldbookGenerationLabel(PromptGenerationMode mode) => switch (mode) {

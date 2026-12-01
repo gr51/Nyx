@@ -67,7 +67,7 @@ class _ResourceImportPreviewDialogState
             children: [
               Text('已选 ${_model.selectedCount} 项 · 可追加 ${_model.room} 项'),
               const SizedBox(height: 8),
-              const Text('作为新资源添加，不覆盖现有内容。'),
+              const Text('作为新资源追加，不改变默认或会话选择。'),
               Flexible(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 360),

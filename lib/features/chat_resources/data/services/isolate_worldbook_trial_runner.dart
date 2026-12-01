@@ -5,6 +5,7 @@ import 'dart:isolate';
 import '../../domain/models/resource_catalog_snapshot.dart';
 import '../../domain/models/worldbook_book_setting.dart';
 import '../../domain/models/worldbook_character_filter.dart';
+import '../../domain/repositories/resource_catalog_repository.dart';
 import '../../domain/services/worldbook_activation.dart';
 import '../../domain/services/worldbook_trial.dart';
 import '../../domain/services/regex_matcher.dart';
@@ -134,14 +135,10 @@ void _evaluate(
   try {
     final bookSettings = book.source?.bookSettings ??
         const WorldbookBookSettings.defaults();
-    response = await WorldbookTrial.evaluateAsync(
-      book,
-      sample,
-      regexMatcher: const _TrialRegexMatcher(),
-      character: character,
-      scanSettings: scanSettings,
-      tokenizer: tokenizer,
-      unappliedBookSettings: unappliedWorldbookSettings(
+    // 原书无法解析时只放弃差异说明，试算仍按已提取的词条继续。
+    List<WorldbookBookSetting> unapplied;
+    try {
+      unapplied = unappliedWorldbookSettings(
         book.source,
         appliedSettings: bookSettings.copyWith(
           scanDepth: () => scanSettings.scanDepthOverride?.clamp(
@@ -149,7 +146,20 @@ void _evaluate(
           ).toInt() ?? bookSettings.scanDepth,
           tokenBudget: () => tokenizer == null ? null : bookSettings.tokenBudget,
         ),
-      ),
+      );
+    } on ResourceCatalogException {
+      unapplied = const [];
+    } on FormatException {
+      unapplied = const [];
+    }
+    response = await WorldbookTrial.evaluateAsync(
+      book,
+      sample,
+      regexMatcher: const _TrialRegexMatcher(),
+      character: character,
+      scanSettings: scanSettings,
+      tokenizer: tokenizer,
+      unappliedBookSettings: unapplied,
     );
   } on WorldbookTrialFailure catch (failure) {
     response = failure.kind;

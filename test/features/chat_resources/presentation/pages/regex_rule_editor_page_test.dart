@@ -301,7 +301,7 @@ void main() {
     await tester.enterText(find.byKey(_sample), '没有标签');
     await _rest(tester);
     expect(find.byKey(_result), findsNothing);
-    expect(_text(_note), '示例中没有匹配');
+    expect(_text(_note), '文本未发生变化');
 
     // Changing the rule tries the same sample again.
     await tester.enterText(find.byKey(_pattern), '/没有/');
@@ -316,7 +316,7 @@ void main() {
     await tester.enterText(find.byKey(_pattern), '/标签/');
     matcher.failure = RegexFailureKind.timeout;
     await _rest(tester);
-    expect(_text(_note), '匹配超时，查找式可能过于复杂');
+    expect(_text(_note), '匹配超时或暂不可用，请重试或简化查找式');
 
     // Nothing to try, nothing to say.
     await tester.enterText(find.byKey(_sample), '');

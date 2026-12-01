@@ -361,7 +361,7 @@ Iterable<_MatchProbe> _evaluation({
           }
         }
       }
-      final cost = entry.ignoreBudget ? 0 : settings.tokenEstimator(separated);
+      final cost = settings.tokenEstimator(separated);
       if (cost < 0) {
         throw ArgumentError.value(
           cost,
@@ -373,10 +373,9 @@ Iterable<_MatchProbe> _evaluation({
         overflowed = true;
         continue;
       }
+      // 忽略预算只免除准入限制，正文仍计入后续词条的累计开销。
       used += cost;
-      if (!entry.ignoreBudget) {
-        acceptedBookTexts?.add(separated);
-      }
+      acceptedBookTexts?.add(separated);
       activated[candidate] = text;
       onActivated?.call(entry, text);
       if (candidate.recursive && !entry.preventRecursion) {
