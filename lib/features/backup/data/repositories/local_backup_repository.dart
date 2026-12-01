@@ -17,14 +17,17 @@ import '../../domain/backup_preview.dart';
 import '../../domain/backup_repository.dart';
 import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
+import '../../domain/restore_diagnosis.dart';
 import '../services/backup_limits.dart';
 import '../services/backup_worker.dart';
+import '../services/restore_history_store.dart';
 import '../services/restore_journal.dart';
 import 'restore_stage_copy.dart';
 
 typedef BackupDirectoryProvider = Future<Directory> Function();
 
-final class LocalBackupRepository implements BackupRepository {
+final class LocalBackupRepository
+    implements BackupRepository, RestoreDiagnosticsSource {
   LocalBackupRepository({
     SecureValueStore secureStore = const FlutterSecureValueStore(),
     this._platform = const LocalBackupDocuments(),
@@ -40,6 +43,7 @@ final class LocalBackupRepository implements BackupRepository {
   final BackupDirectoryProvider _supportDirectory;
   final BackupDirectoryProvider _cacheDirectory;
   final LocalOnboardingRepository _onboarding;
+  static const _history = RestoreHistoryStore();
   Map<BackupSection, int> _skippedEntries = const {};
   @override
   Map<BackupSection, int> get skippedEntries => _skippedEntries;
@@ -310,6 +314,7 @@ final class LocalBackupRepository implements BackupRepository {
       await journal.decide(RestoreJournalPhase.committed);
       attempt.confirmDirection(committed: true);
       await _recoverRestore(support, attempt);
+      await _recordOutcome(support, attempt, RestoreOutcome.restored);
       await _discardPreviewNow();
       return true;
     } catch (error) {
@@ -318,6 +323,10 @@ final class LocalBackupRepository implements BackupRepository {
         try {
           await _recoverRestore(recoverySupport, attempt);
         } catch (_) {
+          await _recordOutcome(
+            recoverySupport, attempt, RestoreOutcome.interrupted,
+            fallback: selected,
+          );
           late final BackupRecoveryPending pending;
           Future<void> retry() =>
               _retryRecovery(pending, recoverySupport, attempt);
@@ -333,6 +342,12 @@ final class LocalBackupRepository implements BackupRepository {
           _pendingRollback = pending;
           throw pending;
         }
+        await _recordOutcome(
+          recoverySupport,
+          attempt,
+          attempt.committed ? RestoreOutcome.restored : RestoreOutcome.rolledBack,
+          fallback: selected,
+        );
         if (attempt.committed) {
           await _discardPreviewNow();
           return true;
@@ -345,17 +360,91 @@ final class LocalBackupRepository implements BackupRepository {
   }
 
   /// 在应用装配写入者前运行，失败时由启动入口保持隔离并提供重试。
-  Future<void> recoverInterruptedRestore() async {
+  /// 运行期调用方须先冻结写入者；返回遗留事务是否为已提交方向。
+  @override
+  Future<bool> recoverInterruptedRestore() async {
     _begin();
     final attempt = _startupRecovery ??= _RestoreAttempt();
+    Directory? support;
     try {
-      final support = await _canonicalDirectory(_supportDirectory);
+      support = await _canonicalDirectory(_supportDirectory);
       await _recoverRestore(support, attempt);
       _startupRecovery = null;
+      if (attempt.journal != null) {
+        await _recordOutcome(
+          support,
+          attempt,
+          attempt.committed ? RestoreOutcome.restored : RestoreOutcome.rolledBack,
+        );
+      }
+      return attempt.committed;
     } catch (error) {
+      if (support != null && attempt.journal != null) {
+        await _recordOutcome(support, attempt, RestoreOutcome.interrupted);
+      }
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
       await _finish();
+    }
+  }
+
+  /// 只读汇总最近恢复记录与磁盘上的遗留事务，不取恢复占用、不清理任何目录。
+  @override
+  Future<RestoreDiagnosis> diagnoseRestore() async {
+    final support = await _canonicalDirectory(_supportDirectory);
+    RestoreRecord? last;
+    var historyUnreadable = false;
+    try {
+      last = await _history.read(support);
+    } catch (_) {
+      historyUnreadable = true;
+    }
+    PendingRestore? pending;
+    var journalUnreadable = false;
+    try {
+      final journal = await RestoreJournal.inspect(support);
+      if (journal != null) {
+        pending = PendingRestore(
+          stage: switch (journal.phase) {
+            RestoreJournalPhase.publishing => PendingRestoreStage.rollback,
+            RestoreJournalPhase.committed => PendingRestoreStage.cleanup,
+            RestoreJournalPhase.rolledBack => PendingRestoreStage.rollbackCleanup,
+          },
+          sections: journal.sections,
+          updatedAt: journal.updatedAt,
+        );
+      }
+    } catch (_) {
+      journalUnreadable = true;
+    }
+    return RestoreDiagnosis(
+      lastRestore: last,
+      pending: pending,
+      journalUnreadable: journalUnreadable,
+      historyUnreadable: historyUnreadable,
+    );
+  }
+
+  /// 诊断记录失败不影响恢复结果本身。
+  Future<void> _recordOutcome(
+    Directory support,
+    _RestoreAttempt attempt,
+    RestoreOutcome outcome, {
+    Set<BackupSection>? fallback,
+  }) async {
+    final sections = attempt.journal?.sections ?? fallback;
+    if (sections == null) return;
+    try {
+      await _history.write(
+        support,
+        RestoreRecord(
+          at: DateTime.now().toUtc(),
+          outcome: outcome,
+          sections: sections,
+        ),
+      );
+    } catch (_) {
+      // 历史只用于诊断展示，写入失败保留上一条记录。
     }
   }
 
@@ -435,9 +524,15 @@ final class LocalBackupRepository implements BackupRepository {
     _busy = true;
     try {
       await _recoverRestore(support, attempt);
+      await _recordOutcome(
+        support,
+        attempt,
+        attempt.committed ? RestoreOutcome.restored : RestoreOutcome.rolledBack,
+      );
       if (attempt.committed) await _discardPreviewNow();
       _pendingRollback = null;
     } catch (error) {
+      await _recordOutcome(support, attempt, RestoreOutcome.interrupted);
       throw _classify(error, fallback: BackupFailureKind.storage);
     } finally {
       await _finish();

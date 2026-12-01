@@ -1,4 +1,4 @@
-// 严格映射旧 JSON 账本与 SQLite 用量文档，保留估算身份及服务商缺报计数。
+// 严格映射旧 JSON 账本与 SQLite 用量文档，保留估算身份、服务商缺报计数及可选用途。
 import 'dart:typed_data';
 
 import 'package:nyx/core/storage/strict_json.dart';
@@ -42,9 +42,16 @@ abstract final class UsageRecordCodec {
   static UsageRecord decode(Object? value, {bool allowReported = true}) {
     final reported = allowReported && value is Map &&
         value.containsKey('inputTokens');
-    final item = strictObject(
-      value, reported ? _reportedFields : _estimatedFields,
-    );
+    // 用途是后加的可选字段：旧文档没有该键，新文档仅在已标注时写入。
+    final tagged = allowReported && value is Map && value.containsKey('purpose');
+    final fields = reported ? _reportedFields : _estimatedFields;
+    final item = strictObject(value, tagged ? {...fields, 'purpose'} : fields);
+    final purpose = tagged
+        ? UsagePurpose.values.where((entry) => entry.name == item['purpose'])
+        : null;
+    if (purpose != null && purpose.length != 1) {
+      throw const FormatException('Invalid usage purpose');
+    }
     final protocol = UsageProtocol.values.where(
       (entry) => entry.name == item['protocol'],
     );
@@ -74,6 +81,7 @@ abstract final class UsageRecordCodec {
               totalTokens: total as int?,
               durationMilliseconds: item['durationMilliseconds'] as int,
               success: item['success'] as bool,
+              purpose: purpose?.single,
             )
           : UsageRecord(
               timestamp: timestamp,
@@ -83,6 +91,7 @@ abstract final class UsageRecordCodec {
               estimatedOutputTokens: output as int,
               durationMilliseconds: item['durationMilliseconds'] as int,
               success: item['success'] as bool,
+              purpose: purpose?.single,
             );
     } on ArgumentError {
       throw const FormatException('Invalid usage counters');
@@ -103,5 +112,6 @@ abstract final class UsageRecordCodec {
     },
     'durationMilliseconds': record.durationMilliseconds,
     'success': record.success,
+    if (record.purpose case final purpose?) 'purpose': purpose.name,
   };
 }

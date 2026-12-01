@@ -10,13 +10,15 @@ import 'package:nyx/core/storage/drift_database_driver.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/core/storage/strict_json.dart';
 import 'package:nyx/features/usage_stats/data/services/usage_record_codec.dart';
+import 'package:nyx/features/usage_stats/domain/models/usage_query.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
+import 'package:nyx/features/usage_stats/domain/models/usage_report.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
 /// 默认连接由本仓库关闭；注入的共享 store 由注入者在排空本仓库后关闭。
 final class LocalUsageStatsRepository
-    implements UsageStatsRepository, UsageStatsChanges, UsageStatsLifecycle, BackupWriterLifecycleOwner {
+    implements UsageStatsRepository, UsageStatsReports, UsageStatsChanges, UsageStatsLifecycle, BackupWriterLifecycleOwner {
   LocalUsageStatsRepository({
     AtomicDocumentFile? document,
     SqliteNamespaceStore? store,
@@ -97,6 +99,24 @@ final class LocalUsageStatsRepository
           (row) => UsageRecordCodec.decode(row.document),
         ),
         period: period,
+        now: now ?? DateTime.now(),
+      );
+    });
+  }
+
+  @override
+  Future<UsageReport> report(UsageQuery query, {DateTime? now}) {
+    if (!_accepting) {
+      return Future<UsageReport>.error(StateError('Usage ledger is paused'));
+    }
+    return _serialize(() async {
+      await _ensureMigrated();
+      final rows = await _rows();
+      return UsageReport.aggregate(
+        rows.skip(max(0, rows.length - maxRecords)).map(
+          (row) => UsageRecordCodec.decode(row.document),
+        ),
+        query: query,
         now: now ?? DateTime.now(),
       );
     });

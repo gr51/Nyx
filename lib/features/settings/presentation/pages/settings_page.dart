@@ -390,7 +390,24 @@ class SettingsPage extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenBackup,
                       ),
-                    if (_registeredRoute(context, '/settings/restore-diagnosis') case final open?) ...[const Divider(height: 1), ListTile(key: const Key('settings-restore-diagnosis'), contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4), leading: Icon(Icons.fact_check_outlined, color: colors.onSurfaceVariant), title: const Text('恢复诊断'), trailing: const Icon(Icons.chevron_right), onTap: open)],
+                    if (_registeredRoute(context, '/settings/restore-diagnosis')
+                        case final open?) ...[
+                      const Divider(height: 1),
+                      ListTile(
+                        key: const Key('settings-restore-diagnosis'),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 4,
+                        ),
+                        leading: Icon(
+                          Icons.fact_check_outlined,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        title: const Text('恢复诊断'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: open,
+                      ),
+                    ],
                     if (openTrash != null) ...[
                       if (onOpenBackup != null) const Divider(height: 1),
                       ListTile(

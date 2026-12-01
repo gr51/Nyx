@@ -7,6 +7,7 @@ import '../../domain/backup_preview.dart';
 import '../../domain/backup_repository.dart';
 import '../../domain/backup_section.dart';
 import '../../domain/backup_usage.dart';
+import '../../domain/restore_diagnosis.dart';
 import '../services/backup_lifecycle_coordinator.dart';
 
 enum BackupPhase {
@@ -81,6 +82,39 @@ final class BackupViewModel extends ChangeNotifier {
       !_resumeFailed &&
       !exportCleanupFailed;
   Map<BackupSection, int> get skippedEntries => _repository.skippedEntries;
+
+  /// 仓库支持只读诊断时提供；诊断页据此读取磁盘上的恢复状态。
+  RestoreDiagnosticsSource? get restoreDiagnostics =>
+      _repository is RestoreDiagnosticsSource
+      ? _repository as RestoreDiagnosticsSource
+      : null;
+
+  /// 重放磁盘上遗留的恢复事务：先冻结写入者，已提交方向按恢复成功重建应用。
+  /// 本次会话内已有待重试的恢复时走 [retryRollback]。
+  Future<bool> retryInterruptedRestore() async {
+    if (rollbackPending) return retryRollback();
+    final source = restoreDiagnostics;
+    if (source == null || _restoreCommitted || _resumeFailed) return false;
+    if (!_enter(BackupPhase.restoring)) return false;
+    _restoreInProgress = true;
+    var committed = false;
+    try {
+      _heldWriteLease = await _quiesce();
+      committed = await source.recoverInterruptedRestore();
+      if (committed) {
+        _markRestoreCommitted();
+        return await _finishCommittedRestore();
+      }
+      return true;
+    } catch (error) {
+      _failure = _mapFailure(error);
+      return false;
+    } finally {
+      if (!committed) await _resumeAfterRestore(_heldWriteLease);
+      _restoreInProgress = false;
+      _leave();
+    }
+  }
 
   Future<void> loadUsage() async {
     if (_restoreCommitted) {

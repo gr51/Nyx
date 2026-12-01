@@ -1,6 +1,9 @@
 // 定义不含正文、提示词、地址或凭据的单次本地请求统计。
 enum UsageProtocol { openAi, anthropic, gemini, other }
 
+/// 请求用途；生产者未标注时为 null，只计入“全部用途”。
+enum UsagePurpose { chat, summary, plugin, translation }
+
 final class UsageRecord {
   UsageRecord({
     required DateTime timestamp,
@@ -10,10 +13,12 @@ final class UsageRecord {
     required int estimatedOutputTokens,
     required int durationMilliseconds,
     required bool success,
+    UsagePurpose? purpose,
   }) : this._(
          timestamp: timestamp,
          modelId: modelId,
          protocol: protocol,
+         purpose: purpose,
          inputTokens: estimatedInputTokens,
          outputTokens: estimatedOutputTokens,
          durationMilliseconds: durationMilliseconds,
@@ -30,10 +35,12 @@ final class UsageRecord {
     int? totalTokens,
     required int durationMilliseconds,
     required bool success,
+    UsagePurpose? purpose,
   }) : this._(
          timestamp: timestamp,
          modelId: modelId,
          protocol: protocol,
+         purpose: purpose,
          inputTokens: inputTokens,
          outputTokens: outputTokens,
          totalTokens: totalTokens,
@@ -46,6 +53,7 @@ final class UsageRecord {
     required DateTime timestamp,
     required this.modelId,
     required this.protocol,
+    this.purpose,
     required this.inputTokens,
     required this.outputTokens,
     this.totalTokens,
@@ -66,6 +74,7 @@ final class UsageRecord {
   final DateTime timestamp;
   final String modelId;
   final UsageProtocol protocol;
+  final UsagePurpose? purpose;
   final int? inputTokens;
   final int? outputTokens;
   final int? totalTokens;

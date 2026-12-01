@@ -10,6 +10,19 @@ import '../../domain/backup_section.dart';
 
 enum RestoreJournalPhase { publishing, committed, rolledBack }
 
+/// 诊断用的遗留事务快照；[updatedAt] 取 journal 最近一次写入时间。
+final class RestoreJournalInspection {
+  const RestoreJournalInspection({
+    required this.phase,
+    required this.sections,
+    required this.updatedAt,
+  });
+
+  final RestoreJournalPhase phase;
+  final Set<BackupSection> sections;
+  final DateTime updatedAt;
+}
+
 /// 调用者在 begin 返回后才可发布，在恢复或提交完成后才可记录终态。
 /// 文件及 SQLite 的暂存内容由参与者写入 stage 与 rollback。
 final class RestoreJournal {
@@ -81,6 +94,35 @@ final class RestoreJournal {
     if (root == null) return null;
     return _withRootLock(root, () => _scanRoot(root));
   });
+
+  /// 只读查看遗留事务：不取锁、不回收未发布目录，供诊断页展示。
+  /// 多条或损坏记录照常抛出，由调用方显示为需要处理的状态。
+  static Future<RestoreJournalInspection?> inspect(Directory support) async {
+    if (await _type(support) != FileSystemEntityType.directory) return null;
+    final root = _childDirectory(
+      Directory(await support.resolveSymbolicLinks()), _directoryName,
+    );
+    if (await _type(root) == FileSystemEntityType.notFound) return null;
+    await _requireDirectory(root);
+    RestoreJournalInspection? found;
+    await for (final entity in root.list(followLinks: false)) {
+      final name = _leaf(entity);
+      if (name == '.lock') continue;
+      if (!_validId(name) || await _type(entity) != FileSystemEntityType.directory) {
+        throw const FormatException('Invalid restore transaction directory');
+      }
+      final file = _childFile(_childDirectory(root, name), 'journal.json');
+      if (await _type(file) == FileSystemEntityType.notFound) continue;
+      if (found != null) throw StateError('Multiple restore transactions');
+      final journal = await _read(root, name);
+      found = RestoreJournalInspection(
+        phase: journal.phase,
+        sections: journal.sections,
+        updatedAt: (await file.lastModified()).toUtc(),
+      );
+    }
+    return found;
+  }
 
   /// 仅用可信 support 与合法 ID 派生路径，供 worker 重开同一事务。
   static Future<RestoreJournal> open(Directory support, String id) {
