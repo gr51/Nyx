@@ -24,7 +24,15 @@ import '../../../tables/in_memory_sqlite_document_store.dart';
 const _firstSession = 'session-plugin-first';
 const _secondSession = 'session-plugin-second';
 const _tableId = SampleTableTrackerPlugin.defaultTable;
-const _source = {'sourceMessageId': 'reply-one', 'sourceSwipeIndex': 1};
+const _sourceMessageId = 'msg-turn-1-assistant';
+const _sourceCandidateId = 'candidate-msg-turn-1-assistant-0';
+const _sourceText = '合成回复';
+const _source = {
+  'sourceMessageId': _sourceMessageId,
+  'sourceSwipeIndex': 0,
+  'sourceCandidateId': _sourceCandidateId,
+  'rawText': _sourceText,
+};
 const _cells = {'name': '黄铜钥匙'};
 
 final _stale = isA<PluginStateException>().having(
@@ -42,13 +50,14 @@ void main() {
     await plugin.variables.write('nativeNull', null);
     expect(await plugin.variables.read('nativeName'), '插件变量');
     expect(await plugin.variables.read('nativeNull'), isNull);
-    expect(fixture.host.activeVariables(), {
-      'nativeName': '插件变量',
-      'nativeNull': null,
-    });
+    expect(fixture.host.activeVariables(), isEmpty);
     expect(
       fixture.sessions.records[_firstSession]!.messageStream.chatVariables,
       containsPair('nativeName', '插件变量'),
+    );
+    expect(
+      fixture.sessions.records[_firstSession]!.messageStream.chatVariables,
+      containsPair('nativeNull', null),
     );
     await plugin.prompt.set('instruction', '原生插件提示');
     expect(await plugin.prompt.read('instruction'), '原生插件提示');
@@ -114,7 +123,9 @@ void main() {
     expect(snapshot.rows, isEmpty);
     final writesBeforeReview = fixture.store.writeAttempts;
 
-    final review = plugin.tables.review(_draftFor(snapshot));
+    final review = plugin.tables.review(
+      _draftFor(snapshot, fixture.model.currentSession!.revision),
+    );
     await tester.pumpAndSettle();
     expect(find.text('审阅提取 · 背包'), findsOneWidget);
     expect(find.text('名称：黄铜钥匙'), findsOneWidget);
@@ -178,7 +189,9 @@ void main() {
     final snapshot = (await plugin.tables.snapshot(_tableId))!;
     final writesBeforeReview = fixture.store.writeAttempts;
     final reviewRejected = expectLater(
-      plugin.tables.review(_draftFor(snapshot)),
+      plugin.tables.review(
+        _draftFor(snapshot, fixture.model.currentSession!.revision),
+      ),
       throwsA(_stale),
     );
     await tester.pumpAndSettle();
@@ -201,15 +214,19 @@ void main() {
   });
 }
 
-TableExtractionDraft _draftFor(TableDocument snapshot) => TableExtractionDraft(
-  id: 'review-one',
-  sessionId: snapshot.sessionId,
-  tableId: snapshot.tableId,
-  expectedRevision: snapshot.revision,
-  sourceMessageId: 'reply-one',
-  sourceSwipeIndex: 1,
-  operations: [TableBatchOp.insertRow(cells: _cells)],
-);
+TableExtractionDraft _draftFor(TableDocument snapshot, int sessionRevision) =>
+    TableExtractionDraft(
+      id: 'review-one',
+      sessionId: snapshot.sessionId,
+      tableId: snapshot.tableId,
+      expectedRevision: snapshot.revision,
+      sourceMessageId: _sourceMessageId,
+      sourceSwipeIndex: _source['sourceSwipeIndex'] as int,
+      sourceCandidateValue: _sourceText,
+      sourceCandidateId: _sourceCandidateId,
+      sourceSessionRevision: sessionRevision,
+      operations: [TableBatchOp.insertRow(cells: _cells)],
+    );
 
 Future<
   ({

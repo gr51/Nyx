@@ -803,8 +803,10 @@ final class ChatNativePluginHost
     } finally {
       finished = true;
       _closeRoutes.remove(close);
-      await revoked.cancel();
-      await cancellation?.cancel();
+      // 取消只清理监听，同步生效；等待其返回会把浮层结果拖到订阅所在的
+      // 根 zone，阻塞 fake async 中等待结果的调用方。
+      unawaited(revoked.cancel());
+      unawaited(cancellation?.cancel());
     }
   }
 
