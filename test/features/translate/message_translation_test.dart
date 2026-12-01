@@ -1,3 +1,4 @@
+// 验证消息翻译：语言默认值、提示词包裹、译文插入位置与失败处理。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_stream.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
