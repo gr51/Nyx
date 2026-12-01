@@ -53,3 +53,6 @@ app.*.map.json
 .claude/
 .test-artifacts/
 .nyx-diag/
+
+# 调研草稿与本地诊断产物
+/research_synthesis.md
