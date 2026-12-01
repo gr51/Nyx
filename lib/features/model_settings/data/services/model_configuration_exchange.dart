@@ -51,6 +51,8 @@ abstract final class ModelConfigurationExchange {
             'protocol': provider.protocol.name,
             'reasoningEffort': provider.reasoningEffort.name,
             'thinkingMode': provider.thinkingMode.name,
+            if (provider.requestTimeoutSeconds != null)
+              'requestTimeoutSeconds': provider.requestTimeoutSeconds,
           },
       ],
       'groups': [
@@ -146,6 +148,11 @@ abstract final class ModelConfigurationExchange {
     final ids = <String, String>{};
     final providers = <ModelProvider>[];
     for (final entry in _list(root['providers'], 32)) {
+      // 请求超时为后加的可选键，旧文件缺少时沿用默认值。
+      final hasTimeout =
+          version >= 4 &&
+          entry is Map<String, dynamic> &&
+          entry.containsKey('requestTimeoutSeconds');
       final item = _map(entry, {
         'id',
         'name',
@@ -156,7 +163,12 @@ abstract final class ModelConfigurationExchange {
         if (version >= 4) 'protocol',
         if (version >= 4) 'reasoningEffort',
         if (version >= 4) 'thinkingMode',
+        if (hasTimeout) 'requestTimeoutSeconds',
       });
+      final timeout = hasTimeout ? item['requestTimeoutSeconds'] : null;
+      if (timeout != null && timeout is! int) {
+        _invalid();
+      }
       final old = _string(item['id'], 96);
       if (!ModelConfigurationValidation.validId(old) || ids.containsKey(old)) {
         _invalid();
@@ -185,6 +197,7 @@ abstract final class ModelConfigurationExchange {
           thinkingMode: version >= 4
               ? ThinkingMode.values.byName(_string(item['thinkingMode'], 16))
               : ThinkingMode.auto,
+          requestTimeoutSeconds: timeout as int?,
           modelIds: [
             for (final model in _list(item['modelIds'], 512))
               _string(model, 256),

@@ -1,6 +1,7 @@
 // 校验整个配置及引用完整性，复用连接字段校验并限制目录规模。
 import '../models/model_configuration.dart';
 import '../models/model_configuration_failure.dart';
+import '../models/model_connection.dart';
 import '../models/model_connection_validation.dart';
 import '../models/model_request_parameters_validation.dart';
 import '../models/model_reference.dart';
@@ -54,6 +55,9 @@ abstract final class ModelConfigurationValidation {
       }
       if (ModelConnectionValidation.normalizeBaseUrl(p.baseUrl) != p.baseUrl ||
           ModelConnectionValidation.normalizeApiKey(p.apiKey) != p.apiKey) {
+        invalid();
+      }
+      if (!ModelConnection.validRequestTimeout(p.requestTimeoutSeconds)) {
         invalid();
       }
       try {

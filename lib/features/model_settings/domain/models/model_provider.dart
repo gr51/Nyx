@@ -1,4 +1,4 @@
-// 保存供应商凭据、不可变的自定义请求参数与已添加模型，并生成连接快照。
+// 保存供应商凭据、不可变的自定义请求参数、可选请求超时与已添加模型，并生成连接快照。
 import 'model_connection.dart';
 import 'model_request_parameters_validation.dart';
 import 'model_protocol.dart';
@@ -25,6 +25,7 @@ final class ModelProvider {
     this.protocol = ModelProtocol.openAiChat,
     this.reasoningEffort = ReasoningEffort.auto,
     this.thinkingMode = ThinkingMode.auto,
+    this.requestTimeoutSeconds,
   }) : modelIds = List.unmodifiable(modelIds),
        headers = ModelRequestParametersValidation.normalizeHeaders(headers),
        extraBody = ModelRequestParametersValidation.normalizeExtraBody(
@@ -42,6 +43,9 @@ final class ModelProvider {
   final ReasoningEffort reasoningEffort;
   final ThinkingMode thinkingMode;
 
+  /// 为空时沿用传输层默认超时。
+  final int? requestTimeoutSeconds;
+
   ModelConnection connectionFor(String modelId) => ModelConnection(
     baseUrl: baseUrl,
     apiKey: apiKey,
@@ -51,6 +55,7 @@ final class ModelProvider {
     protocol: protocol,
     reasoningEffort: reasoningEffort,
     thinkingMode: thinkingMode,
+    requestTimeoutSeconds: requestTimeoutSeconds,
   );
 
   @override

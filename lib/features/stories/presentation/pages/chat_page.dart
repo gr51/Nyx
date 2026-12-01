@@ -69,6 +69,8 @@ import '../../domain/repositories/readable_transcript_exporter.dart';
 import '../../domain/models/readable_transcript_format.dart';
 import '../view_models/chat_transfer_view_model.dart';
 import '../widgets/chat_transfer_actions.dart';
+import '../widgets/chat_session_stats_dialog.dart';
+import '../../domain/services/chat_session_stats.dart';
 import '../services/chat_message_presenter.dart';
 import '../services/chat_quick_phrase_draft_actions.dart';
 import '../services/chat_session_settings_routes.dart';
@@ -1121,6 +1123,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _searchOpen = true);
   }
 
+  void _openStats() {
+    final session = _model?.currentSession;
+    if (session == null) return;
+    unawaited(showChatSessionStats(
+      context,
+      title: session.character.name,
+      stats: ChatSessionStats.of(
+        session.messageStream,
+        createdAt: session.createdAt,
+        now: DateTime.now(),
+      ),
+    ));
+  }
+
   void _closeSearch() {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _searchOpen = false);
@@ -1869,6 +1885,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
         onOpenSearch: _openSearch,
         onRestart: model == null ? null : _newSession,
+        onOpenStats: model == null ? null : _openStats,
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         canPreviewPrompt: model?.canPreviewPrompt ?? false,
         onOpenTables: model == null || widget.tableRepository == null

@@ -18,6 +18,7 @@ import '../widgets/model_editor_scaffold.dart';
 import '../widgets/model_extra_body_field.dart';
 import '../widgets/model_protocol_controls.dart';
 import '../widgets/model_request_headers.dart';
+import '../widgets/model_request_timeout_field.dart';
 
 class ModelProviderPage extends StatefulWidget {
   const ModelProviderPage({
@@ -49,12 +50,14 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
   final _nameFocus = FocusNode(),
       _addressFocus = FocusNode(),
       _keyFocus = FocusNode(),
-      _bodyFocus = FocusNode();
+      _bodyFocus = FocusNode(),
+      _timeoutFocus = FocusNode();
   bool _pickerOpen = false;
   // Most providers need neither, so the section opens only around content.
   late bool _advancedOpen =
       _model.headers.isNotEmpty ||
       _model.extraBody.text.isNotEmpty ||
+      _model.requestTimeout.text.isNotEmpty ||
       _model.thinkingMode != ThinkingMode.auto ||
       _model.reasoningEffort != ReasoningEffort.auto;
   int _bodyRejections = 0;
@@ -82,6 +85,8 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     final saved = await _model.save();
     if (mounted && saved == null) {
       final body = _model.extraBodyError != null;
+      final timeout = _model.timeoutError != null;
+      if (timeout && !_advancedOpen) setState(() => _advancedOpen = true);
       if (body) {
         // The parameters may be folded away or still hiding their error.
         setState(() {
@@ -95,6 +100,8 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
         _addressFocus.requestFocus();
       } else if (_model.keyError != null) {
         _keyFocus.requestFocus();
+      } else if (timeout) {
+        _timeoutFocus.requestFocus();
       } else if (body) {
         _bodyFocus.requestFocus();
       }
@@ -147,6 +154,7 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
     _addressFocus.dispose();
     _keyFocus.dispose();
     _bodyFocus.dispose();
+    _timeoutFocus.dispose();
     super.dispose();
   }
 
@@ -197,6 +205,11 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 ModelThinkingControls(viewModel: _model),
+                const SizedBox(height: 20),
+                ModelRequestTimeoutField(
+                  viewModel: _model,
+                  focusNode: _timeoutFocus,
+                ),
                 const SizedBox(height: 20),
                 ModelRequestHeaders(viewModel: _model),
                 const SizedBox(height: 16),

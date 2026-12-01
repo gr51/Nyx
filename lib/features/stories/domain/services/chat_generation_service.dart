@@ -131,6 +131,11 @@ final class ChatGenerationService {
       presencePenalty: custom.presencePenalty ?? base.presencePenalty,
       maxTokens: replacesLimit ? custom.maxTokens : base.maxTokens,
       omitMaxTokens: replacesLimit ? custom.omitMaxTokens : base.omitMaxTokens,
+      topK: custom.topK ?? base.topK,
+      minP: custom.minP ?? base.minP,
+      repetitionPenalty: custom.repetitionPenalty ?? base.repetitionPenalty,
+      stop: custom.stop ?? base.stop,
+      seed: custom.seed ?? base.seed,
     );
   }
 

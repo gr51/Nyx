@@ -56,9 +56,15 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     ChatSamplingField.frequencyPenalty => '频率惩罚',
     ChatSamplingField.presencePenalty => '存在惩罚',
     ChatSamplingField.maxTokens => '最大回复长度',
+    ChatSamplingField.topK => 'Top K',
+    ChatSamplingField.minP => 'Min P',
+    ChatSamplingField.repetitionPenalty => '重复惩罚',
+    ChatSamplingField.stop => '停止序列',
+    ChatSamplingField.seed => '种子 (Seed)',
   };
 
-  (double min, double max, int divisions, double defaultValue) _sliderSpec(
+  /// 停止序列与种子没有连续取值范围，只用输入框编辑。
+  (double min, double max, int divisions, double defaultValue)? _sliderSpec(
     ChatSamplingField field,
   ) => switch (field) {
     ChatSamplingField.temperature => (0, 2, 40, 1.0),
@@ -66,16 +72,22 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     ChatSamplingField.frequencyPenalty => (-2, 2, 80, 0.0),
     ChatSamplingField.presencePenalty => (-2, 2, 80, 0.0),
     ChatSamplingField.maxTokens => (64, 32768, 511, 2048),
+    ChatSamplingField.topK => (0, 200, 200, 40),
+    ChatSamplingField.minP => (0, 1, 100, 0.05),
+    ChatSamplingField.repetitionPenalty => (0, 3, 300, 1.0),
+    ChatSamplingField.stop || ChatSamplingField.seed => null,
   };
 
   String _formatValue(ChatSamplingField field, double value) {
-    if (field == ChatSamplingField.maxTokens) return '${value.round()}';
+    if (field.isInteger) return '${value.round()}';
     final fixed = value.toStringAsFixed(2);
     return fixed.replaceFirst(RegExp(r'\.?0+$'), '');
   }
 
   double _sliderValue(ChatSamplingField field) {
-    final (min, max, _, fallback) = _sliderSpec(field);
+    final spec = _sliderSpec(field);
+    if (spec == null) return 0;
+    final (min, max, _, fallback) = spec;
     final raw = double.tryParse((_draft.text[field] ?? '').trim());
     if (raw == null || !raw.isFinite) return fallback;
     return raw.clamp(min, max);
@@ -84,7 +96,26 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
   String? _fieldError(ChatSamplingField field) {
     if (_draft.modes[field] != ChatSamplingMode.value) return null;
     final raw = _draft.text[field]?.trim() ?? '';
+    if (field == ChatSamplingField.stop) {
+      final lines = ChatSamplingDraft.stopLines(raw);
+      if (lines.isEmpty) return '每行填写一个停止序列';
+      if (!SamplingParameters.validStop(lines)) {
+        return '最多 ${SamplingParameters.maxStopSequences} 条，'
+            '每条不超过 ${SamplingParameters.maxStopLength} 字';
+      }
+      return null;
+    }
     if (raw.isEmpty) return '请调节或输入有效数值';
+    if (field == ChatSamplingField.topK || field == ChatSamplingField.seed) {
+      final value = int.tryParse(raw);
+      final max = field == ChatSamplingField.topK
+          ? SamplingParameters.maxTopK
+          : SamplingParameters.maxSeed;
+      if (value == null || value < 0 || value > max) {
+        return '请输入 0–$max 的整数';
+      }
+      return null;
+    }
     if (field == ChatSamplingField.maxTokens) {
       final value = int.tryParse(raw);
       if (value == null ||
@@ -99,7 +130,10 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     return switch (field) {
       ChatSamplingField.temperature when value < 0 || value > 2 =>
         '范围应在 0 到 2 之间',
-      ChatSamplingField.topP when value < 0 || value > 1 => '范围应在 0 到 1 之间',
+      ChatSamplingField.topP ||
+      ChatSamplingField.minP when value < 0 || value > 1 => '范围应在 0 到 1 之间',
+      ChatSamplingField.repetitionPenalty when value < 0 || value > 3 =>
+        '范围应在 0 到 3 之间',
       ChatSamplingField.frequencyPenalty ||
       ChatSamplingField.presencePenalty when value < -2 || value > 2 =>
         '范围应在 -2 到 2 之间',
@@ -108,10 +142,11 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
   }
 
   void _selectMode(ChatSamplingField field, ChatSamplingMode mode) {
-    if (mode == ChatSamplingMode.value &&
+    final spec = _sliderSpec(field);
+    if (spec != null &&
+        mode == ChatSamplingMode.value &&
         (_draft.text[field] ?? '').trim().isEmpty) {
-      final (_, _, _, fallback) = _sliderSpec(field);
-      final formatted = _formatValue(field, fallback);
+      final formatted = _formatValue(field, spec.$4);
       _controllers[field]!.text = formatted;
       _draft.edit(field, formatted);
     }
@@ -183,7 +218,7 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
               Expanded(
                 child: FocusTraversalGroup(
                   policy: WidgetOrderTraversalPolicy(),
-                  // 五张参数卡片始终挂载，Tab 可遍历屏幕外的控件。
+                  // 参数卡片始终挂载，Tab 可遍历屏幕外的控件。
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
                     child: Column(
@@ -201,12 +236,15 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
                                 _formatValue(field, value),
                             controller: _controllers[field]!,
                             errorText: _fieldError(field),
-                            isInt: field == ChatSamplingField.maxTokens,
+                            isInt: field.isInteger,
+                            multiline: field == ChatSamplingField.stop,
                             onModeChanged: (mode) => _selectMode(field, mode),
                             onSliderChanged: (v) => _slideValue(field, v),
                             onTextChanged: (v) => _draft.edit(field, v),
                             onKeyboardStep: (direction) {
-                              final (min, max, divisions, _) = _sliderSpec(field);
+                              final spec = _sliderSpec(field);
+                              if (spec == null) return;
+                              final (min, max, divisions, _) = spec;
                               final step = (max - min) / divisions;
                               final next = (_sliderValue(field) + step * direction)
                                   .clamp(min, max)
@@ -289,6 +327,7 @@ class _SamplingFieldCard extends StatelessWidget {
     required this.controller,
     required this.errorText,
     required this.isInt,
+    this.multiline = false,
     required this.onModeChanged,
     required this.onSliderChanged,
     required this.onTextChanged,
@@ -300,11 +339,12 @@ class _SamplingFieldCard extends StatelessWidget {
   final List<ButtonSegment<ChatSamplingMode>> modeSegments;
   final bool editable;
   final double sliderValue;
-  final (double min, double max, int divisions, double defaultValue) sliderSpec;
+  final (double min, double max, int divisions, double defaultValue)? sliderSpec;
   final String Function(double) formatSliderValue;
   final TextEditingController controller;
   final String? errorText;
   final bool isInt;
+  final bool multiline;
   final ValueChanged<ChatSamplingMode> onModeChanged;
   final ValueChanged<double> onSliderChanged;
   final ValueChanged<String> onTextChanged;
@@ -316,9 +356,11 @@ class _SamplingFieldCard extends StatelessWidget {
     final statusLabel = switch (mode) {
       ChatSamplingMode.inherit => '沿用预设',
       ChatSamplingMode.omit => '不发送',
+      ChatSamplingMode.value when multiline => '自定',
       ChatSamplingMode.value =>
         controller.text.trim().isEmpty ? '自定' : controller.text.trim(),
     };
+    final spec = sliderSpec;
     return Card.outlined(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
@@ -349,12 +391,33 @@ class _SamplingFieldCard extends StatelessWidget {
                 tapTargetSize: MaterialTapTargetSize.padded,
               ),
             ),
-            if (mode == ChatSamplingMode.value) ...[
+            if (mode == ChatSamplingMode.value && spec == null)
+              Semantics(
+                label: '$label，当前值',
+                child: TextField(
+                  controller: controller,
+                  enabled: editable,
+                  minLines: multiline ? 2 : 1,
+                  maxLines: multiline ? 6 : 1,
+                  keyboardType: multiline
+                      ? TextInputType.multiline
+                      : const TextInputType.numberWithOptions(),
+                  onChanged: onTextChanged,
+                  decoration: InputDecoration(
+                    hintText: multiline ? '每行一个序列' : null,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    errorText: errorText,
+                  ),
+                ),
+              ),
+            if (mode == ChatSamplingMode.value && spec != null) ...[
               Slider(
                 value: sliderValue,
-                min: sliderSpec.$1,
-                max: sliderSpec.$2,
-                divisions: sliderSpec.$3,
+                min: spec.$1,
+                max: spec.$2,
+                divisions: spec.$3,
                 label: label,
                 semanticFormatterCallback: formatSliderValue,
                 onChanged: editable ? onSliderChanged : null,
@@ -371,7 +434,7 @@ class _SamplingFieldCard extends StatelessWidget {
                         textAlign: TextAlign.center,
                         keyboardType: TextInputType.numberWithOptions(
                           decimal: !isInt,
-                          signed: sliderSpec.$1 < 0,
+                          signed: spec.$1 < 0,
                         ),
                         onChanged: onTextChanged,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -396,7 +459,7 @@ class _SamplingFieldCard extends StatelessWidget {
                   if (mode == ChatSamplingMode.value) ...[
                     IconButton(
                       tooltip: '$label 减小',
-                      onPressed: editable && sliderValue > sliderSpec.$1
+                      onPressed: editable && sliderValue > spec.$1
                           ? () => onKeyboardStep(-1)
                           : null,
                       onLongPress: editable ? () => onKeyboardStep(-1) : null,
@@ -404,7 +467,7 @@ class _SamplingFieldCard extends StatelessWidget {
                     ),
                     IconButton(
                       tooltip: '$label 增大',
-                      onPressed: editable && sliderValue < sliderSpec.$2
+                      onPressed: editable && sliderValue < spec.$2
                           ? () => onKeyboardStep(1)
                           : null,
                       onLongPress: editable ? () => onKeyboardStep(1) : null,

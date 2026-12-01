@@ -1,4 +1,4 @@
-// 使用独立 HTTP 客户端执行可取消、有界的流式或完整 JSON 生成，并在输出前分离开头思考块。
+// 使用独立 HTTP 客户端执行可取消、有界的流式或完整 JSON 生成，按连接配置的请求超时限时，并在输出前分离开头思考块。
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -215,8 +215,9 @@ final class _HttpChatGeneration implements ChatGeneration {
         return;
       }
       _transport = transport;
-      _headersTimer = Timer(_settings.headerTimeout, _timeout);
-      _totalTimer = Timer(_settings.totalTimeout, _timeout);
+      final total = _totalTimeout(connection);
+      _headersTimer = Timer(_bounded(_settings.headerTimeout, total), _timeout);
+      _totalTimer = Timer(total, _timeout);
       final headers = {
         'Accept': 'text/event-stream',
         'Content-Type': 'application/json; charset=utf-8',
@@ -383,16 +384,26 @@ final class _HttpChatGeneration implements ChatGeneration {
       'top_p': _sampling.topP,
       'frequency_penalty': _sampling.frequencyPenalty,
       'presence_penalty': _sampling.presencePenalty,
+      'top_k': _sampling.topK,
+      'min_p': _sampling.minP,
+      'repetition_penalty': _sampling.repetitionPenalty,
+      'seed': _sampling.seed,
     }.entries) {
       if (value == null ||
           !value.isFinite ||
-          // 0 是采样关闭的写法，不是合法的核采样概率值。
-          key == 'top_p' && value <= 0 ||
+          // 0 是采样关闭的写法，不是合法的核采样概率、Top K 或重复惩罚值。
+          (key == 'top_p' || key == 'top_k' || key == 'repetition_penalty') &&
+              value <= 0 ||
           connection.extraBody.containsKey(key)) {
         continue;
       }
       sink.add(utf8.encode(',"$key":'));
       json(value);
+    }
+    if (_sampling.stop case final stop?
+        when stop.isNotEmpty && !connection.extraBody.containsKey('stop')) {
+      sink.add(utf8.encode(',"stop":'));
+      json(stop);
     }
     for (final entry in connection.extraBody.entries) {
       sink.add(const [44]);
@@ -533,12 +544,22 @@ final class _HttpChatGeneration implements ChatGeneration {
     _body!.pause();
   }
 
+  /// 连接设置了请求超时时，以它作为整次请求的上限；否则沿用默认总时限。
+  Duration _totalTimeout(ModelConnection connection) =>
+      switch (connection.requestTimeoutSeconds) {
+        final seconds? => Duration(seconds: seconds),
+        null => _settings.totalTimeout,
+      };
+
+  static Duration _bounded(Duration value, Duration limit) =>
+      value > limit ? limit : value;
+
   void _resetIdle() {
     _idleTimer?.cancel();
-    _idleTimer = Timer(
-      _generationStarted ? _settings.idleTimeout : _settings.startTimeout,
-      _timeout,
-    );
+    final wait = _generationStarted
+        ? _settings.idleTimeout
+        : _settings.startTimeout;
+    _idleTimer = Timer(_bounded(wait, _totalTimeout(_connection)), _timeout);
   }
 
   void _addEvent(ChatGenerationEvent event) {

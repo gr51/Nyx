@@ -97,6 +97,7 @@ final class ModelBackupParticipant implements BackupSectionParticipant {
       protocol: backup.protocol,
       reasoningEffort: backup.reasoningEffort,
       thinkingMode: backup.thinkingMode,
+      requestTimeoutSeconds: backup.requestTimeoutSeconds,
     );
   }
 

@@ -1,4 +1,4 @@
-// 写入有总大小限制的第五版加密配置及默认上下文窗口，并只读兼容旧版记录。
+// 写入有总大小限制的第五版加密配置、默认上下文窗口与可选请求超时，并只读兼容旧版记录。
 import 'dart:convert';
 
 import '../../domain/models/model_configuration.dart';
@@ -118,6 +118,8 @@ abstract final class ModelConfigurationMapper {
             'protocol': p.protocol.name,
             'reasoningEffort': p.reasoningEffort.name,
             'thinkingMode': p.thinkingMode.name,
+            if (p.requestTimeoutSeconds != null)
+              'requestTimeoutSeconds': p.requestTimeoutSeconds,
           },
       ],
       'groups': [
@@ -141,6 +143,11 @@ abstract final class ModelConfigurationMapper {
   }
 
   static ModelProvider _readProvider(Object? value, int version) {
+    // 请求超时为后加的可选键，旧记录缺少时沿用默认值。
+    final hasTimeout =
+        version >= 5 &&
+        value is Map<String, dynamic> &&
+        value.containsKey('requestTimeoutSeconds');
     final map = ModelReferenceMapper.object(value, {
       'id',
       'name',
@@ -152,8 +159,11 @@ abstract final class ModelConfigurationMapper {
       if (version >= 5) 'protocol',
       if (version >= 5) 'reasoningEffort',
       if (version >= 5) 'thinkingMode',
+      if (hasTimeout) 'requestTimeoutSeconds',
     });
     final ids = ModelReferenceMapper.list(map, 'modelIds');
+    final timeout = hasTimeout ? map['requestTimeoutSeconds'] : null;
+    if (timeout != null && timeout is! int) throw const FormatException();
     if (ids.any((v) => v is! String)) throw const FormatException();
     return ModelProvider(
       id: ModelReferenceMapper.string(map, 'id'),
@@ -178,6 +188,7 @@ abstract final class ModelConfigurationMapper {
               ModelReferenceMapper.string(map, 'thinkingMode'),
             )
           : ThinkingMode.auto,
+      requestTimeoutSeconds: timeout as int?,
     );
   }
 

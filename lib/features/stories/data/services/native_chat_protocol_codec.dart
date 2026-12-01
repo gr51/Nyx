@@ -145,6 +145,13 @@ abstract final class NativeChatProtocolCodec {
         if (!sampling.omitMaxTokens) {
           generation['maxOutputTokens'] = sampling.maxTokens ?? maxTokens;
         }
+        if (sampling.topK != null && sampling.topK! > 0) {
+          generation['topK'] = sampling.topK;
+        }
+        if (sampling.stop case final stop? when stop.isNotEmpty) {
+          generation['stopSequences'] = stop;
+        }
+        if (sampling.seed != null) generation['seed'] = sampling.seed;
         final thinking = connection.thinkingMode == ThinkingMode.disabled
             ? 'MINIMAL'
             : switch (connection.reasoningEffort) {
@@ -183,6 +190,22 @@ abstract final class NativeChatProtocolCodec {
       body['frequency_penalty'] = s.frequencyPenalty;
     }
     if (s.presencePenalty != null) body['presence_penalty'] = s.presencePenalty;
+    if (s.topK != null && s.topK! > 0) body['top_k'] = s.topK;
+    final stop = s.stop;
+    // 各协议只发送自己支持的扩展采样字段。
+    switch (c.protocol) {
+      case ModelProtocol.openAiChat:
+        if (s.minP != null) body['min_p'] = s.minP;
+        if (s.repetitionPenalty != null && s.repetitionPenalty! > 0) {
+          body['repetition_penalty'] = s.repetitionPenalty;
+        }
+        if (stop != null && stop.isNotEmpty) body['stop'] = stop;
+        if (s.seed != null) body['seed'] = s.seed;
+      case ModelProtocol.anthropicMessages:
+        if (stop != null && stop.isNotEmpty) body['stop_sequences'] = stop;
+      case ModelProtocol.geminiGenerateContent:
+        break;
+    }
   }
 
   static int _budget(ReasoningEffort effort) => switch (effort) {

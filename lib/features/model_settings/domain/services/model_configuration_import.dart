@@ -22,7 +22,8 @@ ModelConfiguration appendModelConfiguration(ModelConfiguration current, ModelCon
     providers: [...current.providers, for (final p in imported.providers)
       ModelProvider(id: ids[p.id]!, name: p.name, baseUrl: p.baseUrl, apiKey: '',
         headers: {for (final name in p.headers.keys) name: ''},
-        extraBody: p.extraBody, modelIds: p.modelIds)],
+        extraBody: p.extraBody, modelIds: p.modelIds,
+        requestTimeoutSeconds: p.requestTimeoutSeconds)],
     groups: [...current.groups, for (final g in imported.groups)
       ModelRoutingGroup(id: fresh(), name: g.name, members: g.members.map(remap).toList(),
         strategy: g.strategy, picked: g.picked == null ? null : remap(g.picked!), maxAttempts: g.maxAttempts)],

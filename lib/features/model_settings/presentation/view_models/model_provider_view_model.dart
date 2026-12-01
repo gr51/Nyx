@@ -1,4 +1,4 @@
-// 管理供应商连接及自定义请求参数草稿，隔离目录响应、执行可取消的连接测试并阻止无效参数保存。
+// 管理供应商连接、自定义请求参数及请求超时草稿，隔离目录响应、执行可取消的连接测试并阻止无效参数保存。
 import 'dart:async';
 import 'dart:convert';
 
@@ -60,10 +60,13 @@ final class ModelProviderViewModel extends ChangeNotifier {
       final bodyText = _formatExtraBody(_extraBody);
       extraBody.text = bodyText;
       _originalExtraBodyText = bodyText;
+      requestTimeout.text = provider.requestTimeoutSeconds?.toString() ?? '';
+      _originalRequestTimeoutText = requestTimeout.text;
       _last = _input;
       _assigning = false;
     }
     name.addListener(_edit);
+    requestTimeout.addListener(_timeoutEdit);
     baseUrl.addListener(_edit);
     apiKey.addListener(_edit);
     extraBody.addListener(_extraBodyEdit);
@@ -80,6 +83,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
 
   /// Blank text means an empty object; invalid text stays available for editing.
   final extraBody = TextEditingController();
+
+  /// 请求超时（秒）；留空沿用默认值。
+  final requestTimeout = TextEditingController();
+  String _originalRequestTimeoutText = '';
   ModelConfiguration _base;
   ModelTarget? _target;
   List<String> _modelIds = [];
@@ -109,6 +116,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
   bool _disposed = false, _assigning = false, _saving = false, _showKey = false;
   String? nameError,
       addressError,
+      timeoutError,
       keyError,
       modelsError,
       saveError,
@@ -146,6 +154,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _protocol != _originalProtocol ||
       _reasoningEffort != _originalReasoningEffort ||
       _thinkingMode != _originalThinkingMode ||
+      requestTimeout.text != _originalRequestTimeoutText ||
       _headerErrorKind != null ||
       _extraBodyErrorKind != null ||
       _target != _base.currentTarget;
@@ -168,6 +177,9 @@ final class ModelProviderViewModel extends ChangeNotifier {
     final bodyText = _formatExtraBody(_extraBody);
     extraBody.text = bodyText;
     _originalExtraBodyText = bodyText;
+    requestTimeout.text = provider?.requestTimeoutSeconds?.toString() ?? '';
+    _originalRequestTimeoutText = requestTimeout.text;
+    timeoutError = null;
     _headerErrorKind = _extraBodyErrorKind = null;
     _target = _base.currentTarget;
     _original = _last = _input;
@@ -208,6 +220,26 @@ final class ModelProviderViewModel extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  void _timeoutEdit() {
+    if (_disposed || _assigning) return;
+    timeoutError = saveError = null;
+    notifyListeners();
+  }
+
+  /// 解析请求超时；格式或范围无效时返回 false 并设置提示。
+  (bool, int?) _parseTimeout() {
+    final source = requestTimeout.text.trim();
+    if (source.isEmpty) return (true, null);
+    final value = int.tryParse(source);
+    if (value == null || !ModelConnection.validRequestTimeout(value)) {
+      timeoutError =
+          '填写 ${ModelConnection.minRequestTimeoutSeconds}–'
+          '${ModelConnection.maxRequestTimeoutSeconds} 的整数，留空使用默认值';
+      return (false, null);
+    }
+    return (true, value);
   }
 
   void toggleKeyVisibility() {
@@ -563,8 +595,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
     } catch (_) {
       nameError = '填写名称，最多 80 字符。';
     }
+    final (timeoutValid, timeoutSeconds) = _parseTimeout();
     if (endpoint == null ||
         normalizedName == null ||
+        !timeoutValid ||
         _headerErrorKind != null ||
         _extraBodyErrorKind != null) {
       notifyListeners();
@@ -584,6 +618,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
       protocol: _protocol,
       reasoningEffort: _reasoningEffort,
       thinkingMode: _thinkingMode,
+      requestTimeoutSeconds: timeoutSeconds,
     );
     // 首次建立可用连接时同时选定模型；已有可用模型时保留用户的显式选择或清空。
     final firstConnection = _base.providers.every(
@@ -606,6 +641,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     final savedProtocol = _protocol;
     final savedEffort = _reasoningEffort;
     final savedThinking = _thinkingMode;
+    final timeoutText = requestTimeout.text;
     _saving = true;
     notifyListeners();
     try {
@@ -624,7 +660,10 @@ final class ModelProviderViewModel extends ChangeNotifier {
       _originalProtocol = provider.protocol;
       _originalReasoningEffort = provider.reasoningEffort;
       _originalThinkingMode = provider.thinkingMode;
+      _originalRequestTimeoutText =
+          provider.requestTimeoutSeconds?.toString() ?? '';
       if (_input == input &&
+          requestTimeout.text == timeoutText &&
           listEquals(models, _modelIds) &&
           extraBody.text == bodyText &&
           _protocol == savedProtocol &&
@@ -686,6 +725,14 @@ final class ModelProviderViewModel extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final (timeoutValid, timeoutSeconds) = _parseTimeout();
+    if (!timeoutValid) {
+      _testResult = const ModelConnectionTestFailure(
+        ModelConnectionTestFailureKind.invalidConnection,
+      );
+      notifyListeners();
+      return;
+    }
     final endpoint = _endpoint();
     if (endpoint == null || model == null) {
       _testResult = ModelConnectionTestFailure(
@@ -707,6 +754,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
         protocol: _protocol,
         reasoningEffort: _reasoningEffort,
         thinkingMode: _thinkingMode,
+        requestTimeoutSeconds: timeoutSeconds,
       ),
     );
     _testRun = run;
@@ -752,6 +800,7 @@ final class ModelProviderViewModel extends ChangeNotifier {
     baseUrl.dispose();
     apiKey.dispose();
     extraBody.dispose();
+    requestTimeout.dispose();
     super.dispose();
   }
 }

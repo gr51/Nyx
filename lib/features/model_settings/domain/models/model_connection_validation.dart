@@ -26,6 +26,7 @@ abstract final class ModelConnectionValidation {
         protocol: connection.protocol,
         reasoningEffort: connection.reasoningEffort,
         thinkingMode: connection.thinkingMode,
+        requestTimeoutSeconds: connection.requestTimeoutSeconds,
       );
 
   static String normalizeBaseUrl(String value) {

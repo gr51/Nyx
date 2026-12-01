@@ -1,4 +1,4 @@
-// 以“单行 + 当前值”列出当前会话的人设、模型、预设、世界书、正则与外观，低频资源收进“更多资源”，底部放重新开始与搜索；不转发全局管理动作。
+// 以“单行 + 当前值”列出当前会话的人设、模型、预设、世界书、正则与外观，低频资源收进“更多资源”，底部放重新开始、统计与搜索；不转发全局管理动作。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -14,6 +14,7 @@ class CurrentSessionDrawer extends StatelessWidget {
     required this.onOpenRegex,
     required this.onOpenSearch,
     this.onRestart,
+    this.onOpenStats,
     this.onClose,
     this.onNavigateAfterClose,
     this.onUseGlobalModel,
@@ -54,6 +55,9 @@ class CurrentSessionDrawer extends StatelessWidget {
 
   /// 以当前角色开始新会话；为空时不显示。
   final VoidCallback? onRestart;
+
+  /// 打开当前会话的只读统计；为空时不显示。
+  final VoidCallback? onOpenStats;
   final VoidCallback? onClose;
   final ValueChanged<VoidCallback>? onNavigateAfterClose;
   final VoidCallback? onUseGlobalModel;
@@ -385,6 +389,17 @@ class CurrentSessionDrawer extends StatelessWidget {
                         label: '重新开始',
                         onPressed: hasSession
                             ? _afterClose(context, restart)
+                            : null,
+                      ),
+                    ),
+                  if (onOpenStats case final stats?)
+                    Expanded(
+                      child: _DrawerFooterAction(
+                        key: const Key('current-session-stats'),
+                        icon: Icons.insights_outlined,
+                        label: '统计',
+                        onPressed: hasSession
+                            ? _afterClose(context, stats)
                             : null,
                       ),
                     ),
