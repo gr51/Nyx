@@ -2,7 +2,12 @@
 part of 'backup_publication.dart';
 
 final class _RecoverySlot {
-  const _RecoverySlot(this.archivePath, this.kind, this.staged, this.destination);
+  const _RecoverySlot(
+    this.archivePath,
+    this.kind,
+    this.staged,
+    this.destination,
+  );
   final String archivePath;
   final BackupReplacementKind kind;
   final bool staged;
@@ -18,11 +23,18 @@ final class _RecoveryPlan {
 
   static _RecoverySlot _readSlot(Object? value, int index) {
     final row = strictObject(value, {
-      'slot', 'archivePath', 'kind', 'stagedExists', 'destinationExists',
+      'slot',
+      'archivePath',
+      'kind',
+      'stagedExists',
+      'destinationExists',
     });
     final path = row['archivePath'];
-    if (row['slot'] is! int || row['slot'] != index || path is! String ||
-        row['stagedExists'] is! bool || row['destinationExists'] is! bool) {
+    if (row['slot'] is! int ||
+        row['slot'] != index ||
+        path is! String ||
+        row['stagedExists'] is! bool ||
+        row['destinationExists'] is! bool) {
       throw const FormatException('Invalid file recovery plan slot');
     }
     final kind = switch (row['kind']) {
@@ -31,24 +43,30 @@ final class _RecoveryPlan {
       _ => throw const FormatException('Invalid file recovery plan kind'),
     };
     return _RecoverySlot(
-      path, kind, row['stagedExists'] as bool, row['destinationExists'] as bool,
+      path,
+      kind,
+      row['stagedExists'] as bool,
+      row['destinationExists'] as bool,
     );
   }
 
   Future<void> persist(Directory root) async {
-    final bytes = utf8.encode(jsonEncode({
-      'format': 'nyx-file-publication',
-      'version': 1,
-      'slots': [
-        for (var i = 0; i < slots.length; i++) {
-          'slot': i,
-          'archivePath': slots[i].archivePath,
-          'kind': slots[i].kind.name,
-          'stagedExists': slots[i].staged,
-          'destinationExists': slots[i].destination,
-        },
-      ],
-    }));
+    final bytes = utf8.encode(
+      jsonEncode({
+        'format': 'nyx-file-publication',
+        'version': 1,
+        'slots': [
+          for (var i = 0; i < slots.length; i++)
+            {
+              'slot': i,
+              'archivePath': slots[i].archivePath,
+              'kind': slots[i].kind.name,
+              'stagedExists': slots[i].staged,
+              'destinationExists': slots[i].destination,
+            },
+        ],
+      }),
+    );
     if (bytes.length > maxBytes) {
       throw const FormatException('File recovery plan is too large');
     }
@@ -74,7 +92,9 @@ final class _RecoveryPlan {
           FileSystemEntityType.directory) {
         await for (final entry in root.list(followLinks: false)) {
           // 只有尚未发布的计划临时文件可以在完成计划缺失时留存。
-          final name = entry.uri.pathSegments.where((part) => part.isNotEmpty).last;
+          final name = entry.uri.pathSegments
+              .where((part) => part.isNotEmpty)
+              .last;
           if (name != _tempName ||
               await FileSystemEntity.type(entry.path, followLinks: false) !=
                   FileSystemEntityType.file) {
@@ -99,8 +119,10 @@ final class _RecoveryPlan {
       {'format', 'version', 'slots'},
     );
     if (doc['format'] != 'nyx-file-publication' ||
-        doc['version'] is! int || doc['version'] != 1 ||
-        doc['slots'] is! List || (doc['slots'] as List).length > 60000) {
+        doc['version'] is! int ||
+        doc['version'] != 1 ||
+        doc['slots'] is! List ||
+        (doc['slots'] as List).length > 60000) {
       throw const FormatException('Invalid file recovery plan');
     }
     final slots = <_RecoverySlot>[];
@@ -121,7 +143,9 @@ void _checkRecoveryNames(List<String> paths) {
   final sorted = <String>[];
   for (final path in paths) {
     checkSafeArchivePath(path);
-    if (path.length > 4096) throw const FormatException('Recovery path too long');
+    if (path.length > 4096) {
+      throw const FormatException('Recovery path too long');
+    }
     sorted.add(path.toLowerCase());
   }
   sorted.sort();
@@ -152,21 +176,21 @@ Future<void> _checkRecoveryAncestors(Directory directory) async {
   }
 }
 
-String _recoveryPathKey(FileSystemEntity entity) =>
-    entity.absolute.uri.normalizePath().toString().replaceFirst(RegExp(r'/$'), '')
-        .toLowerCase();
+String _recoveryPathKey(FileSystemEntity entity) => entity.absolute.uri
+    .normalizePath()
+    .toString()
+    .replaceFirst(RegExp(r'/$'), '')
+    .toLowerCase();
 
 bool _recoveryPathsOverlap(String a, String b) =>
     a == b || a.startsWith('$b/') || b.startsWith('$a/');
 
 final class _RecoverablePublication implements BackupCommit {
   _RecoverablePublication({
-    required Directory stageRoot,
-    required Directory rollbackRoot,
+    required this._stageRoot,
+    required this._rollbackRoot,
     required List<BackupReplacement> replacements,
-  }) : _stageRoot = stageRoot,
-       _rollbackRoot = rollbackRoot,
-       _replacements = List.unmodifiable(replacements);
+  }) : _replacements = List.unmodifiable(replacements);
 
   final Directory _stageRoot;
   final Directory _rollbackRoot;
@@ -256,10 +280,14 @@ final class _RecoverablePublication implements BackupCommit {
       if (isDirectory && !state.staged) {
         await Directory(item.staged.path).create(recursive: true);
       }
-      slots.add(_RecoverySlot(
-        item.archivePath!, item.kind, state.staged || isDirectory,
-        state.destination,
-      ));
+      slots.add(
+        _RecoverySlot(
+          item.archivePath!,
+          item.kind,
+          state.staged || isDirectory,
+          state.destination,
+        ),
+      );
     }
     await _RecoveryPlan(slots).persist(_rollbackRoot);
     try {
@@ -304,7 +332,8 @@ final class _RecoverablePublication implements BackupCommit {
         throw const FormatException('File recovery area order or kind changed');
       }
       final state = await _occupancy(i);
-      if (state != _initial(slot) && state != _parked(slot) &&
+      if (state != _initial(slot) &&
+          state != _parked(slot) &&
           (!slot.staged || state != _installed(slot))) {
         _invalidState();
       }
@@ -316,7 +345,9 @@ final class _RecoverablePublication implements BackupCommit {
 
   @override
   Future<void> finalizeCommit() => _serialize(() async {
-    if (_rollbackStarted) throw StateError('File recovery rollback has started');
+    if (_rollbackStarted) {
+      throw StateError('File recovery rollback has started');
+    }
     // 外层持久提交后统一移除整个工作区；参与者保留计划以及旧数据。
     _committed = true;
   });
@@ -324,7 +355,8 @@ final class _RecoverablePublication implements BackupCommit {
   Future<void> _validateLayout() async {
     _checkRecoveryNames([
       for (final item in _replacements)
-        item.archivePath ?? (throw const FormatException('Missing recovery area')),
+        item.archivePath ??
+            (throw const FormatException('Missing recovery area')),
     ]);
     final stage = _recoveryPathKey(_stageRoot);
     final rollback = _recoveryPathKey(_rollbackRoot);
@@ -338,7 +370,9 @@ final class _RecoverablePublication implements BackupCommit {
     for (final item in _replacements) {
       final expectedStage = File('${_stageRoot.path}/${item.archivePath}');
       if (_recoveryPathKey(item.staged) != _recoveryPathKey(expectedStage)) {
-        throw const FileSystemException('Recovery staged path does not match area');
+        throw const FileSystemException(
+          'Recovery staged path does not match area',
+        );
       }
       final destination = _recoveryPathKey(item.destination);
       if (!destinations.add(destination) ||

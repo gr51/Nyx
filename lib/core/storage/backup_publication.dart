@@ -33,12 +33,10 @@ final class BackupReplacement {
 
 final class BackupPublication implements BackupCommit {
   BackupPublication({
-    required Directory stageRoot,
-    required Directory rollbackRoot,
+    required this._stageRoot,
+    required this._rollbackRoot,
     required List<BackupReplacement> replacements,
-  }) : _stageRoot = stageRoot,
-       _rollbackRoot = rollbackRoot,
-       _replacements = List.unmodifiable(replacements);
+  }) : _replacements = List.unmodifiable(replacements);
 
   final Directory _stageRoot;
   final Directory _rollbackRoot;
@@ -77,9 +75,7 @@ final class BackupPublication implements BackupCommit {
     final plan = await _RecoveryPlan.read(rollbackRoot);
     return plan == null
         ? null
-        : List<String>.unmodifiable(
-            plan.slots.map((slot) => slot.archivePath),
-          );
+        : List<String>.unmodifiable(plan.slots.map((slot) => slot.archivePath));
   }
 
   Future<T> _serialize<T>(Future<T> Function() action) {

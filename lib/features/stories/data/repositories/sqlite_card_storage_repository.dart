@@ -12,8 +12,7 @@ import '../../domain/repositories/card_storage_repository.dart';
 /// 单个会话的卡片本地键值存储仓库，复用应用统一的 [SqliteDocumentStore]（nyx.sqlite）。
 final class SqliteCardStorageRepository
     implements CardStorageRepository, BackupWriterLifecycleOwner {
-  SqliteCardStorageRepository({required SqliteDocumentStore store})
-    : _store = store;
+  SqliteCardStorageRepository({required this._store});
 
   static const namespace = 'card_storage_v1';
   static const maxEntries = 512;
@@ -31,8 +30,9 @@ final class SqliteCardStorageRepository
   static String _keyFor(String sessionId) {
     final raw = 'session:$sessionId';
     if (!_invalidKeyChars.hasMatch(sessionId) &&
-        raw.length <= SqliteDocumentStore.maxKeyLength)
+        raw.length <= SqliteDocumentStore.maxKeyLength) {
       return raw;
+    }
     return 'session-hash:${sha256.convert(utf8.encode(sessionId))}';
   }
 
@@ -50,8 +50,9 @@ final class SqliteCardStorageRepository
     final raw = record.document['entries'];
     if (record.document['version'] != 1 ||
         raw is! Map ||
-        raw.length > maxEntries)
+        raw.length > maxEntries) {
       throw StateError('unavailable');
+    }
     final result = <String, String>{};
     for (final entry in raw.entries) {
       if (entry.key is! String || entry.value is! String) {
@@ -70,15 +71,17 @@ final class SqliteCardStorageRepository
       checkItem(entry.key, entry.value);
     }
     if (utf8.encode(jsonEncode({'version': 1, 'entries': entries})).length >
-        maxDocumentBytes)
+        maxDocumentBytes) {
       throw StateError('limit');
+    }
   }
 
   static void checkItem(String key, String value) {
     if (key.isEmpty ||
         utf8.encode(key).length > maxKeyBytes ||
-        utf8.encode(value).length > maxValueBytes)
+        utf8.encode(value).length > maxValueBytes) {
       throw StateError('invalid');
+    }
   }
 
   @override

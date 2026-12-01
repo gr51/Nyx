@@ -539,6 +539,8 @@ final class LocalBackupRepository implements BackupRepository {
       );
       if (type == FileSystemEntityType.directory) {
         await directory.delete(recursive: true);
+      } else if (type != FileSystemEntityType.notFound) {
+        throw const FileSystemException('Invalid backup workspace entity');
       }
       return true;
     } on FileSystemException {

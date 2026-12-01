@@ -21,14 +21,13 @@ final class LocalTrashRepository
     AtomicDocumentFile? document,
     SqliteNamespaceStore? store,
     DatabaseDriverPort? driver,
-    DateTime Function() clock = DateTime.now,
+    this._clock = DateTime.now,
   }) : _document = document ?? const AtomicDocumentFile(
          fileName: documentFileName,
          maxBytes: maxBytes,
        ),
        _store = store ?? _openStore(driver, document),
-       _ownsStore = store == null,
-       _clock = clock;
+       _ownsStore = store == null;
 
   static const documentFileName = TrashMigration.fileName;
   static const namespace = TrashMigration.namespace;
@@ -305,7 +304,7 @@ final class LocalTrashRepository
     try {
       await Future.wait<void>([
         _operations.drain(),
-        if (closing != null) closing,
+        ?closing,
       ]);
     } finally {
       // close 在业务排空后仍会异步释放自有连接，恢复屏障必须等待释放完成。

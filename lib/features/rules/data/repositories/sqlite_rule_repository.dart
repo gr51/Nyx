@@ -12,7 +12,7 @@ import '../mappers/rule_pack_codec.dart';
 /// 使用 `rules_v1` 命名空间持久化会话规则包的仓库实现。
 final class SqliteRuleRepository
     implements RuleRepository, BackupWriterLifecycleOwner {
-  SqliteRuleRepository({required SqliteDocumentStore store}) : _store = store;
+  SqliteRuleRepository({required this._store});
 
   static const String namespace = 'rules_v1';
 
@@ -29,13 +29,14 @@ final class SqliteRuleRepository
   }
 
   @override
-  Future<StoredRulePack?> loadPack(String sessionId) => _operations.run(() async {
-    final record = await _store.read(namespace, _keyFor(sessionId));
-    if (record == null) return null;
-    final pack = RulePackCodec.fromJson(record.document).frozenCopy();
-    pack.validate();
-    return StoredRulePack(pack: pack, revision: record.revision);
-  }, writes: false);
+  Future<StoredRulePack?> loadPack(String sessionId) =>
+      _operations.run(() async {
+        final record = await _store.read(namespace, _keyFor(sessionId));
+        if (record == null) return null;
+        final pack = RulePackCodec.fromJson(record.document).frozenCopy();
+        pack.validate();
+        return StoredRulePack(pack: pack, revision: record.revision);
+      }, writes: false);
 
   @override
   Future<int> savePack(

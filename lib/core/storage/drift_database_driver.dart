@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'database_driver_port.dart';
 import 'drift_document_store.dart';
 import 'sqlite_document_store.dart';
+import 'sqlite_driver_store.dart';
 import 'sqlite_snapshot_capability.dart';
 
 final class DriftDatabaseDriver
@@ -17,15 +18,18 @@ final class DriftDatabaseDriver
   final Future<Directory> Function() documentsDirectory;
 
   @override
-  SqliteNamespaceStore openDocumentStore() => DriftDocumentStore(
+  SqliteSnapshotCapability get snapshotCapability => this;
+
+  @override
+  SqliteDriverStore openDocumentStore() => DriftDocumentStore(
     documentsDirectory: documentsDirectory,
   );
 
   @override
   Future<File?> exportSnapshot(
     Directory privateStagingRoot, {
-    required SqliteNamespaceStore source,
-  }) {
+    required SqliteDriverStore source,
+  }) async {
     if (source is! DriftDocumentStore) {
       throw ArgumentError('Snapshot source must use the Drift driver');
     }

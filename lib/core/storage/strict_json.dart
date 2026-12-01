@@ -12,9 +12,11 @@ Object? decodeStrictJson(List<int> bytes, {required int maxBytes, int maxDepth =
 Object? decodeStrictJsonText(
   String source, {
   required int maxDepth,
+  int? maxNodes,
   ({String key, String value})? onlyWhenRootField,
 }) {
   final stack = <({bool object, Set<String>? keys})>[];
+  var nodes = 0;
   var strict = onlyWhenRootField == null;
   String? violation;
   void recordViolation(String message) {
@@ -28,11 +30,34 @@ Object? decodeStrictJsonText(
     return index;
   }
 
+  bool isObjectKey(int start) {
+    var index = start + 1;
+    var escaped = false;
+    while (index < source.length) {
+      final current = source[index++];
+      if (escaped) {
+        escaped = false;
+      } else if (current.codeUnitAt(0) == 0x5c) {
+        escaped = true;
+      } else if (current == '"') {
+        return skipWhitespace(index) < source.length &&
+            source[skipWhitespace(index)] == ':';
+      }
+    }
+    return false;
+  }
+
   var rootFieldValueStart = -1;
   var i = 0;
   while (i < source.length) {
     final char = source[i++];
     final isRootFieldValue = i - 1 == rootFieldValueStart;
+    if (maxNodes != null &&
+        (char == '{' || char == '[' ||
+            (!' \t\r\n,:{}[]"'.contains(char) &&
+                (i == 1 || ' \t\r\n,:{}[]'.contains(source[i - 2]))))) {
+      if (++nodes > maxNodes) throw const FormatException('Document node limit');
+    }
     if (char == '{' || char == '[') {
       stack.add((
         object: char == '{',
@@ -63,6 +88,10 @@ Object? decodeStrictJsonText(
       }
       if (!closed) {
         throw const FormatException('Unclosed JSON string');
+      }
+      final objectKey = isObjectKey(start);
+      if (!objectKey && maxNodes != null && ++nodes > maxNodes) {
+        throw const FormatException('Document node limit');
       }
       if (isRootFieldValue && onlyWhenRootField != null &&
           jsonDecode(source.substring(start, i)) == onlyWhenRootField.value) {

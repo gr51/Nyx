@@ -6,7 +6,8 @@ import 'package:path_provider/path_provider.dart';
 import 'database_driver_port.dart';
 import 'sqflite_document_store.dart';
 import 'sqlite_document_schema.dart';
-import 'sqlite_document_store.dart';
+import 'sqlite_driver_store.dart';
+import 'sqlite_snapshot_capability.dart';
 
 final class SqfliteDatabaseDriver implements DatabaseDriverPort {
   const SqfliteDatabaseDriver({
@@ -16,7 +17,10 @@ final class SqfliteDatabaseDriver implements DatabaseDriverPort {
   final Future<Directory> Function() documentsDirectory;
 
   @override
-  SqliteNamespaceStore openDocumentStore() => SqfliteDocumentStore(
+  SqliteSnapshotCapability? get snapshotCapability => null;
+
+  @override
+  SqliteDriverStore openDocumentStore() => SqfliteDocumentStore(
     documentsDirectory: documentsDirectory,
     fileName: sqliteDocumentFileName,
     singleInstance: false,

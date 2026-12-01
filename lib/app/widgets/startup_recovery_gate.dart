@@ -38,7 +38,9 @@ class _StartupRecoveryGateState extends State<StartupRecoveryGate> {
       builder: (context, snapshot) {
         final finished = snapshot.connectionState == ConnectionState.done;
         if (finished && !snapshot.hasError) return widget.buildApp(context);
-        return _RecoveryScreen(onRetry: finished ? () => _retry(attempt) : null);
+        return _RecoveryScreen(
+          onRetry: finished ? () => _retry(attempt) : null,
+        );
       },
     );
   }
@@ -74,13 +76,16 @@ class _RecoveryScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Align(
+                  Align(
                     alignment: Alignment.bottomCenter,
                     child: SafeArea(
-                      minimum: EdgeInsets.all(24),
+                      minimum: const EdgeInsets.all(24),
                       child: Semantics(
                         liveRegion: true,
-                        child: Text('正在检查备份恢复状态', textAlign: TextAlign.center),
+                        child: const Text(
+                          '正在检查备份恢复状态',
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     ),
                   ),
@@ -93,9 +98,12 @@ class _RecoveryScreen extends StatelessWidget {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Semantics(
+                        Semantics(
                           liveRegion: true,
-                          child: Text('无法完成备份恢复', textAlign: TextAlign.center),
+                          child: const Text(
+                            '无法完成备份恢复',
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                         const SizedBox(height: 16),
                         FilledButton(

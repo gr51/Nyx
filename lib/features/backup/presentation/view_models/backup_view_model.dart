@@ -89,11 +89,24 @@ final class BackupViewModel extends ChangeNotifier {
     if (!_enter(BackupPhase.measuring)) {
       return;
     }
+    BackupWriteLease? snapshotLease;
     try {
+      snapshotLease = await _quiesce();
       _usage = await _repository.measure();
     } catch (error) {
       _failure = _mapFailure(error);
+      if (snapshotLease == null) {
+        // Quiesce can pause writers before failing to return its lease.
+        await _resumeAfterRestore(null);
+      }
     } finally {
+      if (snapshotLease != null) {
+        try {
+          await _releaseSnapshotLease(snapshotLease);
+        } catch (error) {
+          _failure = _mapFailure(error);
+        }
+      }
       _leave();
     }
   }

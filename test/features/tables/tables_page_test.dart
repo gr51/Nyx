@@ -1,7 +1,11 @@
 // 通过真实表格仓库验证页面的切换、行编辑、提取审阅和消息跳转。
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/storage/drift_document_store.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
+import 'package:nyx/features/tables/domain/models/table_approval.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 import 'package:nyx/features/tables/domain/models/table_schema.dart';
 import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
@@ -14,6 +18,13 @@ const _session = 'widget-session';
 const _inventory = 'inventory';
 const _clues = 'clues';
 const _messageId = 'assistant-message-42';
+const _candidateId = 'assistant-candidate-42-2';
+const _sourceText = '[{"name":"旧地图","quantity":2},{"name":"铜钥匙","quantity":3}]';
+const TableApprovalContext _sourceContext = (
+  sessionId: _session,
+  sessionRevision: 7,
+  source: (messageId: _messageId, swipeIndex: 2, candidateValue: _sourceText),
+);
 
 TableSchema _schema(String id, String name) => TableSchema(
   id: id,
@@ -45,12 +56,30 @@ Future<void> _pumpPage(
   tester.view.physicalSize = Size(width, 900);
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
+  TableApprovalContext? currentSource = _sourceContext;
+  var leaseActive = true;
+  addTearDown(() {
+    leaseActive = false;
+    currentSource = null;
+  });
   await tester.pumpWidget(
     MaterialApp(
       home: TablesPage(
         repository: repository,
         sessionId: _session,
         extractor: extractor,
+        captureApprovalGuard: extractor == null
+            ? null
+            : (table) => table.sessionId != currentSource?.sessionId
+                  ? null
+                  : TableApprovalGuard(
+                      expected: currentSource!,
+                      readCurrent: () => currentSource,
+                      isLeaseCurrent: () => leaseActive,
+                      sourceCandidateId: _candidateId,
+                      readCurrentCandidateId: () =>
+                          currentSource?.source == null ? null : _candidateId,
+                    ),
         onJumpToMessageId: onJumpToMessageId,
       ),
     ),
@@ -74,14 +103,19 @@ Finder _dialogField(String label) => find.descendant(
 Future<TableExtractionResult> _extract(TableDocument snapshot) async {
   final draft = const TableExtractionService().extract(
     snapshot: snapshot,
-    text: '[{"name":"旧地图","quantity":2},{"name":"铜钥匙","quantity":3}]',
+    text: _sourceText,
     sourceMessageId: _messageId,
     sourceSwipeIndex: 2,
+    sourceCandidateValue: _sourceText,
+    sourceCandidateId: _candidateId,
+    sourceSessionRevision: _sourceContext.sessionRevision,
   );
   return (
     operations: draft.operations,
     sourceMessageId: draft.sourceMessageId,
     sourceSwipeIndex: draft.sourceSwipeIndex,
+    sourceCandidateId: draft.sourceCandidateId,
+    sourceSessionRevision: draft.sourceSessionRevision,
   );
 }
 
@@ -191,9 +225,19 @@ void main() {
 
   testWidgets('抽取保持待审阅；批准后一次提交所有候选行并移除卡片', (tester) async {
     final inputs = <(String, int)>[];
+    final temp = await Directory.systemTemp.createTemp('nyx-tables-widget-');
+    addTearDown(() => temp.delete(recursive: true));
+    final guardedStore = DriftDocumentStore(
+      documentsDirectory: () async => temp,
+    );
+    final guardedRepository = SqliteTableRepository(store: guardedStore);
+    addTearDown(guardedRepository.dispose);
+    await guardedRepository.createTable(_session, _schema(_inventory, '背包'));
+    Future<TableDocument> readGuardedInventory() async =>
+        (await guardedRepository.getTable(_session, _inventory))!;
     await _pumpPage(
       tester,
-      repository,
+      guardedRepository,
       extractor: (snapshot) {
         inputs.add((snapshot.tableId, snapshot.revision));
         return _extract(snapshot);
@@ -203,14 +247,16 @@ void main() {
     expect(inputs, [(_inventory, 1)]);
     expect(find.text('待审阅提取 · 1'), findsOneWidget);
     expect(find.text('旧地图'), findsNothing);
-    expect((await readInventory()).rows, isEmpty);
-    expect(store.writeAttempts, 1);
+    expect((await readGuardedInventory()).rows, isEmpty);
 
     await _tap(tester, find.text('2 项待审阅'));
     expect(find.text('审阅提取 · 背包'), findsOneWidget);
     expect(find.text('名称：旧地图'), findsOneWidget);
     expect(find.text('名称：铜钥匙'), findsOneWidget);
-    expect((await readInventory()).revision, 1);
+    expect(
+      (await guardedRepository.getTable(_session, _inventory))!.revision,
+      1,
+    );
     await _tap(tester, find.widgetWithText(FilledButton, '批准提交'));
 
     expect(find.byType(AlertDialog), findsNothing);
@@ -218,9 +264,8 @@ void main() {
     expect(find.textContaining('待审阅提取'), findsNothing);
     expect(find.text('旧地图'), findsOneWidget);
     expect(find.text('铜钥匙'), findsOneWidget);
-    final saved = await readInventory();
+    final saved = (await guardedRepository.getTable(_session, _inventory))!;
     expect(saved.revision, 2);
-    expect(store.writeAttempts, 2);
     expect(saved.rows.map((row) => row.cells), [
       {'name': '旧地图', 'quantity': 2},
       {'name': '铜钥匙', 'quantity': 3},
@@ -260,7 +305,13 @@ void main() {
     expect(jumped, [existingMessageId, _messageId]);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('2 项待审阅'), findsOneWidget);
-    expect((await readInventory()).rows.single.cells['name'], '已有记录');
+    expect(
+      (await repository.getTable(
+        _session,
+        _inventory,
+      ))!.rows.single.cells['name'],
+      '已有记录',
+    );
     expect(store.writeAttempts, 2);
   });
 
@@ -277,7 +328,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('表格已变更，请丢弃草稿后重新提取。'), findsOneWidget);
     expect(tester.widget<FilledButton>(approve).onPressed, isNull);
-    expect((await readInventory()).rows.single.cells['name'], '并发修改');
+    expect(
+      (await repository.getTable(
+        _session,
+        _inventory,
+      ))!.rows.single.cells['name'],
+      '并发修改',
+    );
     expect(store.writeAttempts, 2);
   });
 }

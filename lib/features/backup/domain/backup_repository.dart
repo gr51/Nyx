@@ -30,12 +30,10 @@ abstract interface class BackupRepository {
 sealed class BackupRecoveryPending implements Exception {
   const BackupRecoveryPending(
     this.retry, {
-    bool Function()? retryAvailable,
-    bool Function()? committedState,
-    bool Function()? commitStateConfirmed,
-  }) : _retryAvailable = retryAvailable,
-       _committedState = committedState,
-       _commitStateConfirmed = commitStateConfirmed;
+    this._retryAvailable,
+    this._committedState,
+    this._commitStateConfirmed,
+  });
 
   /// 成功返回前须确认并完成磁盘决议对应的清理或回滚。
   final Future<void> Function() retry;

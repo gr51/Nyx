@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
 import 'package:nyx/features/tables/data/repositories/sqlite_table_repository.dart';
 import 'package:nyx/features/tables/data/services/table_backup_participant.dart';
+import 'package:nyx/features/tables/domain/models/table_approval.dart';
 import 'package:nyx/features/tables/domain/models/table_batch.dart';
 import 'package:nyx/features/tables/domain/models/table_query.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
@@ -93,18 +94,52 @@ void main() {
   test('消息编辑与候选切换使待审草稿过期，包括提取期间的变更', () async {
     final sourceChanges = StreamController<TableSourceChange>(sync: true);
     final extraction = Completer<TableExtractionResult?>();
+    const originalText = '[{"name":"旧文本"}]';
+    TableApprovalContext? currentSource = (
+      sessionId: _session,
+      sessionRevision: 1,
+      source: (
+        messageId: 'reply-edit',
+        swipeIndex: 0,
+        candidateValue: originalText,
+      ),
+    );
+    var leaseActive = true;
+    TableApprovalGuard? captureGuard(TableDocument table) {
+      final expected = currentSource;
+      if (expected == null || table.sessionId != expected.sessionId)
+        return null;
+      return TableApprovalGuard(
+        expected: expected,
+        readCurrent: () => currentSource,
+        isLeaseCurrent: () => leaseActive,
+      );
+    }
+
     final model = TablesViewModel(
       repository,
       sessionId: _session,
       extractor: (_) => extraction.future,
+      captureApprovalGuard: captureGuard,
       sourceChanges: sourceChanges.stream,
     );
     addTearDown(() async {
+      leaseActive = false;
+      currentSource = null;
       model.dispose();
       await sourceChanges.close();
     });
     await model.load();
     final pending = model.extractSelected();
+    currentSource = (
+      sessionId: _session,
+      sessionRevision: 2,
+      source: (
+        messageId: 'reply-edit',
+        swipeIndex: 0,
+        candidateValue: '[{"name":"编辑后的文本"}]',
+      ),
+    );
     sourceChanges.add((messageId: 'reply-edit', activeSwipeIndex: null));
     extraction.complete((
       operations: [
@@ -112,6 +147,8 @@ void main() {
       ],
       sourceMessageId: 'reply-edit',
       sourceSwipeIndex: 0,
+      sourceCandidateId: null,
+      sourceSessionRevision: 1,
     ));
     await pending;
     final edited = model.drafts.single;
@@ -119,15 +156,48 @@ void main() {
     expect(await model.approveDraft(edited.id), isFalse);
 
     final current = model.selectedTable!;
-    final alternate = _extractor.extract(
+    const alternateText = '[{"name":"候选一"}]';
+    currentSource = (
+      sessionId: _session,
+      sessionRevision: 3,
+      source: (
+        messageId: 'reply-swipe',
+        swipeIndex: 1,
+        candidateValue: alternateText,
+      ),
+    );
+    final alternateGuard = captureGuard(current)!;
+    final extracted = _extractor.extract(
       snapshot: current,
-      text: '[{"name":"候选一"}]',
+      text: alternateText,
       sourceMessageId: 'reply-swipe',
       sourceSwipeIndex: 1,
+      sourceSessionRevision: alternateGuard.expected.sessionRevision,
+    );
+    final alternate = TableExtractionDraft(
+      id: extracted.id,
+      sessionId: extracted.sessionId,
+      tableId: extracted.tableId,
+      expectedRevision: extracted.expectedRevision,
+      operations: extracted.operations,
+      sourceMessageId: extracted.sourceMessageId,
+      sourceSwipeIndex: extracted.sourceSwipeIndex,
+      sourceCandidateValue: extracted.sourceCandidateValue,
+      sourceSessionRevision: extracted.sourceSessionRevision,
+      approvalGuard: alternateGuard,
     );
     model.enqueueDraft(alternate);
     sourceChanges.add((messageId: 'reply-swipe', activeSwipeIndex: 1));
     expect(model.isDraftStale(alternate.id), isFalse);
+    currentSource = (
+      sessionId: _session,
+      sessionRevision: 4,
+      source: (
+        messageId: 'reply-swipe',
+        swipeIndex: 2,
+        candidateValue: '[{"name":"候选二"}]',
+      ),
+    );
     sourceChanges.add((messageId: 'reply-swipe', activeSwipeIndex: 2));
     expect(model.isDraftStale(alternate.id), isTrue);
     expect(await model.approveDraft(alternate.id), isFalse);
@@ -311,12 +381,9 @@ void main() {
   }
 
   test('冷恢复后拒绝修订冲突且保留数据和回执，正确修订仍能撤销', () async {
-    final committed = await repository.insertRow(
-      _session,
-      'facts',
-      const {'name': '保留的数据'},
-      expectedRevision: 1,
-    );
+    final committed = await repository.insertRow(_session, 'facts', const {
+      'name': '保留的数据',
+    }, expectedRevision: 1);
     final receipts = await store.readNamespace('tables_undo_v1');
     await repository.dispose();
     repository = SqliteTableRepository(store: store);
@@ -384,12 +451,9 @@ void main() {
   });
 
   test('外部移除表格后加载清理回执，重新创建同 ID 表不会继承撤销', () async {
-    await repository.insertRow(
-      _session,
-      'facts',
-      const {'name': '即将删除'},
-      expectedRevision: 1,
-    );
+    await repository.insertRow(_session, 'facts', const {
+      'name': '即将删除',
+    }, expectedRevision: 1);
     final records = await store.readNamespace(SqliteTableRepository.namespace);
     await store.write(
       namespace: SqliteTableRepository.namespace,

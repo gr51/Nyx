@@ -3,6 +3,7 @@ import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/storage/database_driver_port.dart';
 import 'package:nyx/core/storage/drift_database_driver.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/core/storage/sqlite_driver_store.dart';
 import 'package:nyx/features/rules/data/repositories/sqlite_rule_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
 import 'package:nyx/features/stories/data/repositories/sqlite_card_storage_repository.dart';
@@ -90,7 +91,12 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
         if (_ownedCardStorage case final cards?) cards.dispose(),
       ]);
     } finally {
-      await _store.close();
+      final store = _store;
+      if (store is SqliteDriverStore) {
+        await store.closeWithTimeout(const Duration(seconds: 5));
+      } else {
+        await store.close();
+      }
     }
   }
 }

@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:drift/native.dart' show SqliteException;
-import 'package:drift/remote.dart' show DriftRemoteException;
+import 'package:drift/isolate.dart' show DriftRemoteException;
 import 'package:flutter/services.dart';
 import 'package:nyx/core/storage/backup_section_participant.dart';
 import 'package:nyx/core/storage/database_driver_port.dart';
@@ -12,6 +12,7 @@ import 'package:nyx/core/storage/drift_database_driver.dart';
 import 'package:nyx/core/storage/file_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_backup_participant.dart';
 import 'package:nyx/core/storage/sqlite_document_store.dart';
+import 'package:nyx/core/storage/sqlite_driver_store.dart';
 import 'package:nyx/core/storage/sqlite_snapshot_capability.dart';
 import 'package:nyx/data/storage/app_storage_registry.dart';
 import 'package:nyx/features/model_settings/data/services/model_backup_participant.dart';
@@ -381,7 +382,7 @@ Future<void> _backupWorkerEntry(
   Directory? support;
   Directory? cache;
   late DatabaseDriverPort driver;
-  SqliteNamespaceStore? sqlite;
+  SqliteDriverStore? sqlite;
   _BackupDatabaseSnapshot? databaseSnapshot;
   final commits = <BackupCommit>[];
   Directory? transactionRollbackRoot;
@@ -398,7 +399,14 @@ Future<void> _backupWorkerEntry(
   ) async {
     // 清理失败时保留句柄；下次操作或关闭 worker 时先重试。
     await closeDatabaseSnapshot();
-    final snapshot = _BackupDatabaseSnapshot(driver, sqlite!, staging);
+    final capability = driver.snapshotCapability;
+    if (capability == null) {
+      throw const SqliteStoreException(
+        SqliteStoreIssue.unavailable,
+        'Database driver does not support snapshots',
+      );
+    }
+    final snapshot = _BackupDatabaseSnapshot(capability, sqlite!, staging);
     databaseSnapshot = snapshot;
     final T result;
     try {
@@ -461,7 +469,7 @@ Future<void> _backupWorkerEntry(
           throw const FileSystemException('Backup transaction is still open');
         }
         await closeDatabaseSnapshot();
-        await sqlite?.close();
+        await sqlite?.closeWithTimeout(const Duration(seconds: 5));
         sqlite = null;
         return true;
       case 'measure':
@@ -671,29 +679,22 @@ Future<void> _backupWorkerEntry(
     try {
       await closeDatabaseSnapshot();
     } finally {
-      await sqlite?.close();
+      await sqlite?.closeWithTimeout(const Duration(seconds: 5));
     }
   }
 }
 
 // 私有父目录先取得所有权，连快照创建后驱动关闭失败留下的子目录也统一回收。
 final class _BackupDatabaseSnapshot {
-  _BackupDatabaseSnapshot(this.driver, this.source, this.staging);
+  _BackupDatabaseSnapshot(this.capability, this.source, this.staging);
 
-  final DatabaseDriverPort driver;
-  final SqliteNamespaceStore source;
+  final SqliteSnapshotCapability capability;
+  final SqliteDriverStore source;
   final Directory staging;
   Directory? _root;
   SqliteNamespaceStore? _store;
 
   Future<SqliteNamespaceStore> open() async {
-    final capability = driver;
-    if (capability is! SqliteSnapshotCapability) {
-      throw const SqliteStoreException(
-        SqliteStoreIssue.unavailable,
-        'Database driver does not support snapshots',
-      );
-    }
     if (await FileSystemEntity.type(staging.path, followLinks: false) !=
         FileSystemEntityType.directory) {
       throw const FileSystemException('Invalid backup snapshot directory');

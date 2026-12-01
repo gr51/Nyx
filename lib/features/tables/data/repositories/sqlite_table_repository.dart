@@ -31,11 +31,10 @@ final class SqliteTableRepository
         TableUndoRepository,
         BackupWriterLifecycleOwner {
   SqliteTableRepository({
-    required SqliteDocumentStore store,
+    required this._store,
     DateTime Function()? now,
     String Function()? newRowId,
-  }) : _store = store,
-       _now = now ?? DateTime.now,
+  }) : _now = now ?? DateTime.now,
        _newRowId = newRowId ?? newOpaqueId;
 
   static const namespace = 'tables_v1';
@@ -275,7 +274,11 @@ final class SqliteTableRepository
   }) async {
     final store = _store;
     final tableKey = _key(sessionId);
-    if (store is! SqliteAtomicBatchStore) {
+    final batch = switch (store) {
+      final SqliteAtomicBatchStore batch => batch,
+      _ => null,
+    };
+    if (batch == null) {
       // 旧文档存储继续可用，但显式保留其非原子兼容语义。
       await _commit(sessionId, previous, tables, const [], canPublish: canPublish);
       final undoKey = _undoKey(sessionId, after.tableId);
@@ -313,7 +316,7 @@ final class SqliteTableRepository
       updatedAt: _now().toUtc(),
     );
     try {
-      await store.applyDocumentBatch(
+      await batch.applyDocumentBatch(
         expected: [
           SqliteDocumentExpectation(
             namespace: namespace,
@@ -770,9 +773,9 @@ final class SqliteTableRepository
     );
     final tables = List<TableDocument>.of(previous.tables)..[index] = restored;
     final store = _store;
-    if (store is SqliteAtomicBatchStore) {
+    if (store case final SqliteAtomicBatchStore batch) {
       try {
-        await store.applyDocumentBatch(
+        await batch.applyDocumentBatch(
           expected: [
             SqliteDocumentExpectation(
               namespace: namespace,

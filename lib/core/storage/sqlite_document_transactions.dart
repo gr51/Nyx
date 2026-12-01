@@ -49,13 +49,14 @@ abstract interface class SqliteRestoreDocumentTransaction
 final class SqliteDocumentTransactions {
   /// `readNamespace` 使用存储的普通读取路径，在数据库不存在时不创建它。
   SqliteDocumentTransactions({
-    required SqliteDocumentTransactionRunner run,
-    required Future<List<SqliteRecord>> Function(String) readNamespace,
-  }) : _run = run,
-       _readNamespace = readNamespace;
+    required this._run,
+    required this._readNamespace,
+    this._hasDatabase,
+  });
 
   final SqliteDocumentTransactionRunner _run;
   final Future<List<SqliteRecord>> Function(String) _readNamespace;
+  final Future<bool> Function()? _hasDatabase;
 
   Future<int> write({
     required String namespace,
@@ -66,14 +67,13 @@ final class SqliteDocumentTransactions {
   }) async {
     checkSqliteNamespace(namespace);
     checkSqliteKey(key);
-    checkSqliteDocument(document);
+    final encoded = encodeSqliteDocument(document);
     if (expectedRevision != null && expectedRevision <= 0) {
       throw const SqliteStoreException(
         SqliteStoreIssue.invalidInput,
         'Invalid expected revision',
       );
     }
-    final encoded = jsonEncode(document);
     return _run<int>((txn) async {
       final current = await txn.readRevision(namespace, key);
       if (expectedRevision == null) {
@@ -239,17 +239,6 @@ final class SqliteDocumentTransactions {
     required List<SqliteRecord> expectedRecords,
   }) async {
     checkSqliteNamespace(namespace);
-    // 在第一次等待之前冻结比较基线，避免调用方改动 CAS 的期望快照。
-    final expected = {
-      for (final record in expectedRecords)
-        record.key: (
-          namespace: record.namespace,
-          revision: record.revision,
-          stamp: record.updatedAt.microsecondsSinceEpoch,
-          document: jsonEncode(record.document),
-        ),
-    };
-    final expectedCount = expectedRecords.length;
     final keys = <String>{};
     final encoded = <SqliteDocumentRow>[];
     if (records.length > sqliteNamespaceSnapshotLimit) {
@@ -260,7 +249,7 @@ final class SqliteDocumentTransactions {
     }
     for (final record in records) {
       checkSqliteKey(record.key);
-      checkSqliteDocument(record.document);
+      final encodedDocument = encodeSqliteDocument(record.document);
       if (record.namespace != namespace ||
           record.revision < 1 ||
           !keys.add(record.key)) {
@@ -273,10 +262,27 @@ final class SqliteDocumentTransactions {
         namespace: namespace,
         key: record.key,
         revision: record.revision,
-        document: jsonEncode(record.document),
+        document: encodedDocument,
         updatedAt: record.updatedAt.microsecondsSinceEpoch,
       ));
     }
+    // 在第一次等待之前冻结比较基线，避免调用方改动 CAS 的期望快照。
+    final expected =
+        <
+          String,
+          ({String namespace, int revision, int stamp, String document})
+        >{};
+    var expectedDuplicate = false;
+    for (final record in expectedRecords) {
+      if (expected.containsKey(record.key)) expectedDuplicate = true;
+      expected[record.key] = (
+        namespace: record.namespace,
+        revision: record.revision,
+        stamp: record.updatedAt.microsecondsSinceEpoch,
+        document: _canonicalJson(record.document),
+      );
+    }
+    final expectedCount = expectedRecords.length;
     // 空分区的空快照仍走存储的无建库读取路径。
     if (encoded.isEmpty &&
         expectedCount == 0 &&
@@ -285,16 +291,20 @@ final class SqliteDocumentTransactions {
     }
     await _run<void>((txn) async {
       final current = await txn.readNamespace(namespace);
-      if (current.length != expectedCount ||
-          expected.length != expectedCount ||
+      final remaining = Map.of(expected);
+      if (expectedDuplicate ||
+          current.length != expectedCount ||
+          remaining.length != expectedCount ||
           current.any((record) {
-            final old = expected[record.key];
+            final old = remaining.remove(record.key);
             return old == null ||
+                record.namespace != namespace ||
                 old.namespace != namespace ||
                 old.revision != record.revision ||
                 old.stamp != record.updatedAt.microsecondsSinceEpoch ||
-                old.document != jsonEncode(record.document);
-          })) {
+                old.document != _canonicalJson(record.document);
+          }) ||
+          remaining.isNotEmpty) {
         throw const SqliteStoreException(
           SqliteStoreIssue.conflict,
           'SQLite namespace changed during backup publication',
@@ -326,7 +336,9 @@ final class SqliteDocumentTransactions {
         return;
       }
       _checkRestoreSnapshot(namespace, current, expected);
-      await txn.replaceNamespace(namespace, replacement);
+      await txn.replaceNamespace(namespace, [
+        for (final item in replacement) item.row,
+      ]);
       // 空分区也写标记，确保重启后能区分未发布与已发布为空。
       await txn.markRestoreNamespace(namespace, transactionId);
     });
@@ -342,6 +354,7 @@ final class SqliteDocumentTransactions {
     checkSqliteKey(transactionId);
     final previous = _encodeRestoreSnapshot(namespace, records);
     final published = _encodeRestoreSnapshot(namespace, expectedRecords);
+    if (_hasDatabase != null && !await _hasDatabase()) return;
     await _run<void>((transaction) async {
       final txn = _restoreTransaction(transaction);
       final owner = await txn.readRestoreTransactionId(namespace);
@@ -353,7 +366,9 @@ final class SqliteDocumentTransactions {
         await txn.readNamespace(namespace),
         published,
       );
-      await txn.replaceNamespace(namespace, previous);
+      await txn.replaceNamespace(namespace, [
+        for (final item in previous) item.row,
+      ]);
       await txn.forgetRestoreNamespace(namespace, transactionId);
     });
   }
@@ -364,6 +379,7 @@ final class SqliteDocumentTransactions {
   ) async {
     checkSqliteNamespace(namespace);
     checkSqliteKey(transactionId);
+    if (_hasDatabase != null && !await _hasDatabase()) return;
     await _run<void>((transaction) async {
       final txn = _restoreTransaction(transaction);
       final owner = await txn.readRestoreTransactionId(namespace);
@@ -373,6 +389,11 @@ final class SqliteDocumentTransactions {
     });
   }
 }
+
+typedef _RestoreSnapshotRow = ({
+  SqliteDocumentRow row,
+  String canonicalDocument,
+});
 
 SqliteRestoreDocumentTransaction _restoreTransaction(
   SqliteDocumentTransaction transaction,
@@ -384,7 +405,7 @@ SqliteRestoreDocumentTransaction _restoreTransaction(
   );
 }
 
-List<SqliteDocumentRow> _encodeRestoreSnapshot(
+List<_RestoreSnapshotRow> _encodeRestoreSnapshot(
   String namespace,
   List<SqliteRecord> records,
 ) {
@@ -395,10 +416,10 @@ List<SqliteDocumentRow> _encodeRestoreSnapshot(
     );
   }
   final keys = <String>{};
-  final rows = <SqliteDocumentRow>[];
+  final rows = <_RestoreSnapshotRow>[];
   for (final record in records) {
     checkSqliteKey(record.key);
-    checkSqliteDocument(record.document);
+    final encodedDocument = encodeSqliteDocument(record.document);
     if (record.namespace != namespace ||
         record.revision < 1 ||
         !keys.add(record.key)) {
@@ -408,14 +429,17 @@ List<SqliteDocumentRow> _encodeRestoreSnapshot(
       );
     }
     rows.add((
-      namespace: namespace,
-      key: record.key,
-      revision: record.revision,
-      document: jsonEncode(record.document),
-      updatedAt: record.updatedAt.microsecondsSinceEpoch,
+      row: (
+        namespace: namespace,
+        key: record.key,
+        revision: record.revision,
+        document: encodedDocument,
+        updatedAt: record.updatedAt.microsecondsSinceEpoch,
+      ),
+      canonicalDocument: _canonicalJson(record.document),
     ));
   }
-  return List<SqliteDocumentRow>.unmodifiable(rows);
+  return List<_RestoreSnapshotRow>.unmodifiable(rows);
 }
 
 void _checkRestoreOwner(String? owner, String transactionId) {
@@ -430,21 +454,43 @@ void _checkRestoreOwner(String? owner, String transactionId) {
 void _checkRestoreSnapshot(
   String namespace,
   List<SqliteRecord> current,
-  List<SqliteDocumentRow> expected,
+  List<_RestoreSnapshotRow> expected,
 ) {
-  final byKey = {for (final row in expected) row.key: row};
+  final remaining = {for (final item in expected) item.row.key: item};
   if (current.length != expected.length ||
+      remaining.length != expected.length ||
       current.any((record) {
-        final row = byKey[record.key];
-        return row == null ||
+        final item = remaining.remove(record.key);
+        return item == null ||
             record.namespace != namespace ||
-            row.revision != record.revision ||
-            row.updatedAt != record.updatedAt.microsecondsSinceEpoch ||
-            row.document != jsonEncode(record.document);
-      })) {
+            item.row.revision != record.revision ||
+            item.row.updatedAt != record.updatedAt.microsecondsSinceEpoch ||
+            item.canonicalDocument != _canonicalJson(record.document);
+      }) ||
+      remaining.isNotEmpty) {
     throw const SqliteStoreException(
       SqliteStoreIssue.conflict,
       'SQLite namespace changed during restore',
     );
   }
+}
+
+String _canonicalJson(Map<String, Object?> value) =>
+    jsonEncode(_canonicalizeJsonValue(value));
+
+Object? _canonicalizeJsonValue(Object? value) {
+  if (value is Map) {
+    final keys = value.keys.toList(growable: false);
+    if (keys.every((key) => key is String)) {
+      final sorted = keys.cast<String>().toList(growable: false)..sort();
+      return <String, Object?>{
+        for (final key in sorted) key: _canonicalizeJsonValue(value[key]),
+      };
+    }
+    return value;
+  }
+  if (value is List) {
+    return [for (final item in value) _canonicalizeJsonValue(item)];
+  }
+  return value;
 }

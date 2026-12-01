@@ -8,12 +8,14 @@ import 'sqlite_document_batch.dart';
 import 'sqlite_document_schema.dart';
 import 'sqlite_document_store.dart';
 import 'sqlite_document_transactions.dart';
+import 'sqlite_driver_store.dart';
 
 final class SqfliteDocumentStore
     implements
         SqliteNamespaceStore,
         SqliteGuardedDocumentStore,
-        SqliteAtomicBatchStore {
+        SqliteAtomicBatchStore,
+        SqliteDriverStore {
   SqfliteDocumentStore({
     this.fileName = defaultFileName,
     this.documentsDirectory = getApplicationDocumentsDirectory,
@@ -234,6 +236,9 @@ final class SqfliteDocumentStore
       rows.map((row) => row['namespace'] as String).toList(growable: false),
     );
   }
+
+  @override
+  Future<void> closeWithTimeout(Duration timeout) => close().timeout(timeout);
 
   @override
   Future<void> close() {
