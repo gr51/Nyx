@@ -1,4 +1,4 @@
-// 管理 AndroidX WebKit 会话 Profile 的加载前绑定、引用计数及视图销毁后的定向删除。
+// 管理 AndroidX WebKit Profile 的加载前绑定与引用计数；临时 Profile 随视图删除，持久 Profile 只在显式清理时删除。
 package app.nyx.nyx.webview
 
 import android.os.Looper
@@ -19,6 +19,7 @@ import androidx.webkit.WebViewFeature
  */
 internal class NyxWebProfileLease private constructor(
     private val profileName: String,
+    private val persistent: Boolean = false,
 ) {
     private var boundView: WebView? = null
     private var released = false
@@ -81,7 +82,7 @@ internal class NyxWebProfileLease private constructor(
     private fun releaseReference(): Boolean {
         // 先关闭本租约，重复/重入通知不会再次减少共享引用。
         released = true
-        releaseResult = releaseProfile(profileName)
+        releaseResult = releaseProfile(profileName, persistent)
         return releaseResult
     }
 
@@ -106,6 +107,7 @@ internal class NyxWebProfileLease private constructor(
 
             val existing = references[profileName]
             if (existing != null && existing.count > 0) {
+                check(!existing.persistent) { "WebView profile name is already used by a persistent lease" }
                 existing.count += 1
                 return NyxWebProfileLease(profileName)
             }
@@ -123,7 +125,47 @@ internal class NyxWebProfileLease private constructor(
             }
         }
 
-        private fun releaseProfile(profileName: String): Boolean {
+        /**
+         * 持久 Profile：同名租约共享引用计数；最后一个视图销毁后只归还租约，保留 localStorage 等用户数据。
+         * 上一次显式删除失败留下的零引用记录必须先删除成功，才能重新签发。
+         */
+        fun acquirePersistent(profileName: String): NyxWebProfileLease? {
+            requireMainThread()
+            requireValidProfileName(profileName)
+            if (!isSupported()) return null
+            val existing = references[profileName]
+            if (existing != null && existing.count > 0) {
+                check(existing.persistent) { "WebView profile name is already used by a temporary lease" }
+                existing.count += 1
+                return NyxWebProfileLease(profileName, persistent = true)
+            }
+            if (existing != null && !deleteUnusedProfile(profileName)) return null
+            return try {
+                ProfileStore.getInstance()
+                references[profileName] = ProfileReference(count = 1, persistent = true)
+                NyxWebProfileLease(profileName, persistent = true)
+            } catch (_: UnsupportedOperationException) {
+                null
+            } catch (_: IllegalStateException) {
+                null
+            }
+        }
+
+        /**
+         * 删卡/删会话时显式删除持久 Profile。仍有视图持有租约时返回 false，调用方在视图关闭后重试；
+         * 删除调用异常时保留零引用记录，阻止该名称复用直到重试成功。
+         */
+        fun deletePersistent(profileName: String): Boolean {
+            requireMainThread()
+            requireValidProfileName(profileName)
+            if (!isSupported()) return false
+            val existing = references[profileName]
+            if (existing != null && existing.count > 0) return false
+            references[profileName] = ProfileReference(count = 0, persistent = true)
+            return deleteUnusedProfile(profileName)
+        }
+
+        private fun releaseProfile(profileName: String, persistent: Boolean): Boolean {
             requireMainThread()
             val reference = checkNotNull(references[profileName]) {
                 "WebView profile reference is missing"
@@ -131,6 +173,10 @@ internal class NyxWebProfileLease private constructor(
             check(reference.count > 0) { "WebView profile reference count underflow" }
             reference.count -= 1
             if (reference.count > 0) return true
+            if (persistent) {
+                references.remove(profileName)
+                return true
+            }
             return deleteUnusedProfile(profileName)
         }
 
@@ -170,6 +216,6 @@ internal class NyxWebProfileLease private constructor(
             }
         }
 
-        private data class ProfileReference(var count: Int)
+        private data class ProfileReference(var count: Int, val persistent: Boolean = false)
     }
 }

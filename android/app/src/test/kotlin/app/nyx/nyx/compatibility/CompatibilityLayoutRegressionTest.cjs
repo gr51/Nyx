@@ -196,6 +196,6 @@ test('static preparation preserves authored textarea and nested panel geometry',
     assert.deepEqual(element.style.writes, [], `${element.tag} must not be flattened`);
   }
   assert.match(bootstrap, /frame\.setAttribute\('scrolling', 'auto'\)/);
-  assert.match(bootstrap, /sandbox', scriptsEnabled \? 'allow-scripts' : 'allow-same-origin'/);
-  assert.doesNotMatch(bootstrap, /allow-scripts allow-same-origin/);
+  assert.match(bootstrap, /sandbox', scriptsEnabled \? 'allow-scripts allow-same-origin' : 'allow-same-origin'/);
+  assert.doesNotMatch(bootstrap, /allow-top-navigation|allow-popups|allow-forms/);
 });

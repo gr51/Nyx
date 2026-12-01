@@ -1,4 +1,4 @@
-// 为会话文档提供可撤销资源，并以全局字节预算约束外部资源的 LRU 缓存。
+// 为会话文档提供可撤销资源与同源兼容页外壳，并以全局字节预算约束外部资源的 LRU 缓存。
 package app.nyx.nyx.compatibility
 
 import android.net.Uri
@@ -27,8 +27,6 @@ internal class CompatibilityResources(
     val surfaceMount: Long,
     private val isScopeCurrent: (String, Long, Long) -> Boolean,
 ) {
-    val origin = "https://${UUID.randomUUID()}.invalid"
-    val page = "$origin/surface"
     val sessionId: String
     val epoch: Long
     val generation: Long
@@ -42,6 +40,8 @@ internal class CompatibilityResources(
     private val background: CompatibilityBackgroundScripts
     val backgroundRequested get() = background.requested
     private val backgroundScripts: List<ByteArray>
+    val origin: String
+    val page: String
     private var bridgeScript: String
     private var documents: List<CompatibilityDocument>
     private var files: Map<String, ByteArray>
@@ -65,6 +65,8 @@ internal class CompatibilityResources(
     private var routeSerial = 0L
     private var closed = false
     private val firstPage = AtomicBoolean(true)
+    // 同源卡帧可读取宿主来源的资源；含提示前缀的宿主脚本只交付给首次加载的外壳页。
+    private val firstHostScript = AtomicBoolean(true)
 
     init {
         val required = setOf("sessionId", "epoch", "generation", "frames", "files", "aliases")
@@ -110,6 +112,9 @@ internal class CompatibilityResources(
         rejectUnless(!scriptsEnabled || bridgeScript.isNotBlank())
         sessionId = (input["sessionId"] as? String)?.also { rejectUnless(identifier.matches(it)) }
             ?: throw CompatibilityRejection("invalid_input")
+        // 同一会话的兼容页沿用稳定来源，持久 Profile 中按来源分区的存储才能在重开后找回。
+        origin = stableOrigin(sessionId)
+        page = "$origin/surface"
         epoch = compatibilityInteger(input["epoch"], 0)
         generation = compatibilityInteger(input["generation"], 1)
         scope = mapOf("sessionId" to sessionId, "epoch" to epoch, "generation" to generation)
@@ -388,6 +393,7 @@ internal class CompatibilityResources(
             }
             if (url.startsWith("$origin/background/")) return serveBackground(url, request)
             if (url == "$origin/host.js") {
+                if (!firstHostScript.compareAndSet(true, false)) return denied()
                 return response("text/javascript", compatibilityBootstrap(configuration()).toByteArray(Charsets.UTF_8), hostPolicy)
             }
             if (url == "$origin/host.css") {
@@ -508,7 +514,8 @@ internal class CompatibilityResources(
         val eval = if (scriptsEnabled && reviewedVue) " 'unsafe-eval'" else ""
         val blob = if (scriptsEnabled && externalResourcesEnabled) " blob:" else ""
         val script = (listOf(inline) + scripts.keys + moduleUrls).joinToString(" ") + eval + blob + net
-        val sandbox = if (scriptsEnabled) "allow-scripts" else "allow-same-origin"
+        // 脚本帧与兼容父页同源，作者可按酒馆习惯访问 window.parent；导航、弹窗、表单仍受沙箱限制。
+        val sandbox = if (scriptsEnabled) "allow-scripts allow-same-origin" else "allow-same-origin"
         val connect = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         val media = if (externalResourcesEnabled) "https: data: blob:" else "'none'"
         return "default-src 'none'; connect-src $connect; worker-src 'none'; " +
@@ -619,10 +626,13 @@ internal class CompatibilityResources(
             "jpeg" to "image/jpeg", "gif" to "image/gif", "webp" to "image/webp",
             "svg" to "image/svg+xml", "ttf" to "font/ttf", "otf" to "font/otf",
             "woff" to "font/woff", "woff2" to "font/woff2")
+        // #nyx-root 是宿主自有节点的唯一根；#chat 以 display:contents 提供酒馆阅读区结构，不另占盒子或滚动范围。
         private val surfaceHtml = "<!doctype html><html><head><meta name='viewport' " +
             "content='width=device-width,initial-scale=1'><link rel='stylesheet' href='/host.css'>" +
-            "</head><body><main id='frames'></main><script src='/host.js'></script></body></html>"
+            "</head><body><div id='nyx-root'><div id='chat'><main id='frames'></main></div></div>" +
+            "<script src='/host.js'></script></body></html>"
         private val surfaceCss = "html,body{margin:0;background:transparent;width:100%;overflow-x:hidden;overflow-anchor:none}" +
+            "#nyx-root{width:100%;min-width:0}#chat{display:contents}" +
             "main,section{width:100%;min-width:0}main{display:flex;flex-direction:column}" +
             "iframe{display:block;width:100%;border:0;height:1px;overflow:hidden;background-color:transparent}" +
             "iframe[hidden]{display:none}"
@@ -648,6 +658,10 @@ internal class CompatibilityResources(
             return host.length <= 253 && "https://$host" != ASSET_ORIGIN && "https://$host" != SCRIPT_ORIGIN &&
                 match.groupValues[2].split('/').none { it == "." || it == ".." }
         }
+
+        // UUID 形式的子域保持 Dart 侧文档地址校验不变；只由本机会话标识派生，不含用户内容。
+        private fun stableOrigin(sessionId: String): String =
+            "https://${UUID.nameUUIDFromBytes("nyx-card-origin:$sessionId".toByteArray(Charsets.UTF_8))}.invalid"
 
         private fun validInteger(value: Any?, expected: Long): Boolean =
             (value is Int || value is Long) && (value as Number).toLong() == expected

@@ -298,8 +298,8 @@ const storageAndClose = async () => {
 // 原生资源与 WebView 仍保留独立安全边界；这里是源码契约检查，不冒充设备 CSP 测试。
 const resources = read('CompatibilityResources'), native = read('CompatibilitySurfaceFactory'), relay = read('CompatibilityScriptRelay');
 assert.match(resources, /scriptsEnabled = input\["scriptsEnabled"\] == true/);
-assert.match(resources, /if \(scriptsEnabled\) "allow-scripts" else "allow-same-origin"/);
-assert.doesNotMatch(resources, /allow-scripts allow-same-origin/);
+assert.match(resources, /if \(scriptsEnabled\) "allow-scripts allow-same-origin" else "allow-same-origin"/);
+assert.doesNotMatch(resources, /allow-top-navigation|allow-popups|allow-forms/);
 assert.match(resources, /connect-src 'none'/); assert.match(resources, /frame-src 'none'; child-src 'none'/);
 assert.match(resources, /if \(scriptsEnabled\) "'unsafe-inline'" else "'none'"/);
 assert.match(native, /blockNetworkLoads = true/); assert.match(native, /allowFileAccess = false/);

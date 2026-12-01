@@ -10,6 +10,10 @@ final _identifier = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 const _maxFrames = 16;
 const _maxProjectionBytes = 1024 * 1024;
 
+/// 移动端（mobile-safe）默认投影深度与原生活跃帧预算一致：最多 8 个活跃帧，
+/// 超出预算的文档由宿主保留占位高度，滚动回收不伪造业务事件。
+const compatibilityMobileMaxActiveFrames = 8;
+
 bool isCompatibilityIdentifier(String value) => _identifier.hasMatch(value);
 
 class CompatibilityMessage {
@@ -107,7 +111,7 @@ class CompatibilityFrame {
 class CompatibilityProjection {
   CompatibilityProjection({
     required List<CompatibilityMessage> messages,
-    this.renderDepth = 4,
+    this.renderDepth = compatibilityMobileMaxActiveFrames,
   }) : messages = List.unmodifiable(messages) {
     if (this.messages.length > 128) {
       throw const CompatibilityException(CompatibilityIssue.inputTooLarge);

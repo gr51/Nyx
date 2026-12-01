@@ -1,4 +1,4 @@
-// 校验可信宿主下发的后台脚本清单，并生成与消息投影独立、按 mount 与 nonce 识别实例的不透明文档。
+// 校验可信宿主下发的后台脚本清单，并生成与消息投影独立、按 mount 与 nonce 识别实例的同源后台文档。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONArray
@@ -41,7 +41,7 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
         fun html() = "<!doctype html><meta charset='utf-8'><script type='module' src='$bootstrapUrl'></script>"
         fun csp() = "default-src 'none'; script-src $bootstrapUrl $moduleUrl; connect-src 'none'; " +
             "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
-            "sandbox allow-scripts; webrtc 'block'"
+            "sandbox allow-scripts allow-same-origin; webrtc 'block'"
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
             const report = state => send({marker:'nyx-background-v1', nonce:${compatibilityQuote(nonce)}, mount:$mount, state}, ${compatibilityQuote(origin)});
@@ -207,7 +207,7 @@ internal val compatibilityBackgroundHost = """
   };
   const backgroundMessage = event => {
     const data = event.data;
-    if (event.origin !== 'null' || !data || data.marker !== 'nyx-background-v1' ||
+    if (event.origin !== surfaceOrigin || !data || data.marker !== 'nyx-background-v1' ||
         !Number.isSafeInteger(data.mount) ||
         (data.state !== 'ready' && data.state !== 'failed')) return;
     for (const slot of backgroundSlots.values()) {
@@ -222,7 +222,8 @@ internal val compatibilityBackgroundHost = """
     for (const entry of args.frames) {
       const frame = document.createElement('iframe');
       frame.hidden = true;
-      frame.setAttribute('sandbox', 'allow-scripts');
+      // 与卡帧一致：后台脚本可访问兼容父页，仍不能导航顶层、弹窗或提交表单。
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');
@@ -231,7 +232,7 @@ internal val compatibilityBackgroundHost = """
       backgroundSlots.set(slot.id, slot);
       slot.deadline = setTimeout(() => notifyBackground(slot, 'timeout'), backgroundStartupTimeoutMs);
       frame.src = slot.url;
-      root.parentNode.appendChild(frame);
+      shellRoot.appendChild(frame);
     }
     return true;
   };

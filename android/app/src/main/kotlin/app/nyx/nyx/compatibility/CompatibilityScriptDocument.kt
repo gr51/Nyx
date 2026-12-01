@@ -1,4 +1,4 @@
-// 在作者脚本前安装不透明帧传输与测高；卡片不能访问宿主 DOM 或获得原生对象。
+// 在作者脚本前安装同源帧传输、旧 WebView 补丁与测高；生成与密钥留在原生宿主，卡片只经消息桥请求。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONObject
@@ -20,19 +20,71 @@ internal fun compatibilityScriptDocument(
 (() => {
   'use strict';
   const marker = 'nyx-card-v1';
+  // 旧 Android WebView 缺少的常用内建方法，仅在缺失时补齐，不覆盖已有实现。
+  const definePolyfill = (target, name, value) => {
+    if (typeof target[name] === 'function') return;
+    try { Object.defineProperty(target, name, {value, configurable: true, writable: true}); } catch (_) {}
+  };
+  const relativeIndex = (length, value) => {
+    const index = Math.trunc(Number(value)) || 0;
+    return index < 0 ? length + index : index;
+  };
+  definePolyfill(Array.prototype, 'at', function (value) {
+    const index = relativeIndex(this.length, value);
+    return index >= 0 && index < this.length ? this[index] : undefined;
+  });
+  definePolyfill(String.prototype, 'at', function (value) {
+    const text = String(this), index = relativeIndex(text.length, value);
+    return index >= 0 && index < text.length ? text[index] : undefined;
+  });
+  definePolyfill(Array.prototype, 'findLastIndex', function (predicate, self) {
+    for (let index = this.length - 1; index >= 0; index--) if (predicate.call(self, this[index], index, this)) return index;
+    return -1;
+  });
+  definePolyfill(Array.prototype, 'findLast', function (predicate, self) {
+    for (let index = this.length - 1; index >= 0; index--) if (predicate.call(self, this[index], index, this)) return this[index];
+    return undefined;
+  });
+  definePolyfill(Array.prototype, 'toSorted', function (compare) { return Array.prototype.slice.call(this).sort(compare); });
+  definePolyfill(Array.prototype, 'toReversed', function () { return Array.prototype.slice.call(this).reverse(); });
+  // 结构化克隆的轻量替代：覆盖 JSON 类数据、Date、RegExp、Map、Set、类型数组与循环引用；函数与 Symbol 抛错。
+  definePolyfill(window, 'structuredClone', function (value) {
+    const seen = new Map();
+    const copy = item => {
+      if (typeof item === 'function' || typeof item === 'symbol') throw new TypeError('DataCloneError');
+      if (item === null || typeof item !== 'object') return item;
+      if (seen.has(item)) return seen.get(item);
+      let result;
+      if (item instanceof Date) result = new Date(item.getTime());
+      else if (item instanceof RegExp) result = new RegExp(item.source, item.flags);
+      else if (ArrayBuffer.isView(item)) result = item.slice();
+      else if (item instanceof Map) {
+        result = new Map(); seen.set(item, result);
+        item.forEach((v, k) => result.set(copy(k), copy(v))); return result;
+      } else if (item instanceof Set) {
+        result = new Set(); seen.set(item, result);
+        item.forEach(v => result.add(copy(v))); return result;
+      } else if (Array.isArray(item)) {
+        result = []; seen.set(item, result);
+        item.forEach((v, i) => { result[i] = copy(v); }); return result;
+      } else {
+        result = {}; seen.set(item, result);
+        for (const key of Object.keys(item)) result[key] = copy(item[key]); return result;
+      }
+      seen.set(item, result); return result;
+    };
+    return copy(value);
+  });
   const parentWindow = window.parent, send = parentWindow.postMessage.bind(parentWindow);
   const hostOrigin = new URL(${compatibilityQuote(documentUrl)}).origin;
   const sessionScope = Object.freeze({sessionId: ${compatibilityQuote(sessionId)},
     epoch: $epoch, generation: $generation});
   let mount = null;
   const mountQueue = [];
-  // opaque sandbox 的真实父页只用于已捕获的传输；旧卡访问 parent 的 DOM/全局时使用本帧。
-  // Window.parent 是可替换属性，不增加 allow-same-origin，也不暴露宿主对象。
-  try { void parentWindow.document; } catch (_) {
-    try { Object.defineProperty(window, 'parent', {value: window, configurable: false, writable: false}); } catch (_) {}
-  }
   const now = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
   const timeoutMs = 30000;
+  // 定位壳与视口测高上限；流式内容另由 maxInline 约束。
+  const maxViewport = 20000;
   const pending = new Map(); let sequence = 0, closed = false, queued = 0, observer;
   let lastHeight = 0, lastViewport = 0, lastSnapshotRevision = -1, lastOverflow = false;
   let rootScroll = false, layoutObserver, layoutTimer = 0, clickTimer1 = 0, clickTimer2 = 0;
@@ -284,7 +336,7 @@ internal fun compatibilityScriptDocument(
   const repositionOverlays = () => {
     if (!document.body || typeof document.querySelectorAll !== 'function') return;
     const vw = window.innerWidth || document.documentElement.clientWidth || 360;
-    const vh = Math.max(240, Math.min(8192, lastViewport || window.innerHeight || 600));
+    const vh = Math.max(240, Math.min(maxViewport, lastViewport || window.innerHeight || 600));
     let hasFixedBottom = false;
     const place = (el, key, value, priority = 'important') => {
       if (el.style.getPropertyValue(key) !== value || el.style.getPropertyPriority?.(key) !== priority) {
@@ -381,9 +433,11 @@ internal fun compatibilityScriptDocument(
         childMax = Math.max(childMax, bounds.bottom - rect.top);
       }
     }
+    // 计入 body 的 padding-bottom（含为底部 fixed 状态栏预留的内边距），避免帧内出现内滚动条。
+    const bodyPaddingBottom = pixel(style.paddingBottom);
     const effectiveBox = (visibleFlowCount > 0 && childMax > 0)
-      ? (childMax + pixel(style.paddingBottom))
-      : pixel(style.paddingTop) + pixel(style.paddingBottom);
+      ? (childMax + bodyPaddingBottom)
+      : pixel(style.paddingTop) + bodyPaddingBottom;
     const natural = effectiveBox + rect.top + window.scrollY + pixel(style.marginBottom);
     const flowHeight = (visibleFlowCount > 0 && childMax > 0 ? childMax : Math.max(body.offsetHeight, rect.height)) -
       pixel(style.paddingTop) - pixel(style.paddingBottom) - pixel(style.borderTopWidth) - pixel(style.borderBottomWidth);
@@ -401,7 +455,7 @@ internal fun compatibilityScriptDocument(
     }
     if (!Number.isFinite(natural)) return;
     // 仅定位壳或超出原生安全上限的超长文档才转为帧内滚动，常规卡片按真实内容高度展开避免被截断或虚高。
-    const viewport = Math.max(1, Math.min(8192, lastViewport || window.innerHeight || 1));
+    const viewport = Math.max(1, Math.min(maxViewport, lastViewport || window.innerHeight || 1));
     const maxInline = 32768;
     const overflowing = !positionedRoot && natural > maxInline;
     const height = positionedRoot ? viewport : overflowing ? maxInline : Math.max(1, Math.ceil(natural));
@@ -461,7 +515,7 @@ internal fun compatibilityScriptDocument(
     }
     if (mount === null || data.mount !== mount) return;
     if (data.kind === 'revoke') { close(); return; }
-    if (data.kind === 'viewport' && Number.isFinite(data.height) && data.height >= 1 && data.height <= 8192) {
+    if (data.kind === 'viewport' && Number.isFinite(data.height) && data.height >= 1 && data.height <= maxViewport) {
       if (lastViewport === data.height) return;
       lastViewport = data.height;
       document.documentElement.style.setProperty('--TH-viewport-height', (data.height / 100) + 'px');
@@ -560,7 +614,8 @@ internal fun compatibilityScriptDocument(
     fun script(source: String) = "<script>" +
         source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
     val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    val prefix = script(prelude) + script(bridgeScript) + link
+    val prefix = injectedScript(prelude, module = false) +
+        injectedScript(bridgeScript, module = compatibilityHasModuleSyntax(bridgeScript)) + link
     // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
     val html = document.html.trim()
     val at = compatibilityHeadInsertionIndex(html)
@@ -606,6 +661,21 @@ internal fun compatibilityScriptDocument(
 """.trimIndent()
     return "<!doctype html><meta charset='utf-8'>" + script(preload)
 }
+
+// 源码以 JSON 字符串交给一次性加载器，再由 DOM 创建 <script> 并设置 textContent：
+// 源码中的 </script> 不经过 HTML tokenizer，不会截断；经典脚本插入后同步执行，含顶层 import/export 的按 module 执行。
+private fun injectedScript(source: String, module: Boolean): String {
+    if (source.isBlank()) return ""
+    val type = if (module) "s.type='module';" else ""
+    return "<script>(()=>{const c=document.currentScript,s=document.createElement('script');$type" +
+        "s.textContent=${compatibilityHtmlString(source)};c.after(s);c.remove();})()</script>"
+}
+
+// 粗粒度识别行首的静态 import/export 语句；动态 import()、import.meta 与属性访问不算。
+private val topLevelModuleSyntax = Regex(
+    "(?m)^[\\t ]*(?:import[\\t ]*(?:[A-Za-z_$*{]|['\"])|export[\\t ]+(?:default|const|let|var|function|class|async|\\{|\\*))")
+
+internal fun compatibilityHasModuleSyntax(source: String): Boolean = topLevelModuleSyntax.containsMatchIn(source)
 
 // JSON 字符串嵌入原生生成的 script 元素时，不允许内容影响 HTML tokenizer。
 private fun compatibilityHtmlString(value: String) = compatibilityQuote(value).replace("<", "\\u003c")

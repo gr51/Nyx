@@ -524,15 +524,18 @@ private class CompatibilityPlatformView(
         lastStatus = null
         pendingHostReady = false
         CompatibilitySurfaceFactory.ensureWholeDocumentDraw()
-        // 每次实例使用有限长度的独立 Profile 名称，避免最长会话 ID 超限及失败残留复用。
-        val profile = NyxWebProfileLease.acquire("nyx-card-${java.util.UUID.randomUUID()}")
+        // 按卡+会话派生稳定的持久 Profile；正常关闭只归还租约，localStorage 等数据留到显式清理。
+        val profile = NyxWebProfileLease.acquirePersistent(
+            CompatibilityProfiles.name(cardId = null, sessionId = current.sessionId))
             ?: throw CompatibilityRejection("web_profile_unavailable")
         var host: NyxWebHostView? = null
         val view = NyxWebHostView.create(container.context, profile) { configured ->
             host = NyxWebHostView.forView(configured)
             configured.settings.apply {
-                javaScriptEnabled = true // 宿主自有脚本；作者脚本仅在显式开启的不透明沙箱中执行。
+                javaScriptEnabled = true // 宿主自有脚本；作者脚本仅在显式开启的同源沙箱帧中执行。
                 setSupportMultipleWindows(true)
+                // 同源卡帧经 window.parent 使用的 Web 存储落在本卡+会话的持久 Profile 内。
+                domStorageEnabled = true
             }
         }.let { owner ->
             host = owner

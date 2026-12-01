@@ -1,6 +1,8 @@
 <!-- 声明 Android 应用入口、网络权限、窗口主题、备份限制与 Flutter 嵌入配置。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 语音输入（speech_to_text）录音。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 私有 IP/localhost 模型服务需要 HTTP；远端地址由连接校验强制 HTTPS。 -->
     <application
         android:label="Nyx"
@@ -47,6 +49,20 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Android 11+ 包可见性：flutter_tts 需查询系统 TTS 引擎。 -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <!-- Android 11+ 包可见性：speech_to_text 查询系统语音识别服务。 -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- Android 11+ 包可见性：url_launcher 查询可打开 https 的浏览器，用于供应商「获取 Key」。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
         </intent>
     </queries>
 </manifest>

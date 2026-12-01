@@ -1,4 +1,4 @@
-// 宿主只按真实 WindowProxy、会话代次与 mount 识别帧并转交白名单请求，响应绑定文档实例及投影版本。
+// 宿主只按真实 WindowProxy、同源页地址、会话代次与 mount 识别帧并转交白名单请求，响应绑定文档实例及投影版本。
 package app.nyx.nyx.compatibility
 
 internal val compatibilityScriptHost = """
@@ -25,7 +25,7 @@ internal val compatibilityScriptHost = """
     if (slot.frame && Number.isSafeInteger(slot.mount))
       slot.frame.contentWindow.postMessage(Object.assign({marker: 'nyx-card-v1',
         sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
-        mount: slot.mount}, value), '*');
+        mount: slot.mount}, value), surfaceOrigin);
   };
   const scriptCancel = (item, reason) => {
     // 撤销只使用接收请求时保存的身份；现代桥与旧 prompt 不双发，也不在失败时重放。
@@ -94,7 +94,7 @@ internal val compatibilityScriptHost = """
     // 不信任消息体的 id；跨帧伪造只能命中真正的发送者，旧 WindowProxy 永不复用。
     const slot = Array.from(slots.values()).find(item => item.frame && event.source === item.frame.contentWindow);
     const data = event.data;
-    if (!slot || !data || data.marker !== 'nyx-card-v1' || event.origin !== 'null' ||
+    if (!slot || !data || data.marker !== 'nyx-card-v1' || event.origin !== surfaceOrigin ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation) return;
     if (data.kind === 'mount') {

@@ -1,4 +1,4 @@
-// 自有宿主管理卡片投影；默认静态，显式授权后仅允许不透明沙箱内本地脚本。
+// 自有宿主管理卡片投影与同源父子外壳；默认静态，显式授权后仅允许沙箱内本地脚本。
 package app.nyx.nyx.compatibility
 
 import org.json.JSONObject
@@ -26,9 +26,23 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   if (window !== window.top) return;
   const initial = JSON.parse(${compatibilityQuote(configuration.toString())});
   const root = document.getElementById('frames'), slots = new Map();
+  // 兼容外壳固定 #nyx-root；作者脚本运行期插入顶层的节点在换卡或关闭时按此根清理，不重载宿主页。
+  const shellRoot = document.getElementById('nyx-root') || root;
+  const topLevelNodes = () => [document.documentElement, document.head, document.body]
+    .filter(Boolean).flatMap(parent => [...parent.children]);
+  // 宿主页自身的 head/body/样式/宿主脚本在此刻登记，之后出现在顶层且不属于 #nyx-root 的都是运行期插入。
+  const shellNodes = new Set(topLevelNodes());
+  const sweepSurfaceNodes = () => {
+    for (const node of topLevelNodes()) {
+      if (shellNodes.has(node) || node === shellRoot || node.contains(shellRoot)) continue;
+      try { node.remove(); } catch (_) {}
+    }
+  };
   let stopped = false;
   // 安装结果由可信原生配置给出；对象缺失或发送失败不能降级为第二条通道。
   const nativeBridge = initial.nativeTransport === 'web-message' ? window.NyxCompatibilityMessages : null;
+  // 同源卡帧可读取父页全局；宿主只在闭包内保留桥对象，原生侧仍逐条核对会话、文档、mount 与方法。
+  try { delete window.NyxCompatibilityMessages; } catch (_) {}
   const nativeReplies = new Map(), nativeMaxBytes = 262144;
   const nativeFits = raw => typeof raw === 'string' && raw.length <= nativeMaxBytes &&
     new TextEncoder().encode(raw).length <= nativeMaxBytes;
@@ -77,13 +91,14 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
     if (nativeBridge) try { nativeBridge.onmessage = null; } catch (_) {}
   };
   let frameOrder = [], mountSequence = 0;
-  // 子帧身份按实例校验：真实 WindowProxy、沙箱 origin、会话代次与顶层签发的 mount；URL 只用于定位文档。
+  // 子帧身份按实例校验：真实 WindowProxy、同源页地址、会话代次与顶层签发的 mount；URL 只用于定位文档。
+  const surfaceOrigin = location.origin;
   const mountedSlot = event => Array.from(slots.values()).find(slot =>
     slot.frame && slot.frame.isConnected && event.source === slot.frame.contentWindow);
   const mountMessage = event => {
     const slot = mountedSlot(event), data = event.data;
     if (!slot || !data || data.marker !== 'nyx-card-v1') return;
-    if (event.origin !== 'null' ||
+    if (event.origin !== surfaceOrigin ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
         data.generation !== initial.generation || stopped) {
       event.stopImmediatePropagation(); return;
@@ -93,7 +108,7 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
       if (data.mount !== undefined || !Number.isSafeInteger(slot.mount) || slot.mount < 1) return;
       slot.frame.contentWindow.postMessage({marker: 'nyx-card-v1',
         sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
-        kind: 'mount', mount: slot.mount}, '*');
+        kind: 'mount', mount: slot.mount}, surfaceOrigin);
       return;
     }
     if (!Number.isSafeInteger(slot.mount) || slot.mount < 1 || data.mount !== slot.mount)
@@ -102,7 +117,9 @@ internal fun compatibilityBootstrap(configuration: JSONObject): String = """
   // 先于业务监听器校验 WindowProxy 与 mount，保留现有请求/文档租约分发。
   window.addEventListener('message', mountMessage);
   const assets = new Set(initial.assets), stylesheet = initial.stylesheet;
-  let revision = initial.revision, viewport = Math.max(1, Math.min(8192, innerHeight || 1)), hasHostViewport = false;
+  // 移动端活跃帧预算：超出预算的文档保留占位高度，不伪造业务事件；点击占位在预算内恢复。
+  const maxViewport = 20000, maxActiveFrames = 8, placeholderHeight = 320;
+  let revision = initial.revision, viewport = Math.max(1, Math.min(maxViewport, innerHeight || 1)), hasHostViewport = false;
   let queued = 0, dirty = true, following = false;
   for (const key of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
                      'WebTransport', 'WebSocket', 'open', 'PaymentRequest', 'PresentationRequest']) {
@@ -426,6 +443,21 @@ ${compatibilityCardActions}
     slot.variables = null; dirty = true;
     return true;
   };
+  // 占位块只表示"该文档超出活跃预算"；点击恢复会重新申请预算，不携带任何业务状态。
+  const showPlaceholder = (slot, entry) => {
+    slot.placeholder = true; slot.height = placeholderHeight; slot.frame = null; slot.loaded = false;
+    slot.mount = null; slot.anchor.style.minHeight = placeholderHeight + 'px'; dirty = true;
+    slot.anchor.onclick = () => {
+      if (stopped || !slot.placeholder || slots.get(slot.id) !== slot || activeFrames() >= maxActiveFrames) return;
+      slot.anchor.onclick = null;
+      const saved = scrollState(); create(entry); restoreScroll(saved);
+    };
+  };
+  const activeFrames = () => {
+    let count = 0;
+    for (const slot of slots.values()) if (slot.frame && !slot.placeholder) count++;
+    return count;
+  };
   // 只在创建时把 anchor 插到逻辑后继之前；已挂载 iframe 不移动，DOM 顺序即阅读与焦点顺序。
   const create = (entry, before = null) => {
     let slot = slots.get(entry.id);
@@ -436,13 +468,17 @@ ${compatibilityCardActions}
     destroy(entry.id);
     slot.url = entry.url; slot.variables = deepFreeze(entry.variables);
     slot.issues = new Set(); slot.height = 1; slot.viewport = null; slot.rootScroll = false;
+    slot.placeholder = false; slot.anchor.style.minHeight = ''; slot.anchor.onclick = null;
+    // 超预算的文档保持占位；滚动回收与重建都不会伪造渲染或业务事件。
+    if (activeFrames() >= maxActiveFrames) { showPlaceholder(slot, entry); return true; }
     // 在创建可导航文档前签发代次；load 和重复握手都不能改变当前授权。
     if (mountSequence >= Number.MAX_SAFE_INTEGER) {
       slot.mount = null; issue(slot, 'unsupported_document'); return false;
     }
     slot.mount = ++mountSequence;
     const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts' : 'allow-same-origin');
+    // 脚本帧与兼容父页同源（作者可访问 window.parent）；仍禁止导航顶层、弹窗、表单与下载。
+    frame.setAttribute('sandbox', scriptsEnabled ? 'allow-scripts allow-same-origin' : 'allow-same-origin');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('scrolling', 'auto');
     frame.setAttribute('title', '卡片文档');
@@ -472,7 +508,7 @@ ${compatibilityCardActions}
     for (const [id, slot] of slots) {
       const entry = entries.get(id);
       // 已移除、空 anchor 或换了文档的帧整体卸载，新文档随后获得全新 mount。
-      if (!entry || !slot.frame || slot.url !== entry.url) drop(id, slot);
+      if (!entry || (!slot.frame && !slot.placeholder) || slot.url !== entry.url) drop(id, slot);
     }
     // 原生只为保持相对顺序的文档保留路由；若仍有逆序保留帧，按新文档重建而不移动 iframe。
     let previous = null;
@@ -495,11 +531,12 @@ ${compatibilityCardActions}
       if (!slots.has(entry.id)) create(entry, successors[order]);
     }
     frameOrder = config.frames.map(entry => entry.id);
+    if (config.frames.length === 0) sweepSurfaceNodes();
     revision = config.revision; dirty = true; restoreScroll(saved); schedule();
     return true;
   };
   const resize = () => {
-    if (!hasHostViewport) viewport = Math.max(1, Math.min(8192, window.innerHeight || 1));
+    if (!hasHostViewport) viewport = Math.max(1, Math.min(maxViewport, window.innerHeight || 1));
     schedule();
   };
   window.addEventListener('resize', resize);
@@ -538,7 +575,7 @@ ${compatibilityBackgroundHost}
         const measured = slot ? measure(slot) : null; restoreScroll(saved); return measured;
       }
       if (method === 'setViewportHeight') {
-        if (!Number.isFinite(args.height) || args.height < 1 || args.height > 8192) return false;
+        if (!Number.isFinite(args.height) || args.height < 1 || args.height > maxViewport) return false;
         hasHostViewport = true; viewport = args.height; schedule(); return true;
       }
       if (method === 'readStatus') {
@@ -554,7 +591,7 @@ ${compatibilityBackgroundHost}
       if (method === 'dispose') {
         stopped = true; if (queued) cancelAnimationFrame(queued);
         for (const id of slots.keys()) destroy(id);
-        slots.clear(); root.replaceChildren(); clearBackground(); nativeClose();
+        slots.clear(); root.replaceChildren(); clearBackground(); sweepSurfaceNodes(); nativeClose();
         window.removeEventListener('message', backgroundMessage);
         window.removeEventListener('resize', resize); window.removeEventListener('scroll', onScroll);
         window.removeEventListener('message', scriptMessage);
