@@ -44,9 +44,12 @@ import 'package:nyx/features/library/domain/repositories/character_variable_repo
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/domain/services/chat_memory_note.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/model_settings/domain/models/model_usage_purpose.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
@@ -106,6 +109,7 @@ import 'chat_branch_controller.dart';
 import '../../domain/services/chat_session_read_source.dart';
 import '../../domain/services/chat_batch_visibility.dart';
 import '../../domain/services/chat_route_allocation.dart';
+import '../../domain/services/chat_usage_purpose.dart';
 import 'chat_generation_attempt.dart';
 import 'chat_generation_runner.dart';
 import '../../domain/services/chat_request_byte_estimator.dart';
@@ -1688,28 +1692,32 @@ final class ChatViewModel extends ChangeNotifier
       if (!valid() || aborted.isCompleted) return;
       final allocation = ChatRouteAllocation.prepare(
         configuration: configuration.select(
-          session!.modelTarget ?? configuration.currentTarget,
+          _decisionTarget(configuration, session!),
         ),
         cursors: session.routingCursors,
         tokenizerProvider: _tokenizerProvider,
       );
       final connection = allocation?.plan.candidates.firstOrNull?.connection;
       if (connection == null) throw StateError('当前会话未配置可用模型');
-      final generation = _pluginGenerationRepository(authorization).generate(
-        connection: connection,
-        messages: [
-          if (request.systemPrompt != null)
-            ChatMessage(
-              role: ChatMessageRole.system,
-              content: request.systemPrompt!,
-            ),
-          for (final message in request.messages)
-            ChatMessage(
-              role: ChatMessageRole.values.byName(message.role),
-              content: message.text,
-            ),
-        ],
-        sampling: SamplingParameters(maxTokens: request.maxTokens),
+      // 生成对象在构造时读取调用链用途，同步包裹即可计入插件用量。
+      final generation = runWithUsagePurpose(
+        UsagePurpose.plugin,
+        () => _pluginGenerationRepository(authorization).generate(
+          connection: connection,
+          messages: [
+            if (request.systemPrompt != null)
+              ChatMessage(
+                role: ChatMessageRole.system,
+                content: request.systemPrompt!,
+              ),
+            for (final message in request.messages)
+              ChatMessage(
+                role: ChatMessageRole.values.byName(message.role),
+                content: message.text,
+              ),
+          ],
+          sampling: SamplingParameters(maxTokens: request.maxTokens),
+        ),
       );
       cancelGeneration = generation.cancel;
       iterator = StreamIterator(generation.events);
@@ -3813,27 +3821,33 @@ final class ChatViewModel extends ChangeNotifier
         );
         attempt.messages = assemble(compiled);
         _checkNativePromptSnapshot(attempt);
-        await _runner.run(
-          attempt: attempt,
-          isCurrent: () => _current(attempt),
-          onDelta: _notify,
-          onReasoningDelta: _notify,
-          onCandidateProgress: () => _publishImpersonationPreview(attempt),
-          onComplete: () {
-            if (!_current(attempt)) return;
-            _settleImpersonationDraft();
-            _consumeNativePluginEphemeral?.call(
-              _nativePromptSnapshots[attempt] ?? const [],
-            );
-            if (!_current(attempt)) return;
-            _attempt = null;
-            _notify();
-          },
-          onFailure: (kind, status) => _fail(attempt, kind, status),
-          rewriteReply: attempt.rules.isEmpty
-              ? null
-              : (text) =>
-                    _planner.reply(text, attempt.rules, macros: session.macros),
+        await runWithUsagePurpose(
+          UsagePurpose.chat,
+          () => _runner.run(
+            attempt: attempt,
+            isCurrent: () => _current(attempt),
+            onDelta: _notify,
+            onReasoningDelta: _notify,
+            onCandidateProgress: () => _publishImpersonationPreview(attempt),
+            onComplete: () {
+              if (!_current(attempt)) return;
+              _settleImpersonationDraft();
+              _consumeNativePluginEphemeral?.call(
+                _nativePromptSnapshots[attempt] ?? const [],
+              );
+              if (!_current(attempt)) return;
+              _attempt = null;
+              _notify();
+            },
+            onFailure: (kind, status) => _fail(attempt, kind, status),
+            rewriteReply: attempt.rules.isEmpty
+                ? null
+                : (text) => _planner.reply(
+                    text,
+                    attempt.rules,
+                    macros: session.macros,
+                  ),
+          ),
         );
         return;
       }
@@ -3929,20 +3943,23 @@ final class ChatViewModel extends ChangeNotifier
         return;
       }
       _checkNativePromptSnapshot(attempt);
-      await _runner.run(
-        attempt: attempt,
-        isCurrent: () => _current(attempt),
-        onDelta: () {
-          _changed(session);
-          _notify();
-        },
-        onReasoningDelta: _notify,
-        onComplete: () => _complete(attempt),
-        onFailure: (kind, status) => _fail(attempt, kind, status),
-        rewriteReply: attempt.rules.isEmpty
-            ? null
-            : (text) =>
-                  _planner.reply(text, attempt.rules, macros: session.macros),
+      await runWithUsagePurpose(
+        UsagePurpose.chat,
+        () => _runner.run(
+          attempt: attempt,
+          isCurrent: () => _current(attempt),
+          onDelta: () {
+            _changed(session);
+            _notify();
+          },
+          onReasoningDelta: _notify,
+          onComplete: () => _complete(attempt),
+          onFailure: (kind, status) => _fail(attempt, kind, status),
+          rewriteReply: attempt.rules.isEmpty
+              ? null
+              : (text) =>
+                    _planner.reply(text, attempt.rules, macros: session.macros),
+        ),
       );
     } on ChatResourceCompileException catch (failure) {
       if (_current(attempt)) {
@@ -3977,6 +3994,17 @@ final class ChatViewModel extends ChangeNotifier
     }
   }
 
+  /// 插件辅助生成的目标：决策用途单独指定的连接优先，其次是会话模型，
+  /// 最后是当前目标，与翻译和记忆摘要的优先级一致。
+  static ModelTarget? _decisionTarget(
+    ModelConfiguration configuration,
+    ChatSession session,
+  ) {
+    final assigned = configuration.purposeTargets[ModelUsagePurpose.decision];
+    if (assigned != null && configuration.contains(assigned)) return assigned;
+    return session.modelTarget ?? configuration.currentTarget;
+  }
+
   Future<ChatAuxiliaryGenerationInput> _prepareAuxiliaryGeneration(
     ChatSession session, {
     required int revision,
@@ -3994,7 +4022,7 @@ final class ChatViewModel extends ChangeNotifier
       checkCurrent();
       final allocation = ChatRouteAllocation.prepare(
         configuration: configuration.select(
-          session.modelTarget ?? configuration.currentTarget,
+          _decisionTarget(configuration, session),
         ),
         cursors: session.routingCursors,
         tokenizerProvider: _tokenizerProvider,

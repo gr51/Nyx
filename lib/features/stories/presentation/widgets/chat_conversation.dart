@@ -530,7 +530,11 @@ class _ChatConversationState extends State<ChatConversation> {
           header: stageHeader,
           speaker: turn.speakerLabel,
           speakerAvatar: turn.isUser
-              ? PersonaAvatar(name: turn.speakerLabel, size: 40)
+              ? PersonaAvatar(
+                  name: turn.speakerLabel,
+                  size: 40,
+                  avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
+                )
               : CharacterPortrait(
                   name: turn.speakerLabel,
                   image: turn.portrait,

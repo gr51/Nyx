@@ -9,9 +9,12 @@ import 'package:nyx/features/memory/domain/models/memory_entry.dart';
 import 'package:nyx/features/memory/domain/models/memory_settings.dart';
 import 'package:nyx/features/memory/domain/models/memory_summary_draft.dart';
 import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
+import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/models/model_configuration_failure.dart';
 import 'package:nyx/features/model_settings/domain/models/model_target.dart';
+import 'package:nyx/features/model_settings/domain/models/model_usage_purpose.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 
 import '../models/chat_failure.dart';
 import '../models/chat_generation_event.dart';
@@ -29,6 +32,7 @@ import 'chat_generation_prompt_planner.dart';
 import 'chat_generation_service.dart';
 import 'chat_request_byte_estimator.dart';
 import 'chat_route_allocation.dart';
+import 'chat_usage_purpose.dart';
 
 final class ChatMemorySummary {
   ChatMemorySummary(ChatSession session)
@@ -49,6 +53,7 @@ final class ChatMemorySummary {
     _generation?.cancel();
   }
 
+  /// 请求在 [UsagePurpose.summary] 用途下发出，用量账本据此归类。
   Future<MemorySummaryDraft?> generate({
     required MemoryRepository memory,
     required ModelConnectionRepository connections,
@@ -59,6 +64,29 @@ final class ChatMemorySummary {
     required bool Function() isCurrent,
     ChatWorldbookTokenizerProvider tokenizerProvider =
         const UnsupportedChatWorldbookTokenizerProvider(),
+  }) => runWithUsagePurpose(
+    UsagePurpose.summary,
+    () => _generate(
+      memory: memory,
+      connections: connections,
+      generation: generation,
+      resources: resources,
+      defaultReplyTokens: defaultReplyTokens,
+      maxRequestBytes: maxRequestBytes,
+      isCurrent: isCurrent,
+      tokenizerProvider: tokenizerProvider,
+    ),
+  );
+
+  Future<MemorySummaryDraft?> _generate({
+    required MemoryRepository memory,
+    required ModelConnectionRepository connections,
+    required ChatGenerationRepository generation,
+    required ResourceCatalogRepository? resources,
+    required int defaultReplyTokens,
+    required int? maxRequestBytes,
+    required bool Function() isCurrent,
+    required ChatWorldbookTokenizerProvider tokenizerProvider,
   }) async {
     bool current() => !_cancelled && isCurrent();
     if (!current()) return null;
@@ -71,9 +99,7 @@ final class ChatMemorySummary {
       final configuration = await connections.loadConfiguration();
       if (!current()) return null;
       final allocation = ChatRouteAllocation.prepare(
-        configuration: configuration.select(
-          _target ?? configuration.currentTarget,
-        ),
+        configuration: configuration.select(_resolveTarget(configuration)),
         cursors: _cursors,
         tokenizerProvider: tokenizerProvider,
       );
@@ -131,6 +157,13 @@ final class ChatMemorySummary {
       if (!current()) return null;
       rethrow;
     }
+  }
+
+  /// 模型设置为摘要单独指定的连接优先，其次是会话模型，最后是当前目标。
+  ModelTarget? _resolveTarget(ModelConfiguration configuration) {
+    final assigned = configuration.purposeTargets[ModelUsagePurpose.summary];
+    if (assigned != null && configuration.contains(assigned)) return assigned;
+    return _target ?? configuration.currentTarget;
   }
 
   static Future<MemorySettings> _readSettings(MemoryRepository memory) async {

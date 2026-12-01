@@ -40,10 +40,13 @@ import 'package:nyx/features/onboarding/data/repositories/local_onboarding_repos
 import 'package:nyx/features/onboarding/domain/repositories/onboarding_repository.dart';
 import 'package:nyx/features/onboarding/presentation/pages/onboarding_page.dart';
 import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view_model.dart';
+import 'package:nyx/features/personas/data/repositories/local_persona_avatar_repository.dart';
 import 'package:nyx/features/personas/data/repositories/local_persona_exchange_repository.dart';
 import 'package:nyx/features/personas/data/repositories/local_persona_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_avatar_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/personas/presentation/widgets/persona_avatar_image.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/rules/domain/repositories/rule_repository.dart';
@@ -116,6 +119,7 @@ class NyxApp extends StatefulWidget {
     this.backgroundImageRepository = const LocalBackgroundImageRepository(),
     this.customStyleRepository = const LocalCustomStyleRepository(),
     this.personaRepository = const LocalPersonaRepository(),
+    this.personaAvatarRepository = const LocalPersonaAvatarRepository(),
     this.backupRepository,
     this.memoryRepository,
     this.trashRepository,
@@ -153,6 +157,9 @@ class NyxApp extends StatefulWidget {
   final PluginPackageRepository? pluginPackageRepository;
   final PluginSessionStateRepository? pluginStateRepository;
   final PersonaRepository personaRepository;
+
+  /// 聊天消息中的人设头像从这里读取。
+  final PersonaAvatarRepository personaAvatarRepository;
 
   /// 为空时外观只在本次运行内生效。
   final AppearanceRepository? appearanceRepository;
@@ -571,6 +578,7 @@ class _NyxAppState extends State<NyxApp> {
         transfer: widget.transferRepository,
         transcriptExporter: widget.transcriptExporter,
         personas: widget.personaRepository,
+        personaAvatars: widget.personaAvatarRepository,
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
@@ -660,6 +668,7 @@ class _NyxHome extends ConsumerWidget {
     required this.transfer,
     required this.transcriptExporter,
     required this.personas,
+    required this.personaAvatars,
     this.entranceReady,
   });
 
@@ -675,6 +684,7 @@ class _NyxHome extends ConsumerWidget {
   final ChatTransferRepository? transfer;
   final ReadableTranscriptExporter? transcriptExporter;
   final PersonaRepository personas;
+  final PersonaAvatarRepository personaAvatars;
 
   void _go(BuildContext context, String route) {
     Navigator.of(context).pushNamed(route);
@@ -737,32 +747,35 @@ class _NyxHome extends ConsumerWidget {
     BuildContext context,
     AppShellScope shell,
     AppDependencies dependencies,
-  ) => ChatPage(
-    initialCharacter: shell.onboarding.selectedCharacter,
-    connectionRepository: connections,
-    generationRepository: generation,
-    sessionRepository: dependencies.sessions,
-    tableRepository: shell.chatPersistence.tables,
-    ruleRepository: shell.chatPersistence.rules,
-    cardStorageRepository: shell.chatPersistence.cardStorage,
-    globalVariableRepository: globalVariables,
-    historyRepository: dependencies.history,
-    bookmarkRepository: bookmarks,
-    transferRepository: transfer,
-    transcriptExporter: transcriptExporter,
-    characterRepository: dependencies.characters,
-    resourceRepository: dependencies.resources,
-    regexMatcher: dependencies.regex,
-    personaRepository: personas,
-    memoryRepository: dependencies.memory,
-    pluginPackageRepository: dependencies.plugins,
-    pluginStateRepository: dependencies.pluginStates,
-    registerBackupWriter: dependencies.backupLifecycle.register,
-    tokenizerProvider: dependencies.tokenizerProvider,
-    onOpenCharacters: () =>
-        Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
-    onOpenStudio: () => _go(context, NyxRoutes.studio),
-    appearanceDefaults: shell.appearance.value,
-    onOpenImport: onImport,
+  ) => PersonaAvatarScope(
+    repository: personaAvatars,
+    child: ChatPage(
+      initialCharacter: shell.onboarding.selectedCharacter,
+      connectionRepository: connections,
+      generationRepository: generation,
+      sessionRepository: dependencies.sessions,
+      tableRepository: shell.chatPersistence.tables,
+      ruleRepository: shell.chatPersistence.rules,
+      cardStorageRepository: shell.chatPersistence.cardStorage,
+      globalVariableRepository: globalVariables,
+      historyRepository: dependencies.history,
+      bookmarkRepository: bookmarks,
+      transferRepository: transfer,
+      transcriptExporter: transcriptExporter,
+      characterRepository: dependencies.characters,
+      resourceRepository: dependencies.resources,
+      regexMatcher: dependencies.regex,
+      personaRepository: personas,
+      memoryRepository: dependencies.memory,
+      pluginPackageRepository: dependencies.plugins,
+      pluginStateRepository: dependencies.pluginStates,
+      registerBackupWriter: dependencies.backupLifecycle.register,
+      tokenizerProvider: dependencies.tokenizerProvider,
+      onOpenCharacters: () =>
+          Navigator.of(context).pushNamed<CharacterCard>(NyxRoutes.characters),
+      onOpenStudio: () => _go(context, NyxRoutes.studio),
+      appearanceDefaults: shell.appearance.value,
+      onOpenImport: onImport,
+    ),
   );
 }

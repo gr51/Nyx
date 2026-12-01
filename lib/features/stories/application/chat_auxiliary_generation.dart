@@ -1,6 +1,8 @@
 // 协调单次辅助生成的保存屏障、授权检查、冻结输入、增量通知和取消生命周期。
 import 'dart:async';
 
+import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
+
 import '../domain/models/chat_auxiliary_generation_input.dart';
 import '../domain/models/chat_failure.dart';
 import '../domain/models/chat_generation_event.dart';
@@ -10,6 +12,7 @@ import '../domain/models/chat_message.dart';
 import '../domain/repositories/chat_generation_repository.dart';
 import '../domain/services/chat_generation_prompt_planner.dart';
 import '../domain/services/chat_generation_service.dart';
+import '../domain/services/chat_usage_purpose.dart';
 
 /// 只接受会话 owner 提供的类型化输入和授权回调，不持有会话或可调用的 RPC。
 final class ChatAuxiliaryGeneration {
@@ -80,7 +83,11 @@ final class ChatAuxiliaryGeneration {
   }
 
   /// 保留实际准备 Future，owner 可在撤销时提前结算 UI 并继续追踪在途读取。
-  Future<String> run({void Function(String)? onDelta}) async {
+  /// 请求在 [UsagePurpose.plugin] 用途下发出，用量账本据此归类。
+  Future<String> run({void Function(String)? onDelta}) =>
+      runWithUsagePurpose(UsagePurpose.plugin, () => _run(onDelta: onDelta));
+
+  Future<String> _run({void Function(String)? onDelta}) async {
     if (_started) throw const ChatFailure(ChatFailureKind.interrupted);
     _started = true;
     StreamSubscription<ChatGenerationSignal>? subscription;

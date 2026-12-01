@@ -54,6 +54,10 @@ class ChatMessageSourceScope extends InheritedWidget {
   static ChatMessageSourceScope? read(BuildContext context) =>
       context.getInheritedWidgetOfExactType<ChatMessageSourceScope>();
 
+  /// 当前会话人设的头像引用；没有会话、人设或头像时为 null。
+  static String? personaAvatarIdOf(BuildContext context) =>
+      maybeOf(context)?.readSession()?.persona?.avatarId;
+
   @override
   bool updateShouldNotify(ChatMessageSourceScope oldWidget) =>
       oldWidget.readSession != readSession;
@@ -660,7 +664,11 @@ class ChatDialogueMessage extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(1),
         child: isUser
-            ? PersonaAvatar(name: speakerLabel, size: 34)
+            ? PersonaAvatar(
+                name: speakerLabel,
+                size: 34,
+                avatarId: ChatMessageSourceScope.personaAvatarIdOf(context),
+              )
             : CharacterPortrait(
                 name: speakerLabel,
                 image: portrait,
