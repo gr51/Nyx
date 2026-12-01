@@ -57,6 +57,7 @@ import 'package:nyx/features/smart_import/presentation/view_models/smart_import_
 import 'package:nyx/features/smart_import/presentation/widgets/character_import_sheet.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_feedback.dart';
 import 'package:nyx/features/smart_import/presentation/widgets/smart_import_sheet.dart';
+import 'package:nyx/features/speech_input/presentation/widgets/speech_input_scope.dart';
 import 'package:nyx/features/storage_stats/domain/repositories/storage_stats_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_bookmark_repository.dart';
 import 'package:nyx/features/stories/data/repositories/local_chat_transfer_repository.dart';
@@ -593,7 +594,9 @@ class _NyxAppState extends State<NyxApp> {
                 controller: shell.customStyle,
                 child: BackgroundImageScope(
                   controller: shell.backgrounds,
-                  child: child ?? const SizedBox.shrink(),
+                  child: SpeechInputHost(
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
               ),
             ),

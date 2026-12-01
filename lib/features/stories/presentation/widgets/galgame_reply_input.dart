@@ -1,6 +1,7 @@
-// 提供舞台模式的回复输入，加载会话期间禁用编辑和提交。
+// 提供舞台模式的回复输入与语音输入，加载会话期间禁用编辑和提交。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
 
 class GalgameReplyInput extends StatelessWidget {
   const GalgameReplyInput({
@@ -142,6 +143,12 @@ class GalgameReplyInput extends StatelessWidget {
                 ),
               ),
             ],
+            TextFieldTapRegion(
+              child: SpeechInputButton(
+                controller: controller,
+                enabled: inputEnabled,
+              ),
+            ),
             const SizedBox(width: 4),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: controller,

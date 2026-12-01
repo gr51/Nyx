@@ -1,4 +1,4 @@
-// 渲染三种聊天输入区样式，承载草稿与快捷操作，按外观配置跳过玻璃模糊并遵循发送键设置。
+// 渲染三种聊天输入区样式，承载草稿、语音输入与快捷操作，按外观配置跳过玻璃模糊并遵循发送键设置。
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -9,6 +9,7 @@ import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
+import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
 
 import '../view_models/chat_input_state.dart';
 import 'chat_send_key_scope.dart';
@@ -288,6 +289,12 @@ class _ChatComposerState extends State<ChatComposer> {
                         expandButton,
                       ],
                       const PluginSlotHost(slot: PluginSlotId.composerTrailing),
+                      TextFieldTapRegion(
+                        child: SpeechInputButton(
+                          controller: widget.controller,
+                          enabled: inputEnabled,
+                        ),
+                      ),
                       const SizedBox(width: 4),
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: widget.controller,
