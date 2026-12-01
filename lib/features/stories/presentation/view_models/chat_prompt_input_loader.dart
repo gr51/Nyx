@@ -1,0 +1,563 @@
+// 为一次生成冻结并装配提示词输入：变量、记忆、表格、规则、插件注入与资源规划。
+part of 'chat_view_model.dart';
+
+final class _ChatPromptInputLoader {
+  _ChatPromptInputLoader(this.model);
+
+  final ChatViewModel model;
+
+  void _checkNativePromptSnapshot(ChatGenerationAttempt attempt) {
+    final used = model._nativePromptSnapshots[attempt];
+    if (used == null || used.isEmpty) return;
+    final active = model._nativePluginInjections?.call() ?? const [];
+    if (used.any(
+      (item) => !active.any((current) => identical(current, item)),
+    )) {
+      throw const ChatFailure(ChatFailureKind.interrupted);
+    }
+  }
+
+  ChatAssembledRequest _assembleNativeRequest({
+    required ChatSession session,
+    required ChatTurnPlan compiled,
+    required List<NyxPromptInjection> injections,
+    ChatPromptDryRun? dryRun,
+    ChatPromptVariables? promptVariables,
+    DepthNote? memoryNote,
+    MemoryRecallCandidates? recall,
+    String? extraSystemText,
+    List<DepthNote> extraNotes = const [],
+    List<ChatMessage> trailing = const [],
+    int? modelContextTokens,
+    SamplingParameters? sampling,
+    int defaultReplyTokens = 1024,
+    int? maxRequestBytes,
+    bool throwOnExceeded = true,
+    TextTokenCounter counter = const EstimatedTextTokenCounter(),
+    String imageModelId = '',
+  }) {
+    final sorted = injections.indexed.toList()
+      ..sort((a, b) {
+        final order = a.$2.order.compareTo(b.$2.order);
+        return order == 0 ? a.$1.compareTo(b.$1) : order;
+      });
+    List<ChatMessage> at(NyxPromptPosition position) => [
+      for (final (_, item) in sorted)
+        if (item.position == position)
+          ChatMessage(
+            role: ChatMessageRole.values.byName(item.role),
+            content: item.content,
+          ),
+    ];
+    final before = at(NyxPromptPosition.beforePrompt);
+    final after = at(NyxPromptPosition.afterPrompt);
+    final assembled = assembleBudgetedChatTurnRequest(
+      session: session,
+      compiled: compiled,
+      dryRun: dryRun,
+      promptVariables: promptVariables,
+      memoryNote: memoryNote,
+      recall: recall,
+      extraSystemText: extraSystemText,
+      extraNotes: extraNotes,
+      trailing: [...before, ...after, ...trailing],
+      modelContextTokens: modelContextTokens,
+      sampling: sampling,
+      defaultReplyTokens: defaultReplyTokens,
+      maxRequestBytes: maxRequestBytes,
+      throwOnExceeded: throwOnExceeded,
+      counter: counter,
+      imageModelId: imageModelId,
+    );
+    return ChatAssembledRequest(
+      messages: [
+        ...before,
+        ...assembled.messages.take(
+          assembled.messages.length -
+              before.length -
+              after.length -
+              trailing.length,
+        ),
+        ...after,
+        ...trailing,
+      ],
+      estimatedTokens: assembled.estimatedTokens,
+      contentTokens: assembled.contentTokens,
+      contentTokensExact: assembled.contentTokensExact,
+      keptHistoryMessages: assembled.keptHistoryMessages,
+      droppedHistoryMessages: assembled.droppedHistoryMessages,
+      droppedExampleBlocks: assembled.droppedExampleBlocks,
+      contextTokens: assembled.contextTokens,
+      budgetExceeded: assembled.budgetExceeded,
+    );
+  }
+
+  Future<
+    ({
+      ChatPromptVariables variables,
+      DepthNote? memoryNote,
+      MemoryRecallCandidates? recall,
+      String? extraSystemText,
+      List<DepthNote> extraNotes,
+      List<NyxPromptInjection> injections,
+    })
+  >
+  _loadPromptInputs(
+    ChatSession session,
+    ChatGenerationAttempt attempt, {
+    ChatPromptDryRun? dryRun,
+    required bool Function() isCurrent,
+    bool includeNativePlugins = true,
+  }) async {
+    // 在任何异步读取前冻结本轮使用的原生插件输入。
+    final native = includeNativePlugins && session.id == model.sessionId;
+    final nativePrompts = List<String>.unmodifiable(
+      native ? model._nativePluginPrompts?.call() ?? const [] : const [],
+    );
+    final nativeInjections = List<NyxPromptInjection>.unmodifiable(
+      native ? model._nativePluginInjections?.call() ?? const [] : const [],
+    );
+    if (native) {
+      model._nativePromptSnapshots[attempt] = nativeInjections;
+    }
+    final nativeVariables = VariableValues(
+      native ? model._nativePluginVariables?.call() ?? const {} : const {},
+    );
+    final memory = loadChatMemoryNote(model._memory, session.id);
+    final recall = loadChatMemoryRecall(
+      repository: model._memory,
+      indexer: model._memoryVectors,
+      session: session,
+      currentInput: attempt.text,
+    );
+    final shared = await model._variables.load(session);
+    final note = await memory;
+    List<TableDocument> tableDocuments = const [];
+    try {
+      tableDocuments = await model._tables?.listTables(session.id) ?? const [];
+    } on MissingPluginException {
+      // Unit tests and unsupported runtimes may not have a SQLite plugin.
+    } on SqliteStoreException {
+      // A local store failure must not prevent ordinary chat.
+    } on TableRepositoryException {
+      // Invalid, damaged or unavailable table data contributes nothing.
+    } on UnsupportedError {
+      // Unsupported storage contributes nothing.
+    } catch (_) {
+      // Repository-specific failures also degrade to an empty table set.
+    }
+    final tableMessages = session.messageStream;
+    final activeSwipesByMessageId = <String, int>{
+      for (final message in tableMessages.messages)
+        if (!message.hidden) message.id: message.swipeId,
+    };
+    // 新候选尚未加入消息流；重试和重 roll 不注入被替换回复的表格事实。
+    if (!attempt.isContinuation && attempt.retryId != null) {
+      for (final link in tableMessages.turnLinks) {
+        if (link.state.id == attempt.retryId) {
+          activeSwipesByMessageId.remove(link.assistantMessageId);
+        }
+      }
+    }
+    final tables = const TablePromptFormatter().format(
+      tableDocuments,
+      activeSwipesByMessageId: activeSwipesByMessageId,
+    );
+    var snapshot = ChatVariableView(
+      session,
+      shared,
+    ).snapshot(beforeTurnId: attempt.isContinuation ? null : attempt.retryId);
+    if (nativeVariables.entries.isNotEmpty) {
+      final address = VariableAddress.chat(session.id);
+      snapshot = VariableSnapshot.fromValues(
+        revision: snapshot.revision,
+        values: {
+          ...snapshot.values,
+          address: VariableValues({
+            ...?snapshot.values[address]?.entries,
+            ...nativeVariables.entries,
+          }),
+        },
+      );
+    }
+    ChatRuleEvaluation? ruleEvaluation;
+    final ruleRepository = model._rules;
+    final nativeCardRules = model._nativeCardRules;
+    if (isCurrent() && (ruleRepository != null || nativeCardRules != null)) {
+      try {
+        final stored = await ruleRepository?.loadPack(session.id);
+        if (isCurrent()) {
+          // 只有成功确认未配置会话规则时才读取卡片默认；卡片规则必须逐会话授权。
+          final pack = stored?.pack ?? await nativeCardRules?.call(session);
+          var cardRulesAuthorized = stored != null;
+          ChatPluginGrant? cardRuleGrant;
+          ChatSessionSettingsToken? cardRuleToken;
+          if (stored == null && pack != null && isCurrent()) {
+            cardRuleToken = model.captureSettings();
+            cardRulesAuthorized =
+                cardRuleToken != null &&
+                await (model._authorizeNativeCardRules?.call(session, pack) ??
+                    Future<bool>.value(false));
+            if (cardRulesAuthorized &&
+                model.isSettingsCurrent(cardRuleToken!)) {
+              final digest = sha256
+                  .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
+                  .toString();
+              cardRuleGrant = ChatPluginGrant(
+                id: 'nyx-card-rules',
+                digest: digest,
+                capabilities: const {'ui.render'},
+              );
+            } else {
+              cardRulesAuthorized = false;
+            }
+          }
+          bool cardRuleAuthorizationCurrent() =>
+              cardRulesAuthorized &&
+              (cardRuleGrant == null ||
+                  (cardRuleToken != null &&
+                      model.isPluginGrantActive(cardRuleToken, cardRuleGrant)));
+          if (pack != null && cardRuleAuthorizationCurrent() && isCurrent()) {
+            final targetTurn = attempt.retryId == null
+                ? null
+                : session.turns
+                      .where((turn) => turn.id == attempt.retryId)
+                      .firstOrNull;
+            ruleEvaluation = ChatRuleEvaluation.beforeSend(
+              pack: pack,
+              session: session,
+              snapshot: snapshot,
+              text: attempt.text,
+              swipeIndex: targetTurn?.selectedReply ?? 0,
+              isAuthorized: stored != null
+                  ? null
+                  : cardRuleAuthorizationCurrent,
+            );
+          }
+        }
+      } on MissingPluginException {
+        // Missing sqflite in tests degrades to ordinary prompt assembly.
+      } on SqliteStoreException {
+        // A local store failure must not prevent ordinary chat.
+      } on UnsupportedError {
+        // Unsupported storage contributes nothing.
+      } catch (_) {
+        // Invalid or unavailable rule data is ignored for this attempt.
+      }
+    }
+    attempt.nativeRules = ruleEvaluation;
+    return (
+      variables: ChatPromptVariables(
+        snapshot:
+            ruleEvaluation?.promptSnapshot(snapshot, session.id) ?? snapshot,
+        sessionId: session.id,
+        characterId: session.promptCharacter.id,
+        context: dryRun?.macros ?? session.macros,
+      ),
+      memoryNote: note,
+      recall: await recall,
+      injections: nativeInjections,
+      extraSystemText: _systemPromptContributions(
+        tables,
+        ruleEvaluation,
+        nativePrompts,
+      ),
+      extraNotes: [
+        ...tables.depthNotes,
+        ...?ruleEvaluation?.depthNotes,
+        for (final injection in nativeInjections)
+          if (injection.position == NyxPromptPosition.inChat)
+            (
+              depth: injection.depth,
+              order: injection.order,
+              role: PromptRole.values.byName(injection.role),
+              text: injection.content,
+            ),
+      ],
+    );
+  }
+
+  String? _systemPromptContributions(
+    TablePromptContribution tables,
+    ChatRuleEvaluation? rules,
+    List<String> nativePrompts,
+  ) {
+    final before = rules?.systemText(RulePromptPosition.beforeSystem);
+    final after = rules?.systemText(RulePromptPosition.afterSystem);
+    final contributions = [
+      if (before != null && before.trim().isNotEmpty) before,
+      if (tables.systemText.trim().isNotEmpty) tables.systemText,
+      if (after != null && after.trim().isNotEmpty) after,
+      ...nativePrompts.where((text) => text.trim().isNotEmpty),
+    ];
+    return contributions.isEmpty ? null : contributions.join('\n');
+  }
+
+  Future<ChatTurnPlan> _compileResources(
+    ChatSession session,
+    ChatGenerationAttempt attempt,
+    ChatTurn? previous, {
+    ChatPromptDryRun? dryRun,
+    required ChatPromptVariables promptVariables,
+    bool includeUserInput = true,
+    WorldbookTokenizer? tokenizer,
+  }) async {
+    final compile = await _prepareResourceCompiler(
+      session,
+      attempt,
+      previous,
+      dryRun: dryRun,
+      promptVariables: promptVariables,
+      includeUserInput: includeUserInput,
+    );
+    return compile(tokenizer);
+  }
+
+  /// 冻结本轮历史、资源目录和计时起点，每个候选只替换精确分词器。
+  Future<Future<ChatTurnPlan> Function(WorldbookTokenizer?)>
+  _prepareResourceCompiler(
+    ChatSession session,
+    ChatGenerationAttempt attempt,
+    ChatTurn? previous, {
+    ChatPromptDryRun? dryRun,
+    required ChatPromptVariables promptVariables,
+    required bool includeUserInput,
+  }) async {
+    final messageBoundary = ChatTurn(
+      id: previous?.id ?? '__pending-resources__',
+      userText: attempt.text,
+    );
+    final history = session.historyFor(
+      messageBoundary,
+      variables: promptVariables.macros,
+      templateVariables: promptVariables.template,
+    );
+    if (attempt.images.isNotEmpty && history.isNotEmpty) {
+      final last = history.last;
+      history[history.length - 1] = ChatMessage(
+        role: last.role,
+        content: last.content,
+        images: attempt.images,
+      );
+    }
+    final messages = includeUserInput
+        ? history
+        : history.take(history.length - 1).toList(growable: false);
+    if (attempt.assistantOnly && messages.isEmpty) {
+      throw const ChatFailure(ChatFailureKind.request);
+    }
+    final messageCount = messages.length;
+    var seed = messageCount;
+    for (final unit in session.id.codeUnits) {
+      seed = (seed * 31 + unit) & 0x7fffffff;
+    }
+    final selection = session.resources;
+    final pins = (attempt.isRetry || attempt.isContinuation)
+        ? previous?.resourcePins ?? const []
+        : null;
+    Future<ChatTurnPlan> plain(WorldbookTokenizer? _) async =>
+        ChatTurnPlan.plain(messages);
+    if (pins != null && pins.isEmpty) return plain;
+    final timing =
+        session.worldbookTiming?.forTurn(
+          attempt.isContinuation ? null : attempt.retryId,
+        ) ??
+        const WorldbookTimingState.empty();
+    final worldbookSettings = session.worldbookSettings.effective;
+    final macros = dryRun?.macros ?? session.macros;
+    ResourceCatalogSnapshot catalog;
+    try {
+      if (model.resources == null) {
+        if (selection.presetMode == ChatPresetMode.selected ||
+            selection.worldbookIds.isNotEmpty ||
+            selection.regexRuleIds.isNotEmpty ||
+            (pins?.isNotEmpty ?? false)) {
+          throw const ChatResourceCompileException(
+            ChatResourceCompileFailureKind.missing,
+            'Resource catalog unavailable',
+          );
+        }
+        return plain;
+      }
+      // Project only the preset this attempt resolves. A retry without a
+      // preset pin must not fall back to the shared default; the planner still
+      // validates every pin and revision after this detached projection.
+      final presetId = pins != null
+          ? pins.where((pin) => pin.kind == ResourceKind.preset).firstOrNull?.id
+          : selection.presetMode == ChatPresetMode.selected
+          ? selection.presetId
+          : null;
+      catalog = await model.resources!.loadForCharacter(
+        characterId: session.promptCharacter.id,
+        presetId: presetId,
+        useDefaultPreset:
+            pins == null && selection.presetMode == ChatPresetMode.inherit,
+        generationMode: attempt.promptMode,
+      );
+    } on ChatResourceCompileException {
+      rethrow;
+    } catch (_) {
+      throw const ChatResourceCompileException(
+        ChatResourceCompileFailureKind.missing,
+        'Resource catalog unavailable',
+      );
+    }
+    return (tokenizer) => model._planner.plan(
+      catalog: catalog,
+      selection: selection,
+      messages: messages,
+      retryPins: pins,
+      generationMode: attempt.promptMode,
+      rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
+      hasCurrentUserMessage: includeUserInput,
+      character: session.promptCharacter,
+      timing: timing,
+      messageCount: messageCount,
+      worldbookSettings: worldbookSettings,
+      random: dryRun?.worldbookRandom ?? Random(seed),
+      macros: macros,
+      promptVariables: promptVariables,
+      tokenizer: tokenizer,
+    );
+  }
+
+  ChatPromptPreviewRequest? capturePromptPreview() {
+    if (!model.canPreviewPrompt) return null;
+    final live = model.currentSession!;
+    final detached = ChatSession.fromSnapshot(live.snapshot())
+      ..persona = live.persona;
+    final retry = model.retryableTurn;
+    final previous =
+        retry != null &&
+            live.restoredTurnId == retry.id &&
+            live.draft.trim() == retry.userText.trim()
+        ? detached.turns.last
+        : null;
+    return ChatPromptPreviewRequest(
+      session: detached,
+      settings: model.captureSettings()!,
+      epoch: ++model._previewEpoch,
+      generationEpoch: model._generationEpoch,
+      images: model.draftImages,
+      draftRevision: live.draftRevision,
+      previous: previous,
+    );
+  }
+
+  bool isPromptPreviewCurrent(ChatPromptPreviewRequest request) =>
+      model.isSettingsCurrent(request.settings) &&
+      request.epoch == model._previewEpoch &&
+      request.generationEpoch == model._generationEpoch &&
+      model.canPreviewPrompt &&
+      model.currentSession!.revision == request.session.revision &&
+      model.currentSession!.draftRevision == request.draftRevision &&
+      model.currentSession!.persona == request.session.persona &&
+      model.draft == request.session.draft;
+
+  void cancelPromptPreview(ChatPromptPreviewRequest request) {
+    if (!model._disposed && request.epoch == model._previewEpoch)
+      model._previewEpoch++;
+  }
+
+  /// 立即废弃旧预览；宿主也会在页面构建时替换，因此延后通知监听者。
+  void invalidateNativePluginInputs() {
+    if (model._disposed) return;
+    model._previewEpoch++;
+    scheduleMicrotask(model._notify);
+  }
+
+  Future<ChatPromptPreview?> previewCurrentRequest(
+    ChatPromptPreviewRequest request,
+  ) async {
+    if (!isPromptPreviewCurrent(request)) return null;
+    final session = request.session;
+    final attempt = ChatGenerationAttempt(
+      session: session,
+      images: request.images,
+      text: request.previous?.userText ?? session.draft.trim(),
+      retryId: request.previous?.id,
+      mode: request.previous == null
+          ? ChatGenerationMode.send
+          : ChatGenerationMode.retry,
+    );
+    final inputs = await _loadPromptInputs(
+      session,
+      attempt,
+      dryRun: request.dryRun,
+      isCurrent: () => isPromptPreviewCurrent(request),
+    );
+    if (!isPromptPreviewCurrent(request)) return null;
+    // 只读解析与生成相同的候选，仅用于真实分词，不写回轮询游标。
+    WorldbookTokenizer? contentTokenizer;
+    var imageModelId = '';
+    try {
+      final configuration = await model._modelSelection.loadConfiguration();
+      if (!isPromptPreviewCurrent(request)) return null;
+      final allocation = model._modelSelection.allocate(
+        configuration,
+        session: session,
+        target: request.previous?.routing?.target,
+        retry: request.previous?.routing,
+      );
+      contentTokenizer =
+          allocation?.plan.candidates.firstOrNull?.worldbookTokenizer;
+      imageModelId =
+          allocation?.plan.candidates.firstOrNull?.connection.modelId ?? '';
+    } on Object {
+      // 读取失败时预览仍以保守估算给出统计。
+    }
+    if (!isPromptPreviewCurrent(request)) return null;
+    final compiled = await _compileResources(
+      session,
+      attempt,
+      request.previous,
+      dryRun: request.dryRun,
+      promptVariables: inputs.variables,
+      tokenizer: contentTokenizer,
+    );
+    if (!isPromptPreviewCurrent(request)) return null;
+    final baseSampling = model._modelSelection.resolveSampling(
+      compiled.preset?.sampling,
+    );
+    final previewSampling =
+        request.previous?.sampling ??
+        (request.previous == null
+            ? session.samplingOverrides.apply(baseSampling)
+            : baseSampling);
+    final contextBudgetReader = model._connections;
+    int? modelContextTokens;
+    if (compiled.preset?.contextTokens == null &&
+        contextBudgetReader is ModelContextBudgetReader) {
+      try {
+        modelContextTokens = await contextBudgetReader.loadContextTokens();
+      } on ModelConfigurationFailure {
+        // The read-only preview remains available with the limits it knows.
+      }
+      if (!isPromptPreviewCurrent(request)) return null;
+    }
+    final assembled = _assembleNativeRequest(
+      session: session,
+      compiled: compiled,
+      dryRun: request.dryRun,
+      promptVariables: inputs.variables,
+      memoryNote: inputs.memoryNote,
+      recall: inputs.recall,
+      extraSystemText: inputs.extraSystemText,
+      extraNotes: inputs.extraNotes,
+      injections: inputs.injections,
+      modelContextTokens: modelContextTokens,
+      sampling: previewSampling,
+      defaultReplyTokens: model._defaultMaxTokens,
+      maxRequestBytes: model._maxRequestBytes,
+      throwOnExceeded: false,
+      counter: chatTokenCounter(contentTokenizer),
+      imageModelId: imageModelId,
+    );
+    final result = ChatPromptPreview.fromMessages(
+      assembled.messages,
+      isRetry: request.previous != null,
+      assembled: assembled,
+    );
+    return isPromptPreviewCurrent(request) ? result : null;
+  }
+}

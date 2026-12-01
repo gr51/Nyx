@@ -133,6 +133,10 @@ import '../services/chat_table_extraction_source.dart';
 import '../services/chat_auto_summary_scheduler.dart';
 
 part 'chat_card_generation_authorization.dart';
+part 'chat_prompt_input_loader.dart';
+part 'chat_message_editor.dart';
+part 'chat_session_settings_controller.dart';
+part 'chat_generation_flow.dart';
 part 'chat_plugin_generation_policy.dart';
 
 /// 输入控制器只订阅草稿值；不暴露可写通知器，也不转发其他会话通知。
@@ -281,12 +285,93 @@ final class ChatViewModel extends ChangeNotifier
   StreamSubscription<TableChangeEvent>? _tableChanges;
   String? _tableSessionId;
   late final ChatVariableScope _variables;
+  late final _promptInputs = _ChatPromptInputLoader(this);
   late final ChatSessionCatalog _catalog;
   late final ChatSessionPersistence _persistence;
   late final Future<void> ready;
   ChatGenerationAttempt? _attempt;
   static const _impersonationPreviewInterval = Duration(milliseconds: 33);
   Timer? _impersonationPreviewTimer;
+  late final _generation = _ChatGenerationFlow(this);
+  late final _messageEditor = _ChatMessageEditor(this);
+  late final _settings = _ChatSessionSettingsController(this);
+
+  void stop() => _generation.stop();
+
+  Future<bool> setGroup(
+    ChatSessionSettingsToken token,
+    ChatGroup? value, {
+    required ChatGroup? expected,
+  }) => _settings.setGroup(token, value, expected: expected);
+
+  Future<bool> selectGroupSpeaker(String id) =>
+      _settings.selectGroupSpeaker(id);
+
+  Future<bool> setSessionNote(
+    ChatSessionSettingsToken token,
+    ChatSessionNote value, {
+    ChatSessionNote? expected,
+  }) => _settings.setSessionNote(token, value, expected: expected);
+
+  Future<bool> setCharacterOverrides(
+    ChatSessionSettingsToken token,
+    ChatCharacterOverrides value, {
+    required ChatCharacterOverrides expected,
+  }) => _settings.setCharacterOverrides(token, value, expected: expected);
+
+  Future<bool> setSamplingOverrides(
+    ChatSessionSettingsToken token,
+    ChatSamplingOverrides value, {
+    required ChatSamplingOverrides expected,
+  }) => _settings.setSamplingOverrides(token, value, expected: expected);
+
+  bool setWorldbookSettings(
+    ChatSessionSettingsToken token,
+    ChatWorldbookSettings value,
+  ) => _settings.setWorldbookSettings(token, value);
+
+  bool selectOpening(ChatSessionSettingsToken token, int index) =>
+      _settings.selectOpening(token, index);
+
+  bool setResources(
+    ChatSessionSettingsToken token,
+    ChatResourceSelection value,
+  ) => _settings.setResources(token, value);
+
+  bool setPersona(ChatSessionSettingsToken token, String? personaId) =>
+      _settings.setPersona(token, personaId);
+
+  bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) =>
+      _settings.setModelTarget(token, target);
+
+  bool get canChangeAppearance => _settings.canChangeAppearance;
+
+  Future<bool> setAppearance(
+    ChatSessionSettingsToken token,
+    ChatAppearanceOverrides? overrides,
+  ) => _settings.setAppearance(token, overrides);
+
+  bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
+      _settings.canGenerateMemorySummary(token);
+
+  MemorySummaryOperation? startMemorySummary(
+    ChatSessionSettingsToken token, {
+    bool background = false,
+  }) => _settings.startMemorySummary(token, background: background);
+
+  Future<bool> setPluginGrants(
+    ChatSessionSettingsToken token,
+    Iterable<ChatPluginGrant> values, {
+    bool nativeCardRuleAuthorization = false,
+  }) => _settings.setPluginGrants(
+    token,
+    values,
+    nativeCardRuleAuthorization: nativeCardRuleAuthorization,
+  );
+
+  Future<bool> retrySave([String? id]) => _settings.retrySave(id);
+
+  Future<bool> flush() => _settings.flush();
   ChatAuxiliaryGeneration? _pluginGeneration;
   late final _pluginGenerationPolicy = _ChatPluginGenerationPolicyOwner(this);
   Future<String>? _pluginGenerationWork;
@@ -466,127 +551,7 @@ final class ChatViewModel extends ChangeNotifier
   );
 
   /// 无群聊时以当前会话角色为首位建立成员快照，不重建已有消息流。
-  Future<bool> setGroup(
-    ChatSessionSettingsToken token,
-    ChatGroup? value, {
-    required ChatGroup? expected,
-  }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel) return false;
-    final session = currentSession!;
-    if (session.group != expected) return false;
-    _savingSessionSettings = true;
-    try {
-      session.group = value;
-      session.pendingGroupSpeaker = null;
-      _changed(session);
-      final saved = _trackWrite(_persistence.save(session));
-      _notify();
-      return await saved && isSettingsCurrent(token);
-    } finally {
-      _savingSessionSettings = false;
-      _notify();
-    }
-  }
-
-  Future<bool> selectGroupSpeaker(String id) {
-    final token = captureSettings();
-    final group = currentSession?.group;
-    final member = group?.member(id);
-    if (token == null || group == null || member?.canSpeak != true) {
-      return Future.value(false);
-    }
-    return setGroup(token, group.withManualSpeaker(id), expected: group);
-  }
-
-  Future<bool> setSessionNote(
-    ChatSessionSettingsToken token,
-    ChatSessionNote value, {
-    ChatSessionNote? expected,
-  }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) {
-      return false;
-    }
-    final session = currentSession!;
-    if (expected != null && session.sessionNote != expected) return false;
-    _savingSessionSettings = true;
-    try {
-      if (session.sessionNote != value) {
-        session.sessionNote = value;
-        _changed(session);
-      }
-      final saved = _trackWrite(_persistence.save(session));
-      _notify();
-      return await saved && isSettingsCurrent(token);
-    } finally {
-      _savingSessionSettings = false;
-      _notify();
-    }
-  }
-
-  Future<bool> setCharacterOverrides(
-    ChatSessionSettingsToken token,
-    ChatCharacterOverrides value, {
-    required ChatCharacterOverrides expected,
-  }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.isValid) {
-      return false;
-    }
-    final session = currentSession!;
-    if (session.characterOverrides != expected) return false;
-    _savingSessionSettings = true;
-    try {
-      if (session.characterOverrides != value) {
-        session.characterOverrides = value;
-        _changed(session);
-      }
-      final saved = _trackWrite(_persistence.save(session));
-      _notify();
-      return await saved && isSettingsCurrent(token);
-    } finally {
-      _savingSessionSettings = false;
-      _notify();
-    }
-  }
-
-  Future<bool> setSamplingOverrides(
-    ChatSessionSettingsToken token,
-    ChatSamplingOverrides value, {
-    required ChatSamplingOverrides expected,
-  }) async {
-    if (!isSettingsCurrent(token) || !canChangeModel || !value.valid) {
-      return false;
-    }
-    final session = currentSession!;
-    if (session.samplingOverrides != expected) return false;
-    _savingSessionSettings = true;
-    try {
-      if (session.samplingOverrides != value) {
-        session.samplingOverrides = value;
-        _changed(session);
-      }
-      final saved = _trackWrite(_persistence.save(session));
-      _notify();
-      return await saved && isSettingsCurrent(token);
-    } finally {
-      _savingSessionSettings = false;
-      _notify();
-    }
-  }
-
   bool get canChangeResources => canChangeModel;
-
-  bool setWorldbookSettings(
-    ChatSessionSettingsToken token,
-    ChatWorldbookSettings value,
-  ) {
-    if (!isSettingsCurrent(token) || !canChangeResources) return false;
-    final session = currentSession!;
-    if (session.worldbookSettings == value) return true;
-    session.worldbookSettings = value;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
 
   bool canManageSession(String id) =>
       !_disposed &&
@@ -639,334 +604,47 @@ final class ChatViewModel extends ChangeNotifier
 
   bool get canEditMessages => canChangeModel;
 
-  ChatMessageRecord? _messageRecordFor(
-    ChatSession session,
-    ChatMessagePart part,
-    ChatTurn? turn,
-  ) {
-    final stream = session.messageStream;
-    if (part == ChatMessagePart.opening) return stream.opening;
-    final link = stream.turnLinks
-        .where((link) => link.state.id == turn?.id)
-        .firstOrNull;
-    if (link == null) return null;
-    final id = part == ChatMessagePart.user
-        ? link.userMessageId
-        : link.assistantMessageId;
-    return id == null ? null : stream.messageAt(stream.indexOfId(id));
-  }
+  ChatMessageTarget? captureMessage(ChatMessagePart part, [String? turnId]) =>
+      _messageEditor.captureMessage(part, turnId);
 
-  ChatMessageTarget? captureMessage(ChatMessagePart part, [String? turnId]) {
-    final token = captureSettings();
-    if (token == null || !canChangeModel) return null;
-    final session = currentSession!;
-    ChatTurn? selected;
-    if (part != ChatMessagePart.opening) {
-      for (final turn in session.turns) {
-        if (turn.id == turnId) selected = turn;
-      }
-      if (selected == null || selected.status == ChatTurnStatus.generating) {
-        return null;
-      }
-    }
-    final visibility = switch (part) {
-      ChatMessagePart.opening => session.openingVisibility,
-      ChatMessagePart.user => selected!.userVisibility,
-      ChatMessagePart.assistant => selected!.assistantVisibility,
-    };
-    final original = switch (part) {
-      ChatMessagePart.opening => session.opening,
-      ChatMessagePart.user => selected!.userText,
-      ChatMessagePart.assistant => selected!.assistantText,
-    };
-    if (visibility == ChatMessageVisibility.deleted ||
-        (part == ChatMessagePart.opening && original.isEmpty)) {
-      return null;
-    }
-    final record = _messageRecordFor(session, part, selected);
-    if (record == null) return null;
-    return ChatMessageTarget(
-      session: token,
-      generation: _generationEpoch,
-      part: part,
-      visibility: visibility,
-      original: original,
-      record: record,
-      turn: selected,
-    );
-  }
-
-  bool isMessageCurrent(ChatMessageTarget target) {
-    if (!isSettingsCurrent(target.session) ||
-        !canChangeModel ||
-        target.generation != _generationEpoch) {
-      return false;
-    }
-    final current = captureMessage(target.part, target.turn?.id);
-    if (current == null ||
-        target.record == null ||
-        !identical(current.record, target.record) ||
-        current.visibility != target.visibility ||
-        current.original != target.original) {
-      return false;
-    }
-    if (target.part == ChatMessagePart.opening) {
-      return current.turn == null && target.turn == null;
-    }
-    return current.turn != null &&
-        target.turn != null &&
-        current.turn!.id == target.turn!.id;
-  }
+  bool isMessageCurrent(ChatMessageTarget target) =>
+      _messageEditor.isMessageCurrent(target);
 
   bool setMessageVisibility(
     ChatMessageTarget target,
     ChatMessageVisibility value,
-  ) {
-    if (!isMessageCurrent(target)) return false;
-    if (target.visibility == value) return true;
-    final session = currentSession!;
-    if (target.part == ChatMessagePart.opening) {
-      session.openingVisibility = value;
-      if (value == ChatMessageVisibility.deleted) session.opening = '';
-    } else {
-      final turnId = target.turn!.id;
-      final index = session.turns.indexWhere((t) => t.id == turnId);
-      if (index < 0) return false;
-      // 按捕获的稳定消息身份改写，回合身份保持不变。
-      session.replaceMessageStream(
-        session.messageStream.withMessageVisibility(target.record!.id, value),
-      );
-      if (value == ChatMessageVisibility.deleted) {
-        if (session.restoredTurnId == turnId) session.restoredTurnId = null;
-        if (index == session.turns.length - 1) session.failure = null;
-      }
-    }
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
+  ) => _messageEditor.setMessageVisibility(target, value);
 
   /// Applies captured targets together with one session revision and save.
   Future<bool> applyBatchVisibility(
     List<ChatMessageTarget> targets,
     ChatMessageVisibility visibility,
-  ) async {
-    if (!canChangeModel || targets.isEmpty) return false;
-    final session = currentSession!;
-    if (targets.any(
-      (target) =>
-          !isSettingsCurrent(target.session) ||
-          target.generation != _generationEpoch ||
-          target.session.sessionId != session.id ||
-          !isMessageCurrent(target),
-    )) {
-      return false;
-    }
-    final result = applyChatBatchVisibility(
-      session: session,
-      targets: [
-        for (final target in targets)
-          ChatBatchVisibilityTarget(part: target.part, turnId: target.turn?.id),
-      ],
-      visibility: visibility,
-    );
-    session.openingVisibility = result.openingVisibility;
-    session.opening = result.opening;
-    // 只把批处理确实改动的消息按 messageId 写回消息流。
-    final stream = session.messageStream;
-    var next = stream;
-    for (final link in stream.turnLinks) {
-      final turn = result.turns.firstWhere((item) => item.id == link.state.id);
-      final userId = link.userMessageId;
-      if (userId != null && turn.userVisibility != link.state.userVisibility) {
-        next = next.withMessageVisibility(userId, turn.userVisibility);
-      }
-      if (turn.assistantVisibility != link.state.assistantVisibility) {
-        next = next.withMessageVisibility(
-          link.assistantMessageId,
-          turn.assistantVisibility,
-        );
-      }
-    }
-    if (!identical(next, stream)) session.replaceMessageStream(next);
-    if (visibility == ChatMessageVisibility.deleted) {
-      if (targets.any((target) => target.turn?.id == session.restoredTurnId)) {
-        session.restoredTurnId = null;
-      }
-      if (session.turns.isNotEmpty &&
-          session.turns.last.status != ChatTurnStatus.generating) {
-        session.failure = session.turns.last.failure;
-      }
-    }
-    _changed(session);
-    final saved = _trackWrite(_persistence.save(session));
-    _notify();
-    return saved;
-  }
+  ) => _messageEditor.applyBatchVisibility(targets, visibility);
 
-  ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) {
-    if (!canEditMessages || captureMessage(part, turnId) == null) return null;
-    final session = currentSession!;
-    ChatTurn? selected;
-    if (part != ChatMessagePart.opening) {
-      for (final turn in session.turns) {
-        if (turn.id == turnId) selected = turn;
-      }
-      if (selected == null || selected.status == ChatTurnStatus.generating) {
-        return null;
-      }
-    }
-    final text = switch (part) {
-      ChatMessagePart.opening => session.opening,
-      ChatMessagePart.user => selected!.userText,
-      ChatMessagePart.assistant => selected!.assistantText,
-    };
-    if (text.trim().isEmpty) return null;
-    final record = _messageRecordFor(session, part, selected);
-    if (record == null) return null;
-    return ChatMessageEdit(
-      settings: captureSettings()!,
-      generation: _generationEpoch,
-      part: part,
-      original: text,
-      record: record,
-      turn: selected,
-    );
-  }
-
-  bool _editIsCurrent(ChatMessageEdit edit) {
-    if (!isSettingsCurrent(edit.settings) ||
-        edit.generation != _generationEpoch ||
-        busy) {
-      return false;
-    }
-    final session = currentSession!;
-    if (edit.record == null ||
-        !identical(
-          _messageRecordFor(session, edit.part, edit.turn),
-          edit.record,
-        )) {
-      return false;
-    }
-    if (edit.part == ChatMessagePart.opening) {
-      return session.openingVisibility != ChatMessageVisibility.deleted &&
-          session.opening == edit.original;
-    }
-    final captured = edit.turn;
-    final current = session.turns
-        .where((turn) => turn.id == captured?.id)
-        .firstOrNull;
-    if (captured == null || current == null) return false;
-    // 回合只是可重建投影；目标消息记录未变时，不以投影对象引用判定过期。
-    if (edit.part == ChatMessagePart.user) {
-      return current.userText == edit.original &&
-          current.userVisibility == captured.userVisibility &&
-          current.userVisibility != ChatMessageVisibility.deleted;
-    }
-    return current.assistantText == edit.original &&
-        current.assistantVisibility == captured.assistantVisibility &&
-        current.assistantVisibility != ChatMessageVisibility.deleted &&
-        current.assistantCandidateIds[current.selectedReply] ==
-            captured.assistantCandidateIds[captured.selectedReply];
-  }
+  ChatMessageEdit? captureMessageEdit(ChatMessagePart part, [String? turnId]) =>
+      _messageEditor.captureMessageEdit(part, turnId);
 
   Future<ChatMessageEditResult> saveMessageEdit(
     ChatMessageEdit edit,
     String text,
-  ) async {
-    if (!canEditMessages || !_editIsCurrent(edit)) {
-      return ChatMessageEditResult.stale;
-    }
-    if (!ChatMessageLimits.accepts(edit.part, text)) {
-      return ChatMessageEditResult.invalid;
-    }
-    if (text == edit.original) return ChatMessageEditResult.unchanged;
-    final session = currentSession!;
-    final selection = session.resources;
-    _editingMessage = true;
-    _notify();
-    try {
-      final String rewritten;
-      try {
-        rewritten = await rewriteChatMessageEdit(
-          text: text,
-          part: edit.part,
-          ruleIds: selection.regexRuleIds,
-          resources: resources,
-          matcher: _regexMatcher,
-          macros: session.macros,
-        );
-      } catch (_) {
-        return ChatMessageEditResult.regexFailed;
-      }
-      if (!_editIsCurrent(edit) || session.resources != selection) {
-        return ChatMessageEditResult.stale;
-      }
-      if (!ChatMessageLimits.accepts(edit.part, rewritten)) {
-        return ChatMessageEditResult.invalid;
-      }
-      if (rewritten == edit.original) return ChatMessageEditResult.unchanged;
-      if (edit.part == ChatMessagePart.opening) {
-        session.opening = rewritten;
-      } else {
-        final record = edit.record!;
-        session.replaceMessageStream(
-          session.messageStream.withMessageText(
-            record.id,
-            rewritten,
-            candidateId: edit.part == ChatMessagePart.assistant
-                ? record.candidateIds[record.swipeId]
-                : null,
-          ),
-        );
-        if (edit.part == ChatMessagePart.user &&
-            session.restoredTurnId == edit.turn!.id) {
-          session.restoredTurnId = null;
-        }
-      }
-      session.changed(DateTime.now().toUtc());
-      final saved = await _trackWrite(_persistence.save(session));
-      return saved
-          ? ChatMessageEditResult.saved
-          : ChatMessageEditResult.saveFailed;
-    } finally {
-      _editingMessage = false;
-      _notify();
-    }
-  }
+  ) => _messageEditor.saveMessageEdit(edit, text);
+
+  bool canSelectReply(String turnId) => _messageEditor.canSelectReply(turnId);
+
+  bool selectReply(String turnId, int index) =>
+      _messageEditor.selectReply(turnId, index);
+
+  bool canDeleteReply(ChatMessageTarget target) =>
+      _messageEditor.canDeleteReply(target);
+
+  bool deleteReply(ChatMessageTarget target) =>
+      _messageEditor.deleteReply(target);
 
   bool get canChangeOpening =>
       canChangeModel &&
       currentSession!.messageStream.turnLinks.isEmpty &&
       currentSession!.openingVisibility != ChatMessageVisibility.deleted &&
       currentSession!.openingChoices.length > 1;
-
-  bool selectOpening(ChatSessionSettingsToken token, int index) {
-    if (!isSettingsCurrent(token) || !canChangeOpening) return false;
-    final session = currentSession!;
-    final previous = session.opening;
-    final previousIndex = session.openingIndex;
-    if (!session.selectOpening(index)) return false;
-    if (session.opening == previous && session.openingIndex == previousIndex) {
-      return true;
-    }
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
-
-  bool setResources(
-    ChatSessionSettingsToken token,
-    ChatResourceSelection value,
-  ) {
-    if (!isSettingsCurrent(token) || !canChangeResources) return false;
-    final session = currentSession!;
-    if (session.resources == value) return true;
-    session.resources = value;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
 
   Future<Map<String, Object?>> readVariableScope(NyxVariableScope scope) async {
     final session = currentSession;
@@ -2013,7 +1691,7 @@ final class ChatViewModel extends ChangeNotifier
       isAuthorized: current,
       flush: () async =>
           session.dirty ? await _saveStable(session) : !session.saveFailed,
-      prepare: () => _prepareAuxiliaryGeneration(
+      prepare: () => _generation._prepareAuxiliaryGeneration(
         session,
         revision: expectedRevision,
         input: input,
@@ -2150,7 +1828,7 @@ final class ChatViewModel extends ChangeNotifier
         if (session.dirty && !await _saveStable(session)) return false;
         return !session.dirty && !session.saveFailed;
       },
-      prepare: () => _prepareAuxiliaryGeneration(
+      prepare: () => _generation._prepareAuxiliaryGeneration(
         session,
         revision: revision,
         input: authorization._input,
@@ -2215,76 +1893,7 @@ final class ChatViewModel extends ChangeNotifier
     return true;
   }
 
-  Future<bool> setPluginGrants(
-    ChatSessionSettingsToken token,
-    Iterable<ChatPluginGrant> values, {
-    bool nativeCardRuleAuthorization = false,
-  }) async {
-    final next = ChatPluginGrant.validated(values);
-    final liveSession = currentSession;
-    final cardRuleGrants = next.where((grant) => grant.id == 'nyx-card-rules');
-    final otherGrantsUnchanged =
-        liveSession != null &&
-        listEquals(
-          liveSession.pluginGrants
-              .where((grant) => grant.id != 'nyx-card-rules')
-              .toList(),
-          next.where((grant) => grant.id != 'nyx-card-rules').toList(),
-        );
-    final cardRuleApproval =
-        nativeCardRuleAuthorization &&
-        _attempt != null &&
-        identical(_attempt!.session, liveSession) &&
-        liveSession != null &&
-        otherGrantsUnchanged &&
-        cardRuleGrants.length == 1 &&
-        cardRuleGrants.single.capabilities.length == 1 &&
-        cardRuleGrants.single.capabilities.contains('card.rules') &&
-        (!liveSession.pluginGrants.any(
-              (grant) => grant.id == 'nyx-card-rules',
-            ) ||
-            liveSession.pluginGrants
-                    .where((grant) => grant.id == 'nyx-card-rules')
-                    .single ==
-                cardRuleGrants.single);
-    if (!isSettingsCurrent(token) || (!canChangeResources && !cardRuleApproval))
-      return false;
-    final session = currentSession!;
-    final previous = session.pluginGrants;
-    if (listEquals(previous, next)) return !session.saveFailed;
-    final completion = Completer<bool>();
-    _pluginGrantSaves[session.id] = completion.future;
-    session.pluginGrants = next;
-    _changed(session);
-    var saved = false;
-    try {
-      saved = await _trackWrite(_persistence.save(session));
-      if (!saved) {
-        session.pluginGrants = previous;
-        session.changed(DateTime.now().toUtc());
-      }
-    } finally {
-      _pluginGrantSaves.remove(session.id);
-      completion.complete(saved);
-      if (saved && session.dirty && !_disposed) {
-        _persistence.checkpoint(session);
-      }
-      _notify();
-    }
-    return saved && isSettingsCurrent(token);
-  }
-
   /// Chooses who the user is in this conversation; null follows the default.
-  bool setPersona(ChatSessionSettingsToken token, String? personaId) {
-    if (!isSettingsCurrent(token) || !canChangeModel) return false;
-    final session = currentSession!;
-    if (session.personaId == personaId) return true;
-    session.personaId = personaId;
-    _personas.apply([session]);
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
 
   /// Picks up personas edited elsewhere, such as in the workshop.
   Future<void> refreshPersonas() async {
@@ -2298,39 +1907,6 @@ final class ChatViewModel extends ChangeNotifier
     }
     _personas.apply(sessions);
     _notify();
-  }
-
-  bool setModelTarget(ChatSessionSettingsToken token, ModelTarget? target) {
-    if (!isSettingsCurrent(token) || !canChangeModel) return false;
-    final session = currentSession!;
-    if (session.modelTarget == target) return true;
-    session.modelTarget = target;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
-
-  bool get canChangeAppearance =>
-      !_committingCardScript &&
-      (_nativeMessageWriteSession == null ||
-          !identical(currentSession, _nativeMessageWriteSession)) &&
-      captureSettings() != null &&
-      !_writesFrozen &&
-      !_retiredAfterRestore &&
-      !_acceptanceSaves.containsKey(sessionId);
-
-  Future<bool> setAppearance(
-    ChatSessionSettingsToken token,
-    ChatAppearanceOverrides? overrides,
-  ) async {
-    // Never suspend an entire override snapshot across a send-acceptance save.
-    if (!isSettingsCurrent(token) || !canChangeAppearance) return false;
-    final session = currentSession!;
-    if (session.appearanceOverrides == overrides) return true;
-    session.appearanceOverrides = overrides;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
   }
 
   ChatSession? get currentSession => _catalog.current;
@@ -2452,7 +2028,8 @@ final class ChatViewModel extends ChangeNotifier
     _settingsEpoch++;
     final pluginStopped = _cancelPluginGeneration();
     final cardStopped = _cancelCardGeneration();
-    if (_cancelMemorySummary() || pluginStopped || cardStopped) _notify();
+    if (_settings._cancelMemorySummary() || pluginStopped || cardStopped)
+      _notify();
     // An unreadable persona library does not hide the conversations; it is
     // reported when the user sends.
     await Future.wait([_catalog.load(), _personas.refresh()]);
@@ -2525,61 +2102,6 @@ final class ChatViewModel extends ChangeNotifier
     return task;
   }
 
-  bool canGenerateMemorySummary(ChatSessionSettingsToken token) =>
-      _memory != null &&
-      isSettingsCurrent(token) &&
-      canChangeModel &&
-      !autoSummary.running;
-
-  /// [background] 的自动摘要只在消息流变化时失效，输入草稿不打断它。
-  MemorySummaryOperation? startMemorySummary(
-    ChatSessionSettingsToken token, {
-    bool background = false,
-  }) {
-    if (_memorySummary != null || !canGenerateMemorySummary(token)) return null;
-    final memory = _memory!;
-    final session = currentSession!;
-    final revision = session.revision;
-    final stream = session.messageStream;
-    final attempt = ChatMemorySummary(session);
-    bool current() =>
-        identical(_memorySummary?.attempt, attempt) &&
-        isSettingsCurrent(token) &&
-        identical(currentSession, session) &&
-        (background
-            ? identical(session.messageStream, stream)
-            : session.revision == revision) &&
-        !busy;
-    _memorySummary = (attempt: attempt, isCurrent: current);
-    final result = attempt.generate(
-      memory: memory,
-      connections: _connections,
-      generation: _runner.repository,
-      resources: resources,
-      defaultReplyTokens: _defaultMaxTokens,
-      maxRequestBytes: _maxRequestBytes,
-      isCurrent: current,
-      tokenizerProvider: _tokenizerProvider,
-    );
-    // 生成失败只交给记忆页；备份等待它退出，不能把失败当作会话写入错误。
-    late final Future<void> tracked;
-    tracked = result
-        .then<void>((_) {}, onError: (Object _) {})
-        .whenComplete(() => _generationTasks.remove(tracked));
-    _generationTasks.add(tracked);
-    return MemorySummaryOperation(
-      result: result,
-      cancel: () {
-        if (identical(_memorySummary?.attempt, attempt)) _cancelMemorySummary();
-      },
-      saveEntries: (entries) async {
-        if (!current()) return false;
-        await _trackWrite(memory.saveEntries(token.sessionId, entries));
-        return true;
-      },
-    );
-  }
-
   /// 翻译所选消息，译文作为 assistant 消息插在原文之后；无可译内容时返回 null。
   ({ChatMessageTranslation job, Future<bool> done})? translateMessages(
     Iterable<String> recordIds,
@@ -2632,243 +2154,27 @@ final class ChatViewModel extends ChangeNotifier
     return (job: job, done: done);
   }
 
-  bool _cancelMemorySummary() {
-    final summary = _memorySummary;
-    if (summary == null) return false;
-    _memorySummary = null;
-    summary.attempt.cancel();
-    return true;
-  }
-
   bool get canPreviewPrompt =>
       canChangeModel &&
       !personasUnavailable &&
       (draft.trim().isNotEmpty || draftImages.isNotEmpty);
 
-  ChatPromptPreviewRequest? capturePromptPreview() {
-    if (!canPreviewPrompt) return null;
-    final live = currentSession!;
-    final detached = ChatSession.fromSnapshot(live.snapshot())
-      ..persona = live.persona;
-    final retry = retryableTurn;
-    final previous =
-        retry != null &&
-            live.restoredTurnId == retry.id &&
-            live.draft.trim() == retry.userText.trim()
-        ? detached.turns.last
-        : null;
-    return ChatPromptPreviewRequest(
-      session: detached,
-      settings: captureSettings()!,
-      epoch: ++_previewEpoch,
-      generationEpoch: _generationEpoch,
-      images: draftImages,
-      draftRevision: live.draftRevision,
-      previous: previous,
-    );
-  }
+  ChatPromptPreviewRequest? capturePromptPreview() =>
+      _promptInputs.capturePromptPreview();
 
   bool isPromptPreviewCurrent(ChatPromptPreviewRequest request) =>
-      isSettingsCurrent(request.settings) &&
-      request.epoch == _previewEpoch &&
-      request.generationEpoch == _generationEpoch &&
-      canPreviewPrompt &&
-      currentSession!.revision == request.session.revision &&
-      currentSession!.draftRevision == request.draftRevision &&
-      currentSession!.persona == request.session.persona &&
-      draft == request.session.draft;
+      _promptInputs.isPromptPreviewCurrent(request);
 
-  void cancelPromptPreview(ChatPromptPreviewRequest request) {
-    if (!_disposed && request.epoch == _previewEpoch) _previewEpoch++;
-  }
+  void cancelPromptPreview(ChatPromptPreviewRequest request) =>
+      _promptInputs.cancelPromptPreview(request);
 
   /// 立即废弃旧预览；宿主也会在页面构建时替换，因此延后通知监听者。
-  void invalidateNativePluginInputs() {
-    if (_disposed) return;
-    _previewEpoch++;
-    scheduleMicrotask(_notify);
-  }
-
-  void _checkNativePromptSnapshot(ChatGenerationAttempt attempt) {
-    final used = _nativePromptSnapshots[attempt];
-    if (used == null || used.isEmpty) return;
-    final active = _nativePluginInjections?.call() ?? const [];
-    if (used.any(
-      (item) => !active.any((current) => identical(current, item)),
-    )) {
-      throw const ChatFailure(ChatFailureKind.interrupted);
-    }
-  }
+  void invalidateNativePluginInputs() =>
+      _promptInputs.invalidateNativePluginInputs();
 
   Future<ChatPromptPreview?> previewCurrentRequest(
     ChatPromptPreviewRequest request,
-  ) async {
-    if (!isPromptPreviewCurrent(request)) return null;
-    final session = request.session;
-    final attempt = ChatGenerationAttempt(
-      session: session,
-      images: request.images,
-      text: request.previous?.userText ?? session.draft.trim(),
-      retryId: request.previous?.id,
-      mode: request.previous == null
-          ? ChatGenerationMode.send
-          : ChatGenerationMode.retry,
-    );
-    final inputs = await _loadPromptInputs(
-      session,
-      attempt,
-      dryRun: request.dryRun,
-      isCurrent: () => isPromptPreviewCurrent(request),
-    );
-    if (!isPromptPreviewCurrent(request)) return null;
-    // 只读解析与生成相同的候选，仅用于真实分词，不写回轮询游标。
-    WorldbookTokenizer? contentTokenizer;
-    var imageModelId = '';
-    try {
-      final configuration = await _modelSelection.loadConfiguration();
-      if (!isPromptPreviewCurrent(request)) return null;
-      final allocation = _modelSelection.allocate(
-        configuration,
-        session: session,
-        target: request.previous?.routing?.target,
-        retry: request.previous?.routing,
-      );
-      contentTokenizer =
-          allocation?.plan.candidates.firstOrNull?.worldbookTokenizer;
-      imageModelId =
-          allocation?.plan.candidates.firstOrNull?.connection.modelId ?? '';
-    } on Object {
-      // 读取失败时预览仍以保守估算给出统计。
-    }
-    if (!isPromptPreviewCurrent(request)) return null;
-    final compiled = await _compileResources(
-      session,
-      attempt,
-      request.previous,
-      dryRun: request.dryRun,
-      promptVariables: inputs.variables,
-      tokenizer: contentTokenizer,
-    );
-    if (!isPromptPreviewCurrent(request)) return null;
-    final baseSampling = _modelSelection.resolveSampling(
-      compiled.preset?.sampling,
-    );
-    final previewSampling =
-        request.previous?.sampling ??
-        (request.previous == null
-            ? session.samplingOverrides.apply(baseSampling)
-            : baseSampling);
-    final contextBudgetReader = _connections;
-    int? modelContextTokens;
-    if (compiled.preset?.contextTokens == null &&
-        contextBudgetReader is ModelContextBudgetReader) {
-      try {
-        modelContextTokens = await contextBudgetReader.loadContextTokens();
-      } on ModelConfigurationFailure {
-        // The read-only preview remains available with the limits it knows.
-      }
-      if (!isPromptPreviewCurrent(request)) return null;
-    }
-    final assembled = _assembleNativeRequest(
-      session: session,
-      compiled: compiled,
-      dryRun: request.dryRun,
-      promptVariables: inputs.variables,
-      memoryNote: inputs.memoryNote,
-      recall: inputs.recall,
-      extraSystemText: inputs.extraSystemText,
-      extraNotes: inputs.extraNotes,
-      injections: inputs.injections,
-      modelContextTokens: modelContextTokens,
-      sampling: previewSampling,
-      defaultReplyTokens: _defaultMaxTokens,
-      maxRequestBytes: _maxRequestBytes,
-      throwOnExceeded: false,
-      counter: chatTokenCounter(contentTokenizer),
-      imageModelId: imageModelId,
-    );
-    final result = ChatPromptPreview.fromMessages(
-      assembled.messages,
-      isRetry: request.previous != null,
-      assembled: assembled,
-    );
-    return isPromptPreviewCurrent(request) ? result : null;
-  }
-
-  ChatAssembledRequest _assembleNativeRequest({
-    required ChatSession session,
-    required ChatTurnPlan compiled,
-    required List<NyxPromptInjection> injections,
-    ChatPromptDryRun? dryRun,
-    ChatPromptVariables? promptVariables,
-    DepthNote? memoryNote,
-    MemoryRecallCandidates? recall,
-    String? extraSystemText,
-    List<DepthNote> extraNotes = const [],
-    List<ChatMessage> trailing = const [],
-    int? modelContextTokens,
-    SamplingParameters? sampling,
-    int defaultReplyTokens = 1024,
-    int? maxRequestBytes,
-    bool throwOnExceeded = true,
-    TextTokenCounter counter = const EstimatedTextTokenCounter(),
-    String imageModelId = '',
-  }) {
-    final sorted = injections.indexed.toList()
-      ..sort((a, b) {
-        final order = a.$2.order.compareTo(b.$2.order);
-        return order == 0 ? a.$1.compareTo(b.$1) : order;
-      });
-    List<ChatMessage> at(NyxPromptPosition position) => [
-      for (final (_, item) in sorted)
-        if (item.position == position)
-          ChatMessage(
-            role: ChatMessageRole.values.byName(item.role),
-            content: item.content,
-          ),
-    ];
-    final before = at(NyxPromptPosition.beforePrompt);
-    final after = at(NyxPromptPosition.afterPrompt);
-    final assembled = assembleBudgetedChatTurnRequest(
-      session: session,
-      compiled: compiled,
-      dryRun: dryRun,
-      promptVariables: promptVariables,
-      memoryNote: memoryNote,
-      recall: recall,
-      extraSystemText: extraSystemText,
-      extraNotes: extraNotes,
-      trailing: [...before, ...after, ...trailing],
-      modelContextTokens: modelContextTokens,
-      sampling: sampling,
-      defaultReplyTokens: defaultReplyTokens,
-      maxRequestBytes: maxRequestBytes,
-      throwOnExceeded: throwOnExceeded,
-      counter: counter,
-      imageModelId: imageModelId,
-    );
-    return ChatAssembledRequest(
-      messages: [
-        ...before,
-        ...assembled.messages.take(
-          assembled.messages.length -
-              before.length -
-              after.length -
-              trailing.length,
-        ),
-        ...after,
-        ...trailing,
-      ],
-      estimatedTokens: assembled.estimatedTokens,
-      contentTokens: assembled.contentTokens,
-      contentTokensExact: assembled.contentTokensExact,
-      keptHistoryMessages: assembled.keptHistoryMessages,
-      droppedHistoryMessages: assembled.droppedHistoryMessages,
-      droppedExampleBlocks: assembled.droppedExampleBlocks,
-      contextTokens: assembled.contextTokens,
-      budgetExceeded: assembled.budgetExceeded,
-    );
-  }
+  ) => _promptInputs.previewCurrentRequest(request);
 
   VariableSnapshot? readActiveVariableSnapshot(String chatId) {
     final token = captureSettings();
@@ -2930,211 +2236,11 @@ final class ChatViewModel extends ChangeNotifier
     if (refreshed) _notify();
   }
 
-  Future<
-    ({
-      ChatPromptVariables variables,
-      DepthNote? memoryNote,
-      MemoryRecallCandidates? recall,
-      String? extraSystemText,
-      List<DepthNote> extraNotes,
-      List<NyxPromptInjection> injections,
-    })
-  >
-  _loadPromptInputs(
-    ChatSession session,
-    ChatGenerationAttempt attempt, {
-    ChatPromptDryRun? dryRun,
-    required bool Function() isCurrent,
-    bool includeNativePlugins = true,
-  }) async {
-    // 在任何异步读取前冻结本轮使用的原生插件输入。
-    final native = includeNativePlugins && session.id == sessionId;
-    final nativePrompts = List<String>.unmodifiable(
-      native ? _nativePluginPrompts?.call() ?? const [] : const [],
-    );
-    final nativeInjections = List<NyxPromptInjection>.unmodifiable(
-      native ? _nativePluginInjections?.call() ?? const [] : const [],
-    );
-    if (native) {
-      _nativePromptSnapshots[attempt] = nativeInjections;
-    }
-    final nativeVariables = VariableValues(
-      native ? _nativePluginVariables?.call() ?? const {} : const {},
-    );
-    final memory = loadChatMemoryNote(_memory, session.id);
-    final recall = loadChatMemoryRecall(
-      repository: _memory,
-      indexer: _memoryVectors,
-      session: session,
-      currentInput: attempt.text,
-    );
-    final shared = await _variables.load(session);
-    final note = await memory;
-    List<TableDocument> tableDocuments = const [];
-    try {
-      tableDocuments = await _tables?.listTables(session.id) ?? const [];
-    } on MissingPluginException {
-      // Unit tests and unsupported runtimes may not have a SQLite plugin.
-    } on SqliteStoreException {
-      // A local store failure must not prevent ordinary chat.
-    } on TableRepositoryException {
-      // Invalid, damaged or unavailable table data contributes nothing.
-    } on UnsupportedError {
-      // Unsupported storage contributes nothing.
-    } catch (_) {
-      // Repository-specific failures also degrade to an empty table set.
-    }
-    final tableMessages = session.messageStream;
-    final activeSwipesByMessageId = <String, int>{
-      for (final message in tableMessages.messages)
-        if (!message.hidden) message.id: message.swipeId,
-    };
-    // 新候选尚未加入消息流；重试和重 roll 不注入被替换回复的表格事实。
-    if (!attempt.isContinuation && attempt.retryId != null) {
-      for (final link in tableMessages.turnLinks) {
-        if (link.state.id == attempt.retryId) {
-          activeSwipesByMessageId.remove(link.assistantMessageId);
-        }
-      }
-    }
-    final tables = const TablePromptFormatter().format(
-      tableDocuments,
-      activeSwipesByMessageId: activeSwipesByMessageId,
-    );
-    var snapshot = ChatVariableView(
-      session,
-      shared,
-    ).snapshot(beforeTurnId: attempt.isContinuation ? null : attempt.retryId);
-    if (nativeVariables.entries.isNotEmpty) {
-      final address = VariableAddress.chat(session.id);
-      snapshot = VariableSnapshot.fromValues(
-        revision: snapshot.revision,
-        values: {
-          ...snapshot.values,
-          address: VariableValues({
-            ...?snapshot.values[address]?.entries,
-            ...nativeVariables.entries,
-          }),
-        },
-      );
-    }
-    ChatRuleEvaluation? ruleEvaluation;
-    final ruleRepository = _rules;
-    final nativeCardRules = _nativeCardRules;
-    if (isCurrent() && (ruleRepository != null || nativeCardRules != null)) {
-      try {
-        final stored = await ruleRepository?.loadPack(session.id);
-        if (isCurrent()) {
-          // 只有成功确认未配置会话规则时才读取卡片默认；卡片规则必须逐会话授权。
-          final pack = stored?.pack ?? await nativeCardRules?.call(session);
-          var cardRulesAuthorized = stored != null;
-          ChatPluginGrant? cardRuleGrant;
-          ChatSessionSettingsToken? cardRuleToken;
-          if (stored == null && pack != null && isCurrent()) {
-            cardRuleToken = captureSettings();
-            cardRulesAuthorized =
-                cardRuleToken != null &&
-                await (_authorizeNativeCardRules?.call(session, pack) ??
-                    Future<bool>.value(false));
-            if (cardRulesAuthorized && isSettingsCurrent(cardRuleToken!)) {
-              final digest = sha256
-                  .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
-                  .toString();
-              cardRuleGrant = ChatPluginGrant(
-                id: 'nyx-card-rules',
-                digest: digest,
-                capabilities: const {'ui.render'},
-              );
-            } else {
-              cardRulesAuthorized = false;
-            }
-          }
-          bool cardRuleAuthorizationCurrent() =>
-              cardRulesAuthorized &&
-              (cardRuleGrant == null ||
-                  (cardRuleToken != null &&
-                      isPluginGrantActive(cardRuleToken, cardRuleGrant)));
-          if (pack != null && cardRuleAuthorizationCurrent() && isCurrent()) {
-            final targetTurn = attempt.retryId == null
-                ? null
-                : session.turns
-                      .where((turn) => turn.id == attempt.retryId)
-                      .firstOrNull;
-            ruleEvaluation = ChatRuleEvaluation.beforeSend(
-              pack: pack,
-              session: session,
-              snapshot: snapshot,
-              text: attempt.text,
-              swipeIndex: targetTurn?.selectedReply ?? 0,
-              isAuthorized: stored != null
-                  ? null
-                  : cardRuleAuthorizationCurrent,
-            );
-          }
-        }
-      } on MissingPluginException {
-        // Missing sqflite in tests degrades to ordinary prompt assembly.
-      } on SqliteStoreException {
-        // A local store failure must not prevent ordinary chat.
-      } on UnsupportedError {
-        // Unsupported storage contributes nothing.
-      } catch (_) {
-        // Invalid or unavailable rule data is ignored for this attempt.
-      }
-    }
-    attempt.nativeRules = ruleEvaluation;
-    return (
-      variables: ChatPromptVariables(
-        snapshot:
-            ruleEvaluation?.promptSnapshot(snapshot, session.id) ?? snapshot,
-        sessionId: session.id,
-        characterId: session.promptCharacter.id,
-        context: dryRun?.macros ?? session.macros,
-      ),
-      memoryNote: note,
-      recall: await recall,
-      injections: nativeInjections,
-      extraSystemText: _systemPromptContributions(
-        tables,
-        ruleEvaluation,
-        nativePrompts,
-      ),
-      extraNotes: [
-        ...tables.depthNotes,
-        ...?ruleEvaluation?.depthNotes,
-        for (final injection in nativeInjections)
-          if (injection.position == NyxPromptPosition.inChat)
-            (
-              depth: injection.depth,
-              order: injection.order,
-              role: PromptRole.values.byName(injection.role),
-              text: injection.content,
-            ),
-      ],
-    );
-  }
-
-  String? _systemPromptContributions(
-    TablePromptContribution tables,
-    ChatRuleEvaluation? rules,
-    List<String> nativePrompts,
-  ) {
-    final before = rules?.systemText(RulePromptPosition.beforeSystem);
-    final after = rules?.systemText(RulePromptPosition.afterSystem);
-    final contributions = [
-      if (before != null && before.trim().isNotEmpty) before,
-      if (tables.systemText.trim().isNotEmpty) tables.systemText,
-      if (after != null && after.trim().isNotEmpty) after,
-      ...nativePrompts.where((text) => text.trim().isNotEmpty),
-    ];
-    return contributions.isEmpty ? null : contributions.join('\n');
-  }
-
   void _notify({bool draftOnly = false}) {
     if (_disposed) return;
     final summary = _memorySummary;
     if (summary != null && !summary.isCurrent()) {
-      _cancelMemorySummary();
+      _settings._cancelMemorySummary();
       draftOnly = false;
     }
     final plugin = _pluginGeneration;
@@ -3377,7 +2483,7 @@ final class ChatViewModel extends ChangeNotifier
     }
     _settingsEpoch++;
     final previous = currentSession;
-    _stop(notify: false);
+    _generation._stop(notify: false);
     if (previous != null) unawaited(_saveStable(previous));
     _catalog.current = next;
     _notify();
@@ -3523,7 +2629,7 @@ final class ChatViewModel extends ChangeNotifier
   }) {
     _settingsEpoch++;
     final previous = currentSession;
-    _stop(notify: false);
+    _generation._stop(notify: false);
     if (previous != null) unawaited(_saveStable(previous));
     final next = prepared ?? _catalog.create(selected, publish: false);
     // 越界序号（角色在选择后被改短）保留默认开场白。
@@ -3589,7 +2695,7 @@ final class ChatViewModel extends ChangeNotifier
         text.trim() == retry.userText.trim()) {
       return retryLast();
     }
-    return _start(session, text.trim(), null, images: draftImages);
+    return _generation._start(session, text.trim(), null, images: draftImages);
   }
 
   /// Atomically starts a card-owned user turn with one generation attempt.
@@ -3624,7 +2730,7 @@ final class ChatViewModel extends ChangeNotifier
       final user = stream.messages[index];
       if (user.hidden || user.mes.trim().isEmpty) continue;
       if (user.role == ChatMessageRole.user) {
-        return _start(session, user.mes, null, existingUser: user);
+        return _generation._start(session, user.mes, null, existingUser: user);
       }
       break;
     }
@@ -3633,7 +2739,7 @@ final class ChatViewModel extends ChangeNotifier
     )) {
       return false;
     }
-    return _start(session, '', null, assistantOnly: true);
+    return _generation._start(session, '', null, assistantOnly: true);
   }
 
   bool sendWithCurrentResources() {
@@ -3643,7 +2749,7 @@ final class ChatViewModel extends ChangeNotifier
     final text = hasDraft ? typed : retryableTurn?.userText;
     if (text == null) return false;
     // 复用已保存用户消息时附件随记录历史发送；新草稿才带上待发图片。
-    return _start(
+    return _generation._start(
       currentSession!,
       text,
       null,
@@ -3656,7 +2762,7 @@ final class ChatViewModel extends ChangeNotifier
     if (!canSend || turn == null) {
       return false;
     }
-    return _start(
+    return _generation._start(
       currentSession!,
       turn.userText,
       turn,
@@ -3687,7 +2793,7 @@ final class ChatViewModel extends ChangeNotifier
       return false;
     }
     final turn = currentSession!.turns.last;
-    return _start(
+    return _generation._start(
       currentSession!,
       turn.userText,
       turn,
@@ -3699,7 +2805,7 @@ final class ChatViewModel extends ChangeNotifier
     if (!canContinueLast) return false;
     final session = currentSession!;
     final turn = session.turns.last;
-    return _start(
+    return _generation._start(
       session,
       turn.userText,
       turn,
@@ -3709,7 +2815,7 @@ final class ChatViewModel extends ChangeNotifier
 
   bool impersonate() {
     if (!canImpersonate) return false;
-    return _start(
+    return _generation._start(
       currentSession!,
       _impersonationPrompt(currentSession!),
       null,
@@ -3728,967 +2834,12 @@ final class ChatViewModel extends ChangeNotifier
     ].join('\n');
   }
 
-  bool canSelectReply(String turnId) {
-    final current = currentSession;
-    final stream = current?.messageStream;
-    if (!canSend ||
-        !canChangeModel ||
-        current == null ||
-        stream == null ||
-        stream.turnLinks.isEmpty) {
-      return false;
-    }
-    final link = stream.turnLinks.last;
-    if (link.state.id != turnId) return false;
-    final turn = stream.projectTurns().last;
-    return turn.replies.length > 1 &&
-        turn.assistantVisibility != ChatMessageVisibility.deleted &&
-        turn.status != ChatTurnStatus.generating;
-  }
-
-  bool selectReply(String turnId, int index) {
-    if (!canSelectReply(turnId)) {
-      return false;
-    }
-    final session = currentSession!;
-    final stream = session.messageStream;
-    final linkIndex = stream.turnLinks.indexWhere(
-      (link) => link.state.id == turnId,
-    );
-    if (linkIndex < 0 || linkIndex != stream.turnLinks.length - 1) {
-      return false;
-    }
-    final link = stream.turnLinks[linkIndex];
-    final previous = stream.projectTurns()[linkIndex];
-    if (index < 0 ||
-        index >= previous.replies.length ||
-        index == previous.selectedReply) {
-      return false;
-    }
-    final messageIndex = stream.indexOfId(link.assistantMessageId);
-    final message = stream.messageAt(messageIndex);
-    final selectedMessage = message?.selectSwipe(index);
-    if (message == null || selectedMessage == null) return false;
-    final selected = previous.selectReply(index);
-    session.replaceMessageStream(
-      stream.copyWith(
-        messages: [
-          for (final item in stream.messages)
-            item.id == selectedMessage.id ? selectedMessage : item,
-        ],
-        turnLinks: [
-          for (var i = 0; i < stream.turnLinks.length; i++)
-            if (i == linkIndex)
-              ChatTurnLink(
-                state: selected,
-                userMessageId: link.userMessageId,
-                assistantMessageId: link.assistantMessageId,
-              )
-            else
-              stream.turnLinks[i],
-        ],
-      ),
-    );
-    // Selection is now the source of the generation banner, including an
-    // error left by an empty alternative that was discarded after failing.
-    session.failure = selected.failure;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
-
-  bool canDeleteReply(ChatMessageTarget target) =>
-      isMessageCurrent(target) &&
-      target.part == ChatMessagePart.assistant &&
-      target.turn != null &&
-      canSelectReply(target.turn!.id);
-
-  bool deleteReply(ChatMessageTarget target) {
-    if (!canDeleteReply(target)) {
-      return false;
-    }
-    final session = currentSession!;
-    session.replaceMessageStream(
-      session.messageStream.removeSelectedReply(target.turn!.id),
-    );
-    session.failure = session.messageStream.projectTurns().last.failure;
-    _changed(session, immediate: true);
-    _notify();
-    return true;
-  }
-
-  bool _start(
-    ChatSession session,
-    String text,
-    ChatTurn? target, {
-    ChatGenerationMode mode = ChatGenerationMode.send,
-    List<ChatImageAttachment> images = const [],
-    ChatMessageRecord? existingUser,
-    bool assistantOnly = false,
-  }) {
-    if (_disposed || _writesFrozen || _retiredAfterRestore) {
-      return false;
-    }
-    _selectionEpoch++;
-    _generationEpoch++;
-    final attempt = ChatGenerationAttempt(
-      session: session,
-      text: text,
-      retryId: target?.id,
-      mode: mode,
-      images: images,
-      existingUser: existingUser,
-      assistantOnly:
-          assistantOnly ||
-          (target != null &&
-              session.messageStream.turnLinks.lastOrNull?.userMessageId ==
-                  null),
-      continuationPrefix: mode == ChatGenerationMode.continueReply
-          ? target!.assistantText
-          : '',
-    );
-    _attempt = attempt; // Synchronous: no double taps before load/save awaits.
-    if (!attempt.isImpersonation && session.failure != null) {
-      session.failure = null;
-      _changed(session);
-    }
-    _notify();
-    final task = _loadAndGenerate(attempt, target);
-    late final Future<void> tracked;
-    tracked = task.whenComplete(() => _generationTasks.remove(tracked));
-    _generationTasks.add(tracked);
-    return true;
-  }
-
   bool _current(ChatGenerationAttempt attempt) =>
       !_disposed &&
       !_writesFrozen &&
       !_retiredAfterRestore &&
       identical(_attempt, attempt) &&
       identical(currentSession, attempt.session);
-
-  bool _commitImpersonationDraft(
-    ChatGenerationAttempt attempt, {
-    bool persist = true,
-  }) {
-    final session = attempt.session;
-    if (_disposed ||
-        !identical(_attempt, attempt) ||
-        !identical(currentSession, session) ||
-        session.draftRevision != attempt.draftRevision) {
-      return false;
-    }
-    final candidate = attempt.takePendingCandidate();
-    if (candidate == null) return false;
-    session.draft = candidate;
-    session.draftRevision++;
-    attempt.draftRevision = session.draftRevision;
-    session.restoredTurnId = null;
-    if (persist) {
-      _changed(session);
-    } else {
-      session.changed(DateTime.now().toUtc());
-    }
-    return true;
-  }
-
-  void _publishImpersonationPreview(ChatGenerationAttempt attempt) {
-    if (_impersonationPreviewTimer != null ||
-        !_commitImpersonationDraft(attempt)) {
-      return;
-    }
-    // 首批立即显示；窗口内只积累，窗口结束时发布最新完整草稿。
-    _impersonationPreviewTimer = Timer(_impersonationPreviewInterval, () {
-      _impersonationPreviewTimer = null;
-      _publishImpersonationPreview(attempt);
-    });
-    _notify();
-  }
-
-  void _settleImpersonationDraft({bool persist = true}) {
-    final attempt = _attempt;
-    if (attempt == null || !attempt.isImpersonation) return;
-    _impersonationPreviewTimer?.cancel();
-    _impersonationPreviewTimer = null;
-    // 收尾由调用者统一通知，避免监听器在撤销本轮前重入。
-    _commitImpersonationDraft(attempt, persist: persist);
-  }
-
-  Future<void> _loadAndGenerate(
-    ChatGenerationAttempt attempt,
-    ChatTurn? previous,
-  ) async {
-    try {
-      // A stopped pending save still owns its tentative routing allocation.
-      final earlierSave = _acceptanceSaves[attempt.session.id];
-      if (earlierSave != null) await earlierSave;
-      if (!_current(attempt)) return;
-      if (previous != null &&
-          (attempt.session.turns.isEmpty ||
-              attempt.session.turns.last.id != previous.id ||
-              attempt.session.turns.last.selectedReply !=
-                  previous.selectedReply)) {
-        // A rollback can also restore a different candidate under the same turn ID.
-        _attempt = null;
-        _notify();
-        return;
-      }
-      final configuration = await _modelSelection.loadConfiguration();
-      if (!_current(attempt)) return;
-      final session = attempt.session;
-      // Send as who the user is now, not as who they were when this opened.
-      final personasRead = await _personas.refresh();
-      if (!_current(attempt)) return;
-      if (!personasRead) {
-        _fail(
-          attempt,
-          ChatFailureKind.personaUnavailable,
-          ChatTurnStatus.failed,
-        );
-        return;
-      }
-      _personas.apply(sessions);
-      final allocation = _modelSelection.allocate(
-        configuration,
-        session: session,
-        target: (attempt.isRetry || attempt.isContinuation)
-            ? previous?.routing?.target
-            : null,
-        retry: (attempt.isRetry || attempt.isContinuation)
-            ? previous?.routing
-            : null,
-      );
-      if (allocation == null) {
-        _fail(attempt, ChatFailureKind.notConfigured, ChatTurnStatus.failed);
-        return;
-      }
-      await _groupSpeakers.prepare(attempt, previous, configuration);
-      if (!_current(attempt)) return;
-      final inputs = await _loadPromptInputs(
-        session,
-        attempt,
-        isCurrent: () => _current(attempt),
-      );
-      if (!_current(attempt)) return;
-      final compile = await _prepareResourceCompiler(
-        session,
-        attempt,
-        previous,
-        promptVariables: inputs.variables,
-        // 卡片已保存的楼层已在规范消息流中，无需再次添加到请求末尾。
-        includeUserInput:
-            attempt.existingUser == null && !attempt.assistantOnly,
-      );
-      if (!_current(attempt)) return;
-      final primary = allocation.plan.candidates.first;
-      final primaryTokenizer = primary.worldbookTokenizer;
-      final compiled = await compile(primaryTokenizer);
-      if (!_current(attempt)) return;
-
-      Future<List<ChatMessage>> assemble(
-        ChatTurnPlan plan,
-        WorldbookTokenizer? tokenizer, {
-        String? imageModelId,
-      }) async {
-        final hasImages = plan.messages.any((m) => m.images.isNotEmpty);
-        final assembled = _assembleNativeRequest(
-          session: session,
-          compiled: plan,
-          imageModelId: imageModelId ?? primary.connection.modelId,
-          throwOnExceeded: !hasImages,
-          promptVariables: inputs.variables,
-          memoryNote: inputs.memoryNote,
-          recall: inputs.recall,
-          extraSystemText: inputs.extraSystemText,
-          extraNotes: inputs.extraNotes,
-          injections: inputs.injections,
-          modelContextTokens: configuration.contextTokens,
-          sampling: attempt.sampling,
-          defaultReplyTokens: _defaultMaxTokens,
-          maxRequestBytes: _maxRequestBytes,
-          counter: chatTokenCounter(tokenizer),
-          trailing: attempt.isContinuation
-              ? [
-                  const ChatMessage(
-                    role: ChatMessageRole.system,
-                    content: 'Continue the assistant reply from the unfinished prefix. Add only its continuation.',
-                  ),
-                  ChatMessage(
-                    role: ChatMessageRole.assistant,
-                    content: attempt.continuationPrefix,
-                  ),
-                ]
-              : const [],
-        );
-        if (!hasImages) return assembled.messages;
-        final reserved = attempt.sampling.omitMaxTokens
-            ? 0
-            : attempt.sampling.maxTokens ?? _defaultMaxTokens;
-        if (assembled.contextTokens != null &&
-            assembled.estimatedTokens + reserved > assembled.contextTokens!) {
-          throw ChatRequestBudgetExceeded(assembled);
-        }
-        // 压缩与整包字节判定由传输实现在发送前完成；这里只需确认词元预算。
-        return assembled.messages;
-      }
-
-      attempt.prepareMessages = (candidate) async {
-        if (!_current(attempt)) {
-          throw const ChatFailure(ChatFailureKind.interrupted);
-        }
-        _checkNativePromptSnapshot(attempt);
-        if (identical(candidate, primary)) return attempt.messages;
-        final tokenizer = candidate.worldbookTokenizer;
-        try {
-          final plan = identical(tokenizer, primaryTokenizer)
-              ? compiled
-              : await compile(tokenizer);
-          if (!_current(attempt)) {
-            throw const ChatFailure(ChatFailureKind.interrupted);
-          }
-          _checkNativePromptSnapshot(attempt);
-          final messages = await assemble(
-            plan,
-            tokenizer,
-            imageModelId: candidate.connection.modelId,
-          );
-          attempt.rules = plan.rules;
-          final timing = attempt.allocatedWorldbookTiming;
-          if (timing != null) {
-            final checkpoint = WorldbookTimingCheckpoint(
-              turnId: timing.turnId,
-              before: timing.before,
-              after: plan.timing,
-            );
-            attempt.allocatedWorldbookTiming = checkpoint;
-            session.worldbookTiming = checkpoint;
-            if (!attempt.isContinuation) {
-              attempt.updateReply(
-                (reply) => ChatReply(
-                  text: reply.text,
-                  status: reply.status,
-                  failure: reply.failure,
-                  routing: reply.routing,
-                  resourcePins: plan.pins,
-                  sampling: reply.sampling,
-                  mvuRanges: reply.mvuRanges,
-                ),
-              );
-            }
-            _changed(session);
-          }
-          return messages;
-        } on ChatRequestBudgetExceeded {
-          throw const ChatFailure(ChatFailureKind.requestTooLarge);
-        } on ChatResourceCompileException catch (failure) {
-          throw ChatFailure(switch (failure.kind) {
-            ChatResourceCompileFailureKind.missing =>
-              ChatFailureKind.resourcesUnavailable,
-            ChatResourceCompileFailureKind.changed =>
-              ChatFailureKind.resourcesChanged,
-            _ => ChatFailureKind.resourceProcessing,
-          });
-        }
-      };
-      if (attempt.isImpersonation) {
-        attempt.plan = allocation.plan;
-        attempt.turnId = _catalog.nextId('draft');
-        attempt.rules = compiled.rules;
-        attempt.sampling = session.samplingOverrides.apply(
-          _modelSelection.resolveSampling(compiled.preset?.sampling),
-        );
-        attempt.messages = await assemble(compiled, primaryTokenizer);
-        _checkNativePromptSnapshot(attempt);
-        await runWithUsagePurpose(
-          UsagePurpose.chat,
-          () => _runner.run(
-            attempt: attempt,
-            isCurrent: () => _current(attempt),
-            onDelta: _notify,
-            onReasoningDelta: _notify,
-            onCandidateProgress: () => _publishImpersonationPreview(attempt),
-            onComplete: () {
-              if (!_current(attempt)) return;
-              _settleImpersonationDraft();
-              _consumeNativePluginEphemeral?.call(
-                _nativePromptSnapshots[attempt] ?? const [],
-              );
-              if (!_current(attempt)) return;
-              _attempt = null;
-              _notify();
-            },
-            onFailure: (kind, status) => _fail(attempt, kind, status),
-            rewriteReply: attempt.rules.isEmpty
-                ? null
-                : (text) => _planner.reply(
-                    text,
-                    attempt.rules,
-                    macros: session.macros,
-                  ),
-          ),
-        );
-        return;
-      }
-      // Resolve the whole plan before accepting a user turn, then freeze once.
-      attempt.plan = allocation.plan;
-      attempt.previousCursors = session.routingCursors;
-      attempt.allocatedCursors = allocation.cursors;
-      session.routingCursors = allocation.cursors;
-      final id = attempt.retryId ?? _catalog.nextId('turn');
-      attempt.previousWorldbookTiming = session.worldbookTiming;
-      attempt.allocatedWorldbookTiming = WorldbookTimingCheckpoint(
-        turnId: id,
-        before:
-            session.worldbookTiming?.forTurn(attempt.retryId) ??
-            const WorldbookTimingState.empty(),
-        after: compiled.timing,
-      );
-      session.worldbookTiming = attempt.allocatedWorldbookTiming;
-      attempt.turnId = id;
-      attempt.previousTurn = previous;
-      attempt.previousRestoredTurnId = session.restoredTurnId;
-      attempt.rules = compiled.rules;
-      final baseSampling = _modelSelection.resolveSampling(
-        compiled.preset?.sampling,
-      );
-      // Legacy retries lack a snapshot: retain pinned preset/default behavior, never new overrides.
-      final sampling =
-          ((attempt.isRetry || attempt.isContinuation)
-              ? previous?.sampling
-              : null) ??
-          (!attempt.isRetry && !attempt.isContinuation
-              ? session.samplingOverrides.apply(baseSampling)
-              : baseSampling);
-      attempt.sampling = sampling;
-      final reply = ChatReply(
-        text: attempt.continuationPrefix,
-        status: ChatTurnStatus.generating,
-        routing: ChatTurnRouting.fromPlan(allocation.plan),
-        resourcePins: attempt.isContinuation
-            ? previous?.resourcePins
-            : compiled.pins,
-        sampling: sampling,
-        // 续写期间只继承旧授权，新的增量要等本次成功完成才发布。
-        mvuRanges: attempt.isContinuation && previous != null
-            ? previous.replies[previous.selectedReply].mvuRanges
-            : const [],
-      );
-      // Resources read the conversation alone; the prompts around it are
-      // laid out only now, by the preset in effect, with token/byte budget pruning.
-      try {
-        attempt.messages = await assemble(compiled, primaryTokenizer);
-        if (!_current(attempt)) {
-          attempt.rollbackAllocation();
-          return;
-        }
-        attempt.installPending(reply, userText: compiled.userText);
-      } on ChatRequestBudgetExceeded {
-        attempt.rollbackPending();
-        attempt.rollbackAllocation();
-        _fail(attempt, ChatFailureKind.requestTooLarge, ChatTurnStatus.failed);
-        return;
-      }
-      if (attempt.mayClearDraft &&
-          session.draftRevision == attempt.draftRevision) {
-        session.draft = '';
-        session.draftRevision++;
-        session.restoredTurnId = null;
-        attempt.restoreRevision = session.draftRevision;
-      }
-      if (attempt.assistantOnly && previous == null) {
-        // 新回合不能继承旧回合的重试标记，但输入框原文不变。
-        session.restoredTurnId = null;
-      }
-      session.changed(DateTime.now().toUtc());
-      // Install the gate before save() notifies reentrant stop/switch listeners.
-      final acceptance = Completer<bool>();
-      _acceptanceSaves[session.id] = acceptance.future;
-      final saved = _trackWrite(_persistence.save(session));
-      _notify();
-      // Paid requests start only after the accepted user turn is durable.
-      final accepted = await saved;
-      if (!accepted && !_retiredAfterRestore) {
-        _saveBlocked(attempt);
-      }
-      _acceptanceSaves.remove(session.id);
-      acceptance.complete(accepted);
-      if (!accepted) return;
-      if (attempt.images.isNotEmpty) _attachmentDraft.clear(session.id);
-      if (!attempt.assistantOnly &&
-          !attempt.isRegeneration &&
-          !attempt.isContinuation) {
-        _turnEventIdBySession[session.id] = attempt.turnId;
-        _turnEventSerialBySession.update(
-          session.id,
-          (serial) => serial + 1,
-          ifAbsent: () => 1,
-        );
-      }
-      _notify();
-      // Stop/switch while saving cannot send late.
-      if (!_current(attempt)) {
-        return;
-      }
-      _checkNativePromptSnapshot(attempt);
-      await runWithUsagePurpose(
-        UsagePurpose.chat,
-        () => _runner.run(
-          attempt: attempt,
-          isCurrent: () => _current(attempt),
-          onDelta: () {
-            _changed(session);
-            _notify();
-          },
-          onReasoningDelta: _notify,
-          onComplete: () => _complete(attempt),
-          onFailure: (kind, status) => _fail(attempt, kind, status),
-          rewriteReply: attempt.rules.isEmpty
-              ? null
-              : (text) =>
-                    _planner.reply(text, attempt.rules, macros: session.macros),
-        ),
-      );
-    } on ChatResourceCompileException catch (failure) {
-      if (_current(attempt)) {
-        final kind = switch (failure.kind) {
-          ChatResourceCompileFailureKind.missing =>
-            ChatFailureKind.resourcesUnavailable,
-          ChatResourceCompileFailureKind.changed =>
-            ChatFailureKind.resourcesChanged,
-          _ => ChatFailureKind.resourceProcessing,
-        };
-        _fail(attempt, kind, ChatTurnStatus.failed);
-      }
-    } on ModelConfigurationFailure catch (failure) {
-      if (_current(attempt)) {
-        final kind = switch (failure.kind) {
-          ModelConfigurationFailureKind.referenced ||
-          ModelConfigurationFailureKind.invalid =>
-            ChatFailureKind.notConfigured,
-          _ => ChatFailureKind.connectionLoad,
-        };
-        _fail(attempt, kind, ChatTurnStatus.failed);
-      }
-    } on ChatFailure catch (failure) {
-      if (_current(attempt)) {
-        _fail(attempt, failure.kind, ChatTurnStatus.failed);
-      }
-    } catch (error, stackTrace) {
-      debugPrint('Chat generation preparation failed: $error\n$stackTrace');
-      if (_current(attempt)) {
-        _fail(attempt, ChatFailureKind.connectionLoad, ChatTurnStatus.failed);
-      }
-    }
-  }
-
-  Future<ChatAuxiliaryGenerationInput> _prepareAuxiliaryGeneration(
-    ChatSession session, {
-    required int revision,
-    required String input,
-    required List<ChatMessage>? raw,
-    required bool Function() isCurrent,
-  }) async {
-    void checkCurrent() {
-      if (!isCurrent()) throw const ChatFailure(ChatFailureKind.interrupted);
-    }
-
-    try {
-      checkCurrent();
-      final configuration = await _modelSelection.loadConfiguration();
-      checkCurrent();
-      final allocation = _modelSelection.allocate(
-        configuration,
-        session: session,
-        target: _modelSelection.decisionTarget(configuration, session),
-      );
-      if (allocation == null) {
-        throw const ChatFailure(ChatFailureKind.notConfigured);
-      }
-      final contentTokenizer =
-          allocation.plan.candidates.first.worldbookTokenizer;
-      final counter = chatTokenCounter(contentTokenizer);
-      if (raw != null) {
-        // 显式顺序不读取角色提示词、历史、记忆或世界书。路由始终由宿主选择。
-        final sampling = session.samplingOverrides.apply(
-          _modelSelection.resolveSampling(null),
-        );
-        final budget = ChatRequestBudget(
-          contextTokens: configuration.contextTokens,
-          replyTokens: sampling.omitMaxTokens
-              ? 0
-              : sampling.maxTokens ?? _defaultMaxTokens,
-          maxRequestBytes: _maxRequestBytes,
-        );
-        final tokens = budget.promptTokens;
-        final bytes = budget.maxRequestBytes;
-        if ((tokens != null &&
-                countRequestTokens(
-                      raw.map((m) => m.content),
-                      counter: counter,
-                    ).total.value >
-                    tokens) ||
-            (bytes != null && estimateChatRequestBytes(raw) > bytes)) {
-          throw const ChatFailure(ChatFailureKind.requestTooLarge);
-        }
-        return ChatAuxiliaryGenerationInput(
-          revision: revision,
-          plan: allocation.plan,
-          messages: const [],
-          sampling: sampling,
-        );
-      }
-      final personasRead = await _personas.refresh();
-      checkCurrent();
-      if (!personasRead) {
-        throw const ChatFailure(ChatFailureKind.personaUnavailable);
-      }
-      final snapshot = ChatSession.fromSnapshot(session.snapshot());
-      _personas.apply([snapshot]);
-      final attempt = ChatGenerationAttempt(
-        session: snapshot,
-        text: input,
-        retryId: null,
-      );
-      final inputs = await _loadPromptInputs(
-        snapshot,
-        attempt,
-        isCurrent: isCurrent,
-        includeNativePlugins: false,
-      );
-      checkCurrent();
-      final compiled = await _compileResources(
-        snapshot,
-        attempt,
-        null,
-        promptVariables: inputs.variables,
-        includeUserInput: input.isNotEmpty,
-        tokenizer: contentTokenizer,
-      );
-      checkCurrent();
-      final sampling = snapshot.samplingOverrides.apply(
-        _modelSelection.resolveSampling(compiled.preset?.sampling),
-      );
-      return ChatAuxiliaryGenerationInput(
-        revision: revision,
-        plan: allocation.plan,
-        sampling: sampling,
-        messages: assembleChatTurnRequest(
-          session: snapshot,
-          compiled: compiled,
-          promptVariables: inputs.variables,
-          memoryNote: inputs.memoryNote,
-          recall: inputs.recall,
-          extraSystemText: inputs.extraSystemText,
-          extraNotes: inputs.extraNotes,
-          modelContextTokens: configuration.contextTokens,
-          sampling: sampling,
-          defaultReplyTokens: _defaultMaxTokens,
-          maxRequestBytes: _maxRequestBytes,
-          counter: counter,
-        ),
-      );
-    } on ChatRequestBudgetExceeded {
-      throw const ChatFailure(ChatFailureKind.requestTooLarge);
-    } on ChatResourceCompileException catch (failure) {
-      throw ChatFailure(switch (failure.kind) {
-        ChatResourceCompileFailureKind.missing =>
-          ChatFailureKind.resourcesUnavailable,
-        ChatResourceCompileFailureKind.changed =>
-          ChatFailureKind.resourcesChanged,
-        _ => ChatFailureKind.resourceProcessing,
-      });
-    } on ModelConfigurationFailure catch (failure) {
-      throw ChatFailure(switch (failure.kind) {
-        ModelConfigurationFailureKind.referenced ||
-        ModelConfigurationFailureKind.invalid => ChatFailureKind.notConfigured,
-        _ => ChatFailureKind.connectionLoad,
-      });
-    }
-  }
-
-  Future<ChatTurnPlan> _compileResources(
-    ChatSession session,
-    ChatGenerationAttempt attempt,
-    ChatTurn? previous, {
-    ChatPromptDryRun? dryRun,
-    required ChatPromptVariables promptVariables,
-    bool includeUserInput = true,
-    WorldbookTokenizer? tokenizer,
-  }) async {
-    final compile = await _prepareResourceCompiler(
-      session,
-      attempt,
-      previous,
-      dryRun: dryRun,
-      promptVariables: promptVariables,
-      includeUserInput: includeUserInput,
-    );
-    return compile(tokenizer);
-  }
-
-  /// 冻结本轮历史、资源目录和计时起点，每个候选只替换精确分词器。
-  Future<Future<ChatTurnPlan> Function(WorldbookTokenizer?)>
-  _prepareResourceCompiler(
-    ChatSession session,
-    ChatGenerationAttempt attempt,
-    ChatTurn? previous, {
-    ChatPromptDryRun? dryRun,
-    required ChatPromptVariables promptVariables,
-    required bool includeUserInput,
-  }) async {
-    final messageBoundary = ChatTurn(
-      id: previous?.id ?? '__pending-resources__',
-      userText: attempt.text,
-    );
-    final history = session.historyFor(
-      messageBoundary,
-      variables: promptVariables.macros,
-      templateVariables: promptVariables.template,
-    );
-    if (attempt.images.isNotEmpty && history.isNotEmpty) {
-      final last = history.last;
-      history[history.length - 1] = ChatMessage(
-        role: last.role,
-        content: last.content,
-        images: attempt.images,
-      );
-    }
-    final messages = includeUserInput
-        ? history
-        : history.take(history.length - 1).toList(growable: false);
-    if (attempt.assistantOnly && messages.isEmpty) {
-      throw const ChatFailure(ChatFailureKind.request);
-    }
-    final messageCount = messages.length;
-    var seed = messageCount;
-    for (final unit in session.id.codeUnits) {
-      seed = (seed * 31 + unit) & 0x7fffffff;
-    }
-    final selection = session.resources;
-    final pins = (attempt.isRetry || attempt.isContinuation)
-        ? previous?.resourcePins ?? const []
-        : null;
-    Future<ChatTurnPlan> plain(WorldbookTokenizer? _) async =>
-        ChatTurnPlan.plain(messages);
-    if (pins != null && pins.isEmpty) return plain;
-    final timing =
-        session.worldbookTiming?.forTurn(
-          attempt.isContinuation ? null : attempt.retryId,
-        ) ??
-        const WorldbookTimingState.empty();
-    final worldbookSettings = session.worldbookSettings.effective;
-    final macros = dryRun?.macros ?? session.macros;
-    ResourceCatalogSnapshot catalog;
-    try {
-      if (resources == null) {
-        if (selection.presetMode == ChatPresetMode.selected ||
-            selection.worldbookIds.isNotEmpty ||
-            selection.regexRuleIds.isNotEmpty ||
-            (pins?.isNotEmpty ?? false)) {
-          throw const ChatResourceCompileException(
-            ChatResourceCompileFailureKind.missing,
-            'Resource catalog unavailable',
-          );
-        }
-        return plain;
-      }
-      // Project only the preset this attempt resolves. A retry without a
-      // preset pin must not fall back to the shared default; the planner still
-      // validates every pin and revision after this detached projection.
-      final presetId = pins != null
-          ? pins.where((pin) => pin.kind == ResourceKind.preset).firstOrNull?.id
-          : selection.presetMode == ChatPresetMode.selected
-          ? selection.presetId
-          : null;
-      catalog = await resources!.loadForCharacter(
-        characterId: session.promptCharacter.id,
-        presetId: presetId,
-        useDefaultPreset:
-            pins == null && selection.presetMode == ChatPresetMode.inherit,
-        generationMode: attempt.promptMode,
-      );
-    } on ChatResourceCompileException {
-      rethrow;
-    } catch (_) {
-      throw const ChatResourceCompileException(
-        ChatResourceCompileFailureKind.missing,
-        'Resource catalog unavailable',
-      );
-    }
-    return (tokenizer) => _planner.plan(
-      catalog: catalog,
-      selection: selection,
-      messages: messages,
-      retryPins: pins,
-      generationMode: attempt.promptMode,
-      rewriteUserMessage: attempt.mode == ChatGenerationMode.send,
-      hasCurrentUserMessage: includeUserInput,
-      character: session.promptCharacter,
-      timing: timing,
-      messageCount: messageCount,
-      worldbookSettings: worldbookSettings,
-      random: dryRun?.worldbookRandom ?? Random(seed),
-      macros: macros,
-      promptVariables: promptVariables,
-      tokenizer: tokenizer,
-    );
-  }
-
-  void _saveBlocked(ChatGenerationAttempt attempt) {
-    final session = attempt.session;
-    attempt.rollbackAllocation();
-    attempt.rollbackPending();
-    attempt.restoreAfterBlockedSave();
-    session.pendingGroupSpeaker = null;
-    session.changed(DateTime.now().toUtc());
-    if (identical(_attempt, attempt)) _attempt = null;
-    _notify(); // Explicit retry-save only; never auto-generates or retries IO.
-  }
-
-  void _fail(
-    ChatGenerationAttempt attempt,
-    ChatFailureKind kind,
-    ChatTurnStatus status,
-  ) {
-    debugPrint('chat generation failed: $kind');
-    if (!_current(attempt)) return;
-    if (attempt.isImpersonation) {
-      _settleImpersonationDraft();
-      _attempt = null;
-      _notify();
-      return;
-    }
-    attempt.session.failure = kind;
-    attempt.updateReply(
-      (reply) =>
-          reply.withReply(text: reply.text, status: status, failure: kind),
-    );
-    attempt.restoreDraft();
-    _finish(attempt);
-  }
-
-  void _complete(ChatGenerationAttempt attempt) {
-    if (!_current(attempt)) {
-      return;
-    }
-    final completedTurn = attempt.turn;
-    if (completedTurn == null ||
-        completedTurn.status != ChatTurnStatus.complete) {
-      return;
-    }
-    final session = attempt.session;
-    session.releaseReplyVariables(
-      completedTurn,
-      prefix: attempt.continuationPrefix,
-    );
-    try {
-      final notices =
-          attempt.nativeRules?.complete(session, completedTurn) ?? const [];
-      if (identical(currentSession, session)) {
-        _nativeRuleNoticeSessionId = session.id;
-        _nativeRuleNotices.value = List.unmodifiable(notices);
-      }
-    } catch (_) {
-      // Rule state is auxiliary and must never turn a successful reply into failure.
-    }
-    _completedReplyTurnIdBySession[session.id] = completedTurn.id;
-    _completedReplySerialBySession.update(
-      session.id,
-      (serial) => serial + 1,
-      ifAbsent: () => 1,
-    );
-    _consumeNativePluginEphemeral?.call(
-      _nativePromptSnapshots[attempt] ?? const [],
-    );
-    // The app restored this draft for a reply that is now regenerated. Text
-    // typed since then has already dropped the marker and stays untouched.
-    if (attempt.isRegeneration && session.restoredTurnId == attempt.turnId) {
-      session.draft = '';
-      session.draftRevision++;
-      session.restoredTurnId = null;
-    }
-    _finish(attempt);
-    unawaited(
-      scheduleChatMemoryIndex(
-        repository: _memory,
-        indexer: _memoryVectors,
-        session: session,
-      ),
-    );
-  }
-
-  void _finish(ChatGenerationAttempt attempt) {
-    if (!_current(attempt)) return;
-    attempt.discardEmptyRegeneration();
-    attempt.session.pendingGroupSpeaker = null;
-    _attempt = null;
-    attempt.operation?.cancel();
-    _changed(attempt.session, immediate: true);
-    _notify();
-  }
-
-  void stop() => _stop(notify: true, persist: !_writesFrozen);
-
-  void _stop({required bool notify, bool persist = true}) {
-    _groupSpeakers.cancelSelection();
-    final stoppedPlugin = _cancelPluginGeneration();
-    final stoppedCard = _cancelCardGeneration();
-    final attempt = _attempt;
-    if (attempt == null) {
-      if ((stoppedPlugin || stoppedCard) && notify) _notify();
-      return;
-    }
-    _settleImpersonationDraft(persist: persist);
-    attempt.session.pendingGroupSpeaker = null;
-    _attempt = null;
-    if (attempt.isImpersonation) {
-      attempt.operation?.cancel();
-      if (notify) _notify();
-      return;
-    }
-    attempt.updateReply(
-      (reply) => reply
-          .withReply(text: reply.text, status: ChatTurnStatus.stopped)
-          .withRouting(reply.routing?.stopPending()),
-    );
-    attempt.restoreDraft();
-    attempt.discardEmptyRegeneration();
-    attempt.operation?.cancel();
-    final pendingSave = _acceptanceSaves[attempt.session.id];
-    if (pendingSave == null) {
-      if (persist) {
-        _changed(attempt.session, immediate: true);
-      } else {
-        attempt.session.changed(DateTime.now().toUtc());
-      }
-    } else {
-      attempt.session.changed(DateTime.now().toUtc());
-      if (persist) {
-        unawaited(
-          _trackWrite(
-            _saveAfterAcceptance(attempt.session, attempt.turnId, pendingSave),
-          ),
-        );
-      }
-    }
-    if (notify) _notify();
-  }
-
-  Future<void> _saveAfterAcceptance(
-    ChatSession session,
-    String? pendingTurnId,
-    Future<bool> saved,
-  ) async {
-    if (await saved) {
-      // A stopped turn only survives if its original acceptance was durable.
-      if (!_writesFrozen &&
-          !_retiredAfterRestore &&
-          pendingTurnId != null &&
-          session.turns.any((turn) => turn.id == pendingTurnId)) {
-        await _trackWrite(_persistence.save(session));
-      }
-    }
-  }
 
   Future<bool> _saveStable(ChatSession session) async {
     final epoch = _selectionEpoch;
@@ -4753,92 +2904,21 @@ final class ChatViewModel extends ChangeNotifier
     return operation;
   }
 
-  Future<bool> retrySave([String? id]) async {
-    final session = id == null ? currentSession : _catalog.find(id);
-    if (_disposed ||
-        _writesFrozen ||
-        _retiredAfterRestore ||
-        !_catalog.ready ||
-        session == null) {
-      return false;
-    }
-    final saved = _saveStable(session);
-    _notify();
-    return saved;
-  }
-
-  /// Returns false while frozen/retired or when a pending write failed.
-  /// 只有持有冻结租约的操作可写入最后一个检查点。
-  Future<bool> flush() => _flush();
-
-  Future<bool> _flush({bool forBackup = false}) async {
-    bool blocked() =>
-        _retiredAfterRestore || (_backupWritesFrozen && !forBackup);
-    if (blocked()) {
-      return false;
-    }
-    var pendingFailed = false;
-    try {
-      await ready;
-    } catch (_) {
-      pendingFailed = true;
-    }
-    try {
-      while (_catalogLoads.isNotEmpty) {
-        final pending = List<Future<void>>.of(_catalogLoads);
-        await Future.wait(pending);
-        _catalogLoads.removeAll(pending);
-      }
-    } catch (_) {
-      pendingFailed = true;
-    }
-    try {
-      while (_inFlightWrites.isNotEmpty ||
-          _acceptanceSaves.isNotEmpty ||
-          _pluginGrantSaves.isNotEmpty) {
-        final pendingWrites = List<Future<void>>.of(_inFlightWrites);
-        await Future.wait([
-          ...pendingWrites,
-          for (final save in _acceptanceSaves.values) save.then<void>((_) {}),
-          for (final save in _pluginGrantSaves.values) save.then<void>((_) {}),
-        ]);
-        _inFlightWrites.removeAll(pendingWrites);
-      }
-      // Timer checkpoints are owned by persistence rather than _trackWrite.
-      // Even a different session's failure must not skip these pending writes.
-      await _persistence.drainAccepted();
-      if (pendingFailed ||
-          blocked() ||
-          (_backupWritesFrozen &&
-              (_drainWriteFailed ||
-                  sessions.any((session) => session.saveFailed)))) {
-        return false;
-      }
-      final flushed = await _persistence.flush(
-        sessions,
-        allowPaused: forBackup,
-      );
-      return flushed;
-    } catch (_) {
-      return false;
-    }
-  }
-
   @override
   void pauseForBackup() {
     if (_retiredAfterRestore || _backupWritesFrozen) {
       return;
     }
     // 冻结前落定已接收的末批；冻结后的写入仍由备份排空负责。
-    _settleImpersonationDraft(persist: false);
+    _generation._settleImpersonationDraft(persist: false);
     _backupWritesFrozen = true;
     _drainWriteFailed = false;
     _settingsEpoch++;
     _selectionEpoch++;
     _generationEpoch++;
     _persistence.pauseForBackup();
-    _stop(notify: false, persist: false);
-    _cancelMemorySummary();
+    _generation._stop(notify: false, persist: false);
+    _settings._cancelMemorySummary();
     _notify();
   }
 
@@ -4857,7 +2937,7 @@ final class ChatViewModel extends ChangeNotifier
     } catch (_) {
       generationFailed = true;
     }
-    final saved = await _flush(forBackup: true);
+    final saved = await _settings._flush(forBackup: true);
     if (generationFailed || !saved || !_catalog.ready) {
       throw StateError('Chat session writes did not drain');
     }
@@ -4876,7 +2956,7 @@ final class ChatViewModel extends ChangeNotifier
       // through the retired instance. The root still isolates interaction here.
       _loadNeedsApply = false;
       await _applyLoadedSessions(_selectionEpoch);
-      if (!await _flush()) {
+      if (!await _settings._flush()) {
         throw StateError('Chat session initialization did not resume');
       }
     }
@@ -4890,8 +2970,8 @@ final class ChatViewModel extends ChangeNotifier
     _selectionEpoch++;
     _generationEpoch++;
     _persistence.retireAfterRestore();
-    _stop(notify: false, persist: false);
-    _cancelMemorySummary();
+    _generation._stop(notify: false, persist: false);
+    _settings._cancelMemorySummary();
     _notify();
   }
 
@@ -4900,7 +2980,7 @@ final class ChatViewModel extends ChangeNotifier
     if (_disposeStarted) {
       return;
     }
-    _settleImpersonationDraft();
+    _generation._settleImpersonationDraft();
     _disposeStarted = true;
     _disposed = true;
     for (final source in _tableExtractionSources.toList()) {
@@ -4913,8 +2993,11 @@ final class ChatViewModel extends ChangeNotifier
     _previewEpoch++;
     unawaited(_resourcePreviewChanges?.cancel());
     unawaited(_tableChanges?.cancel());
-    _cancelMemorySummary();
-    _stop(notify: false, persist: !_writesFrozen && !_retiredAfterRestore);
+    _settings._cancelMemorySummary();
+    _generation._stop(
+      notify: false,
+      persist: !_writesFrozen && !_retiredAfterRestore,
+    );
     _catalog.dispose();
     _persistence.dispose(
       sessions.where(
