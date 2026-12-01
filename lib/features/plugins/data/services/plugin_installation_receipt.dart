@@ -59,11 +59,8 @@ abstract final class PluginInstallationReceiptCodec {
       final manifest = PluginManifestCodec.decode(
         utf8.encode(jsonEncode(value['manifest'])),
       );
-      final grants = value['grants'] as List;
-      if (grants.any((item) => item is! String) ||
-          grants.toSet().length != grants.length ||
-          grants.length != manifest.capabilities.length ||
-          !manifest.capabilities.every((item) => grants.contains(item.id))) {
+      // 授权等同清单声明，记录中的 grants 仅校验格式。
+      if ((value['grants'] as List).any((item) => item is! String)) {
         _fail('插件授权记录无效');
       }
       final files = value['files'] as Map<String, dynamic>;

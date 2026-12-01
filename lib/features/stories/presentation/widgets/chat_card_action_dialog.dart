@@ -11,8 +11,14 @@ Future<String?> confirmChatCardAction(
       ? AlertDialog(
           title: const Text('续写当前回复？'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, ''), child: const Text('续写')),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('续写'),
+            ),
           ],
         )
       : _CardReplyDialog(text: action.text!),
@@ -48,7 +54,10 @@ class _CardReplyDialogState extends State<_CardReplyDialog> {
       decoration: const InputDecoration(labelText: '发给角色', counterText: ''),
     ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
       ValueListenableBuilder<TextEditingValue>(
         valueListenable: _reply,
         builder: (context, value, _) {

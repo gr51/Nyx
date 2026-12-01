@@ -20,7 +20,6 @@ final class BuiltinNativePluginEntry {
          digest: sha256
              .convert(utf8.encode('nyx:${manifest.id}:${manifest.version}'))
              .toString(),
-         grantedPermissions: manifest.contributions.permissions,
        ) {
     validate();
   }

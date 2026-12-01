@@ -184,6 +184,9 @@ final class ChatMessageStream {
     turnLinks.map(_projectTurn),
   );
 
+  /// 单个链接的只读回合投影，供按身份写入时读取当前候选状态。
+  ChatTurn projectTurnAt(int index) => _projectTurn(turnLinks[index]);
+
   /// Canonical order of every stored record, each annotated with its turn when
   /// the row belongs to one. Unlinked rows keep `turn == null`; they are still
   /// real messages and must stay visible and addressable by index.

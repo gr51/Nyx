@@ -417,7 +417,8 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               },
             );
       } on PluginGenerationPolicyException catch (failure) {
-        final code = consent.cancelled ||
+        final code =
+            consent.cancelled ||
                 failure.issue == PluginGenerationPolicyIssue.stale
             ? 'generation_cancelled'
             : switch (failure.issue) {

@@ -8,11 +8,11 @@ import 'package:nyx/domain/services/opaque_id.dart';
 import 'package:nyx/features/chat_resources/data/services/st_worldbook_exporter.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_rpc_adapter.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_mapper.dart';
-import 'package:nyx/features/tavern_kernel/data/services/message_api_mapper.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_native_host_bridge.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_protocol.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_native_rpc_adapter.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_resource_dto_mapper.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/message_api_mapper.dart';
 
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_candidate_identity.dart';
@@ -56,7 +56,7 @@ typedef ChatCardMessageVariableWriter = Future<int?> Function(
 /// from [ChatCardScriptHost.dispatchTrusted]'s script parameters. [isCurrent]
 /// must become false synchronously when the lease ends. [revoked] also wakes
 /// work suspended in approval, planning, persistence or transport.
-final class ChatCardScriptRequestContext implements KernelNativeRequestContext {
+final class ChatCardScriptRequestContext implements TavernNativeRequestContext {
   const ChatCardScriptRequestContext({
     required this._messageIndex,
     required this._documentId,
@@ -160,7 +160,7 @@ final class ChatCardStructuralMessageSummary {
 /// Structural mutations require a separate trusted owner. The record-update
 /// path cannot resize candidates or change stream order/length. Normalized
 /// candidate maps cannot truthfully supply public-extra provenance.
-final class ChatCardScriptHost implements KernelNativeHostBridge {
+final class ChatCardScriptHost implements TavernNativeHostBridge {
   ChatCardScriptHost({
     required this.chat,
     required bool Function() isCurrent,
@@ -235,9 +235,9 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
 
   /// Owned by this activation; [dispose] closes pending approvals and jobs.
   final ChatCardGenerationHost? _generationCoordinator;
-  KernelNativeRpcAdapter? _nativeHostInstance;
-  KernelNativeRpcAdapter get _nativeHost =>
-      _nativeHostInstance ??= KernelNativeRpcAdapter(host: this);
+  TavernNativeRpcAdapter? _nativeHostInstance;
+  TavernNativeRpcAdapter get _nativeHost =>
+      _nativeHostInstance ??= TavernNativeRpcAdapter(host: this);
 
   /// Availability only; every call still checks the session, source and lease.
   Map<String, Object> get nativeCapabilities => Map.unmodifiable({
@@ -390,7 +390,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     }
     try {
       return await _nativeHost.dispatch(method, params, request: request);
-    } on KernelFailure catch (failure) {
+    } on TavernFailure catch (failure) {
       throw StateError(failure.code.name);
     }
   }
@@ -399,8 +399,8 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
   Future<Object?> dispatchNative(
     String method,
     Map<String, Object?> params, {
-    required KernelNativeRequestContext request,
-    required KernelWriteLease lease,
+    required TavernNativeRequestContext request,
+    required TavernWriteLease lease,
   }) {
     lease.check();
     if (!supportedNativeMethods.contains(method)) {
@@ -936,7 +936,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         'status': 'ready',
         'name': reader.getChatWorldbookName('current'),
       };
-    } on KernelFailure {
+    } on TavernFailure {
       chatBinding = const {'status': 'unavailable', 'name': null};
     }
     return {
@@ -989,7 +989,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       _check(requestCurrent);
       if (_worldbookScopeCurrent?.call() != true) throw StateError('stale');
       return entries;
-    } on KernelFailure catch (failure) {
+    } on TavernFailure catch (failure) {
       throw StateError(failure.code.name);
     }
   }
@@ -1003,13 +1003,13 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     required bool Function() requestCurrent,
     required Future<void> revoked,
   }) async {
-    if (params['v'] != 1) KernelProtocol.fail(KernelError.invalid);
+    if (params['v'] != 1) TavernProtocol.fail(TavernError.invalid);
     final stage = params['stage'];
     final document = nativeLease == null
         ? null
         : chatCardEventDocumentIdentity(nativeLease.identity);
     if (stage == 'begin') {
-      KernelProtocol.keys(params, const {
+      TavernProtocol.keys(params, const {
         'v',
         'stage',
         'name',
@@ -1026,16 +1026,16 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
           revision.length > 128 ||
           total is! int ||
           total < 0) {
-        KernelProtocol.fail(KernelError.invalid);
+        TavernProtocol.fail(TavernError.invalid);
       }
       if (total > ChatCardWorldbookPatch.maxSparseEntries) {
-        KernelProtocol.fail(KernelError.limit);
+        TavernProtocol.fail(TavernError.limit);
       }
       final reader = await _requireWorldbookReader(requestCurrent);
       final baseline = reader.bookAtRevision(name, revision);
       final catalogRevision = reader.catalogRevision;
       if (baseline.entries.length > ChatCardWorldbookPatch.maxSparseEntries) {
-        KernelProtocol.fail(KernelError.limit);
+        TavernProtocol.fail(TavernError.limit);
       }
       if (_worldbookTransactions.length >= 4 ||
           _worldbookTransactions.values.any(
@@ -1072,9 +1072,9 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
       return {'transaction': transaction.id};
     }
     if (stage != 'append' && stage != 'commit' && stage != 'abort') {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
-    KernelProtocol.keys(
+    TavernProtocol.keys(
       params,
       stage == 'append'
           ? const {'v', 'stage', 'transaction', 'offset', 'patches'}
@@ -1082,40 +1082,40 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     );
     final id = params['transaction'];
     if (id is! String || id.isEmpty || id.length > 128) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final transaction = _worldbookTransactions[id];
     if (transaction == null) {
       if (stage == 'abort') return {'aborted': false};
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
     if (transaction.documentId != documentId ||
         transaction.document != document ||
         transaction.messageIndex != messageIndex) {
-      KernelProtocol.fail(KernelError.denied);
+      TavernProtocol.fail(TavernError.denied);
     }
     if (!transaction.isCurrent()) {
       _closeWorldbookTransaction(transaction);
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
     _watchWorldbookRequest(transaction, nativeLease);
     if (stage == 'abort') {
       _closeWorldbookTransaction(transaction);
       return {'aborted': true};
     }
-    if (transaction.committing) KernelProtocol.fail(KernelError.stale);
+    if (transaction.committing) TavernProtocol.fail(TavernError.stale);
     try {
       if (stage == 'append') {
         final offset = params['offset'];
         final patches = params['patches'];
         if (offset is! int || patches is! List<Object?>) {
-          KernelProtocol.fail(KernelError.invalid);
+          TavernProtocol.fail(TavernError.invalid);
         }
         transaction.append(offset, patches);
         return {'nextOffset': transaction.patches.length};
       }
       if (transaction.patches.length != transaction.total) {
-        KernelProtocol.fail(KernelError.invalid);
+        TavernProtocol.fail(TavernError.invalid);
       }
       transaction.committing = true;
       // Pass a snapshot: a timer or source revoke may clear the staging buffer.
@@ -1158,7 +1158,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     Future<void> revoked, {
     String? expectedRevision,
   }) async {
-    KernelProtocol.keys(params, const {'name', 'entries'});
+    TavernProtocol.keys(params, const {'name', 'entries'});
     final confirm = confirmWorldbookReplace;
     final token = _token;
     final session = _session;
@@ -1251,7 +1251,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
             _current() &&
             _worldbookScopeCurrent?.call() == true &&
             identical(_worldbookReader, reader)) {
-          final exported = KernelResourceDtoMapper.worldbookEntries(saved);
+          final exported = TavernResourceDtoMapper.worldbookEntries(saved);
           final entries = <String, Object?>{};
           for (final (index, entry) in saved.entries.indexed) {
             final uid = exported[index]['uid'];
@@ -1280,7 +1280,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
           _invalidateWorldbooks(force: true);
         }
       }
-    } on KernelFailure catch (failure) {
+    } on TavernFailure catch (failure) {
       throw StateError(failure.code.name);
     } on ResourceCatalogException catch (failure) {
       throw StateError(switch (failure.issue) {
@@ -1339,7 +1339,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         'characterId': session.character.id,
         'userName': session.macros.userName,
         'characterName': session.character.name,
-        'characterData': KernelResourceDtoMapper.character(session.character),
+        'characterData': TavernResourceDtoMapper.character(session.character),
         'worldbooks': _worldbookSnapshot(),
       },
     };
@@ -1735,12 +1735,12 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         return _readWorldbooks(method, _safe(params), requestCurrent);
       case 'character.get':
         _keys(params, const {});
-        return KernelResourceDtoMapper.character(_session.character);
+        return TavernResourceDtoMapper.character(_session.character);
       case 'persona.get':
         _keys(params, const {});
         final persona = _session.persona;
         if (persona == null) throw StateError('unavailable');
-        return KernelResourceDtoMapper.persona(
+        return TavernResourceDtoMapper.persona(
           persona,
           isDefault: _session.personaId == null,
         );
@@ -1765,7 +1765,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
             ? null
             : catalog.presets.where((item) => item.id == presetId).firstOrNull;
         if (preset == null) throw StateError('unavailable');
-        return KernelResourceDtoMapper.preset(preset);
+        return TavernResourceDtoMapper.preset(preset);
       case 'session.resources':
         _keys(params, const {});
         final session = _session;
@@ -2396,7 +2396,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
     Map<String, Object?> params,
     bool Function() requestCurrent,
   ) async {
-    KernelProtocol.keys(
+    TavernProtocol.keys(
       params,
       params.containsKey('revision')
           ? const {'name', 'options', 'offset', 'revision'}
@@ -2420,11 +2420,11 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
         (options.containsKey('filter') &&
             filter != 'none' &&
             filter is! Map<String, Object?>)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final reader = await _requireWorldbookReader(requestCurrent);
     final book = reader.bookForName(name);
-    if (book == null) KernelProtocol.fail(KernelError.unavailable);
+    if (book == null) TavernProtocol.fail(TavernError.unavailable);
     final entries = _lorebookEntries(book);
     final page = await reader.getProjectedPage(
       name,
@@ -2608,7 +2608,7 @@ final class ChatCardScriptHost implements KernelNativeHostBridge {
   }
 
   static List<Map<String, Object?>> _lorebookEntries(Worldbook book) {
-    final mapped = KernelResourceDtoMapper.worldbookEntries(book);
+    final mapped = TavernResourceDtoMapper.worldbookEntries(book);
     return [
       for (final (index, entry) in book.entries.indexed)
         () {
@@ -3320,17 +3320,17 @@ final class _CardWorldbookTransaction {
     if (offset != patches.length ||
         values.isEmpty ||
         offset + values.length > total) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
-    if (++_chunks > 256) KernelProtocol.fail(KernelError.limit);
+    if (++_chunks > 256) TavernProtocol.fail(TavernError.limit);
     for (final patch in ChatCardWorldbookPatch.freezeSparse(values)) {
       if (!_uids.add(patch['uid']! as int)) {
-        KernelProtocol.fail(KernelError.invalid);
+        TavernProtocol.fail(TavernError.invalid);
       }
       _bytes +=
           utf8.encode(jsonEncode(patch)).length + (patches.isEmpty ? 0 : 1);
       if (_bytes > ChatCardWorldbookPatch.maxSparseBytes) {
-        KernelProtocol.fail(KernelError.limit);
+        TavernProtocol.fail(TavernError.limit);
       }
       patches.add(patch);
     }

@@ -5,7 +5,7 @@ abstract final class _V16Migration {
   // 旧候选按原数组顺序迁移，稳定身份来自原消息 ID 与原位置。
   static ChatMessageStream read(Map<String, Object?> root, String characterName) {
     final rawTurns = _StreamMapper._list(root['turns'], ChatSessionMapper.maxTurns);
-    final turns = <ChatTurn>[];
+    final migrated = <ChatTurn>[];
     final candidates = <List<ChatReply>>[];
     final selectedIds = <int>[];
     for (final raw in rawTurns) {
@@ -54,7 +54,7 @@ abstract final class _V16Migration {
               (!userVis.includedInHistory || !assistantVis.includedInHistory))) {
         ChatSessionMapper._invalid();
       }
-      turns.add(ChatTurn.withReplies(
+      migrated.add(ChatTurn.withReplies(
         id: id,
         userText: userText,
         replies: parsed,
@@ -68,10 +68,10 @@ abstract final class _V16Migration {
     final base = ChatMessageStream.fromTurns(
       opening: ChatSessionMapper._text(root, 'opening', ChatSessionMapper.maxCharacterText),
       openingVisibility: ChatSessionMapper._enum(ChatMessageVisibility.values, root['openingVisibility']),
-      turns: turns, characterName: characterName,
+      turns: migrated, characterName: characterName,
       createdAt: ChatSessionMapper._date(root, 'createdAt'));
     final replacements = <String, ChatMessageRecord>{};
-    for (var i = 0; i < turns.length; i++) {
+    for (var i = 0; i < migrated.length; i++) {
       final link = base.turnLinks[i];
       final old = base.messages[base.indexOfId(link.assistantMessageId)];
       replacements[old.id] = ChatMessageRecord(id: old.id, role: old.role,

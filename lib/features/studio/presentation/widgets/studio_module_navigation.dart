@@ -1,4 +1,4 @@
-// 渲染工作室高级资产分组模块列表，并将导航交由应用提供的回调处理。
+// 渲染工坊分组模块列表与行尾当前值，并将导航交由应用提供的回调处理。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
@@ -52,12 +52,24 @@ class StudioModuleNavigation extends StatelessWidget {
                         ? Icon(module.icon, size: 22, color: nyx.muted)
                         : null,
                     title: Text(module.title),
-                    subtitle: module.subtitle.isEmpty
-                        ? null
-                        : Text(module.subtitle),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      color: nyx.muted,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        if (module.value case final value?)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 140),
+                            child: Text(
+                              value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: nyx.muted,
+                              ),
+                            ),
+                          ),
+                        Icon(Icons.chevron_right_rounded, color: nyx.muted),
+                      ],
                     ),
                     onTap: module.onTap,
                   ),

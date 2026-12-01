@@ -1,67 +1,59 @@
-// 提供模型、路由和供应商管理入口，不对尚未读取的配置状态作断言。
+// 提供模型、路由与供应商管理入口，行尾显示当前模型；未配置时以强调色引导配置。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 
-/// Navigation to model management; connection state belongs to its loaded page.
+/// Navigation to model management with the current model as trailing value.
 class StudioModelSummary extends StatelessWidget {
-  const StudioModelSummary({super.key, required this.onOpenModelSettings});
+  const StudioModelSummary({
+    super.key,
+    required this.onOpenModelSettings,
+    this.configured,
+    this.modelLabel,
+  });
 
   final VoidCallback onOpenModelSettings;
+
+  /// 为空表示尚未读取，不显示行尾值。
+  final bool? configured;
+  final String? modelLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Semantics(
-      button: true,
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onOpenModelSettings,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Icon(
-                          Icons.memory_outlined,
-                          size: 22,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('模型配置', style: theme.textTheme.titleMedium),
-                          const SizedBox(height: 4),
-                          Text(
-                            '模型、路由与供应商',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right_rounded),
-                  ],
+    final nyx = context.nyx;
+    final needsSetup = configured == false;
+    final value = needsSetup ? '去配置模型' : modelLabel;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        key: const Key('studio-model'),
+        minTileHeight: 56,
+        leading: Icon(Icons.memory_outlined, size: 22, color: nyx.muted),
+        title: const Text('模型配置'),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            if (value != null)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: needsSetup ? nyx.accent : nyx.muted,
+                    fontWeight: needsSetup ? FontWeight.w600 : null,
+                  ),
                 ),
-              ],
+              ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: needsSetup ? nyx.accent : nyx.muted,
             ),
-          ),
+          ],
         ),
+        onTap: onOpenModelSettings,
       ),
     );
   }

@@ -66,7 +66,7 @@ class _PluginsPageState extends State<PluginsPage> {
     );
     if (!mounted) return;
     if (confirmed == true) {
-      await _viewModel.confirmImport(preview.manifest.capabilities);
+      await _viewModel.confirmImport();
     } else {
       _viewModel.cancelImport();
     }

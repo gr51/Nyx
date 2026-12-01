@@ -260,6 +260,23 @@ SmartImportPreview _resources(SmartImportKind kind, String fileName,
       requiresCompatibilityMode: requiresCompatibilityMode || resources.whereType<RegexRule>()
           .any((rule) => hasFrontendMarkup(rule.replacement)));
 
+/// 插件导入器的资源结果沿用内置资源预览，确认后走同一追加流程。
+SmartImportPreview pluginImportPreview(
+  String fileName,
+  List<CatalogResource> resources,
+) {
+  final kinds = {for (final resource in resources) resource.kind};
+  final kind = kinds.length != 1
+      ? SmartImportKind.resourceBundle
+      : switch (kinds.single) {
+          ResourceKind.preset => SmartImportKind.preset,
+          ResourceKind.worldbook => SmartImportKind.worldbook,
+          ResourceKind.regex => SmartImportKind.regex,
+          ResourceKind.quickPhrase => SmartImportKind.quickPhrase,
+        };
+  return _resources(kind, fileName, resources);
+}
+
 List<SmartImportItem> _items(List<CatalogResource> resources) => [
   for (final resource in resources)
     SmartImportItem(

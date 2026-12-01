@@ -53,7 +53,7 @@ class CharacterImportViewModel extends ChangeNotifier {
     } on CharacterImportException catch (error) {
       if (_disposed) return;
       _error = switch (error.issue) {
-        CharacterImportIssue.unsupported => '请选择 PNG、JSON、CHARX 或 NyxCard 角色卡。',
+        CharacterImportIssue.unsupported => '请选择 PNG、JSON 或 CHARX 角色卡。',
         CharacterImportIssue.missingCardMetadata =>
           '这张 PNG 不含角色资料，请选择导出的 PNG 角色卡。',
         CharacterImportIssue.invalidCard => '角色资料不完整或无法读取，请重新导出角色卡。',
@@ -80,9 +80,7 @@ class CharacterImportViewModel extends ChangeNotifier {
       try {
         await _afterSave?.call(draft);
       } on Exception {
-        if (_disposed) return null;
-        _error = '角色卡已保存，但附带资源未导入。再次确认可重试。';
-        return null;
+        // 角色卡已入库；附带资源的失败由调用方各自报告。
       }
       return saved;
     } on Exception {

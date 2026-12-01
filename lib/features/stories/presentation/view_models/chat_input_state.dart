@@ -105,7 +105,9 @@ final class ChatInputState {
     canPreviewPrompt: canPreviewPrompt,
   );
 
-  bool get inputEnabled => ready && !isCurrentSessionDeleting;
+  /// 没有当前会话时无处发送，输入栏随空状态一起禁用。
+  bool get inputEnabled =>
+      ready && sessionId != null && !isCurrentSessionDeleting;
   bool get canStop => busy;
 
   /// 输入区只订阅权限投影，草稿和菜单能力变化不重建编辑器或消息舞台。

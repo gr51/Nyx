@@ -9,26 +9,43 @@ import 'package:nyx/features/studio/presentation/widgets/studio_model_summary.da
 void main() {
   testWidgets('320dp 与两倍字体下所有入口可滚动触达且没有状态占位', (tester) async {
     final calls = <String>[];
-    VoidCallback callback(String name) => () => calls.add(name);
-    await _pumpPage(tester, StudioPage(
-      onImport: callback('+ 导入'),
-      onOpenModelSettings: callback('模型配置'),
-      onOpenLorebooks: callback('世界书'),
-      onOpenPresets: callback('预设'),
-      onOpenRegex: callback('正则'),
-      onOpenPlugins: callback('插件'),
-      onOpenPersonas: callback('人设'),
-      onOpenQuickPhrases: callback('快捷短语'),
-      onOpenAppearance: callback('默认外观'),
-      onOpenMemory: callback('长期记忆'),
-      onOpenResourceBackup: callback('资源备份'),
-    ), textScale: 2);
+    VoidCallback callback(String name) =>
+        () => calls.add(name);
+    await _pumpPage(
+      tester,
+      StudioPage(
+        onImport: callback('+ 导入'),
+        onOpenModelSettings: callback('模型配置'),
+        onOpenLorebooks: callback('世界书'),
+        onOpenPresets: callback('预设'),
+        onOpenRegex: callback('正则'),
+        onOpenPlugins: callback('插件'),
+        onOpenPersonas: callback('人设'),
+        onOpenQuickPhrases: callback('快捷短语'),
+        onOpenAppearance: callback('默认外观'),
+        onOpenMemory: callback('长期记忆'),
+        onOpenResourceBackup: callback('资源备份'),
+      ),
+      textScale: 2,
+    );
     expect(find.text('尚未配置'), findsNothing);
     expect(find.text('酒馆兼容'), findsNothing);
     expect(find.text('兼容包与酒馆扩展'), findsNothing);
     expect(find.text('兼容矩阵与许可'), findsNothing);
     expect(find.text('本地资源管理器'), findsNothing);
-    for (final label in ['+ 导入', '模型配置', '默认外观', '人设', '世界书', '预设', '正则', '快捷短语', '长期记忆', '插件', '资源备份']) {
+    for (final label in [
+      '+ 导入',
+      '模型配置',
+      '默认外观',
+      '人设',
+      '世界书',
+      '预设',
+      '正则',
+      '快捷短语',
+      '长期记忆',
+      '插件',
+      '资源备份',
+    ]) {
       final target = find.text(label);
       await tester.ensureVisible(target);
       await _pumpUi(tester);
@@ -75,7 +92,8 @@ void main() {
       ),
       findsNothing,
     );
-    expect(find.text('模型、路由与供应商'), findsOneWidget);
+    // 行内不再显示说明副标题，当前值改在行尾展示。
+    expect(find.text('模型、路由与供应商'), findsNothing);
     expect(find.text('外观与人设'), findsOneWidget);
     expect(find.text('创作资产'), findsOneWidget);
     expect(find.text('扩展与运维'), findsOneWidget);
@@ -125,7 +143,11 @@ void main() {
   });
 }
 
-Future<void> _pumpPage(WidgetTester tester, Widget page, {double textScale = 1}) async {
+Future<void> _pumpPage(
+  WidgetTester tester,
+  Widget page, {
+  double textScale = 1,
+}) async {
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
@@ -136,7 +158,15 @@ Future<void> _pumpPage(WidgetTester tester, Widget page, {double textScale = 1})
   tester.platformDispatcher.accessibilityFeaturesTestValue =
       const FakeAccessibilityFeatures(disableAnimations: true);
   await tester.pumpWidget(
-    MaterialApp(theme: buildNyxTheme(NyxTheme.paperInk), builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!), home: page),
+    MaterialApp(
+      theme: buildNyxTheme(NyxTheme.paperInk),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: page,
+    ),
   );
   await _pumpUi(tester);
 }
@@ -146,4 +176,29 @@ Future<void> _pumpUi(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 500));
   await tester.pump();
   expect(tester.takeException(), isNull);
+
+  testWidgets('模型入口未配置时行尾引导去配置，已配置时显示当前模型', (tester) async {
+    Future<void> pump(bool? configured, String? label) => tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.paperInk),
+        home: Scaffold(
+          body: StudioModelSummary(
+            onOpenModelSettings: () {},
+            configured: configured,
+            modelLabel: label,
+          ),
+        ),
+      ),
+    );
+
+    await pump(false, null);
+    expect(find.text('去配置模型'), findsOneWidget);
+
+    await pump(true, 'gpt-4o');
+    expect(find.text('gpt-4o'), findsOneWidget);
+    expect(find.text('去配置模型'), findsNothing);
+
+    await pump(null, null);
+    expect(find.text('去配置模型'), findsNothing);
+  });
 }

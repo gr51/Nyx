@@ -7,6 +7,8 @@ import 'package:nyx/features/backup/data/services/backup_write_barrier.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/backup/presentation/services/backup_lifecycle_coordinator.dart';
 import 'package:nyx/features/backup/presentation/view_models/backup_view_model.dart';
+import 'package:nyx/features/model_settings/data/services/generation_connection_tester.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_tester.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_resource_export_repository.dart';
 import 'package:nyx/features/chat_resources/data/services/isolate_regex_matcher.dart';
@@ -81,8 +83,7 @@ final class AppRepositoryGeneration {
   final MemoryRepository memory;
   final TrashRepository trash;
   final UsageStatsRepository usageStats;
-  LocalTrashRepository? get trashLifecycle =>
-      trash is LocalTrashRepository
+  LocalTrashRepository? get trashLifecycle => trash is LocalTrashRepository
       ? trash as LocalTrashRepository
       : _ownedTrash;
   final UsageStatsLifecycle? usageStatsLifecycle;
@@ -318,6 +319,10 @@ final class AppDependencies {
   MemoryRepository get memory => _repositories.memory;
   TrashRepository get trash => _repositories.trash;
   final StorageStatsRepository storageStats;
+
+  /// 模型配置页的连接测试自带传输，不计入用量账本。
+  final ModelConnectionTester connectionTester =
+      const GenerationConnectionTester();
   UsageStatsRepository get usageStats => _repositories.usageStats;
   UsageStatsLifecycle? get usageStatsLifecycle =>
       _repositories.usageStatsLifecycle;

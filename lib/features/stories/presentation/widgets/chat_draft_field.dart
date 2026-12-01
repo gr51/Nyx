@@ -1,5 +1,7 @@
-// 在紧凑、舞台和展开输入间复用同一个编辑节点，保留选区和输入法组合状态。
+// 在紧凑、舞台和展开输入间复用同一个编辑节点，保留选区和输入法组合状态，并按发送键设置处理回车。
 import 'package:material_ui/material_ui.dart';
+
+import 'chat_send_key_scope.dart';
 
 class ChatDraftField extends StatelessWidget {
   const ChatDraftField({
@@ -8,6 +10,7 @@ class ChatDraftField extends StatelessWidget {
     required this.focusNode,
     required this.enabled,
     this.expanded = false,
+    this.onSend,
   });
 
   final TextEditingController controller;
@@ -15,9 +18,13 @@ class ChatDraftField extends StatelessWidget {
   final bool enabled;
   final bool expanded;
 
+  /// 设置为回车发送时由回车键触发；为空时回车始终换行。
+  final VoidCallback? onSend;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final sendKey = chatSendKeyBehavior(context, onSend);
     return Semantics(
       label: '消息',
       child: TextField(
@@ -25,7 +32,9 @@ class ChatDraftField extends StatelessWidget {
         focusNode: focusNode,
         enabled: enabled,
         keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
+        textInputAction: sendKey.action,
+        onSubmitted: sendKey.onSubmitted,
+        onEditingComplete: sendKey.onEditingComplete,
         minLines: expanded ? null : 1,
         maxLines: expanded ? null : 4,
         expands: expanded,

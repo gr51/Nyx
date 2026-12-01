@@ -108,6 +108,7 @@ final class NyxThemeTokens {
       composerStyle: composerStyle,
       glassDegradeOnLowPerf: glassDegradeOnLowPerf,
     ),
+    sendKey: defaultChatSendKey,
   );
 
   NyxThemeTokens clamped() => NyxThemeTokens(

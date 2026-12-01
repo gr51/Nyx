@@ -68,7 +68,9 @@ class ChatExpandedDraftEditor extends StatelessWidget {
                 : (onSend != null ? '发送' : '发送（暂不可用）'),
             onPressed: onStop ?? (value.text.trim().isNotEmpty ? onSend : null),
             constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-            icon: Icon(onStop != null ? Icons.stop_rounded : Icons.send_rounded),
+            icon: Icon(
+              onStop != null ? Icons.stop_rounded : Icons.send_rounded,
+            ),
           ),
         ),
       ],

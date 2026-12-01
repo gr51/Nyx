@@ -77,13 +77,16 @@ final class UsageStatsLifecycleAdapter with WidgetsBindingObserver {
       await current.flush();
       await current.close();
       await closeRepositories?.call();
-    }).then<void>((_) {
-      _closed = true;
-      completion.complete();
-    }, onError: (Object error, StackTrace stack) {
-      _shutdown = null;
-      completion.completeError(error, stack);
-    });
+    }).then<void>(
+      (_) {
+        _closed = true;
+        completion.complete();
+      },
+      onError: (Object error, StackTrace stack) {
+        _shutdown = null;
+        completion.completeError(error, stack);
+      },
+    );
     return completion.future;
   }
 
@@ -99,9 +102,10 @@ final class UsageStatsLifecycleAdapter with WidgetsBindingObserver {
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      unawaited(Future<void>.sync(flush).catchError(
-        (Object _, StackTrace _) => _reportFailure('flush'),
-      ));
+      unawaited(
+        Future<void>.sync(flush)
+            .catchError((Object _, StackTrace _) => _reportFailure('flush')),
+      );
     }
   }
 
@@ -136,8 +140,11 @@ final class UsageStatsLifecycleAdapter with WidgetsBindingObserver {
 
 /// 在账本冻结前同步取消普通、路由及插件 HTTP 尝试，旧代永久拒绝新生成。
 final class UsageStatsGenerationProducer
-    implements ChatGenerationRepository, ChatGenerationDefaults,
-        ChatGenerationByteLimit, PluginModelGenerationPort,
+    implements
+        ChatGenerationRepository,
+        ChatGenerationDefaults,
+        ChatGenerationByteLimit,
+        PluginModelGenerationPort,
         BackupWriterLifecycleOwner {
   UsageStatsGenerationProducer(this.delegate);
 
@@ -148,10 +155,12 @@ final class UsageStatsGenerationProducer
 
   @override
   int get maxTokens => delegate is ChatGenerationDefaults
-      ? (delegate as ChatGenerationDefaults).maxTokens : 1024;
+      ? (delegate as ChatGenerationDefaults).maxTokens
+      : 1024;
   @override
   int get maxRequestBytes => delegate is ChatGenerationByteLimit
-      ? (delegate as ChatGenerationByteLimit).maxRequestBytes : 1024 * 1024;
+      ? (delegate as ChatGenerationByteLimit).maxRequestBytes
+      : 1024 * 1024;
 
   ChatGeneration _accept(ChatGeneration Function() create) {
     if (_paused || _retired) throw StateError('Generation is paused');
@@ -171,9 +180,13 @@ final class UsageStatsGenerationProducer
     required ModelConnection connection,
     required List<ChatMessage> messages,
     SamplingParameters sampling = const SamplingParameters(),
-  }) => _accept(() => delegate.generate(
-    connection: connection, messages: messages, sampling: sampling,
-  ));
+  }) => _accept(
+    () => delegate.generate(
+      connection: connection,
+      messages: messages,
+      sampling: sampling,
+    ),
+  );
 
   @override
   ChatGeneration generateForPlugin({
@@ -241,7 +254,9 @@ final class _TrackedUsageGeneration implements ChatGeneration {
   void _listen() {
     if (_cancelled) return;
     _subscription = delegate.events.listen(
-      (event) { if (!_cancelled) _events.add(event); },
+      (event) {
+        if (!_cancelled) _events.add(event);
+      },
       onError: (Object error, StackTrace stack) {
         if (!_cancelled) _events.addError(error, stack);
       },

@@ -204,7 +204,6 @@ final class _TrackerState {
   }
 
   Future<NyxPluginMessage?> _readSource(String messageId) async {
-    if (!host.release.grantedPermissions.contains('chat.read')) return null;
     try {
       for (final message in await host.chat.readMessages(limit: 1024)) {
         if (message.id == messageId) return message;

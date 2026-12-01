@@ -11,8 +11,8 @@ import 'package:nyx/features/chat_resources/domain/models/worldbook_compatibilit
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/chat_resources/domain/services/worldbook_rules.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_mapper.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_protocol.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_resource_dto_mapper.dart';
 
 import '../../domain/models/chat_resource_selection.dart';
 
@@ -72,22 +72,22 @@ final class ChatCardWorldbookPatch {
   }) async {
     void check() => _check(contextIdentity, selection, requestCurrent);
     check();
-    if (!KernelProtocol.revision(expectedCatalogRevision) ||
-        !KernelProtocol.revision(expectedBookRevision)) {
-      KernelProtocol.fail(KernelError.invalid);
+    if (!TavernProtocol.revision(expectedCatalogRevision) ||
+        !TavernProtocol.revision(expectedBookRevision)) {
+      TavernProtocol.fail(TavernError.invalid);
     }
     if (selection.characterWorldbookId != bookId &&
         !selection.worldbookIds.contains(bookId)) {
-      KernelProtocol.fail(KernelError.denied);
+      TavernProtocol.fail(TavernError.denied);
     }
     // Freeze untrusted input before the first asynchronous gap.
-    final payload = KernelProtocol.copyJson(entries);
-    if (payload is! List<Object?>) KernelProtocol.fail(KernelError.invalid);
+    final payload = TavernProtocol.copyJson(entries);
+    if (payload is! List<Object?>) TavernProtocol.fail(TavernError.invalid);
     final snapshot = await repository.read();
     check();
     if (snapshot.revision != expectedCatalogRevision) _conflict();
     final books = snapshot.worldbooks.where((book) => book.id == bookId);
-    if (books.length != 1) KernelProtocol.fail(KernelError.unavailable);
+    if (books.length != 1) TavernProtocol.fail(TavernError.unavailable);
     final before = books.single;
     if (before.revision != expectedBookRevision) _conflict();
     final after = _map(before, payload);
@@ -114,16 +114,16 @@ final class ChatCardWorldbookPatch {
     var bytes = 2;
     final uids = <int>{};
     for (final raw in patches) {
-      final value = KernelProtocol.object(raw);
+      final value = TavernProtocol.object(raw);
       final uid = value['uid'];
       if (uid is! int || uid < 0 || !uids.add(uid)) {
-        KernelProtocol.fail(KernelError.invalid);
+        TavernProtocol.fail(TavernError.invalid);
       }
       final size = utf8.encode(jsonEncode(value)).length;
       bytes += size + (result.isEmpty ? 0 : 1);
       if (size > maxSparseEntryBytes || bytes > maxSparseBytes ||
           result.length >= maxSparseEntries) {
-        KernelProtocol.fail(KernelError.limit);
+        TavernProtocol.fail(TavernError.limit);
       }
       result.add(value);
     }
@@ -143,13 +143,13 @@ final class ChatCardWorldbookPatch {
   }) async {
     void check() => _check(contextIdentity, selection, requestCurrent);
     check();
-    if (!KernelProtocol.revision(expectedCatalogRevision) ||
-        !KernelProtocol.revision(baseline.revision)) {
-      KernelProtocol.fail(KernelError.invalid);
+    if (!TavernProtocol.revision(expectedCatalogRevision) ||
+        !TavernProtocol.revision(baseline.revision)) {
+      TavernProtocol.fail(TavernError.invalid);
     }
     if (selection.characterWorldbookId != baseline.id &&
         !selection.worldbookIds.contains(baseline.id)) {
-      KernelProtocol.fail(KernelError.denied);
+      TavernProtocol.fail(TavernError.denied);
     }
     final payload = freezeSparse(patches);
     final snapshot = await repository.read();
@@ -173,7 +173,7 @@ final class ChatCardWorldbookPatch {
     required bool confirmedSharedMutation,
   }) {
     _checkEdit(edit);
-    if (!confirmedSharedMutation) KernelProtocol.fail(KernelError.denied);
+    if (!confirmedSharedMutation) TavernProtocol.fail(TavernError.denied);
     return ChatCardWorldbookApproval._(edit);
   }
 
@@ -187,15 +187,15 @@ final class ChatCardWorldbookPatch {
   }) async {
     _checkEdit(edit);
     if (!identical(approval._edit, edit) || approval._revoked) {
-      KernelProtocol.fail(KernelError.denied);
+      TavernProtocol.fail(TavernError.denied);
     }
-    if (edit._attempted) KernelProtocol.fail(KernelError.denied);
+    if (edit._attempted) TavernProtocol.fail(TavernError.denied);
     edit._attempted = true;
     final publish = publishGuarded;
-    if (publish == null) KernelProtocol.fail(KernelError.unavailable);
+    if (publish == null) TavernProtocol.fail(TavernError.unavailable);
     void check() {
       _checkEdit(edit);
-      if (approval._revoked) KernelProtocol.fail(KernelError.stale);
+      if (approval._revoked) TavernProtocol.fail(TavernError.stale);
     }
 
     check();
@@ -218,7 +218,7 @@ final class ChatCardWorldbookPatch {
         checkCurrent: check,
         update: () async {
           check();
-          if (invoked || finished) KernelProtocol.fail(KernelError.denied);
+          if (invoked || finished) TavernProtocol.fail(TavernError.denied);
           invoked = true;
           updated = await repository.updateGuarded(
             edit.after,
@@ -232,14 +232,14 @@ final class ChatCardWorldbookPatch {
       );
       // Do not accept a publisher's fabricated success without the CAS result.
       if (!invoked || !identical(updated, result)) {
-        KernelProtocol.fail(KernelError.unavailable);
+        TavernProtocol.fail(TavernError.unavailable);
       }
       final saved = result.worldbooks.where((book) => book.id == edit.after.id);
       if (saved.length != 1 ||
           result.revision <= edit.catalogRevision ||
           saved.single.revision <= edit.before.revision ||
           saved.single != edit.after.withRevision(saved.single.revision)) {
-        KernelProtocol.fail(KernelError.unavailable);
+        TavernProtocol.fail(TavernError.unavailable);
       }
       return result;
     } finally {
@@ -248,11 +248,11 @@ final class ChatCardWorldbookPatch {
   }
 
   void _checkEdit(ChatCardWorldbookPreparedEdit edit) {
-    if (!identical(edit._owner, this)) KernelProtocol.fail(KernelError.denied);
-    if (edit._revoked) KernelProtocol.fail(KernelError.stale);
+    if (!identical(edit._owner, this)) TavernProtocol.fail(TavernError.denied);
+    if (edit._revoked) TavernProtocol.fail(TavernError.stale);
     try {
       _check(edit._contextIdentity, edit.selection, edit._requestCurrent);
-    } on KernelFailure {
+    } on TavernFailure {
       edit._revoked = true;
       rethrow;
     }
@@ -273,7 +273,7 @@ final class ChatCardWorldbookPatch {
     } catch (_) {
       // A failing authority provider is never permission to publish.
     }
-    if (!current) KernelProtocol.fail(KernelError.stale);
+    if (!current) TavernProtocol.fail(TavernError.stale);
   }
 }
 
@@ -315,7 +315,7 @@ Worldbook _mapSparse(
   required bool allowAppend,
 }) {
   _checkProvenance(before);
-  final original = KernelResourceDtoMapper.worldbookEntries(before);
+  final original = TavernResourceDtoMapper.worldbookEntries(before);
   final byUid = <int, Map<String, Object?>>{};
   final additions = <(int, Map<String, Object?>)>[];
   var maxUid = -1;
@@ -326,21 +326,21 @@ Worldbook _mapSparse(
   for (final patch in payload) {
     final uid = patch['uid']! as int;
     if (!patch.containsKey('create')) {
-      if (additions.isNotEmpty) KernelProtocol.fail(KernelError.invalid);
+      if (additions.isNotEmpty) TavernProtocol.fail(TavernError.invalid);
       byUid[uid] = patch;
       continue;
     }
-    if (!allowAppend) KernelProtocol.fail(KernelError.unavailable);
-    KernelProtocol.keys(patch, const {'uid', 'create'});
+    if (!allowAppend) TavernProtocol.fail(TavernError.unavailable);
+    TavernProtocol.keys(patch, const {'uid', 'create'});
     final fields = patch['create'];
     if (uid <= maxUid || fields is! Map<String, Object?>) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     maxUid = uid;
     additions.add((uid, fields));
   }
   if (before.entries.length + additions.length > ResourceCatalogLimits.entries) {
-    KernelProtocol.fail(KernelError.limit);
+    TavernProtocol.fail(TavernError.limit);
   }
   final entries = <WorldbookEntry>[];
   final expected = <Map<String, Object?>>[];
@@ -352,19 +352,19 @@ Worldbook _mapSparse(
         _entry(before.entries[index], dto, next));
     expected.add(next);
   }
-  if (byUid.isNotEmpty) KernelProtocol.fail(KernelError.invalid);
+  if (byUid.isNotEmpty) TavernProtocol.fail(TavernError.invalid);
   final source = additions.isEmpty ? before.source :
       _appendEntries(before, additions, entries, expected);
   final after = Worldbook(id: before.id, name: before.name, entries: entries,
       source: source, revision: before.revision);
   switch (checkWorldbook(after)) {
     case WorldbookProblem.invalid:
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     case WorldbookProblem.tooLarge:
-      KernelProtocol.fail(KernelError.limit);
+      TavernProtocol.fail(TavernError.limit);
     case null:
-      if (!_same(KernelResourceDtoMapper.worldbookEntries(after), expected)) {
-        KernelProtocol.fail(KernelError.invalid);
+      if (!_same(TavernResourceDtoMapper.worldbookEntries(after), expected)) {
+        TavernProtocol.fail(TavernError.invalid);
       }
       return after;
   }
@@ -385,15 +385,15 @@ WorldbookSource _appendEntries(
       : readWorldbookDocument(prior.document);
   final rawEntries = stWorldbookIn(root)?['entries'];
   if (rawEntries is! Map<String, dynamic> && rawEntries is! List<dynamic>) {
-    KernelProtocol.fail(KernelError.unavailable);
+    TavernProtocol.fail(TavernError.unavailable);
   }
-  final defaults = KernelResourceDtoMapper.worldbookEntries(Worldbook(
+  final defaults = TavernResourceDtoMapper.worldbookEntries(Worldbook(
     id: before.id, name: before.name, entries: [WorldbookEntry(id: 'default')],
   )).single;
   for (final (uid, fields) in additions) {
     if (fields['name'] is! String || fields['content'] is! String ||
         fields.keys.any((key) => key == 'uid' || !defaults.containsKey(key))) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final raw = <String, Object?>{};
     final String sourceKey;
@@ -448,15 +448,15 @@ Map<String, Object?> _mergeSparse(
     'prevent_recursion', 'delay_until_recursion', 'sticky', 'cooldown', 'delay',
   };
   if (patch.keys.any((key) => !before.containsKey(key) && !aliases.contains(key))) {
-    KernelProtocol.fail(KernelError.unavailable);
+    TavernProtocol.fail(TavernError.unavailable);
   }
   Map<String, Object?> merge(Map<String, Object?> base, Map<String, Object?> value) {
     final result = <String, Object?>{...base};
     for (final item in value.entries) {
-      if (!base.containsKey(item.key)) KernelProtocol.fail(KernelError.invalid);
+      if (!base.containsKey(item.key)) TavernProtocol.fail(TavernError.invalid);
       final old = base[item.key];
       if (old is Map<String, Object?>) {
-        if (item.value is! Map<String, Object?>) KernelProtocol.fail(KernelError.invalid);
+        if (item.value is! Map<String, Object?>) TavernProtocol.fail(TavernError.invalid);
         result[item.key] = merge(old, item.value! as Map<String, Object?>);
       } else {
         result[item.key] = item.value;
@@ -483,7 +483,7 @@ Map<String, Object?> _mergeSparse(
   final result = merge(before, modern);
   void put(String key, Object? value) {
     if (modern.containsKey(key) && !_same(modern[key], value)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     result[key] = value;
   }
@@ -491,14 +491,14 @@ Map<String, Object?> _mergeSparse(
     final fields = result[parent]! as Map<String, Object?>;
     final supplied = modern[parent];
     if (supplied is Map && supplied.containsKey(key) && !_same(supplied[key], value)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     result[parent] = {...fields, key: value};
   }
   void alias(String first, String second, void Function(Object?) apply) {
     if (patch.containsKey(first) && patch.containsKey(second) &&
         !_same(patch[first], patch[second])) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     if (patch.containsKey(first) || patch.containsKey(second)) {
       apply(patch.containsKey(first) ? patch[first] : patch[second]);
@@ -509,7 +509,7 @@ Map<String, Object?> _mergeSparse(
   if (patch.containsKey('type')) nested('strategy', 'type', patch['type']);
   if (patch.containsKey('constant')) {
     final type = _bool(patch['constant']) ? 'constant' : 'selective';
-    if (patch.containsKey('type') && patch['type'] != type) KernelProtocol.fail(KernelError.invalid);
+    if (patch.containsKey('type') && patch['type'] != type) TavernProtocol.fail(TavernError.invalid);
     nested('strategy', 'type', type);
   }
   alias('filters', 'filter', (value) {
@@ -517,7 +517,7 @@ Map<String, Object?> _mergeSparse(
     final secondary = strategy['keys_secondary']! as Map<String, Object?>;
     final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
     if (supplied is Map && supplied.containsKey('keys') && !_same(supplied['keys'], value)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'keys': value}};
   });
@@ -526,7 +526,7 @@ Map<String, Object?> _mergeSparse(
     final secondary = strategy['keys_secondary']! as Map<String, Object?>;
     final supplied = (modern['strategy'] as Map?)?['keys_secondary'];
     if (supplied is Map && supplied.containsKey('logic') && supplied['logic'] != patch['logic']) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     result['strategy'] = {...strategy, 'keys_secondary': {...secondary, 'logic': patch['logic']}};
   }
@@ -551,19 +551,19 @@ Map<String, Object?> _mergeSparse(
 
 Worldbook _map(Worldbook before, List<Object?> payload) {
   _checkProvenance(before);
-  final baseline = KernelResourceDtoMapper.worldbookEntries(before);
+  final baseline = TavernResourceDtoMapper.worldbookEntries(before);
   if (payload.length != baseline.length) {
-    KernelProtocol.fail(KernelError.invalid);
+    TavernProtocol.fail(TavernError.invalid);
   }
   final ids = <Object?>{};
   final entries = <WorldbookEntry>[];
   for (var index = 0; index < baseline.length; index++) {
     final raw = payload[index];
-    if (raw is! Map<String, Object?>) KernelProtocol.fail(KernelError.invalid);
+    if (raw is! Map<String, Object?>) TavernProtocol.fail(TavernError.invalid);
     final original = baseline[index];
     // Same sequence preserves generated native UIDs as well as imported UIDs.
     if (raw['uid'] != original['uid'] || !ids.add(raw['uid'])) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     _sameShape(raw, original);
     entries.add(_entry(before.entries[index], original, raw));
@@ -571,14 +571,14 @@ Worldbook _map(Worldbook before, List<Object?> payload) {
   final after = before.copyWith(entries: entries);
   switch (checkWorldbook(after)) {
     case WorldbookProblem.invalid:
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     case WorldbookProblem.tooLarge:
-      KernelProtocol.fail(KernelError.limit);
+      TavernProtocol.fail(TavernError.limit);
     case null:
       // Do not accept an edit the existing public projection would normalize
       // away (for example a numeric zero effect instead of the public null).
-      if (!_same(KernelResourceDtoMapper.worldbookEntries(after), payload)) {
-        KernelProtocol.fail(KernelError.invalid);
+      if (!_same(TavernResourceDtoMapper.worldbookEntries(after), payload)) {
+        TavernProtocol.fail(TavernError.invalid);
       }
       return after;
   }
@@ -590,7 +590,7 @@ void _checkProvenance(Worldbook book) {
       ? null
       : stWorldbookIn(readWorldbookDocument(source.document))?['entries'];
   if (source != null && rawEntries is! Map && rawEntries is! List) {
-    KernelProtocol.fail(KernelError.unavailable);
+    TavernProtocol.fail(TavernError.unavailable);
   }
   final sourceKeys = <String>{};
   for (final entry in book.entries) {
@@ -598,7 +598,7 @@ void _checkProvenance(Worldbook book) {
     final key = entry.compatibility.sourceKey;
     if (document == null && key == null) continue;
     if (document == null || key == null || !sourceKeys.add(key)) {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     final index = int.tryParse(key);
     final original = rawEntries is Map
@@ -611,7 +611,7 @@ void _checkProvenance(Worldbook book) {
         ? rawEntries[index]
         : null;
     if (!_same(original, readWorldbookDocument(document))) {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
   }
 }
@@ -619,13 +619,13 @@ void _checkProvenance(Worldbook book) {
 /// Exact public shape: absent fields, unknown edits and `extra` are rejected.
 /// The reader does not expose extra; preserving it is the stored source's job.
 void _sameShape(Map<String, Object?> next, Map<String, Object?> before) {
-  KernelProtocol.keys(next, before.keys.toSet());
+  TavernProtocol.keys(next, before.keys.toSet());
   for (final key in before.keys) {
     final value = before[key];
     if (value is Map<String, Object?>) {
       final nested = next[key];
       if (nested is! Map<String, Object?>) {
-        KernelProtocol.fail(KernelError.invalid);
+        TavernProtocol.fail(TavernError.invalid);
       }
       _sameShape(nested, value);
     }
@@ -659,7 +659,7 @@ WorldbookEntry _entry(
     // Vector matching is outside the executable subset; do not drop its flag.
     if (stored.compatibility.vectorized ||
         !const {'constant', 'selective'}.contains(strategy['type'])) {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     result = result.copyWith(constant: strategy['type'] == 'constant');
   }
@@ -683,7 +683,7 @@ WorldbookEntry _entry(
         'and_all' => WorldbookKeyLogic.andAll,
         'not_all' => WorldbookKeyLogic.notAll,
         'not_any' => WorldbookKeyLogic.notAny,
-        _ => KernelProtocol.fail(KernelError.invalid),
+        _ => TavernProtocol.fail(TavernError.invalid),
       },
     );
   }
@@ -692,7 +692,7 @@ WorldbookEntry _entry(
   if (position['type'] != oldPosition['type']) {
     // AN/outlet metadata is retained but not editable through this bounded API.
     if (stored.compatibility.position != null) {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     result = result.copyWith(
       position: switch (position['type']) {
@@ -701,7 +701,7 @@ WorldbookEntry _entry(
         'before_example_messages' => WorldbookPosition.examplesTop,
         'after_example_messages' => WorldbookPosition.examplesBottom,
         'at_depth' => WorldbookPosition.atDepth,
-        _ => KernelProtocol.fail(KernelError.unavailable),
+        _ => TavernProtocol.fail(TavernError.unavailable),
       },
     );
   }
@@ -711,7 +711,7 @@ WorldbookEntry _entry(
         'system' => PromptRole.system,
         'user' => PromptRole.user,
         'assistant' => PromptRole.assistant,
-        _ => KernelProtocol.fail(KernelError.invalid),
+        _ => TavernProtocol.fail(TavernError.invalid),
       },
     );
   }
@@ -737,7 +737,7 @@ WorldbookEntry _entry(
     final delay = recursion['delay_until'];
     if (delay != null &&
         (delay is! num || delay < 1 || delay > WorldbookEntry.maxTiming)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     result = result.copyWith(
       delayUntilRecursion: delay != null,
@@ -773,15 +773,15 @@ bool _same(Object? a, Object? b) {
 }
 
 String _string(Object? value) =>
-    value is String ? value : KernelProtocol.fail(KernelError.invalid);
+    value is String ? value : TavernProtocol.fail(TavernError.invalid);
 bool _bool(Object? value) =>
-    value is bool ? value : KernelProtocol.fail(KernelError.invalid);
+    value is bool ? value : TavernProtocol.fail(TavernError.invalid);
 int _int(Object? value) =>
-    value is int ? value : KernelProtocol.fail(KernelError.invalid);
+    value is int ? value : TavernProtocol.fail(TavernError.invalid);
 int? _timing(Object? value) => value == null ? null : _int(value);
 List<String> _strings(Object? value) {
   if (value is! List || value.any((item) => item is! String)) {
-    KernelProtocol.fail(KernelError.invalid);
+    TavernProtocol.fail(TavernError.invalid);
   }
   return value.cast<String>();
 }

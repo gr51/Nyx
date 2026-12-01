@@ -1,5 +1,6 @@
-// 呈现单条本机会话头像、摘要、对齐的状态与操作图标及保存失败恢复入口。
+// 以两行（标题与最近一句）呈现单条本机会话，当前会话用强调色高亮，并保留状态图标、操作与保存失败恢复入口。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/core/platform/local_image_provider.dart';
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 
@@ -29,26 +30,24 @@ class ChatHistoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final accent = context.nyx.accent;
+    final title = session.displayTitle;
     final preview = readableChatHistoryPreview(session.preview);
     final fullText = [
       session.character.name,
-      session.title,
+      title,
       if (preview.isNotEmpty) preview,
     ].join('\n');
     return Material(
-      color: selected ? colors.secondaryContainer : colors.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: selected ? colors.primary : colors.outlineVariant,
-        ),
-      ),
+      color: selected
+          ? colors.surfaceContainerHighest.withValues(alpha: 0.7)
+          : Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Tooltip(
@@ -67,21 +66,20 @@ class ChatHistoryTile extends StatelessWidget {
                       child: Padding(
                         padding: EdgeInsetsDirectional.fromSTEB(
                           12,
-                          6,
+                          8,
                           actions != null ? 2 : 10,
-                          12,
+                          8,
                         ),
                         child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Padding(
-                              padding: const EdgeInsets.only(top: 6),
+                              padding: EdgeInsets.zero,
                               child: ExcludeSemantics(
                                 child: CharacterPortrait(
                                   name: session.character.name,
-                                  width: 38,
-                                  height: 38,
-                                  radius: 19,
+                                  width: 44,
+                                  height: 44,
+                                  radius: 22,
                                   canOpen: false,
                                   showZoomIcon: false,
                                   image: session.character.portraitPath == null
@@ -94,38 +92,33 @@ class ChatHistoryTile extends StatelessWidget {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: selected ? accent : null,
+                                    ),
+                                  ),
+                                  if (preview.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
                                     Text(
-                                      session.character.name,
+                                      preview,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelLarge,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: selected
+                                                ? accent
+                                                : colors.onSurfaceVariant,
+                                          ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      session.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.titleSmall,
-                                    ),
-                                    if (preview.isNotEmpty) ...[
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        preview,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
                                   ],
-                                ),
+                                ],
                               ),
                             ),
                             if (pinned)
@@ -148,7 +141,7 @@ class ChatHistoryTile extends StatelessWidget {
                                 child: Center(
                                   child: Icon(
                                     Icons.check_circle_outline,
-                                    color: colors.primary,
+                                    color: accent,
                                     semanticLabel: '当前对话',
                                     size: 18,
                                   ),
@@ -163,7 +156,7 @@ class ChatHistoryTile extends StatelessWidget {
               ),
               if (actions != null)
                 Padding(
-                  padding: const EdgeInsetsDirectional.only(top: 6, end: 6),
+                  padding: const EdgeInsetsDirectional.only(end: 4),
                   child: actions!,
                 ),
             ],

@@ -11,10 +11,12 @@ import 'package:nyx/features/appearance/presentation/widgets/appearance_backdrop
 import 'package:nyx/features/library/presentation/widgets/character_portrait.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import 'chat_dialogue_message.dart';
 import 'chat_draft_field.dart';
+import 'chat_markdown_body.dart';
 import 'chat_expanded_draft_editor.dart';
 import 'chat_search_transcript.dart';
 import 'chat_bookmark_transcript.dart';
@@ -141,10 +143,11 @@ class _ChatConversationState extends State<ChatConversation> {
   bool get _inputEnabled =>
       widget.inputState?.value.inputEnabled ?? widget.inputEnabled;
 
-  bool get _canStop => widget.inputState?.value.canStop ?? (widget.onStop != null);
+  bool get _canStop =>
+      widget.inputState?.value.canStop ?? (widget.onStop != null);
 
-  bool get _canSend => _inputEnabled && !_canStop &&
-      (widget.inputState?.value.canSend ?? true);
+  bool get _canSend =>
+      _inputEnabled && !_canStop && (widget.inputState?.value.canSend ?? true);
 
   bool _submit(String text) {
     if (!_canSend) return false;
@@ -259,6 +262,9 @@ class _ChatConversationState extends State<ChatConversation> {
         focusNode: _draftFocus,
         enabled: controls?.inputEnabled ?? widget.inputEnabled,
         expanded: _expanded,
+        onSend: widget.onSubmit != null || widget.onSend != null
+            ? _sendExpanded
+            : null,
       ),
     );
     return Stack(
@@ -283,7 +289,8 @@ class _ChatConversationState extends State<ChatConversation> {
               editor: editor,
               controller: _draft,
               onClose: _closeEditor,
-              onSend: _canSend && (widget.onSubmit != null || widget.onSend != null)
+              onSend:
+                  _canSend && (widget.onSubmit != null || widget.onSend != null)
                   ? _sendExpanded
                   : null,
               onStop: _canStop && widget.onStop != null ? _stop : null,
@@ -299,7 +306,8 @@ class _ChatConversationState extends State<ChatConversation> {
     if (displayState != null) {
       return ValueListenableBuilder<ChatDisplayState>(
         valueListenable: displayState,
-        builder: (context, state, _) => _buildTranscriptContent(messages, state),
+        builder: (context, state, _) =>
+            _buildTranscriptContent(messages, state),
       );
     }
     return _buildTranscriptContent(messages, null);
@@ -470,6 +478,9 @@ class _ChatConversationState extends State<ChatConversation> {
                     inputEnabled: widget.inputEnabled,
                   ),
             ],
+          ),
+          PluginSessionLayers(
+            markdown: (context, text) => ChatMarkdownBody(text),
           ),
           const PluginSlotHost(slot: PluginSlotId.chatOverlay),
         ],

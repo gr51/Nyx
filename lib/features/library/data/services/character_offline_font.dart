@@ -54,7 +54,8 @@ bool _validWoff(Uint8List bytes, ByteData data, int tables, int sfntSize) {
     if (decodedSize > _maxDecodedFontBytes) return false;
     ranges.add((tableOffset, tableOffset + compressedLength));
   }
-  if (decodedSize != sfntSize) return false;
+  // 声明的 sfnt 长度不得超过目录中各表还原后的总长度。
+  if (sfntSize > decodedSize) return false;
   final metadataOffset = data.getUint32(24);
   final metadataLength = data.getUint32(28);
   final originalMetadataLength = data.getUint32(32);

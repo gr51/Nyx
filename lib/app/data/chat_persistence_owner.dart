@@ -17,7 +17,7 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
     TableRepository? tables,
     RuleRepository? rules,
     CardStorageRepository? cardStorage,
-    SqliteDocumentStore? store,
+    SqliteNamespaceStore? store,
     DatabaseDriverPort driver = const DriftDatabaseDriver(),
   }) : _store = store ?? driver.openDocumentStore() {
     _ownedTables = tables == null ? SqliteTableRepository(store: _store) : null;
@@ -30,7 +30,7 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
     this.cardStorage = cardStorage ?? _ownedCardStorage!;
   }
 
-  final SqliteDocumentStore _store;
+  final SqliteNamespaceStore _store;
   late final SqliteTableRepository? _ownedTables;
   late final SqliteRuleRepository? _ownedRules;
   late final SqliteCardStorageRepository? _ownedCardStorage;
@@ -74,12 +74,15 @@ final class ChatPersistenceOwner implements BackupWriterLifecycleOwner {
 
   Future<void> close() {
     if (_closed) return Future<void>.value();
-    return _closing ??= _close().then<void>((_) {
-      _closed = true;
-    }, onError: (Object error, StackTrace stackTrace) {
-      _closing = null;
-      Error.throwWithStackTrace(error, stackTrace);
-    });
+    return _closing ??= _close().then<void>(
+      (_) {
+        _closed = true;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        _closing = null;
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
   }
 
   Future<void> _close() async {

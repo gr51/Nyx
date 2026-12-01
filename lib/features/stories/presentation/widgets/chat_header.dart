@@ -35,7 +35,8 @@ class ChatHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = theme.extension<NyxTheme>();
-    final hasImage = BackgroundImageScope.maybeOf(context)?.selection.asset != null;
+    final hasImage =
+        BackgroundImageScope.maybeOf(context)?.selection.asset != null;
     final needsBlur =
         hasImage ||
         (nyx != null &&

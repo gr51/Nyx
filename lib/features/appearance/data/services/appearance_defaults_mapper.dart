@@ -7,7 +7,7 @@ abstract final class AppearanceDefaultsMapper {
   static const maxBytes = 4096;
   // 旧接口仍可编写不包含输入区设置的第四版文档。
   static const currentVersion = 4;
-  static const currentSettingsVersion = 5;
+  static const currentSettingsVersion = 6;
   static const _v1Keys = {
     'version',
     'mode',
@@ -34,6 +34,7 @@ abstract final class AppearanceDefaultsMapper {
   };
   static const _v4Keys = {..._v3Keys, 'lineHeight', 'readingFont'};
   static const _v5Keys = {..._v4Keys, 'composerStyle', 'glassDegradeOnLowPerf'};
+  static const _v6Keys = {..._v5Keys, 'sendKey'};
 
   static AppearanceDefaults decode(List<int> bytes) =>
       decodeSettings(bytes).defaults;
@@ -45,7 +46,7 @@ abstract final class AppearanceDefaultsMapper {
       utf8.decode(bytes),
       reviver: (key, value) {
         if (key != null &&
-            (key is! String || !_v5Keys.contains(key) || !seen.add(key))) {
+            (key is! String || !_v6Keys.contains(key) || !seen.add(key))) {
           throw const FormatException('未知或重复的外观字段');
         }
         return value;
@@ -60,7 +61,8 @@ abstract final class AppearanceDefaultsMapper {
       2 => _v2Keys,
       3 => _v3Keys,
       4 => _v4Keys,
-      currentSettingsVersion => _v5Keys,
+      5 => _v5Keys,
+      currentSettingsVersion => _v6Keys,
       _ => throw const FormatException('外观文档版本不受支持'),
     };
     if (json.length != keys.length || !keys.containsAll(json.keys)) {
@@ -101,7 +103,7 @@ abstract final class AppearanceDefaultsMapper {
     );
     return (
       defaults: defaults,
-      composer: version >= currentSettingsVersion
+      composer: version >= 5
           ? (
               composerStyle: _choice(
                 json['composerStyle'],
@@ -110,6 +112,9 @@ abstract final class AppearanceDefaultsMapper {
               glassDegradeOnLowPerf: _boolean(json['glassDegradeOnLowPerf']),
             )
           : defaultComposerAppearance,
+      sendKey: version >= currentSettingsVersion
+          ? _choice(json['sendKey'], ChatSendKey.values)
+          : defaultChatSendKey,
     );
   }
 
@@ -135,11 +140,16 @@ abstract final class AppearanceDefaultsMapper {
   static List<int> encode(AppearanceDefaults value) => _encode(value);
 
   static List<int> encodeSettings(AppearanceSettings settings) =>
-      _encode(settings.defaults, composer: settings.composer);
+      _encode(
+        settings.defaults,
+        composer: settings.composer,
+        sendKey: settings.sendKey,
+      );
 
   static List<int> _encode(
     AppearanceDefaults value, {
     ComposerAppearance? composer,
+    ChatSendKey sendKey = defaultChatSendKey,
   }) => utf8.encode(
     jsonEncode({
       'version': composer == null ? currentVersion : currentSettingsVersion,
@@ -165,6 +175,7 @@ abstract final class AppearanceDefaultsMapper {
       if (composer != null) ...{
         'composerStyle': composer.composerStyle.name,
         'glassDegradeOnLowPerf': composer.glassDegradeOnLowPerf,
+        'sendKey': sendKey.name,
       },
     }),
   );

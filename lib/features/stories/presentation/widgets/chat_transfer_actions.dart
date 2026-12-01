@@ -11,6 +11,7 @@ class ChatTransferActions extends StatelessWidget {
     this.onExportMarkdown,
     this.error,
     this.asDrawerTile = false,
+    this.pluginExports = const [],
   });
 
   final VoidCallback? onImport;
@@ -19,6 +20,9 @@ class ChatTransferActions extends StatelessWidget {
   final VoidCallback? onExportMarkdown;
   final String? error;
   final bool asDrawerTile;
+
+  /// 插件导出器：菜单标签与执行回调。
+  final List<({String label, VoidCallback onExport})> pluginExports;
 
   @override
   Widget build(BuildContext context) {
@@ -29,7 +33,8 @@ class ChatTransferActions extends StatelessWidget {
         onImport != null ||
         onExportJsonl != null ||
         onExportText != null ||
-        onExportMarkdown != null;
+        onExportMarkdown != null ||
+        pluginExports.isNotEmpty;
     final menuButton = PopupMenuButton<String>(
       tooltip: '聊天文件',
       enabled: enabled,
@@ -40,6 +45,9 @@ class ChatTransferActions extends StatelessWidget {
         if (value == 'export') onExportJsonl?.call();
         if (value == 'txt') onExportText?.call();
         if (value == 'md') onExportMarkdown?.call();
+        if (value.startsWith('plugin:')) {
+          pluginExports[int.parse(value.substring(7))].onExport();
+        }
       },
       itemBuilder: (_) => [
         PopupMenuItem(
@@ -62,6 +70,8 @@ class ChatTransferActions extends StatelessWidget {
           enabled: onExportMarkdown != null,
           child: const Text('导出原文 Markdown'),
         ),
+        for (final (index, item) in pluginExports.indexed)
+          PopupMenuItem(value: 'plugin:$index', child: Text(item.label)),
       ],
       child: asDrawerTile
           ? Padding(
@@ -173,14 +183,42 @@ class ChatTransferActions extends StatelessWidget {
   }
 }
 
-Future<bool> confirmReadableExport(BuildContext context) async => await showDialog<bool>(
-  context: context, builder: (context) => AlertDialog(title: const Text('导出对话原文'),
-    content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
-    actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('导出'))])) ?? false;
+Future<bool> confirmReadableExport(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('导出对话原文'),
+        content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('导出'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
 
-Future<bool> confirmJsonlExport(BuildContext context) async => await showDialog<bool>(
-  context: context, builder: (context) => AlertDialog(title: const Text('导出聊天 JSONL'),
-    content: const Text('仅导出可见或折叠的开场与完整问答原文。隐藏、删除、单边及未完成回合不导出。'),
-    actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-      FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('导出'))])) ?? false;
+Future<bool> confirmJsonlExport(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('导出聊天 JSONL'),
+        content: const Text('仅导出可见或折叠的开场与完整问答原文。隐藏、删除、单边及未完成回合不导出。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('导出'),
+          ),
+        ],
+      ),
+    ) ??
+    false;

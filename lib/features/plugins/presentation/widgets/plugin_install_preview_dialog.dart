@@ -1,7 +1,6 @@
-// 以原生确认对话框展示插件清单、权限和版本指纹，确认前不发布任何文件。
+// 以原生确认对话框展示插件清单、声明权限和版本指纹，确认前不发布任何文件。
 import 'package:material_ui/material_ui.dart';
 
-import '../../domain/models/plugin_capability.dart';
 import '../../domain/models/plugin_package.dart';
 
 final class PluginInstallPreviewDialog extends StatelessWidget {
@@ -24,9 +23,6 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
     final old = previous;
     final comparable = replacing && old?.digest == preview.previousDigest;
     final canUpgrade = comparable && supportsUpgrade;
-    final added = comparable
-        ? manifest.capabilities.difference(old!.grantedCapabilities)
-        : const <PluginCapability>{};
     return AlertDialog(
       title: Text(replacing ? '升级插件' : '安装插件'),
       content: SingleChildScrollView(
@@ -48,15 +44,12 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
             if (manifest.minAppVersion != null)
               Text('最低应用版本 ${manifest.minAppVersion}'),
             const SizedBox(height: 16),
-            Text('所需权限', style: Theme.of(context).textTheme.titleSmall),
+            Text('声明权限', style: Theme.of(context).textTheme.titleSmall),
             if (manifest.capabilities.isEmpty) const Text('无'),
             for (final capability in manifest.capabilities)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${added.contains(capability) ? '新增 · ' : ''}'
-                  '${capability.label}（${capability.id}）',
-                ),
+                child: Text('${capability.label}（${capability.id}）'),
               ),
             const SizedBox(height: 16),
             const Text('只安装文件，不会运行插件。'),
@@ -64,7 +57,7 @@ final class PluginInstallPreviewDialog extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  canUpgrade ? '保留上一版。升级后需在会话中重新授权。' : '当前无法升级，请重新预览。',
+                  canUpgrade ? '保留上一版。' : '当前无法升级，请重新预览。',
                 ),
               ),
             const SizedBox(height: 12),

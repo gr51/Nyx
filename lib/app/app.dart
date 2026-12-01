@@ -14,6 +14,7 @@ import 'package:nyx/features/appearance/domain/repositories/background_image_rep
 import 'package:nyx/features/appearance/domain/repositories/custom_style_repository.dart';
 import 'package:nyx/features/appearance/presentation/widgets/background_image_scope.dart';
 import 'package:nyx/features/appearance/presentation/widgets/custom_style_scope.dart';
+import 'package:nyx/features/stories/presentation/widgets/chat_send_key_scope.dart';
 import 'package:nyx/features/backup/domain/backup_repository.dart';
 import 'package:nyx/features/chat_resources/data/repositories/local_quick_phrase_exchange_repository.dart'
     as quick_phrase_files;
@@ -181,21 +182,23 @@ class _NyxAppState extends State<NyxApp> {
     Future<void> shellDisposal,
     AppRepositoryGeneration repositories,
     bool published,
-  })? _pendingRestoreCleanup;
+  })?
+  _pendingRestoreCleanup;
 
   OnboardingViewModel get _onboarding => _shell.onboarding;
 
-  AppShellScope _createShellScope({AppRepositoryGeneration? repositories}) => AppShellScope(
-    appearanceRepository: widget.appearanceRepository,
-    backgroundImageRepository: widget.backgroundImageRepository,
-    customStyleRepository: widget.customStyleRepository,
-    onboardingRepository: widget.onboardingRepository,
-    characters: repositories?.characters ?? _dependencies.characters,
-    connections: widget.modelConnectionRepository,
-    tables: widget.tableRepository,
-    rules: widget.ruleRepository,
-    cardStorage: widget.cardStorageRepository,
-  );
+  AppShellScope _createShellScope({AppRepositoryGeneration? repositories}) =>
+      AppShellScope(
+        appearanceRepository: widget.appearanceRepository,
+        backgroundImageRepository: widget.backgroundImageRepository,
+        customStyleRepository: widget.customStyleRepository,
+        onboardingRepository: widget.onboardingRepository,
+        characters: repositories?.characters ?? _dependencies.characters,
+        connections: widget.modelConnectionRepository,
+        tables: widget.tableRepository,
+        rules: widget.ruleRepository,
+        cardStorage: widget.cardStorageRepository,
+      );
 
   @override
   void initState() {
@@ -231,9 +234,11 @@ class _NyxAppState extends State<NyxApp> {
             closeRepositories: _dependencies.closeRepositories,
           );
     _usageStatsLifecycle?.attach();
-    unawaited(_dependencies.repositories.initialize().catchError((Object _) {
-      _reportUsageLifecycleFailure('initialize');
-    }));
+    unawaited(
+      _dependencies.repositories.initialize().catchError((Object _) {
+        _reportUsageLifecycleFailure('initialize');
+      }),
+    );
     _shell = _createShellScope();
     _shell.registerWriters(_dependencies.backupLifecycle.register);
     // 入场遮罩揭开前读完已保存的外观，避免首页先以默认主题闪现。
@@ -568,11 +573,14 @@ class _NyxAppState extends State<NyxApp> {
       ),
       builder: (context, appearance, home) => MaterialApp(
         navigatorKey: _navigatorKey,
-        builder: (context, child) => CustomStyleScope(
-          controller: shell.customStyle,
-          child: BackgroundImageScope(
-            controller: shell.backgrounds,
-            child: child ?? const SizedBox.shrink(),
+        builder: (context, child) => ChatSendKeyScope(
+          sendKey: shell.appearance.sendKey,
+          child: CustomStyleScope(
+            controller: shell.customStyle,
+            child: BackgroundImageScope(
+              controller: shell.backgrounds,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
         title: 'Nyx',
@@ -609,6 +617,7 @@ class _NyxAppState extends State<NyxApp> {
           pluginPackageRepository: dependencies.plugins,
           personaRepository: widget.personaRepository,
           modelConnectionRepository: widget.modelConnectionRepository,
+          modelConnectionTester: dependencies.connectionTester,
           chatGenerationRepository: _generation,
           chatSessionRepository: dependencies.sessions,
           onModelConfigurationChanged: _onModelConfigurationChanged,

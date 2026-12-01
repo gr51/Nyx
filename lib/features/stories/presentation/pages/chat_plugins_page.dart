@@ -1,5 +1,6 @@
 // 为当前会话按精确包摘要启用或停用已安装插件，不安装、不卸载、不改共享插件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_session_policy.dart';
@@ -197,8 +198,20 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
     );
   }
 
+  /// v1 清单在 contributions.dependencies 中声明依赖插件 ID（列表或映射）。
+  static List<String> _dependencies(PluginInstallation value) =>
+      switch (value.manifest.contributions?['dependencies']) {
+        final List<Object?> ids => ids.whereType<String>().toList(),
+        final Map<Object?, Object?> ids => ids.keys.whereType<String>().toList(),
+        _ => const [],
+      };
+
   Widget _tile(PluginInstallation value, bool enabled) {
     final manifest = value.manifest;
+    final missing = missingDependencies(
+      _dependencies(value),
+      {for (final grant in widget.grants) grant.id},
+    );
     final exact = _grantFor(value);
     final active = widget.grants.contains(exact);
     final outdated =
@@ -215,6 +228,8 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
       subtitle: Text(
         !runnable
             ? '未声明界面，无法在会话中运行'
+            : missing.isNotEmpty && !active
+            ? '需先启用：${missing.join('、')}'
             : outdated
             ? '插件已更新，重新启用后生效'
             : permissions.isEmpty
@@ -222,7 +237,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
             : '${manifest.version} · $permissions',
       ),
       value: active,
-      onChanged: enabled && (runnable || active || outdated)
+      onChanged: enabled &&
+              (runnable || active || outdated) &&
+              (active || missing.isEmpty)
           ? (next) => _toggle(value, next)
           : null,
     );

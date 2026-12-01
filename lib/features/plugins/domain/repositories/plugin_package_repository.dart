@@ -1,4 +1,4 @@
-// 声明插件包校验、显式授权确认、版本比较交换与卸载的窄仓库接口。
+// 声明插件包校验、安装确认（声明即授予）、版本比较交换与卸载的窄仓库接口。
 import '../models/plugin_capability.dart';
 import '../models/plugin_package.dart';
 
@@ -10,6 +10,7 @@ abstract interface class PluginPackageVersionReader {
 abstract interface class PluginPackageRepository {
   Future<List<PluginInstallation>> listInstalled();
   Future<PluginInstallPreview> preview(List<int> archiveBytes);
+  /// 安装即授予清单声明的全部能力；[grants] 仅为旧调用方保留，不参与校验。
   Future<PluginInstallation> confirm(
     PluginInstallPreview preview, {
     required Set<PluginCapability> grants,

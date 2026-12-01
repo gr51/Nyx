@@ -15,11 +15,6 @@ final class NyxCardNativePluginAdapter {
 
   final NyxCardNativeBlueprint blueprint;
   static const pluginId = 'nyx-card-native-hud';
-  static const requiredPermissions = {
-    'variables.read',
-    'events.subscribe',
-    'ui.render',
-  };
 
   ChatNativePluginRegistration registration({
     required NyxPluginRelease release,
@@ -34,14 +29,8 @@ final class NyxCardNativePluginAdapter {
     final slots = release.manifest.contributions.slots;
     if (release.manifest.id != pluginId ||
         slots.length != 1 ||
-        !slots.contains(PluginSlotId.chatStatusHud) ||
-        !requiredPermissions.containsAll(release.grantedPermissions) ||
-        !release.grantedPermissions.containsAll(const {
-          'variables.read',
-          'ui.render',
-        }) ||
-        release.networkOrigins.isNotEmpty) {
-      throw const FormatException('原生状态视图缺少会话授权');
+        !slots.contains(PluginSlotId.chatStatusHud)) {
+      throw const FormatException('原生状态视图清单无效');
     }
     return ChatNativePluginRegistration(
       release: release,
@@ -96,8 +85,7 @@ final class _NativeHudRuntime {
     }));
     if (!host.isCurrent) return;
     changes?.addListener(_onChange);
-    if (changes == null &&
-        host.release.grantedPermissions.contains('events.subscribe')) {
+    if (changes == null) {
       for (final topic in const ['chat.reply.completed', 'chat.swipe.changed']) {
         if (!host.isCurrent) return;
         _subscriptions.add(host.events.subscribe(topic).listen((_) => _onChange()));

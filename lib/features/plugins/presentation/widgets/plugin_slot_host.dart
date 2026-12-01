@@ -447,21 +447,29 @@ bool _matchesContext(
   return true;
 }
 
+/// 插件可用的固定图标名；未知名称回落为 [fallback]。
+IconData pluginSlotIcon(
+  String? name, {
+  IconData fallback = Icons.extension_outlined,
+}) => switch (name) {
+  'add' => Icons.add,
+  'chat' => Icons.chat_bubble_outline,
+  'check' => Icons.check,
+  'edit' => Icons.edit_outlined,
+  'favorite' => Icons.favorite_border,
+  'info' => Icons.info_outline,
+  'settings' => Icons.settings_outlined,
+  'star' => Icons.star_border,
+  _ => fallback,
+};
+
 Widget _itemIcon(PluginSlotContribution item) {
-  final icon = Icon(switch (item.iconName) {
-    'add' => Icons.add,
-    'chat' => Icons.chat_bubble_outline,
-    'check' => Icons.check,
-    'edit' => Icons.edit_outlined,
-    'favorite' => Icons.favorite_border,
-    'info' => Icons.info_outline,
-    'settings' => Icons.settings_outlined,
-    'star' => Icons.star_border,
-    _ =>
-      item.slot == PluginSlotId.pluginSettings
-          ? Icons.settings_outlined
-          : Icons.extension_outlined,
-  });
+  final icon = Icon(pluginSlotIcon(
+    item.iconName,
+    fallback: item.slot == PluginSlotId.pluginSettings
+        ? Icons.settings_outlined
+        : Icons.extension_outlined,
+  ));
   final badge = item.badge;
   return badge == null ? icon : Badge(label: Text(badge), child: icon);
 }

@@ -78,8 +78,13 @@ class ChatHistoryDrawer extends StatelessWidget {
                 key: const ValueKey('chat-history-scroll'),
                 primary: false,
                 slivers: [
-                  if (controls != null) SliverToBoxAdapter(child: Padding(
-                    padding: const EdgeInsets.all(12), child: controls)),
+                  if (controls != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: controls,
+                      ),
+                    ),
                   SliverToBoxAdapter(
                     child: ChatHistoryState(
                       loading: loading,
@@ -108,7 +113,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                           );
                         },
                         separatorBuilder: (context, index) =>
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 2),
                       ),
                     ),
                 ],

@@ -8,6 +8,9 @@ import 'package:nyx/features/model_settings/domain/models/model_execution_plan.d
 import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_record.dart';
+import '../../domain/models/chat_message_stream_writes.dart';
+import '../../domain/models/chat_message_visibility.dart';
+import '../../domain/models/chat_reply.dart';
 import '../../domain/models/chat_routing.dart';
 import '../../domain/models/chat_session.dart';
 import '../../domain/models/chat_turn.dart';
@@ -162,10 +165,112 @@ final class ChatGenerationAttempt {
     return null;
   }
 
-  void replace(ChatTurn Function(ChatTurn) update) {
-    final id = turnId;
-    if (id != null) session.updateTurn(id, update);
+  /// 本次生成写入的候选身份；未设置时指向回合当前选中的候选。
+  String? candidateId;
+
+  String? get _targetCandidateId {
+    final current = turn;
+    return candidateId ??
+        current?.assistantCandidateIds[current.selectedReply];
   }
+
+  /// 只改写本次生成的候选，不回写整个回合。
+  void updateReply(ChatReply Function(ChatReply reply) update) {
+    final id = turnId;
+    final candidate = _targetCandidateId;
+    if (id == null || candidate == null) return;
+    session.replaceMessageStream(
+      session.messageStream.withCandidate(id, candidate, update),
+    );
+  }
+
+  /// 撤销本次生成对既有回合的改写：移除新增候选，或还原被覆盖候选的原状态。
+  void restorePrevious() {
+    final previous = previousTurn;
+    final id = turnId;
+    final candidate = candidateId;
+    if (previous == null || id == null) return;
+    final previousId = previous.assistantCandidateIds[previous.selectedReply];
+    final stream = session.messageStream;
+    session.replaceMessageStream(
+      candidate != null && !previous.assistantCandidateIds.contains(candidate)
+          ? stream.withoutCandidate(id, candidate, select: previousId)
+          : stream.withCandidate(
+              id,
+              previousId,
+              (_) => previous.replies[previous.selectedReply],
+            ),
+    );
+  }
+
+  /// 写入本次生成的待定候选：新回合追加，非空重新生成追加新身份候选，其余覆盖选中候选。
+  void installPending(ChatReply reply, {required String userText}) {
+    final previous = previousTurn;
+    final id = turnId!;
+    if (previous == null) {
+      session.appendTurn(
+        ChatTurn.withReplies(
+          id: id,
+          userText: assistantOnly ? '' : (existingUser?.mes ?? userText),
+          userVisibility: assistantOnly
+              ? ChatMessageVisibility.deleted
+              : ChatMessageVisibility.visible,
+          replies: [reply],
+        ),
+        existingUser: existingUser,
+        assistantOnly: assistantOnly,
+      );
+      candidateId = turn!.assistantCandidateIds.single;
+    } else if (isRegeneration && previous.assistantText.isNotEmpty) {
+      // 重新生成追加新身份候选，旧候选及其变量不被改写。
+      session.replaceMessageStream(
+        session.messageStream.withAppendedCandidate(id, reply),
+      );
+      final appended = turn!;
+      candidateId = appended.assistantCandidateIds[appended.selectedReply];
+    } else {
+      candidateId = previous.assistantCandidateIds[previous.selectedReply];
+      updateReply((_) => reply);
+    }
+  }
+
+  /// 撤销 [installPending]：移除新回合，或还原既有回合。
+  void rollbackPending() {
+    final id = turnId;
+    if (previousTurn != null) {
+      restorePrevious();
+    } else if (id != null && session.turns.any((t) => t.id == id)) {
+      session.removeTurn(id, keepUserMessage: existingUser != null);
+    }
+  }
+
+  /// 保存被阻止后恢复草稿与 restoredTurnId 标记。
+  void restoreAfterBlockedSave() {
+    final previousId = previousRestoredTurnId;
+    if (assistantOnly &&
+        previousTurn == null &&
+        previousId != null &&
+        session.draftRevision == draftRevision &&
+        session.restoredTurnId == null &&
+        session.turns.lastOrNull?.id == previousId) {
+      session.restoredTurnId = previousId;
+    }
+    if (!isRegeneration &&
+        turnId != null &&
+        session.restoredTurnId == turnId) {
+      session.restoredTurnId =
+          previousId != null && session.turns.any((t) => t.id == previousId)
+          ? previousId
+          : null;
+    }
+    restoreDraft();
+    if (!isRegeneration &&
+        session.restoredTurnId != null &&
+        !session.turns.any((t) => t.id == session.restoredTurnId)) {
+      session.restoredTurnId = null;
+    }
+  }
+
   void restoreDraft() {
     if (isRegeneration || isContinuation || isImpersonation) {
       return;
@@ -190,6 +295,6 @@ final class ChatGenerationAttempt {
         current.replies.length <= previous.replies.length) {
       return;
     }
-    replace((_) => previous);
+    restorePrevious();
   }
 }

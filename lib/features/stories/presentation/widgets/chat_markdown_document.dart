@@ -2,7 +2,12 @@
 enum ChatMarkdownBlockKind { paragraph, quote, listItem, code }
 
 class ChatMarkdownRun {
-  const ChatMarkdownRun(this.text, {this.bold = false, this.italic = false, this.code = false});
+  const ChatMarkdownRun(
+    this.text, {
+    this.bold = false,
+    this.italic = false,
+    this.code = false,
+  });
   final String text;
   final bool bold;
   final bool italic;
@@ -37,14 +42,19 @@ class ChatMarkdownDocument {
     void flush() {
       if (paragraph.isEmpty) return;
       final content = paragraph.join('\n');
-      blocks.add(ChatMarkdownBlock(paragraphKind, content, inline.parse(content)));
+      blocks.add(
+        ChatMarkdownBlock(paragraphKind, content, inline.parse(content)),
+      );
       paragraph.clear();
     }
+
     var offset = 0;
     for (var index = 0; index < lines.length;) {
       if (blocks.length >= maxBlocks || inline.limited) return null;
       final line = lines[index];
-      final trimmed = line.endsWith('\r') ? line.substring(0, line.length - 1) : line;
+      final trimmed = line.endsWith('\r')
+          ? line.substring(0, line.length - 1)
+          : line;
       final fence = _fence(trimmed);
       if (fence != null) {
         flush();
@@ -60,7 +70,9 @@ class ChatMarkdownDocument {
           offset += lines[index].length + (index + 1 < lines.length ? 1 : 0);
           index++;
         }
-        blocks.add(ChatMarkdownBlock(ChatMarkdownBlockKind.code, code, const []));
+        blocks.add(
+          ChatMarkdownBlock(ChatMarkdownBlockKind.code, code, const []),
+        );
         continue;
       }
       final prefix = _prefix(trimmed);
@@ -70,14 +82,25 @@ class ChatMarkdownDocument {
         flush();
       } else if (item != null) {
         flush();
-        blocks.add(ChatMarkdownBlock(ChatMarkdownBlockKind.listItem, item.text,
-            inline.parse(item.text), marker: item.marker));
+        blocks.add(
+          ChatMarkdownBlock(
+            ChatMarkdownBlockKind.listItem,
+            item.text,
+            inline.parse(item.text),
+            marker: item.marker,
+          ),
+        );
       } else {
-        final kind = quote ? ChatMarkdownBlockKind.quote : ChatMarkdownBlockKind.paragraph;
+        final kind = quote
+            ? ChatMarkdownBlockKind.quote
+            : ChatMarkdownBlockKind.paragraph;
         if (kind != paragraphKind) flush();
         paragraphKind = kind;
         var start = quote ? prefix + 1 : 0;
-        if (quote && start < trimmed.length && _space(trimmed.codeUnitAt(start))) start++;
+        if (quote &&
+            start < trimmed.length &&
+            _space(trimmed.codeUnitAt(start)))
+          start++;
         paragraph.add(trimmed.substring(start));
       }
       offset += line.length + (index + 1 < lines.length ? 1 : 0);
@@ -105,13 +128,17 @@ class ChatMarkdownDocument {
     while (end < line.length && line.codeUnitAt(end) == marker) {
       end++;
     }
-    if (end - start < 3 || (marker == 96 && line.indexOf('`', end) >= 0)) return null;
+    if (end - start < 3 || (marker == 96 && line.indexOf('`', end) >= 0))
+      return null;
     return (marker: marker, length: end - start);
   }
 
   static bool _closes(String line, ({int marker, int length}) opening) {
     final closing = _fence(line);
-    if (closing == null || closing.marker != opening.marker || closing.length < opening.length) return false;
+    if (closing == null ||
+        closing.marker != opening.marker ||
+        closing.length < opening.length)
+      return false;
     return line.substring(_prefix(line) + closing.length).trim().isEmpty;
   }
 
@@ -123,16 +150,27 @@ class ChatMarkdownDocument {
     if (unordered) {
       end++;
     } else {
-      while (end < line.length && end - start < 9 && line.codeUnitAt(end) >= 48 && line.codeUnitAt(end) <= 57) {
+      while (end < line.length &&
+          end - start < 9 &&
+          line.codeUnitAt(end) >= 48 &&
+          line.codeUnitAt(end) <= 57) {
         end++;
       }
-      if (end == start || end >= line.length || (line.codeUnitAt(end) != 46 && line.codeUnitAt(end) != 41)) return null;
+      if (end == start ||
+          end >= line.length ||
+          (line.codeUnitAt(end) != 46 && line.codeUnitAt(end) != 41))
+        return null;
       end++;
     }
     if (end >= line.length || !_space(line.codeUnitAt(end))) return null;
-    return (marker: unordered ? '•' : line.substring(start, end), text: line.substring(end + 1));
+    return (
+      marker: unordered ? '•' : line.substring(start, end),
+      text: line.substring(end + 1),
+    );
   }
-  static bool _space(int unit) => unit == 32 || unit == 9 || unit == 13 || unit == 10;
+
+  static bool _space(int unit) =>
+      unit == 32 || unit == 9 || unit == 13 || unit == 10;
 }
 
 class _Token {
@@ -151,9 +189,18 @@ class _InlineParser {
     final delimiters = <_Token>[];
     for (var cursor = 0; cursor < text.length;) {
       final unit = text.codeUnitAt(cursor);
-      if (unit == 92 && cursor + 1 < text.length) { cursor += 2; continue; }
-      if (unit != 96 && unit != 42 && unit != 95 && unit != 10) { cursor++; continue; }
-      if (--remaining < 0) { limited = true; return const []; }
+      if (unit == 92 && cursor + 1 < text.length) {
+        cursor += 2;
+        continue;
+      }
+      if (unit != 96 && unit != 42 && unit != 95 && unit != 10) {
+        cursor++;
+        continue;
+      }
+      if (--remaining < 0) {
+        limited = true;
+        return const [];
+      }
       var end = cursor + 1;
       if (unit != 10) {
         while (end < text.length && text.codeUnitAt(end) == unit) {
@@ -179,9 +226,18 @@ class _InlineParser {
       final token = delimiters[index];
       final close = nextCode[index];
       if (close != null) {
-        tokens.add(_Token(token.start, delimiters[close].end, token.marker, code: true));
+        tokens.add(
+          _Token(token.start, delimiters[close].end, token.marker, code: true),
+        );
         index = close;
-      } else if (const ['*', '**', '***', '_', '__', '___'].contains(token.marker)) {
+      } else if (const [
+        '*',
+        '**',
+        '***',
+        '_',
+        '__',
+        '___',
+      ].contains(token.marker)) {
         tokens.add(token);
       }
     }
@@ -195,39 +251,84 @@ class _InlineParser {
       if (_canClose(text, token)) closers[token.marker] = index;
     }
     final runs = <ChatMarkdownRun>[];
-    void render(int first, int last, int start, int end, int depth, bool bold, bool italic) {
+    void render(
+      int first,
+      int last,
+      int start,
+      int end,
+      int depth,
+      bool bold,
+      bool italic,
+    ) {
       var cursor = start;
       void plain(int finish) {
-        if (finish > cursor) runs.add(ChatMarkdownRun(text.substring(cursor, finish), bold: bold, italic: italic));
+        if (finish > cursor)
+          runs.add(
+            ChatMarkdownRun(
+              text.substring(cursor, finish),
+              bold: bold,
+              italic: italic,
+            ),
+          );
       }
+
       for (var index = first; index < last; index++) {
         final token = tokens[index];
         final close = nextClose[index];
         if (token.code) {
           plain(token.start);
-          runs.add(ChatMarkdownRun(text.substring(token.start + token.marker.length,
-              token.end - token.marker.length), bold: bold, italic: italic, code: true));
+          runs.add(
+            ChatMarkdownRun(
+              text.substring(
+                token.start + token.marker.length,
+                token.end - token.marker.length,
+              ),
+              bold: bold,
+              italic: italic,
+              code: true,
+            ),
+          );
           cursor = token.end;
-        } else if (close != null && close < last && depth < ChatMarkdownDocument.maxInlineDepth) {
+        } else if (close != null &&
+            close < last &&
+            depth < ChatMarkdownDocument.maxInlineDepth) {
           plain(token.start);
-          render(index + 1, close, token.end, tokens[close].start, depth + 1,
-              bold || token.marker.length >= 2, italic || token.marker.length != 2);
+          render(
+            index + 1,
+            close,
+            token.end,
+            tokens[close].start,
+            depth + 1,
+            bold || token.marker.length >= 2,
+            italic || token.marker.length != 2,
+          );
           cursor = tokens[close].end;
           index = close;
         }
       }
       plain(end);
     }
+
     render(0, tokens.length, 0, text.length, 0, false, false);
     return runs;
   }
 
-  bool _canOpen(String text, _Token token) => token.end < text.length &&
+  bool _canOpen(String text, _Token token) =>
+      token.end < text.length &&
       !ChatMarkdownDocument._space(text.codeUnitAt(token.end)) &&
-      (!token.marker.startsWith('_') || token.start == 0 || !_word(text.codeUnitAt(token.start - 1)));
-  bool _canClose(String text, _Token token) => token.start > 0 &&
+      (!token.marker.startsWith('_') ||
+          token.start == 0 ||
+          !_word(text.codeUnitAt(token.start - 1)));
+  bool _canClose(String text, _Token token) =>
+      token.start > 0 &&
       !ChatMarkdownDocument._space(text.codeUnitAt(token.start - 1)) &&
-      (!token.marker.startsWith('_') || token.end == text.length || !_word(text.codeUnitAt(token.end)));
-  bool _word(int unit) => unit >= 128 || (unit >= 48 && unit <= 57) ||
-      (unit >= 65 && unit <= 90) || (unit >= 97 && unit <= 122) || unit == 95;
+      (!token.marker.startsWith('_') ||
+          token.end == text.length ||
+          !_word(text.codeUnitAt(token.end)));
+  bool _word(int unit) =>
+      unit >= 128 ||
+      (unit >= 48 && unit <= 57) ||
+      (unit >= 65 && unit <= 90) ||
+      (unit >= 97 && unit <= 122) ||
+      unit == 95;
 }

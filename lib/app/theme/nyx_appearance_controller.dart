@@ -108,6 +108,7 @@ enum _Field {
   readingFont,
   composerStyle,
   glassDegradeOnLowPerf,
+  sendKey,
 }
 
 /// 应用级外观默认值，由抽屉与各页面共享；不保存会话覆盖。
@@ -139,12 +140,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
 
   final AppearanceRepository? _repository;
   ComposerAppearance _composer = defaultComposerAppearance;
+  ChatSendKey _sendKey = defaultChatSendKey;
+
+  /// 聊天输入框的回车键行为，随外观文档一并保存。
+  ChatSendKey get sendKey => _sendKey;
 
   ComposerStyle get composerStyle => _composer.composerStyle;
   bool get glassDegradeOnLowPerf => _composer.glassDegradeOnLowPerf;
 
   AppearanceSettings get settings =>
-      (defaults: value._toDefaults(), composer: _composer);
+      (defaults: value._toDefaults(), composer: _composer, sendKey: _sendKey);
 
   NyxTheme tokensFor(Brightness brightness) =>
       value.tokensFor(brightness, composer: _composer);
@@ -159,7 +164,12 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   bool _disposed = false;
   bool _pausedForBackup = false;
   bool _retiredAfterRestore = false;
-  ({NyxAppearance appearance, ComposerAppearance composer})? _pending;
+  ({
+    NyxAppearance appearance,
+    ComposerAppearance composer,
+    ChatSendKey sendKey,
+  })?
+  _pending;
   Future<void>? _loading;
   Future<bool>? _saving;
 
@@ -190,6 +200,9 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
             : storedComposer?.glassDegradeOnLowPerf ??
                   localComposer.glassDegradeOnLowPerf,
       );
+      final restoredSendKey = _edited.contains(_Field.sendKey)
+          ? _pending?.sendKey ?? _sendKey
+          : storedSettings?.sendKey ?? _pending?.sendKey ?? _sendKey;
       final restored = stored == null
           ? local
           : (
@@ -246,12 +259,16 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
                   : stored.readingFont,
             );
       if (_pending != null) {
-        _pending = (appearance: restored, composer: restoredComposer);
+        _pending = (
+          appearance: restored,
+          composer: restoredComposer,
+          sendKey: restoredSendKey,
+        );
       }
       _edited.clear();
       _loaded = true;
       if (!_disposed) {
-        _publish(restored, restoredComposer);
+        _publish(restored, restoredComposer, restoredSendKey);
       }
       _report(null);
       _scheduleSave();
@@ -349,6 +366,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
   void setComposerStyle(ComposerStyle style) => _update(composerStyle: style);
   void setGlassDegradeOnLowPerf(bool enabled) =>
       _update(glassDegradeOnLowPerf: enabled);
+  void setSendKey(ChatSendKey key) => _update(sendKey: key);
 
   void applyThemeTokens(NyxThemeTokens tokens) {
     final settings = tokens.clamped().toAppearanceSettings();
@@ -377,9 +395,15 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     );
   }
 
-  void _publish(NyxAppearance next, ComposerAppearance composer) {
-    final composerChanged = _composer != composer;
+  void _publish(
+    NyxAppearance next,
+    ComposerAppearance composer, [
+    ChatSendKey? sendKey,
+  ]) {
+    final composerChanged =
+        _composer != composer || (sendKey != null && sendKey != _sendKey);
     _composer = composer;
+    if (sendKey != null) _sendKey = sendKey;
     if (next != value) {
       value = next;
     } else if (composerChanged) {
@@ -408,6 +432,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
     ReadingFont? readingFont,
     ComposerStyle? composerStyle,
     bool? glassDegradeOnLowPerf,
+    ChatSendKey? sendKey,
   }) {
     if (_pausedForBackup || _retiredAfterRestore || _disposed) {
       return;
@@ -437,6 +462,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
       glassDegradeOnLowPerf:
           glassDegradeOnLowPerf ?? _composer.glassDegradeOnLowPerf,
     );
+    final nextSendKey = sendKey ?? _sendKey;
     if (_repository != null) {
       if (!_loaded) {
         // 即使所选值等于启动占位值，也不能被迟到的旧值覆盖。
@@ -497,13 +523,22 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
         if (glassDegradeOnLowPerf != null) {
           _edited.add(_Field.glassDegradeOnLowPerf);
         }
-      } else if (next == current && nextComposer == _composer) {
+        if (sendKey != null) {
+          _edited.add(_Field.sendKey);
+        }
+      } else if (next == current &&
+          nextComposer == _composer &&
+          nextSendKey == _sendKey) {
         return;
       }
-      _pending = (appearance: next, composer: nextComposer);
+      _pending = (
+        appearance: next,
+        composer: nextComposer,
+        sendKey: nextSendKey,
+      );
       _scheduleSave();
     }
-    _publish(next, nextComposer);
+    _publish(next, nextComposer, nextSendKey);
   }
 
   Future<bool>? _scheduleSave({bool retry = false, bool allowPaused = false}) {
@@ -531,6 +566,7 @@ class NyxAppearanceController extends ValueNotifier<NyxAppearance>
               await repository.saveSettings((
                 defaults: defaults,
                 composer: snapshot.composer,
+                sendKey: snapshot.sendKey,
               ));
             } else {
               await repository.save(defaults);

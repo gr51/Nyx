@@ -1309,20 +1309,17 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
   }
 
   List<String> _readCardNotices() {
-    final notices = <String>{
-      ?_backgroundScriptNotice,
-    };
+    final notices = <String>{?_backgroundScriptNotice};
     final surface = _surface;
     final issues = {
-      for (final document in surface?.documents ??
-          const <CompatibilityDocumentStatus>[])
+      for (final document
+          in surface?.documents ?? const <CompatibilityDocumentStatus>[])
         ...document.issues,
     };
     for (final issue in issues) {
       notices.add(switch (issue) {
-        CompatibilityDocumentIssue.missingResource => _scripts
-            ? '卡片有资源未能加载。'
-            : '卡片缺少离线资源。',
+        CompatibilityDocumentIssue.missingResource =>
+          _scripts ? '卡片有资源未能加载。' : '卡片缺少离线资源。',
         CompatibilityDocumentIssue.unsupportedDocument =>
           '卡片使用了当前视图不支持的脚本或嵌套页面。',
         CompatibilityDocumentIssue.layoutOverflow => '卡片布局超出显示范围。',
@@ -1330,13 +1327,16 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
         CompatibilityDocumentIssue.scriptFailed => '卡片脚本执行失败。',
       });
     }
-    final statuses = surface?.backgroundScriptStatuses.values ??
+    final statuses =
+        surface?.backgroundScriptStatuses.values ??
         const <CompatibilityBackgroundScriptStatus>[];
     final failed = statuses
         .where((status) => status == CompatibilityBackgroundScriptStatus.failed)
         .length;
     final timedOut = statuses
-        .where((status) => status == CompatibilityBackgroundScriptStatus.timeout)
+        .where(
+          (status) => status == CompatibilityBackgroundScriptStatus.timeout,
+        )
         .length;
     if (failed > 0) notices.add('后台脚本执行失败：$failed 项。');
     if (timedOut > 0) notices.add('后台脚本启动超时：$timedOut 项。');
@@ -1344,11 +1344,13 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
     final inventory = _dependencyInventory;
     final counts =
         <(CompatibilityDependencyKind, CompatibilityDependencyReason), int>{};
-    for (final dependency in inventory?.dependencies ??
-        const <CompatibilityDependency>[]) {
-      if (dependency.status == CompatibilityDependencyStatus.registeredOffline ||
+    for (final dependency
+        in inventory?.dependencies ?? const <CompatibilityDependency>[]) {
+      if (dependency.status ==
+              CompatibilityDependencyStatus.registeredOffline ||
           (_scripts &&
-              dependency.status == CompatibilityDependencyStatus.blockedNetwork)) {
+              dependency.status ==
+                  CompatibilityDependencyStatus.blockedNetwork)) {
         continue;
       }
       final key = (dependency.kind, dependency.reason);
@@ -1390,7 +1392,8 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
       _noticeUpdateScheduled = false;
       if (!mounted) return;
       final notices = _readCardNotices();
-      if (!listEquals(notices, _cardNotices.value)) _cardNotices.value = notices;
+      if (!listEquals(notices, _cardNotices.value))
+        _cardNotices.value = notices;
     });
   }
 
@@ -1659,9 +1662,7 @@ class _ChatCompatibilitySurfaceState extends State<ChatCompatibilitySurface>
           characterId: session.character.id,
         );
       } catch (_) {
-        if (mounted &&
-            _activation == activation &&
-            _sessionId == sessionId) {
+        if (mounted && _activation == activation && _sessionId == sessionId) {
           showNyxNotice(context, '卡片授权未保存，请重新打开会话', isError: true);
         }
         return;

@@ -30,6 +30,7 @@ import 'package:nyx/features/chat_resources/presentation/pages/workshop_resource
 import 'package:nyx/features/model_settings/domain/models/model_configuration.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_configuration_exchange_repository.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_tester.dart';
 import 'package:nyx/features/model_settings/presentation/pages/model_settings_page.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
@@ -96,6 +97,7 @@ abstract final class NyxRoutes {
     required PluginPackageRepository pluginPackageRepository,
     required PersonaRepository personaRepository,
     required ModelConnectionRepository modelConnectionRepository,
+    ModelConnectionTester? modelConnectionTester,
     ChatGenerationRepository? chatGenerationRepository,
     ChatSessionRepository chatSessionRepository =
         const LocalChatSessionRepository(),
@@ -155,6 +157,8 @@ abstract final class NyxRoutes {
               ? null
               : () => Navigator.of(context).pushNamed(usageStats),
           onOpenOnboarding: onOpenOnboarding,
+          sendKey: appearance.sendKey,
+          onSendKeyChanged: appearance.setSendKey,
         ),
       ),
       if (backupViewModel != null)
@@ -201,10 +205,15 @@ abstract final class NyxRoutes {
         onOpenResourceBackup: resourceBackupService == null
             ? null
             : () => Navigator.of(context).pushNamed(resourceBackup),
+        onOpenSettings: () => Navigator.of(context).pushNamed(settings),
+        modelRepository: modelConnectionRepository,
+        personaRepository: personaRepository,
+        resourceRepository: resources,
       ),
       modelSettings: (context) => ModelSettingsPage(
         repository: modelConnectionRepository,
         exchange: modelConfigurationExchange,
+        connectionTester: modelConnectionTester,
         onChanged: onModelConfigurationChanged,
       ),
       NyxRoutes.appearance: (context) => AppearanceHubPage(

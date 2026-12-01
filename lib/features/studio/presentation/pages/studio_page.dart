@@ -1,13 +1,17 @@
-// 组装工坊共享配置与资源入口，备份只在真实能力已装配时开放。
+// 组装工坊共享配置与资源入口并在行尾显示当前值，备份与设置只在已装配时开放。
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
+import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 
+import '../view_models/studio_summary_view_model.dart';
 import '../widgets/studio_model_summary.dart';
 import '../widgets/studio_module_navigation.dart';
 import '../widgets/studio_module_tile.dart';
 
 /// Studio entry page. All destinations are supplied by the app as callbacks.
-class StudioPage extends StatelessWidget {
+class StudioPage extends StatefulWidget {
   const StudioPage({
     super.key,
     required this.onImport,
@@ -21,6 +25,10 @@ class StudioPage extends StatelessWidget {
     this.onOpenAppearance,
     this.onOpenMemory,
     this.onOpenResourceBackup,
+    this.onOpenSettings,
+    this.modelRepository,
+    this.personaRepository,
+    this.resourceRepository,
   });
 
   final VoidCallback onImport;
@@ -34,56 +42,116 @@ class StudioPage extends StatelessWidget {
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenMemory;
   final VoidCallback? onOpenResourceBackup;
+  final VoidCallback? onOpenSettings;
+
+  /// 行尾当前值来源；均为空时各行只显示标题。
+  final ModelConnectionRepository? modelRepository;
+  final PersonaRepository? personaRepository;
+  final ResourceCatalogRepository? resourceRepository;
+
+  @override
+  State<StudioPage> createState() => _StudioPageState();
+}
+
+class _StudioPageState extends State<StudioPage> {
+  Animation<double>? _secondary;
+  StudioSummaryViewModel? _summary;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.modelRepository != null ||
+        widget.personaRepository != null ||
+        widget.resourceRepository != null) {
+      _summary = StudioSummaryViewModel(
+        models: widget.modelRepository,
+        personas: widget.personaRepository,
+        resources: widget.resourceRepository,
+      )..load();
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 从二级页面返回时刷新当前值。
+    final animation = ModalRoute.of(context)?.secondaryAnimation;
+    if (animation == _secondary) return;
+    _secondary?.removeStatusListener(_onSecondary);
+    _secondary = animation?..addStatusListener(_onSecondary);
+  }
+
+  void _onSecondary(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) _summary?.load();
+  }
+
+  @override
+  void dispose() {
+    _secondary?.removeStatusListener(_onSecondary);
+    _summary?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final summary = _summary;
+    if (summary == null) return _build(context, null);
+    return ListenableBuilder(
+      listenable: summary,
+      builder: (context, _) => _build(context, summary.value),
+    );
+  }
+
+  Widget _build(BuildContext context, StudioSummary? values) {
+    String? count(int? n, String unit) =>
+        n == null || n == 0 ? null : '$n $unit';
     final modules = <StudioModuleTile>[
-      if (onOpenAppearance case final open?)
+      if (widget.onOpenAppearance case final open?)
         StudioModuleTile(
           title: '默认外观',
-          subtitle: '主题、排版与字号',
           icon: Icons.palette_outlined,
           group: '外观与人设',
           onTap: open,
         ),
       StudioModuleTile(
         title: '人设',
+        value: values?.personaLabel,
         icon: Icons.face_outlined,
         group: '外观与人设',
-        onTap: onOpenPersonas,
+        onTap: widget.onOpenPersonas,
       ),
       StudioModuleTile(
         title: '世界书',
-        subtitle: '词条与触发关键词',
+        value: count(values?.worldbookCount, '本'),
         icon: Icons.menu_book_outlined,
         group: '创作资产',
-        onTap: onOpenLorebooks,
+        onTap: widget.onOpenLorebooks,
       ),
       StudioModuleTile(
         title: '预设',
-        subtitle: '系统指令与全局默认',
+        value: values?.presetLabel,
         icon: Icons.auto_fix_high_outlined,
         group: '创作资产',
-        onTap: onOpenPresets,
+        onTap: widget.onOpenPresets,
       ),
       StudioModuleTile(
         title: '正则',
-        subtitle: '消息替换规则',
+        value: count(values?.regexCount, '条'),
         icon: Icons.find_replace_rounded,
         group: '创作资产',
-        onTap: onOpenRegex,
+        onTap: widget.onOpenRegex,
       ),
-      if (onOpenQuickPhrases case final open?)
+      if (widget.onOpenQuickPhrases case final open?)
         StudioModuleTile(
           title: '快捷短语',
+          value: count(values?.quickPhraseCount, '条'),
           icon: Icons.bolt_outlined,
           group: '创作资产',
           onTap: open,
         ),
-      if (onOpenMemory case final open?)
+      if (widget.onOpenMemory case final open?)
         StudioModuleTile(
           title: '长期记忆',
-          subtitle: '记忆注入策略与摘要模板',
           icon: Icons.psychology_outlined,
           group: '扩展与运维',
           onTap: open,
@@ -92,25 +160,37 @@ class StudioPage extends StatelessWidget {
         title: '插件',
         icon: Icons.extension_outlined,
         group: '扩展与运维',
-        onTap: onOpenPlugins,
+        onTap: widget.onOpenPlugins,
       ),
-      if (onOpenResourceBackup case final open?)
+      if (widget.onOpenResourceBackup case final open?)
         StudioModuleTile(
           title: '资源备份',
-          subtitle: '世界书、预设、正则与快捷短语',
           icon: Icons.cloud_sync_outlined,
           group: '扩展与运维',
+          onTap: open,
+        ),
+      if (widget.onOpenSettings case final open?)
+        StudioModuleTile(
+          title: '设置',
+          icon: Icons.settings_outlined,
+          group: '应用',
           onTap: open,
         ),
     ];
 
     final page = NyxPageScaffold(
       title: '工坊',
-      actions: [TextButton(onPressed: onImport, child: const Text('+ 导入'))],
+      actions: [
+        TextButton(onPressed: widget.onImport, child: const Text('+ 导入')),
+      ],
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         children: [
-          StudioModelSummary(onOpenModelSettings: onOpenModelSettings),
+          StudioModelSummary(
+            onOpenModelSettings: widget.onOpenModelSettings,
+            configured: values?.modelConfigured,
+            modelLabel: values?.modelLabel,
+          ),
           const SizedBox(height: 24),
           StudioModuleNavigation(modules: modules),
         ],

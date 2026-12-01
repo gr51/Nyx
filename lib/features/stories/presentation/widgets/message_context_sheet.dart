@@ -44,66 +44,72 @@ class MessageContextSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
-    final items = <({IconData icon, String label, VoidCallback? onTap, bool danger})>[
-      (icon: Icons.copy_rounded, label: '复制', onTap: onCopy, danger: false),
-      (icon: Icons.edit_outlined, label: '编辑', onTap: onEdit, danger: false),
-      (
-        icon: Icons.visibility_off_outlined,
-        label: isHidden ? '恢复显示' : '隐藏',
-        onTap: onHide ?? onFold,
-        danger: false,
-      ),
-      if (onContinue != null)
-        (
-          icon: Icons.auto_awesome_outlined,
-          label: '继续生成',
-          onTap: onContinue,
-          danger: false,
-        ),
-      if (onRegenerate != null)
-        (
-          icon: Icons.refresh_rounded,
-          label: '重新生成',
-          onTap: onRegenerate,
-          danger: false,
-        ),
-      if (onBookmark != null)
-        (
-          icon: bookmarked
-              ? Icons.bookmark_remove_outlined
-              : Icons.bookmark_add_outlined,
-          label: bookmarked ? '移除书签' : '添加书签',
-          onTap: onBookmark,
-          danger: false,
-        ),
-      if (onFork != null)
-        (
-          icon: Icons.call_split,
-          label: '创建分支',
-          onTap: onFork,
-          danger: false,
-        ),
-      if (onSelectToHere != null)
-        (
-          icon: Icons.checklist_rounded,
-          label: '全选',
-          onTap: onSelectToHere,
-          danger: false,
-        ),
-      if (onDeleteReply != null)
-        (
-          icon: Icons.remove_circle_outline_rounded,
-          label: '删除当前版本',
-          onTap: onDeleteReply,
-          danger: true,
-        ),
-      (
-        icon: Icons.delete_outline_rounded,
-        label: '删除',
-        onTap: onDelete,
-        danger: true,
-      ),
-    ];
+    final items =
+        <({IconData icon, String label, VoidCallback? onTap, bool danger})>[
+          (icon: Icons.copy_rounded, label: '复制', onTap: onCopy, danger: false),
+          (
+            icon: Icons.edit_outlined,
+            label: '编辑',
+            onTap: onEdit,
+            danger: false,
+          ),
+          (
+            icon: Icons.visibility_off_outlined,
+            label: isHidden ? '恢复显示' : '隐藏',
+            onTap: onHide ?? onFold,
+            danger: false,
+          ),
+          if (onContinue != null)
+            (
+              icon: Icons.auto_awesome_outlined,
+              label: '继续生成',
+              onTap: onContinue,
+              danger: false,
+            ),
+          if (onRegenerate != null)
+            (
+              icon: Icons.refresh_rounded,
+              label: '重新生成',
+              onTap: onRegenerate,
+              danger: false,
+            ),
+          if (onBookmark != null)
+            (
+              icon: bookmarked
+                  ? Icons.bookmark_remove_outlined
+                  : Icons.bookmark_add_outlined,
+              label: bookmarked ? '移除书签' : '添加书签',
+              onTap: onBookmark,
+              danger: false,
+            ),
+          if (onFork != null)
+            (
+              icon: Icons.call_split,
+              label: '创建分支',
+              onTap: onFork,
+              danger: false,
+            ),
+          if (onSelectToHere != null)
+            (
+              icon: Icons.checklist_rounded,
+              label: '全选',
+              onTap: onSelectToHere,
+              danger: false,
+            ),
+          if (onDeleteReply != null)
+            (
+              icon: Icons.remove_circle_outline_rounded,
+              label: '删除当前版本',
+              onTap: onDeleteReply,
+              danger: true,
+            ),
+          (
+            icon: Icons.delete_outline_rounded,
+            label: '删除',
+            onTap: onDelete,
+            danger: true,
+          ),
+        ];
 
     return SafeArea(
       top: false,
@@ -149,8 +155,9 @@ class MessageContextSheet extends StatelessWidget {
             LayoutBuilder(
               builder: (context, constraints) {
                 final textScale = MediaQuery.textScalerOf(context).scale(1);
-                final cols =
-                    constraints.maxWidth < 340 || textScale > 1.4 ? 2 : 4;
+                final cols = constraints.maxWidth < 340 || textScale > 1.4
+                    ? 2
+                    : 4;
                 const gap = 8.0;
                 final tileWidth =
                     (constraints.maxWidth - gap * (cols - 1)) / cols;

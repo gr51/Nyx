@@ -57,10 +57,12 @@ final class PluginsViewModel extends ChangeNotifier {
       _preview = preview;
     }
   }, retryImport: true);
-  Future<void> confirmImport(Set<PluginCapability> grants) => _run(() async {
+  /// 安装即授予清单声明的全部能力；参数仅为旧调用方保留。
+  Future<void> confirmImport([Set<PluginCapability>? _]) => _run(() async {
     final preview = _preview;
     cancelImport();
     if (preview == null) return;
+    final grants = preview.manifest.capabilities;
     if (preview.previousDigest != null && preview.previousDigest != preview.digest) {
       final repository = _repository;
       if (repository is! PluginPackageUpgrader) {

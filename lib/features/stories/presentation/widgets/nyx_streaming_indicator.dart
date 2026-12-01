@@ -74,7 +74,8 @@ class _NyxStreamingIndicatorState extends State<NyxStreamingIndicator>
       builder: (context, _) {
         final t = _animating ? _controller.value : 0.35;
         final orbPulse = 0.88 + 0.16 * math.sin(t * 2 * math.pi);
-        final haloOpacity = 0.14 + 0.16 * (0.5 + 0.5 * math.sin(t * 2 * math.pi));
+        final haloOpacity =
+            0.14 + 0.16 * (0.5 + 0.5 * math.sin(t * 2 * math.pi));
         return Semantics(
           liveRegion: true,
           label: widget.label,

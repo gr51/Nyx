@@ -1,7 +1,7 @@
 // 将显式正则格式化请求限制在当前会话绑定规则内，复用有界异步执行器并检查撤销租约。
 import 'package:nyx/domain/models/macro_context.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_host_bridge.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_native_host_bridge.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_protocol.dart';
 
 import '../../domain/models/regex_rule_options.dart';
 import '../../domain/models/resource_catalog_snapshot.dart';
@@ -36,46 +36,46 @@ final class KernelRegexFormatter {
   Future<Map<String, Object?>> dispatch(
     String name,
     Map<String, Object?> params, {
-    required KernelWriteLease lease,
+    required TavernWriteLease lease,
   }) async {
     _check(lease);
-    if (name != method) KernelProtocol.fail(KernelError.unavailable);
-    final input = KernelProtocol.object(params);
-    KernelProtocol.keys(input, {
+    if (name != method) TavernProtocol.fail(TavernError.unavailable);
+    final input = TavernProtocol.object(params);
+    TavernProtocol.keys(input, {
       'text',
       'source',
       'destination',
       if (input.containsKey('options')) 'options',
     });
     final text = input['text'];
-    if (text is! String) KernelProtocol.fail(KernelError.invalid);
+    if (text is! String) TavernProtocol.fail(TavernError.invalid);
     final source = switch (input['source']) {
       'user_input' => RegexPlacement.userInput,
       'ai_output' => RegexPlacement.aiOutput,
       'slash_command' => RegexPlacement.slashCommand,
       'world_info' => RegexPlacement.worldInfo,
       'reasoning' => RegexPlacement.reasoning,
-      _ => KernelProtocol.fail(KernelError.invalid),
+      _ => TavernProtocol.fail(TavernError.invalid),
     };
     final destination = switch (input['destination']) {
       'display' => RegexDestination.display,
       'prompt' => RegexDestination.prompt,
-      _ => KernelProtocol.fail(KernelError.invalid),
+      _ => TavernProtocol.fail(TavernError.invalid),
     };
     final options = input.containsKey('options')
-        ? KernelProtocol.object(input['options'])
+        ? TavernProtocol.object(input['options'])
         : const <String, Object?>{};
-    KernelProtocol.keys(options, {
+    TavernProtocol.keys(options, {
       if (options.containsKey('depth')) 'depth',
       if (options.containsKey('character_name')) 'character_name',
     });
     final depth = options['depth'];
     if (options.containsKey('depth') && (depth is! num || !depth.isFinite)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final characterName = options['character_name'];
     if (options.containsKey('character_name') && characterName is! String) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
 
     final ids = List<String>.unmodifiable(_ruleIds());
@@ -111,28 +111,28 @@ final class KernelRegexFormatter {
         macros: macros,
       );
       _check(lease, ids);
-      return KernelProtocol.object({'text': result});
+      return TavernProtocol.object({'text': result});
     } on ResourceCatalogException {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     } on RegexFailure catch (failure) {
-      KernelProtocol.fail(switch (failure.kind) {
-        RegexFailureKind.invalid => KernelError.invalid,
-        RegexFailureKind.timeout => KernelError.unavailable,
-        RegexFailureKind.tooLarge => KernelError.limit,
+      TavernProtocol.fail(switch (failure.kind) {
+        RegexFailureKind.invalid => TavernError.invalid,
+        RegexFailureKind.timeout => TavernError.unavailable,
+        RegexFailureKind.tooLarge => TavernError.limit,
       });
     }
   }
 
-  void _check(KernelWriteLease lease, [List<String>? expectedIds]) {
+  void _check(TavernWriteLease lease, [List<String>? expectedIds]) {
     lease.check();
-    if (!_isCurrent()) KernelProtocol.fail(KernelError.unavailable);
+    if (!_isCurrent()) TavernProtocol.fail(TavernError.unavailable);
     if (expectedIds != null) {
       final current = _ruleIds();
       if (expectedIds.length != current.length ||
           Iterable<int>.generate(current.length).any(
             (index) => expectedIds[index] != current[index],
           )) {
-        KernelProtocol.fail(KernelError.stale);
+        TavernProtocol.fail(TavernError.stale);
       }
     }
   }

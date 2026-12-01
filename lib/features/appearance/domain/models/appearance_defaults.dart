@@ -15,6 +15,11 @@ enum AppearanceBackground { plain, mist, paper }
 
 enum ComposerStyle { floating, standard, toolbar }
 
+/// 输入框回车键行为：换行时由发送按钮发送，发送时回车直接提交。
+enum ChatSendKey { newline, enter }
+
+const defaultChatSendKey = ChatSendKey.newline;
+
 typedef ComposerAppearance = ({
   ComposerStyle composerStyle,
   bool glassDegradeOnLowPerf,
@@ -56,4 +61,5 @@ typedef AppearanceDefaults = ({
 typedef AppearanceSettings = ({
   AppearanceDefaults defaults,
   ComposerAppearance composer,
+  ChatSendKey sendKey,
 });

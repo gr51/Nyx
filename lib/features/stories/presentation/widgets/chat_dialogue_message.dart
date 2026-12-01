@@ -10,6 +10,8 @@ import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
+import 'package:nyx/features/plugins/presentation/widgets/plugin_extension_views.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../../domain/models/chat_bookmark.dart';
@@ -238,7 +240,9 @@ class ChatDialogueMessage extends StatelessWidget {
     if (turnId == null) {
       final opening = session.messageStream.opening;
       final recordId = sourceRecordId;
-      if (opening == null || recordId == null || opening.id != recordId ||
+      if (opening == null ||
+          recordId == null ||
+          opening.id != recordId ||
           opening.hidden ||
           session.openingVisibility != ChatMessageVisibility.visible) {
         return data;
@@ -256,7 +260,8 @@ class ChatDialogueMessage extends StatelessWidget {
       };
     }
     final stream = session.messageStream;
-    final link = stream.turnLinks.where((item) => item.state.id == turnId)
+    final link = stream.turnLinks
+        .where((item) => item.state.id == turnId)
         .firstOrNull;
     final record = link == null
         ? null
@@ -292,7 +297,9 @@ class ChatDialogueMessage extends StatelessWidget {
     final style = nyx.layoutMode == NyxLayoutMode.bubble
         ? CustomStyleScope.maybeOf(context)?.style
         : null;
-    final appearance = style == null ? null : ChatAppearanceScope.overridesOf(context);
+    final appearance = style == null
+        ? null
+        : ChatAppearanceScope.overridesOf(context);
     // 工坊 CSS 是默认值；会话显式选择的配色与圆角优先。
     final inheritsPalette = nyx.brightness == Brightness.dark
         ? appearance?.darkPreset == null
@@ -300,7 +307,9 @@ class ChatDialogueMessage extends StatelessWidget {
     final customFill = inheritsPalette ? style?.backgroundColor : null;
     final customText = inheritsPalette ? style?.textColor : null;
     final customBorder = inheritsPalette ? style?.borderColor : null;
-    final customRadius = appearance?.bubbleRadius == null ? style?.radius : null;
+    final customRadius = appearance?.bubbleRadius == null
+        ? style?.radius
+        : null;
     final hasInlineCard =
         !searching &&
         !isUser &&
@@ -308,9 +317,8 @@ class ChatDialogueMessage extends StatelessWidget {
         !isFolded &&
         !isStreaming &&
         compatibilityMessageKey != null &&
-        ChatInlineCompatibilityScope.maybeOf(
-              context,
-            )?.cardFor(compatibilityMessageKey!) !=
+        ChatInlineCompatibilityScope.maybeOf(context)
+                ?.cardFor(compatibilityMessageKey!) !=
             null;
     final content = GestureDetector(
       onTap: hasInlineCard ? null : onToggleBatchSelect,
@@ -382,21 +390,33 @@ class ChatDialogueMessage extends StatelessWidget {
                           ? _stripVisibleThoughtTags(body)
                           : body;
                       if (visibleBody.isEmpty) return const SizedBox.shrink();
-                      return ChatMarkdownBody(
-                        visibleBody,
-                        collapseHtmlCard: !isUser,
-                        compatibilityMessageKey: compatibilityMessageKey,
-                        isStreaming: isStreaming,
-                        useSemanticTones: !userBubble && customText == null,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: customText == null
-                              ? (userBubble ? nyx.bubbleUserText : nyx.text)
-                              : Color(customText),
-                          fontSize: nyx.readingSize,
-                          height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
-                          letterSpacing: novel ? 0.15 : null,
-                          fontFamily: nyx.readingFontFamily,
+                      Widget markdown(BuildContext context, String text) =>
+                          ChatMarkdownBody(
+                            text,
+                            collapseHtmlCard: !isUser,
+                            compatibilityMessageKey: compatibilityMessageKey,
+                            isStreaming: isStreaming,
+                            useSemanticTones: !userBubble && customText == null,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: customText == null
+                                  ? (userBubble ? nyx.bubbleUserText : nyx.text)
+                                  : Color(customText),
+                              fontSize: nyx.readingSize,
+                              height: nyx.lineHeight ?? (novel ? 1.75 : 1.55),
+                              letterSpacing: novel ? 0.15 : null,
+                              fontFamily: nyx.readingFontFamily,
+                            ),
+                          );
+                      if (searching) return markdown(context, visibleBody);
+                      return PluginMessageBody(
+                        message: NyxMessageRenderContext(
+                          messageId: sourceMessageId,
+                          role: isUser ? 'user' : 'assistant',
+                          text: visibleBody,
+                          isStreaming: isStreaming,
                         ),
+                        markdown: markdown,
+                        fallback: (context) => markdown(context, visibleBody),
                       );
                     },
                   ),
@@ -405,7 +425,10 @@ class ChatDialogueMessage extends StatelessWidget {
                     padding: EdgeInsets.only(top: body.isNotEmpty ? 4 : 0),
                     child: NyxStreamingIndicator(
                       compact: body.isNotEmpty,
-                      label: (reasoning != null && reasoning!.isNotEmpty && body.isEmpty)
+                      label:
+                          (reasoning != null &&
+                              reasoning!.isNotEmpty &&
+                              body.isEmpty)
                           ? '正在深度思考'
                           : '正在组织回复',
                     ),
@@ -428,7 +451,10 @@ class ChatDialogueMessage extends StatelessWidget {
                     ),
                   ),
                 if (hasInlineCardSlot &&
-                    !isHidden && !isFolded && !isStreaming && !searching)
+                    !isHidden &&
+                    !isFolded &&
+                    !isStreaming &&
+                    !searching)
                   PluginSlotHost(
                     slot: PluginSlotId.messageInlineCard,
                     contextData: pluginData,
@@ -449,7 +475,8 @@ class ChatDialogueMessage extends StatelessWidget {
             onPrevious: controls.previous,
             onNext: controls.next,
           );
-    final quickActions = (!searching &&
+    final quickActions =
+        (!searching &&
             !isHidden &&
             !isFolded &&
             !isStreaming &&

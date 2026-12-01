@@ -6,8 +6,8 @@ import 'package:crypto/crypto.dart';
 
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_protocol.dart';
-import 'package:nyx/features/tavern_kernel/data/services/kernel_resource_dto_mapper.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_protocol.dart';
+import 'package:nyx/features/tavern_compatibility/data/services/tavern_resource_dto_mapper.dart';
 
 import '../../domain/models/chat_resource_selection.dart';
 
@@ -46,22 +46,22 @@ final class ChatCardWorldbookReader {
   /// Flat legacy reads use the card transport budget. Each entry
   /// still has the strict JSON boundary; modern pages retain their 256 KiB cap.
   static List<Object?> copyEntries(List<Object?> entries) {
-    if (entries.length > maxBookEntries) KernelProtocol.fail(KernelError.limit);
+    if (entries.length > maxBookEntries) TavernProtocol.fail(TavernError.limit);
     final copied = <Object?>[];
     var bytes = 2;
     try {
       for (final entry in entries) {
         // Bound depth/nodes before encoding.
-        final value = KernelProtocol.copyJson(entry);
+        final value = TavernProtocol.copyJson(entry);
         bytes +=
             utf8.encode(jsonEncode(value)).length + (copied.isEmpty ? 0 : 1);
-        if (bytes > maxLegacyReadBytes) KernelProtocol.fail(KernelError.limit);
+        if (bytes > maxLegacyReadBytes) TavernProtocol.fail(TavernError.limit);
         copied.add(value);
       }
-    } on KernelFailure {
+    } on TavernFailure {
       rethrow;
     } on Object {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     return List<Object?>.unmodifiable(copied);
   }
@@ -77,7 +77,7 @@ final class ChatCardWorldbookReader {
 
   String revisionForName(String name) {
     _check();
-    return _revisions[name] ?? KernelProtocol.fail(KernelError.unavailable);
+    return _revisions[name] ?? TavernProtocol.fail(TavernError.unavailable);
   }
 
   /// A transport revision proves which frozen book was read, not write authority.
@@ -87,9 +87,9 @@ final class ChatCardWorldbookReader {
     final projection = _projectionRevisions[revision];
     if (revision != base &&
         (projection == null || projection.name != name || projection.revision != base)) {
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
-    return _books[name] ?? KernelProtocol.fail(KernelError.unavailable);
+    return _books[name] ?? TavernProtocol.fail(TavernError.unavailable);
   }
 
   /// Loads the real catalog once, retaining only books referenced by the
@@ -102,7 +102,7 @@ final class ChatCardWorldbookReader {
   }) async {
     void check() {
       if (!isCurrent() || !requestCurrent()) {
-        KernelProtocol.fail(KernelError.stale);
+        TavernProtocol.fail(TavernError.stale);
       }
     }
 
@@ -112,7 +112,7 @@ final class ChatCardWorldbookReader {
       catalog = await repository.read();
     } on Object {
       check();
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     check();
 
@@ -128,7 +128,7 @@ final class ChatCardWorldbookReader {
     for (final book in catalog.worldbooks) {
       if (!scopedIds.contains(book.id)) continue;
       if (byId.containsKey(book.id)) {
-        KernelProtocol.fail(KernelError.unavailable);
+        TavernProtocol.fail(TavernError.unavailable);
       }
       byId[book.id] = book;
     }
@@ -153,7 +153,7 @@ final class ChatCardWorldbookReader {
           name = '$base #$suffix';
         }
       }
-      if (!isValidName(name)) KernelProtocol.fail(KernelError.unavailable);
+      if (!isValidName(name)) TavernProtocol.fail(TavernError.unavailable);
       namesById[id] = name;
       byName[name] = book;
     }
@@ -191,7 +191,7 @@ final class ChatCardWorldbookReader {
   /// session selections; it has no additional character binding list.
   Map<String, Object?> getCharWorldbookNames(String character) {
     _check();
-    if (character != 'current') KernelProtocol.fail(KernelError.unavailable);
+    if (character != 'current') TavernProtocol.fail(TavernError.unavailable);
     return Map.unmodifiable({
       'primary': _primary,
       'additional': const <String>[],
@@ -203,10 +203,10 @@ final class ChatCardWorldbookReader {
   /// be represented and fails instead.
   String? getChatWorldbookName(String chat) {
     _check();
-    if (chat != 'current') KernelProtocol.fail(KernelError.unavailable);
+    if (chat != 'current') TavernProtocol.fail(TavernError.unavailable);
     if (_chatNames.isEmpty) return null;
     if (_chatNames.length != 1 || _chatNames.single == null) {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     return _chatNames.single;
   }
@@ -225,17 +225,17 @@ final class ChatCardWorldbookReader {
     required bool Function() requestCurrent,
   }) async {
     _check(requestCurrent);
-    if (!isValidName(name)) KernelProtocol.fail(KernelError.invalid);
+    if (!isValidName(name)) TavernProtocol.fail(TavernError.invalid);
     final book = _books[name];
-    if (book == null) KernelProtocol.fail(KernelError.unavailable);
+    if (book == null) TavernProtocol.fail(TavernError.unavailable);
     final List<Map<String, Object?>> entries;
     try {
-      final mapped = KernelResourceDtoMapper.worldbookEntries(book);
-      entries = (KernelProtocol.copyJson(mapped) as List<Object?>).cast();
-    } on KernelFailure {
+      final mapped = TavernResourceDtoMapper.worldbookEntries(book);
+      entries = (TavernProtocol.copyJson(mapped) as List<Object?>).cast();
+    } on TavernFailure {
       rethrow;
     } on Object {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
     _check(requestCurrent);
     return entries;
@@ -274,10 +274,10 @@ final class ChatCardWorldbookReader {
     final digest = sha256.convert(utf8.encode(jsonEncode(options))).toString();
     final token = 'wbl-${sha256.convert(utf8.encode('$base:$digest'))}';
     if (revision != null && revision != token) {
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
     if (!_projectionRevisions.containsKey(token) && _projectionRevisions.length >= 64) {
-      KernelProtocol.fail(KernelError.limit);
+      TavernProtocol.fail(TavernError.limit);
     }
     _projectionRevisions[token] = (name: name, revision: base);
     return _page(entries, offset: offset, revision: revision,
@@ -294,16 +294,16 @@ final class ChatCardWorldbookReader {
   }) async {
     _check(requestCurrent);
     if (!isValidName(name) || offset < 0 || (offset != 0 && revision == null)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final book = _books[name];
-    if (book == null) KernelProtocol.fail(KernelError.unavailable);
+    if (book == null) TavernProtocol.fail(TavernError.unavailable);
     final currentRevision = _revisions[name]!;
     if (revision != null && revision != currentRevision) {
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
     // UID assignment always sees the complete frozen book, never just a page.
-    return _page(KernelResourceDtoMapper.worldbookEntries(book),
+    return _page(TavernResourceDtoMapper.worldbookEntries(book),
         offset: offset, revision: revision, currentRevision: currentRevision,
         requestCurrent: requestCurrent);
   }
@@ -317,13 +317,13 @@ final class ChatCardWorldbookReader {
   }) {
     _check(requestCurrent);
     if (offset < 0 || (offset != 0 && revision == null)) {
-      KernelProtocol.fail(KernelError.invalid);
+      TavernProtocol.fail(TavernError.invalid);
     }
     final total = mapped.length;
-    if (total > maxBookEntries) KernelProtocol.fail(KernelError.limit);
-    if (offset > total) KernelProtocol.fail(KernelError.invalid);
+    if (total > maxBookEntries) TavernProtocol.fail(TavernError.limit);
+    if (offset > total) TavernProtocol.fail(TavernError.invalid);
     try {
-      Map<String, Object?> page(int count) => KernelProtocol.object({
+      Map<String, Object?> page(int count) => TavernProtocol.object({
         'entries': mapped.sublist(offset, offset + count),
         'nextOffset': offset + count < total ? offset + count : null,
         'total': total,
@@ -343,27 +343,27 @@ final class ChatCardWorldbookReader {
         try {
           accepted = page(middle);
           low = middle;
-        } on KernelFailure catch (failure) {
-          if (failure.code != KernelError.limit) rethrow;
+        } on TavernFailure catch (failure) {
+          if (failure.code != TavernError.limit) rethrow;
           high = middle - 1;
         }
       }
       _check(requestCurrent);
       return accepted;
-    } on KernelFailure {
+    } on TavernFailure {
       rethrow;
     } on Object {
-      KernelProtocol.fail(KernelError.unavailable);
+      TavernProtocol.fail(TavernError.unavailable);
     }
   }
 
   void _check([bool Function()? requestCurrent]) {
     if (_revoked || !_isCurrent()) {
       _revoked = true;
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
     if (requestCurrent != null && !requestCurrent()) {
-      KernelProtocol.fail(KernelError.stale);
+      TavernProtocol.fail(TavernError.stale);
     }
   }
 }

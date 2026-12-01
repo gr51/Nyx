@@ -28,7 +28,10 @@ class ChatSessionStatus extends StatelessWidget {
       if (model.characterSelectionError case final error?)
         ListTile(
           title: Text(error),
-          trailing: TextButton(onPressed: onChooseCharacter, child: const Text('选择角色')),
+          trailing: TextButton(
+            onPressed: onChooseCharacter,
+            child: const Text('选择角色'),
+          ),
         ),
       ChatHistoryState(
         loading: model.loading,

@@ -15,7 +15,8 @@ class ChatPluginGenerationSettings extends StatefulWidget {
   final Future<bool> Function(
     PluginGenerationMode mode, {
     required PluginGenerationMode expected,
-  }) onChanged;
+  })
+  onChanged;
 
   @override
   State<ChatPluginGenerationSettings> createState() =>
@@ -28,17 +29,16 @@ class _ChatPluginGenerationSettingsState
 
   Future<void> _select(PluginGenerationMode mode) async {
     final policy = widget.policy;
-    if (!widget.enabled || _saving || policy == null ||
+    if (!widget.enabled ||
+        _saving ||
+        policy == null ||
         policy.generationMode == mode) {
       return;
     }
     setState(() => _saving = true);
     var saved = false;
     try {
-      saved = await widget.onChanged(
-        mode,
-        expected: policy.generationMode,
-      );
+      saved = await widget.onChanged(mode, expected: policy.generationMode);
     } catch (error, stackTrace) {
       FlutterError.reportError(
         FlutterErrorDetails(
@@ -74,10 +74,7 @@ class _ChatPluginGenerationSettingsState
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Semantics(
-            header: true,
-            child: Text('插件生成权限'),
-          ),
+          child: Semantics(header: true, child: Text('插件生成权限')),
         ),
         Semantics(
           container: true,

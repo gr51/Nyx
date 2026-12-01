@@ -191,9 +191,11 @@ final class PluginPackageStorage {
     String relativePath,
   ) async {
     PluginManifestCodec.checkPath(relativePath);
+    // 单文件读取面向当前发布版；会话冻结的保留版只经运行时整包读取。
     return await _readVersion(
       id,
       digest,
+      currentOnly: true,
       (version, receipt) => _indexedFile(
         version,
         receipt,
@@ -232,8 +234,9 @@ final class PluginPackageStorage {
     String id,
     String digest,
     Future<T> Function(Directory version, PluginInstallationReceipt receipt)
-    action,
-  ) async {
+    action, {
+    bool currentOnly = false,
+  }) async {
     if (!PluginManifestCodec.validId(id) ||
         !PluginManifestCodec.validDigest(digest)) {
       _fail('path', '插件身份无效');
@@ -248,7 +251,9 @@ final class PluginPackageStorage {
         final idDirectory = Directory('${root.path}/$id');
         final index = await _versionIndex(idDirectory);
         // 安装列表只展示当前版，读取仍按调用方摘要选择已发布的保留版本。
-        final retained = index?.retained ?? {matching.single.digest};
+        final retained = currentOnly
+            ? {matching.single.digest}
+            : index?.retained ?? {matching.single.digest};
         if (!retained.contains(digest)) {
           _fail('conflict', '插件版本未安装或已失效');
         }
@@ -320,7 +325,7 @@ final class PluginPackageStorage {
 
   Future<PluginInstallation> publish(
     ValidatedPluginPackage package, {
-    required Set<PluginCapability> grants,
+    @Deprecated('安装即授予全部声明能力') Set<PluginCapability>? grants,
     String? expectedDigest,
     bool upgrade = false,
   }) async {
@@ -329,12 +334,10 @@ final class PluginPackageStorage {
           !PluginManifestCodec.validDigest(package.digest)) {
         _fail('path', '插件身份无效');
       }
-      if (grants.length != package.manifest.capabilities.length ||
-          !package.manifest.capabilities.containsAll(grants) ||
-          !PluginApi.supportedCapabilitiesForAbi(
-            package.manifest.abiVersion,
-          ).containsAll(grants)) {
-        _fail('capability', '插件授权无效');
+      if (!PluginApi.supportedCapabilitiesForAbi(
+        package.manifest.abiVersion,
+      ).containsAll(package.manifest.capabilities)) {
+        _fail('capability', '插件声明了不支持的能力');
       }
       final root = await _root(create: true);
       return await _locked(root, () async {
@@ -356,7 +359,7 @@ final class PluginPackageStorage {
           manifest: package.manifest,
           digest: package.digest,
           installedAt: DateTime.now().toUtc(),
-          grantedCapabilities: grants,
+          grantedCapabilities: package.manifest.capabilities,
         );
         final receipt = PluginInstallationReceiptCodec.encode(record, package);
         if (receipt.length > PluginInstallationReceiptCodec.maxBytes) {

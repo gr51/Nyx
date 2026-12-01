@@ -37,6 +37,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
     final tokens = NyxThemeTokens.fromAppearanceSettings((
       defaults: widget.currentDefaults,
       composer: widget.composer,
+      sendKey: defaultChatSendKey,
     ));
     return ThemeTokenExchange.encode(tokens);
   }

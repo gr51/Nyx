@@ -173,16 +173,11 @@ class _ChatHistoryControlsState extends State<ChatHistoryControls> {
           Semantics(
             liveRegion: true,
             child: Text(
-              widget.loadFailed
-                  ? '无法读取置顶和归档设置。'
-                  : '置顶或归档未保存，请重新读取后重试。',
+              widget.loadFailed ? '无法读取置顶和归档设置。' : '置顶或归档未保存，请重新读取后重试。',
               style: TextStyle(color: colors.error),
             ),
           ),
-          TextButton(
-            onPressed: widget.onRetry,
-            child: const Text('重新读取设置'),
-          ),
+          TextButton(onPressed: widget.onRetry, child: const Text('重新读取设置')),
         ],
       ],
     );
@@ -214,8 +209,8 @@ class _HistoryFilterTab extends StatelessWidget {
     final foreground = !enabled
         ? nyx.muted.withValues(alpha: 0.4)
         : selected
-            ? nyx.text
-            : nyx.muted;
+        ? nyx.text
+        : nyx.muted;
     return Semantics(
       button: true,
       selected: selected,
@@ -228,10 +223,7 @@ class _HistoryFilterTab extends StatelessWidget {
           color: selected ? nyx.surface : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           border: selected
-              ? Border.all(
-                  color: nyx.border.withValues(alpha: 0.9),
-                  width: 0.8,
-                )
+              ? Border.all(color: nyx.border.withValues(alpha: 0.9), width: 0.8)
               : null,
           boxShadow: selected
               ? [
@@ -267,8 +259,9 @@ class _HistoryFilterTab extends StatelessWidget {
                       style: theme.textTheme.labelLarge?.copyWith(
                         fontSize: 13,
                         color: foreground,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                       ),
                     ),
                   ),

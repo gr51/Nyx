@@ -30,7 +30,7 @@ class CharacterPortrait extends StatelessWidget {
       child: Center(
         child: ExcludeSemantics(
           child: Text(
-            name.isEmpty ? '' : name.characters.first,
+            portraitInitial(name),
             style: TextStyle(color: colors.onSecondaryContainer),
           ),
         ),
@@ -132,3 +132,14 @@ class CharacterPortrait extends StatelessWidget {
     );
   }
 }
+
+/// 占位头像的首字：跳过开头的空白、标点与符号；全是这类字符时取第一个字符。
+String portraitInitial(String name) {
+  if (name.isEmpty) return '';
+  for (final char in name.characters) {
+    if (!_leadingSkip.hasMatch(char)) return char;
+  }
+  return name.characters.first;
+}
+
+final _leadingSkip = RegExp(r'^[\s\p{P}\p{S}]+$', unicode: true);

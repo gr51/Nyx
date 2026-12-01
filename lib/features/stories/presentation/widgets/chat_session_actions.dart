@@ -6,8 +6,16 @@ import 'package:nyx/core/widgets/nyx_notice.dart';
 import '../../domain/models/chat_session.dart';
 
 class ChatSessionActions extends StatelessWidget {
-  const ChatSessionActions({super.key, required this.session, this.onRename, this.onDelete,
-    this.onTogglePin, this.onToggleArchive, this.pinned = false, this.archived = false});
+  const ChatSessionActions({
+    super.key,
+    required this.session,
+    this.onRename,
+    this.onDelete,
+    this.onTogglePin,
+    this.onToggleArchive,
+    this.pinned = false,
+    this.archived = false,
+  });
 
   final ChatSession session;
   final Future<bool> Function(String)? onRename;
@@ -21,16 +29,23 @@ class ChatSessionActions extends StatelessWidget {
     final bool saved;
     if (delete) {
       final callback = onDelete;
-      if (callback == null || !await confirmDelete(context, session.title,
-          message: '此对话及草稿将从列表移除，角色和共享资源不受影响。') || !context.mounted) {
+      if (callback == null ||
+          !await confirmDelete(
+            context,
+            session.title,
+            message: '此对话及草稿将从列表移除，角色和共享资源不受影响。',
+          ) ||
+          !context.mounted) {
         return;
       }
       saved = await callback();
     } else {
       final callback = onRename;
       if (callback == null) return;
-      final value = await showDialog<String>(context: context,
-          builder: (_) => _RenameSessionDialog(title: session.customTitle ?? ''));
+      final value = await showDialog<String>(
+        context: context,
+        builder: (_) => _RenameSessionDialog(title: session.customTitle ?? ''),
+      );
       if (value == null || !context.mounted) return;
       saved = await callback(value);
     }
@@ -171,13 +186,24 @@ class _RenameSessionDialogState extends State<_RenameSessionDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('重命名对话'),
-    content: TextField(controller: _controller, autofocus: true,
-        textInputAction: TextInputAction.done, onSubmitted: (_) => _submit(),
-        onChanged: (_) { if (_invalid) setState(() => _invalid = false); },
-        decoration: InputDecoration(labelText: '对话名称',
-          errorText: _invalid ? '请输入 1–120 字的单行名称' : null)),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _submit(),
+      onChanged: (_) {
+        if (_invalid) setState(() => _invalid = false);
+      },
+      decoration: InputDecoration(
+        labelText: '对话名称',
+        errorText: _invalid ? '请输入 1–120 字的单行名称' : null,
+      ),
+    ),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
       FilledButton(onPressed: _submit, child: const Text('确定')),
     ],
   );

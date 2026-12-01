@@ -296,10 +296,7 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
             alignment: Alignment.topCenter,
             child: PluginSlotHost(
               slot: PluginSlotId.stageOverlay,
-              contextData: {
-                ...widget.pluginContext,
-                'isStageHidden': _hidden,
-              },
+              contextData: {...widget.pluginContext, 'isStageHidden': _hidden},
             ),
           ),
         ),

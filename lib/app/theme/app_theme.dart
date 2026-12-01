@@ -16,19 +16,23 @@ const _systemFontFallback = <String>[
 ThemeData buildNyxTheme(NyxTheme nyx) {
   final brightness = nyx.brightness;
   final isDark = brightness == Brightness.dark;
-  final surfaceLow = Color.lerp(nyx.surface, nyx.surfaceAlt, isDark ? 0.28 : 0.35)!;
-  final surfaceMid = Color.lerp(nyx.surface, nyx.surfaceAlt, isDark ? 0.55 : 0.65)!;
+  final surfaceLow = Color.lerp(
+    nyx.surface,
+    nyx.surfaceAlt,
+    isDark ? 0.28 : 0.35,
+  )!;
+  final surfaceMid = Color.lerp(
+    nyx.surface,
+    nyx.surfaceAlt,
+    isDark ? 0.55 : 0.65,
+  )!;
   final surfaceHigh = nyx.surfaceAlt;
   final surfaceHighest = Color.lerp(
     nyx.surfaceAlt,
     nyx.border,
     isDark ? 0.55 : 0.45,
   )!;
-  final inputStroke = Color.lerp(
-    nyx.border,
-    nyx.text,
-    isDark ? 0.36 : 0.48,
-  )!;
+  final inputStroke = Color.lerp(nyx.border, nyx.text, isDark ? 0.36 : 0.48)!;
   final inputFill = Color.lerp(
     nyx.surface,
     nyx.surfaceAlt,

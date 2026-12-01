@@ -71,8 +71,9 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
             LayoutBuilder(
               builder: (context, constraints) {
                 final textScale = MediaQuery.textScalerOf(context).scale(1);
-                final cols =
-                    constraints.maxWidth < 340 || textScale > 1.4 ? 2 : 4;
+                final cols = constraints.maxWidth < 340 || textScale > 1.4
+                    ? 2
+                    : 4;
                 const gap = 8.0;
                 final tileWidth =
                     (constraints.maxWidth - gap * (cols - 1)) / cols;
@@ -163,14 +164,16 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                     children: [
                       for (final plugin in actions)
                         ListTile(
-                          key: ValueKey('chat-quick-phrase-action-${plugin.id}'),
+                          key: ValueKey(
+                            'chat-quick-phrase-action-${plugin.id}',
+                          ),
                           leading: const Icon(Icons.bolt_outlined, size: 20),
                           title: Text(plugin.actionName),
                           subtitle: const Text('插入当前草稿'),
                           enabled:
                               !_inserting && widget.onInsertQuickPhrase != null,
-                          onTap: !_inserting &&
-                                  widget.onInsertQuickPhrase != null
+                          onTap:
+                              !_inserting && widget.onInsertQuickPhrase != null
                               ? () => _insert(plugin.id)
                               : null,
                         ),

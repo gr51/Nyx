@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../models/plugin_abi_v2.dart';
+import 'dynamic_story_events_extensions.dart';
 import 'nyx_plugin_sdk.dart';
 
 abstract final class DynamicStoryEventsNativePlugin {
@@ -69,6 +70,8 @@ final class _StoryEventsState {
     _subscriptions.add(nyx.events.subscribe('chat.message.accepted').listen((_) {
       // 已接纳的回合可能已捕获提示；只取消仍在推演的任务。
       _invalidate();
+      // 无共享账本的宿主不会消费一次性片段，由插件在回合接纳后撤回。
+      if (!nyx.prompt.hostConsumesEphemeral) _background(_clearPrompt);
     }));
     _subscriptions.add(nyx.events.subscribe('chat.swipe.changed').listen((_) {
       _invalidate();
@@ -83,6 +86,7 @@ final class _StoryEventsState {
       _invalidate();
       for (final subscription in _subscriptions) { await subscription.cancel(); }
     }));
+    DynamicStoryEventsExtensions(nyx).register();
     // 注册期间不写变量、不注入，也不启动付费请求。
     await nyx.settings.read();
     _render();

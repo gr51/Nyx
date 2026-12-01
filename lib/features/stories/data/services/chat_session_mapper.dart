@@ -267,25 +267,13 @@ abstract final class ChatSessionMapper {
     if (entries.length > maxTurns) {
       _tooLarge();
     }
-    final turns = <ChatTurn>[...?stream?.projectTurns(), ...?v16?.projectTurns()];
     final ids = <String>{};
-    for (final value in entries) {
-      final entry = _object(value, {
-        if (version >= 16)
-          ...{'id', 'userText', 'replies', 'selectedReply'}
-        else
-          ..._turnKeys,
-        if (version >= 2 && version <= 15) 'routing',
-        if (version >= 4 && version <= 15) 'resources',
-        if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
-        if (version == 15) 'sampling',
-      });
-      final turn = _readTurn(entry, version);
-      if (!ids.add(turn.id)) {
-        _invalid();
-      }
-      turns.add(turn);
-    }
+    final legacyTurns = [for (final value in entries) _legacyTurn(value, version, ids)];
+    final turns = <ChatTurn>[
+      ...?stream?.projectTurns(),
+      ...?v16?.projectTurns(),
+      ...legacyTurns,
+    ];
     if (turns
         .take(turns.length - (turns.isEmpty ? 0 : 1))
         .any((turn) => turn.status == ChatTurnStatus.generating)) {
@@ -409,6 +397,25 @@ abstract final class ChatSessionMapper {
       resourcePins: version >= 4 ? ChatResourceMapper.readPins(entry['resources']) : null,
       routing: version >= 2 ? ChatRoutingMapper.readRouting(entry['routing']) : null,
     );
+  }
+
+  /// 读取 v16 之前的整回合条目，并拒绝重复回合 ID。
+  static ChatTurn _legacyTurn(Object? value, int version, Set<String> ids) {
+    final entry = _object(value, {
+      if (version >= 16)
+        ...{'id', 'userText', 'replies', 'selectedReply'}
+      else
+        ..._turnKeys,
+      if (version >= 2 && version <= 15) 'routing',
+      if (version >= 4 && version <= 15) 'resources',
+      if (version >= 10) ...{'userVisibility', 'assistantVisibility'},
+      if (version == 15) 'sampling',
+    });
+    final turn = _readTurn(entry, version);
+    if (!ids.add(turn.id)) {
+      _invalid();
+    }
+    return turn;
   }
 
   static ChatTurn _readTurn(

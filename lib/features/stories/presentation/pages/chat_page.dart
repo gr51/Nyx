@@ -23,6 +23,7 @@ import 'package:nyx/features/memory/domain/repositories/memory_repository.dart';
 import 'package:nyx/features/memory/presentation/pages/memory_settings_page.dart';
 import 'package:nyx/features/model_settings/domain/repositories/model_connection_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
@@ -45,7 +46,9 @@ import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_resource_selection.dart';
 import '../../domain/models/chat_session.dart';
+
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
+
 import '../../domain/services/chat_rule_evaluation.dart';
 import '../../domain/variables/global_variable_repository.dart';
 import '../view_models/chat_variable_view.dart';
@@ -234,6 +237,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _sessionDrawerKey = GlobalKey();
   final _draft = TextEditingController();
   final _draftFocus = FocusNode();
+
+  /// 预设 id 到名称，用于会话侧栏显示当前预设。
+  Map<String, String> _presetNames = const {};
+  StreamSubscription<void>? _presetChanges;
   ChatNativePluginHost? _nativePluginHost;
   ChatSession? _nativeCardSession;
   CharacterNativeBlueprintRepository? _nativeCardRepository;
@@ -289,7 +296,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     ),
     digest: sha256.convert('nyx:card-native-hud:1.0.0'.codeUnits).toString(),
-    grantedPermissions: const {'variables.read', 'ui.render'},
   );
   ProviderContainer? _chatScope;
   ProviderSubscription<ChatInputState>? _inputSubscription;
@@ -504,6 +510,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.resourceRepository case final resources?) {
+      _presetChanges = resources.changes.listen((_) => _loadPresetNames());
+      _loadPresetNames();
+    }
     if (widget.connectionRepository != null) {
       _chatScope = ProviderContainer();
       ChatViewModel create() => ChatViewModel(
@@ -817,57 +827,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
   }
 
-  void _setTheme(NyxTheme preset) {
-    final token = _model?.captureSettings();
-    if (token == null) {
-      if (_model == null) widget.onSelectTheme?.call(preset);
-      return;
+  Future<void> _loadPresetNames() async {
+    try {
+      final catalog = await widget.resourceRepository!.load();
+      if (!mounted) return;
+      setState(() {
+        _presetNames = {
+          for (final preset in catalog.presets) preset.id: preset.name,
+        };
+      });
+    } catch (_) {
+      // 读取失败时侧栏回退为“已指定”。
     }
-    unawaited(
-      _model!.setAppearance(
-        token,
-        ChatAppearanceAdapter.selectPreset(
-          _model!.currentSession!.appearanceOverrides,
-          _appearanceDefaults,
-          preset,
-          MediaQuery.platformBrightnessOf(context),
-        ),
-      ),
-    );
-  }
-
-  void _setLayout(NyxLayoutMode layout) {
-    final token = _model?.captureSettings();
-    if (token == null) {
-      if (_model == null) widget.onLayoutChanged?.call(layout);
-      return;
-    }
-    unawaited(
-      _model!.setAppearance(
-        token,
-        ChatAppearanceAdapter.setLayout(
-          _model!.currentSession!.appearanceOverrides,
-          layout,
-        ),
-      ),
-    );
-  }
-
-  void _setReadingSize(double size) {
-    final token = _model?.captureSettings();
-    if (token == null) {
-      if (_model == null) widget.onReadingSizeChanged?.call(size);
-      return;
-    }
-    unawaited(
-      _model!.setAppearance(
-        token,
-        ChatAppearanceAdapter.setReadingSize(
-          _model!.currentSession!.appearanceOverrides,
-          size,
-        ),
-      ),
-    );
   }
 
   void _openSessionResource(
@@ -1038,6 +1009,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_presetChanges?.cancel());
     _cardSurfacesKey.currentState?.releaseAll();
     _nativeCardLoad++;
     _nativeCardSession = null;
@@ -1226,8 +1198,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   ) async {
     final model = _model;
     final token = model?.captureSettings();
-    if (!mounted || model == null || token == null ||
-        !identical(model.currentSession, session)) return false;
+    if (!mounted ||
+        model == null ||
+        token == null ||
+        !identical(model.currentSession, session))
+      return false;
     final digest = sha256
         .convert(utf8.encode(jsonEncode(RulePackCodec.toJson(pack))))
         .toString();
@@ -1245,25 +1220,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         title: const Text('启用角色卡规则？'),
         content: const Text('此会话中的角色卡规则可修改会话变量并注入提示词。'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false),
-            child: const Text('暂不启用')),
-          FilledButton(onPressed: () => Navigator.pop(context, true),
-            child: const Text('启用')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('暂不启用'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('启用'),
+          ),
         ],
       ),
     );
-    if (approved != true || !mounted ||
+    if (approved != true ||
+        !mounted ||
         !identical(model.currentSession, session) ||
-        !model.isSettingsCurrent(token)) return false;
+        !model.isSettingsCurrent(token))
+      return false;
     try {
-      return await model.setPluginGrants(
-        token,
-        [
-          ...session.pluginGrants.where((item) => item.id != grant.id),
-          grant,
-        ],
-        nativeCardRuleAuthorization: true,
-      );
+      return await model.setPluginGrants(token, [
+        ...session.pluginGrants.where((item) => item.id != grant.id),
+        grant,
+      ], nativeCardRuleAuthorization: true);
     } catch (_) {
       return false;
     }
@@ -1396,12 +1373,52 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
     _nativePluginHost = host;
     unawaited(
-      host.start().catchError((Object _) {
+      host.start().then((_) => _attachCardRuntime(host, session!)).catchError((
+        Object _,
+      ) {
         if (mounted && identical(_nativePluginHost, host) && host.isCurrent) {
           showNyxNotice(context, '无法启动原生插件，请重新打开会话', isError: true);
         }
       }),
     );
+  }
+
+  /// 卡片标签 `requires:<插件 ID>` 或运行协议决定接管插件；插件未启用时提示用户启用。
+  Future<void> _attachCardRuntime(
+    ChatNativePluginHost host,
+    ChatSession session,
+  ) async {
+    final character = session.character;
+    const prefix = 'requires:';
+    final requires = character.tags
+        .where((tag) => tag.startsWith(prefix))
+        .map((tag) => tag.substring(prefix.length).trim())
+        .firstOrNull;
+    final missing = await host.attachCardRuntime(NyxCardRuntimeRequest(
+      cardId: character.id,
+      protocol: character.runtimeProtocol.name,
+      requires: requires,
+    ));
+    if (missing != null && mounted && identical(_nativePluginHost, host)) {
+      showNyxNotice(context, '此角色卡需先启用插件：$missing', isError: true);
+    }
+  }
+
+  List<({String label, VoidCallback onExport})> _pluginExports() {
+    final host = _nativePluginHost;
+    if (host == null) return const [];
+    return [
+      for (final item in host.registry.exporters)
+        (
+          label: item.value.label,
+          onExport: () => unawaited(
+            host.runExporter(item.value).catchError((Object _) {
+              if (mounted) showNyxNotice(context, '导出失败，请重试', isError: true);
+              return false;
+            }),
+          ),
+        ),
+    ];
   }
 
   Widget _withNativePluginScope(Widget conversation) {
@@ -1713,7 +1730,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       bookmarks: _bookmarks,
       onBookmark: _bookmarks == null ? null : _toggleBookmark,
       batchSelectedKeys: _batchSelecting ? _batchSelectedKeys : const {},
-      onSelectToHere: permissions?.canChangeModel == true ? _selectBatchToHere : null,
+      onSelectToHere: permissions?.canChangeModel == true
+          ? _selectBatchToHere
+          : null,
       onToggleBatchSelect: _batchSelecting ? _toggleBatchKey : null,
       openingControls: greetingControls,
     );
@@ -1812,9 +1831,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             model?.sessionNote.enabled == true &&
             (model?.sessionNote.text.trim().isNotEmpty ?? false),
         onOpenAppearance: _openSessionAppearance,
-        onSelectTheme: _setTheme,
-        onLayoutChanged: _setLayout,
-        onReadingSizeChanged: _setReadingSize,
         onOpenModelSettings: _openModelPicker,
         onUseGlobalModel: _useGlobalModel,
         onOpenPersona: model == null || widget.personaRepository == null
@@ -1852,6 +1868,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         onOpenRegex: () =>
             _openSessionResource(ResourceKind.regex, '正则', widget.onOpenRegex),
         onOpenSearch: _openSearch,
+        onRestart: model == null ? null : _newSession,
         onPreviewPrompt: model == null ? null : _openPromptPreview,
         canPreviewPrompt: model?.canPreviewPrompt ?? false,
         onOpenTables: model == null || widget.tableRepository == null
@@ -1861,7 +1878,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? null
             : _openSessionRules,
         presetSummary: switch (model?.currentSession?.resources.presetMode) {
-          ChatPresetMode.selected => '已指定',
+          ChatPresetMode.selected =>
+            _presetNames[model?.currentSession?.resources.presetId] ?? '已指定',
           ChatPresetMode.none => '已关闭',
           ChatPresetMode.inherit => '沿用全局',
           null => null,
@@ -1896,6 +1914,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ? null
             : ChatTransferActions(
                 asDrawerTile: true,
+                pluginExports: _pluginExports(),
                 onImport:
                     _transfer!.available && widget.transferRepository != null
                     ? _transfer!.importChat

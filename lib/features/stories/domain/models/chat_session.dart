@@ -23,6 +23,7 @@ import 'chat_failure.dart';
 import 'chat_message.dart';
 import 'chat_message_record.dart';
 import 'chat_message_stream.dart';
+import 'chat_message_stream_writes.dart';
 import 'chat_message_visibility.dart';
 import 'chat_plugin_grant.dart';
 import 'chat_reply.dart';
@@ -76,8 +77,8 @@ final class ChatSession {
       failure = snapshot.failure {
     _messageStream = snapshot.messageStream;
     _variableBase = _messageStream!.chatVariables;
-    _turns.addAll(_messageStream!.projectTurns());
-    _entries.addAll(_messageStream!.projectEntries());
+    _turns = _messageStream!.projectTurns();
+    _entries = _messageStream!.projectEntries();
     routingCursors = snapshot.routingCursors;
   }
 
@@ -104,13 +105,14 @@ final class ChatSession {
   List<ChatPluginGrant> pluginGrants = const [];
   PluginGenerationMode pluginGenerationMode =
       PluginGenerationMode.confirmEachCall;
-  final List<ChatTurn> _turns = [];
-  List<ChatTurn> get turns => List.unmodifiable(_turns);
+  /// 由 [messageStream] 派生的只读投影；写入一律经消息流按消息与候选身份进行。
+  List<ChatTurn> _turns = const [];
+  List<ChatTurn> get turns => _turns;
 
   /// Canonical rows in stored order, each annotated with its turn when linked.
   /// Unlike [turns], narrator/system rows and script-inserted messages are kept.
-  final List<ChatMessageStreamEntry> _entries = [];
-  List<ChatMessageStreamEntry> get entries => List.unmodifiable(_entries);
+  List<ChatMessageStreamEntry> _entries = const [];
+  List<ChatMessageStreamEntry> get entries => _entries;
   ChatMessageStream? _messageStream;
   Map<String, Object?> _variableBase = const {};
   final _mvu = ChatMvuState();
@@ -157,8 +159,10 @@ final class ChatSession {
     )) {
       return;
     }
-    updateTurn(turns.last.id, (_) => completed.replaceReply(
-      selected.withMvuRanges([...ranges, range]),
+    replaceMessageStream(messageStream.withCandidate(
+      completed.id,
+      completed.assistantCandidateIds[completed.selectedReply],
+      (reply) => reply.withMvuRanges([...ranges, range]),
     ));
   }
 
@@ -228,15 +232,13 @@ final class ChatSession {
     _messageStream = stream;
     opening = stream.opening?.mes ?? '';
     openingVisibility = stream.openingVisibility;
-    _turns
-      ..clear()
-      ..addAll(stream.projectTurns());
-    _entries
-      ..clear()
-      ..addAll(stream.projectEntries());
+    _turns = stream.projectTurns();
+    _entries = stream.projectEntries();
     _openingText = null;
   }
 
+  /// 旧整回合编辑适配器，仅供尚未迁移的调用者；产品写入使用
+  /// [ChatMessageStreamWrites] 按 messageId/candidateId 改写消息流。
   void updateTurn(String turnId, ChatTurn Function(ChatTurn) mutation) {
     final stream = messageStream;
     final index = stream.turnLinks.indexWhere((link) => link.state.id == turnId);
@@ -599,6 +601,36 @@ final class ChatSession {
       }
     }
     return '新对话';
+  }
+
+  /// 旧版本或外部来源可能把占位文案写成标题，显示时按未命名处理。
+  static const _placeholderTitles = {'新建对话', '新对话'};
+
+  static const _displaySnippetLength = 16;
+
+  /// 列表显示用的派生标题，不写回存储：用户命名优先，否则为
+  /// 「角色名 · 首条用户消息前 16 字」，尚无用户消息时只用角色名。
+  String get displayTitle {
+    final custom = customTitle?.trim();
+    if (custom != null &&
+        custom.isNotEmpty &&
+        !_placeholderTitles.contains(custom)) {
+      return custom;
+    }
+    final name = character.name.trim();
+    String? snippet;
+    for (final turn in turns) {
+      if (!turn.userVisibility.includedInHistory) continue;
+      final text = turn.userText.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.isEmpty) continue;
+      final runes = text.runes;
+      snippet = runes.length <= _displaySnippetLength
+          ? text
+          : '${String.fromCharCodes(runes.take(_displaySnippetLength)).trimRight()}…';
+      break;
+    }
+    if (snippet == null) return name.isEmpty ? '新对话' : name;
+    return name.isEmpty ? snippet : '$name · $snippet';
   }
 
   String get preview {

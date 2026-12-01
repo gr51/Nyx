@@ -46,6 +46,7 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
     _model.dispose();
     super.dispose();
   }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,

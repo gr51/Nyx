@@ -1,4 +1,4 @@
-// 渲染三种聊天输入区样式，承载草稿与快捷操作，并按外观配置跳过玻璃模糊。
+// 渲染三种聊天输入区样式，承载草稿与快捷操作，按外观配置跳过玻璃模糊并遵循发送键设置。
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -11,6 +11,7 @@ import 'package:nyx/features/plugins/domain/models/plugin_abi_v2.dart';
 import 'package:nyx/features/plugins/presentation/widgets/plugin_slot_host.dart';
 
 import '../view_models/chat_input_state.dart';
+import 'chat_send_key_scope.dart';
 
 /// 将会话快照缩减为输入权限，草稿和菜单变化不触发整块输入区重建。
 class ChatInputStateBuilder extends StatefulWidget {
@@ -21,7 +22,8 @@ class ChatInputStateBuilder extends StatefulWidget {
   });
 
   final ValueListenable<ChatInputState>? inputState;
-  final Widget Function(BuildContext context, ChatInputControls? controls) builder;
+  final Widget Function(BuildContext context, ChatInputControls? controls)
+  builder;
 
   @override
   State<ChatInputStateBuilder> createState() => _ChatInputStateBuilderState();
@@ -278,7 +280,8 @@ class _ChatComposerState extends State<ChatComposer> {
                       const SizedBox(width: 4),
                       Expanded(
                         key: const ValueKey('composer-editor'),
-                        child: widget.editor ?? _buildEditor(theme, inputEnabled),
+                        child:
+                            widget.editor ?? _buildEditor(theme, inputEnabled),
                       ),
                       if (!toolbar && expandButton != null) ...[
                         const SizedBox(width: 2),
@@ -337,13 +340,16 @@ class _ChatComposerState extends State<ChatComposer> {
 
   Widget _buildEditor(ThemeData theme, bool inputEnabled) {
     final colors = theme.colorScheme;
+    final sendKey = chatSendKeyBehavior(context, _submit);
     return Semantics(
       label: '消息',
       child: TextField(
         controller: widget.controller,
         enabled: inputEnabled,
         keyboardType: TextInputType.multiline,
-        textInputAction: TextInputAction.newline,
+        textInputAction: sendKey.action,
+        onSubmitted: sendKey.onSubmitted,
+        onEditingComplete: sendKey.onEditingComplete,
         minLines: 1,
         maxLines: 4,
         onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),

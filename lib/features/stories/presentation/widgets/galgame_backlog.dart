@@ -16,14 +16,20 @@ Future<void> showGalgameBacklog(
   constraints: const BoxConstraints(maxWidth: 560),
   builder: (context) => FractionallySizedBox(
     heightFactor: 0.74,
-    child: _GalgameBacklog(entries: entries, onEdit: onEdit,
-        onMessageActions: onMessageActions),
+    child: _GalgameBacklog(
+      entries: entries,
+      onEdit: onEdit,
+      onMessageActions: onMessageActions,
+    ),
   ),
 );
 
 class _GalgameBacklog extends StatelessWidget {
-  const _GalgameBacklog({required this.entries, required this.onEdit,
-    required this.onMessageActions});
+  const _GalgameBacklog({
+    required this.entries,
+    required this.onEdit,
+    required this.onMessageActions,
+  });
 
   final List<GalgameBacklogEntry> entries;
   final List<VoidCallback?> onEdit;
@@ -81,7 +87,8 @@ class _GalgameBacklog extends StatelessWidget {
                         fontFamily: nyx.readingFontFamily,
                       ),
                     ),
-                    if (index < onMessageActions.length && onMessageActions[index] != null)
+                    if (index < onMessageActions.length &&
+                        onMessageActions[index] != null)
                       TextButton.icon(
                         onPressed: () {
                           Navigator.pop(context);

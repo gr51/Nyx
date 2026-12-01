@@ -28,7 +28,7 @@ Map<String, Object?> buildPluginChatContext(
     'characterName': _clip(session.character.name),
     'turns': const [],
   };
-  final turns = <Map<String, Object?>>[];
+  final rows = <Map<String, Object?>>[];
   var size = jsonEncode(context).length;
   for (final turn in session.turns.reversed) {
     final user = pluginUserText(turn);
@@ -40,12 +40,12 @@ Map<String, Object?> buildPluginChatContext(
       'assistantText': assistant,
       'status': turn.status.name,
     };
-    size += jsonEncode(row).length + (turns.isEmpty ? 0 : 1);
+    size += jsonEncode(row).length + (rows.isEmpty ? 0 : 1);
     if (size > localPluginMaxContextUnits) break;
-    turns.add(row);
-    if (turns.length == _maxTurns) break;
+    rows.add(row);
+    if (rows.length == _maxTurns) break;
   }
-  context['turns'] = turns.reversed.toList(growable: false);
+  context['turns'] = rows.reversed.toList(growable: false);
   return context;
 }
 

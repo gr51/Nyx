@@ -14,7 +14,10 @@ final class CardViewAuthorizationStore {
   static final _revoking = <String, int>{};
   static bool _loaded = false;
   static Future<void>? _loading;
-  static Future<void> _writes = Future<void>.value();
+  // 惰性建立写入链，避免在别的 zone 预建 Future 后跨 zone 续接。
+  static Future<void>? _writes;
+  // 测试重置后只在进程内记录授权，不读写真实应用文档目录。
+  static bool _memoryOnly = false;
 
   static bool get isLoaded => _loaded;
 
@@ -77,12 +80,13 @@ final class CardViewAuthorizationStore {
     _revoking.clear();
     _loaded = true;
     _loading = null;
-    _writes = Future<void>.value();
+    _writes = null;
+    _memoryOnly = true;
   }
 
   static Future<void> _serialize(Future<void> Function() action) {
     final previous = _writes;
-    final current = previous.then((_) => action());
+    final current = previous == null ? action() : previous.then((_) => action());
     _writes = current.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return current;
   }
@@ -109,6 +113,7 @@ final class CardViewAuthorizationStore {
   }
 
   static Future<void> _save(Set<String> authorized) async {
+    if (_memoryOnly) return;
     final file = await _file();
     final temp = File('${file.path}.${_nonce()}.tmp');
     try {

@@ -1,6 +1,7 @@
-// 提供独立设置页面，切换主题模式并协调系统栏外观。
+// 提供独立设置页面，切换主题模式与发送键，并协调系统栏外观。
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 
 /// A secondary route; returning keeps the character page and search intact.
 class SettingsPage extends StatelessWidget {
@@ -16,6 +17,8 @@ class SettingsPage extends StatelessWidget {
     this.onOpenStorage,
     this.onOpenUsageStats,
     this.onOpenOnboarding,
+    this.sendKey = defaultChatSendKey,
+    this.onSendKeyChanged,
   });
 
   final ThemeMode themeMode;
@@ -30,6 +33,57 @@ class SettingsPage extends StatelessWidget {
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenUsageStats;
   final VoidCallback? onOpenOnboarding;
+  final ChatSendKey sendKey;
+
+  /// 未装配时不显示发送键设置。
+  final ValueChanged<ChatSendKey>? onSendKeyChanged;
+
+  static String sendKeyLabel(ChatSendKey key) => switch (key) {
+    ChatSendKey.newline => '回车换行',
+    ChatSendKey.enter => '回车发送',
+  };
+
+  Future<void> _pickSendKey(BuildContext context) async {
+    final picked = await showModalBottomSheet<ChatSendKey>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: RadioGroup<ChatSendKey>(
+          groupValue: sendKey,
+          onChanged: (value) => Navigator.of(context).pop(value),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    '发送键',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+              ),
+              for (final option in const [
+                (ChatSendKey.newline, '回车换行', '点按发送按钮发送'),
+                (ChatSendKey.enter, '回车发送', '回车键直接发送消息'),
+              ])
+                RadioListTile<ChatSendKey>(
+                  key: Key('settings-send-key-${option.$1.name}'),
+                  value: option.$1,
+                  controlAffinity: ListTileControlAffinity.trailing,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                  title: Text(option.$2),
+                  subtitle: Text(option.$3),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked != null && picked != sendKey) onSendKeyChanged?.call(picked);
+  }
 
   // 兼容尚未传入新回调的宿主，仅开放已装配的命名路由。
   VoidCallback? _registeredRoute(BuildContext context, String name) {
@@ -141,6 +195,38 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (onSendKeyChanged != null) ...[
+              const SizedBox(height: 20),
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('settings-send-key'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 4,
+                  ),
+                  leading: Icon(
+                    Icons.keyboard_return_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  title: const Text('发送键'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 4,
+                    children: [
+                      Text(
+                        sendKeyLabel(sendKey),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right),
+                    ],
+                  ),
+                  onTap: () => _pickSendKey(context),
+                ),
+              ),
+            ],
             if (onOpenBackup != null ||
                 openTrash != null ||
                 onOpenStorage != null ||
@@ -249,7 +335,8 @@ class SettingsPage extends StatelessWidget {
                         trailing: const Icon(Icons.chevron_right),
                         onTap: onOpenOnboarding,
                       ),
-                    if (onOpenOnboarding != null && onOpenKernelDiagnosis != null)
+                    if (onOpenOnboarding != null &&
+                        onOpenKernelDiagnosis != null)
                       const Divider(height: 1),
                     if (onOpenKernelDiagnosis != null)
                       ListTile(

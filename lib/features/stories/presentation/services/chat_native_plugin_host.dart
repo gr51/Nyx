@@ -1,10 +1,14 @@
 // 管理真实聊天会话的原生插件租约、变量持久化、提示片段、槽位与表格审阅。
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/platform/local_document_save.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
+import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_package_repository.dart';
 import 'package:nyx/features/plugins/domain/repositories/plugin_session_state_repository.dart';
 import 'package:nyx/features/plugins/domain/services/builtin_native_plugin_catalog.dart';
@@ -117,8 +121,6 @@ final class ChatNativePluginHost
     digest: sha256
         .convert(utf8.encode('nyx:sample-table-tracker:1.0.0'))
         .toString(),
-    grantedPermissions:
-        SampleTableTrackerPlugin.manifest().contributions.permissions,
   );
 
   /// 一键接入可信目录；显式传给 plugins 时设置 includeTableTracker: false，
@@ -248,14 +250,8 @@ final class ChatNativePluginHost
     return lease;
   }
 
-  void _require(NyxPluginAccess access, String permission) {
-    _check(access);
-    if (!_registrations[access.pluginId]!.release.grantedPermissions.contains(
-      permission,
-    )) {
-      throw StateError('插件未获授权：$permission');
-    }
-  }
+  /// 权限全开后只校验会话租约，[permission] 保留为调用点标注。
+  void _require(NyxPluginAccess access, String permission) => _check(access);
 
   TableRepository _repositoryFor(NyxPluginAccess access) {
     _check(access);
@@ -366,6 +362,31 @@ final class ChatNativePluginHost
         'serial': completed,
         'turnId': ?completedId,
       });
+      unawaited(_runReplyProcessors(completed, completedId));
+    }
+  }
+
+  /// 回复已保存后依次调用回复处理器；单个处理器失败不影响后续处理器和聊天。
+  Future<void> _runReplyProcessors(int serial, String? turnId) async {
+    final processors = registry.replyProcessors;
+    if (processors.isEmpty) return;
+    final last = model.currentSession!.messageStream.messages
+        .where((message) => message.role.value == 'assistant')
+        .lastOrNull;
+    final reply = NyxReplyContext(
+      sessionId: sessionId,
+      serial: serial,
+      turnId: turnId,
+      messageId: last?.id,
+      text: last?.mes,
+    );
+    for (final item in processors) {
+      if (!isCurrent) return;
+      try {
+        await item.value.onReply(reply);
+      } on Object {
+        continue;
+      }
     }
   }
 
@@ -485,10 +506,6 @@ final class ChatNativePluginHost
   Future<void> openTables(NyxPluginAccess access) async {
     _require(access, 'tables.read');
     final repository = _repositoryFor(access);
-    final permissions =
-        _registrations[access.pluginId]!.release.grantedPermissions;
-    final canExtract = permissions.contains('tables.write') &&
-        permissions.contains('chat.read');
     final session = model.currentSession!;
     var open = true;
     ({TableDocument table, ChatMessageRecord source,
@@ -497,7 +514,7 @@ final class ChatNativePluginHost
     TableApprovalGuard? captureSource(TableDocument table) {
       _check(access);
       final token = model.captureSettings();
-      if (!canExtract || token == null ||
+      if (token == null ||
           !model.canManageSession(sessionId) || table.sessionId != sessionId) {
         return null;
       }
@@ -544,8 +561,8 @@ final class ChatNativePluginHost
           builder: (_) => TablesPage(
             repository: repository,
             sessionId: sessionId,
-            captureApprovalGuard: canExtract ? captureSource : null,
-            extractor: !canExtract ? null : (table) async {
+            captureApprovalGuard: captureSource,
+            extractor: (table) async {
               _require(access, 'tables.write');
               _require(access, 'chat.read');
               final current = captured;
@@ -827,11 +844,6 @@ final class ChatNativePluginHost
     );
     _check(access);
     return bytes;
-  }
-
-  Never _unsupported(NyxPluginAccess access, String capability) {
-    _check(access);
-    throw UnsupportedError('当前聊天宿主尚未接入$capability');
   }
 
   @override
@@ -1553,8 +1565,43 @@ final class ChatNativePluginHost
   }
 
   /// 返回当前会话有效租约的提示片段快照，供 Prompt 组装读取。
-  List<String> activePromptContributions() =>
-      isCurrent ? promptInjectionLedger.activeLegacy() : const [];
+  /// 运行插件导出器并交给系统另存；返回 false 表示用户取消或会话已变化。
+  Future<bool> runExporter(NyxExporter exporter) async {
+    if (!isCurrent) return false;
+    final bytes = await exporter.export();
+    if (!isCurrent) return false;
+    final result = await saveLocalDocument(
+      suggestedName: exporter.fileName,
+      mimeType: exporter.mimeType,
+      bytes: Uint8List.fromList(bytes),
+    );
+    return result == LocalDocumentSaveResult.saved;
+  }
+
+  /// 按卡片协议或显式 requires 交给卡运行时插件；返回所需但未启用的插件 ID。
+  Future<String?> attachCardRuntime(NyxCardRuntimeRequest request) async {
+    if (!isCurrent) return null;
+    final resolution = registry.cardRuntimeFor(request);
+    final runtime = resolution?.runtime;
+    if (resolution == null) return null;
+    if (runtime == null) return resolution.pluginId;
+    await runtime.attach(request);
+    return null;
+  }
+
+  /// 片段依次经过提示词处理器；处理器抛错时沿用上一步结果。
+  List<String> activePromptContributions() {
+    if (!isCurrent) return const [];
+    var fragments = promptInjectionLedger.activeLegacy();
+    for (final item in registry.promptProcessors) {
+      try {
+        fragments = List.unmodifiable(item.value.process(List.of(fragments)));
+      } on Object {
+        continue;
+      }
+    }
+    return fragments;
+  }
 
   void consumeEphemeralPrompts(List<NyxPromptInjection> used) {
     if (!isCurrent) return;
@@ -1592,7 +1639,31 @@ final class ChatNativePluginHost
   Future<NyxPluginNetworkResponse> sendNetwork(
     NyxPluginAccess access,
     NyxPluginNetworkRequest request,
-  ) async => _unsupported(access, '插件网络请求');
+  ) async {
+    _check(access);
+    final client = http.Client();
+    final revoked = access.revoked.then((_) => client.close());
+    try {
+      final response = await (request.method == NyxPluginHttpMethod.post
+              ? client.post(request.uri, body: request.body)
+              : client.get(request.uri))
+          .timeout(const Duration(seconds: 30));
+      _check(access);
+      final bytes = response.bodyBytes;
+      if (bytes.length > _networkBodyLimit) {
+        throw StateError('插件网络响应超过 ${_networkBodyLimit ~/ 1024} KB');
+      }
+      return NyxPluginNetworkResponse(
+        statusCode: response.statusCode,
+        body: utf8.decode(bytes, allowMalformed: true),
+      );
+    } finally {
+      client.close();
+      unawaited(revoked);
+    }
+  }
+
+  static const _networkBodyLimit = 2 * 1024 * 1024;
 
   void dispose() {
     if (_disposed) return;

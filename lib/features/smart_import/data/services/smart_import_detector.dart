@@ -93,7 +93,12 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
     }
     if (kind != SmartImportKind.unknown) return SmartImportDetection(kind);
   }
-  if (markers.hasFormat || markers.hasSpec) {
+  // 未知 format 是另一种交换信封，不按同时出现的 spec 猜测为角色卡。
+  if (markers.hasFormat) {
+    return const SmartImportDetection(SmartImportKind.unknown,
+        unknownReason: SmartImportUnknownReason.unrecognized);
+  }
+  if (markers.hasSpec) {
     final cardFormat = characterCardFormatForEnvelope(
       hasFormat: markers.hasFormat,
       format: markers.format,
@@ -106,7 +111,15 @@ SmartImportDetection detectSmartImport(Uint8List bytes) {
       }
       return const SmartImportDetection(SmartImportKind.character);
     }
-    if (markers.hasFormat || markers.spec != 'lorebook_v3') {
+    // 未来的角色卡 spec 交给角色导入器报告不支持，不回退成其他资源。
+    final spec = markers.spec;
+    if (spec is String && spec.startsWith('chara_card_')) {
+      if (bytes.length > maxCardDocumentBytes) {
+        throw const CharacterImportException(CharacterImportIssue.fileTooLarge);
+      }
+      return const SmartImportDetection(SmartImportKind.character);
+    }
+    if (spec != 'lorebook_v3') {
       return const SmartImportDetection(SmartImportKind.unknown,
           unknownReason: SmartImportUnknownReason.unrecognized);
     }

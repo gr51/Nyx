@@ -82,19 +82,11 @@ final class LocalPluginPackageRepository
     if (package == null) {
       throw const PluginPackageException('preview', '安装预览已失效，请重新选择插件包');
     }
-    final approved = Set<PluginCapability>.of(grants);
-    if (approved.length != package.manifest.capabilities.length ||
-        !package.manifest.capabilities.containsAll(approved) ||
-        !PluginApi.supportedCapabilitiesForAbi(package.manifest.abiVersion)
-            .containsAll(approved)) {
-      throw const PluginPackageException('capability', '请明确确认插件所需权限');
-    }
     if (expectedDigest != preview.previousDigest) {
       throw const PluginPackageException('conflict', '插件版本已变化，请重新预览');
     }
     return _storage.publish(
       package,
-      grants: approved,
       expectedDigest: expectedDigest,
       upgrade: upgrade,
     );

@@ -6,36 +6,37 @@ import 'package:crypto/crypto.dart';
 import 'package:nyx/features/stories/domain/variables/variable_values.dart';
 import 'package:nyx/features/tables/domain/models/table_row.dart';
 
+import '../extensions/nyx_plugin_extensions.dart';
 import '../models/plugin_abi_v2.dart';
 import '../models/plugin_package.dart';
 import '../repositories/plugin_session_state_repository.dart';
 import 'nyx_event_bus.dart';
 import 'plugin_prompt_injection_ledger.dart';
 
-/// 已通过宿主校验的包标识和实际授予的权限，清单声明本身不授予能力。
+/// 已通过宿主校验的包标识。安装即授予清单声明的全部权限，网络不按源限制。
 final class NyxPluginRelease {
+  /// [grantedPermissions] 与 [networkOrigins] 仅为旧调用方保留，不再参与授权。
   NyxPluginRelease({
     required this.manifest,
     required this.digest,
-    Iterable<String> grantedPermissions = const [],
-    Iterable<Uri> networkOrigins = const [],
-  }) : grantedPermissions = Set.unmodifiable(grantedPermissions),
-       networkOrigins = Set.unmodifiable(networkOrigins.map(_grantOrigin)) {
+    @Deprecated('安装即授予全部声明权限') Iterable<String> grantedPermissions = const [],
+    @Deprecated('网络默认开放') Iterable<Uri> networkOrigins = const [],
+  }) {
     manifest.validate();
     if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(digest)) {
       throw const PluginPackageException('digest', '插件包摘要无效');
-    }
-    if (!manifest.contributions.permissions.containsAll(
-      this.grantedPermissions,
-    )) {
-      throw const PluginPackageException('permission', '插件权限未在清单中声明');
     }
   }
 
   final PluginManifestV2 manifest;
   final String digest;
-  final Set<String> grantedPermissions;
-  final Set<Uri> networkOrigins;
+
+  /// 等同清单声明的权限集合，供展示使用。
+  Set<String> get grantedPermissions => manifest.contributions.permissions;
+
+  /// 清单声明依赖的插件 ID；任一依赖未启用时宿主不启动本插件。
+  Set<String> get dependencies =>
+      manifest.contributions.dependencies.keys.toSet();
 }
 
 /// 可信适配器在提交会话变更、启动生成或发出请求前应再次检查此租约。
@@ -409,13 +410,6 @@ Uri _httpsOrigin(Uri uri) {
   return Uri(scheme: 'https', host: uri.host, port: uri.port);
 }
 
-Uri _grantOrigin(Uri uri) {
-  if ((uri.path.isNotEmpty && uri.path != '/') || uri.hasQuery) {
-    throw const PluginPackageException('network', '网络授权必须使用 HTTPS 源');
-  }
-  return _httpsOrigin(uri);
-}
-
 /// 初始化期间可读取、订阅及注册槽位；写入和请求应由启动后的事件或用户动作触发。
 typedef NyxPluginEntrypoint = FutureOr<void> Function(
   NyxPluginRelease release,
@@ -433,10 +427,9 @@ final class NyxPluginHostContext {
     final ports = runtime._ports;
     final _GuardedHost call = _call;
     events = NyxPluginEvents._(this, runtime._eventBus);
-    variables = NyxPluginVariables._(access, release, ports);
+    variables = NyxPluginVariables._(access, ports);
     chat = NyxPluginChat._(
       access,
-      release,
       ports,
       (limit) => call(
         'chat.read',
@@ -449,7 +442,6 @@ final class NyxPluginHostContext {
     );
     prompt = NyxPluginPrompt._(
       access,
-      release,
       ports,
       ports is NyxPluginPromptLedgerPorts
           ? (ports as NyxPluginPromptLedgerPorts).promptInjectionLedger
@@ -499,14 +491,12 @@ final class NyxPluginHostContext {
     storage = NyxPluginStorage._(this, runtime._stateRepository);
     generation = NyxPluginGeneration._(
       access,
-      release,
       ports,
       (text) => _write('chat.generate', () => ports.generate(access, text)),
     );
-    resources = NyxPluginResources._(access, release, ports);
+    resources = NyxPluginResources._(access, ports);
     commands = NyxPluginCommands._(
       access,
-      release,
       entry,
       () => runtime._starting.contains(entry),
     );
@@ -518,14 +508,13 @@ final class NyxPluginHostContext {
     );
     network = NyxPluginNetwork._(
       (request) => _write('network.request', () {
-        if (!release.networkOrigins.contains(_httpsOrigin(request.uri))) {
-          throw const PluginPackageException('network', '此地址未获宿主授权');
-        }
+        _httpsOrigin(request.uri);
         return ports.sendNetwork(access, request);
       }),
     );
     settings = NyxPluginSettings._(this, runtime._stateRepository);
     ui = NyxPluginUi._(this, runtime, entry);
+    extensions = NyxPluginExtensionPoints._(this, runtime, entry);
   }
 
   static const abiVersion = PluginManifestV2.currentAbiVersion;
@@ -550,13 +539,10 @@ final class NyxPluginHostContext {
   late final NyxPluginUi ui;
   late final NyxPluginResources resources;
   late final NyxPluginCommands commands;
+  late final NyxPluginExtensionPoints extensions;
 
-  void _require(String permission) {
-    _access._check();
-    if (!release.grantedPermissions.contains(permission)) {
-      throw PluginPackageException('permission', '插件未获授权：$permission');
-    }
-  }
+  /// 权限全开后只校验会话租约，[permission] 保留为调用点标注。
+  void _require(String permission) => _access._check();
 
   void _requireActive() {
     _access._check();
@@ -745,9 +731,8 @@ final class _VariableQueueTurn {
 }
 
 final class NyxPluginVariables {
-  NyxPluginVariables._(this._access, this._release, this._ports);
+  NyxPluginVariables._(this._access, this._ports);
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
   _SdkVariableQueue get _queue =>
       _variableQueues[_ports] ??= _SdkVariableQueue();
@@ -921,22 +906,17 @@ final class NyxPluginVariables {
 
   void _requirePermission(String id) {
     _access._check();
-    if (!_release.grantedPermissions.contains(id)) {
-      throw PluginPackageException('permission', '插件未获授权：$id');
-    }
   }
 }
 
 final class NyxPluginChat {
   NyxPluginChat._(
     this._access,
-    this._release,
     this._ports,
     this._read,
     this.setDraft,
   );
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
   final Future<List<NyxPluginMessage>> Function(int limit) _read;
   final Future<void> Function(String text) setDraft;
@@ -1012,9 +992,6 @@ final class NyxPluginChat {
   void _require() {
     _access._check();
     _requireActiveAccess(_access);
-    if (!_release.grantedPermissions.contains('chat.write')) {
-      throw const PluginPackageException('permission', '插件未获授权：chat.write');
-    }
   }
 
   static void _checkId(String id) {
@@ -1042,14 +1019,12 @@ final class NyxPluginChat {
 final class NyxPluginPrompt {
   NyxPluginPrompt._(
     this._access,
-    this._release,
     this._ports,
     this._ledger,
     this.read,
     this.set,
   );
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
   final PluginPromptInjectionLedger? _ledger;
   final Future<String?> Function(String key) read;
@@ -1120,9 +1095,6 @@ final class NyxPluginPrompt {
   void _require(String permission, {bool write = false}) {
     _access._check();
     if (write) _requireActiveAccess(_access);
-    if (!_release.grantedPermissions.contains(permission)) {
-      throw PluginPackageException('permission', '插件未获授权：$permission');
-    }
   }
 
   void _revoke() {
@@ -1172,9 +1144,8 @@ final class NyxPluginTables {
 }
 
 final class NyxPluginGeneration {
-  NyxPluginGeneration._(this._access, this._release, this._ports, this.request);
+  NyxPluginGeneration._(this._access, this._ports, this.request);
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
   final Future<String?> Function(String prompt) request;
   NyxPluginRawGenerationPorts get _raw => _ports is NyxPluginRawGenerationPorts
@@ -1261,9 +1232,6 @@ final class NyxPluginGeneration {
   void _require() {
     _access._check();
     _requireActiveAccess(_access);
-    if (!_release.grantedPermissions.contains('chat.generate')) {
-      throw const PluginPackageException('permission', '插件未获授权：chat.generate');
-    }
   }
 }
 
@@ -1345,9 +1313,8 @@ final class _RawGenerationOperation {
 }
 
 final class NyxPluginResources {
-  const NyxPluginResources._(this._access, this._release, this._ports);
+  const NyxPluginResources._(this._access, this._ports);
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final NyxPluginHostPorts _ports;
   NyxPluginResourcePorts get _resourcePorts => _ports is NyxPluginResourcePorts
       ? _ports as NyxPluginResourcePorts
@@ -1377,21 +1344,16 @@ final class NyxPluginResources {
 
   void _require(String permission) {
     _access._check();
-    if (!_release.grantedPermissions.contains(permission)) {
-      throw PluginPackageException('permission', '插件未获授权：$permission');
-    }
   }
 }
 
 final class NyxPluginCommands {
   NyxPluginCommands._(
     this._access,
-    this._release,
     this._entry,
     this._isStarting,
   );
   final NyxPluginAccess _access;
-  final NyxPluginRelease _release;
   final _RuntimePlugin _entry;
   final bool Function() _isStarting;
   Map<String, NyxPluginCommand> get registered {
@@ -1447,12 +1409,6 @@ final class NyxPluginCommands {
 
   void _require({bool allowStarting = false}) {
     _access._check();
-    if (!_release.grantedPermissions.contains('commands.register')) {
-      throw const PluginPackageException(
-        'permission',
-        '插件未获授权：commands.register',
-      );
-    }
     if (!_access._active && !(allowStarting && _isStarting())) {
       throw StateError('插件尚未激活');
     }
@@ -1694,6 +1650,46 @@ final class NyxPluginUi {
   }
 }
 
+/// 扩展点注册入口。一方与三方插件共用，注册随租约撤销自动清除。
+final class NyxPluginExtensionPoints {
+  const NyxPluginExtensionPoints._(this._host, this._runtime, this._entry);
+
+  final NyxPluginHostContext _host;
+  final NyxPluginRuntimeRegistry _runtime;
+  final _RuntimePlugin _entry;
+
+  void _put<T>(Map<String, T> target, String id, T value) {
+    _host._access._check();
+    target[id] = value;
+    _runtime._slotsChanged(_entry);
+  }
+
+  void registerPromptProcessor(NyxPromptProcessor value) =>
+      _put(_entry.promptProcessors, value.id, value);
+
+  void registerReplyProcessor(NyxReplyProcessor value) =>
+      _put(_entry.replyProcessors, value.id, value);
+
+  void registerMessageRenderer(NyxMessageRenderer value) =>
+      _put(_entry.messageRenderers, value.id, value);
+
+  void registerSessionLayer(NyxSessionLayer value) =>
+      _put(_entry.sessionLayers, value.id, value);
+
+  void registerExporter(NyxExporter value) =>
+      _put(_entry.exporters, value.id, value);
+
+  void registerCardRuntime(NyxCardRuntime value) =>
+      _put(_entry.cardRuntimes, value.pluginId, value);
+
+  /// 导入发生在会话外，登记到全局导入器目录，租约撤销时移除。
+  void registerImporter(NyxImporter value) {
+    _host._access._check();
+    _entry.importers.add(value.id);
+    NyxImporterRegistry.instance.register(_host.pluginId, value);
+  }
+}
+
 final class _RuntimePlugin {
   _RuntimePlugin(this.release, this.access);
 
@@ -1703,6 +1699,13 @@ final class _RuntimePlugin {
   final commands = <String, NyxPluginCommand>{};
   final runningCommands = <String>{};
   late final NyxPluginHostContext host;
+  final promptProcessors = <String, NyxPromptProcessor>{};
+  final replyProcessors = <String, NyxReplyProcessor>{};
+  final messageRenderers = <String, NyxMessageRenderer>{};
+  final sessionLayers = <String, NyxSessionLayer>{};
+  final exporters = <String, NyxExporter>{};
+  final cardRuntimes = <String, NyxCardRuntime>{};
+  final importers = <String>{};
 
   void revoke() {
     host.prompt._revoke();
@@ -1710,6 +1713,16 @@ final class _RuntimePlugin {
     host.events._revoke();
     slots.clear();
     commands.clear();
+    promptProcessors.clear();
+    replyProcessors.clear();
+    messageRenderers.clear();
+    sessionLayers.clear();
+    exporters.clear();
+    cardRuntimes.clear();
+    if (importers.isNotEmpty) {
+      NyxImporterRegistry.instance.unregisterPlugin(release.manifest.id);
+      importers.clear();
+    }
   }
 }
 
@@ -1754,9 +1767,51 @@ final class NyxPluginRuntimeRegistry {
   /// 命令回调始终通过原租约守卫，即使调用方保留旧命令对象也不能执行。
   Map<String, Map<String, NyxPluginCommand>> get commands => Map.unmodifiable({
     for (final entry in _active.entries)
-      if (entry.value.release.grantedPermissions.contains('commands.register'))
-        entry.key: entry.value.host.commands.registered,
+      entry.key: entry.value.host.commands.registered,
   });
+
+  List<NyxRegisteredExtension<T>> _extensions<T>(
+    Map<String, T> Function(_RuntimePlugin entry) select,
+    int Function(T value) priority,
+  ) => sortExtensions([
+    for (final entry in _active.values)
+      for (final value in select(entry).values)
+        NyxRegisteredExtension(entry.release.manifest.id, value, priority(value)),
+  ]);
+
+  List<NyxRegisteredExtension<NyxPromptProcessor>> get promptProcessors =>
+      _extensions((entry) => entry.promptProcessors, (value) => value.priority);
+
+  List<NyxRegisteredExtension<NyxReplyProcessor>> get replyProcessors =>
+      _extensions((entry) => entry.replyProcessors, (value) => value.priority);
+
+  List<NyxRegisteredExtension<NyxMessageRenderer>> get messageRenderers =>
+      _extensions((entry) => entry.messageRenderers, (value) => value.priority);
+
+  List<NyxRegisteredExtension<NyxSessionLayer>> get sessionLayers =>
+      _extensions((entry) => entry.sessionLayers, (_) => 0);
+
+  List<NyxRegisteredExtension<NyxExporter>> get exporters =>
+      _extensions((entry) => entry.exporters, (_) => 0);
+
+  List<NyxRegisteredExtension<NyxCardRuntime>> get cardRuntimes =>
+      _extensions((entry) => entry.cardRuntimes, (_) => 0);
+
+  /// 判断卡片所需插件：显式 requires 优先，否则查找声明该协议的卡运行时。
+  /// 返回 null 表示核心自行处理；所需插件未启用时 runtime 为 null。
+  NyxCardRuntimeResolution? cardRuntimeFor(NyxCardRuntimeRequest request) {
+    final required = request.requires;
+    for (final item in cardRuntimes) {
+      if (required != null && required.isNotEmpty
+          ? item.pluginId == required
+          : item.value.protocols.contains(request.protocol)) {
+        return NyxCardRuntimeResolution(item.pluginId, item.value);
+      }
+    }
+    return required == null || required.isEmpty
+        ? null
+        : NyxCardRuntimeResolution(required, null);
+  }
 
   Future<void> activate(NyxPluginRelease release) => reconcile([
     for (final entry in _active.values)

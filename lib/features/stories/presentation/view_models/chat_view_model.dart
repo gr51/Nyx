@@ -63,6 +63,7 @@ import '../../domain/models/chat_generation_request.dart';
 import '../../domain/models/chat_message_part.dart';
 import '../../domain/models/chat_message_record.dart';
 import '../../domain/models/chat_message_stream.dart';
+import '../../domain/models/chat_message_stream_writes.dart';
 import '../../domain/models/chat_message.dart';
 import '../../domain/models/chat_message_visibility.dart';
 import '../../domain/models/chat_plugin_grant.dart';
@@ -629,18 +630,14 @@ final class ChatViewModel extends ChangeNotifier
       final turnId = target.turn!.id;
       final index = session.turns.indexWhere((t) => t.id == turnId);
       if (index < 0) return false;
-      // Keep physical turn identity for resource timing and future history links.
-      session.updateTurn(turnId, (latest) {
-        final next = latest.withVisibility(
-          user: target.part == ChatMessagePart.user ? value : null,
-          assistant: target.part == ChatMessagePart.assistant ? value : null,
-        );
-        if (value == ChatMessageVisibility.deleted) {
-          if (session.restoredTurnId == next.id) session.restoredTurnId = null;
-          if (index == session.turns.length - 1) session.failure = null;
-        }
-        return next;
-      });
+      // 按捕获的稳定消息身份改写，回合身份保持不变。
+      session.replaceMessageStream(
+        session.messageStream.withMessageVisibility(target.record!.id, value),
+      );
+      if (value == ChatMessageVisibility.deleted) {
+        if (session.restoredTurnId == turnId) session.restoredTurnId = null;
+        if (index == session.turns.length - 1) session.failure = null;
+      }
     }
     _changed(session, immediate: true);
     _notify();
@@ -673,22 +670,23 @@ final class ChatViewModel extends ChangeNotifier
     );
     session.openingVisibility = result.openingVisibility;
     session.opening = result.opening;
-    // 通过流入口重建批处理后的回合列表，保留未捕获目标原有的流内数据。
-    for (final turn in result.turns) {
-      final existing = session.turns
-          .where((item) => item.id == turn.id)
-          .firstOrNull;
-      if (existing == null) {
-        session.appendTurn(turn);
-      } else {
-        session.updateTurn(turn.id, (_) => turn);
+    // 只把批处理确实改动的消息按 messageId 写回消息流。
+    final stream = session.messageStream;
+    var next = stream;
+    for (final link in stream.turnLinks) {
+      final turn = result.turns.firstWhere((item) => item.id == link.state.id);
+      final userId = link.userMessageId;
+      if (userId != null && turn.userVisibility != link.state.userVisibility) {
+        next = next.withMessageVisibility(userId, turn.userVisibility);
+      }
+      if (turn.assistantVisibility != link.state.assistantVisibility) {
+        next = next.withMessageVisibility(
+          link.assistantMessageId,
+          turn.assistantVisibility,
+        );
       }
     }
-    for (final turn in session.turns.toList()) {
-      if (!result.turns.any((item) => item.id == turn.id)) {
-        session.removeTurn(turn.id);
-      }
-    }
+    if (!identical(next, stream)) session.replaceMessageStream(next);
     if (visibility == ChatMessageVisibility.deleted) {
       if (targets.any((target) => target.turn?.id == session.restoredTurnId)) {
         session.restoredTurnId = null;
@@ -806,15 +804,15 @@ final class ChatViewModel extends ChangeNotifier
       if (edit.part == ChatMessagePart.opening) {
         session.opening = rewritten;
       } else {
-        session.updateTurn(
-          edit.turn!.id,
-          (current) => edit.part == ChatMessagePart.user
-              ? current.withText(userText: rewritten)
-              : current.replaceReply(
-                  current.replies[current.selectedReply].withEditedText(
-                    rewritten,
-                  ),
-                ),
+        final record = edit.record!;
+        session.replaceMessageStream(
+          session.messageStream.withMessageText(
+            record.id,
+            rewritten,
+            candidateId: edit.part == ChatMessagePart.assistant
+                ? record.candidateIds[record.swipeId]
+                : null,
+          ),
         );
         if (edit.part == ChatMessagePart.user &&
             session.restoredTurnId == edit.turn!.id) {
@@ -2290,6 +2288,24 @@ final class ChatViewModel extends ChangeNotifier
       if (character == null && selectionAtLoad == _selectionEpoch) {
         await selectCharacter(initialCharacter);
       }
+      return;
+    }
+    _restoreLatestSession(selectionAtLoad);
+  }
+
+  /// 冷启动未指定角色时打开最近更新的会话；只切换选中项，不写盘也不生成。
+  void _restoreLatestSession(int selectionAtLoad) {
+    if (_writesFrozen ||
+        _retiredAfterRestore ||
+        currentSession != null ||
+        selectionAtLoad != _selectionEpoch) {
+      return;
+    }
+    // 与会话列表同序：updatedAt 降序，同刻按 id 降序。
+    for (final session in sessions) {
+      if (_persistence.isDeleting(session.id)) continue;
+      openSession(session.id);
+      return;
     }
   }
 
@@ -3671,18 +3687,15 @@ final class ChatViewModel extends ChangeNotifier
             attempt.allocatedWorldbookTiming = checkpoint;
             session.worldbookTiming = checkpoint;
             if (!attempt.isContinuation) {
-              attempt.replace((turn) {
-                final reply = turn.replies[turn.selectedReply];
-                return turn.replaceReply(ChatReply(
-                  text: reply.text,
-                  status: reply.status,
-                  failure: reply.failure,
-                  routing: reply.routing,
-                  resourcePins: plan.pins,
-                  sampling: reply.sampling,
-                  mvuRanges: reply.mvuRanges,
-                ));
-              });
+              attempt.updateReply((reply) => ChatReply(
+                text: reply.text,
+                status: reply.status,
+                failure: reply.failure,
+                routing: reply.routing,
+                resourcePins: plan.pins,
+                sampling: reply.sampling,
+                mvuRanges: reply.mvuRanges,
+              ));
             }
             _changed(session);
           }
@@ -3774,40 +3787,13 @@ final class ChatViewModel extends ChangeNotifier
             ? previous.replies[previous.selectedReply].mvuRanges
             : const [],
       );
-      final ChatTurn pending;
-      if (previous == null) {
-        pending = ChatTurn.withReplies(
-          id: id,
-          userText: attempt.assistantOnly ? '' : (attempt.existingUser?.mes ?? compiled.userText),
-          userVisibility: attempt.assistantOnly
-              ? ChatMessageVisibility.deleted
-              : ChatMessageVisibility.visible,
-          replies: [reply],
-        );
-      } else if (attempt.isRegeneration && previous.assistantText.isNotEmpty) {
-        pending = previous.appendReply(reply);
-      } else {
-        pending = previous.replaceReply(reply);
-      }
-      if (attempt.previousTurn == null) {
-        session.appendTurn(
-          pending,
-          existingUser: attempt.existingUser,
-          assistantOnly: attempt.assistantOnly,
-        );
-      } else {
-        attempt.replace((_) => pending);
-      }
+      attempt.installPending(reply, userText: compiled.userText);
       // Resources read the conversation alone; the prompts around it are
       // laid out only now, by the preset in effect, with token/byte budget pruning.
       try {
         attempt.messages = assemble(compiled);
       } on ChatRequestBudgetExceeded {
-        if (attempt.previousTurn == null) {
-          session.removeTurn(id, keepUserMessage: attempt.existingUser != null);
-        } else {
-          attempt.replace((_) => attempt.previousTurn!);
-        }
+        attempt.rollbackPending();
         attempt.rollbackAllocation();
         _fail(attempt, ChatFailureKind.requestTooLarge, ChatTurnStatus.failed);
         return;
@@ -4137,44 +4123,8 @@ final class ChatViewModel extends ChangeNotifier
   void _saveBlocked(ChatGenerationAttempt attempt) {
     final session = attempt.session;
     attempt.rollbackAllocation();
-    if (attempt.previousTurn == null) {
-      final index = session.turns.indexWhere(
-        (turn) => turn.id == attempt.turnId,
-      );
-      if (index >= 0) {
-        session.removeTurn(
-          attempt.turnId!,
-          keepUserMessage: attempt.existingUser != null,
-        );
-      }
-    } else {
-      attempt.replace((_) => attempt.previousTurn!);
-    }
-    if (attempt.assistantOnly &&
-        attempt.previousTurn == null &&
-        attempt.previousRestoredTurnId != null &&
-        session.draftRevision == attempt.draftRevision &&
-        session.restoredTurnId == null &&
-        session.turns.lastOrNull?.id == attempt.previousRestoredTurnId) {
-      session.restoredTurnId = attempt.previousRestoredTurnId;
-    }
-    if (!attempt.isRegeneration &&
-        attempt.turnId != null &&
-        session.restoredTurnId == attempt.turnId) {
-      session.restoredTurnId =
-          attempt.previousRestoredTurnId != null &&
-              session.turns.any(
-                (turn) => turn.id == attempt.previousRestoredTurnId,
-              )
-          ? attempt.previousRestoredTurnId
-          : null;
-    }
-    attempt.restoreDraft();
-    if (!attempt.isRegeneration &&
-        session.restoredTurnId != null &&
-        !session.turns.any((turn) => turn.id == session.restoredTurnId)) {
-      session.restoredTurnId = null;
-    }
+    attempt.rollbackPending();
+    attempt.restoreAfterBlockedSave();
     session.changed(DateTime.now().toUtc());
     if (identical(_attempt, attempt)) _attempt = null;
     _notify(); // Explicit retry-save only; never auto-generates or retries IO.
@@ -4194,9 +4144,9 @@ final class ChatViewModel extends ChangeNotifier
       return;
     }
     attempt.session.failure = kind;
-    attempt.replace(
-      (turn) => turn.withReply(
-        text: turn.assistantText,
+    attempt.updateReply(
+      (reply) => reply.withReply(
+        text: reply.text,
         status: status,
         failure: kind,
       ),
@@ -4273,10 +4223,10 @@ final class ChatViewModel extends ChangeNotifier
       if (notify) _notify();
       return;
     }
-    attempt.replace(
-      (turn) => turn
-          .withReply(text: turn.assistantText, status: ChatTurnStatus.stopped)
-          .withRouting(turn.routing?.stopPending()),
+    attempt.updateReply(
+      (reply) => reply
+          .withReply(text: reply.text, status: ChatTurnStatus.stopped)
+          .withRouting(reply.routing?.stopPending()),
     );
     attempt.restoreDraft();
     attempt.discardEmptyRegeneration();

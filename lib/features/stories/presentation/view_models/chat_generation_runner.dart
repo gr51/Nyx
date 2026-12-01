@@ -44,9 +44,9 @@ final class ChatGenerationRunner {
             isCurrent: isCurrent,
             onAttempts: (attempts) {
               if (attempt.isImpersonation) return;
-              attempt.replace(
-                (turn) =>
-                    turn.withRouting(turn.routing!.withAttempts(attempts)),
+              attempt.updateReply(
+                (reply) =>
+                    reply.withRouting(reply.routing!.withAttempts(attempts)),
               );
               onDelta();
             },
@@ -92,8 +92,8 @@ final class ChatGenerationRunner {
               );
               return;
             }
-            attempt.replace(
-              (turn) => turn.withReply(
+            attempt.updateReply(
+              (reply) => reply.withReply(
                 text: currentText + text,
                 status: ChatTurnStatus.generating,
               ),
@@ -138,8 +138,8 @@ final class ChatGenerationRunner {
                   );
                   return;
                 }
-                attempt.replace(
-                  (turn) => turn.withReply(
+                attempt.updateReply(
+                  (reply) => reply.withReply(
                     text: prefix + kept,
                     status: ChatTurnStatus.generating,
                   ),
@@ -150,9 +150,9 @@ final class ChatGenerationRunner {
             if (operation.isCancelled) break events;
             if (reason == ChatFinishReason.stop) {
               if (!attempt.isImpersonation) {
-                attempt.replace(
-                  (turn) => turn.withReply(
-                    text: turn.assistantText,
+                attempt.updateReply(
+                  (reply) => reply.withReply(
+                    text: reply.text,
                     status: ChatTurnStatus.complete,
                   ),
                 );

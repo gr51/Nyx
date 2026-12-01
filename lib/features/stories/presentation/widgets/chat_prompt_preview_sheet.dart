@@ -134,8 +134,8 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
                     child: Text(
                       preview.contextTokens != null
                           ? '估算词元：$tokens / ${preview.contextTokens}'
-                              '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
-                              '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
+                                '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
+                                '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
                           : '估算词元：$tokens',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: preview.budgetExceeded
