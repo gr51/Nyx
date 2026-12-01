@@ -7,6 +7,7 @@ import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snaps
 import 'package:nyx/features/chat_resources/domain/models/worldbook_entry.dart';
 import 'package:nyx/features/stories/domain/services/chat_resource_compiler.dart';
 import 'package:nyx/features/stories/domain/services/chat_turn_planner.dart';
+import 'package:nyx/features/stories/domain/models/chat_failure.dart';
 import 'package:nyx/features/chat_resources/domain/services/regex_matcher.dart';
 import 'package:nyx/features/stories/domain/models/chat_message.dart';
 import 'package:nyx/features/stories/domain/models/chat_resource_selection.dart';
@@ -300,13 +301,22 @@ void main() {
         '<think>全是思考</think>',
       );
       matcher.failure = RegexFailureKind.timeout;
-      expect(
-        await planner.reply('<think>想</think>答', rules),
-        '<think>想</think>答',
+      // 规则无法完成时不再静默返回原文：由生成 owner 记录资源失败并保留已接收正文。
+      await expectLater(
+        planner.reply('<think>想</think>答', rules),
+        throwsA(
+          isA<ChatFailure>()
+              .having((failure) => failure.kind, 'kind',
+                  ChatFailureKind.resourceProcessing)
+              .having((failure) => failure.phase, 'phase',
+                  ChatFailurePhase.responseAccepted),
+        ),
       );
-      expect(
-        await const ChatTurnPlanner(null).reply('<think>想</think>答', rules),
-        '<think>想</think>答',
+      // 没有可安全匹配的 matcher 时，需要规则改写的回合同样判为资源失败，而不是原样发出。
+      await expectLater(
+        const ChatTurnPlanner(null).reply('<think>想</think>答', rules),
+        throwsA(isA<ChatFailure>().having((failure) => failure.kind, 'kind',
+            ChatFailureKind.resourceProcessing)),
       );
     });
   });
