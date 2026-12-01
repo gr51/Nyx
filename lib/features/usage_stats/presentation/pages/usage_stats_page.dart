@@ -9,14 +9,15 @@ import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 import 'package:nyx/features/usage_stats/presentation/view_models/usage_stats_view_model.dart';
 
-// 汇总不保留各字段的缺报数；不完整汇总中的零不能确认为实际零。
+// 汇总不保留各字段的缺报数；不完整汇总只将已报告部分作为下界显示。
 String _reportedCountLabel(
   UsageTotals usage,
   int count,
   String Function(int) format,
-) => count > 0 || usage.completeUsageCount == usage.requestCount
-    ? format(count)
-    : '未确认';
+) {
+  if (usage.completeUsageCount == usage.requestCount) return format(count);
+  return count > 0 ? '≥${format(count)}' : '未确认';
+}
 
 class UsageStatsPage extends StatefulWidget {
   const UsageStatsPage({super.key, required this.repository});

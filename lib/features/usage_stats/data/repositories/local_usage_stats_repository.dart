@@ -57,6 +57,7 @@ final class LocalUsageStatsRepository
   @override
   Stream<void> get changes => _changes.stream;
 
+  @override
   Future<void> initialize() {
     if (!_accepting) {
       return Future<void>.error(StateError('Usage ledger is paused'));
@@ -71,8 +72,9 @@ final class LocalUsageStatsRepository
     // 在目录解析或数据库打开之前同步登记，退出屏障能覆盖冷启动写入。
     _pending[key] = record;
     return _serialize(() async {
-      if (!_pending.containsKey(key)) return;
+      if (!_pending.containsKey(key) || _retired) return;
       await _ensureMigrated();
+      if (_retired) return;
       await _persist(key, record);
       _pending.remove(key);
     });
@@ -101,6 +103,7 @@ final class LocalUsageStatsRepository
   }
 
   /// 调用方先停止生产者；失败写入以首次登记的键重试，回执丢失也不重复计数。
+  @override
   Future<void> flush() {
     final closing = _closing;
     if (closing != null) return closing;
@@ -160,6 +163,7 @@ final class LocalUsageStatsRepository
           await _store.replaceNamespace(
             namespace, replacement, expectedRecords: current,
           );
+          if (records.isNotEmpty) _changes.add(null);
           return;
         } on SqliteStoreException catch (error) {
           if (error.issue != SqliteStoreIssue.conflict || attempt == 3) rethrow;
@@ -199,7 +203,9 @@ final class LocalUsageStatsRepository
         } on SqliteStoreException catch (error) {
           // 另一个写入者可能已经裁剪同一旧行；其它冲突保留给 flush 重试。
           if (error.issue != SqliteStoreIssue.conflict ||
-              await _store.read(namespace, old.key) != null) rethrow;
+              await _store.read(namespace, old.key) != null) {
+            rethrow;
+          }
         }
       }
     } finally {
@@ -240,7 +246,7 @@ final class LocalUsageStatsRepository
 
   @override
   Future<void> drainForBackup() {
-    if (_retired) return Future<void>.value();
+    if (_retired || _closeDrained) return _tail;
     // 这一步排在所有已接纳操作之后；汇总只读，不会在冻结边界替旧代写入。
     return _serialize(() async {
       if (_pending.isEmpty) return;
@@ -264,6 +270,7 @@ final class LocalUsageStatsRepository
   }
 
   /// 封闭准入并排空已接纳的操作；连接关闭失败后只重试关闭。
+  @override
   Future<void> close() {
     final active = _closing;
     if (active != null) return active;

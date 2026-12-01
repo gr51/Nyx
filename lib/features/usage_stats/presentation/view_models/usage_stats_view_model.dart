@@ -6,8 +6,7 @@ import 'package:nyx/features/usage_stats/domain/models/usage_summary.dart';
 import 'package:nyx/features/usage_stats/domain/repositories/usage_stats_repository.dart';
 
 class UsageStatsViewModel extends ChangeNotifier {
-  UsageStatsViewModel({required UsageStatsRepository repository})
-    : _repository = repository {
+  UsageStatsViewModel({required this._repository}) {
     _subscribeToChanges();
   }
 
@@ -18,8 +17,8 @@ class UsageStatsViewModel extends ChangeNotifier {
   void _subscribeToChanges() {
     final repository = _repository;
     final revision = ++_changesRevision;
-    if (repository is UsageStatsChanges) {
-      _changesSubscription = repository.changes.listen((_) {
+    if (repository case final UsageStatsChanges notifier) {
+      _changesSubscription = notifier.changes.listen((_) {
         if (_disposed || revision != _changesRevision) return;
         unawaited(load());
       });

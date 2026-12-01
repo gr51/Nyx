@@ -1,5 +1,6 @@
 // 在应用层协调用量账本后台排空与受控退出，先停止生成生产者再等待持久化关闭。
 import 'dart:async';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/widgets.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
@@ -59,8 +60,11 @@ final class UsageStatsLifecycleAdapter with WidgetsBindingObserver {
     lifecycle = next;
   }
 
-  /// 同步安装退出屏障；重入共享 Future，失败保留账本并允许显式重试。
-  Future<void> shutdown() {
+  /// 退出回执最多等待 30 秒，超时后原任务和冻结状态仍由本适配器持有。
+  Future<void> shutdown() => _awaitShutdown(drainShutdown());
+
+  /// 销毁依赖前等待真实关闭；重入复用原任务，实际失败后才允许重新启动。
+  Future<void> drainShutdown() {
     if (_closed) return Future<void>.value();
     final existing = _shutdown;
     if (existing != null) return existing;
@@ -82,6 +86,11 @@ final class UsageStatsLifecycleAdapter with WidgetsBindingObserver {
     });
     return completion.future;
   }
+
+  Future<void> _awaitShutdown(Future<void> operation) => operation.timeout(
+    const Duration(seconds: 30),
+    onTimeout: () => throw TimeoutException('Application shutdown is pending'),
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -177,8 +186,12 @@ final class UsageStatsGenerationProducer
     if (port is! PluginModelGenerationPort) {
       throw StateError('Plugin generation is unavailable');
     }
-    return port.generateForPlugin(
-      scope: scope, connection: connection, messages: messages, sampling: sampling,
+    final pluginPort = port as PluginModelGenerationPort;
+    return pluginPort.generateForPlugin(
+      scope: scope,
+      connection: connection,
+      messages: messages,
+      sampling: sampling,
     );
   });
 

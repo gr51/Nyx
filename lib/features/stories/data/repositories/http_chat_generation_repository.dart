@@ -510,6 +510,7 @@ final class _HttpChatGeneration implements ChatGeneration {
         try {
           // 监听者可能在收到完成事件时同步取消订阅，先定案统计结果。
           _completed = event is ChatCompleted;
+          if (_completed) _usage?.markComplete();
           _addEvent(event);
         } finally {
           _emitting = false;

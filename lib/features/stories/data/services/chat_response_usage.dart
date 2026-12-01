@@ -7,29 +7,42 @@ final class ChatResponseUsage {
   final ModelProtocol protocol;
   int? _input, _output, _cacheRead, _cacheWrite, _thoughts, _toolInput, _total;
   bool _anthropicOutputFinal = false;
+  bool _complete = false;
 
-  int? get totalTokens => switch (protocol) {
-    ModelProtocol.anthropicMessages
-        when _anthropicOutputFinal && _input != null && _output != null =>
-      _counter(
-        _input! + _output! + (_cacheRead ?? 0) + (_cacheWrite ?? 0),
-      ),
-    _ => _total,
-  };
+  int? get totalTokens => !_complete
+      ? null
+      : switch (protocol) {
+          ModelProtocol.anthropicMessages
+              when _anthropicOutputFinal && _input != null && _output != null =>
+            _counter(
+              _input! + _output! + (_cacheRead ?? 0) + (_cacheWrite ?? 0),
+            ),
+          _ => _total,
+        };
 
-  int? get inputTokens => switch (protocol) {
-    ModelProtocol.openAiChat => _input,
-    ModelProtocol.anthropicMessages => _sum(_input, _cacheRead, _cacheWrite),
-    ModelProtocol.geminiGenerateContent => _sum(_input, _toolInput),
-  };
+  int? get inputTokens => !_complete
+      ? null
+      : switch (protocol) {
+          ModelProtocol.openAiChat => _input,
+          ModelProtocol.anthropicMessages =>
+            _sum(_input, _cacheRead, _cacheWrite),
+          ModelProtocol.geminiGenerateContent => _sum(_input, _toolInput),
+        };
 
-  int? get outputTokens => switch (protocol) {
-    ModelProtocol.openAiChat => _output,
-    ModelProtocol.anthropicMessages => _anthropicOutputFinal ? _output : null,
-    ModelProtocol.geminiGenerateContent => _sum(_output, _thoughts),
-  };
+  int? get outputTokens => !_complete
+      ? null
+      : switch (protocol) {
+          ModelProtocol.openAiChat => _output,
+          ModelProtocol.anthropicMessages =>
+            _anthropicOutputFinal ? _output : null,
+          ModelProtocol.geminiGenerateContent => _sum(_output, _thoughts),
+        };
+
+  /// Marks the response boundary; earlier stream snapshots remain provisional.
+  void markComplete() => _complete = true;
 
   void observe(Map<String, dynamic> payload, {bool completeResponse = false}) {
+    if (completeResponse) _complete = true;
     switch (protocol) {
       case ModelProtocol.openAiChat:
         if (payload['usage'] case final Map<String, dynamic> counts) {
