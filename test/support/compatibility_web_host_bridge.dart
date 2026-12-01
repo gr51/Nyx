@@ -13,6 +13,10 @@ typedef CompatibilityWebHostControlHandler = Future<Object?> Function(
 
 const _controlPrefix = 'dev.flutter.pigeon.nyx.NyxWebHostControlApi.';
 const _eventPrefix = 'dev.flutter.pigeon.nyx.NyxWebHostEventChannelApi.events.';
+const _pluginHostPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostApi.';
+const _pluginCallbackPrefix = 'dev.flutter.pigeon.nyx.NyxPluginHostCallbackApi.';
+const _pluginHostMethods = ['start', 'event', 'generationDelta', 'stop'];
+const _pluginDocumentLeaseId = '22222222-2222-2222-2222-222222222222';
 const _controlMethods = [
   'getCapabilities',
   'start',
@@ -34,11 +38,24 @@ final class CompatibilityWebHostBridge {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-  /// 每次 start 前的请求参数快照；脚本是否注入由 [bridgeScript] 是否为 null 表示。
+  /// 每次卡片控制或插件宿主 start 的请求参数快照；卡片脚本是否注入由
+  /// [bridgeScript] 是否为 null 表示。
   final starts = <Map<String, Object?>>[];
   final projections = <Map<String, Object?>>[];
   final commands = <MethodCall>[];
   int stops = 0;
+
+  /// 平台视图创建参数与 start 发生顺序，供调用方核对视图与运行实例一一对应。
+  final viewCreations = <Map<String, Object?>>[];
+  final startOrder = <int>[];
+
+  /// 插件事件按名称取用；同一 run 的事件保持投递顺序。
+  final events = <Map<String, dynamic>>[];
+
+  List<Map<String, dynamic>> named(String name) => [
+    for (final event in events)
+      if (event['name'] == name) event,
+  ];
 
   /// 额外处理控制命令；返回 null 时使用默认 accepted 回执。
   CompatibilityWebHostControlHandler? onControl;
@@ -47,6 +64,7 @@ final class CompatibilityWebHostBridge {
   bool autoReadyOnStart = false;
 
   final _views = <int>{};
+  final _pluginViews = <int>{};
   List<int> get views => List<int>.unmodifiable(_views);
   final _startsByScope = <String, Map<String, Object?>>{};
   final _scopeViews = <String, int>{};
@@ -64,6 +82,7 @@ final class CompatibilityWebHostBridge {
       }
       if (call.method != 'create') return null;
       final id = args['id'] as int;
+      viewCreations.add(Map<String, Object?>.from(args));
       installView(id);
       return id + 1000;
     });
@@ -87,6 +106,95 @@ final class CompatibilityWebHostBridge {
           viewId,
           (message as List<Object?>?) ?? const [],
         ),
+      );
+    }
+    _installPluginHost(viewId);
+  }
+
+  /// 插件宿主与卡片宿主共用平台视图类型，按同一绑定名注册插件控制与回调通道。
+  void _installPluginHost(int viewId) {
+    _pluginViews.add(viewId);
+    for (final method in _pluginHostMethods) {
+      messenger.setMockDecodedMessageHandler<Object?>(
+        BasicMessageChannel<Object?>(
+          '$_pluginHostPrefix$method.$viewId',
+          web_host.NyxPluginHostApi.pigeonChannelCodec,
+        ),
+        (message) => _pluginHost(
+          method,
+          viewId,
+          (message as List<Object?>?) ?? const [],
+        ),
+      );
+    }
+  }
+
+  Future<Object?> _pluginHost(
+    String method,
+    int viewId,
+    List<Object?> arguments,
+  ) async {
+    if (method == 'start') {
+      final request = arguments.first! as web_host.WebHostPluginStartMessage;
+      startOrder.add(viewId);
+      starts.add(<String, Object?>{
+        'viewId': viewId,
+        'sessionId': request.sessionId,
+        'instanceId': request.instanceId,
+        'sessionEpoch': request.sessionEpoch,
+        'epoch': request.sessionEpoch,
+        'run': request.run,
+        'generation': request.run,
+        'entry': request.entry,
+        'css': request.css,
+        'files': request.files.keys.toList(),
+        'capabilities': request.capabilities,
+        'contextJson': request.contextJson,
+        'initialState': request.initialState,
+      });
+    } else if (method == 'event') {
+      events.add(
+        jsonDecode(arguments.first! as String) as Map<String, dynamic>,
+      );
+    } else if (method == 'stop') {
+      stops++;
+    }
+    return <Object?>[];
+  }
+
+  /// 向最近一次插件 start 绑定的视图投递原生 ready，完成文档租约登记。
+  Future<void> readyPluginLatest() async {
+    final start = starts.last;
+    final viewId = start['viewId']! as int;
+    final response = Completer<ByteData?>();
+    await messenger.handlePlatformMessage(
+      '${_pluginCallbackPrefix}state.$viewId',
+      web_host.NyxPluginHostCallbackApi.pigeonChannelCodec.encodeMessage(
+        <Object?>[
+          jsonEncode({
+            'sessionId': start['sessionId'],
+            'instanceId': start['instanceId'],
+            'sessionEpoch': start['sessionEpoch'],
+            'run': start['run'],
+            'epoch': start['epoch'],
+            'generation': start['generation'],
+            'documentLeaseId': _pluginDocumentLeaseId,
+            'capability': 'ui.render',
+            'state': 'ready',
+          }),
+        ],
+      ),
+      response.complete,
+    );
+    final bytes = await response.future;
+    if (bytes == null) return;
+    final reply = web_host.NyxPluginHostCallbackApi.pigeonChannelCodec
+        .decodeMessage(bytes);
+    if (reply is List<Object?> && reply.length > 1) {
+      throw PlatformException(
+        code: reply[0]! as String,
+        message: reply[1] as String?,
+        details: reply[2],
       );
     }
   }
@@ -136,8 +244,10 @@ final class CompatibilityWebHostBridge {
     List<Object?> arguments,
   ) {
     if (method == 'start') {
+      startOrder.add(viewId);
       final request = arguments.first! as web_host.WebHostStartRequest;
       final start = <String, Object?>{
+        'viewId': viewId,
         'sessionId': request.scope.sessionId,
         'epoch': request.scope.epoch,
         'generation': request.scope.generation,
@@ -399,7 +509,19 @@ final class CompatibilityWebHostBridge {
         );
       }
     }
+    for (final viewId in _pluginViews) {
+      for (final method in _pluginHostMethods) {
+        messenger.setMockDecodedMessageHandler<Object?>(
+          BasicMessageChannel<Object?>(
+            '$_pluginHostPrefix$method.$viewId',
+            web_host.NyxPluginHostApi.pigeonChannelCodec,
+          ),
+          null,
+        );
+      }
+    }
     _views.clear();
+    _pluginViews.clear();
     _startsByScope.clear();
     _scopeViews.clear();
     _pending.clear();

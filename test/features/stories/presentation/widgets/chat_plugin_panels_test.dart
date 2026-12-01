@@ -1,8 +1,6 @@
 // 异步回调只录制事实，经真实插件运行时验证成功回复订阅、候选恢复及切会话去重。
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/core/platform/local_plugin_runtime.dart';
@@ -22,6 +20,7 @@ import 'package:nyx/features/stories/presentation/view_models/chat_view_model.da
 import 'package:nyx/features/stories/presentation/widgets/chat_plugin_panels.dart';
 
 import '../../../../support/chat_session_storage_fixture.dart';
+import '../../../../support/compatibility_web_host_bridge.dart';
 import '../../../../support/memory_chat_generation_repository.dart';
 import '../../../../support/memory_chat_session_repository.dart';
 import '../../../../support/memory_model_connection_repository.dart';
@@ -34,77 +33,23 @@ final _grant = ChatPluginGrant(
   capabilities: ['ui.render', 'chat.read'],
 );
 
-// 只模拟 Android 视图与原生协议，不替换 LocalPluginRuntime.publish。
-final class _RecordingPluginBridge {
-  _RecordingPluginBridge(this.messenger);
-
-  final TestDefaultBinaryMessenger messenger;
-  final Map<int, MethodChannel> channels = {};
-  final List<Map<String, Object?>> viewCreations = [];
-  final List<int> startOrder = [];
-  final Map<int, Map<String, Object?>> starts = {};
-  final List<Map<String, dynamic>> events = [];
-
-  List<Map<String, dynamic>> named(String name) => [
-    for (final event in events)
-      if (event['name'] == name) event,
-  ];
-
-  void install() {
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
-      if (call.method == 'create') {
-        final arguments = call.arguments as Map;
-        viewCreations.add(Map<String, Object?>.from(arguments));
-        final id = arguments['id'] as int;
-        final channel = MethodChannel('$localPluginViewType/$id');
-        channels[id] = channel;
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'start') {
-            startOrder.add(id);
-            starts[id] = Map<String, Object?>.from(call.arguments as Map);
-          } else if (call.method == 'event') {
-            events.add(jsonDecode(call.arguments as String) as Map<String, dynamic>);
-          }
-          return null;
-        });
-        return id + 1000;
-      }
-      if (call.method == 'resize') {
-        final arguments = call.arguments as Map;
-        return {'width': arguments['width'], 'height': arguments['height']};
-      }
-      return null;
-    });
-  }
-
-  Future<void> readyLatest() async {
-    final latest = starts.entries.last;
-    final channel = channels[latest.key]!;
-    final response = Completer<ByteData?>();
-    await messenger.handlePlatformMessage(
-      channel.name,
-      channel.codec.encodeMethodCall(
-        MethodCall('state', jsonEncode({
-          for (final key in ['sessionId', 'instanceId', 'sessionEpoch', 'run'])
-            key: latest.value[key],
-          'capability': 'ui.render',
-          'state': 'ready',
-        })),
-      ),
-      response.complete,
-    );
-    channel.codec.decodeEnvelope((await response.future)!);
-  }
-
-  void dispose() {
-    for (final channel in channels.values) {
-      messenger.setMockMethodCallHandler(channel, null);
-    }
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
-  }
+// 消息流投影每次重建回合对象，恢复结果按全部可见状态核对。
+void _expectSameTurn(ChatTurn actual, ChatTurn expected) {
+  expect(actual.id, expected.id);
+  expect(actual.userText, expected.userText);
+  expect(actual.selectedReply, expected.selectedReply);
+  expect(actual.replies, expected.replies);
+  expect(actual.assistantText, expected.assistantText);
+  expect(actual.status, expected.status);
+  expect(actual.failure, expected.failure);
+  expect(actual.userVisibility, expected.userVisibility);
+  expect(actual.assistantVisibility, expected.assistantVisibility);
+  expect(actual.routing, expected.routing);
+  expect(actual.resourcePins, expected.resourcePins);
 }
 
-final class _PanelPackages implements PluginPackageRepository {
+final class _PanelPackages
+    implements PluginPackageRepository, PluginPackageVersionReader {
   _PanelPackages(this.model);
 
   final ChatViewModel model;
@@ -116,23 +61,36 @@ final class _PanelPackages implements PluginPackageRepository {
     'epoch': model.captureSettings()?.epoch,
   };
 
+  PluginInstallation get _installation => PluginInstallation(
+    manifest: PluginManifest(
+      schemaVersion: 1,
+      abiVersion: 1,
+      id: _grant.id,
+      name: '合成回复观察器',
+      version: '1.0.0',
+      entry: 'main.js',
+      capabilities: {PluginCapability.uiRender, PluginCapability.chatRead},
+    ),
+    digest: _grant.digest,
+    installedAt: DateTime.utc(2026),
+    grantedCapabilities: {PluginCapability.uiRender, PluginCapability.chatRead},
+  );
+
   @override
   Future<List<PluginInstallation>> listInstalled() async {
     reads.add(_scope('listInstalled'));
-    return [PluginInstallation(
-      manifest: PluginManifest(
-        schemaVersion: 1,
-        abiVersion: 1,
-        id: _grant.id,
-        name: '合成回复观察器',
-        version: '1.0.0',
-        entry: 'main.js',
-        capabilities: {PluginCapability.uiRender, PluginCapability.chatRead},
-      ),
-      digest: _grant.digest,
-      installedAt: DateTime.utc(2026),
-      grantedCapabilities: {PluginCapability.uiRender, PluginCapability.chatRead},
-    )];
+    return [_installation];
+  }
+
+  /// 会话内运行按冻结摘要读取保留版本，不随工坊当前版切换。
+  @override
+  Future<PluginInstallation> readInstalledVersion(String id, String digest) async {
+    reads.add({..._scope('readInstalledVersion'), 'id': id, 'digest': digest});
+    final installation = _installation;
+    if (installation.manifest.id != id || installation.digest != digest) {
+      throw StateError('unknown version');
+    }
+    return installation;
   }
 
   @override
@@ -187,7 +145,7 @@ final class _Fixture {
 
   final ChatViewModel model;
   final MemoryChatGenerationRepository transport;
-  final _RecordingPluginBridge bridge;
+  final CompatibilityWebHostBridge bridge;
   final TextEditingController draft;
   final _PanelPackages packages;
   final List<Map<String, Object?>> notifications;
@@ -204,7 +162,7 @@ final class _Fixture {
         'active=${token != null && model.isPluginGrantActive(token, _grant)}, '
         'recentReads=${packages.reads.reversed.take(4).toList()}, '
         'notifications=$notifications, '
-        'recentStarts=${bridge.starts.values.toList().reversed.take(2).map((start) => {
+        'recentStarts=${bridge.starts.reversed.take(2).map((start) => {
           'sessionId': start['sessionId'],
           'sessionEpoch': start['sessionEpoch'],
           'instanceId': start['instanceId'],
@@ -240,7 +198,13 @@ final class _Fixture {
     // complete recording here so guard failures cannot become fallback UI.
     expect(packages.reads.where((read) =>
         read['sessionId'] == sessionId && read['epoch'] == epoch).toList(), [
-      {'operation': 'listInstalled', 'sessionId': sessionId, 'epoch': epoch},
+      {
+        'operation': 'readInstalledVersion',
+        'sessionId': sessionId,
+        'epoch': epoch,
+        'id': _grant.id,
+        'digest': _grant.digest,
+      },
       {
         'operation': 'readRuntimeFiles',
         'sessionId': sessionId,
@@ -272,13 +236,15 @@ final class _Fixture {
         everyElement(localPluginViewType), reason: reason);
     final viewIds = bridge.viewCreations.map((view) => view['id']).toList();
     expect(viewIds, bridge.startOrder, reason: reason);
-    expect(viewIds, bridge.starts.keys.toList(), reason: reason);
-    final latestStart = bridge.starts.values.last;
+    expect(viewIds,
+        [for (final start in bridge.starts) start['viewId']],
+        reason: reason);
+    final latestStart = bridge.starts.last;
     expect(latestStart['sessionId'], sessionId, reason: reason);
     expect(latestStart['sessionEpoch'], epoch, reason: reason);
     expect(latestStart['instanceId'], loaded.runtime.configuration.instanceId,
         reason: reason);
-    await bridge.readyLatest();
+    await bridge.readyPluginLatest();
     await tester.pumpAndSettle();
     final panel = tester.widget<PluginRuntimePanel>(find.byType(PluginRuntimePanel));
     expect(panel.runtime.state.value, PluginRuntimeState.ready);
@@ -301,8 +267,7 @@ final class _Fixture {
 }
 
 Future<_Fixture> _createFixture(WidgetTester tester) async {
-  final bridge = _RecordingPluginBridge(tester.binding.defaultBinaryMessenger)
-    ..install();
+  final bridge = CompatibilityWebHostBridge()..installPlatformViews();
   final transport = MemoryChatGenerationRepository();
   final storage = MemoryChatSessionRepository();
   for (final id in [_firstSession, _otherSession]) {
@@ -413,7 +378,7 @@ void main() {
         generation.fail(const ChatFailure(ChatFailureKind.timeout));
       }
       await tester.pumpAndSettle();
-      expect(fixture.model.turns.single, same(before));
+      _expectSameTurn(fixture.model.turns.single, before);
       expect(fixture.model.turns.single.status, ChatTurnStatus.complete);
       expect(fixture.bridge.named('reply.completed'), events);
 
