@@ -1315,7 +1315,11 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
             ? '角色后台脚本或初始数据超出运行上限，部分交互未启动。'
             : '角色后台脚本标识或初始数据无效，部分交互未启动。',
       );
-    } catch (_) {
+    } catch (error, stack) {
+      // 非清单异常多为存储超时或数据形状不符；调试构建保留原因便于定位。
+      if (kDebugMode) {
+        debugPrint('Nyx card background scripts failed: $error\n$stack');
+      }
       return (
         scripts: CompatibilityBackgroundScriptSet(const []),
         notice: '角色后台脚本读取失败，可重试加载。',

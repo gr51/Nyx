@@ -376,7 +376,7 @@ final class LocalCharacterRepository
         final source = await _storage(directory).read();
         if (source == null) return null;
         final data = source.length >= 64 * 1024
-            ? await Isolate.run(() => _extractPublicData(source))
+            ? await _extractPublicDataAsync(source)
             : _extractPublicData(source);
         if (data == null) return null;
         if (_publicDataCache.length >= 32) {
@@ -1315,6 +1315,11 @@ final class _PublicDataCacheEntry {
   final int modifiedMicros;
   final Map<String, Object?> data;
 }
+
+/// 在独立 isolate 中提取公开数据。闭包必须是顶层函数的局部闭包，
+/// 否则会连同仓库实例一起被发送，仓库持有的 Future 不可跨 isolate 传递。
+Future<Map<String, Object?>?> _extractPublicDataAsync(Uint8List source) =>
+    Isolate.run(() => _extractPublicData(source));
 
 Map<String, Object?>? _extractPublicData(Uint8List source) {
   final root = jsonDecode(utf8.decode(source));
