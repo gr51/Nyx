@@ -616,7 +616,15 @@ private class CompatibilityPlatformView(
                 callback.invoke(origin, false, false)
             override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                 if (message.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                    android.util.Log.w("NyxCardJS", "card_console_error line=${message.lineNumber()}")
+                    // 调试构建保留截断的错误正文，便于定位卡片脚本失败；发布构建只记录行号。
+                    val debuggable = (view.context.applicationInfo.flags and
+                        android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                    val detail = if (debuggable) {
+                        " " + message.message().replace('\n', ' ').take(500)
+                    } else {
+                        ""
+                    }
+                    android.util.Log.w("NyxCardJS", "card_console_error line=${message.lineNumber()}$detail")
                 }
                 return true
             }

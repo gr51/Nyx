@@ -92,8 +92,10 @@ class _PluginSessionLayersState extends State<PluginSessionLayers> {
         final open = layers
             .where((item) => _key(item) == _open)
             .firstOrNull;
+        // 页头右上角已有会话侧栏入口；浮动会话层从页头下方开始，避免遮挡。
+        // 宿主栈从屏幕顶部起算，需要叠加状态栏高度。
         return PositionedDirectional(
-          top: 8,
+          top: MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
           end: 8,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
