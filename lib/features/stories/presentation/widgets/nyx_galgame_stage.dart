@@ -283,8 +283,9 @@ class _NyxGalgameStageState extends State<NyxGalgameStage> {
               ),
             ),
           ),
+        // 页头右上角已有会话侧栏按钮；浮层从页头下方开始，避免遮住该入口。
         Positioned(
-          top: 8,
+          top: kToolbarHeight + 8,
           right: 8,
           child: PluginSlotHost(slot: PluginSlotId.chatOverlay),
         ),
