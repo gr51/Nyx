@@ -223,13 +223,38 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
     );
   }
 
+  /// 首帧同步 API 使用仓库实际读出的共享表，能力不再取决于异步界面缓存是否已刷新。
+  Future<void> prepareVariables() =>
+      _variablePreparation ??= _prepareVariables();
+
+  Future<void> _prepareVariables() async {
+    final reader = readScopedVariables;
+    if (reader == null || !_current()) return;
+    await Future.wait([
+      for (final scope in ['global', 'character'])
+        () async {
+          try {
+            final values = await reader(scope).timeout(prepareTimeout);
+            if (_current()) {
+              _sharedVariableSnapshots[scope] = ChatCardScriptHost._safe(
+                values,
+              );
+            }
+          } on Object {
+            // 读取失败的表保持不可用，不能用空表覆盖仓库中的真实数据。
+          }
+        }(),
+    ]);
+  }
+
   bool _hasActiveVariableScope(String scope) {
+    if (_sharedVariableSnapshots.containsKey(scope)) return true;
     final active = chat.readActiveVariableSnapshot(_session?.id ?? '');
     final session = _session;
     if (active == null || session == null) return false;
     return switch (scope) {
       'character' => active.values.containsKey(
-        VariableAddress.character(session.character.id),
+        VariableAddress.character(session.promptCharacter.id),
       ),
       _ => false,
     };
@@ -299,12 +324,19 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
         values = await reader(type);
       case 'character':
         ChatCardScriptHost._keys(target, const {'type'});
-        final active = chat.readActiveVariableSnapshot(session.id);
-        values =
-            active
-                ?.values[VariableAddress.character(session.character.id)]
-                ?.entries ??
-            (throw StateError('unavailable'));
+        final reader = readScopedVariables;
+        if (reader != null) {
+          values = await reader(type);
+        } else {
+          final active = chat.readActiveVariableSnapshot(session.id);
+          values =
+              active
+                  ?.values[VariableAddress.character(
+                    session.promptCharacter.id,
+                  )]
+                  ?.entries ??
+              (throw StateError('unavailable'));
+        }
       case 'preset' || 'script' || 'extension':
         final key = _scriptScopeKey(type, target);
         final table = _scriptVariables[key];
@@ -319,7 +351,11 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
         throw StateError('invalid');
     }
     _check(requestCurrent);
-    return {'variables': ChatCardScriptHost._safe(values)};
+    final safe = ChatCardScriptHost._safe(values);
+    if (type == 'global' || type == 'character') {
+      _sharedVariableSnapshots[type] = safe;
+    }
+    return {'variables': safe};
   }
 
   Future<Object?> _replaceVariables(
@@ -401,7 +437,7 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
         _check(requestCurrent);
         if (revision == null) throw StateError('stale');
         return {'revision': revision};
-      case 'global':
+      case 'global' || 'character':
         ChatCardScriptHost._keys(target, const {'type'});
         final writer = writeScopedVariables;
         if (writer == null) throw StateError('unavailable');
@@ -415,21 +451,7 @@ extension ChatCardScriptVariables on ChatCardScriptHost {
         );
         _check(requestCurrent);
         if (revision == null) throw StateError('stale');
-        return {'revision': revision};
-      case 'character':
-        ChatCardScriptHost._keys(target, const {'type'});
-        final writer = writeScopedVariables;
-        if (writer == null) throw StateError('unavailable');
-        final revision = await writer(
-          type,
-          values,
-          opId: opId,
-          expectedRevision: expectedRevision,
-          isCurrent: requestCurrent,
-          revoked: requestRevoked,
-        );
-        _check(requestCurrent);
-        if (revision == null) throw StateError('stale');
+        _sharedVariableSnapshots[type] = values;
         return {'revision': revision};
       case 'preset' || 'script' || 'extension':
         final key = _scriptScopeKey(type, target);

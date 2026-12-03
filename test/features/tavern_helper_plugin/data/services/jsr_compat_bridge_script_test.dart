@@ -264,9 +264,10 @@ void main() {
       for (final symbol in [
         'const offlineLibraries = bridge.offlineLibraries ?? {};',
         'const offlineLibraryModules = bridge.offlineLibraryModules ?? {};',
-        "for (const name of ['Vue', 'z', 'YAML'])",
+        "for (const name of ['_', 'Vue', 'z', 'YAML'])",
         'if (!module) {',
         'parse: module.load, stringify: module.dump',
+        "name === '_' ? module.default : module",
         'initializeGlobal(name, value);',
         'bridge.offlineLibrariesReady = Promise.resolve();',
         'if (!window._) {',

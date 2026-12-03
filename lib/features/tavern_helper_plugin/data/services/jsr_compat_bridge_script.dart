@@ -117,6 +117,7 @@ const publicCapabilityAliases = Object.freeze({
   getChatMessages: 'chat.get', setChatMessages: 'chat.set', createChatMessages: 'chat.create',
   deleteChatMessages: 'chat.delete', rotateChatMessages: 'chat.rotate',
   getVariables: 'vars.read', getAllVariables: 'vars.read', replaceVariables: 'vars.set',
+  registerVariableSchema: 'vars.schema.register',
   insertOrAssignVariables: 'vars.update', insertVariables: 'vars.update', updateVariablesWith: 'vars.update', deleteVariable: 'vars.update',
   getCharData: 'character.get', getCurrentCharacterName: 'context.characterName', getCurrentCharacterId: 'context.characterId',
   eventOn: 'events.local', eventOnce: 'events.local', eventMakeFirst: 'events.local', eventMakeLast: 'events.local',
@@ -144,12 +145,12 @@ const publicCapabilityAliases = Object.freeze({
 });
 const capabilityNames = [
   'getTavernHelperVersion','getFrontendVersion','getTavernVersion',
-  'state.flush','chat.get','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set',
+  'state.flush','chat.get','chat.set','chat.create','chat.delete','chat.rotate','vars.get','vars.read','vars.update','vars.set','vars.schema.register',
   'events.local','events.subscribe','events.unsubscribe','events.emit','events.emitAndWait',
   'event.subscribe','event.unsubscribe','event.emit','event.emitAndWait','event.ack',
   'script.buttons.read',
   'generate.start','generate.raw','generate.cancel','prompt.inject','slash.trigger',
-  'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
+  'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.document','worldbook.replace',
   'worldbook.names','worldbook.characterNames','worldbook.chatName','worldbook.globalNames',
   'character.get','persona.get','preset.get','session.resources','helper.version','macro.substitute',
   'compat.version','compat.diagnostics','compat.globals','compat.frameName','compat.errors',
@@ -163,13 +164,12 @@ const nativeCapabilityAliases = Object.freeze({
   'state.flush': 'state.persist', 'chat.get': 'chat.messages.get',
   'events.emit': 'event.emit', 'events.emitAndWait': 'event.emitAndWait',
   'events.subscribe': 'event.subscribe', 'events.unsubscribe': 'event.unsubscribe',
-  'chat.set': 'chat.messages.set', 'chat.create': 'chat.messages.create',
-  'chat.delete': 'chat.messages.delete', 'chat.rotate': 'chat.messages.rotate', 'vars.set': 'vars.replace',
+  'vars.set': 'vars.replace', 'vars.schema.register': 'vars.schema.register',
   'storage.set': 'storage.entries.set', 'storage.remove': 'storage.entries.remove',
   'storage.clear': 'storage.entries.clear', 'storage.reset': 'storage.entries.reset',
   'worldbook.entries': 'resource.worldbook.entries', 'worldbook.settings': 'resource.worldbook.settings',
   'worldbook.character': 'resource.worldbook.character', 'worldbook.get': 'resource.worldbook.get',
-  'worldbook.replace': 'resource.worldbook.replace', 'worldbook.names': 'resource.worldbook.names',
+  'worldbook.document': 'resource.worldbook.document', 'worldbook.replace': 'resource.worldbook.replace', 'worldbook.names': 'resource.worldbook.names',
   'worldbook.characterNames': 'resource.worldbook.characterNames', 'worldbook.chatName': 'resource.worldbook.chatName',
   'worldbook.globalNames': 'resource.worldbook.globalNames',
   'getGlobalWorldbookNames': 'resource.worldbook.globalNames',
@@ -182,7 +182,9 @@ const initialContext = config.state?.context ?? {};
 // `script` variable scope without inventing a character-level script registry.
 const frameScriptId = (() => {
   const index = window.__nyxCardMessageIndex;
-  return Number.isSafeInteger(index) ? 'nyx-card-' + index : null;
+  if (Number.isSafeInteger(index)) return 'nyx-card-' + index;
+  const backgroundId = window.__nyxBackgroundScriptId;
+  return typeof backgroundId === 'string' && backgroundId ? backgroundId : null;
 })();
 const localCapabilities = {
   'compat.version': true, 'compat.diagnostics': true, 'compat.globals': true, 'compat.frameName': true, 'compat.errors': true,
@@ -203,6 +205,8 @@ const localCapabilities = {
   'getMessageId': true,
   'getScriptId': (frameScriptId ?? initialContext.script_id) !== undefined &&
     typeof (frameScriptId ?? initialContext.script_id) === 'string' && !!(frameScriptId ?? initialContext.script_id),
+  // Schema 只登记在当前兼容运行时；不会进入原生变量读写或 Nyx 核心。
+  'vars.schema.register': 'partial',
   'getWorldbookNames': nativeCapabilities['resource.worldbook.names'] === true || nativeCapabilities['resource.worldbook.names'] === 'partial',
   'getCurrentCharPrimaryLorebook': nativeCapabilities['resource.worldbook.characterNames'] === true || nativeCapabilities['resource.worldbook.characterNames'] === 'partial',
   'getCharWorldbookNames': nativeCapabilities['resource.worldbook.characterNames'] === true || nativeCapabilities['resource.worldbook.characterNames'] === 'partial',
@@ -331,6 +335,8 @@ function snapshot(value) {
 let state = snapshot(config.state), committed = clone(state), sequence = 0, mutation = 0;
 let tail = Promise.resolve(), fault = null, closed = false, outstanding = 0, pendingSnapshot = null, pendingWriteError = null;
 const listeners = new Map(), generations = new Map(), prompts = new Map(), reservations = new Map();
+// registerVariableSchema 的 schema 保持真实对象引用，仅在当前兼容运行时有效。
+const variableSchemas = new Map();
 const requests = new Set();
 const requireLive = () => { if (closed) fail('unavailable'); if (fault) throw fault; };
 // Compatibility names never cross the host boundary. Convert them to the
@@ -361,6 +367,7 @@ function nativeRequest(method, params) {
     case 'vars.set': return ['vars.replace', params];
     case 'state.flush': return ['state.persist', params];
     case 'worldbook.get': return ['resource.worldbook.get', params];
+    case 'worldbook.document': return ['resource.worldbook.document', params];
     case 'worldbook.replace': return ['resource.worldbook.replace', params];
     case 'worldbook.entries': return ['resource.worldbook.entries', params];
     case 'worldbook.settings': return ['resource.worldbook.settings', params];
@@ -664,17 +671,49 @@ function listenerId(listener) {
 }
 const nativeEventCapable = method =>
   capabilities[method] === 'supported' || capabilities[method] === 'partial';
+// 监听器队列按帧保序，发送节奏在同一 surface 共享；每秒最多 20 次，给其他宿主请求留出额度。
+// 共享项只存时间戳，不串联不同帧的 Promise，避免帧销毁后阻塞其他脚本。
+const nativeListenerPacer = (() => {
+  let host = window;
+  try { if (window.parent && window.parent !== window && window.parent.document) host = window.parent; } catch (_) {}
+  const key = '__nyxTavernHelperListenerPacing';
+  let pacing;
+  try {
+    pacing = host[key];
+    if (!pacing) {
+      pacing = {nextAt: 0};
+      Object.defineProperty(host, key, {value: pacing, configurable: true});
+    }
+  } catch (_) { pacing = {nextAt: 0}; }
+  const now = typeof host.performance?.now === 'function' ? host.performance.now.bind(host.performance) : Date.now;
+  const delay = typeof host.setTimeout === 'function' ? host.setTimeout.bind(host) : setTimeout;
+  return {pacing, now, delay};
+})();
+let nativeListenerQueue = Promise.resolve();
+function queueNativeListener(method, params, report) {
+  nativeListenerQueue = nativeListenerQueue.then(async () => {
+    while (!closed) {
+      const now = nativeListenerPacer.now();
+      const wait = nativeListenerPacer.pacing.nextAt - now;
+      if (wait <= 0) {
+        nativeListenerPacer.pacing.nextAt = now + 50;
+        return request(method, params);
+      }
+      await new Promise(resolve => nativeListenerPacer.delay(resolve, wait));
+    }
+  }).catch(report);
+}
 function subscribeNative(event, entry, order) {
   // Local listener lifecycle is always available; native cross-frame delivery
   // is advertised separately and must never be requested as an unsupported RPC.
   if (!nativeEventCapable('event.subscribe')) return;
   const params = { event, listenerId: entry.id, once: entry.once };
   if (order) params.order = order;
-  request('event.subscribe', params).catch(error => { console.error(hostError(error)); });
+  queueNativeListener('event.subscribe', params, error => { console.error(hostError(error)); });
 }
 function unsubscribeNative(event, entry) {
   if (!nativeEventCapable('event.unsubscribe')) return;
-  void request('event.unsubscribe', { event, listenerId: entry.id }).catch(() => {});
+  queueNativeListener('event.unsubscribe', { event, listenerId: entry.id }, () => {});
 }
 // 与 SillyTavern eventSource 一致：应用级就绪事件对迟到的监听器补发上一次参数。
 // 卡片桥加载时宿主应用已完成初始化，故以空参数预置；宿主经 emitEvent 重发时覆盖。
@@ -758,14 +797,14 @@ async function dispatch(type, args, wait) {
 // eventEmit 逐个 await 监听器后解析为 Promise<void>，不泄漏宿主回执 DTO。
 function eventEmit(type, ...args) {
   requireAuthorEvent(type);
-  if (nativeEventCapable('event.emit')) return request('event.emit', { event: type, args }).then(() => {});
+  if (nativeEventCapable('event.emit')) return nativeListenerQueue.then(() => request('event.emit', { event: type, args })).then(() => {});
   return dispatch(type, args, true);
 }
 // eventEmitAndWait 与 JS-Slash-Runner 一致为同步 void：监听器按序同步调用，返回值不 await。
 function eventEmitAndWait(type, ...args) {
   requireAuthorEvent(type);
   if (nativeEventCapable('event.emitAndWait')) {
-    void request('event.emitAndWait', { event: type, args }).catch(error => console.error(hostError(error)));
+    void nativeListenerQueue.then(() => request('event.emitAndWait', { event: type, args })).catch(error => console.error(hostError(error)));
     return;
   }
   void dispatch(type, args, false);
@@ -1631,31 +1670,156 @@ async function deleteWorldbookEntries(name, predicate) {
   if (deleted.length) fail('unsupported');
   return {worldbook: current, deleted_entries: []};
 }
-const sharedGlobals = new Map();
-function initializeGlobal(name, value) {
-  if (typeof name !== 'string' || !name) fail('invalid');
-  sharedGlobals.set(name, value);
-  try { window[name] = value; } catch (_) {}
-  void dispatch('global_' + name + '_initialized', [value], false);
+// 插件内的同会话共享对象只保留真实脚本发布的引用，不经 JSON/RPC 传递函数。
+// 每个发布者独立占位；关闭一个帧时回退到仍存活的发布者，不能把其他帧的库删掉。
+// 真实 MVU 还会直接写 window.parent.Mvu 并删除它，因此 parent setter/getter 也纳入同一注册表。
+const globalOwner = {};
+const externalGlobalOwner = {};
+const globalWaitCancels = new Set();
+const globalRegistry = (() => {
+  let host = window;
+  try { if (window.parent && window.parent !== window && window.parent.document) host = window.parent; } catch (_) {}
+  const key = '__nyxTavernHelperGlobals';
+  let registry = null;
+  try {
+    registry = host[key];
+    if (!registry) {
+      registry = {values: new Map(), publishers: new Map(), waiters: new Map(), bindings: new Map(), sequence: 0, host};
+      Object.defineProperty(host, key, {value: registry, configurable: true});
+    }
+  } catch (_) {
+    host = window;
+    registry = host[key];
+    if (!registry) {
+      registry = {values: new Map(), publishers: new Map(), waiters: new Map(), bindings: new Map(), sequence: 0, host};
+      Object.defineProperty(host, key, {value: registry, configurable: true});
+    }
+  }
+  // 页面热替换或旧文档留下的注册表只补齐结构，不丢已有发布者。
+  registry.values ??= new Map();
+  registry.publishers ??= new Map();
+  registry.waiters ??= new Map();
+  registry.bindings ??= new Map();
+  registry.sequence ??= 0;
+  registry.host ??= host;
+  return registry;
+})();
+const validGlobalName = name => typeof name === 'string' && /^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/.test(name) &&
+  !['__proto__','prototype','constructor'].includes(name);
+function parentDescriptor(name) {
+  try { return Object.getOwnPropertyDescriptor(globalRegistry.host, name); } catch (_) { return undefined; }
+}
+function parentOwns(name) {
+  try { return Object.prototype.hasOwnProperty.call(globalRegistry.host, name); } catch (_) { return false; }
+}
+function parentBindingAlive(name) {
+  const binding = globalRegistry.bindings.get(name), descriptor = parentDescriptor(name);
+  return !!binding && descriptor?.get === binding.getter && descriptor?.set === binding.setter;
+}
+function refreshExternalGlobal(name) {
+  if (name !== 'Mvu') return;
+  const descriptor = parentDescriptor(name);
+  // A descriptor owned by this bridge is already represented by publishers.
+  // Never replace the parent property with a setter: MagVarUpdate assigns
+  // parent.Mvu directly before it emits its readiness event.
+  if (parentBindingAlive(name)) return;
+  if (!parentOwns(name)) {
+    globalRegistry.publishers.get(name)?.delete(externalGlobalOwner);
+    return;
+  }
+  try {
+    const value = globalRegistry.host[name];
+    const previous = globalRegistry.publishers.get(name)?.get(externalGlobalOwner)?.value;
+    if (value !== undefined && value !== previous) publishGlobal(name, value, externalGlobalOwner, true);
+  } catch (_) {}
+}
+function selectGlobal(name) {
+  const publishers = globalRegistry.publishers.get(name);
+  let current = null;
+  for (const entry of publishers?.values() ?? []) {
+    if (current === null || entry.order > current.order) current = entry;
+  }
+  if (current === null) globalRegistry.values.delete(name);
+  else globalRegistry.values.set(name, current);
+  return current;
+}
+function currentGlobal(name) {
+  refreshExternalGlobal(name);
+  return selectGlobal(name);
+}
+function publishGlobal(name, value, owner, external = false) {
+  let publishers = globalRegistry.publishers.get(name);
+  if (!publishers) {
+    publishers = new Map();
+    globalRegistry.publishers.set(name, publishers);
+  }
+  publishers.set(owner, {value, owner, external, order: ++globalRegistry.sequence});
+  const current = selectGlobal(name);
+  if (current !== null) {
+    for (const ready of [...(globalRegistry.waiters.get(name) ?? [])]) ready();
+  }
   return value;
 }
-function waitGlobalInitialized(name, timeoutMs = 8000) {
-  if (typeof name !== 'string' || !name) return Promise.reject(Object.assign(Error('invalid'), {code: 'invalid'}));
-  if (sharedGlobals.has(name) || window[name] !== undefined) {
-    return Promise.resolve(sharedGlobals.has(name) ? sharedGlobals.get(name) : window[name]);
-  }
-  return new Promise(resolve => {
-    let settled = false;
-    const finish = val => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      stop?.stop();
-      resolve(val);
-    };
-    const stop = eventOn('global_' + name + '_initialized', val => finish(val ?? window[name]));
-    const timer = setTimeout(() => finish(window[name]), Math.max(50, Number(timeoutMs) || 8000));
+function installParentGlobal(name) {
+  // Observe the real parent property. The upstream MVU publisher owns its
+  // property and must remain able to assign/delete it without interception.
+  if (name === 'Mvu') refreshExternalGlobal(name);
+}
+function bindGlobal(name, target = window) {
+  // Do not install a setter on the lexical host: upstream writes host.Mvu.
+  if (name === 'Mvu' && target === globalRegistry.host) return;
+  const descriptor = Object.getOwnPropertyDescriptor(target, name);
+  if (!descriptor || descriptor.configurable) Object.defineProperty(target, name, {
+    configurable: true, enumerable: true,
+    get: () => closed ? undefined : currentGlobal(name)?.value,
+    // 已登记接口仍允许作者再次赋值，更新当前帧的发布项并沿用其卸载生命周期。
+    set: value => { requireLive(); publishGlobal(name, value, globalOwner); },
   });
+}
+function initializeGlobal(name, value) {
+  requireLive();
+  if (!validGlobalName(name)) fail('invalid');
+  publishGlobal(name, value, globalOwner);
+  bindGlobal(name);
+  void dispatch('global_' + name + '_initialized', [], false);
+}
+async function waitGlobalInitialized(name, timeoutMs) {
+  requireLive();
+  if (!validGlobalName(name)) fail('invalid');
+  installParentGlobal(name);
+  if (currentGlobal(name) === null) {
+    await new Promise((resolve, reject) => {
+      let timer;
+      let poll;
+      const waiting = globalRegistry.waiters.get(name) ?? new Set();
+      const cleanup = () => {
+        waiting.delete(ready); globalWaitCancels.delete(cancel);
+        if (!waiting.size) globalRegistry.waiters.delete(name);
+        if (timer !== undefined) clearTimeout(timer);
+        if (poll !== undefined) clearTimeout(poll);
+      };
+      const ready = () => { cleanup(); resolve(); };
+      const check = () => {
+        if (currentGlobal(name) !== null) { ready(); return; }
+        poll = setTimeout(check, 20);
+      };
+      const cancel = () => { cleanup(); reject(Object.assign(Error('closed'), {code: 'closed'})); };
+      waiting.add(ready); globalRegistry.waiters.set(name, waiting); globalWaitCancels.add(cancel);
+      if (timeoutMs !== undefined) timer = setTimeout(() => {
+        cleanup(); reject(Object.assign(Error('timeout'), {code: 'timeout'}));
+      }, Math.max(1, Number(timeoutMs) || 8000));
+      check();
+    });
+  }
+  requireLive();
+  bindGlobal(name);
+}
+function releaseGlobals() {
+  for (const cancel of [...globalWaitCancels]) cancel();
+  for (const [name, publishers] of globalRegistry.publishers) {
+    if (publishers.delete(globalOwner)) currentGlobal(name);
+    if (!publishers.size) globalRegistry.publishers.delete(name);
+  }
 }
 // TH 合并顺序：楼层帧 global→character→chat→0..当前楼；脚本帧 global→character→script→chat→0..最新楼。
 function allVariables({messageId, scriptId} = {}) {
@@ -1752,6 +1916,13 @@ function getHostVersion(name, key) {
   if (typeof value !== 'string' || !value) fail('unavailable');
   return value;
 }
+function registerVariableSchema(schema, option = {}) {
+  requireLive();
+  if (!schema || typeof schema !== 'object' || typeof option !== 'object' || option === null || Array.isArray(option)) fail('invalid');
+  const type = option.type;
+  if (!['global', 'preset', 'character', 'chat', 'message'].includes(type)) fail('invalid');
+  variableSchemas.set(type, schema);
+}
 // TH 公共函数中桥尚未实现的部分：同步抛出带 code 的错误并计数，不返回挂起的 Promise。
 const unimplementedNames = `appendAudioList audioEnable audioImport audioMode audioPlay audioSelect createCharacter createLorebook
 createOrReplaceCharacter createOrReplacePersona createOrReplacePreset createOrReplaceWorldbook createPersona createPreset
@@ -1764,7 +1935,7 @@ getProxyPresetNames getScriptInfo getScriptName getScriptTrees getTavernFile get
 importRawCharacter importRawChat importRawPreset importRawTavernRegex importRawWorldbook installExtension isAdmin
 isCharacterTavernRegexesEnabled isInstalledExtension isPresetNormalPrompt isPresetPlaceholderPrompt isPresetSystemPrompt
 loadPreset pauseAudio playAudio rebindCharWorldbooks rebindChatWorldbook rebindGlobalWorldbooks refreshOneMessage
-registerMacroLike registerVariableSchema reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
+registerMacroLike reinstallExtension reloadIframe renamePreset replaceAudioList replaceCharacter
 replacePersona replacePreset replaceScriptInfo replaceScriptTrees replaceTavernRegexes retrieveDisplayedMessage
 setAudioSettings setChatLorebook setChatMessage setCurrentCharLorebooks setLorebookSettings setPreset uninstallExtension
 unregisterMacroLike updateCharacterWith updateExtension updateFrontendVersion updatePersonaWith updatePresetWith
@@ -1787,10 +1958,12 @@ const api = {
   getNyxCapabilityDetails: () => capabilityDetails,
   getNyxBridgeState: () => Object.freeze({
     lifecycle: closed ? 'closed' : fault ? 'failed' : 'ready', capabilities, capabilityDetails,
+    registeredVariableSchemas: Object.freeze([...variableSchemas.keys()]),
     unimplementedCalls: Object.fromEntries(unimplementedCalls),
   }),
   getChatMessages, setChatMessages, createChatMessages, deleteChatMessages, rotateChatMessages,
   getVariables, getAllVariables, replaceVariables, insertOrAssignVariables, insertVariables, updateVariablesWith, deleteVariable,
+  registerVariableSchema,
   getCharData, getCurrentCharacterName, getCurrentCharacterId,
   eventOn, eventOnce, eventMakeFirst, eventMakeLast, eventEmit, eventEmitAndWait,
   eventRemoveListener, eventClearEvent, eventClearListener, eventClearAll, tavern_events, iframe_events,
@@ -1840,7 +2013,7 @@ if (capabilities['worldbook.settings'] === 'supported' || capabilities['worldboo
 // 两条路共用同一个原生 dispatcher、能力表和请求租约，不存在第二套业务状态。
 const nyxMethods = Object.freeze(new Set([
   'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate',
-  'vars.replace','resource.worldbook.get','resource.worldbook.replace','resource.worldbook.entries',
+  'vars.replace','resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries',
   'resource.worldbook.settings','resource.worldbook.character','resource.worldbook.names',
   'resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
   'commands.execute','generation.start','generation.raw','generation.cancel',
@@ -1873,7 +2046,7 @@ if (!window.toastr) {
 // 宿主先在已授权文档中预加载清单；在作者脚本执行前同步发布加载成功的库。
 const offlineLibraries = bridge.offlineLibraries ?? {};
 const offlineLibraryModules = bridge.offlineLibraryModules ?? {};
-for (const name of ['Vue', 'z', 'YAML']) {
+for (const name of ['_', 'Vue', 'z', 'YAML']) {
   if (!own(offlineLibraries, name)) continue;
   const module = own(offlineLibraryModules, name) ? offlineLibraryModules[name] : null;
   if (!module) {
@@ -1883,10 +2056,11 @@ for (const name of ['Vue', 'z', 'YAML']) {
   // YAML.parse/stringify 由审核版 js-yaml 的 load/dump 实现。
   const value = name === 'YAML'
     ? Object.freeze({ ...module, parse: module.load, stringify: module.dump })
-    : module;
+    : name === '_' ? module.default : module;
   initializeGlobal(name, value);
 }
 bridge.offlineLibrariesReady = Promise.resolve();
+bindGlobal('Mvu');
 if (!window._) {
   const toPath = p => Array.isArray(p) ? p.map(String) : String(p ?? '').replace(/\[(?:(\d+)|["']([^"']+)["'])\]/g, (_, n, k) => '.' + (n ?? k)).split('.').filter(Boolean);
   const wrapChain = val => ({
@@ -1967,6 +2141,29 @@ if (!window._) {
     noop() {},
   });
   window._ = lodash;
+}
+// 后台脚本的 jQuery 与酒馆助手一致，默认查询同会话父页；只登记真实挂载的脚本，卸载即移除。
+const backgroundScriptUi = (() => {
+  const id = window.__nyxBackgroundScriptId;
+  if (typeof id !== 'string' || !id) return null;
+  let doc;
+  try { doc = window.parent?.document; } catch (_) { return null; }
+  if (typeof doc?.createElement !== 'function' || !doc.body) return null;
+  let root = doc.getElementById('tavern_helper');
+  if (!root) {
+    root = doc.createElement('div'); root.id = 'tavern_helper'; root.hidden = true;
+    root.setAttribute('data-nyx-background-scripts', ''); doc.body.appendChild(root);
+  }
+  const node = doc.createElement('div');
+  node.setAttribute('data-type', 'script'); node.setAttribute('data-script-id', id);
+  root.appendChild(node);
+  return {document: doc, root, node};
+})();
+function releaseBackgroundScriptUi() {
+  if (!backgroundScriptUi) return;
+  const {root, node} = backgroundScriptUi;
+  node.remove();
+  if (root.hasAttribute('data-nyx-background-scripts') && root.childElementCount === 0) root.remove();
 }
 if (!window.jQuery && !window.$) {
   const measureLoaded = () => {
@@ -2056,18 +2253,80 @@ if (!window.jQuery && !window.$) {
       }
     }
   };
+  const jqEventStore = new WeakMap();
+  const jqEventTokens = events => String(events ?? '').split(/\s+/).filter(Boolean).map(value => {
+    const parts = value.split('.');
+    return {type: parts.shift() || '', namespaces: parts.filter(Boolean)};
+  });
+  const jqEventHandler = (handler, target, event) => {
+    if (handler === false) {
+      event.preventDefault(); event.stopImmediatePropagation(); return;
+    }
+    if (typeof handler === 'function') return handler.call(target, event);
+    if (handler && typeof handler.handleEvent === 'function') return handler.handleEvent.call(target, event);
+  };
+  const jqDelegatedTarget = (target, root, selector) => {
+    let node = target?.nodeType === 1 ? target : target?.parentElement;
+    while (node) {
+      if (node.matches?.(selector)) return node;
+      if (node === root) break;
+      node = node.parentElement;
+    }
+    return null;
+  };
+  const jqBind = (root, events, selector, handler) => {
+    if (!root?.addEventListener) return;
+    const delegated = typeof selector === 'string';
+    if (!delegated) { handler = selector; selector = null; }
+    if (typeof handler !== 'function' && handler !== false && typeof handler?.handleEvent !== 'function') return;
+    const records = jqEventStore.get(root) ?? [];
+    jqEventStore.set(root, records);
+    for (const token of jqEventTokens(events)) {
+      if (!token.type) continue;
+      const listener = event => {
+        const target = selector ? jqDelegatedTarget(event.target, root, selector) : root;
+        if (target) jqEventHandler(handler, target, event);
+      };
+      root.addEventListener(token.type, listener);
+      records.push({type: token.type, namespaces: token.namespaces, selector, handler, listener});
+    }
+  };
+  const jqUnbind = (root, events, selector, handler) => {
+    if (!root?.removeEventListener) return;
+    if (typeof selector !== 'string' && handler === undefined) { handler = selector; selector = null; }
+    const requested = jqEventTokens(events);
+    const records = jqEventStore.get(root) ?? [];
+    const matches = record => {
+      const tokens = requested.length ? requested : [{type: '', namespaces: []}];
+      return tokens.some(token =>
+        (!token.type || token.type === record.type) &&
+        token.namespaces.every(namespace => record.namespaces.includes(namespace)) &&
+        (selector === null || selector === undefined || selector === record.selector) &&
+        (handler === undefined || handler === record.handler)
+      );
+    };
+    for (let index = records.length - 1; index >= 0; index--) {
+      if (!matches(records[index])) continue;
+      root.removeEventListener(records[index].type, records[index].listener);
+      records.splice(index, 1);
+    }
+    if (!records.length) jqEventStore.delete(root);
+  };
   const wrapEl = els => {
     const list = els.filter(Boolean);
     const obj = {
       length: list.length,
       0: list[0],
+      toArray() { return list.slice(); },
       each(fn) { list.forEach((el, i) => fn.call(el, i, el)); return obj; },
       not(sel) { return wrapEl(list.filter(el => typeof sel === 'string' ? !el.matches?.(sel) : el !== sel)); },
       filter(sel) { return wrapEl(list.filter(el => typeof sel === 'string' ? el.matches?.(sel) : typeof sel === 'function' ? sel(el) : el === sel)); },
       remove() { list.forEach(el => el.remove?.()); return obj; },
       html(v) { if (v === undefined) return list[0]?.innerHTML ?? ''; list.forEach(el => { el.innerHTML = String(v); void execScripts(Array.from(el.querySelectorAll('script')), el, document.baseURI).catch(err => reportLoadFailure(el, document.baseURI, err)); }); return obj; },
       text(v) { if (v === undefined) return list[0]?.textContent ?? ''; list.forEach(el => { el.textContent = String(v); }); return obj; },
-      append(v) { list.forEach(el => { if (typeof v === 'string') el.insertAdjacentHTML('beforeend', v); else if (v) el.appendChild(v); }); return obj; },
+      append(v) { const nodes = v?.toArray?.() ?? (v?.nodeType ? [v] : []); list.forEach((el, index) => { if (typeof v === 'string') el.insertAdjacentHTML('beforeend', v); else nodes.forEach(node => el.appendChild(index === list.length - 1 ? node : node.cloneNode(true))); }); return obj; },
+      appendTo(target) { jq(target).append(obj); return obj; },
+      clone() { return wrapEl(list.map(el => el.cloneNode(true))); },
       empty() { list.forEach(el => { el.innerHTML = ''; }); return obj; },
       show() { list.forEach(el => { el.style.display = ''; }); return obj; },
       hide() { list.forEach(el => { el.style.display = 'none'; }); return obj; },
@@ -2076,8 +2335,8 @@ if (!window.jQuery && !window.$) {
       toggleClass(c, f) { list.forEach(el => el.classList.toggle(c, f)); return obj; },
       attr(k, v) { if (v === undefined) return list[0]?.getAttribute(k); list.forEach(el => el.setAttribute(k, String(v))); return obj; },
       css(k, v) { if (typeof k === 'object') { list.forEach(el => Object.assign(el.style, k)); } else if (v === undefined) { return list[0] ? getComputedStyle(list[0])[k] : ''; } else { list.forEach(el => { el.style[k] = v; }); } return obj; },
-      on(ev, fn) { list.forEach(el => String(ev).split(/\s+/).filter(Boolean).forEach(e => el.addEventListener(e, fn))); return obj; },
-      off(ev, fn) { list.forEach(el => String(ev).split(/\s+/).filter(Boolean).forEach(e => el.removeEventListener(e, fn))); return obj; },
+      on(ev, selector, fn) { list.forEach(el => jqBind(el, ev, selector, fn)); return obj; },
+      off(ev, selector, fn) { list.forEach(el => jqUnbind(el, ev, selector, fn)); return obj; },
       click(fn) { if (!fn) list.forEach(el => el.click?.()); else obj.on('click', fn); return obj; },
       val(v) { if (v === undefined) return list[0]?.value ?? ''; list.forEach(el => { el.value = String(v); }); return obj; },
       find(sel) { return wrapEl(list.flatMap(el => Array.from(el.querySelectorAll(sel)))); },
@@ -2138,7 +2397,7 @@ if (!window.jQuery && !window.$) {
     };
     return obj;
   };
-  const jq = sel => {
+  const jq = (sel, context) => {
     if (typeof sel === 'function') {
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sel, { once: true });
       else sel();
@@ -2150,14 +2409,65 @@ if (!window.jQuery && !window.$) {
         tpl.innerHTML = sel.trim();
         return wrapEl(Array.from(tpl.content.childNodes));
       }
-      return wrapEl(Array.from(document.querySelectorAll(sel)));
+      const root = context?.toArray?.()[0] ?? context ?? backgroundScriptUi?.document ?? document;
+      return wrapEl(Array.from(root?.querySelectorAll?.(sel) ?? []));
     }
+    if (sel?.toArray) return wrapEl(sel.toArray());
     if (sel && sel.nodeType) return wrapEl([sel]);
     return wrapEl([]);
   };
   jq.ajax = opts => fetch(opts.url, { method: opts.method || opts.type || 'GET', body: opts.data }).then(r => r.text());
   jq.get = (url, cb) => fetch(url).then(r => r.text()).then(t => { cb?.(t); return t; });
   window.jQuery = window.$ = jq;
+}
+async function loadWorldInfo(name) {
+  requireCapability('worldbook.document');
+  if (!validWorldbookName(name)) fail('invalid');
+  const chunks = [], encoder = new TextEncoder(), maxBytes = 24 * 1024 * 1024;
+  let offset = 0, revision, total, bytes = 0;
+  // A normal page carries 32 Ki UTF-16 units; bound aggregate bytes as pages arrive.
+  for (let count = 0; count <= 1024; count++) {
+    const params = {name, offset, ...(revision === undefined ? {} : {revision})};
+    // Only this side-effect-free read retries a rate-limit rejection. All other
+    // errors, including revision/lease expiry, propagate without another call.
+    let response;
+    for (let retry = 0; ; retry++) {
+      try { response = await request('worldbook.document', params); break; }
+      catch (error) {
+        if (error?.code !== 'busy' || retry >= 2) throw error;
+        await new Promise(resolve => setTimeout(resolve, 1050));
+        requireLive();
+      }
+    }
+    const page = worldbookReply(response, ['name','offset','nextOffset','total','revision','chunk']);
+    if (page.name !== name || page.offset !== offset ||
+        !Number.isSafeInteger(page.total) || page.total < 0 ||
+        typeof page.revision !== 'string' || !page.revision.length ||
+        (revision !== undefined && page.revision !== revision)) fail('stale');
+    if (page.total > maxBytes) fail('limit');
+    if (revision === undefined) { revision = page.revision; total = page.total; }
+    else if (page.total !== total) fail('stale');
+    if (page.chunk !== null && typeof page.chunk !== 'string') fail('invalid');
+    if (page.chunk !== null) {
+      bytes += encoder.encode(page.chunk).length;
+      if (bytes > maxBytes) fail('limit');
+      chunks.push(page.chunk);
+    }
+    const next = page.nextOffset;
+    if (next === null) {
+      if (offset + (page.chunk?.length ?? 0) !== page.total) fail('invalid');
+      const encoded = chunks.join('');
+      if (encoded.length !== total || encoder.encode(encoded).length > maxBytes) fail('limit');
+      let value;
+      try { value = JSON.parse(encoded); } catch (_) { fail('invalid'); }
+      if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid');
+      return value;
+    }
+    if (!Number.isSafeInteger(next) || next <= offset || next > page.total ||
+        next !== offset + (page.chunk?.length ?? 0)) fail('invalid');
+    offset = next;
+  }
+  fail('limit');
 }
 if (!window.SillyTavern) {
   const eventSource = {
@@ -2288,35 +2598,15 @@ if (!window.SillyTavern) {
     eventTypes: tavern_events,
     event_types: tavern_events,
     variables: { local: localVars },
+    loadWorldInfo,
   };
 } else {
   if (typeof window.SillyTavern.getCurrentChatId !== 'function') {
     window.SillyTavern.getCurrentChatId = () => state.context.chatId ?? 'nyx-chat';
   }
-}
-if (!window.Mvu) {
-  window.Mvu = {
-    events: Object.freeze({
-      VARIABLE_INITIALIZED: 'mag_variable_initialized',
-      VARIABLE_UPDATE_STARTED: 'mag_variable_update_started',
-      COMMAND_PARSED: 'mag_command_parsed',
-      VARIABLE_UPDATE_ENDED: 'mag_variable_update_ended',
-      BEFORE_MESSAGE_UPDATE: 'mag_before_message_update',
-    }),
-    getMvuData(option) {
-      const vars = getVariables(option ?? { type: 'message', message_id: 'latest' });
-      if (vars && typeof vars === 'object') {
-        if (vars.stat_data && typeof vars.stat_data === 'object') return vars;
-        return Object.assign({}, vars, { stat_data: {} });
-      }
-      return { stat_data: {} };
-    },
-    async replaceMvuData(data, option) {
-      replaceVariables(data, option ?? { type: 'message', message_id: 'latest' });
-      await flush();
-      return data;
-    },
-  };
+  if (typeof window.SillyTavern.loadWorldInfo !== 'function') {
+    window.SillyTavern.loadWorldInfo = loadWorldInfo;
+  }
 }
 const attachedFrames = new WeakSet();
 function attachFrame(frame) {
@@ -2340,7 +2630,7 @@ function attachFrame(frame) {
   if (!mvuDescriptor || mvuDescriptor.configurable) {
     Object.defineProperty(frame,'Mvu', {
       configurable: true,
-      get: () => { try { return window.Mvu; } catch (_) { return undefined; } },
+      get: () => { try { return closed ? undefined : currentGlobal('Mvu')?.value; } catch (_) { return undefined; } },
       set: () => {},
     });
   }
@@ -2516,7 +2806,7 @@ Object.assign(bridge, {
   dispatch: dispatchAuthorEvent,
   close: () => {
     if (closed) return;
-    closed = true; pendingSnapshot = null; eventClearAll(); prompts.clear(); reservations.clear();
+    closed = true; pendingSnapshot = null; variableSchemas.clear(); releaseGlobals(); releaseBackgroundScriptUi(); eventClearAll(); prompts.clear(); reservations.clear();
     generations.forEach(token => { token.cancelled = true; token.cancel(); });
     generations.clear();
     requests.forEach(controller => controller.abort());

@@ -25,14 +25,15 @@ import 'package:nyx/features/plugins/domain/services/nyx_plugin_sdk.dart';
 import 'package:nyx/features/stories/domain/models/chat_message_visibility.dart';
 import 'package:nyx/features/stories/data/services/card_view_authorization_store.dart';
 import 'package:nyx/features/stories/data/services/chat_card_event_adapter.dart';
+
 import '../services/chat_card_script_host.dart';
+
 import 'package:nyx/features/stories/domain/models/chat_session.dart';
 import 'package:nyx/features/stories/domain/models/chat_turn.dart';
 import 'package:nyx/features/stories/domain/repositories/card_storage_repository.dart';
 import 'package:nyx/features/stories/domain/models/variable_address.dart';
 import 'package:nyx/features/stories/domain/models/variable_snapshot.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_card_assets.dart';
-import 'package:nyx/features/stories/presentation/view_models/chat_card_dependencies.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_display_text.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_variable_view.dart';
 import 'package:nyx/features/stories/presentation/view_models/chat_view_model.dart';
@@ -81,8 +82,7 @@ class TavernHelperSurfacePool extends StatefulWidget {
   final void Function(ChatCardSurfaceSessionHandle handle)? onHandle;
 
   @override
-  TavernHelperSurfacePoolState createState() =>
-      TavernHelperSurfacePoolState();
+  TavernHelperSurfacePoolState createState() => TavernHelperSurfacePoolState();
 }
 
 class TavernHelperSurfacePoolState extends State<TavernHelperSurfacePool>
@@ -332,8 +332,7 @@ class TavernHelperSurfaceView extends StatefulWidget {
   final Map<String, VariableAddress> messageVariables;
 
   @override
-  State<TavernHelperSurfaceView> createState() =>
-      _TavernHelperSurfaceState();
+  State<TavernHelperSurfaceView> createState() => _TavernHelperSurfaceState();
 }
 
 class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
@@ -1063,7 +1062,11 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     _scriptHost = host;
     _scriptHostSession = session;
     _preparingScriptHost = true;
-    await Future.wait([host.prepareWorldbooks(), host.prepareStorage()]);
+    await Future.wait([
+      host.prepareWorldbooks(),
+      host.prepareStorage(),
+      host.prepareVariables(),
+    ]);
     if (!mounted ||
         !identical(surface, _surface) ||
         !identical(_scriptHost, host) ||
@@ -1148,10 +1151,13 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
     final worldbookFuture =
         scriptHost?.prepareWorldbooks() ?? Future<void>.value();
     final storageFuture = scriptHost?.prepareStorage() ?? Future<void>.value();
+    final variablesFuture =
+        scriptHost?.prepareVariables() ?? Future<void>.value();
     final scriptsFuture = _loadBackgroundScripts(session.character);
     final assets = await assetsFuture;
     await worldbookFuture;
     await storageFuture;
+    await variablesFuture;
     CompatibilityBackgroundScriptSet? backgroundScriptSet;
     String? backgroundScriptNotice;
     try {
@@ -1250,6 +1256,29 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
                 ),
               );
             },
+      onBackgroundScriptRequest: !_scripts
+          ? null
+          : (script, method, params, lease) {
+              final activeHost = _scriptHost;
+              final currentSession = widget.chat.currentSession;
+              if (activeHost == null || currentSession?.id != session.id) {
+                throw StateError('unavailable');
+              }
+              final messages = currentSession!.messageStream.messages;
+              if (messages.isEmpty) throw StateError('unavailable');
+              final nativeRequest = TavernCompatibilityBridge.mapRequest(
+                method,
+                params,
+              );
+              return activeHost.dispatchNativeTrusted(
+                nativeRequest.method,
+                nativeRequest.params,
+                request: ChatCardScriptRequestContext.fromLease(
+                  messageIndex: messages.length - 1,
+                  lease: lease,
+                ),
+              );
+            },
     );
     _surface = surface;
     surface.state.addListener(_surfaceChanged);
@@ -1275,9 +1304,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
           notice: character.hasEmbeddedScripts ? '无法读取角色后台脚本，部分交互未启动。' : null,
         );
       }
+      // 本地读取会与素材加载共用角色锁；静态诊断的超时预算不能截断脚本初始化。
       final data = await (widget.characters as CharacterPublicDataRepository)
-          .loadPublicData(character.id)
-          .timeout(chatCardDependencyMetadataTimeout);
+          .loadPublicData(character.id);
       if (!_scripts) return (scripts: null, notice: null);
       if (data == null || !data.containsKey('extensions')) {
         return (
@@ -1417,11 +1446,6 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
         _ => '静态盘点无法确认的$label引用：$count 项。',
       });
     }
-    if (inventory != null && !inventory.isComplete) {
-      notices.add('部分语法或内容超出静态盘点范围。');
-    } else if (inventory == null && _dependencyAssets != null) {
-      notices.add('静态依赖盘点未完成。');
-    }
     return List.unmodifiable(notices);
   }
 
@@ -1433,8 +1457,9 @@ class _TavernHelperSurfaceState extends State<TavernHelperSurfaceView>
       _noticeUpdateScheduled = false;
       if (!mounted) return;
       final notices = _readCardNotices();
-      if (!listEquals(notices, _cardNotices.value))
+      if (!listEquals(notices, _cardNotices.value)) {
         _cardNotices.value = notices;
+      }
     });
   }
 
@@ -1974,20 +1999,21 @@ final class TavernHelperCardSurface implements ChatCardSurfaceRuntime {
   Set<String> get protocols => TavernHelperPluginIds.protocols;
 
   @override
-  Widget buildSurface(ChatCardSurfaceRequest request) => TavernHelperSurfaceView(
-    chat: request.chat,
-    fallback: request.fallback,
-    characters: request.characters,
-    active: request.active,
-    targetSessionId: request.targetSessionId,
-    inlineMounted: request.inlineMounted,
-    onInlineCardChanged: request.onInlineCardChanged,
-    display: request.display,
-    readVariables: request.readVariables,
-    variables: request.variables,
-    messageVariables: request.messageVariables,
-    storageRepository: request.storageRepository,
-  );
+  Widget buildSurface(ChatCardSurfaceRequest request) =>
+      TavernHelperSurfaceView(
+        chat: request.chat,
+        fallback: request.fallback,
+        characters: request.characters,
+        active: request.active,
+        targetSessionId: request.targetSessionId,
+        inlineMounted: request.inlineMounted,
+        onInlineCardChanged: request.onInlineCardChanged,
+        display: request.display,
+        readVariables: request.readVariables,
+        variables: request.variables,
+        messageVariables: request.messageVariables,
+        storageRepository: request.storageRepository,
+      );
 
   @override
   Widget buildPool(ChatCardSurfacePoolRequest request) =>

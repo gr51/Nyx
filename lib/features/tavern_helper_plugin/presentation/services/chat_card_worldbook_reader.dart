@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
 import 'package:nyx/features/chat_resources/domain/models/resource_catalog_snapshot.dart';
 import 'package:nyx/features/chat_resources/domain/repositories/resource_catalog_repository.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.dart';
@@ -37,11 +38,22 @@ final class ChatCardWorldbookReader {
   final String _activation;
   int _catalogRevision;
   final _projectionRevisions = <String, ({String name, String revision})>{};
+  // Only one encoded raw view is retained; revision changes always discard it.
+  ({String name, String revision, String document})? _documentCache;
   int _cacheBump = 0;
   bool _revoked = false;
   static const maxPageEntries = 64;
   static const maxBookEntries = 1000;
   static const maxLegacyReadBytes = 1024 * 1024;
+  // Raw ST documents use the normal 256 KiB RPC envelope. Keep each UTF-16
+  // chunk well below it so UTF-8 expansion and the response envelope fit.
+  static const maxDocumentChunkChars = 32 * 1024;
+  // Character-book projection retains the original and adds ST entry fields;
+  // this output budget is separate from the unchanged 8 MiB source boundary.
+  static const maxDocumentBytes = 24 * 1024 * 1024;
+  // 256 KiB / 8192 节点是完整原生信封的预算，Map 的键也计节点；为两层传输身份留出余量。
+  static const _maxPageBytes = TavernProtocol.maxBytes - 4096;
+  static const _maxPageNodes = 8192 - 512;
 
   /// Flat legacy reads use the card transport budget. Each entry
   /// still has the strict JSON boundary; modern pages retain their 256 KiB cap.
@@ -86,7 +98,9 @@ final class ChatCardWorldbookReader {
     final base = revisionForName(name);
     final projection = _projectionRevisions[revision];
     if (revision != base &&
-        (projection == null || projection.name != name || projection.revision != base)) {
+        (projection == null ||
+            projection.name != name ||
+            projection.revision != base)) {
       TavernProtocol.fail(TavernError.stale);
     }
     return _books[name] ?? TavernProtocol.fail(TavernError.unavailable);
@@ -211,15 +225,145 @@ final class ChatCardWorldbookReader {
     return _chatNames.single;
   }
 
-  /// Promise counterpart: projects only the named book's entries, in catalog
-  /// order. Imported UIDs are retained and generated UIDs are book-local.
-  ///
-  /// Includes the public strategy (keys as strings), position (including
-  /// author-note and outlet types), role/depth/order, probability, recursion
-  /// and timed effects. `enabled` is the stored flag, not a claim that Nyx can
-  /// activate every imported strategy. Unknown positions and invalid UIDs fail
-  /// the read. Outlet names, raw source/extra, group rules, match overrides,
-  /// filters, automation and settings/budgets are outside this projection.
+  Future<Map<String, Object?>> getWorldbookDocumentPage(
+    String name, {
+    required int offset,
+    String? revision,
+    required bool Function() requestCurrent,
+  }) async {
+    _check(requestCurrent);
+    if (!isValidName(name) ||
+        offset < 0 ||
+        offset > maxDocumentBytes ||
+        (revision != null && revision.length > 256)) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
+    if (revision == null && offset != 0) {
+      TavernProtocol.fail(TavernError.invalid);
+    }
+    final book = _books[name];
+    if (book == null) TavernProtocol.fail(TavernError.unavailable);
+    final currentRevision = _revisions[name];
+    if (currentRevision == null ||
+        (revision != null && revision != currentRevision)) {
+      TavernProtocol.fail(TavernError.stale);
+    }
+    final source = book.source;
+    if (source == null) {
+      if (offset != 0) TavernProtocol.fail(TavernError.invalid);
+      _check(requestCurrent);
+      return {
+        'name': name,
+        'offset': 0,
+        'nextOffset': null,
+        'total': 0,
+        'revision': currentRevision,
+        'chunk': null,
+      };
+    }
+    var cached = _documentCache;
+    if (cached == null ||
+        cached.name != name ||
+        cached.revision != currentRevision) {
+      _documentCache = null;
+      final root = readWorldbookDocument(source.document);
+      final document = jsonEncode(toSillyTavernDocument(root));
+      if (utf8.encode(document).length > maxDocumentBytes) {
+        TavernProtocol.fail(TavernError.limit);
+      }
+      _check(requestCurrent);
+      cached = (name: name, revision: currentRevision, document: document);
+      _documentCache = cached;
+    }
+    final document = cached.document;
+    if (offset > document.length) TavernProtocol.fail(TavernError.invalid);
+    var end = min(offset + maxDocumentChunkChars, document.length);
+    // Never split a surrogate pair across independently JSON-encoded pages.
+    if (end < document.length &&
+        end > offset &&
+        document.codeUnitAt(end - 1) >= 0xd800 &&
+        document.codeUnitAt(end - 1) <= 0xdbff &&
+        document.codeUnitAt(end) >= 0xdc00 &&
+        document.codeUnitAt(end) <= 0xdfff) {
+      end--;
+    }
+    final chunk = document.substring(offset, end);
+    _check(requestCurrent);
+    return TavernProtocol.object({
+      'name': name,
+      'offset': offset,
+      'nextOffset': end < document.length ? end : null,
+      'total': document.length,
+      'revision': currentRevision,
+      'chunk': chunk,
+    });
+  }
+
+  /// Projects an ST character-book array into SillyTavern's raw object shape.
+  /// The original card book remains available under originalData.
+  static Map<String, dynamic> toSillyTavernDocument(Map<String, dynamic> root) {
+    final book = stWorldbookIn(root);
+    if (book == null) TavernProtocol.fail(TavernError.unavailable);
+    final entries = book['entries'];
+    if (entries is! List) return root;
+    final projected = <String, dynamic>{};
+    for (final (index, value) in entries.indexed) {
+      if (value is! Map<String, dynamic>) continue;
+      final id = value['id'] is num ? value['id'] : index;
+      final extensions = value['extensions'] is Map<String, dynamic>
+          ? value['extensions'] as Map<String, dynamic>
+          : const <String, dynamic>{};
+      projected['$id'] = {
+        'uid': id,
+        'key': value['keys'] is List ? value['keys'] : const <Object?>[],
+        'keysecondary': value['secondary_keys'] is List
+            ? value['secondary_keys']
+            : const <Object?>[],
+        'comment': value['comment'] is String ? value['comment'] : '',
+        'content': value['content'] is String ? value['content'] : '',
+        'constant': value['constant'] == true,
+        'selective': value['selective'] == true,
+        'order': value['insertion_order'],
+        'position':
+            extensions['position'] ??
+            (value['position'] == 'before_char' ? 0 : 1),
+        'excludeRecursion': extensions['exclude_recursion'] ?? false,
+        'preventRecursion': extensions['prevent_recursion'] ?? false,
+        'delayUntilRecursion': extensions['delay_until_recursion'] ?? false,
+        'disable': value['enabled'] == false,
+        'displayIndex': extensions['display_index'] ?? index,
+        'probability': extensions['probability'] ?? 100,
+        'useProbability': extensions['useProbability'] ?? true,
+        'depth': extensions['depth'] ?? 4,
+        'selectiveLogic': extensions['selectiveLogic'] ?? 0,
+        'outletName': extensions['outlet_name'] ?? '',
+        'group': extensions['group'] ?? '',
+        'groupOverride': extensions['group_override'] ?? false,
+        'groupWeight': extensions['group_weight'] ?? 100,
+        'scanDepth': extensions['scan_depth'],
+        'caseSensitive': extensions['case_sensitive'],
+        'matchWholeWords': extensions['match_whole_words'],
+        'useGroupScoring': extensions['use_group_scoring'],
+        'automationId': extensions['automation_id'] ?? '',
+        'role': extensions['role'] ?? 0,
+        'vectorized': extensions['vectorized'] ?? false,
+        'sticky': extensions['sticky'],
+        'cooldown': extensions['cooldown'],
+        'delay': extensions['delay'],
+        'extensions': extensions,
+        'triggers': extensions['triggers'] ?? const <Object?>[],
+        'ignoreBudget': extensions['ignore_budget'] ?? false,
+      };
+    }
+    return {
+      ...book,
+      'entries': projected,
+      'originalData': book['originalData'] ?? book,
+    };
+  }
+
+  static const maxSourceBytes = 8 * 1024 * 1024;
+
   Future<List<Map<String, Object?>>> getWorldbook(
     String name, {
     required bool Function() requestCurrent,
@@ -253,6 +397,7 @@ final class ChatCardWorldbookReader {
     _catalogRevision = catalogRevision ?? book.revision;
     _cacheBump++;
     _projectionRevisions.clear();
+    _documentCache = null;
     for (final (index, entry) in _books.entries.indexed) {
       _revisions[entry.key] =
           'wb1-$_activation-u$_cacheBump-$index-$_catalogRevision-${entry.value.revision}';
@@ -276,13 +421,20 @@ final class ChatCardWorldbookReader {
     if (revision != null && revision != token) {
       TavernProtocol.fail(TavernError.stale);
     }
-    if (!_projectionRevisions.containsKey(token) && _projectionRevisions.length >= 64) {
+    if (!_projectionRevisions.containsKey(token) &&
+        _projectionRevisions.length >= 64) {
       TavernProtocol.fail(TavernError.limit);
     }
     _projectionRevisions[token] = (name: name, revision: base);
-    return _page(entries, offset: offset, revision: revision,
-        currentRevision: token, requestCurrent: requestCurrent);
+    return _page(
+      entries,
+      offset: offset,
+      revision: revision,
+      currentRevision: token,
+      requestCurrent: requestCurrent,
+    );
   }
+
   /// Internal transport page. The revision is scoped to this reader activation,
   /// the selected book and its frozen catalog; it is never a session revision.
   /// Every page, including its envelope, retains the existing JSON budget.
@@ -303,9 +455,13 @@ final class ChatCardWorldbookReader {
       TavernProtocol.fail(TavernError.stale);
     }
     // UID assignment always sees the complete frozen book, never just a page.
-    return _page(TavernResourceDtoMapper.worldbookEntries(book),
-        offset: offset, revision: revision, currentRevision: currentRevision,
-        requestCurrent: requestCurrent);
+    return _page(
+      TavernResourceDtoMapper.worldbookEntries(book),
+      offset: offset,
+      revision: revision,
+      currentRevision: currentRevision,
+      requestCurrent: requestCurrent,
+    );
   }
 
   Map<String, Object?> _page(
@@ -323,12 +479,37 @@ final class ChatCardWorldbookReader {
     if (total > maxBookEntries) TavernProtocol.fail(TavernError.limit);
     if (offset > total) TavernProtocol.fail(TavernError.invalid);
     try {
-      Map<String, Object?> page(int count) => TavernProtocol.object({
-        'entries': mapped.sublist(offset, offset + count),
-        'nextOffset': offset + count < total ? offset + count : null,
-        'total': total,
-        'revision': currentRevision,
-      });
+      Map<String, Object?> page(int count) {
+        final value = TavernProtocol.object({
+          'entries': mapped.sublist(offset, offset + count),
+          'nextOffset': offset + count < total ? offset + count : null,
+          'total': total,
+          'revision': currentRevision,
+        });
+        if (utf8.encode(jsonEncode(value)).length > _maxPageBytes) {
+          TavernProtocol.fail(TavernError.limit);
+        }
+        var nodes = 0;
+        void visit(Object? item) {
+          if (++nodes > _maxPageNodes) TavernProtocol.fail(TavernError.limit);
+          if (item is Map) {
+            for (final child in item.values) {
+              if (++nodes > _maxPageNodes) {
+                TavernProtocol.fail(TavernError.limit);
+              }
+              visit(child);
+            }
+          } else if (item is List) {
+            for (final child in item) {
+              visit(child);
+            }
+          }
+        }
+
+        visit(value);
+        return value;
+      }
+
       if (offset == total) {
         final empty = page(0);
         _check(requestCurrent);
@@ -360,6 +541,7 @@ final class ChatCardWorldbookReader {
   void _check([bool Function()? requestCurrent]) {
     if (_revoked || !_isCurrent()) {
       _revoked = true;
+      _documentCache = null;
       TavernProtocol.fail(TavernError.stale);
     }
     if (requestCurrent != null && !requestCurrent()) {

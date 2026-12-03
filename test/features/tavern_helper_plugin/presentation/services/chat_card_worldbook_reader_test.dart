@@ -399,6 +399,168 @@ void main() {
     expect(values.every((entry) => entry['content'] == 'x' * 1024), isTrue);
   });
 
+  test(
+    'raw document pages retain originalData above the source byte budget',
+    () async {
+      final content = 'x' * 40000;
+      final original = {
+        'name': 'Selected',
+        'entries': [
+          for (var i = 0; i < 128; i++)
+            {'id': i, 'keys': <String>[], 'content': content, 'enabled': true},
+        ],
+      };
+      final source = jsonEncode(original);
+      expect(utf8.encode(source).length, lessThan(8 * 1024 * 1024));
+      final reader = await _load(
+        ResourceCatalogSnapshot(
+          worldbooks: [
+            Worldbook(
+              id: 'selected',
+              name: 'Selected',
+              entries: [],
+              source: WorldbookSource(
+                document: source,
+                projectedName: 'Selected',
+              ),
+            ),
+          ],
+        ),
+        ChatResourceSelection(characterWorldbookId: 'selected'),
+      );
+      final chunks = <String>[];
+      var offset = 0;
+      String? revision;
+      var pages = 0;
+      while (true) {
+        final page = await reader.getWorldbookDocumentPage(
+          'Selected',
+          offset: offset,
+          revision: revision,
+          requestCurrent: _current,
+        );
+        expect(page['offset'], offset);
+        expect(page['name'], 'Selected');
+        expect(
+          utf8.encode(jsonEncode(page)).length,
+          lessThanOrEqualTo(TavernProtocol.maxBytes - 4096),
+        );
+        final token = page['revision'] as String;
+        if (revision != null) expect(token, revision);
+        revision = token;
+        final chunk = page['chunk'] as String;
+        chunks.add(chunk);
+        pages++;
+        expect(pages, lessThan(512));
+        if (page['nextOffset'] == null) {
+          expect(offset + chunk.length, page['total']);
+          break;
+        }
+        expect(page['nextOffset'], offset + chunk.length);
+        offset = page['nextOffset'] as int;
+      }
+      final encoded = chunks.join();
+      expect(encoded.length, greaterThan(8 * 1024 * 1024));
+      expect(utf8.encode(encoded).length, greaterThan(8 * 1024 * 1024));
+      final projected = jsonDecode(encoded) as Map<String, dynamic>;
+      expect(projected['originalData'], original);
+      final entries = projected['entries'] as Map<String, dynamic>;
+      expect(entries.length, 128);
+      expect(
+        entries.values.every((entry) => entry['content'] == content),
+        isTrue,
+      );
+
+      final firstRevision = revision;
+      reader.replaceCachedBook(
+        'Selected',
+        Worldbook(
+          id: 'selected',
+          name: 'Selected',
+          entries: [],
+          revision: 1,
+          source: WorldbookSource(
+            document: jsonEncode({
+              'entries': <String, Object?>{},
+              'changed': true,
+            }),
+            projectedName: 'Selected',
+          ),
+        ),
+      );
+      await expectLater(
+        reader.getWorldbookDocumentPage(
+          'Selected',
+          offset: 0,
+          revision: firstRevision,
+          requestCurrent: _current,
+        ),
+        _failure(TavernError.stale),
+      );
+      final updated = await reader.getWorldbookDocumentPage(
+        'Selected',
+        offset: 0,
+        requestCurrent: _current,
+      );
+      expect(jsonDecode(updated['chunk'] as String), {
+        'entries': {},
+        'changed': true,
+      });
+    },
+  );
+
+  test('raw document pages preserve surrogate pairs and JSON envelope space', () async {
+    final prefix = '{"entries":{},"padding":"';
+    // Build through jsonEncode so controls are escaped exactly as in imported JSON.
+    final source = jsonEncode({
+      'entries': <String, Object?>{},
+      'padding':
+          '${'x' * (ChatCardWorldbookReader.maxDocumentChunkChars - prefix.length - 1)}😀${'\u0001' * 40000}',
+    });
+    final reader = await _load(
+      ResourceCatalogSnapshot(
+        worldbooks: [
+          Worldbook(
+            id: 'selected',
+            name: 'Selected',
+            entries: [],
+            source: WorldbookSource(
+              document: source,
+              projectedName: 'Selected',
+            ),
+          ),
+        ],
+      ),
+      ChatResourceSelection(characterWorldbookId: 'selected'),
+    );
+    final chunks = <String>[];
+    var offset = 0;
+    String? revision;
+    while (true) {
+      final page = await reader.getWorldbookDocumentPage(
+        'Selected',
+        offset: offset,
+        revision: revision,
+        requestCurrent: _current,
+      );
+      expect(
+        utf8.encode(jsonEncode(page)).length,
+        lessThanOrEqualTo(TavernProtocol.maxBytes - 4096),
+      );
+      final chunk = page['chunk'] as String;
+      expect(utf8.decode(utf8.encode(chunk)), chunk);
+      if (offset == 0) {
+        expect(chunk.length, ChatCardWorldbookReader.maxDocumentChunkChars - 1);
+      }
+      chunks.add(chunk);
+      revision = page['revision'] as String;
+      if (page['nextOffset'] == null) break;
+      offset = page['nextOffset'] as int;
+    }
+    expect(chunks.join(), source);
+    expect(chunks.length, greaterThan(2));
+  });
+
   test('page dynamically shrinks to byte and node budgets, never truncates one entry', () async {
     final reader = await _single([
       for (var i = 0; i < 64; i++)
@@ -428,6 +590,51 @@ void main() {
       _failure(TavernError.limit),
     );
   });
+
+  test(
+    'legacy pages count JSON keys and reserve the native reply envelope',
+    () async {
+      final reader = await _single([WorldbookEntry(id: 'entry')]);
+      final page = await reader.getProjectedPage(
+        'Selected',
+        entries: [
+          for (var i = 0; i < 64; i++)
+            {'uid': i, for (var key = 0; key < 100; key++) 'field$key': false},
+        ],
+        options: const {},
+        offset: 0,
+        requestCurrent: _current,
+      );
+      expect((page['entries'] as List).length, lessThan(64));
+      expect(_wireNodes(page), lessThanOrEqualTo(8192 - 512));
+    },
+  );
+
+  test(
+    'page byte budget leaves room for both native transport envelopes',
+    () async {
+      final reader = await _single([WorldbookEntry(id: 'entry')]);
+      final page = await reader.getProjectedPage(
+        'Selected',
+        entries: [
+          for (var i = 0; i < 64; i++) {'uid': i, 'content': 'x' * 7900},
+        ],
+        options: const {},
+        offset: 0,
+        requestCurrent: _current,
+      );
+      expect(
+        utf8.encode(jsonEncode(page)).length,
+        lessThanOrEqualTo(TavernProtocol.maxBytes - 4096),
+      );
+      expect(
+        (page['entries'] as List).every(
+          (entry) => (entry as Map)['content'] == 'x' * 7900,
+        ),
+        isTrue,
+      );
+    },
+  );
 
   test('page revision rejects cross-book, cross-reader and missing continuation identity', () async {
     final catalog = ResourceCatalogSnapshot(
@@ -576,5 +783,17 @@ Future<ChatCardWorldbookReader> _single(List<WorldbookEntry> entries) => _load(
 
 Matcher _failure(TavernError code) =>
     throwsA(isA<TavernFailure>().having((error) => error.code, 'code', code));
+
+int _wireNodes(Object? value) {
+  if (value is Map) {
+    return 1 +
+        value.length +
+        value.values.fold<int>(0, (count, child) => count + _wireNodes(child));
+  }
+  if (value is List) {
+    return 1 + value.fold<int>(0, (count, child) => count + _wireNodes(child));
+  }
+  return 1;
+}
 
 bool _current() => true;

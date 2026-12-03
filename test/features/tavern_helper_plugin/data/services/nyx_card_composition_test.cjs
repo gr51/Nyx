@@ -18,7 +18,7 @@ function extract(source, pattern) {
 const kotlinScript = (file, declaration) => extract(
   native(file), new RegExp(`${declaration} = """\\n([\\s\\S]*?)\\n"""`),
 );
-const prelude = kotlinScript('CompatibilityScriptDocument', 'val prelude');
+const prelude = extract(native('CompatibilityScriptDocument'), /return """\n([\s\S]*?)\n"""\.trimIndent\(\)/);
 const parentSource = extract(native('CompatibilityBootstrap'), /fun compatibilityBootstrap\(configuration: JSONObject\): String = """\n([\s\S]*?)\n"""\.trimIndent\(\)/);
 const parentHost = kotlinScript('CompatibilityScriptHost', 'val compatibilityScriptHost');
 const backgroundHost = kotlinScript('CompatibilityBackgroundScripts', 'val compatibilityBackgroundHost');
@@ -88,7 +88,7 @@ function eventTarget(target = {}) {
 
 function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) {
   let now = 0, sequence = 0;
-  const timeouts = new Map(), messages = [], channel = [], elements = [], controllers = [];
+  const timeouts = new Map(), messages = [], channel = [], bootstrapChannel = [], elements = [], controllers = [];
   class TrackedAbortController extends AbortController {
     constructor() {
       super();
@@ -129,7 +129,7 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   }
   function deliver(target, source, data) {
     const copy = structuredClone(data);
-    messages.push(() => target.fire('message', {source, data: copy}));
+    messages.push(() => target.fire('message', {source, origin: 'https://offline.invalid', data: copy}));
   }
   function node() {
     return eventTarget({
@@ -157,14 +157,23 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
     prompt(message) {
       if (message === 'ready-nonce') return 'accepted';
       assert.ok(message.startsWith(prefix));
-      channel.push(JSON.parse(message.slice(prefix.length)));
+      const request = JSON.parse(message.slice(prefix.length));
+      // 设置镜像的启动读取也走真实宿主协议；夹具立即异步应答，单独记录以免混入作者请求断言。
+      if (request.method === 'resource.worldbook.settings') {
+        bootstrapChannel.push(request);
+        messages.push(() => parentWindow.__nyxCompatibility.dispatch('scriptResult', {
+          ...request, ok: true, value: {},
+        }));
+      } else {
+        channel.push(request);
+      }
       return 'accepted';
     },
   });
   // The browser supplies the real sender identity; author message bodies do not.
   // Each child gets its own opaque reference to the parent with that source bound.
   const parentConfig = {assets: [], stylesheet: null, revision: 1, scriptsEnabled: true,
-    promptPrefix: prefix, hostReadyPrompt: 'ready-nonce', sessionId, epoch: documentEpoch,
+    nativeTransport: 'prompt', promptPrefix: prefix, hostReadyPrompt: 'ready-nonce', sessionId, epoch: documentEpoch,
     generation, frames: frames.map(({index, ...frame}) => frame)};
   vm.runInContext(parentSource
     .replace('${compatibilityQuote(configuration.toString())}', () => JSON.stringify(JSON.stringify(parentConfig)))
@@ -194,7 +203,9 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
       .replace('${compatibilityHtmlString(source)}', () => JSON.stringify(''))
       .split('$epoch').join(String(documentEpoch))
       .split('$generation').join(String(generation))
-      .replace('${document.messageIndex ?: "null"}', String(frame.index)), child,
+      .replace('${messageIndex ?: "null"}', String(frame.index))
+      .replace('${backgroundScriptLiteral}', 'null')
+      .replace('${backgroundEnabled}', 'false'), child,
     {filename: 'CompatibilityScriptDocument.kt'});
     const config = {abi: 1, version: '4.12.2+nyx.compat.1', state, hostCapabilities: capabilities};
     vm.runInContext(`(function(config){"use strict";\n${runtime}\n})(${JSON.stringify(config)});`,
@@ -203,7 +214,7 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
   });
   const dispatch = (method, args) => parentWindow.__nyxCompatibility.dispatch(method, args);
   return {
-    children, channel, controllers, dispatch,
+    children, channel, bootstrapChannel, controllers, dispatch,
     async pump() {
       // postMessage is asynchronous in WebView, in particular around cancel and reply.
       do {
@@ -216,8 +227,9 @@ function compose({state = snapshot(), capabilities = shippedCapabilities} = {}) 
     },
     ready() { children.forEach(child => child.document.fire('DOMContentLoaded')); },
     reply(request, value, error) {
-      const {id, requestId, revision, documentUrl} = request;
-      return dispatch('scriptResult', {id, requestId, revision, documentUrl, ok: !error, value, error});
+      const {id, requestId, revision, documentUrl, mount, sessionId, epoch, generation} = request;
+      return dispatch('scriptResult', {id, requestId, revision, documentUrl, mount, sessionId, epoch, generation,
+        ok: !error, value, error});
     },
     jump(ms) { now += ms; },
     runDueTimers() {
@@ -247,7 +259,8 @@ test('first author script sees prepared current books and its canonical message 
   await f.pump();
   const [request] = f.channel;
   assert.deepEqual(request, {
-    id: 'reply', documentUrl: frames[1].url, revision: 1, requestId: 1,
+    sessionId, epoch: documentEpoch, generation, mount: 2,
+    id: 'reply', documentUrl: frames[1].url, revision: 1, requestId: 3,
     method: 'resource.worldbook.get', params: {name: book, offset: 0},
   });
   assert.equal(f.reply(request, bookPage), true);
@@ -255,6 +268,69 @@ test('first author script sees prepared current books and its canonical message 
   assert.deepEqual(plain(await pending), [entry]);
   await assert.rejects(reply.getWorldbook('Not selected'), isCode('unavailable'));
   assert.equal(f.channel.length, 1);
+});
+
+test('loadWorldInfo assembles an expanded raw document through bounded native pages', async () => {
+  const f = compose();
+  const [child] = f.children;
+  f.ready();
+  await f.pump();
+  const content = '雨'.repeat(1600000);
+  const originalData = {entries: [{id: 17, content}]};
+  const document = {entries: {'17': {uid: 17, content}}, originalData};
+  const encoded = JSON.stringify(document);
+  assert.ok(Buffer.byteLength(encoded) > 8 * 1024 * 1024);
+  const pending = child.SillyTavern.loadWorldInfo(book);
+  await f.pump();
+  const revision = 'raw-document-revision';
+  const chunkSize = 32 * 1024;
+  let requestIndex = 0;
+  for (let offset = 0; offset < encoded.length; offset += chunkSize) {
+    const request = f.channel[requestIndex++];
+    assert.ok(request, 'each continuation is requested only after the previous page arrives');
+    assert.equal(request.method, 'resource.worldbook.document');
+    assert.deepEqual(request.params, {name: book, offset, ...(offset ? {revision} : {})});
+    const end = Math.min(offset + chunkSize, encoded.length);
+    assert.equal(f.reply(request, {name: book, offset, nextOffset: end < encoded.length ? end : null,
+      total: encoded.length, revision, chunk: encoded.slice(offset, end)}), true);
+    await f.pump();
+    // Let the unchanged 32 requests/second parent limiter reject a continuation.
+    // The read-only loader waits for the next window instead of failing the book.
+    if (end < encoded.length && !f.channel[requestIndex]) {
+      assert.ok(f.timers.size > 0, 'busy continuation schedules a bounded retry');
+      f.jump(1050);
+      f.runDueTimers();
+      await f.pump();
+    }
+  }
+  assert.deepEqual(plain(await pending), document);
+  assert.equal(f.channel.length, requestIndex);
+  assert.ok(requestIndex > 64);
+});
+
+test('loadWorldInfo rejects changing totals and oversized documents before requesting more pages', async () => {
+  const f = compose();
+  const [child] = f.children;
+  const pending = child.SillyTavern.loadWorldInfo(book);
+  const stale = assert.rejects(pending, isCode('stale'));
+  await f.pump();
+  f.reply(f.channel[0], {name: book, offset: 0, nextOffset: 1, total: 10,
+    revision: 'raw-document-revision', chunk: '{'});
+  await f.pump();
+  f.reply(f.channel[1], {name: book, offset: 1, nextOffset: 2, total: 11,
+    revision: 'raw-document-revision', chunk: '"'});
+  await f.pump();
+  await stale;
+  assert.equal(f.channel.length, 2);
+
+  const oversized = child.SillyTavern.loadWorldInfo(book);
+  const limited = assert.rejects(oversized, isCode('limit'));
+  await f.pump();
+  f.reply(f.channel[2], {name: book, offset: 0, nextOffset: 1, total: 24 * 1024 * 1024 + 1,
+    revision: 'raw-document-revision', chunk: '{'});
+  await f.pump();
+  await limited;
+  assert.equal(f.channel.length, 3);
 });
 
 test('vars.replace and state.persist cross the actual relay, and only an authoritative push updates the other frame', async () => {
@@ -306,7 +382,7 @@ test('defaults block generation and author event emission; a real snapshot emits
   await assert.rejects(author.generateRaw({}), isCode('unsupported'));
   assert.throws(() => author.stopGenerationById('test'), isCode('unsupported'));
   assert.throws(() => author.eventEmit(author.tavern_events.MESSAGE_UPDATED, 0), isCode('unsupported'));
-  await assert.rejects(author.eventEmitAndWait(author.iframe_events.GENERATION_STARTED), isCode('unsupported'));
+  await assert.rejects(async () => author.eventEmitAndWait(author.iframe_events.GENERATION_STARTED), isCode('unsupported'));
   await f.pump();
   assert.deepEqual(observed, [[], []]);
   assert.deepEqual(f.channel, []);
@@ -328,17 +404,19 @@ test('aborting a pending flush forwards exactly one cancellation and tears down 
   await f.pump();
   const [request] = f.channel;
   assert.equal(request.method, 'state.persist');
-  assert.equal(f.controllers.length, 2);
-  assert.deepEqual(f.controllers.map(item => item.listeners.size), [1, 1]);
+  assert.equal(f.controllers.length, f.bootstrapChannel.length + 2);
+  assert.deepEqual(f.controllers.map(item => item.listeners.size), [...f.bootstrapChannel.map(() => 0), 1, 1]);
   abort.abort();
   await rejected;
   await f.pump();
   assert.deepEqual(f.channel.slice(1), [{
-    kind: 'cancel', id: request.id, documentUrl: request.documentUrl, revision: request.revision,
+    kind: 'cancel', sessionId, epoch: documentEpoch, generation, mount: request.mount,
+    id: request.id, documentUrl: request.documentUrl, revision: request.revision,
     requestId: request.requestId, reason: 'cancelled',
   }]);
   assert.equal(f.reply(request, {revision: 1}), false);
-  assert.deepEqual(f.controllers.map(item => [item.signal.aborted, item.listeners.size]), [[true, 0], [true, 0]]);
+  assert.deepEqual(f.controllers.map(item => [item.signal.aborted, item.listeners.size]),
+    [...f.bootstrapChannel.map(() => [false, 0]), [true, 0], [true, 0]]);
   assert.equal(f.timers.size, 0);
 });
 
@@ -363,7 +441,8 @@ test('native request promise cancellation is idempotent and settled flush releas
   assert.equal(f.reply(f.channel.at(-1), {revision: 1}), true);
   await f.pump();
   await successful;
-  assert.deepEqual(f.controllers.map(item => item.listeners.size), [0, 0]);
+  assert.equal(f.controllers.length, f.bootstrapChannel.length + 2);
+  assert.ok(f.controllers.every(item => item.listeners.size === 0));
   const channelSize = f.channel.length;
   abort.abort();
   await f.pump();

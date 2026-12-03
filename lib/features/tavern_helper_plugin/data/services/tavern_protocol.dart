@@ -38,6 +38,7 @@ abstract final class TavernProtocol {
     'resource.snapshot': 'resources.read.v1',
     'worldbook.names': 'resources.read.v1',
     'worldbook.entries': 'resources.read.v1',
+    'worldbook.document': 'resources.read.v1',
     'worldbook.chatName': 'resources.read.v1',
     'character.get': 'resources.read.v1', 'persona.get': 'resources.read.v1',
     'preset.get': 'resources.read.v1', 'session.resources': 'resources.read.v1',
@@ -51,7 +52,7 @@ abstract final class TavernProtocol {
   };
   static const readMethods = <String>{
     'session.state', 'resource.snapshot', 'worldbook.names',
-    'worldbook.entries', 'worldbook.chatName', 'character.get',
+    'worldbook.entries', 'worldbook.document', 'worldbook.chatName', 'character.get',
     'persona.get', 'preset.get', 'session.resources', 'macro.substitute',
     'slash.trigger', 'helper.version',
   };

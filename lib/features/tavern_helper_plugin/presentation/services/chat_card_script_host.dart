@@ -15,6 +15,7 @@ import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_protocol.
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_native_rpc_adapter.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/tavern_resource_dto_mapper.dart';
 import 'package:nyx/features/tavern_helper_plugin/data/services/message_api_mapper.dart';
+import 'package:nyx/features/chat_resources/data/services/worldbook_json.dart';
 
 import 'package:nyx/features/stories/domain/models/chat_message_record.dart';
 import 'package:nyx/features/stories/domain/models/chat_candidate_identity.dart';
@@ -38,6 +39,7 @@ import 'package:nyx/features/stories/data/services/chat_card_event_hub.dart'
     show ChatCardEventError, ChatCardEventException, ChatCardEventReport;
 import 'package:nyx/features/stories/data/services/chat_card_generation_host.dart';
 import 'package:nyx/features/stories/data/services/chat_card_slash_commands.dart';
+
 import 'chat_card_worldbook_patch.dart';
 import 'chat_card_worldbook_reader.dart';
 
@@ -236,6 +238,8 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
   final int _storageEpoch = ++_nextStorageEpoch;
   Map<String, String> _localStorage = const {};
   Future<void>? _storagePreparation;
+  Future<void>? _variablePreparation;
+  final _sharedVariableSnapshots = <String, Map<String, Object?>>{};
   Future<void> _storageWrites = Future<void>.value();
   int _storageRevision = 0;
   bool _storageReady = false;
@@ -322,6 +326,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'session.resources': true,
     for (final name in ['get', 'entries', 'character'])
       'resource.worldbook.$name': chat.resources != null ? 'partial' : false,
+    'resource.worldbook.document': chat.resources != null ? 'partial' : false,
     'resource.worldbook.settings': 'partial',
     // Field writes require the existing explicit write grant and confirmation;
     // transport staging adds no global resource permission.
@@ -355,6 +360,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     'vars.replace': 'vars.replace',
     'vars.get': 'vars.get',
     'worldbook.get': 'resource.worldbook.get',
+    'worldbook.document': 'resource.worldbook.document',
     'worldbook.replace': 'resource.worldbook.replace',
     'worldbook.entries': 'resource.worldbook.entries',
     'worldbook.character': 'resource.worldbook.character',
@@ -450,9 +456,7 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     };
     final operation = switch (method) {
       'vars.replace' =>
-        varType == 'chat' || varType == 'message'
-            ? 'vars.set'
-            : 'vars.replace',
+        varType == 'chat' || varType == 'message' ? 'vars.set' : 'vars.replace',
       'vars.get' => 'vars.get',
       'resource.worldbook.globalNames' => 'worldbook.globalNames',
       'resource.worldbook.names' => 'worldbook.names',
@@ -708,6 +712,69 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
     };
   }
 
+  Future<Object?> _getWorldbookDocument(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(params, const {'name'});
+    final name = params['name'];
+    if (name is! String || !ChatCardWorldbookReader.isValidName(name)) {
+      throw StateError('invalid');
+    }
+    final reader = await _requireWorldbookReader(requestCurrent);
+    final book = reader.bookForName(name);
+    if (book == null) throw StateError('unavailable');
+    _check(requestCurrent);
+    final source = book.source;
+    if (source == null) return null;
+    try {
+      final root = readWorldbookDocument(source.document);
+      final projected = ChatCardWorldbookReader.toSillyTavernDocument(root);
+      _check(requestCurrent);
+      return projected;
+    } on TavernFailure catch (failure) {
+      throw StateError(failure.code.name);
+    } on Object {
+      throw StateError('unavailable');
+    }
+  }
+
+  Future<Object?> _getWorldbookDocumentPage(
+    Map<String, Object?> params,
+    bool Function() requestCurrent,
+  ) async {
+    _keys(
+      params,
+      params.containsKey('revision')
+          ? const {'name', 'offset', 'revision'}
+          : const {'name', 'offset'},
+    );
+    final name = params['name'];
+    final offset = params['offset'];
+    final revision = params['revision'];
+    if (name is! String ||
+        !ChatCardWorldbookReader.isValidName(name) ||
+        offset is! int ||
+        offset < 0 ||
+        (revision != null &&
+            (revision is! String ||
+                revision.isEmpty ||
+                revision.length > 256))) {
+      throw StateError('invalid');
+    }
+    final reader = await _requireWorldbookReader(requestCurrent);
+    try {
+      return await reader.getWorldbookDocumentPage(
+        name,
+        offset: offset,
+        revision: revision as String?,
+        requestCurrent: requestCurrent,
+      );
+    } on TavernFailure catch (failure) {
+      throw StateError(failure.code.name);
+    }
+  }
+
   Future<Object?> _getWorldbook(
     Map<String, Object?> params,
     bool Function() requestCurrent,
@@ -954,17 +1021,20 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
         currentContextIdentity: () => _token,
         currentSelection: () => session.resources,
         isCurrent: () => _current(),
-        publishGuarded: ({
-          required expectedCatalogRevision,
-          required checkCurrent,
-          required update,
-        }) {
-          if (expectedCatalogRevision != catalogRevision) {
-            throw const ResourceCatalogException(ResourceCatalogIssue.conflict);
-          }
-          checkCurrent();
-          return update();
-        },
+        publishGuarded:
+            ({
+              required expectedCatalogRevision,
+              required checkCurrent,
+              required update,
+            }) {
+              if (expectedCatalogRevision != catalogRevision) {
+                throw const ResourceCatalogException(
+                  ResourceCatalogIssue.conflict,
+                );
+              }
+              checkCurrent();
+              return update();
+            },
       );
       final edit = await patch.prepareSparse(
         contextIdentity: token,
@@ -1395,6 +1465,11 @@ final class ChatCardScriptHost implements TavernNativeHostBridge {
       case 'worldbook.get':
         if (requestCurrent == null) throw StateError('unavailable');
         return _getWorldbook(_safe(params), requestCurrent);
+      case 'worldbook.document':
+        if (requestCurrent == null) throw StateError('unavailable');
+        return params.containsKey('offset')
+            ? _getWorldbookDocumentPage(_safe(params), requestCurrent)
+            : _getWorldbookDocument(_safe(params), requestCurrent);
       case 'worldbook.replace':
         if (requestCurrent == null || confirmWorldbookReplace == null) {
           throw StateError('unavailable');

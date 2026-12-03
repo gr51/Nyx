@@ -11,8 +11,15 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
     final session = _session!;
     final stream = session.messageStream;
     final active = chat.readActiveVariableSnapshot(session.id);
-    final characterAddress = VariableAddress.character(session.character.id);
-    final character = active?.values[characterAddress]?.entries;
+    final global =
+        _sharedVariableSnapshots['global'] ??
+        active?.values[VariableAddress.global()]?.entries;
+    final characterAddress = VariableAddress.character(
+      session.promptCharacter.id,
+    );
+    final character =
+        _sharedVariableSnapshots['character'] ??
+        active?.values[characterAddress]?.entries;
     return {
       'revision': session.revision,
       'messages': [
@@ -31,6 +38,7 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
       // replayed twice when a script replaces the chat table.
       'variables': {
         'chat': stream.chatVariables,
+        'global': ?global,
         'character': ?character,
         ..._scriptVariables,
       },
@@ -505,8 +513,7 @@ extension ChatCardScriptMessages on ChatCardScriptHost {
       // selected-only projection cannot safely attribute edited state to every
       // candidate, but switching swipes or visibility only moves the source.
       if (link.state.assistantVisibility == ChatMessageVisibility.deleted ||
-          (changesText &&
-              link.state.replies.length != old.swipes.length)) {
+          (changesText && link.state.replies.length != old.swipes.length)) {
         throw StateError('unavailable');
       }
       for (var i = 0; i < texts.length; i++) {
