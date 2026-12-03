@@ -248,7 +248,7 @@ private class CompatibilityPlatformView(
                     rejectUnless(pending.size < 16 && !scriptStateUpdating, "busy")
                     val revision = compatibilityInteger(input["revision"], 2)
                     if (input.containsKey("bridgeScript")) current.updateBridgeScript(input["bridgeScript"])
-                    scriptRelay?.revoke("stale")
+                    scriptRelay?.revoke("stale", messagesOnly = true)
                     val config = current.replace(input["frames"], revision)
                     projectionUpdating = true
                     lastStatus = null
@@ -298,11 +298,10 @@ private class CompatibilityPlatformView(
                     rejectUnless(input.keys == keys)
                     rejectUnless(pending.size < 16, "busy")
                     val revision = compatibilityInteger(input["revision"], 0)
-                    rejectUnless(revision == current.revision, "stale")
                     val frameId = input["frameId"] as? String ?: throw CompatibilityRejection("invalid_input")
                     rejectUnless(CompatibilityResources.identifier.matches(frameId))
                     val documentUrl = input["documentUrl"] as? String ?: throw CompatibilityRejection("invalid_input")
-                    if (current.frameUrl(frameId) != documentUrl) {
+                    if (current.scriptToken(frameId, documentUrl, revision) == null) {
                         result.success(false)
                         return
                     }
@@ -445,7 +444,10 @@ private class CompatibilityPlatformView(
         // 意图反转时先撤销读取和终态身份，不等待旧 JavaScript 回执。
         if (!active && backgroundMounted) {
             backgroundMounted = false
-            for (document in current.revokeBackground()) reportBackground(current, document, "revoked")
+            for (document in current.revokeBackground()) {
+                scriptRelay?.revoke("closed", frameId = document.runtimeId)
+                reportBackground(current, document, "revoked")
+            }
         }
         // 同一时刻只允许一个 evaluate；可见性抖动不能不断重置 watchdog。
         if (backgroundCommand != null) return
@@ -507,6 +509,7 @@ private class CompatibilityPlatformView(
             val status = payload.opt("state") as? String ?: return false
             if (status !in setOf("ready", "failed", "timeout")) return false
             val document = current.backgroundStatus(id, revision, documentUrl, nonce, mount, status) ?: return false
+            if (status != "ready") scriptRelay?.revoke("unavailable", frameId = document.runtimeId)
             reportBackground(current, document, status)
             true
         } catch (_: Exception) { false }
@@ -533,6 +536,8 @@ private class CompatibilityPlatformView(
             host = NyxWebHostView.forView(configured)
             configured.settings.apply {
                 javaScriptEnabled = true // 宿主自有脚本；作者脚本仅在显式开启的同源沙箱帧中执行。
+                // 当前会话授权后允许 HTTPS 网络能力；资源仍必须经过本实例的受控拦截器。
+                blockNetworkLoads = !current.externalResourcesEnabled
                 setSupportMultipleWindows(true)
                 // 同源卡帧经 window.parent 使用的 Web 存储落在本卡+会话的持久 Profile 内。
                 domStorageEnabled = true

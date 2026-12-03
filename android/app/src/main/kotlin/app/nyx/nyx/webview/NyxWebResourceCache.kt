@@ -64,22 +64,14 @@ internal class NyxWebResourceCache(
         owner: Owner,
         path: String,
         allowRead: () -> Boolean,
+        waitForBudgetMillis: Long = 0,
         resolver: () -> Source?,
     ): Resource? {
         require(path.isNotBlank() && path.length <= MAX_PATH_LENGTH)
+        require(waitForBudgetMillis in 0..120_000)
         if (!permitted(allowRead)) return null
         val key = Key(owner, path)
-        val lease: Lease
-        val cached: Body?
-        synchronized(this) {
-            if (!active(owner)) return null
-            cached = entries[key]
-            val bytes = cached?.bytes?.size?.toLong() ?: responseByteLimit.toLong()
-            if (leases.size >= inFlightRequestLimit || bytes > inFlightByteLimit - inFlightBytes) return null
-            lease = Lease(owner, bytes)
-            leases.add(lease)
-            inFlightBytes += bytes
-        }
+        val (lease, cached) = reserve(owner, key, allowRead, waitForBudgetMillis) ?: return null
         var delivered = false
         try {
             if (!isActive(owner) || !permitted(allowRead)) return null
@@ -138,6 +130,40 @@ internal class NyxWebResourceCache(
         }
     }
 
+    // 外链模块突发时等待已有响应归还预算，不把暂时繁忙误报为禁止访问；不增加内存上限。
+    private fun reserve(
+        owner: Owner,
+        key: Key,
+        allowRead: () -> Boolean,
+        waitMillis: Long,
+    ): Pair<Lease, Body?>? {
+        val deadline = System.nanoTime() + waitMillis * 1_000_000
+        while (permitted(allowRead)) {
+            synchronized(this) {
+                if (!active(owner)) return null
+                val cached = entries[key]
+                val bytes = cached?.bytes?.size?.toLong() ?: responseByteLimit.toLong()
+                if (leases.size < inFlightRequestLimit && bytes <= inFlightByteLimit - inFlightBytes) {
+                    val lease = Lease(owner, bytes)
+                    leases.add(lease)
+                    inFlightBytes += bytes
+                    return lease to cached
+                }
+                val remaining = (deadline - System.nanoTime()) / 1_000_000
+                if (waitMillis == 0L || remaining <= 0) return null
+                try {
+                    // wait 释放缓存锁；授权闭包只在锁外检查，避免和会话撤销形成锁反转。
+                    @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+                    (this as java.lang.Object).wait(minOf(remaining, 1000L))
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return null
+                }
+            }
+        }
+        return null
+    }
+
     @Synchronized fun revoke(owner: Owner) {
         owner.revoked = true
         owners.remove(owner)
@@ -193,6 +219,8 @@ internal class NyxWebResourceCache(
         lease.response = null
         leases.remove(lease)
         inFlightBytes -= lease.bytes
+        @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
+        (this as java.lang.Object).notifyAll()
     }
 
     private inner class ResponseStream(

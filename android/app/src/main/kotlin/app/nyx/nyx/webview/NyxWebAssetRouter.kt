@@ -100,7 +100,8 @@ internal class NyxWebAssetRouter(
 
     private fun externalResponse(url: String, headers: Map<String, String>): WebResourceResponse {
         if (!externalAllowed(url)) return denied()
-        val asset = cache.open(owner, "external/${sha256(url)}", { externalAllowed(url) }) {
+        val asset = cache.open(owner, "external/${sha256(url)}", { externalAllowed(url) },
+            waitForBudgetMillis = 120_000) {
             openExternal(url)
         } ?: return denied()
         if (!externalAllowed(url)) {

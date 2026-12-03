@@ -502,7 +502,7 @@ ${compatibilityCardActions}
   };
   const sync = config => {
     const entries = new Map(config.frames.map(entry => [entry.id, entry]));
-    if (config.revision !== revision) scriptReject(null, 'stale');
+    if (config.revision !== revision) for (const slot of slots.values()) scriptReject(slot, 'stale');
     const saved = scrollState();
     const drop = (id, slot) => { destroy(id); slot.anchor.remove(); slots.delete(id); };
     for (const [id, slot] of slots) {
@@ -548,7 +548,7 @@ ${compatibilityBackgroundHost}
       if (method === 'scriptResult') return scriptResult(args);
       if (method === 'syncScriptState') return syncScriptState(args);
       if (method === 'deliverScriptEvent') {
-        if (!scriptsEnabled || !args || args.revision !== revision ||
+        if (!scriptsEnabled || !args ||
             args.sessionId !== initial.sessionId || args.epoch !== initial.epoch || args.generation !== initial.generation ||
             typeof args.id !== 'string' ||
             typeof args.documentUrl !== 'string' || typeof args.eventId !== 'string' ||
@@ -557,8 +557,8 @@ ${compatibilityBackgroundHost}
         if (args.eventId.length < 1 || args.eventId.length > 128 ||
             args.event.length < 1 || args.event.length > 128 ||
             args.listenerId.length < 1 || args.listenerId.length > 128) return false;
-        const slot = slots.get(args.id);
-        if (!slot || !slot.frame || !slot.transportReady || !slot.frame.contentWindow ||
+        const slot = slots.get(args.id) || backgroundSlots.get(args.id);
+        if (!slot || args.revision !== (slot.background ? slot.revision : revision) || !slot.frame || !slot.transportReady || !slot.frame.contentWindow ||
             slot.url !== args.documentUrl || !Number.isSafeInteger(args.mount) || args.mount !== slot.mount) return false;
         let encoded;
         try { encoded = JSON.stringify(args.args); } catch (_) { return false; }

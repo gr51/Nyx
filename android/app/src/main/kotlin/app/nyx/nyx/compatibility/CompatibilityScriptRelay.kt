@@ -110,7 +110,7 @@ internal class CompatibilityScriptRelay(
                 CompatibilityScriptProtocol.encode(body).toByteArray(Charsets.UTF_8).size <= 2048, "busy")
             val reason = body.get("reason") as? String ?: throw CompatibilityRejection("invalid_input")
             rejectUnless(reason in CompatibilityScriptProtocol.revocationReasons)
-            val token = current.frameToken(id) ?: return true
+            val token = current.scriptToken(id, url, revision) ?: return true
             val lease = leases.findClient(clientId, id, url, revision, mount, token) ?: return true
             finish(lease.requestId, null, reason, reason)
             return true
@@ -118,10 +118,12 @@ internal class CompatibilityScriptRelay(
         rejectUnless(++windowCount <= 32 && pending.size < CompatibilityScriptProtocol.MAX_PENDING, "busy")
         val method = body.get("method") as? String ?: throw CompatibilityRejection("invalid_input")
         val params = body.get("params") as? JSONObject ?: throw CompatibilityRejection("invalid_input")
-        rejectUnless(revision == current.revision && current.frameUrl(id) == url, "stale")
         rejectUnless(method in enabledMethods, "unavailable")
-        val token = current.frameToken(id) ?: throw CompatibilityRejection("unavailable")
-        val document = current.frameDocument(id) ?: throw CompatibilityRejection("unavailable")
+        val token = current.scriptToken(id, url, revision) ?: throw CompatibilityRejection("stale")
+        val background = current.backgroundDocument(id, url, revision)
+        val document = if (background == null) current.frameDocument(id) else null
+        rejectUnless(background != null || document != null, "unavailable")
+        if (background != null) rejectUnless(background.mount == mount, "stale")
         rejectUnless(leases.bindMount(token, mount), "stale")
         // 同文档重新挂载会更换 documentLease；旧 mount 的在途工作立即通知 Dart 撤销。
         pending.values.filter { it.token === token && !leases.isCurrent(it.lease) }.map { it.requestId }.forEach {
@@ -138,8 +140,9 @@ internal class CompatibilityScriptRelay(
             return true
         }
         val payload = current.scope + identity(lease) + mapOf(
-            "messageIndex" to document.messageIndex, "selection" to document.selection,
-            "method" to method, "params" to CompatibilityScriptProtocol.platform(params))
+            "messageIndex" to document?.messageIndex, "selection" to document?.selection,
+            "method" to method, "params" to CompatibilityScriptProtocol.platform(params)) +
+            (background?.let { mapOf("backgroundScriptId" to it.id, "backgroundMount" to it.mount) } ?: emptyMap())
         if (!main.post {
             val accepted = pending[requestId] ?: return@post
             val remaining = accepted.expiresAt - SystemClock.elapsedRealtime()
@@ -162,8 +165,8 @@ internal class CompatibilityScriptRelay(
         "requestId" to lease.requestId, "requestLeaseId" to lease.requestLeaseId,
         "documentLeaseId" to lease.documentLeaseId)
 
-    private fun valid(request: Request) = hostLive() && current.revision == request.revision &&
-        current.frameToken(request.id) === request.token && current.frameUrl(request.id) == request.url &&
+    private fun valid(request: Request) = hostLive() &&
+        current.scriptDocumentCurrent(request.id, request.url, request.revision, request.token) &&
         leases.isCurrent(request.lease) && (request.bridgeReply == null || request.bridgeReply.isCurrent())
 
     private fun finish(requestId: Long, value: Any?, error: String?, revoked: String? = null) {
@@ -214,15 +217,18 @@ internal class CompatibilityScriptRelay(
 
     fun documentMount(id: String, url: String, revision: Long, documentLeaseId: String): Long? {
         val lease = documents[id] ?: return null
-        if (!hostLive() || current.revision != revision || lease.revision != revision ||
+        if (!hostLive() || lease.revision != revision ||
             lease.documentUrl != url || lease.documentLeaseId != documentLeaseId ||
-            current.frameToken(id) !== lease.token || current.frameUrl(id) != url || !leases.isCurrent(lease)) return null
+            !current.scriptDocumentCurrent(id, url, revision, lease.token) || !leases.isCurrent(lease)) return null
         return lease.mount
     }
 
-    fun revoke(code: String = "unavailable", frameId: String? = null) {
-        if (frameId == null) documents.clear() else documents.remove(frameId)
-        pending.values.filter { frameId == null || it.id == frameId }.map { it.requestId }.forEach {
+    fun revoke(code: String = "unavailable", frameId: String? = null, messagesOnly: Boolean = false) {
+        fun matches(id: String) = (frameId == null || id == frameId) &&
+            (!messagesOnly || documents[id]?.token !is CompatibilityBackgroundScripts.Document)
+        val ids = documents.keys.filter(::matches).toSet()
+        ids.forEach(documents::remove)
+        pending.values.filter { it.id in ids || (!messagesOnly && frameId == null) }.map { it.requestId }.forEach {
             finish(it, null, code, CompatibilityScriptProtocol.revocationReason(code))
         }
     }

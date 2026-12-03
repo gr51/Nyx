@@ -12,9 +12,22 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     internal class Document(
         val id: String, val revision: Long, val url: String, val nonce: String,
         val bytes: ByteArray, val initialData: String, val mount: Long,
+        private val libraries: Map<String, ByteArray> = emptyMap(),
     ) {
         val bootstrapUrl = "$url/boot.mjs"
         val moduleUrl = "$url/source.mjs"
+        val transportUrl = "$url/transport.mjs"
+        val bridgeUrl = "$url/runtime.mjs"
+        // 通道帧名与脚本外部 id 分开，不能与消息帧碰撞。
+        val runtimeId = "background-" + url.substringAfterLast('/')
+        fun matchesRequest(id: String, address: String, version: Long) =
+            permit.get() && runtimeId == id && url == address && revision == version && bootstrapServed
+        fun transport(scope: Map<String, Any>) =
+            compatibilityScriptPrelude(null, url, libraryUrls, scope, backgroundScriptId = id)
+        // 使用本后台文档的票据地址，库响应随该实例撤销，不借用消息帧的读取许可。
+        private val libraryUrls = libraries.keys.associateWith { "$url/libraries/$it.mjs" }
+        fun library(url: String): ByteArray? = libraryUrls.entries.firstOrNull { it.value == url }
+            ?.key?.let(libraries::get)
         val permit = AtomicBoolean(true)
         var documentServed = false
         var bootstrapServed = false
@@ -37,11 +50,17 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
         }
 
         fun identity() = mapOf("documentKind" to KIND, "id" to id, "revision" to revision, "documentUrl" to url, "mount" to mount)
-        fun descriptor() = JSONObject(identity()).put("nonce", nonce)
+        fun descriptor() = JSONObject(identity()).put("nonce", nonce).put("runtimeId", runtimeId)
         fun html() = "<!doctype html><meta charset='utf-8'><script type='module' src='$bootstrapUrl'></script>"
-        fun csp() = "default-src 'none'; script-src $bootstrapUrl $moduleUrl; connect-src 'none'; " +
-            "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
-            "sandbox allow-scripts allow-same-origin; webrtc 'block'"
+        fun csp(externalResourcesEnabled: Boolean): String {
+            // 模块依赖和 fetch 共用本次会话的外链授权；实际请求仍由资源路由逐次校验。
+            val localScripts = (listOf(bootstrapUrl, moduleUrl, transportUrl, bridgeUrl) + libraryUrls.values).joinToString(" ")
+            val scripts = if (externalResourcesEnabled) "$localScripts https:" else localScripts
+            val connect = if (externalResourcesEnabled) "https:" else "'none'"
+            return "default-src 'none'; script-src $scripts; connect-src $connect; worker-src 'none'; " +
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; navigate-to 'none'; " +
+                "sandbox allow-scripts allow-same-origin; webrtc 'block'"
+        }
         fun bootstrap(origin: String) = """
             const parent = window.parent, send = parent.postMessage.bind(parent);
             const report = state => send({marker:'nyx-background-v1', nonce:${compatibilityQuote(nonce)}, mount:$mount, state}, ${compatibilityQuote(origin)});
@@ -60,8 +79,19 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
               Object.defineProperty(window, '__nyxBackgroundInitialData', {
                 value:freeze(JSON.parse(${compatibilityQuote(initialData)})), configurable:false, writable:false
               });
+              // 只加载可信调用方提供的运行时；语义由插件脚本定义，平台只安装通用传输。
+              const libraries = JSON.parse(${compatibilityQuote(JSONObject(libraryUrls).toString())});
+              const loaded = Object.create(null);
+              await Promise.all(Object.entries(libraries).map(async ([name, url]) => {
+                loaded[name] = await import(url);
+              }));
+              Object.defineProperty(window, '__nyxPreloadedOfflineModules', {value:Object.freeze(loaded), configurable:true});
+              await import(${compatibilityQuote(transportUrl)});
+              await import(${compatibilityQuote(bridgeUrl)});
               await import(${compatibilityQuote(moduleUrl)});
-            } catch (_) {
+            } catch (error) {
+              // 保留启动失败的原因；原生宿主仅在调试构建输出截断正文，不输出作者脚本。
+              console.error('Nyx background startup failed: ' + String(error));
               state = 'failed';
             }
             report(state);
@@ -106,13 +136,13 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
         }
     }
 
-    fun activate(origin: String): JSONArray {
+    fun activate(origin: String, libraries: Map<String, ByteArray> = emptyMap()): JSONArray {
         check(documents.isEmpty())
         val mount = ++mountSerial
         return JSONArray().apply {
             for (script in scripts) {
                 val document = Document(script.id, revision, "$origin/background/${UUID.randomUUID()}",
-                    UUID.randomUUID().toString(), script.bytes, script.initialData, mount)
+                    UUID.randomUUID().toString(), script.bytes, script.initialData, mount, libraries)
                 documents[document.id] = document
                 put(document.descriptor())
             }
@@ -124,8 +154,11 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     }
 
     fun resolve(url: String): Document? = documents.values.firstOrNull {
-        it.permit.get() && (url == it.url || url == it.bootstrapUrl || url == it.moduleUrl)
+        it.permit.get() && (url == it.url || url == it.bootstrapUrl || url == it.moduleUrl || url == it.transportUrl || url == it.bridgeUrl || it.library(url) != null)
     }
+
+    fun requestDocument(id: String, url: String, revision: Long): Document? =
+        documents.values.firstOrNull { it.matchesRequest(id, url, revision) }
 
     fun status(id: String, revision: Long, url: String, nonce: String, mount: Long, state: String): Document? {
         val document = documents[id] ?: return null
@@ -182,11 +215,14 @@ internal class CompatibilityBackgroundScripts(input: Map<*, *>, scriptsEnabled: 
     }
 }
 
-// 宿主只接受当前 WindowProxy 的握手；不向后台帧提供消息卡片的 prompt 或业务桥。
+// 宿主只接受当前后台 WindowProxy；通用请求同样由原生按独立文档租约校验。
 internal val compatibilityBackgroundHost = """
-  const backgroundSlots = new Map(), backgroundStartupTimeoutMs = 10000;
+  const backgroundSlots = new Map();
+  // 获准的外链模块需要完成依赖图加载与资源预算排队，不能沿用纯本地启动期限。
+  const backgroundStartupTimeoutMs = initial.externalResourcesEnabled ? 120000 : 10000;
   const dropBackground = slot => {
-    backgroundSlots.delete(slot.id);
+    scriptReject(slot, 'closed'); scriptPost(slot, {kind:'revoke'});
+    backgroundSlots.delete(slot.runtimeId);
     clearTimeout(slot.deadline);
     slot.frame.remove();
   };
@@ -194,10 +230,10 @@ internal val compatibilityBackgroundHost = """
     for (const slot of backgroundSlots.values()) dropBackground(slot);
   };
   const notifyBackground = (slot, reportedState) => {
-    if (backgroundSlots.get(slot.id) !== slot || slot.ready) return;
+    if (backgroundSlots.get(slot.runtimeId) !== slot || slot.ready) return;
     // 定时器和消息来自不同任务队列，迟到的回执不能抢在定时器前改变结果。
     const state = performance.now() >= slot.expiresAt ? 'timeout' : reportedState;
-    const payload = {documentKind:'background', id:slot.id, revision:slot.revision,
+    const payload = {documentKind:'background', id:slot.scriptId, revision:slot.revision,
       documentUrl:slot.url, nonce:slot.nonce, mount:slot.mount, state};
     if (window.prompt(initial.backgroundStatusPrompt + JSON.stringify(payload), '') !== 'accepted') {
       dropBackground(slot); return;
@@ -227,9 +263,10 @@ internal val compatibilityBackgroundHost = """
       frame.setAttribute('referrerpolicy', 'no-referrer');
       frame.setAttribute('tabindex', '-1');
       frame.setAttribute('aria-hidden', 'true');
-      const slot = {id:entry.id, revision:entry.revision, mount:entry.mount, url:entry.documentUrl,
-        nonce:entry.nonce, frame, ready:false, expiresAt:performance.now() + backgroundStartupTimeoutMs};
-      backgroundSlots.set(slot.id, slot);
+      const slot = {id:entry.runtimeId, scriptId:entry.id, runtimeId:entry.runtimeId, background:true,
+        revision:entry.revision, mount:entry.mount, url:entry.documentUrl,
+        nonce:entry.nonce, frame, ready:false, transportReady:false, expiresAt:performance.now() + backgroundStartupTimeoutMs};
+      backgroundSlots.set(slot.runtimeId, slot);
       slot.deadline = setTimeout(() => notifyBackground(slot, 'timeout'), backgroundStartupTimeoutMs);
       frame.src = slot.url;
       shellRoot.appendChild(frame);

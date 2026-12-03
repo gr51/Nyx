@@ -66,7 +66,7 @@ internal class CompatibilityPigeonHost(
         }
         val payload = JSONObject()
         val eventFields = when (kind) {
-            WebHostEventKind.SCRIPT_REQUEST -> setOf("method", "params", "messageIndex", "selection")
+            WebHostEventKind.SCRIPT_REQUEST -> setOf("method", "params", "messageIndex", "selection", "backgroundScriptId", "backgroundMount")
             WebHostEventKind.SCRIPT_REQUEST_REVOKED -> emptySet()
             else -> arguments.keys.filterNot { it in setOf("sessionId", "epoch", "generation") }.toSet()
         }

@@ -187,17 +187,18 @@ final class AndroidWebHostAdapter
     return true;
   }
 
-  void invalidateDocuments({String? frameId}) {
+  void invalidateDocuments({
+    String? frameId,
+    bool Function(WebHostDocumentIdentity)? where,
+  }) {
     for (final lease in _requests.values.toList()) {
-      if (frameId == null || lease.document.frameId == frameId) {
+      if ((frameId == null || lease.document.frameId == frameId) &&
+          (where?.call(lease.document) ?? true)) {
         lease.complete(const WebHostFailure('stale'));
       }
     }
-    if (frameId == null) {
-      _documents.clear();
-    } else {
-      _documents.remove(frameId);
-    }
+    _documents.removeWhere((id, document) =>
+        (frameId == null || id == frameId) && (where?.call(document) ?? true));
   }
 
   void revokeRequests(WebHostFailure failure) {

@@ -426,7 +426,9 @@ final class AndroidCompatibilityWebHost
         identity.sessionId != instance.scope.sessionId ||
         identity.epoch != instance.scope.epoch ||
         identity.generation != instance.scope.generation ||
-        identity.revision != _revision) {
+        (raw.containsKey('backgroundScriptId')
+            ? identity.revision != 1
+            : identity.revision != _revision)) {
       throw const WebHostException('stale');
     }
     final uri = Uri.tryParse(identity.documentUrl);
@@ -437,8 +439,11 @@ final class AndroidCompatibilityWebHost
         uri.userInfo.isNotEmpty ||
         uri.hasQuery ||
         uri.hasFragment ||
-        !RegExp('^/frame/${RegExp.escape(identity.frameId)}/[1-9][0-9]*\$')
-            .hasMatch(uri.path)) {
+        !(raw.containsKey('backgroundScriptId')
+            ? RegExp(r'^/background/[0-9a-f-]{36}$').hasMatch(uri.path) &&
+                identity.frameId == 'background-${uri.pathSegments.last}'
+            : RegExp('^/frame/${RegExp.escape(identity.frameId)}/[1-9][0-9]*\$')
+                .hasMatch(uri.path))) {
       throw const WebHostException('invalid_input');
     }
     return WebHostMessage(
@@ -803,7 +808,10 @@ final class AndroidCompatibilityWebHost
     if (_sharedInstance?.scope != scope || revision <= _revision) {
       return false;
     }
-    _sharedAdapter?.invalidateDocuments();
+    _sharedAdapter?.invalidateDocuments(
+      where: (document) =>
+          !Uri.parse(document.documentUrl).path.startsWith('/background/'),
+    );
     _revision = revision;
     final accepted = await _accepted(
       scope,

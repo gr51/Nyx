@@ -12,11 +12,83 @@ internal fun compatibilityScriptDocument(
     offlineLibraries: Map<String, String> = emptyMap(),
     scope: Map<String, Any>,
 ): String {
+    val prelude = compatibilityScriptPrelude(document.messageIndex, documentUrl, offlineLibraries, scope)
+    fun script(source: String) = "<script>" +
+        source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
+    val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
+    // 前导和助手桥都是宿主生成的经典脚本，必须在解析第一段作者脚本前同步安装。
+    val prefix = injectedClassicScript(prelude) + injectedClassicScript(bridgeScript) + link
+    // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
+    val html = document.html.trim()
+    val at = compatibilityHeadInsertionIndex(html)
+    val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
+    // 酒馆助手的后台脚本都是模块。独立响应不经过 HTML script tokenizer，也不把源码拼进各个文档。
+    val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
+    val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
+    if (offlineLibraries.isEmpty()) return content
+
+    // 先在同一个沙箱文档加载审核过的 ESM，再把原文交还 HTML 解析器。
+    // 保留作者脚本的解析顺序及 document.write 语义，不改写作者标签或库字节。
+    val preload = """
+(() => {
+  'use strict';
+  const libraries = JSON.parse(${compatibilityHtmlString(JSONObject(offlineLibraries).toString())});
+  const loaded = Object.create(null);
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(deadline);
+    window.removeEventListener('pagehide', cancel);
+    Object.defineProperty(window, '__nyxPreloadedOfflineModules', {
+      value: Object.freeze(loaded), configurable: true,
+    });
+    document.open();
+    document.write(${compatibilityHtmlString(content)});
+    document.close();
+  };
+  const cancel = () => {
+    finished = true;
+    clearTimeout(deadline);
+  };
+  const deadline = setTimeout(finish, 5000);
+  window.addEventListener('pagehide', cancel, {once: true});
+  Promise.all(Object.entries(libraries).map(async ([name, url]) => {
+    try {
+      const module = await import(url);
+      if (!finished) loaded[name] = module;
+    } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
+  })).then(() => { if (!finished) setTimeout(finish, 0); });
+})();
+""".trimIndent()
+    return "<!doctype html><meta charset='utf-8'>" + script(preload)
+}
+
+// 用 textContent 安装宿主脚本，避免字符串中的 </script> 被 HTML 解析器截断；不接管作者的脚本类型。
+private fun injectedClassicScript(source: String): String {
+    if (source.isBlank()) return ""
+    return "<script>(()=>{const c=document.currentScript,s=document.createElement('script');" +
+        "s.textContent=${compatibilityHtmlString(source)};c.after(s);c.remove();})()</script>"
+}
+
+// JSON 字符串嵌入原生生成的 script 元素时，不允许内容影响 HTML tokenizer。
+private fun compatibilityHtmlString(value: String) = compatibilityQuote(value).replace("<", "\\u003c")
+
+// 后台和消息文档共用同一传输；后台不安装消息布局和表单观察器，也不借用消息帧身份。
+internal fun compatibilityScriptPrelude(
+    messageIndex: Long?,
+    documentUrl: String,
+    offlineLibraries: Map<String, String>,
+    scope: Map<String, Any>,
+    backgroundScriptId: String? = null,
+): String {
     val sessionId = scope["sessionId"] as? String ?: throw CompatibilityRejection("invalid_input")
     val epoch = compatibilityInteger(scope["epoch"], 0)
     val generation = compatibilityInteger(scope["generation"], 1)
+    val backgroundScriptLiteral = backgroundScriptId?.let(::compatibilityQuote) ?: "null"
+    val backgroundEnabled = backgroundScriptId != null
     rejectUnless(CompatibilityResources.identifier.matches(sessionId))
-    val prelude = """
+    return """
 (() => {
   'use strict';
   const marker = 'nyx-card-v1';
@@ -79,6 +151,7 @@ internal fun compatibilityScriptDocument(
   const hostOrigin = new URL(${compatibilityQuote(documentUrl)}).origin;
   const sessionScope = Object.freeze({sessionId: ${compatibilityQuote(sessionId)},
     epoch: $epoch, generation: $generation});
+  const background = ${backgroundEnabled};
   let mount = null;
   const mountQueue = [];
   const now = typeof performance === 'object' ? performance.now.bind(performance) : Date.now.bind(Date);
@@ -167,7 +240,8 @@ internal fun compatibilityScriptDocument(
     offlineLibraryModules: {value: offlineModules ?? Object.freeze(Object.create(null))},
   });
   Object.defineProperty(window, '__nyxCompatBridge', {value: bridge, writable: false});
-  Object.defineProperty(window, '__nyxCardMessageIndex', {value: ${document.messageIndex ?: "null"}, writable: false});
+  Object.defineProperty(window, '__nyxCardMessageIndex', {value: ${messageIndex ?: "null"}, writable: false});
+  Object.defineProperty(window, '__nyxBackgroundScriptId', {value: ${backgroundScriptLiteral}, writable: false});
   const storageBacking = new Map(), storageCommitted = new Map(), sessionBacking = new Map();
   let storageEpoch = -1, storageRevision = 0, storageReady = false, storageNeedsReset = true, storageFault = null;
   let storageTail = Promise.resolve(), storageQueued = 0, storageResetPromise = null;
@@ -491,7 +565,7 @@ internal fun compatibilityScriptDocument(
     if (height === lastHeight) return;
     lastHeight = height; emit({kind: 'height', height});
   };
-  const schedule = () => { if (!queued && !closed) queued = requestAnimationFrame(measure); };
+  const schedule = () => { if (!background && !queued && !closed) queued = requestAnimationFrame(measure); };
   window.addEventListener('message', event => {
     const data = event.data;
     if (closed || event.source !== parentWindow || event.origin !== hostOrigin ||
@@ -562,7 +636,7 @@ internal fun compatibilityScriptDocument(
   }, true);
   window.addEventListener('unhandledrejection', failed);
   window.addEventListener('pagehide', close, {once: true});
-  document.addEventListener('DOMContentLoaded', () => {
+  if (!background) document.addEventListener('DOMContentLoaded', () => {
     document.documentElement.style.setProperty('overflow', 'hidden', 'important');
     // 固定根包含块为零，流式 body 仍按内容增长；百分比最小高度不再继承上一帧高度。
     document.documentElement.style.setProperty('height', '0px', 'important');
@@ -611,71 +685,4 @@ internal fun compatibilityScriptDocument(
   send({marker, ...sessionScope, kind: 'mount'}, hostOrigin);
 })();
 """.trimIndent()
-    fun script(source: String) = "<script>" +
-        source.replace(Regex("</script", RegexOption.IGNORE_CASE)) { "<\\/script" } + "</script>"
-    val link = stylesheet?.let { "<link rel='stylesheet' href='$it'>" } ?: ""
-    val prefix = injectedScript(prelude, module = false) +
-        injectedScript(bridgeScript, module = compatibilityHasModuleSyntax(bridgeScript)) + link
-    // 在真正的 head 中先装桥，不让浏览器提前创建隐式 head 丢掉作者属性。
-    val html = document.html.trim()
-    val at = compatibilityHeadInsertionIndex(html)
-    val close = compatibilityDocumentEnd.find(html)?.range?.first ?: html.length
-    // 酒馆助手的后台脚本都是模块。独立响应不经过 HTML script tokenizer，也不把源码拼进各个文档。
-    val background = backgroundModuleUrls.joinToString("") { "<script type='module' src='$it'></script>" }
-    val content = html.substring(0, at) + prefix + html.substring(at, close) + background + html.substring(close)
-    if (offlineLibraries.isEmpty()) return content
-
-    // 先在同一个沙箱文档加载审核过的 ESM，再把原文交还 HTML 解析器。
-    // 保留作者脚本的解析顺序及 document.write 语义，不改写作者标签或库字节。
-    val preload = """
-(() => {
-  'use strict';
-  const libraries = JSON.parse(${compatibilityHtmlString(JSONObject(offlineLibraries).toString())});
-  const loaded = Object.create(null);
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    clearTimeout(deadline);
-    window.removeEventListener('pagehide', cancel);
-    Object.defineProperty(window, '__nyxPreloadedOfflineModules', {
-      value: Object.freeze(loaded), configurable: true,
-    });
-    document.open();
-    document.write(${compatibilityHtmlString(content)});
-    document.close();
-  };
-  const cancel = () => {
-    finished = true;
-    clearTimeout(deadline);
-  };
-  const deadline = setTimeout(finish, 5000);
-  window.addEventListener('pagehide', cancel, {once: true});
-  Promise.all(Object.entries(libraries).map(async ([name, url]) => {
-    try {
-      const module = await import(url);
-      if (!finished) loaded[name] = module;
-    } catch (_) { /* 运行时按实际未加载的库报告失败。 */ }
-  })).then(() => { if (!finished) setTimeout(finish, 0); });
-})();
-""".trimIndent()
-    return "<!doctype html><meta charset='utf-8'>" + script(preload)
 }
-
-// 源码以 JSON 字符串交给一次性加载器，再由 DOM 创建 <script> 并设置 textContent：
-// 源码中的 </script> 不经过 HTML tokenizer，不会截断；经典脚本插入后同步执行，含顶层 import/export 的按 module 执行。
-private fun injectedScript(source: String, module: Boolean): String {
-    if (source.isBlank()) return ""
-    val type = if (module) "s.type='module';" else ""
-    return "<script>(()=>{const c=document.currentScript,s=document.createElement('script');$type" +
-        "s.textContent=${compatibilityHtmlString(source)};c.after(s);c.remove();})()</script>"
-}
-
-// 粗粒度识别行首的静态 import/export 语句；动态 import()、import.meta 与属性访问不算。
-private val topLevelModuleSyntax = Regex(
-    "(?m)^[\\t ]*(?:import[\\t ]*(?:[A-Za-z_$*{]|['\"])|export[\\t ]+(?:default|const|let|var|function|class|async|\\{|\\*))")
-
-internal fun compatibilityHasModuleSyntax(source: String): Boolean = topLevelModuleSyntax.containsMatchIn(source)
-
-// JSON 字符串嵌入原生生成的 script 元素时，不允许内容影响 HTML tokenizer。
-private fun compatibilityHtmlString(value: String) = compatibilityQuote(value).replace("<", "\\u003c")

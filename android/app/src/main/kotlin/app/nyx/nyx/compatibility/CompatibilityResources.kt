@@ -324,9 +324,22 @@ internal class CompatibilityResources(
         .put("stylesheet", if ("nyx/document-v1.css" in files)
             "$ASSET_ORIGIN/assets/nyx/document-v1.css" else JSONObject.NULL)
 
-    @Synchronized fun activateBackground() = if (!closed && backgroundRequested) background.activate(origin) else JSONArray()
+    @Synchronized fun activateBackground() = if (!closed && backgroundRequested) {
+        background.activate(origin, offlineLibraries.mapValues { (_, url) -> scripts.getValue(url).bytes })
+    } else JSONArray()
 
     @Synchronized fun backgroundDescriptors() = background.descriptors()
+
+    // 仅从原生登记表取得后台身份，作者负载不能把普通帧提升为后台文档。
+    @Synchronized fun backgroundDocument(id: String, url: String, revision: Long) =
+        if (closed) null else background.requestDocument(id, url, revision)
+    @Synchronized fun scriptToken(id: String, url: String, revision: Long): Any? =
+        backgroundDocument(id, url, revision) ?: routes[id]?.takeIf {
+            this.revision == revision && it.url == url
+        }
+    @Synchronized fun scriptDocumentCurrent(id: String, url: String, revision: Long, token: Any) =
+        !closed && scriptToken(id, url, revision) === token
+
 
     @Synchronized fun revokeBackground() = background.revoke()
 
@@ -355,7 +368,7 @@ internal class CompatibilityResources(
             if (document.documentServed || (destination != null && destination != "iframe")) return denied()
             document.documentServed = true
             val bytes = document.html().toByteArray(Charsets.UTF_8)
-            return response("text/html", revocableScriptStream(bytes, document.permit), document.csp())
+            return response("text/html", revocableScriptStream(bytes, document.permit), document.csp(externalResourcesEnabled))
         }
         if (!document.documentServed || (destination != null && destination != "script")) return denied()
         val bytes = if (url == document.bootstrapUrl) {
@@ -364,10 +377,14 @@ internal class CompatibilityResources(
             document.bootstrap(origin).toByteArray(Charsets.UTF_8)
         } else {
             if (!document.bootstrapServed) return denied()
-            document.moduleServed = true
-            document.bytes
+            when (url) {
+                document.transportUrl -> document.transport(scope).toByteArray(Charsets.UTF_8)
+                document.bridgeUrl -> bridgeScript.toByteArray(Charsets.UTF_8)
+                document.moduleUrl -> { document.moduleServed = true; document.bytes }
+                else -> document.library(url) ?: return denied()
+            }
         }
-        return response(SCRIPT_MIME, revocableScriptStream(bytes, document.permit), document.csp())
+        return response(SCRIPT_MIME, revocableScriptStream(bytes, document.permit), document.csp(externalResourcesEnabled))
     }
 
     /// 精确匹配，不规范化查询串、百分号或点段；没有通配域、文件地址或网络回退。
@@ -601,10 +618,13 @@ internal class CompatibilityResources(
         private const val MAX_SCRIPT_ALIASES = 32
         private const val MAX_TOTAL_ASSET_BYTES = 4 * 1024 * 1024
         private val reviewedLibraries = mapOf(
+            "_" to ("vendor/lodash-4.18.1.js" to
+                "6b241bbceb019f0139a6a8ef201e8485702de6eb56553d71315a27c81cf9ee0e"),
             "Vue" to ("vendor/vue/3.5.13/vue.esm-browser.prod.js" to
                 "e28585ba6e1f47ab53e4784ccef9d7522437f58391b3dce7ddddce2532d6955e"),
-            "z" to ("vendor/zod-3.24.4.js" to
-                "7b13da8c5eaed1e387714af70c0bc4e04f83eb70d0c887e3d3855e051ecc311f"),
+            // 全局 z 跟随上游 JS-Slash-Runner 的 Zod 4；Zod 3 的精确 URL 仍保留。
+            "z" to ("vendor/zod-4.4.3.js" to
+                "253818b07a88cf19fa3eb732379faae025235226c95d604d125e43c8ad0a16d6"),
             "YAML" to ("vendor/js-yaml-5.5.0.js" to
                 "213470960d9c2ff1d01f9164e5017749bfc383d8a6ebb8683f35c76e8c6d052b"),
         )

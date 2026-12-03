@@ -53,6 +53,14 @@ typedef CompatibilityScriptEventDocumentIdentity = ({
   String documentLeaseId,
 });
 
+/// 后台请求只携带通用脚本身份；兼容语义由插件宿主解释。
+typedef CompatibilityBackgroundScriptRequest = Future<Object?> Function(
+  CompatibilityBackgroundScript script,
+  String method,
+  Map<String, Object?> params,
+  CompatibilityScriptLease lease,
+);
+
 typedef _ScriptDocument = ({String url, String leaseId});
 
 final class _ScriptFrameGate {
@@ -116,6 +124,7 @@ class CompatibilitySurface {
     this.readScriptState,
     this.onScriptRequest,
     this.onLeasedScriptRequest,
+    this.onBackgroundScriptRequest,
     this.externalResourcesEnabled = false,
     List<String> backgroundScripts = const [],
     this.backgroundScriptSet,
@@ -148,6 +157,7 @@ class CompatibilitySurface {
   final Map<String, Object?> Function()? readScriptState;
   final CompatibilityScriptRequest? onScriptRequest;
   final CompatibilityLeasedScriptRequest? onLeasedScriptRequest;
+  final CompatibilityBackgroundScriptRequest? onBackgroundScriptRequest;
   final bool externalResourcesEnabled;
   final List<String> backgroundScripts;
 
@@ -168,6 +178,7 @@ class CompatibilitySurface {
     'chat.messages.rotate': 'chat.messages.rotate',
     'vars.replace': 'vars.replace',
     'resource.worldbook.get': 'resource.worldbook.get',
+    'resource.worldbook.document': 'resource.worldbook.document',
     'resource.worldbook.replace': 'resource.worldbook.replace',
     'resource.worldbook.entries': 'resource.worldbook.entries',
     'resource.worldbook.settings': 'resource.worldbook.settings',
@@ -222,6 +233,8 @@ class CompatibilitySurface {
     workBudget: _scriptWorkBudget,
   );
   final _scriptFrames = <String, _ScriptFrameGate>{};
+  final _backgroundFrames =
+      <String, ({String scriptId, int mount, _ScriptFrameGate gate})>{};
   final _backgroundStatuses = <String, CompatibilityBackgroundScriptStatus>{};
   final _backgroundDocuments = <String, String>{};
   final _backgroundMounts = <String, int>{};
@@ -335,7 +348,12 @@ class CompatibilitySurface {
     if (scriptProjection != null) {
       try {
         if (!scriptProjection.sameAs(projection)) {
-          _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
+          for (final id in _scriptFrames.keys) {
+            _scriptLeases.revokeAll(
+              CompatibilityScriptRevocation.stale,
+              frameId: id,
+            );
+          }
         }
       } on CompatibilityException catch (error) {
         _fail(error.issue);
@@ -354,6 +372,7 @@ class CompatibilitySurface {
       return false;
     }
     _backgroundScriptsActiveWanted = active;
+    if (!active) _revokeBackgroundFrames();
     if (!_ready) return _state.value != CompatibilitySurfaceState.failed;
 
     // 不等启用回执才发送停用。原生按通道顺序收取意图并串行更新帧。
@@ -377,6 +396,18 @@ class CompatibilitySurface {
     if (request != _backgroundRequestSerial) return true;
     _fail(issue);
     return false;
+  }
+
+  void _revokeBackgroundFrames({String? url}) {
+    for (final entry in _backgroundFrames.entries.toList()) {
+      if (url != null && entry.value.gate.document?.url != url) continue;
+      entry.value.gate.blocked = true;
+      _scriptLeases.revokeAll(
+        CompatibilityScriptRevocation.stale,
+        frameId: entry.key,
+      );
+      _backgroundFrames.remove(entry.key);
+    }
   }
 
   void _clearBackgroundStatuses() {
@@ -582,7 +613,9 @@ class CompatibilitySurface {
   }
 
   void _useScriptProjection(CompatibilityProjection projection) {
-    _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
+    for (final id in _scriptFrames.keys) {
+      _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale, frameId: id);
+    }
     _scriptProjection = _scriptsEnabled ? projection : null;
     _scriptFrames.clear();
   }
@@ -753,6 +786,9 @@ class CompatibilitySurface {
     if (script == null || revision != 1) return;
     final previousUrl = _backgroundDocuments[id];
     final previousMount = _backgroundMounts[id];
+    if (rawState == 'revoked' || rawState == 'failed' || rawState == 'timeout') {
+      _revokeBackgroundFrames(url: documentUrl);
+    }
     if (rawState == 'revoked') {
       _retiredBackgroundMounts.update(
         id,
@@ -808,6 +844,9 @@ class CompatibilitySurface {
     Map<Object?, Object?> value, {
     WebHostMessageLease? sharedLease,
   }) async {
+    if (value.containsKey('backgroundScriptId')) {
+      return _backgroundScriptRequest(value, sharedLease: sharedLease);
+    }
     final identity = readCompatibilityScriptIdentity(value);
     final index = value['messageIndex'];
     final selection = value['selection'];
@@ -905,6 +944,86 @@ class CompatibilitySurface {
     }
   }
 
+  Future<Object?> _backgroundScriptRequest(
+    Map<Object?, Object?> value, {
+    WebHostMessageLease? sharedLease,
+  }) async {
+    final identity = readCompatibilityScriptIdentity(value);
+    final id = value['backgroundScriptId'];
+    final mount = value['backgroundMount'];
+    final method = value['method'];
+    final params = value['params'];
+    final timeout = value['remainingTimeoutMs'];
+    final callback = onBackgroundScriptRequest;
+    if (!_ready ||
+        !_backgroundScriptsActiveWanted ||
+        !isBackgroundScriptsVisible() ||
+        callback == null ||
+        identity == null ||
+        id is! String ||
+        mount is! int ||
+        mount < 1 ||
+        method is! String ||
+        !enabledScriptMethods.contains(method) ||
+        params is! Map ||
+        timeout is! int ||
+        timeout <= 0 ||
+        timeout > 30000 ||
+        identity.sessionId != sessionId ||
+        identity.epoch != epoch ||
+        identity.generation != _generation ||
+        identity.revision != 1 ||
+        !_backgroundDocumentUrl.hasMatch(identity.documentUrl) ||
+        identity.frameId !=
+            'background-${Uri.parse(identity.documentUrl).pathSegments.last}' ||
+        mount <= (_retiredBackgroundMounts[id] ?? 0) ||
+        (sharedLease != null && !sharedLease.isCurrent())) {
+      throw const WebHostException('stale');
+    }
+    final script = backgroundScriptSet?.scripts
+        .where((script) => script.id == id)
+        .firstOrNull;
+    if (script == null) throw const WebHostException('unavailable');
+    final document = (
+      url: identity.documentUrl,
+      leaseId: identity.documentLeaseId,
+    );
+    final bound = _backgroundFrames.putIfAbsent(
+      identity.frameId,
+      () => (scriptId: id, mount: mount, gate: _ScriptFrameGate()),
+    );
+    final gate = bound.gate;
+    if (bound.scriptId != id || bound.mount != mount || !gate.admits(document)) {
+      throw const WebHostException('stale');
+    }
+    if (sharedLease != null) {
+      unawaited(sharedLease.ended.then((failure) {
+        if (failure != null) {
+          _scriptLeases.revoke(identity, CompatibilityScriptRevocation.stale);
+        }
+      }));
+    }
+    try {
+      return await _scriptLeases.run(
+        identity,
+        remainingTimeout: Duration(milliseconds: timeout),
+        isCurrent: () =>
+            _ready &&
+            _backgroundScriptsActiveWanted &&
+            isBackgroundScriptsVisible() &&
+            (sharedLease == null || sharedLease.isCurrent()) &&
+            identical(_backgroundFrames[identity.frameId]?.gate, gate) &&
+            gate.admits(document),
+        dispatch: (lease) {
+          gate.document ??= document;
+          return callback(script, method, _normalizePlatformMap(params), lease);
+        },
+      );
+    } on CompatibilityScriptLeaseRejection catch (error) {
+      throw WebHostException(error.code);
+    }
+  }
+
   static Map<String, Object?> _normalizePlatformMap(Map<Object?, Object?> raw) {
     final result = <String, Object?>{};
     for (final entry in raw.entries) {
@@ -945,15 +1064,20 @@ class CompatibilitySurface {
     required List<Object?> args,
   }) async {
     final projection = _scriptProjection;
-    final gate = _scriptFrames[frameId];
+    final background = _backgroundFrames[frameId];
+    final gate = background?.gate ?? _scriptFrames[frameId];
     final document = (url: documentUrl, leaseId: documentLeaseId);
     if (!_ready ||
         sessionId != this.sessionId ||
         epoch != this.epoch ||
         generation != _generation ||
-        revision != _revision ||
-        projection == null ||
-        !projection.frames.any((frame) => frame.messageId == frameId) ||
+        (background == null
+            ? revision != _revision ||
+                projection == null ||
+                !projection.frames.any((frame) => frame.messageId == frameId)
+            : revision != 1 ||
+                !_backgroundScriptsActiveWanted ||
+                !isBackgroundScriptsVisible()) ||
         gate == null ||
         !gate.admits(document) ||
         eventId.isEmpty ||
@@ -1009,10 +1133,11 @@ class CompatibilitySurface {
       final current = _scriptProjection;
       return accepted &&
           _ready &&
-          identical(_scriptFrames[frameId], gate) &&
+          identical(_backgroundFrames[frameId]?.gate ?? _scriptFrames[frameId], gate) &&
           gate.admits(document) &&
-          current != null &&
-          projection.sameAs(current);
+          (background != null
+              ? _backgroundScriptsActiveWanted
+              : current != null && projection != null && projection.sameAs(current));
     } on WebHostException {
       return false;
     }
@@ -1168,6 +1293,7 @@ class CompatibilitySurface {
     _scriptLeases.revokeAll(CompatibilityScriptRevocation.stale);
     _scriptProjection = null;
     _scriptFrames.clear();
+    _revokeBackgroundFrames();
     _backgroundScriptsActiveWanted = false;
     _retiredBackgroundMounts.clear();
     _clearBackgroundStatuses();

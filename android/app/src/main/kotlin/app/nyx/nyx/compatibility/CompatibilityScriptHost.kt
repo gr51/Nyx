@@ -7,7 +7,7 @@ internal val compatibilityScriptHost = """
     'worldbook.entries','worldbook.settings','worldbook.character','worldbook.get','worldbook.replace',
     'storage.set','storage.remove','storage.clear','storage.reset',
     'state.persist','chat.messages.set','chat.messages.create','chat.messages.delete','chat.messages.rotate','vars.replace',
-    'resource.worldbook.get','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.character',
+    'resource.worldbook.get','resource.worldbook.document','resource.worldbook.replace','resource.worldbook.entries','resource.worldbook.settings','resource.worldbook.character',
     'resource.worldbook.names','resource.worldbook.characterNames','resource.worldbook.chatName','resource.worldbook.globalNames',
     'commands.execute','generation.start','generation.raw','generation.cancel',
     'storage.entries.set','storage.entries.remove','storage.entries.clear','storage.entries.reset',
@@ -68,7 +68,7 @@ internal val compatibilityScriptHost = """
       next = JSON.parse(encoded);
     } catch (_) { return false; }
     scriptState = next; scriptStateRevision = nextRevision;
-    for (const slot of slots.values()) {
+    for (const slot of [...slots.values(), ...backgroundSlots.values()]) {
       if (slot.frame && slot.transportReady && slot.url && slot.frame.contentWindow) {
         scriptPost(slot, {kind: 'state', state: scriptState});
       }
@@ -84,7 +84,7 @@ internal val compatibilityScriptHost = """
     if (scriptNow() >= item.expiresAt) { scriptRevoke(item, 'timeout'); return false; }
     clearTimeout(item.timer); scriptPending.delete(args.requestId);
     nativeForget('script-' + item.requestId);
-    if (stopped || revision !== item.revision || item.slot.frame !== item.frame ||
+    if (stopped || (!item.slot.background && revision !== item.revision) || item.slot.frame !== item.frame ||
         item.slot.url !== item.documentUrl || item.slot.mount !== item.mount) return false;
     scriptPost(item.slot, {kind: 'result', requestId: item.childId, ok: args.ok === true,
       value: args.value, error: args.error});
@@ -93,7 +93,8 @@ internal val compatibilityScriptHost = """
   const scriptMessage = event => {
     if (!scriptsEnabled || stopped) return;
     // 不信任消息体的 id；跨帧伪造只能命中真正的发送者，旧 WindowProxy 永不复用。
-    const slot = Array.from(slots.values()).find(item => item.frame && event.source === item.frame.contentWindow);
+    const slot = [...slots.values(), ...backgroundSlots.values()].find(item =>
+      item.frame && item.frame.isConnected && event.source === item.frame.contentWindow);
     const data = event.data;
     if (!slot || !data || data.marker !== 'nyx-card-v1' || event.origin !== surfaceOrigin ||
         data.sessionId !== initial.sessionId || data.epoch !== initial.epoch ||
@@ -104,6 +105,7 @@ internal val compatibilityScriptHost = """
       return;
     }
     if (!Number.isSafeInteger(slot.mount) || data.mount !== slot.mount) return;
+    if (slot.background && ['height', 'ready', 'diagnostic'].includes(data.kind)) return;
     if (data.kind === 'height') {
       if (!Number.isFinite(data.height) || data.height < 1 || data.height > 32768) return;
       const height = Math.ceil(data.height);
@@ -147,7 +149,8 @@ internal val compatibilityScriptHost = """
     let encoded;
     try {
       encoded = JSON.stringify({sessionId: initial.sessionId, epoch: initial.epoch, generation: initial.generation,
-        id: slot.id, documentUrl: slot.url, revision, mount: slot.mount, requestId, method: data.method, params: data.params});
+        id: slot.id, documentUrl: slot.url, revision: slot.background ? slot.revision : revision,
+        mount: slot.mount, requestId, method: data.method, params: data.params});
       if (encoded.length > 262144 || new TextEncoder().encode(encoded).length > 262144) throw 0;
     } catch (_) { reject('invalid'); return; }
     const expiresAt = now + scriptTimeoutMs;
@@ -156,7 +159,8 @@ internal val compatibilityScriptHost = """
       if (item) scriptRevoke(item, 'timeout');
     }, Math.max(0, expiresAt - scriptNow()));
     scriptPending.set(requestId, {requestId, id: slot.id, slot, frame: slot.frame,
-      documentUrl: slot.url, revision, mount: slot.mount, childId: data.requestId, timer, expiresAt});
+      documentUrl: slot.url, revision: slot.background ? slot.revision : revision,
+      mount: slot.mount, childId: data.requestId, timer, expiresAt});
     try {
       if (initial.nativeTransport === 'web-message') {
         const sent = nativeSend('script.request', JSON.parse(encoded), 'script-' + requestId, reply => {

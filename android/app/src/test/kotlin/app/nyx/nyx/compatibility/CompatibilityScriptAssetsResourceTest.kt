@@ -25,6 +25,9 @@ internal object CompatibilityScriptAssetsResourceTest {
         staticModeDoesNotReceiveScripts()
         malformedManifestsAreRejected()
         revocationsAbortOutstandingBodies()
+        backgroundPolicyFollowsSessionAuthorization()
+        backgroundLibrariesAreScopedAndRevoked()
+        documentBridgeIsAlwaysClassic()
     }
 
     private fun entry() = mapOf(
@@ -202,6 +205,91 @@ internal object CompatibilityScriptAssetsResourceTest {
         check(runCatching { beforeClose.read(ByteArray(8)) }.exceptionOrNull() is IOException)
         check(resources.request(URL).statusCode == 403)
         check(resources.request(ALIAS).statusCode == 403)
+    }
+
+    private fun backgroundPolicyFollowsSessionAuthorization() {
+        val manifest = mapOf(
+            CompatibilityBackgroundScripts.PROTOCOL to 1,
+            CompatibilityBackgroundScripts.REVISION to 1,
+            "backgroundScripts" to listOf(mapOf(
+                "id" to "fake-background",
+                "content" to "export const loaded = true;",
+                "initialData" to emptyMap<String, Any>(),
+            )),
+        )
+        for (authorized in listOf(false, true)) {
+            val resource = resources(input() + manifest + ("externalResourcesEnabled" to authorized))
+            val descriptor = resource.activateBackground().getJSONObject(0)
+            val url = descriptor.getString("documentUrl")
+            for (response in listOf(
+                resource.request(url, destination = "iframe"),
+                resource.request("$url/boot.mjs", destination = "script"),
+                resource.request("$url/source.mjs", destination = "script"),
+            )) {
+                check(response.statusCode == 200)
+                val policy = response.policy()
+                val scripts = policy.split(';').single { it.trim().startsWith("script-src ") }.trim()
+                val connect = policy.split(';').single { it.trim().startsWith("connect-src ") }.trim()
+                check(scripts.split(' ').contains("https:") == authorized)
+                check(connect == if (authorized) "connect-src https:" else "connect-src 'none'")
+                check("worker-src 'none'" in policy && "navigate-to 'none'" in policy)
+                response.data.close()
+            }
+            resource.close()
+        }
+    }
+
+    private fun backgroundLibrariesAreScopedAndRevoked() {
+        val background = CompatibilityBackgroundScripts(mapOf(
+            CompatibilityBackgroundScripts.PROTOCOL to 1,
+            CompatibilityBackgroundScripts.REVISION to 1,
+            "backgroundScripts" to listOf(mapOf(
+                "id" to "fake-background", "content" to "globalThis.fixture = true;",
+                "initialData" to emptyMap<String, Any>(),
+            )),
+        ), scriptsEnabled = true)
+        val origin = "https://background-fixture.invalid"
+        val libraries = mapOf("z" to SOURCE.toByteArray())
+        val url = background.activate(origin, libraries).getJSONObject(0).getString("documentUrl")
+        val document = checkNotNull(background.resolve(url))
+        val libraryUrl = "$url/libraries/z.mjs"
+        check(background.resolve(libraryUrl) === document)
+        check(document.library(libraryUrl)?.contentEquals(SOURCE.toByteArray()) == true)
+        check(background.resolve("$url/libraries/unregistered.mjs") == null)
+        check(libraryUrl in document.csp(false))
+        check("script-src 'unsafe-inline'" !in document.csp(false))
+        val bootstrap = document.bootstrap(origin)
+        check(bootstrap.indexOf("await Promise.all") < bootstrap.lastIndexOf("await import("))
+        check("bridgeScript" !in bootstrap && "window.prompt" !in bootstrap)
+        background.revoke()
+        check(!document.permit.get() && background.resolve(libraryUrl) == null)
+        val nextUrl = background.activate(origin, libraries).getJSONObject(0).getString("documentUrl")
+        check(nextUrl != url && background.resolve(libraryUrl) == null)
+        check(background.resolve("$nextUrl/libraries/z.mjs") != null)
+        background.close()
+        check(background.resolve("$nextUrl/libraries/z.mjs") == null)
+    }
+
+    private fun documentBridgeIsAlwaysClassic() {
+        val bridge = """
+            (() => {
+              const fixture = `
+            importRawCharacter is only a template string
+              `;
+              window.fixture = fixture;
+            })();
+        """.trimIndent()
+        val html = "<html><head><script>window.author = window.fixture;</script></head><body></body></html>"
+        val resource = resources(input() + ("bridgeScript" to bridge) +
+            ("frames" to listOf(mapOf("id" to "fake-frame", "document" to html))))
+        val output = resource.openFrame().data.bufferedReader().use { it.readText() }
+        val author = output.indexOf("<script>window.author")
+        check(author > 0)
+        val prefix = output.substring(0, author)
+        check("importRawCharacter is only a template string" in prefix)
+        check("s.type='module'" !in prefix)
+        check("type='module'" !in prefix)
+        resource.close()
     }
 
     private fun rejects(input: Map<String, Any>, code: String = "invalid_input") {
