@@ -12,8 +12,21 @@ import 'compatibility_script_assets.dart';
 
 const _compatibilityBundle = 'assets/compatibility';
 
-// 字节和 MIT 许可证以 npm 官方固定版本归档为准；别名仅登记摘要相同的完整 ESM 路径。
+// 字节和 MIT 许可证以 npm 官方固定版本归档为准；需打包的条目标注固定构建器。
+// 别名仅登记摘要相同的完整 ESM 路径，不将打包产物冒充 CDN 原始响应。
 const _bundledScripts = [
+  (
+    // 官方 npm lodash 经固定 esbuild 0.25.5 打包；default 导出保留可调用的链式 API。
+    name: 'vendor/lodash-4.18.1.js',
+    version: '4.18.1',
+    size: 73164,
+    sha256: '6b241bbceb019f0139a6a8ef201e8485702de6eb56553d71315a27c81cf9ee0e',
+    license: 'LICENSE.lodash-4.18.1.txt',
+    licenseSize: 1952,
+    licenseSha256:
+        'f71e8ed126b46346494aad5486874cd8f0aafe95092ed67d2e3cb6110f939abc',
+    aliases: <String>[],
+  ),
   (
     name: 'vendor/vue/3.5.13/vue.esm-browser.prod.js',
     version: '3.5.13',
@@ -28,6 +41,18 @@ const _bundledScripts = [
       'https://testingcf.jsdelivr.net/npm/vue@3.5.13/dist/vue.esm-browser.prod.js',
       'https://unpkg.com/vue@3.5.13/dist/vue.esm-browser.prod.js',
     ],
+  ),
+  (
+    // 与上游 JS-Slash-Runner 固定版本一致；esbuild 0.25.5 将 npm index.js 打成浏览器 ESM。
+    name: 'vendor/zod-4.4.3.js',
+    version: '4.4.3',
+    size: 330739,
+    sha256: '253818b07a88cf19fa3eb732379faae025235226c95d604d125e43c8ad0a16d6',
+    license: 'LICENSE.zod-4.4.3.txt',
+    licenseSize: 1072,
+    licenseSha256:
+        '3f1189b28e3866e0d979968d466b78f813f76827cfdca1fbb124cc0a5c8841f8',
+    aliases: <String>[],
   ),
   (
     name: 'vendor/zod-3.24.4.js', // npm: lib/index.mjs
@@ -68,12 +93,11 @@ bool isCompatibilityBundledModule(CompatibilityScriptAsset script) =>
     );
 
 /// 将 ESM 本地别名规范为原始登记地址，供浏览器模块导入按完整 URL 匹配。
-String? compatibilityBundledModuleUrl(
-  CompatibilityAssets assets,
-  String url,
-) {
+String? compatibilityBundledModuleUrl(CompatibilityAssets assets, String url) {
   final script = assets.scriptManifest.find(url);
-  return script != null && isCompatibilityBundledModule(script) ? script.url : null;
+  return script != null && isCompatibilityBundledModule(script)
+      ? script.url
+      : null;
 }
 
 /// 应用自有样式按精确路径登记，第三方脚本使用独立的审核清单。
@@ -108,16 +132,22 @@ Future<CompatibilityScriptManifest> loadCompatibilityBundledScripts({
       );
       if (data.lengthInBytes != script.size ||
           license.lengthInBytes != script.licenseSize ||
-          sha256.convert(data.buffer.asUint8List(
-                data.offsetInBytes,
-                data.lengthInBytes,
-              )).toString() !=
+          sha256
+                  .convert(
+                    data.buffer.asUint8List(
+                      data.offsetInBytes,
+                      data.lengthInBytes,
+                    ),
+                  )
+                  .toString() !=
               script.sha256 ||
           sha256
-                  .convert(license.buffer.asUint8List(
-                    license.offsetInBytes,
-                    license.lengthInBytes,
-                  ))
+                  .convert(
+                    license.buffer.asUint8List(
+                      license.offsetInBytes,
+                      license.lengthInBytes,
+                    ),
+                  )
                   .toString() !=
               script.licenseSha256) {
         continue;

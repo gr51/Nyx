@@ -41,6 +41,10 @@ flutter:
     - assets/stage/nyx_stage_default.jpg
     - assets/compatibility/vendor/vue/3.5.13/vue.esm-browser.prod.js
     - assets/compatibility/vendor/vue/3.5.13/LICENSE
+    - assets/compatibility/vendor/lodash-4.18.1.js
+    - assets/compatibility/vendor/LICENSE.lodash-4.18.1.txt
+    - assets/compatibility/vendor/zod-4.4.3.js
+    - assets/compatibility/vendor/LICENSE.zod-4.4.3.txt
     - assets/compatibility/vendor/zod-3.24.4.js
     - assets/compatibility/vendor/LICENSE.zod-3.24.4.txt
     - assets/compatibility/vendor/js-yaml-5.5.0.js
