@@ -77,6 +77,7 @@ class _ChatMessageEditorState extends State<ChatMessageEditor> {
           decoration: InputDecoration(
             labelText: '消息正文',
             errorText: _error,
+            errorMaxLines: 3,
             counterText: '',
           ),
         ),

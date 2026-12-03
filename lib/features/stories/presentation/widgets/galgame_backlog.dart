@@ -14,12 +14,16 @@ Future<void> showGalgameBacklog(
   useSafeArea: true,
   isScrollControlled: true,
   constraints: const BoxConstraints(maxWidth: 560),
-  builder: (context) => FractionallySizedBox(
-    heightFactor: 0.74,
-    child: _GalgameBacklog(
-      entries: entries,
-      onEdit: onEdit,
-      onMessageActions: onMessageActions,
+  backgroundColor: context.nyx.surface,
+  builder: (context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: FractionallySizedBox(
+      heightFactor: 0.74,
+      child: _GalgameBacklog(
+        entries: entries,
+        onEdit: onEdit,
+        onMessageActions: onMessageActions,
+      ),
     ),
   ),
 );
@@ -63,53 +67,88 @@ class _GalgameBacklog extends StatelessWidget {
           ),
           const Divider(height: 1),
           Expanded(
-            child: ListView.separated(
-              padding: const EdgeInsets.all(16),
-              itemCount: entries.length,
-              separatorBuilder: (context, index) => const Divider(height: 24),
-              itemBuilder: (context, index) {
-                final entry = entries[index];
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: 4,
-                  children: [
-                    Text(
-                      entry.speaker,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: nyx.muted,
+            child: entries.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        '暂无对话记录',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: nyx.muted,
+                        ),
                       ),
                     ),
-                    Text(
-                      entry.text,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: nyx.readingSize,
-                        height: nyx.lineHeight,
-                        fontFamily: nyx.readingFontFamily,
-                      ),
-                    ),
-                    if (index < onMessageActions.length &&
-                        onMessageActions[index] != null)
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          onMessageActions[index]!();
-                        },
-                        icon: const Icon(Icons.more_horiz_rounded),
-                        label: const Text('消息操作'),
-                      ),
-                    if (index < onEdit.length && onEdit[index] != null)
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          onEdit[index]!();
-                        },
-                        icon: const Icon(Icons.edit_outlined),
-                        label: const Text('编辑消息'),
-                      ),
-                  ],
-                );
-              },
-            ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(16),
+                    itemCount: entries.length,
+                    separatorBuilder: (context, index) =>
+                        const Divider(height: 24),
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      final messageAction = index < onMessageActions.length
+                          ? onMessageActions[index]
+                          : null;
+                      final editAction = index < onEdit.length
+                          ? onEdit[index]
+                          : null;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: 6,
+                        children: [
+                          Text(
+                            entry.speaker,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: nyx.muted,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            entry.text,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: nyx.text,
+                              fontSize: nyx.readingSize,
+                              height: nyx.lineHeight,
+                              fontFamily: nyx.readingFontFamily,
+                            ),
+                          ),
+                          if (messageAction != null || editAction != null)
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              children: [
+                                if (messageAction != null)
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      messageAction();
+                                    },
+                                    icon: const Icon(
+                                      Icons.more_horiz_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('消息操作'),
+                                  ),
+                                if (editAction != null)
+                                  TextButton.icon(
+                                    onPressed: () {
+                                      Navigator.pop(context);
+                                      editAction();
+                                    },
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('编辑消息'),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      );
+                    },
+                  ),
           ),
         ],
       ),

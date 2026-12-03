@@ -64,10 +64,14 @@ class ChatSessionActions extends StatelessWidget {
     return PopupMenuButton<String>(
       key: ValueKey('session-actions:${session.id}'),
       tooltip: '对话操作',
-      icon: const Icon(Icons.more_horiz_rounded, size: 20),
+      icon: Icon(
+        Icons.more_horiz_rounded,
+        size: 20,
+        color: colors.onSurfaceVariant,
+      ),
       style: IconButton.styleFrom(
-        minimumSize: const Size(34, 34),
-        fixedSize: const Size(34, 34),
+        minimumSize: const Size(40, 40),
+        fixedSize: const Size(40, 40),
         padding: EdgeInsets.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),

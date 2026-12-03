@@ -1,5 +1,6 @@
 // 为当前会话按精确包摘要启用或停用已安装插件，不安装、不卸载、不改共享插件。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/plugins/domain/extensions/nyx_plugin_extensions.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_capability.dart';
 import 'package:nyx/features/plugins/domain/models/plugin_package.dart';
@@ -141,7 +142,9 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: Text('停用 $name'),
-          content: Text('以下插件依赖它，将一并停用：\n${dependents.join('\n')}'),
+          content: SingleChildScrollView(
+            child: Text('以下插件依赖它，将一并停用：\n${dependents.join('\n')}'),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -158,11 +161,18 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final installed = _installed;
     final enabled = widget.canChange && !_saving;
-    final installedIds = {for (final value in installed ?? const []) value.manifest.id};
+    final installedIds = {
+      for (final value in installed ?? const []) value.manifest.id,
+    };
+    final missingGrants = [
+      for (final grant in widget.grants)
+        if (!installedIds.contains(grant.id)) grant,
+    ];
     return Theme(
-      data: Theme.of(context).copyWith(
+      data: theme.copyWith(
         materialTapTargetSize: MaterialTapTargetSize.padded,
         visualDensity: VisualDensity.standard,
       ),
@@ -171,32 +181,37 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
         body: SafeArea(
           top: false,
           child: ListView(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
-              ChatPluginGenerationSettings(
-                policy: widget.generationPolicy,
-                enabled: widget.canChangeGeneration &&
-                    !_saving &&
-                    widget.generationPolicy != null &&
-                    widget.onGenerationModeChanged != null,
-                onChanged: (mode, {required expected}) async =>
-                    widget.onGenerationModeChanged?.call(
-                      mode,
-                      expected: expected,
-                    ) ??
-                    false,
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ChatPluginGenerationSettings(
+                  policy: widget.generationPolicy,
+                  enabled: widget.canChangeGeneration &&
+                      !_saving &&
+                      widget.generationPolicy != null &&
+                      widget.onGenerationModeChanged != null,
+                  onChanged: (mode, {required expected}) async =>
+                      widget.onGenerationModeChanged?.call(
+                        mode,
+                        expected: expected,
+                      ) ??
+                      false,
+                ),
               ),
+              const SizedBox(height: 16),
               if (_loadFailed)
-                ListTile(
-                  minTileHeight: kMinInteractiveDimension,
-                  title: const Text('未能读取已安装插件'),
-                  trailing: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size.square(kMinInteractiveDimension),
+                NyxNoticeBanner(
+                  message: '未能读取已安装插件',
+                  actions: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size.square(kMinInteractiveDimension),
+                      ),
+                      onPressed: _load,
+                      child: const Text('重试'),
                     ),
-                    onPressed: _load,
-                    child: const Text('重试'),
-                  ),
+                  ],
                 )
               else if (installed == null)
                 const Padding(
@@ -205,32 +220,90 @@ class _ChatPluginsPageState extends State<ChatPluginsPage> {
                 )
               else ...[
                 if (installed.isEmpty && widget.grants.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Text('暂无插件，可在工坊安装'),
-                  ),
-                for (final grant in widget.grants)
-                  if (!installedIds.contains(grant.id))
-                    ListTile(
-                      key: ValueKey('chat-plugin-missing-${grant.id}'),
-                      minTileHeight: kMinInteractiveDimension,
-                      title: const Text('插件已卸载'),
-                      subtitle: Text(grant.id),
-                      trailing: IconButton(
-                        tooltip: '移除授权',
-                        style: IconButton.styleFrom(
-                          minimumSize: const Size.square(kMinInteractiveDimension),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Text(
+                        '暂无插件，可在工坊安装',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                        onPressed: enabled
-                            ? () => _apply([
-                                for (final other in widget.grants)
-                                  if (other.id != grant.id) other,
-                              ])
-                            : null,
-                        icon: const Icon(Icons.link_off_rounded),
                       ),
                     ),
-                for (final value in installed) _tile(value, enabled),
+                  ),
+                if (missingGrants.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '已失效授权',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        for (final (index, grant) in missingGrants.indexed) ...[
+                          if (index > 0) const Divider(height: 1, indent: 16),
+                          ListTile(
+                            key: ValueKey('chat-plugin-missing-${grant.id}'),
+                            minTileHeight: kMinInteractiveDimension,
+                            title: const Text('插件已卸载'),
+                            subtitle: Text(grant.id),
+                            trailing: IconButton(
+                              tooltip: '移除授权',
+                              style: IconButton.styleFrom(
+                                minimumSize: const Size.square(
+                                  kMinInteractiveDimension,
+                                ),
+                              ),
+                              onPressed: enabled
+                                  ? () => _apply([
+                                      for (final other in widget.grants)
+                                        if (other.id != grant.id) other,
+                                    ])
+                                  : null,
+                              icon: const Icon(Icons.link_off_rounded),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (installed.isNotEmpty) const SizedBox(height: 16),
+                ],
+                if (installed.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '已安装插件',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        for (final (index, value) in installed.indexed) ...[
+                          if (index > 0) const Divider(height: 1, indent: 16),
+                          _tile(value, enabled),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ],
           ),

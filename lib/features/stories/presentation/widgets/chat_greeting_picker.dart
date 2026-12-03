@@ -106,66 +106,78 @@ class ChatGreetingPicker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text('选择开场白', style: theme.textTheme.titleMedium),
-                ),
-              ),
-              IconButton(
-                tooltip: '关闭开场白选择',
-                onPressed: () => Navigator.of(context).pop(),
-                constraints: const BoxConstraints.tightFor(
-                  width: 48,
-                  height: 48,
-                ),
-                visualDensity: VisualDensity.standard,
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-        ),
-        Flexible(
-          child: ListView.builder(
-            shrinkWrap: true,
-            padding: const EdgeInsets.only(bottom: 12),
-            itemCount: choices.length,
-            itemBuilder: (context, index) {
-              final selected = index == selectedIndex;
-              final preview = previews[index].isEmpty
-                  ? '无开场白'
-                  : previews[index];
-              return Semantics(
-                selected: selected,
-                inMutuallyExclusiveGroup: true,
-                child: ListTile(
-                  key: ValueKey('chat-greeting-choice:$index'),
-                  title: Text(index == 0 ? '默认开场白' : '替代开场白 $index'),
-                  subtitle: Text(
-                    preview,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      '选择开场白',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
                   ),
-                  isThreeLine: true,
-                  selected: selected,
-                  trailing: selected
-                      ? const ExcludeSemantics(child: Icon(Icons.check_rounded))
-                      : null,
-                  onTap: () => onSelect(index),
                 ),
-              );
-            },
+                IconButton(
+                  tooltip: '关闭开场白选择',
+                  onPressed: () => Navigator.of(context).pop(),
+                  constraints: const BoxConstraints.tightFor(
+                    width: 48,
+                    height: 48,
+                  ),
+                  visualDensity: VisualDensity.standard,
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          Flexible(
+            child: ListView.builder(
+              shrinkWrap: true,
+              padding: const EdgeInsets.only(bottom: 12),
+              itemCount: choices.length,
+              itemBuilder: (context, index) {
+                final selected = index == selectedIndex;
+                final preview = previews[index].isEmpty
+                    ? '无开场白'
+                    : previews[index];
+                return Semantics(
+                  selected: selected,
+                  inMutuallyExclusiveGroup: true,
+                  child: ListTile(
+                    key: ValueKey('chat-greeting-choice:$index'),
+                    title: Text(
+                      index == 0 ? '默认开场白' : '替代开场白 $index',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      preview,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    isThreeLine: true,
+                    selected: selected,
+                    trailing: selected
+                        ? const ExcludeSemantics(child: Icon(Icons.check_rounded))
+                        : null,
+                    onTap: () => onSelect(index),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

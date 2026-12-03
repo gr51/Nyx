@@ -48,6 +48,8 @@ class ChatBatchActionBar extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '已选中 $selectedCount 条消息',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall,
                     ),
                   ),
@@ -80,7 +82,8 @@ class ChatBatchActionBar extends StatelessWidget {
                       key: const Key('chat-batch-delete'),
                       onPressed: enabled ? onDelete : null,
                       style: FilledButton.styleFrom(
-                        foregroundColor: colors.error,
+                        backgroundColor: colors.errorContainer,
+                        foregroundColor: colors.onErrorContainer,
                       ),
                       icon: const Icon(Icons.delete_outline_rounded, size: 17),
                       label: const Text('删除'),

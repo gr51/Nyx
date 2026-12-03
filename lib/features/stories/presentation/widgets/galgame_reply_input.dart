@@ -1,4 +1,4 @@
-// 提供舞台模式的回复输入与语音输入，加载会话期间禁用编辑和提交。
+// 提供自适应窄屏的舞台回复与语音输入，加载会话期间禁用编辑和提交。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/speech_input/presentation/widgets/speech_input_button.dart';
@@ -43,135 +43,154 @@ class GalgameReplyInput extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: nyx.surface.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: nyx.border),
+    final isDark = theme.brightness == Brightness.dark;
+    const buttonSize = 48.0;
+    final buttonStyle = IconButton.styleFrom(
+      fixedSize: const Size.square(buttonSize),
+      minimumSize: const Size.square(buttonSize),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.standard,
+      foregroundColor: colors.onSurfaceVariant,
+      shape: const CircleBorder(),
+    );
+    final leading = onOpenActions == null
+        ? null
+        : IconButton(
+            tooltip: '快捷动作',
+            onPressed: inputEnabled ? onOpenActions : null,
+            padding: EdgeInsets.zero,
+            style: buttonStyle.copyWith(
+              backgroundColor: WidgetStatePropertyAll(
+                colors.surfaceContainerHigh,
+              ),
+              foregroundColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.disabled)
+                    ? colors.onSurfaceVariant.withValues(alpha: 0.55)
+                    : colors.onSurface,
+              ),
+            ),
+            icon: const Icon(Icons.add_rounded, size: 19),
+          );
+    final input =
+        editor ??
+        Semantics(
+          label: '消息',
+          child: TextField(
+            controller: controller,
+            enabled: inputEnabled,
+            focusNode: focusNode,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            minLines: 1,
+            maxLines: 4,
+            onTapOutside: (_) => focusNode.unfocus(),
+            decoration: InputDecoration(
+              hintText: '输入你的台词或动作…',
+              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontSize: 14,
+              ),
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 10,
+              ),
+              isDense: true,
+            ),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontSize: 14,
+              height: 1.45,
+              color: colors.onSurface,
+            ),
+          ),
+        );
+    final trailing = <Widget>[
+      if (onExpand != null)
+        IconButton(
+          tooltip: '展开草稿编辑器',
+          onPressed: inputEnabled ? onExpand : null,
+          padding: EdgeInsets.zero,
+          style: buttonStyle,
+          icon: const Icon(Icons.open_in_full_rounded, size: 18),
+        ),
+      SpeechInputButton(
+        controller: controller,
+        enabled: inputEnabled,
+        size: buttonSize,
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 6, 8, 6),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (onOpenActions != null) ...[
-              IconButton(
-                tooltip: '快捷动作',
-                onPressed: inputEnabled ? onOpenActions : null,
-                constraints: const BoxConstraints.tightFor(
-                  width: 48,
-                  height: 48,
-                ),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size(48, 48),
-                  minimumSize: const Size(48, 48),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: colors.surfaceContainerHigh,
-                  foregroundColor: colors.onSurface,
-                  disabledBackgroundColor: colors.onSurface.withValues(
-                    alpha: 0.08,
-                  ),
-                  disabledForegroundColor: colors.onSurfaceVariant.withValues(
-                    alpha: 0.55,
-                  ),
-                  shape: const CircleBorder(),
-                ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-              ),
-              const SizedBox(width: 4),
-            ],
-            Expanded(
-              child:
-                  editor ??
-                  Semantics(
-                    label: '消息',
-                    child: TextField(
-                      controller: controller,
-                      enabled: inputEnabled,
-                      focusNode: focusNode,
-                      keyboardType: TextInputType.multiline,
-                      textInputAction: TextInputAction.newline,
-                      minLines: 1,
-                      maxLines: 4,
-                      onTapOutside: (_) => focusNode.unfocus(),
-                      decoration: InputDecoration(
-                        hintText: '输入你的台词或动作…',
-                        hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onSurfaceVariant.withValues(
-                            alpha: 0.78,
-                          ),
-                          fontSize: 14,
-                        ),
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 8,
-                        ),
-                        isDense: true,
-                      ),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 14,
-                        height: 1.45,
-                        color: colors.onSurface,
-                      ),
-                    ),
-                  ),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, value, child) => IconButton.filled(
+          tooltip: _canSend ? '发送' : '发送（暂不可用）',
+          onPressed: _canSend && value.text.trim().isNotEmpty ? _submit : null,
+          padding: EdgeInsets.zero,
+          style: buttonStyle.copyWith(
+            foregroundColor: WidgetStateProperty.resolveWith(
+              (states) => states.contains(WidgetState.disabled)
+                  ? colors.onSurface.withValues(alpha: 0.38)
+                  : colors.onPrimary,
             ),
-            if (onExpand != null) ...[
-              const SizedBox(width: 2),
-              TextFieldTapRegion(
-                child: IconButton(
-                  tooltip: '展开草稿编辑器',
-                  onPressed: inputEnabled ? onExpand : null,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 36,
-                    height: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  style: IconButton.styleFrom(
-                    fixedSize: const Size(36, 36),
-                    minimumSize: const Size(36, 36),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: colors.onSurfaceVariant,
-                    shape: const CircleBorder(),
-                  ),
-                  icon: const Icon(Icons.open_in_full_rounded, size: 17),
-                ),
-              ),
-            ],
-            TextFieldTapRegion(
-              child: SpeechInputButton(
-                controller: controller,
-                enabled: inputEnabled,
-              ),
-            ),
-            const SizedBox(width: 4),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: controller,
-              builder: (context, value, child) => IconButton.filled(
-                tooltip: _canSend ? '发送' : '发送（暂不可用）',
-                onPressed: _canSend && value.text.trim().isNotEmpty
-                    ? _submit
-                    : null,
-                constraints: const BoxConstraints.tightFor(
-                  width: 36,
-                  height: 36,
-                ),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  fixedSize: const Size(36, 36),
-                  minimumSize: const Size(36, 36),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: const CircleBorder(),
-                ),
-                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-              ),
+          ),
+          icon: const Icon(Icons.arrow_upward_rounded, size: 19),
+        ),
+      ),
+    ];
+    return TextFieldTapRegion(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: nyx.surface.withValues(alpha: 0.98),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: nyx.border),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 3),
             ),
           ],
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 按实际按钮数量和字号保留至少八个字宽，不挤压窄屏编辑区。
+              final controlsWidth =
+                  (trailing.length + (leading == null ? 0 : 1)) * buttonSize +
+                  (leading == null ? 0 : 4);
+              final stacked =
+                  constraints.maxWidth <
+                  controlsWidth +
+                      MediaQuery.textScalerOf(context).scale(14) * 8;
+              if (stacked) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    input,
+                    Wrap(
+                      alignment: WrapAlignment.end,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [?leading, ...trailing],
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (leading != null) ...[leading, const SizedBox(width: 4)],
+                  Expanded(child: input),
+                  ...trailing,
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

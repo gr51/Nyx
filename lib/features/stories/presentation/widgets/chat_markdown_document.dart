@@ -99,8 +99,9 @@ class ChatMarkdownDocument {
         var start = quote ? prefix + 1 : 0;
         if (quote &&
             start < trimmed.length &&
-            _space(trimmed.codeUnitAt(start)))
+            _space(trimmed.codeUnitAt(start))) {
           start++;
+        }
         paragraph.add(trimmed.substring(start));
       }
       offset += line.length + (index + 1 < lines.length ? 1 : 0);
@@ -128,8 +129,9 @@ class ChatMarkdownDocument {
     while (end < line.length && line.codeUnitAt(end) == marker) {
       end++;
     }
-    if (end - start < 3 || (marker == 96 && line.indexOf('`', end) >= 0))
+    if (end - start < 3 || (marker == 96 && line.indexOf('`', end) >= 0)) {
       return null;
+    }
     return (marker: marker, length: end - start);
   }
 
@@ -137,8 +139,9 @@ class ChatMarkdownDocument {
     final closing = _fence(line);
     if (closing == null ||
         closing.marker != opening.marker ||
-        closing.length < opening.length)
+        closing.length < opening.length) {
       return false;
+    }
     return line.substring(_prefix(line) + closing.length).trim().isEmpty;
   }
 
@@ -158,8 +161,9 @@ class ChatMarkdownDocument {
       }
       if (end == start ||
           end >= line.length ||
-          (line.codeUnitAt(end) != 46 && line.codeUnitAt(end) != 41))
+          (line.codeUnitAt(end) != 46 && line.codeUnitAt(end) != 41)) {
         return null;
+      }
       end++;
     }
     if (end >= line.length || !_space(line.codeUnitAt(end))) return null;
@@ -262,7 +266,7 @@ class _InlineParser {
     ) {
       var cursor = start;
       void plain(int finish) {
-        if (finish > cursor)
+        if (finish > cursor) {
           runs.add(
             ChatMarkdownRun(
               text.substring(cursor, finish),
@@ -270,6 +274,7 @@ class _InlineParser {
               italic: italic,
             ),
           );
+        }
       }
 
       for (var index = first; index < last; index++) {

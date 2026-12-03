@@ -45,7 +45,10 @@ class _ChatWorldbookSettingsDialogState
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('会话世界书设置'),
-    content: SingleChildScrollView(
+    scrollable: true,
+    actionsOverflowButtonSpacing: 8,
+    content: SizedBox(
+      width: 420,
       child: Form(
         key: _form,
         child: AbsorbPointer(

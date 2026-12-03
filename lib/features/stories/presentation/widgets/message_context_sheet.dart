@@ -149,32 +149,36 @@ class MessageContextSheet extends StatelessWidget {
           ),
         ];
 
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
     return SafeArea(
       top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (preview != null && preview!.trim().isNotEmpty) ...[
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: nyx.border.withValues(alpha: 0.75),
-                    width: 0.8,
-                  ),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 80),
-                    child: SingleChildScrollView(
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (preview != null && preview!.trim().isNotEmpty) ...[
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: nyx.border.withValues(alpha: 0.75),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       child: Text(
                         preview!,
                         maxLines: 3,
@@ -186,10 +190,8 @@ class MessageContextSheet extends StatelessWidget {
                       ),
                     ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
+                  const SizedBox(height: 14),
+                ],
             LayoutBuilder(
               builder: (context, constraints) {
                 final textScale = MediaQuery.textScalerOf(context).scale(1);
@@ -218,6 +220,8 @@ class MessageContextSheet extends StatelessWidget {
           ],
         ),
       ),
+    ),
+    ),
     );
   }
 }

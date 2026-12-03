@@ -1,6 +1,6 @@
 // 使用分段模式切换与滑块调节当前会话采样参数，不修改共享预设。
 import 'package:material_ui/material_ui.dart';
-import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/domain/models/sampling_parameters.dart';
 
 import '../../domain/models/chat_sampling_overrides.dart';
@@ -134,8 +134,8 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
       ChatSamplingField.minP when value < 0 || value > 1 => '范围应在 0 到 1 之间',
       ChatSamplingField.repetitionPenalty when value < 0 || value > 3 =>
         '范围应在 0 到 3 之间',
-      ChatSamplingField.frequencyPenalty ||
-      ChatSamplingField.presencePenalty when value < -2 || value > 2 =>
+      ChatSamplingField.frequencyPenalty || ChatSamplingField.presencePenalty
+          when value < -2 || value > 2 =>
         '范围应在 -2 到 2 之间',
       _ => null,
     };
@@ -191,6 +191,41 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
     if (saved) Navigator.pop(context);
   }
 
+  Widget _buildActions(bool editable) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_failed)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: NyxNoticeBanner(
+            message: '未保存或设置已变化，请重试。',
+            actions: [
+              TextButton(
+                onPressed: editable && _draft.value != null ? _apply : null,
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+        ),
+      OverflowBar(
+        spacing: 12,
+        overflowSpacing: 8,
+        alignment: MainAxisAlignment.end,
+        children: [
+          OutlinedButton(
+            onPressed: editable ? _reset : null,
+            child: const Text('恢复沿用'),
+          ),
+          FilledButton(
+            onPressed: editable && _draft.value != null ? _apply : null,
+            child: const Text('应用'),
+          ),
+        ],
+      ),
+    ],
+  );
+
   @override
   void dispose() {
     _draft.dispose();
@@ -202,9 +237,6 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final nyx = context.nyx;
     final editable = widget.canApply && !_saving;
 
     return PopScope(
@@ -213,101 +245,73 @@ class _ChatSamplingPageState extends State<ChatSamplingPage> {
         listenable: _draft,
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('会话采样')),
-          body: Column(
-            children: [
-              Expanded(
-                child: FocusTraversalGroup(
-                  policy: WidgetOrderTraversalPolicy(),
-                  // 参数卡片始终挂载，Tab 可遍历屏幕外的控件。
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final field in ChatSamplingField.values) ...[
-                          _SamplingFieldCard(
-                            label: _fieldLabel(field),
-                            mode: _draft.modes[field]!,
-                            modeSegments: _modeSegments[field]!,
-                            editable: editable,
-                            sliderValue: _sliderValue(field),
-                            sliderSpec: _sliderSpec(field),
-                            formatSliderValue: (value) =>
-                                _formatValue(field, value),
-                            controller: _controllers[field]!,
-                            errorText: _fieldError(field),
-                            isInt: field.isInteger,
-                            multiline: field == ChatSamplingField.stop,
-                            onModeChanged: (mode) => _selectMode(field, mode),
-                            onSliderChanged: (v) => _slideValue(field, v),
-                            onTextChanged: (v) => _draft.edit(field, v),
-                            onKeyboardStep: (direction) {
-                              final spec = _sliderSpec(field);
-                              if (spec == null) return;
-                              final (min, max, divisions, _) = spec;
-                              final step = (max - min) / divisions;
-                              final next = (_sliderValue(field) + step * direction)
-                                  .clamp(min, max)
-                                  .toDouble();
-                              _slideValue(field, next);
-                            },
+          body: SafeArea(
+            top: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final scrollActions =
+                    constraints.maxHeight <
+                    280 * MediaQuery.textScalerOf(context).scale(14) / 14;
+                return Column(
+                  children: [
+                    Expanded(
+                      child: FocusTraversalGroup(
+                        policy: WidgetOrderTraversalPolicy(),
+                        // 保持参数挂载；高度不足时提交区也随表单滚动。
+                        child: SingleChildScrollView(
+                          keyboardDismissBehavior:
+                              ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final field in ChatSamplingField.values) ...[
+                                _SamplingFieldCard(
+                                  label: _fieldLabel(field),
+                                  mode: _draft.modes[field]!,
+                                  modeSegments: _modeSegments[field]!,
+                                  editable: editable,
+                                  sliderValue: _sliderValue(field),
+                                  sliderSpec: _sliderSpec(field),
+                                  formatSliderValue: (value) =>
+                                      _formatValue(field, value),
+                                  controller: _controllers[field]!,
+                                  errorText: _fieldError(field),
+                                  isInt: field.isInteger,
+                                  multiline: field == ChatSamplingField.stop,
+                                  onModeChanged: (mode) =>
+                                      _selectMode(field, mode),
+                                  onSliderChanged: (v) => _slideValue(field, v),
+                                  onTextChanged: (v) => _draft.edit(field, v),
+                                  onKeyboardStep: (direction) {
+                                    final spec = _sliderSpec(field);
+                                    if (spec == null) return;
+                                    final (min, max, divisions, _) = spec;
+                                    final step = (max - min) / divisions;
+                                    final next =
+                                        (_sliderValue(field) + step * direction)
+                                            .clamp(min, max)
+                                            .toDouble();
+                                    _slideValue(field, next);
+                                  },
+                                ),
+                                const SizedBox(height: 12),
+                              ],
+                              if (scrollActions) _buildActions(editable),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: nyx.surface,
-                  border: Border(top: BorderSide(color: nyx.border)),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_failed)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Semantics(
-                              liveRegion: true,
-                              child: Text(
-                                '未保存或设置已变化，请重试。',
-                                style: TextStyle(color: colors.error),
-                              ),
-                            ),
-                          ),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: OutlinedButton(
-                                onPressed: editable ? _reset : null,
-                                child: const Text('恢复沿用'),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: FilledButton(
-                                onPressed: editable && _draft.value != null
-                                    ? _apply
-                                    : null,
-                                child: const Text('应用'),
-                              ),
-                            ),
-                          ],
                         ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-              ),
-            ],
+                    if (!scrollActions)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                        child: _buildActions(editable),
+                      ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -339,7 +343,8 @@ class _SamplingFieldCard extends StatelessWidget {
   final List<ButtonSegment<ChatSamplingMode>> modeSegments;
   final bool editable;
   final double sliderValue;
-  final (double min, double max, int divisions, double defaultValue)? sliderSpec;
+  final (double min, double max, int divisions, double defaultValue)?
+  sliderSpec;
   final String Function(double) formatSliderValue;
   final TextEditingController controller;
   final String? errorText;
@@ -372,24 +377,39 @@ class _SamplingFieldCard extends StatelessWidget {
             Text(
               statusLabel,
               style: theme.textTheme.labelMedium?.copyWith(
+                color: mode == ChatSamplingMode.value
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w600,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            SegmentedButton<ChatSamplingMode>(
-              showSelectedIcon: false,
-              segments: modeSegments,
-              selected: {mode},
-              onSelectionChanged: editable
-                  ? (selection) {
-                      if (selection.isNotEmpty) onModeChanged(selection.first);
-                    }
-                  : null,
-              style: const ButtonStyle(
-                minimumSize: WidgetStatePropertyAll(Size(48, 48)),
-                visualDensity: VisualDensity.standard,
-                tapTargetSize: MaterialTapTargetSize.padded,
-              ),
+            LayoutBuilder(
+              builder: (context, constraints) =>
+                  SegmentedButton<ChatSamplingMode>(
+                    direction:
+                        constraints.maxWidth <
+                            280 *
+                                MediaQuery.textScalerOf(context).scale(14) /
+                                14
+                        ? Axis.vertical
+                        : Axis.horizontal,
+                    showSelectedIcon: false,
+                    segments: modeSegments,
+                    selected: {mode},
+                    onSelectionChanged: editable
+                        ? (selection) {
+                            if (selection.isNotEmpty) {
+                              onModeChanged(selection.first);
+                            }
+                          }
+                        : null,
+                    style: const ButtonStyle(
+                      minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+                      visualDensity: VisualDensity.standard,
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
+                  ),
             ),
             if (mode == ChatSamplingMode.value && spec == null)
               Semantics(
@@ -409,6 +429,7 @@ class _SamplingFieldCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     errorText: errorText,
+                    errorMaxLines: 6,
                   ),
                 ),
               ),
@@ -422,12 +443,16 @@ class _SamplingFieldCard extends StatelessWidget {
                 semanticFormatterCallback: formatSliderValue,
                 onChanged: editable ? onSliderChanged : null,
               ),
-              Row(
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   Semantics(
                     label: '$label，当前值',
                     child: SizedBox(
-                      width: 84,
+                      width:
+                          140 * MediaQuery.textScalerOf(context).scale(14) / 14,
                       child: TextField(
                         controller: controller,
                         enabled: editable,
@@ -449,33 +474,41 @@ class _SamplingFieldCard extends StatelessWidget {
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          errorText: errorText,
+                          error: errorText == null
+                              ? null
+                              : const SizedBox.shrink(),
                         ),
                       ),
                     ),
                   ),
-                  if (mode == ChatSamplingMode.value)
-                    const SizedBox(width: 8),
-                  if (mode == ChatSamplingMode.value) ...[
-                    IconButton(
-                      tooltip: '$label 减小',
-                      onPressed: editable && sliderValue > spec.$1
-                          ? () => onKeyboardStep(-1)
-                          : null,
-                      onLongPress: editable ? () => onKeyboardStep(-1) : null,
-                      icon: const Icon(Icons.remove_rounded),
-                    ),
-                    IconButton(
-                      tooltip: '$label 增大',
-                      onPressed: editable && sliderValue < spec.$2
-                          ? () => onKeyboardStep(1)
-                          : null,
-                      onLongPress: editable ? () => onKeyboardStep(1) : null,
-                      icon: const Icon(Icons.add_rounded),
-                    ),
-                  ],
+                  IconButton(
+                    tooltip: '$label 减小',
+                    onPressed: editable && sliderValue > spec.$1
+                        ? () => onKeyboardStep(-1)
+                        : null,
+                    onLongPress: editable ? () => onKeyboardStep(-1) : null,
+                    icon: const Icon(Icons.remove_rounded),
+                  ),
+                  IconButton(
+                    tooltip: '$label 增大',
+                    onPressed: editable && sliderValue < spec.$2
+                        ? () => onKeyboardStep(1)
+                        : null,
+                    onLongPress: editable ? () => onKeyboardStep(1) : null,
+                    icon: const Icon(Icons.add_rounded),
+                  ),
                 ],
               ),
+              if (errorText != null)
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    errorText!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
             ],
           ],
         ),

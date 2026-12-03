@@ -51,7 +51,7 @@ class ChatPageHeaderSection extends StatelessWidget {
           ? '群聊 · ${group!.members.length} 人 · '
                 '${groupSpeakerName ?? '待选择发言者'}'
           : hasCharacter
-          ? '角色对话'
+          ? null
           : '未选择角色',
       portrait: !hasCharacter
           ? null

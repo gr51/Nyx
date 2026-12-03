@@ -90,109 +90,168 @@ class _ChatPromptPreviewSheetState extends State<ChatPromptPreviewSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: MediaQuery.sizeOf(context).height * 0.82,
-    child: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 8, 8),
-          child: Row(
-            children: [
-              Expanded(
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.82,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '当前提示词预览',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭预览',
+                    onPressed: () => Navigator.pop(context),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.all(20),
+                children: [
+                  Text(
+                    '只读估算，未发送，不影响当前草稿与会话状态。',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_stale)
+                    Text(
+                      '会话、草稿或资源已变化，请重新打开预览。',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    )
+                  else if (_loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_failed)
+                    Text(
+                      '无法装配预览，请检查会话资源后重新打开。',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: colors.error,
+                      ),
+                    )
+                  else if (_preview case final preview?) ...[
+                    if (preview.isRetry)
+                      Text(
+                        '沿用原回合固定的资源修订。',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    if (preview.estimatedTokens case final tokens?)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          preview.contextTokens != null
+                              ? '词元：≈$tokens / ${preview.contextTokens}'
+                                    '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
+                                    '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
+                              : '词元：≈$tokens',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: preview.budgetExceeded
+                                ? colors.error
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (preview.contentTokens case final content?
+                        when preview.contentTokensExact)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '正文词元：$content',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    if (preview.budgetExceeded)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '提示词与当前消息超出请求预算，请精简设定或消息。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.error,
+                          ),
+                        ),
+                      ),
+                    if (preview.omitted)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '内容较长，仅显示部分；复制也仅包含已显示文本。',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    for (final (index, message) in preview.messages.indexed) ...[
+                      const Divider(height: 24),
+                      Text(
+                        '${index + 1} · ${message.role.value}',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(message.content),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+            if (_copyFailed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                 child: Text(
-                  '当前提示词预览',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  '复制失败，请重试。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.error,
+                  ),
                 ),
               ),
-              IconButton(
-                tooltip: '关闭预览',
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('copy-prompt-request-text'),
+                  onPressed: _preview == null || _stale ? null : _copy,
+                  icon: const Icon(Icons.copy_rounded),
+                  label: Text(
+                    _preview?.omitted == true ? '复制已显示请求文本' : '复制请求文本',
+                  ),
+                ),
               ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              const Text('只读估算，未发送。随机结果与实际请求可能不同。'),
-              const SizedBox(height: 8),
-              const Text('不检查连接、不执行路由或插件；不改变草稿、会话时序或资源选择。'),
-              const SizedBox(height: 12),
-              if (_stale)
-                const Text('会话、草稿或资源已变化，请重新打开预览。')
-              else if (_loading)
-                const Center(child: CircularProgressIndicator())
-              else if (_failed)
-                const Text('无法装配预览，请检查会话资源后重新打开。')
-              else if (_preview case final preview?) ...[
-                if (preview.isRetry) const Text('沿用原回合固定的资源修订。'),
-                if (preview.estimatedTokens case final tokens?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      preview.contextTokens != null
-                          ? '词元：≈$tokens / ${preview.contextTokens}'
-                                '${preview.droppedHistoryMessages > 0 ? ' · 已裁剪 ${preview.droppedHistoryMessages} 条历史' : ''}'
-                                '${preview.droppedExampleBlocks > 0 ? ' · 已裁剪 ${preview.droppedExampleBlocks} 段示例' : ''}'
-                          : '词元：≈$tokens',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: preview.budgetExceeded
-                            ? Theme.of(context).colorScheme.error
-                            : Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                if (preview.contentTokens case final content?
-                    when preview.contentTokensExact)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '正文词元：$content',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                if (preview.budgetExceeded)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      '提示词与当前消息超出请求预算，请精简设定或消息。',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
-                    ),
-                  ),
-                if (preview.omitted) const Text('内容较长，仅显示部分；复制也仅包含已显示文本。'),
-                for (final (index, message) in preview.messages.indexed) ...[
-                  const Divider(height: 24),
-                  Text(
-                    '${index + 1} · ${message.role.value}',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Text(message.content),
-                ],
-              ],
-            ],
-          ),
-        ),
-        if (_copyFailed) const Text('复制失败，请重试。'),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              key: const Key('copy-prompt-request-text'),
-              onPressed: _preview == null || _stale ? null : _copy,
-              icon: const Icon(Icons.copy_rounded),
-              label: Text(_preview?.omitted == true ? '复制已显示请求文本' : '复制请求文本'),
             ),
-          ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

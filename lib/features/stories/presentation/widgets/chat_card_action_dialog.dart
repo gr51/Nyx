@@ -46,12 +46,16 @@ class _CardReplyDialogState extends State<_CardReplyDialog> {
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('卡片回复'),
     scrollable: true,
-    content: TextField(
-      controller: _reply,
-      minLines: 2,
-      maxLines: 6,
-      maxLength: compatibilityReplyTextLimit,
-      decoration: const InputDecoration(labelText: '发给角色', counterText: ''),
+    content: SizedBox(
+      width: 420,
+      child: TextField(
+        controller: _reply,
+        keyboardType: TextInputType.multiline,
+        minLines: 2,
+        maxLines: 6,
+        maxLength: compatibilityReplyTextLimit,
+        decoration: const InputDecoration(labelText: '发给角色', counterText: ''),
+      ),
     ),
     actions: [
       TextButton(

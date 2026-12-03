@@ -14,7 +14,7 @@ class ChatHeader extends StatelessWidget {
     required this.title,
     required this.onOpenHistory,
     required this.onOpenSessionContext,
-    this.subtitle = '未选择角色',
+    this.subtitle,
     this.portrait,
     this.progress,
     this.diagnosticCount = 0,
@@ -22,7 +22,9 @@ class ChatHeader extends StatelessWidget {
   });
 
   final String title;
-  final String subtitle;
+
+  /// 为空时不渲染副标题，避免常态占一行空白。
+  final String? subtitle;
   final Widget? portrait;
   final double? progress;
   final int diagnosticCount;
@@ -54,7 +56,7 @@ class ChatHeader extends StatelessWidget {
         children: [
           SafeArea(
             bottom: false,
-            minimum: const EdgeInsets.fromLTRB(14, 4, 14, 8),
+            minimum: const EdgeInsets.fromLTRB(8, 4, 8, 6),
             child: Row(
               children: [
                 _HeaderButton(
@@ -63,12 +65,12 @@ class ChatHeader extends StatelessWidget {
                   onPressed: onOpenHistory,
                 ),
                 if (portrait case final image?) ...[
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   image,
                 ],
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: portrait != null
@@ -89,24 +91,39 @@ class ChatHeader extends StatelessWidget {
                             ),
                           ),
                         ),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            fontSize: 11.5,
-                            color: colors.onSurfaceVariant,
+                        if (subtitle case final value? when value.isNotEmpty)
+                          Text(
+                            value,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontSize: 11.5,
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
                 ),
-                const PluginSlotHost(slot: PluginSlotId.chatAppBarActions),
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: (MediaQuery.sizeOf(context).width * 0.28).clamp(
+                      48.0,
+                      144.0,
+                    ),
+                  ),
+                  child: const SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: PluginSlotHost(
+                      slot: PluginSlotId.chatAppBarActions,
+                    ),
+                  ),
+                ),
                 if (diagnosticCount > 0 && onShowDiagnostics != null)
                   _HeaderButton(
                     tooltip: '查看 NyxCard 的 $diagnosticCount 项诊断',
                     icon: Icons.warning_amber_rounded,
+                    color: colors.error,
                     onPressed: onShowDiagnostics!,
                   ),
                 _HeaderButton(
@@ -153,21 +170,27 @@ class _HeaderButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
+    this.color,
   });
 
   final String tooltip;
   final IconData icon;
   final VoidCallback onPressed;
+  final Color? color;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-    padding: EdgeInsets.zero,
-    style: IconButton.styleFrom(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
-    ),
-    icon: Icon(icon, size: 20),
-  );
+  Widget build(BuildContext context) {
+    final foreground = color ?? Theme.of(context).colorScheme.onSurface;
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        foregroundColor: foreground,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(11)),
+      ),
+      icon: Icon(icon, size: 20, color: foreground),
+    );
+  }
 }

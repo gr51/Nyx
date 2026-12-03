@@ -1,5 +1,6 @@
 // 编辑并显式应用会话角色提示覆盖，保存失败时保留独立草稿。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/library/domain/models/character_card.dart';
 
 import '../../domain/models/chat_character_overrides.dart';
@@ -30,7 +31,9 @@ class _ChatCharacterOverridesPageState
   late final _draft = ChatCharacterOverridesViewModel(widget.initial);
   late final _controllers = {
     for (final field in ChatCharacterField.values)
-      field: TextEditingController(text: _draft.field(field) ?? _inherited(field)),
+      field: TextEditingController(
+        text: _draft.field(field) ?? _inherited(field),
+      ),
   };
   bool _saving = false;
   bool _failed = false;
@@ -89,21 +92,20 @@ class _ChatCharacterOverridesPageState
               minTileHeight: kMinInteractiveDimension,
               visualDensity: VisualDensity.standard,
               title: Text('覆盖$label'),
-              subtitle: Text(switch (value) {
-                null => '沿用角色卡',
-                '' => '仅清空此会话的$label',
-                _ => '仅覆盖此会话的$label',
-              }),
+              subtitle: switch (value) {
+                null => const Text('沿用角色卡'),
+                '' => const Text('清空此字段'),
+                _ => null,
+              },
               value: value != null,
               onChanged: editable
-                  ? (enabled) => _draft.setField(
-                      field,
-                      enabled ? controller.text : null,
-                    )
+                  ? (enabled) =>
+                        _draft.setField(field, enabled ? controller.text : null)
                   : null,
             ),
             if (value != null) ...[
               const SizedBox(height: 6),
+              NyxFieldLabel(label),
               TextField(
                 controller: controller,
                 minLines: 2,
@@ -113,8 +115,8 @@ class _ChatCharacterOverridesPageState
                 onChanged: (text) => _draft.setField(field, text),
                 decoration: InputDecoration(
                   isDense: false,
-                  labelText: label,
                   hintText: '留空表示清空此字段',
+                  hintMaxLines: 3,
                   counterText: '',
                 ),
               ),
@@ -134,42 +136,47 @@ class _ChatCharacterOverridesPageState
         listenable: _draft,
         builder: (context, _) => Scaffold(
           appBar: AppBar(title: const Text('角色提示词')),
-          body: ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              for (final field in ChatCharacterField.values) ...[
-                _buildField(field, editable: editable),
-                const SizedBox(height: 12),
-              ],
-              if (!_draft.value.isValid)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    '内容过长或包含空字符',
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+          body: SafeArea(
+            top: false,
+            child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.all(20),
+              children: [
+                for (final field in ChatCharacterField.values) ...[
+                  _buildField(field, editable: editable),
+                  const SizedBox(height: 12),
+                ],
+                if (!_draft.value.isValid)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: NyxNoticeBanner(message: '内容过长或包含空字符'),
                   ),
-                ),
-              if (_failed)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      '未保存或设置已变化，请重试。',
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                if (_failed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: NyxNoticeBanner(
+                      message: '未保存或设置已变化，请重试。',
+                      actions: [
+                        TextButton(
+                          onPressed: editable && _draft.value.isValid
+                              ? _apply
+                              : null,
+                          child: const Text('重试'),
+                        ),
+                      ],
                     ),
                   ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.square(kMinInteractiveDimension),
+                    visualDensity: VisualDensity.standard,
+                  ),
+                  onPressed: editable && _draft.value.isValid ? _apply : null,
+                  child: const Text('应用到此会话'),
                 ),
-              const SizedBox(height: 16),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.square(kMinInteractiveDimension),
-                  visualDensity: VisualDensity.standard,
-                ),
-                onPressed: editable && _draft.value.isValid ? _apply : null,
-                child: const Text('应用到此会话'),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

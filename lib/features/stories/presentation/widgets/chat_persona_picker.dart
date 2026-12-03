@@ -29,64 +29,99 @@ class ChatPersonaPicker extends StatelessWidget {
     // A choice that has since been deleted behaves as following the default.
     final chosen = library.find(selectedId)?.id;
     const check = Icon(Icons.check_rounded, semanticLabel: '当前选择');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-          child: Text('本会话的人设', style: theme.textTheme.titleMedium),
-        ),
-        if (unavailable)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-            child: Text(
-              '人设无法读取。到工坊检查人设后重试。',
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-          )
-        else
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.only(bottom: 16),
-              children: [
-                ListTile(
-                  key: const Key('chat-persona-use-default'),
-                  leading: const SizedBox(
-                    width: 40,
-                    child: Icon(Icons.person_outline_rounded),
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '本会话的人设',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
                   ),
-                  title: const Text('沿用默认'),
-                  subtitle: Text(library.defaultPersona?.name ?? '未设默认人设'),
-                  selected: chosen == null,
-                  trailing: chosen == null ? check : null,
-                  onTap: () => onSelect(null),
+                  IconButton(
+                    tooltip: '关闭人设选择',
+                    onPressed: () => Navigator.of(context).pop(),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 48,
+                      height: 48,
+                    ),
+                    visualDensity: VisualDensity.standard,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+            if (unavailable)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Text(
+                  '人设无法读取。到工坊检查人设后重试。',
+                  style: TextStyle(color: theme.colorScheme.error),
                 ),
-                for (final persona in library.personas)
-                  ListTile(
-                    leading: PersonaAvatar(name: persona.name),
-                    title: Text(
-                      persona.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.only(bottom: 16),
+                  children: [
+                    ListTile(
+                      key: const Key('chat-persona-use-default'),
+                      leading: const SizedBox(
+                        width: 40,
+                        child: Icon(Icons.person_outline_rounded),
+                      ),
+                      title: const Text('沿用默认'),
+                      subtitle: Text(
+                        library.defaultPersona?.name ?? '未设默认人设',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      selected: chosen == null,
+                      trailing: chosen == null ? check : null,
+                      onTap: () => onSelect(null),
                     ),
-                    selected: persona.id == chosen,
-                    trailing: persona.id == chosen ? check : null,
-                    onTap: () => onSelect(persona.id),
-                  ),
-                if (library.personas.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                    child: Text(
-                      '到工坊的“人设”新建后，可在这里选用。',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
+                    for (final persona in library.personas)
+                      ListTile(
+                        leading: PersonaAvatar(name: persona.name),
+                        title: Text(
+                          persona.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        selected: persona.id == chosen,
+                        trailing: persona.id == chosen ? check : null,
+                        onTap: () => onSelect(persona.id),
+                      ),
+                    if (library.personas.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                        child: Text(
+                          '到工坊的“人设”新建后，可在这里选用。',
+                          style: theme.textTheme.bodySmall,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -9,6 +9,7 @@ import 'package:nyx/features/library/domain/repositories/character_repository.da
 import 'package:nyx/features/library/domain/services/character_expression_marker.dart';
 import 'package:nyx/features/personas/presentation/widgets/persona_avatar.dart';
 
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/domain/models/macro_context.dart';
@@ -418,10 +419,12 @@ class ChatDialogueMessage extends StatelessWidget {
                         size: 14,
                         color: nyx.accent,
                       ),
-                      Text(
-                        '已选中',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: nyx.text,
+                      Flexible(
+                        child: Text(
+                          '已选中',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: nyx.text,
+                          ),
                         ),
                       ),
                     ],
@@ -532,12 +535,7 @@ class ChatDialogueMessage extends StatelessWidget {
     final controls = replyControls;
     final pager = controls == null
         ? null
-        : GalgameReplyPager(
-            index: controls.index,
-            total: controls.total,
-            onPrevious: controls.previous,
-            onNext: controls.next,
-          );
+        : _MessageReplyPager(controls: controls);
     final quickActions =
         (!searching &&
             !isHidden &&
@@ -629,7 +627,7 @@ class ChatDialogueMessage extends StatelessWidget {
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        _speaker(theme, nyx),
+                        Flexible(child: _speaker(theme, nyx)),
                       ],
                     ),
                     interactiveContent,
@@ -789,6 +787,7 @@ class ChatDialogueMessage extends StatelessWidget {
                           quickActions != null ||
                           stopSpeaking != null)
                         Wrap(
+                          alignment: atEnd ? WrapAlignment.end : WrapAlignment.start,
                           spacing: 6,
                           runSpacing: 4,
                           crossAxisAlignment: WrapCrossAlignment.center,
@@ -829,6 +828,52 @@ class ChatDialogueMessage extends StatelessWidget {
       color: nyx.muted,
       fontWeight: FontWeight.w600,
     ),
+  );
+}
+
+// 分页可在气泡实际宽度内换行，不缩小触控区或挤压备选计数。
+class _MessageReplyPager extends StatelessWidget {
+  const _MessageReplyPager({required this.controls});
+
+  final ChatReplyControls controls;
+
+  void _step(VoidCallback? callback) {
+    if (callback == null) return;
+    HapticFeedback.selectionClick();
+    callback();
+  }
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.center,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    runSpacing: 4,
+    children: [
+      IconButton(
+        tooltip: '上一个备选回复',
+        onPressed: controls.previous == null
+            ? null
+            : () => _step(controls.previous),
+        icon: const Icon(Icons.chevron_left_rounded),
+      ),
+      Semantics(
+        label: '备选回复',
+        value: '第 ${controls.index + 1} 条，共 ${controls.total} 条',
+        excludeSemantics: true,
+        child: Text(
+          '${controls.index + 1} / ${controls.total}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: '下一个备选回复',
+        onPressed: controls.next == null ? null : () => _step(controls.next),
+        icon: const Icon(Icons.chevron_right_rounded),
+      ),
+    ],
   );
 }
 

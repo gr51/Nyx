@@ -122,13 +122,25 @@ class _StatRow extends StatelessWidget {
           spacing: 12,
           children: [
             Icon(icon, size: 20, color: nyx.muted),
-            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-            Text(
-              value,
-              style: theme.textTheme.titleMedium?.copyWith(
-                color: nyx.accent,
-                fontWeight: FontWeight.w600,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: nyx.accent,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ],

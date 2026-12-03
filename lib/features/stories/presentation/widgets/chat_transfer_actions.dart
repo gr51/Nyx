@@ -74,48 +74,55 @@ class ChatTransferActions extends StatelessWidget {
           PopupMenuItem(value: 'plugin:$index', child: Text(item.label)),
       ],
       child: asDrawerTile
-          ? Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.folder_zip_outlined,
-                    size: 20,
-                    color: enabled ? nyx.muted : theme.disabledColor,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '聊天文件',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: enabled ? nyx.text : theme.disabledColor,
-                          ),
-                        ),
-                        Text(
-                          '导入或导出对话记录',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+          ? ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 10, 10, 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.folder_zip_outlined,
+                      size: 20,
+                      color: enabled ? nyx.muted : theme.disabledColor,
                     ),
-                  ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: enabled
-                        ? nyx.muted.withValues(alpha: 0.72)
-                        : theme.disabledColor,
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '聊天文件',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: enabled ? nyx.text : theme.disabledColor,
+                            ),
+                          ),
+                          Text(
+                            '导入或导出对话记录',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: enabled
+                          ? nyx.muted.withValues(alpha: 0.72)
+                          : theme.disabledColor,
+                    ),
+                  ],
+                ),
               ),
             )
-          : SizedBox(
-              height: 40,
+          : ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: Row(
@@ -188,6 +195,7 @@ Future<bool> confirmReadableExport(BuildContext context) async =>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('导出对话原文'),
+        scrollable: true,
         content: const Text('导出可见或折叠的正文，不包含隐藏、删除消息、草稿和提示词配置。'),
         actions: [
           TextButton(
@@ -208,6 +216,7 @@ Future<bool> confirmJsonlExport(BuildContext context) async =>
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('导出聊天 JSONL'),
+        scrollable: true,
         content: const Text('仅导出可见或折叠的开场与完整问答原文。隐藏、删除、单边及未完成回合不导出。'),
         actions: [
           TextButton(

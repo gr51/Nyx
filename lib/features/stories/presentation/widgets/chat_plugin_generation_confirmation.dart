@@ -24,16 +24,23 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
     return Material(
       color: theme.colorScheme.surfaceContainer,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('$name 请求生成', style: theme.textTheme.titleSmall),
+            Text(
+              '$name 请求生成',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
             const SizedBox(height: 4),
             Text(
               raw == null ? '使用当前会话上下文与已启用的记忆' : '只发送以下提示词',
-              style: theme.textTheme.bodySmall,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
             if (raw != null || input.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -51,6 +58,7 @@ class ChatPluginGenerationConfirmation extends StatelessWidget {
             OverflowBar(
               alignment: MainAxisAlignment.end,
               spacing: 8,
+              overflowSpacing: 8,
               children: [
                 TextButton(onPressed: onDecline, child: const Text('拒绝')),
                 FilledButton.tonal(

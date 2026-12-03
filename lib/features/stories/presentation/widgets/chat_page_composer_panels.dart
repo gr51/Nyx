@@ -68,11 +68,16 @@ class ChatPageComposerPanels extends StatelessWidget {
         ? panels
         : Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [speakerBar, ?panels],
           );
     final bar = ChatScriptButtonsBar(chat: model, port: cardSessionPort);
     if (panel == null) return bar;
-    return Column(mainAxisSize: MainAxisSize.min, children: [bar, panel]);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [bar, panel],
+    );
   }
 }
 

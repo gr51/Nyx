@@ -21,41 +21,75 @@ class ChatSessionStatus extends StatelessWidget {
   final VoidCallback? onChooseCharacter;
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (model.characterSelectionError case final error?)
-        ListTile(
-          title: Text(error),
-          trailing: TextButton(
-            onPressed: onChooseCharacter,
-            child: const Text('选择角色'),
+  Widget build(BuildContext context) {
+    final characterError = model.characterSelectionError;
+    final hasHistoryState =
+        model.loading || model.loadFailed || model.hasUnreadableRecords;
+    final failedSession = model.currentSession?.saveFailed == true
+        ? model.currentSession
+        : null;
+    final hasGenerationStatus =
+        !model.busy && (model.failure != null || model.retryableTurn != null);
+    if (characterError == null &&
+        !hasHistoryState &&
+        failedSession == null &&
+        !hasGenerationStatus) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (characterError != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    characterError,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onChooseCharacter,
+                  child: const Text('选择角色'),
+                ),
+              ],
+            ),
           ),
-        ),
-      ChatHistoryState(
-        loading: model.loading,
-        loadFailed: model.loadFailed,
-        hasUnreadableRecords: model.hasUnreadableRecords,
-        onRetryLoad: model.loadSessions,
-      ),
-      if (model.currentSession case final session? when session.saveFailed)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: ChatSessionSaveStatus(
-            session: session,
-            onRetry: () => model.retrySave(session.id),
+        if (hasHistoryState)
+          ChatHistoryState(
+            loading: model.loading,
+            loadFailed: model.loadFailed,
+            hasUnreadableRecords: model.hasUnreadableRecords,
+            onRetryLoad: model.loadSessions,
           ),
-        ),
-      if (!model.busy && (model.failure != null || model.retryableTurn != null))
-        ChatGenerationStatus(
-          failure: model.failure,
-          onRetry: model.canSend && model.retryableTurn != null
-              ? model.retryLast
-              : null,
-          onConfigure: onConfigure,
-          onNewResourceSend: model.canSend ? onNewResourceSend : null,
-        ),
-    ],
-  );
+        if (failedSession != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: ChatSessionSaveStatus(
+              session: failedSession,
+              onRetry: () => model.retrySave(failedSession.id),
+            ),
+          ),
+        if (hasGenerationStatus)
+          ChatGenerationStatus(
+            failure: model.failure,
+            onRetry: model.canSend && model.retryableTurn != null
+                ? model.retryLast
+                : null,
+            onConfigure: onConfigure,
+            onNewResourceSend: model.canSend ? onNewResourceSend : null,
+          ),
+      ],
+    );
+  }
 }

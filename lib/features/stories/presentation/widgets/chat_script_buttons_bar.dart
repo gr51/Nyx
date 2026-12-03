@@ -29,27 +29,38 @@ class ChatScriptButtonsBar extends StatelessWidget {
         final theme = Theme.of(context);
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-          child: SingleChildScrollView(
-            key: const Key('chat-script-buttons'),
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                for (final button in buttons)
-                  FilledButton.tonal(
-                    key: ValueKey(('chat-script-button', button.id)),
-                    style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SingleChildScrollView(
+              key: const Key('chat-script-buttons'),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 8,
+                children: [
+                  for (final button in buttons)
+                    FilledButton.tonal(
+                      key: ValueKey(('chat-script-button', button.id)),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(48, 40),
+                        tapTargetSize: MaterialTapTargetSize.padded,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        textStyle: theme.textTheme.labelLarge,
                       ),
-                      textStyle: theme.textTheme.labelLarge,
+                      onPressed: () => session.triggerScriptButton(button.id),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 200),
+                        child: Text(
+                          button.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ),
-                    onPressed: () => session.triggerScriptButton(button.id),
-                    child: Text(button.label, maxLines: 1),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         );

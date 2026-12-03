@@ -51,7 +51,12 @@ class ChatHistoryDrawer extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final ready = !loading && !loadFailed;
+    final useFixedExtent =
+        context.nyx.smoothPriority &&
+        MediaQuery.textScalerOf(context).scale(1) <= 1.1 &&
+        sessions.every((s) => !s.saveFailed);
     return Drawer(
+      width: (MediaQuery.sizeOf(context).width * 0.86).clamp(0.0, 360.0),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -61,13 +66,25 @@ class ChatHistoryDrawer extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('对话', style: theme.textTheme.titleLarge),
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      '对话',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
                   if (onNewSession != null) ...[
                     const SizedBox(height: 12),
                     FilledButton.icon(
                       onPressed: ready ? onNewSession : null,
                       icon: const Icon(Icons.add),
-                      label: const Text('新建对话'),
+                      label: const Text(
+                        '新建对话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                   ],
                 ],
@@ -99,16 +116,14 @@ class ChatHistoryDrawer extends StatelessWidget {
                   if (ready)
                     SliverPadding(
                       padding: const EdgeInsets.all(12),
-                      sliver:
-                          context.nyx.smoothPriority &&
-                              sessions.every((s) => !s.saveFailed)
+                      sliver: useFixedExtent
                           ? SliverFixedExtentList.builder(
-                              itemExtent: 68,
+                              itemExtent: 72,
                               itemCount: sessions.length,
                               itemBuilder: (context, index) {
                                 final session = sessions[index];
                                 return Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
+                                  padding: const EdgeInsets.only(bottom: 4),
                                   child: ChatHistoryTile(
                                     key: ValueKey(
                                       'history-session:${session.id}',
@@ -145,7 +160,7 @@ class ChatHistoryDrawer extends StatelessWidget {
                                 );
                               },
                               separatorBuilder: (context, index) =>
-                                  const SizedBox(height: 2),
+                                  const SizedBox(height: 4),
                             ),
                     ),
                 ],
@@ -161,27 +176,45 @@ class ChatHistoryDrawer extends StatelessWidget {
                     builder: (context, constraints) {
                       final vertical =
                           MediaQuery.textScalerOf(context).scale(14) > 20 ||
-                          constraints.maxWidth < 250;
+                          constraints.maxWidth < 240;
                       final buttonShape = RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       );
                       final characters = OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           shape: buttonShape,
-                          minimumSize: const Size.fromHeight(40),
+                          minimumSize: const Size.fromHeight(44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
                         ),
                         onPressed: ready ? onOpenCharacters : null,
                         icon: const Icon(Icons.people_outline, size: 18),
-                        label: const Text('角色', textAlign: TextAlign.center),
+                        label: const Text(
+                          '角色',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
                       );
                       final studio = OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           shape: buttonShape,
-                          minimumSize: const Size.fromHeight(40),
+                          minimumSize: const Size.fromHeight(44),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
                         ),
                         onPressed: onOpenStudio,
                         icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-                        label: const Text('工坊', textAlign: TextAlign.center),
+                        label: const Text(
+                          '工坊',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                        ),
                       );
                       final primaryRow = vertical
                           ? Column(

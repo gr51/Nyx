@@ -125,7 +125,15 @@ class CurrentSessionDrawer extends StatelessWidget {
               child: Row(
                 children: [
                   Expanded(
-                    child: Text('当前会话', style: theme.textTheme.titleMedium),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        '当前会话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
                   ),
                   IconButton(
                     tooltip: '关闭',
@@ -207,10 +215,10 @@ class CurrentSessionDrawer extends StatelessWidget {
                       if (!followsGlobalModel && onUseGlobalModel != null)
                         Padding(
                           padding: const EdgeInsetsDirectional.fromSTEB(
-                            50,
+                            48,
                             0,
                             14,
-                            6,
+                            8,
                           ),
                           child: Align(
                             alignment: AlignmentDirectional.centerStart,
@@ -220,7 +228,11 @@ class CurrentSessionDrawer extends StatelessWidget {
                                 size: 15,
                                 color: nyx.accent,
                               ),
-                              label: const Text('沿用全局模型'),
+                              label: const Text(
+                                '沿用全局模型',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               labelStyle: theme.textTheme.labelMedium?.copyWith(
                                 color: nyx.text,
                                 fontWeight: FontWeight.w500,
@@ -280,11 +292,13 @@ class CurrentSessionDrawer extends StatelessWidget {
                           child: ExpansionTile(
                             key: const Key('current-session-more-resources'),
                             tilePadding: const EdgeInsetsDirectional.fromSTEB(
-                              12,
+                              14,
                               2,
                               12,
                               2,
                             ),
+                            iconColor: nyx.muted,
+                            collapsedIconColor: nyx.muted,
                             leading: Icon(
                               Icons.tune_rounded,
                               size: 20,
@@ -292,10 +306,14 @@ class CurrentSessionDrawer extends StatelessWidget {
                             ),
                             title: Text(
                               '更多资源',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.titleSmall,
                             ),
                             subtitle: Text(
                               '书签、记忆、注释、规则、插件与高级参数',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: colors.onSurfaceVariant,
                               ),
@@ -392,42 +410,76 @@ class CurrentSessionDrawer extends StatelessWidget {
             Divider(height: 1, color: nyx.border.withValues(alpha: 0.7)),
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Row(
-                spacing: 8,
-                children: [
-                  if (onRestart case final restart?)
-                    Expanded(
-                      child: _DrawerFooterAction(
-                        key: const Key('current-session-restart'),
-                        icon: Icons.add_comment_outlined,
-                        label: '重新开始',
-                        onPressed: hasSession
-                            ? _afterClose(context, restart)
-                            : null,
-                      ),
-                    ),
-                  if (onOpenStats case final stats?)
-                    Expanded(
-                      child: _DrawerFooterAction(
-                        key: const Key('current-session-stats'),
-                        icon: Icons.insights_outlined,
-                        label: '统计',
-                        onPressed: hasSession
-                            ? _afterClose(context, stats)
-                            : null,
-                      ),
-                    ),
-                  Expanded(
-                    child: _DrawerFooterAction(
-                      key: const Key('current-session-search'),
-                      icon: Icons.search_rounded,
-                      label: '会话内搜索',
-                      onPressed: hasSession
-                          ? _afterClose(context, onOpenSearch)
-                          : null,
-                    ),
-                  ),
-                ],
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final restartButton = onRestart == null
+                      ? null
+                      : _DrawerFooterAction(
+                          key: const Key('current-session-restart'),
+                          icon: Icons.add_comment_outlined,
+                          label: '重新开始',
+                          onPressed: hasSession
+                              ? _afterClose(context, onRestart!)
+                              : null,
+                        );
+                  final statsButton = onOpenStats == null
+                      ? null
+                      : _DrawerFooterAction(
+                          key: const Key('current-session-stats'),
+                          icon: Icons.insights_outlined,
+                          label: '统计',
+                          onPressed: hasSession
+                              ? _afterClose(context, onOpenStats!)
+                              : null,
+                        );
+                  final searchButton = _DrawerFooterAction(
+                    key: const Key('current-session-search'),
+                    icon: Icons.search_rounded,
+                    label: '会话内搜索',
+                    onPressed: hasSession
+                        ? _afterClose(context, onOpenSearch)
+                        : null,
+                  );
+                  final actions = <Widget>[
+                    ?restartButton,
+                    ?statsButton,
+                    searchButton,
+                  ];
+                  final scaledFont = MediaQuery.textScalerOf(context).scale(14);
+                  final stackAll =
+                      scaledFont > 21 ||
+                      (actions.length == 2 && constraints.maxWidth < 230);
+                  if (stackAll) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: actions,
+                    );
+                  }
+                  if (actions.length == 3 &&
+                      (constraints.maxWidth < 310 || scaledFont > 17)) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 8,
+                      children: [
+                        Row(
+                          spacing: 8,
+                          children: [
+                            Expanded(child: actions[0]),
+                            Expanded(child: actions[1]),
+                          ],
+                        ),
+                        actions[2],
+                      ],
+                    );
+                  }
+                  return Row(
+                    spacing: 8,
+                    children: [
+                      for (final action in actions) Expanded(child: action),
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -453,7 +505,8 @@ class _DrawerFooterAction extends StatelessWidget {
   Widget build(BuildContext context) => OutlinedButton.icon(
     onPressed: onPressed,
     style: OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(48),
+      minimumSize: const Size(0, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
       backgroundColor: Theme.of(context).colorScheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
@@ -510,55 +563,105 @@ class _DrawerEntryTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final nyx = context.nyx;
+    final enabled = onTap != null;
+    final iconColor = enabled ? nyx.muted : theme.disabledColor;
+    final noteColor = enabled ? nyx.accent : theme.disabledColor;
+    final valueColor = enabled ? nyx.muted : theme.disabledColor;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final stackMeta =
+        MediaQuery.textScalerOf(context).scale(14) > 18 &&
+        (trailingValue != null || trailingNote != null);
+    final maxValueWidth = (screenWidth * 0.24).clamp(56.0, 120.0);
+    final maxNoteWidth = (screenWidth * 0.16).clamp(44.0, 84.0);
+    final metaRow = stackMeta
+        ? Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (trailingNote != null)
+                Text(
+                  trailingNote!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(color: noteColor),
+                ),
+              if (trailingValue != null)
+                Text(
+                  trailingValue!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: valueColor),
+                ),
+            ],
+          )
+        : null;
+    final subtitleWidget = subtitle == null && metaRow == null
+        ? null
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (subtitle != null)
+                Text(
+                  subtitle!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(color: valueColor),
+                ),
+              ?metaRow,
+            ],
+          );
     return ListTile(
       key: tileKey,
+      enabled: enabled,
       contentPadding: const EdgeInsetsDirectional.fromSTEB(14, 4, 12, 4),
       visualDensity: VisualDensity.compact,
-      leading: Icon(icon, size: 20, color: context.nyx.muted),
+      leading: Icon(icon, size: 20, color: iconColor),
       title: Text(
         title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.titleSmall?.copyWith(
           fontWeight: FontWeight.w500,
+          color: enabled ? null : theme.disabledColor,
         ),
       ),
-      subtitle: subtitle == null
-          ? null
-          : Text(
-              subtitle!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: context.nyx.muted,
-              ),
+      subtitle: subtitleWidget,
+      trailing: stackMeta
+          ? Icon(Icons.chevron_right_rounded, size: 18, color: iconColor)
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                if (trailingNote != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxNoteWidth),
+                    child: Text(
+                      trailingNote!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: noteColor,
+                      ),
+                    ),
+                  ),
+                if (trailingValue != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxValueWidth),
+                    child: Text(
+                      trailingValue!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: valueColor,
+                      ),
+                    ),
+                  ),
+                Icon(Icons.chevron_right_rounded, size: 18, color: iconColor),
+              ],
             ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 4,
-        children: [
-          if (trailingNote != null)
-            Text(
-              trailingNote!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: context.nyx.accent,
-              ),
-            ),
-          if (trailingValue != null)
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 120),
-              child: Text(
-                trailingValue!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: context.nyx.muted,
-                ),
-              ),
-            ),
-          Icon(Icons.chevron_right_rounded, size: 18, color: context.nyx.muted),
-        ],
-      ),
       onTap: onTap,
     );
   }

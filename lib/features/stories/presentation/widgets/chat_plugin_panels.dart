@@ -603,7 +603,14 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, i) => Center(
                   child: ChoiceChip(
-                    label: Text(entries[i].name),
+                    label: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 160),
+                      child: Text(
+                        entries[i].name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                     selected: i == index,
                     onSelected: (_) {
                       if (i == index) return;
@@ -629,7 +636,11 @@ class _ChatPluginPanelsState extends State<ChatPluginPanels>
               child: Center(
                 child: TextButton(
                   onPressed: widget.onOpenSettings,
-                  child: Text('${entry.name}未能载入，检查授权'),
+                  child: Text(
+                    '${entry.name}未能载入，检查授权',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             )

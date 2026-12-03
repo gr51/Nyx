@@ -41,15 +41,20 @@ class ChatHistoryTile extends StatelessWidget {
         .join(' · ');
     final fullText = [
       session.character.name,
-      if (groupLabel != null) groupLabel,
+      ?groupLabel,
       title,
       if (preview.isNotEmpty) preview,
     ].join('\n');
     return Material(
       color: selected
-          ? colors.surfaceContainerHighest.withValues(alpha: 0.7)
+          ? colors.surfaceContainerHighest.withValues(alpha: 0.85)
           : Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: selected
+            ? BorderSide(color: accent.withValues(alpha: 0.32), width: 1)
+            : BorderSide.none,
+      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -79,22 +84,19 @@ class ChatHistoryTile extends StatelessWidget {
                         ),
                         child: Row(
                           children: [
-                            Padding(
-                              padding: EdgeInsets.zero,
-                              child: ExcludeSemantics(
-                                child: CharacterPortrait(
-                                  name: session.character.name,
-                                  width: 44,
-                                  height: 44,
-                                  radius: 22,
-                                  canOpen: false,
-                                  showZoomIcon: false,
-                                  image: session.character.portraitPath == null
-                                      ? null
-                                      : localImageProvider(
-                                          session.character.portraitPath!,
-                                        ),
-                                ),
+                            ExcludeSemantics(
+                              child: CharacterPortrait(
+                                name: session.character.name,
+                                width: 44,
+                                height: 44,
+                                radius: 22,
+                                canOpen: false,
+                                showZoomIcon: false,
+                                image: session.character.portraitPath == null
+                                    ? null
+                                    : localImageProvider(
+                                        session.character.portraitPath!,
+                                      ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -109,6 +111,9 @@ class ChatHistoryTile extends StatelessWidget {
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall?.copyWith(
                                       color: selected ? accent : null,
+                                      fontWeight: selected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
                                     ),
                                   ),
                                   if (subtitle.isNotEmpty) ...[
@@ -120,7 +125,7 @@ class ChatHistoryTile extends StatelessWidget {
                                       style: theme.textTheme.bodySmall
                                           ?.copyWith(
                                             color: selected
-                                                ? accent
+                                                ? accent.withValues(alpha: 0.82)
                                                 : colors.onSurfaceVariant,
                                           ),
                                     ),
@@ -131,11 +136,11 @@ class ChatHistoryTile extends StatelessWidget {
                             if (pinned)
                               SizedBox(
                                 width: 24,
-                                height: 34,
+                                height: 40,
                                 child: Center(
                                   child: Icon(
                                     Icons.push_pin_rounded,
-                                    size: 17,
+                                    size: 16,
                                     semanticLabel: '已置顶',
                                     color: colors.onSurfaceVariant,
                                   ),
@@ -144,7 +149,7 @@ class ChatHistoryTile extends StatelessWidget {
                             if (selected)
                               SizedBox(
                                 width: 24,
-                                height: 34,
+                                height: 40,
                                 child: Center(
                                   child: Icon(
                                     Icons.check_circle_outline,

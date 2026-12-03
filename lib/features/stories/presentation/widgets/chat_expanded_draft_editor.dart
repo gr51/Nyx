@@ -30,7 +30,10 @@ class ChatExpandedDraftEditor extends StatelessWidget {
             children: [
               _toolbar(context),
               const Divider(height: 1),
-              const ChatDraftImageStrip(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: ChatDraftImageStrip(),
+              ),
               Expanded(child: editor),
               if (status != null)
                 ConstrainedBox(
@@ -59,7 +62,12 @@ class ChatExpandedDraftEditor extends StatelessWidget {
         Expanded(
           child: Semantics(
             header: true,
-            child: Text('编辑草稿', style: Theme.of(context).textTheme.titleMedium),
+            child: Text(
+              '编辑草稿',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
           ),
         ),
         ValueListenableBuilder<TextEditingValue>(

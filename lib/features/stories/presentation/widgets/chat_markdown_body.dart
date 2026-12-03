@@ -238,12 +238,23 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
           padding: const EdgeInsetsDirectional.only(start: 12),
           decoration: BoxDecoration(
             border: BorderDirectional(
-              start: BorderSide(color: nyx.accent, width: 2.5),
+              start: BorderSide(
+                color: widget.useSemanticTones
+                    ? nyx.accent
+                    : (widget.style?.color ?? nyx.accent).withValues(
+                        alpha: 0.65,
+                      ),
+                width: 2.5,
+              ),
             ),
           ),
           child: Text.rich(
             _span(block.runs, nyx, semanticTones: widget.useSemanticTones),
-            style: widget.style?.copyWith(color: nyx.muted),
+            // 用户气泡与自定义正文保留自己的前景色，不能套用浅色表面的次级色。
+            style: widget.useSemanticTones
+                ? (widget.style ?? DefaultTextStyle.of(context).style)
+                      .copyWith(color: nyx.muted)
+                : widget.style,
           ),
         ),
         ChatMarkdownBlockKind.listItem => Padding(
@@ -363,29 +374,32 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 4,
           children: [
-            Flexible(
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 144),
-                padding: const EdgeInsetsDirectional.symmetric(
-                  horizontal: 7,
-                  vertical: 3,
-                ),
-                decoration: BoxDecoration(
-                  color: nyx.border.withValues(alpha: 0.38),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  language,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: nyx.muted, fontFamily: 'monospace'),
+            Container(
+              constraints: const BoxConstraints(maxWidth: 144),
+              padding: const EdgeInsetsDirectional.symmetric(
+                horizontal: 7,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: nyx.border.withValues(alpha: 0.38),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: Text(
+                language,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: nyx.muted,
+                  fontFamily: 'monospace',
                 ),
               ),
             ),
-            const Spacer(),
             Tooltip(
               message: '复制代码',
               child: TextButton.icon(
@@ -417,9 +431,11 @@ class _ChatMarkdownBodyState extends State<ChatMarkdownBody> {
             ),
           ],
         ),
+        const SizedBox(height: 4),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           primary: false,
+          padding: const EdgeInsetsDirectional.only(end: 8),
           child: SelectionArea(
             child: Text(
               code,

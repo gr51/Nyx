@@ -21,6 +21,7 @@ class ChatSessionSaveStatus extends StatelessWidget {
     final theme = Theme.of(context);
     return Wrap(
       spacing: 8,
+      runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Semantics(

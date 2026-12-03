@@ -23,10 +23,17 @@ class GalgameReplyPager extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context) => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    alignment: WrapAlignment.center,
+    spacing: 2,
+    runSpacing: 4,
     children: [
       IconButton(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          visualDensity: VisualDensity.standard,
+        ),
         tooltip: '上一个备选回复',
         onPressed: onPrevious == null ? null : () => _step(onPrevious),
         icon: const Icon(Icons.chevron_left_rounded),
@@ -37,10 +44,15 @@ class GalgameReplyPager extends StatelessWidget {
         excludeSemantics: true,
         child: Text(
           '${index + 1} / $total',
-          style: Theme.of(context).textTheme.labelSmall,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
         ),
       ),
       IconButton(
+        style: IconButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          visualDensity: VisualDensity.standard,
+        ),
         tooltip: '下一个备选回复',
         onPressed: onNext == null ? null : () => _step(onNext),
         icon: const Icon(Icons.chevron_right_rounded),

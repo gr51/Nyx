@@ -53,21 +53,38 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     final selection = _selected;
     setState(() => _confirming = true);
     try {
-      final requiresConsent = widget.kind == ResourceKind.regex && selection.regexRuleIds.any(
-        (id) => isCharacterRegexRuleId(id) && !widget.initialSelection.regexRuleIds.contains(id),
-      );
+      final requiresConsent =
+          widget.kind == ResourceKind.regex &&
+          selection.regexRuleIds.any(
+            (id) =>
+                isCharacterRegexRuleId(id) &&
+                !widget.initialSelection.regexRuleIds.contains(id),
+          );
       if (requiresConsent) {
-        final accepted = await showDialog<bool>(context: context, builder: (context) => AlertDialog(
-          title: const Text('使用角色卡自带正则？'),
-          content: const Text('这些规则可能改写消息、显示内容或发送给模型的文字。仅应用于当前会话。'),
-          actions: [
-            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('使用')),
-          ],
-        ));
+        final accepted = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('使用角色卡自带正则？'),
+            content: const SingleChildScrollView(
+              child: Text('这些规则可能改写消息、显示内容或发送给模型的文字。仅应用于当前会话。'),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('使用'),
+              ),
+            ],
+          ),
+        );
         if (!mounted || accepted != true) return;
       }
-      if (mounted && widget.canChange && widget.onConfirm(selection)) Navigator.of(context).pop();
+      if (mounted && widget.canChange && widget.onConfirm(selection)) {
+        Navigator.of(context).pop();
+      }
     } finally {
       if (mounted) setState(() => _confirming = false);
     }
@@ -146,7 +163,8 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
       ),
       title: Text('会话${widget.title}'),
       actions: [
-        if (widget.kind == ResourceKind.worldbook && widget.onWorldbookSettings != null)
+        if (widget.kind == ResourceKind.worldbook &&
+            widget.onWorldbookSettings != null)
           IconButton(
             tooltip: '扫描与预算',
             icon: const Icon(Icons.tune_rounded),
@@ -190,13 +208,23 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
         ],
       ),
     ),
-    bottomNavigationBar: SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-      child: FilledButton(
-        key: const Key('chat-resource-confirm'),
-        onPressed: widget.canChange && !_inserting && !_confirming ? _confirm : null,
-        child: const Text('使用此选择'),
+    bottomNavigationBar: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
+        border: Border(
+          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+        child: FilledButton(
+          key: const Key('chat-resource-confirm'),
+          onPressed: widget.canChange && !_inserting && !_confirming
+              ? _confirm
+              : null,
+          child: const Text('使用此选择'),
+        ),
       ),
     ),
   );
@@ -243,13 +271,22 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
     final availableIds = {for (final entry in entries) entry.id};
     final selectedIds = _selected.idsFor(widget.kind);
     if (widget.kind == ResourceKind.regex) {
-      bool own(String id) => widget.characterId != null &&
+      bool own(String id) =>
+          widget.characterId != null &&
           characterRegexRuleIndex(widget.characterId!, id) != null;
       final embedded = entries.where((entry) => own(entry.id)).toList()
-        ..sort((a, b) => characterRegexRuleIndex(widget.characterId!, a.id)!
-            .compareTo(characterRegexRuleIndex(widget.characterId!, b.id)!));
-      entries.removeWhere((entry) => own(entry.id) ||
-          (isCharacterRegexRuleId(entry.id) && !selectedIds.contains(entry.id)));
+        ..sort(
+          (a, b) => characterRegexRuleIndex(
+            widget.characterId!,
+            a.id,
+          )!.compareTo(characterRegexRuleIndex(widget.characterId!, b.id)!),
+        );
+      entries.removeWhere(
+        (entry) =>
+            own(entry.id) ||
+            (isCharacterRegexRuleId(entry.id) &&
+                !selectedIds.contains(entry.id)),
+      );
       entries.insertAll(0, embedded);
     }
     // The character's own worldbook has a switch of its own, above the rest.
@@ -307,7 +344,9 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
             child: Text(
               _globalPresetLabel(catalog),
-              style: Theme.of(context).textTheme.bodySmall,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         if (selectedPreset != null && selectedPreset.stSource != null)
@@ -441,10 +480,14 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
           ),
         ],
         if (catalog != null && widget.kind == ResourceKind.quickPhrase) ...[
-          if (widget.enabledQuickPhraseIds.isNotEmpty)
+          if ([
+                for (final id in widget.enabledQuickPhraseIds)
+                  ...catalog.quickPhrases.where((p) => p.id == id),
+              ]
+              case final phrases when phrases.isNotEmpty) ...[
             const SizedBox(height: 16),
-          for (final id in widget.enabledQuickPhraseIds)
-            for (final plugin in catalog.quickPhrases.where((p) => p.id == id))
+            const _PickerSectionLabel('快捷插入'),
+            for (final plugin in phrases)
               Card(
                 margin: const EdgeInsets.only(bottom: 8),
                 clipBehavior: Clip.antiAlias,
@@ -457,6 +500,7 @@ class _ChatResourcePickerState extends State<ChatResourcePicker> {
                       : null,
                 ),
               ),
+          ],
         ],
       ],
     );
@@ -482,11 +526,14 @@ class _PickerSectionLabel extends StatelessWidget {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );
@@ -515,47 +562,39 @@ class _ActiveRegexOrderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return ListTile(
-      contentPadding: const EdgeInsetsDirectional.fromSTEB(8, 2, 4, 2),
-      leading: Checkbox(
-        value: true,
-        onChanged: canChange ? (_) => onToggle() : null,
-      ),
-      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('顺序 $order / $total'),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: colors.primaryContainer,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              '$order',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: colors.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        CheckboxListTile(
+          contentPadding: const EdgeInsetsDirectional.fromSTEB(8, 4, 16, 0),
+          controlAffinity: ListTileControlAffinity.leading,
+          value: true,
+          onChanged: canChange ? (_) => onToggle() : null,
+          title: Text(name),
+          subtitle: Text('顺序 $order / $total'),
+        ),
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 8, 8),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              IconButton(
+                tooltip: '上移规则',
+                onPressed: canChange ? onMoveUp : null,
+                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
               ),
-            ),
+              IconButton(
+                tooltip: '下移规则',
+                onPressed: canChange ? onMoveDown : null,
+                icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: '上移规则',
-            onPressed: canChange ? onMoveUp : null,
-            icon: const Icon(Icons.arrow_upward_rounded, size: 18),
-          ),
-          IconButton(
-            tooltip: '下移规则',
-            onPressed: canChange ? onMoveDown : null,
-            icon: const Icon(Icons.arrow_downward_rounded, size: 18),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

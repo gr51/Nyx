@@ -58,17 +58,30 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final nyx = context.nyx;
-    return SingleChildScrollView(
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.85;
+    return SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text('快捷动作', style: theme.textTheme.titleMedium),
-            ),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: SingleChildScrollView(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Text(
+                    '快捷动作',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ),
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (context, constraints) {
@@ -179,7 +192,11 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
                             'chat-quick-phrase-action-${plugin.id}',
                           ),
                           leading: const Icon(Icons.bolt_outlined, size: 20),
-                          title: Text(plugin.actionName),
+                          title: Text(
+                            plugin.actionName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           subtitle: const Text('插入当前草稿'),
                           enabled:
                               !_inserting && widget.onInsertQuickPhrase != null,
@@ -196,6 +213,8 @@ class _ChatActionSheetState extends State<ChatActionSheet> {
           ],
         ),
       ),
+    ),
+    ),
     );
   }
 }

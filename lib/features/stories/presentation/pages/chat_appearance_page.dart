@@ -2,22 +2,19 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_appearance_controller.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/appearance/domain/models/background_image.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_page_body.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_theme_grid.dart';
+import 'package:nyx/features/appearance/presentation/widgets/background_image_controls.dart';
 import 'package:nyx/features/appearance/presentation/widgets/bubble_layout_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/bubble_style_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/canvas_settings_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/reading_font_selector.dart';
 import 'package:nyx/features/appearance/presentation/widgets/reading_layout_selector.dart';
 
 import '../../domain/models/chat_appearance_overrides.dart';
-
-import 'package:nyx/features/appearance/presentation/widgets/canvas_settings_controls.dart';
-import 'package:nyx/features/appearance/presentation/widgets/bubble_style_controls.dart';
-import 'package:nyx/features/appearance/presentation/widgets/reading_font_selector.dart';
-
 import '../widgets/chat_appearance_scope.dart';
-
-import 'package:nyx/features/appearance/domain/models/background_image.dart';
-import 'package:nyx/features/appearance/presentation/widgets/background_image_controls.dart';
 
 class ChatAppearancePage extends StatelessWidget {
   const ChatAppearancePage({
@@ -134,7 +131,6 @@ class ChatAppearancePage extends StatelessWidget {
               key: const Key('chat-appearance-session-only'),
               contentPadding: EdgeInsets.zero,
               title: const Text('仅此会话'),
-              subtitle: const Text('主题、字号与背景只对当前会话生效'),
               value: overrides != null,
               // 打开写入空覆盖，关闭交还全局；两者都不改工坊默认值。
               onChanged: enabled
@@ -254,27 +250,30 @@ class ChatAppearancePage extends StatelessWidget {
     );
     return Scaffold(
       appBar: AppBar(title: const Text('会话外观')),
-      body: AppearancePageBody(
-        children: [
-          if (enabled)
-            controls
-          else
-            Semantics(
-              enabled: false,
-              child: ExcludeFocus(
-                child: IgnorePointer(
-                  child: Opacity(opacity: 0.5, child: controls),
+      body: SafeArea(
+        top: false,
+        child: AppearancePageBody(
+          children: [
+            if (enabled)
+              controls
+            else
+              Semantics(
+                enabled: false,
+                child: ExcludeFocus(
+                  child: IgnorePointer(
+                    child: Opacity(opacity: 0.5, child: controls),
+                  ),
                 ),
               ),
+            ?saveStatus,
+            OutlinedButton(
+              onPressed: enabled && overrides != null
+                  ? () => onChanged(null)
+                  : null,
+              child: const Text('恢复全局'),
             ),
-          ?saveStatus,
-          OutlinedButton(
-            onPressed: enabled && overrides != null
-                ? () => onChanged(null)
-                : null,
-            child: const Text('恢复全局'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -94,7 +94,11 @@ class _ChatModelPickerState extends State<ChatModelPicker> {
                     return ListTile(
                       key: const Key('chat-model-use-global'),
                       title: const Text('沿用全局'),
-                      subtitle: Text(_model.label(null)),
+                      subtitle: Text(
+                        _model.label(null),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       selected: _selected == null,
                       trailing: _selected == null
                           ? const Icon(
