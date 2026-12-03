@@ -13,6 +13,47 @@ import 'package:nyx/features/onboarding/presentation/view_models/onboarding_view
 import '../../../../support/memory_onboarding_repository.dart';
 
 void main() {
+  testWidgets('小屏大字号的步骤编号不裁切，键盘缩小视口后底部操作仍可达', (tester) async {
+    final repository = MemoryOnboardingRepository();
+    final model = _model(repository);
+    addTearDown(model.dispose);
+    await model.load();
+    await _pumpPage(
+      tester,
+      model: model,
+      size: const Size(320, 480),
+      textScale: 2,
+    );
+    final number = find.text('1');
+    final badge = find
+        .ancestor(of: number, matching: find.byType(Container))
+        .first;
+    final numberStyle = buildNyxTheme(NyxTheme.paperInk).textTheme.labelLarge;
+    final painter = TextPainter(
+      text: TextSpan(text: '1', style: numberStyle),
+      textDirection: TextDirection.ltr,
+      textScaler: TextScaler.linear(2),
+    )..layout();
+    expect(tester.getSize(badge).height, greaterThanOrEqualTo(painter.height));
+    painter.dispose();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 48);
+    addTearDown(() {
+      tester.view.resetViewInsets();
+      tester.view.resetViewPadding();
+    });
+    await tester.pumpAndSettle();
+    final action = find.byKey(OnboardingPage.continueKey);
+    await tester.scrollUntilVisible(action, 100);
+    await tester.pumpAndSettle();
+    expect(action.hitTestable(), findsOneWidget);
+    expect(tester.getRect(action).bottom, lessThanOrEqualTo(280));
+    expect(tester.takeException(), isNull);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(repository.completed, isTrue);
+  });
+
   testWidgets('慢速读取不闪现引导操作或未配置摘要', (tester) async {
     final completion = Completer<bool>();
     final configured = Completer<String?>();

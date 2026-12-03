@@ -120,6 +120,9 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final border =
+        theme.inputDecorationTheme.border ?? const OutlineInputBorder();
     final format = widget.csv ? 'CSV' : 'JSON';
     final action = widget.importing ? '导入' : '导出';
     final text = _export;
@@ -153,14 +156,22 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                       : _createNew
                       ? '按 CSV 表头新建文本列。导入时保留原始文本。'
                       : '合并到「${widget.table!.schema.name}」。遇到唯一值冲突会取消整次导入。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-                if (widget.csv && _createNew)
+                if (widget.csv && _createNew) ...[
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _tableName,
                     enabled: !_busy,
                     maxLength: 160,
-                    decoration: const InputDecoration(labelText: '新表名称'),
+                    decoration: const InputDecoration(
+                      labelText: '新表名称',
+                      counterText: '',
+                    ),
                   ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                   controller: _input,
@@ -168,7 +179,7 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                   minLines: 4,
                   maxLines: 8,
                   decoration: InputDecoration(
-                    border: const OutlineInputBorder(),
+                    border: border,
                     hintText: '粘贴 $format',
                   ),
                 ),
@@ -178,9 +189,7 @@ class _TableExchangeDialogState extends State<_TableExchangeDialog> {
                   readOnly: true,
                   minLines: 4,
                   maxLines: 10,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                  ),
+                  decoration: InputDecoration(border: border),
                 )
               else if (_error == null)
                 const Center(child: CircularProgressIndicator()),

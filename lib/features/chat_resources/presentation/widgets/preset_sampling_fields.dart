@@ -110,7 +110,11 @@ class _PresetSamplingFieldsState extends State<PresetSamplingFields> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final width = (constraints.maxWidth - 12) / 2;
+      final textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.5);
+      final singleColumn = (constraints.maxWidth - 12) / 2 < 140 * textScale;
+      final width = singleColumn
+          ? constraints.maxWidth
+          : (constraints.maxWidth - 12) / 2;
       Widget half(Widget child) => SizedBox(width: width, child: child);
       return Wrap(
         spacing: 12,
@@ -162,7 +166,10 @@ class _PresetSamplingFieldsState extends State<PresetSamplingFields> {
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(6),
               ],
-              decoration: const InputDecoration(labelText: '回复长度上限（token）'),
+              decoration: const InputDecoration(
+                labelText: '回复长度上限（token）',
+                errorMaxLines: 2,
+              ),
               validator: (value) {
                 final text = (value ?? '').trim();
                 if (text.isEmpty) return null;
@@ -234,6 +241,8 @@ class _PresetSamplingFieldsState extends State<PresetSamplingFields> {
                 decoration: const InputDecoration(
                   labelText: '停止序列',
                   helperText: '每行一个',
+                  helperMaxLines: 2,
+                  errorMaxLines: 2,
                 ),
                 validator: (value) {
                   final lines = PresetSamplingDraft.stopLines(value ?? '');
@@ -274,7 +283,12 @@ class _IntegerField extends StatelessWidget {
       FilteringTextInputFormatter.digitsOnly,
       LengthLimitingTextInputFormatter('$max'.length),
     ],
-    decoration: InputDecoration(labelText: label, helperText: '0 到 $max'),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: '0 到 $max',
+      helperMaxLines: 2,
+      errorMaxLines: 2,
+    ),
     validator: (value) {
       final text = (value ?? '').trim();
       if (text.isEmpty) return null;
@@ -319,7 +333,12 @@ class _DecimalField extends StatelessWidget {
       FilteringTextInputFormatter.allow(_allowed),
       LengthLimitingTextInputFormatter(6),
     ],
-    decoration: InputDecoration(labelText: label, helperText: _range),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: _range,
+      helperMaxLines: 2,
+      errorMaxLines: 2,
+    ),
     validator: (value) {
       final text = (value ?? '').trim();
       if (text.isEmpty) return null;

@@ -81,27 +81,81 @@ class AppearanceSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final formatted = _formatValue(value);
+    final clamped = value.clamp(min, max).toDouble();
+    final formatted = _formatValue(clamped);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ExcludeSemantics(
           child: AppearanceSectionHeading(label, detail: formatted),
         ),
-        Tooltip(
-          message: '$label：$formatted$tooltipSuffix',
-          excludeFromSemantics: true,
-          child: Slider(
-            min: min,
-            max: max,
-            divisions: divisions,
-            value: value,
-            label: label,
-            semanticFormatterCallback: _formatValue,
-            onChanged: onChanged,
+        Semantics(
+          label: label,
+          child: Tooltip(
+            message: '$label：$formatted$tooltipSuffix',
+            excludeFromSemantics: true,
+            child: Slider(
+              min: min,
+              max: max,
+              divisions: divisions,
+              value: clamped,
+              label: formatted,
+              semanticFormatterCallback: _formatValue,
+              onChanged: onChanged,
+            ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class AppearanceErrorBanner extends StatelessWidget {
+  const AppearanceErrorBanner({
+    super.key,
+    required this.message,
+    this.onRetry,
+  });
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      color: colors.onErrorContainer,
+    );
+    return Card(
+      color: colors.errorContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.error.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 4,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 18, color: colors.error),
+                Flexible(child: Text(message, style: textStyle)),
+              ],
+            ),
+            if (onRetry != null)
+              TextButton(
+                onPressed: onRetry,
+                child: const Text('重试'),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

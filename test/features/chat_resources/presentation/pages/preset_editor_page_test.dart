@@ -282,11 +282,27 @@ void main() {
       '-1',
     );
     await tester.enterText(find.byKey(const Key('preset-max-tokens')), '800');
-    await tester.enterText(find.byKey(const Key('preset-new-chat')), '');
-    await tester.enterText(find.byKey(const Key('preset-new-example')), '[范例]');
-    await tester.ensureVisible(find.byKey(const Key('preset-squash')));
+    final newChat = find.byKey(
+      const Key('preset-new-chat'),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(newChat);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('preset-squash')));
+    await tester.enterText(newChat, '');
+    final newExample = find.byKey(
+      const Key('preset-new-example'),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(newExample);
+    await tester.pumpAndSettle();
+    await tester.enterText(newExample, '[范例]');
+    final squash = find.byKey(
+      const Key('preset-squash'),
+      skipOffstage: false,
+    );
+    await tester.ensureVisible(squash);
+    await tester.pumpAndSettle();
+    await tester.tap(squash);
     await tester.pump();
     await _save(tester);
 

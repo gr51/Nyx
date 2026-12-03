@@ -180,8 +180,22 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
           key: const Key('regex-preview-mode'),
           showSelectedIcon: false,
           segments: const [
-            ButtonSegment(value: _RegexPreviewMode.normal, label: Text('正常运行')),
-            ButtonSegment(value: _RegexPreviewMode.edit, label: Text('手动编辑')),
+            ButtonSegment(
+              value: _RegexPreviewMode.normal,
+              label: Text(
+                '正常运行',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            ButtonSegment(
+              value: _RegexPreviewMode.edit,
+              label: Text(
+                '手动编辑',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
           selected: {_mode},
           onSelectionChanged: (value) {
@@ -198,9 +212,18 @@ class _RegexRulePreviewState extends State<RegexRulePreview> {
             key: const Key('regex-preview-stage'),
             showSelectedIcon: false,
             segments: const [
-              ButtonSegment(value: RegexStage.message, label: Text('消息')),
-              ButtonSegment(value: RegexStage.display, label: Text('显示')),
-              ButtonSegment(value: RegexStage.prompt, label: Text('发送')),
+              ButtonSegment(
+                value: RegexStage.message,
+                label: Text('消息', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              ButtonSegment(
+                value: RegexStage.display,
+                label: Text('显示', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
+              ButtonSegment(
+                value: RegexStage.prompt,
+                label: Text('发送', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ),
             ],
             selected: {_stage},
             onSelectionChanged: (value) {

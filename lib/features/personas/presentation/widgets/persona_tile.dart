@@ -29,6 +29,8 @@ class PersonaTile extends StatelessWidget {
     final tokens = context.nyx;
     final summary = persona.description.trim();
     return ListTile(
+      contentPadding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+      horizontalTitleGap: 12,
       leading: PersonaAvatar(name: persona.name, avatarId: persona.avatarId),
       title: Row(
         children: [
@@ -60,6 +62,8 @@ class PersonaTile extends StatelessWidget {
                     ),
                     child: Text(
                       '默认',
+                      maxLines: 1,
+                      softWrap: false,
                       style: Theme.of(context).textTheme.labelSmall
                           ?.copyWith(color: tokens.accentText),
                     ),
@@ -75,6 +79,7 @@ class PersonaTile extends StatelessWidget {
       trailing: PopupMenuButton<PersonaAction>(
         enabled: onAction != null,
         tooltip: '${persona.name}操作',
+        icon: const Icon(Icons.more_vert),
         onSelected: onAction,
         itemBuilder: (_) => [
           const PopupMenuItem(value: PersonaAction.edit, child: Text('编辑')),

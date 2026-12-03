@@ -31,7 +31,7 @@ class MemoryAutoSummarySection extends StatelessWidget {
     );
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -45,11 +45,19 @@ class MemoryAutoSummarySection extends StatelessWidget {
             SegmentedButton<int>(
               key: const Key('memory-auto-summary-interval'),
               showSelectedIcon: false,
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 6),
+                ),
+              ),
               segments: [
                 for (final value in controls.intervals)
                   ButtonSegment<int>(
                     value: value,
-                    label: Text(value == 0 ? '关闭' : '$value 条'),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(value == 0 ? '关闭' : '$value 条'),
+                    ),
                   ),
               ],
               selected: {interval},

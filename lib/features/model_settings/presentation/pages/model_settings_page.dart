@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/core/widgets/nyx_notice.dart';
+
 import '../widgets/model_context_budget_dialog.dart';
 
 import '../../domain/models/model_configuration.dart';
@@ -417,96 +418,101 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
         sections.last.items.add(choice);
       }
     }
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          child: NyxSearchCapsule(
-            fieldKey: const Key('model-settings-search'),
-            controller: _search,
-            hintText: '搜索模型或路由',
-            hasQuery: _search.text.isNotEmpty,
-            onClear: () => setState(_search.clear),
-            onChanged: (_) => setState(() {}),
+    return CustomScrollView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: NyxSearchCapsule(
+              fieldKey: const Key('model-settings-search'),
+              controller: _search,
+              hintText: '搜索模型或路由',
+              hasQuery: _search.text.isNotEmpty,
+              onClear: () => setState(_search.clear),
+              onChanged: (_) => setState(() {}),
+            ),
           ),
         ),
         if (_model.configuration.currentTarget == null)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: NyxNoticeBanner(
-              informational: true,
-              icon: Icons.touch_app_outlined,
-              message: '已添加模型，点击下方任意一项的“使用”即可设为当前模型。',
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: NyxNoticeBanner(
+                informational: true,
+                icon: Icons.touch_app_outlined,
+                message: '选择要使用的模型',
+              ),
             ),
           ),
-        if (_model.configuration.currentTarget != null &&
-            _search.text.isEmpty)
-          _purposeEntry(),
-        Expanded(
-          child: visible.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(
-                      '没有匹配模型或路由',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
+        if (_model.configuration.currentTarget != null && _search.text.isEmpty)
+          SliverToBoxAdapter(child: _purposeEntry()),
+        if (visible.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  '没有匹配模型或路由',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ),
+          )
+        else
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
+            sliver: SliverList.separated(
+              itemCount: sections.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 16),
+              itemBuilder: (context, index) {
+                final section = sections[index];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                      child: Text(
+                        section.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                  ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
-                  itemCount: sections.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 16),
-                  itemBuilder: (context, index) {
-                    final section = sections[index];
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                          child: Text(
-                            section.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          for (final (i, choice) in section.items.indexed) ...[
+                            if (i > 0) const Divider(height: 1),
+                            ModelChoiceTile(
+                              choice: choice,
+                              showSource: false,
+                              selected:
+                                  choice.value ==
+                                  _model.configuration.currentTarget,
+                              useActionLabel:
+                                  _model.configuration.currentTarget == null
+                                  ? '使用'
+                                  : null,
+                              onTap: _model.busy
+                                  ? null
+                                  : () => _notify(_model.select(choice.value)),
                             ),
-                          ),
-                        ),
-                        Card(
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              for (final (i, choice)
-                                  in section.items.indexed) ...[
-                                if (i > 0) const Divider(height: 1),
-                                ModelChoiceTile(
-                                  choice: choice,
-                                  showSource: false,
-                                  selected:
-                                      choice.value ==
-                                      _model.configuration.currentTarget,
-                                  useActionLabel:
-                                      _model.configuration.currentTarget == null
-                                          ? '使用'
-                                          : null,
-                                  onTap: _model.busy
-                                      ? null
-                                      : () => _notify(
-                                          _model.select(choice.value),
-                                        ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-        ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
       ],
     );
   }
@@ -521,7 +527,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage>
         actions: [
           IconButton(
             tooltip: '默认上下文窗口',
-            onPressed: _model.busy || !_model.loaded ? null : _editContextBudget,
+            onPressed: _model.busy || !_model.loaded
+                ? null
+                : _editContextBudget,
             icon: const Icon(Icons.tune_rounded),
           ),
           if (_tabs.index > 0)

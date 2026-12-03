@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import 'studio_entry_title.dart';
 import 'studio_module_tile.dart';
 
 /// The studio's grouped module links. The app owns all destination routing.
@@ -32,11 +33,14 @@ class StudioModuleNavigation extends StatelessWidget {
           if (groupIndex > 0) const SizedBox(height: 20),
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-            child: Text(
-              section.title,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: nyx.muted,
-                fontWeight: FontWeight.w600,
+            child: Semantics(
+              header: true,
+              child: Text(
+                section.title,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: nyx.muted,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ),
@@ -51,25 +55,17 @@ class StudioModuleNavigation extends StatelessWidget {
                     leading: module.icon != null
                         ? Icon(module.icon, size: 22, color: nyx.muted)
                         : null,
-                    title: Text(module.title),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
-                      children: [
-                        if (module.value case final value?)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 140),
-                            child: Text(
-                              value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: nyx.muted,
-                              ),
-                            ),
-                          ),
-                        Icon(Icons.chevron_right_rounded, color: nyx.muted),
-                      ],
+                    titleAlignment: ListTileTitleAlignment.center,
+                    title: StudioEntryTitle(
+                      title: module.title,
+                      value: module.value,
+                      valueStyle: theme.textTheme.bodyMedium?.copyWith(
+                        color: nyx.muted,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: nyx.muted,
                     ),
                     onTap: module.onTap,
                   ),

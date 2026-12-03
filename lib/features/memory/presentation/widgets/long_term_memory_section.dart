@@ -16,7 +16,7 @@ class LongTermMemorySection extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Semantics(
           header: true,
           child: SwitchListTile(

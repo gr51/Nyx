@@ -1,5 +1,6 @@
 // 展示近期摘要的手动生成、取消、来源范围与可编辑预览，不自动提交结果。
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/stories/presentation/widgets/chat_generation_status.dart';
 
 import '../../domain/models/memory_summary_draft.dart';
@@ -25,7 +26,7 @@ class MemorySummarySection extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -38,13 +39,14 @@ class MemorySummarySection extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              const NyxFieldLabel('摘要正文'),
               TextFormField(
                 key: ObjectKey(draft),
                 initialValue: model.summaryText,
                 enabled: !model.savingSummary,
                 minLines: 3,
                 maxLines: 7,
-                decoration: const InputDecoration(labelText: '摘要正文'),
+                decoration: const InputDecoration(hintText: '输入或编辑摘要内容…'),
                 onChanged: model.editSummary,
               ),
               const SizedBox(height: 12),

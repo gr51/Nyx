@@ -15,14 +15,29 @@ class CharacterRemovalDialog extends StatelessWidget {
         title: Text('移除「$name」？'), scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('仅从角色库移除，已有会话及聊天记录会保留。'),
-          if (viewModel.removalFailed) const Padding(padding: EdgeInsets.only(top: 12),
-            child: Text('无法移除，请重试。')),
+          if (viewModel.removalFailed)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  '无法移除，请重试。',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ),
         ]),
         actions: [
           TextButton(onPressed: viewModel.removing ? null : () => Navigator.of(context).pop(), child: const Text('取消')),
-          TextButton(onPressed: viewModel.removing ? null : () async {
-            if (await viewModel.confirmRemoval() && context.mounted) Navigator.of(context).pop();
-          }, child: Text(viewModel.removalFailed ? '重试' : '移除')),
+          TextButton(
+            style: TextButton.styleFrom(
+              foregroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: viewModel.removing ? null : () async {
+              if (await viewModel.confirmRemoval() && context.mounted) Navigator.of(context).pop();
+            },
+            child: Text(viewModel.removalFailed ? '重试' : '移除'),
+          ),
         ],
       ),
     ),

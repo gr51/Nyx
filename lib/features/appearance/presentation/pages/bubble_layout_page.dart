@@ -23,12 +23,9 @@ class BubbleLayoutPage extends StatelessWidget {
         children: [
           const AppearancePreview(),
           if (appearance.failure.value != null)
-            ListTile(
-              title: const Text('外观设置未能保存，请重试'),
-              trailing: TextButton(
-                onPressed: appearance.retrySave,
-                child: const Text('重试'),
-              ),
+            AppearanceErrorBanner(
+              message: '外观设置未能保存，请重试',
+              onRetry: appearance.retrySave,
             ),
           AppearanceControlPanel(
             children: [

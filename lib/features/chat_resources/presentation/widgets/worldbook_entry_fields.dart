@@ -58,6 +58,8 @@ class WorldbookTriggerFields extends StatelessWidget {
                   decoration: const InputDecoration(
                     hintText: '每行一个触发词',
                     helperText: '每行一个，扫描内容中出现任意一个即触发',
+                    helperMaxLines: 2,
+                    errorMaxLines: 2,
                   ),
                   validator: (value) => _checkKeys(value, required: true),
                 ),
@@ -72,6 +74,8 @@ class WorldbookTriggerFields extends StatelessWidget {
                   decoration: const InputDecoration(
                     hintText: '可选，每行一个',
                     helperText: '每行一个，留空则不检查',
+                    helperMaxLines: 2,
+                    errorMaxLines: 2,
                   ),
                   validator: (value) => _checkKeys(value, required: false),
                 ),
@@ -128,6 +132,7 @@ class _CharacterFilterFields extends StatelessWidget {
             labelText: '角色名称',
             helperText: '每行一个角色名或头像文件名（不含后缀）',
             helperMaxLines: 2,
+            errorMaxLines: 2,
             alignLabelWithHint: true,
           ),
           validator: (value) {
@@ -149,6 +154,7 @@ class _CharacterFilterFields extends StatelessWidget {
             labelText: '角色标签',
             helperText: '每行一个，按角色卡标签原值匹配。两栏都填写时，需分别通过。',
             helperMaxLines: 2,
+            errorMaxLines: 2,
             alignLabelWithHint: true,
           ),
           validator: (value) => worldbookFilterSelectorsProblem(
@@ -202,7 +208,9 @@ class WorldbookPlacementFields extends StatelessWidget {
             padding: const EdgeInsets.only(top: 8),
             child: Text(
               '需启用作者注释；跟随其深度和身份。',
-              style: Theme.of(context).textTheme.bodySmall,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         if (chosen.compatibility.position == WorldbookExternalPosition.outlet) ...[
@@ -214,6 +222,8 @@ class WorldbookPlacementFields extends StatelessWidget {
             decoration: const InputDecoration(
               labelText: '插槽名称',
               helperText: '在提示词中用 {{outlet::名称}} 引用',
+              helperMaxLines: 2,
+              errorMaxLines: 2,
             ),
             validator: (value) {
               final name = value ?? '';
@@ -268,31 +278,48 @@ class WorldbookPlacementFields extends StatelessWidget {
           )),
         ),
         const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: PromptNumberField(
-                key: const Key('worldbook-entry-order'),
-                controller: draft.order,
-                max: WorldbookEntry.maxOrder,
-                label: '次序',
-                helper: '数值大的更靠后',
-              ),
-            ),
-            if (chosen.compatibility.useProbability) ...[
-              const SizedBox(width: 12),
-              Expanded(
-                child: PromptNumberField(
-                  key: const Key('worldbook-entry-probability'),
-                  controller: draft.probability,
-                  max: 100,
-                  label: '触发概率（%）',
-                  helper: null,
-                ),
-              ),
-            ],
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final orderField = PromptNumberField(
+              key: const Key('worldbook-entry-order'),
+              controller: draft.order,
+              max: WorldbookEntry.maxOrder,
+              label: '次序',
+              helper: '数值大的更靠后',
+            );
+            if (!chosen.compatibility.useProbability) {
+              return orderField;
+            }
+            final probabilityField = PromptNumberField(
+              key: const Key('worldbook-entry-probability'),
+              controller: draft.probability,
+              max: 100,
+              label: '触发概率（%）',
+              helper: null,
+            );
+            final stackVertically =
+                constraints.maxWidth < 300 ||
+                (MediaQuery.textScalerOf(context).scale(14) > 20 &&
+                    constraints.maxWidth < 380);
+            if (stackVertically) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  orderField,
+                  const SizedBox(height: 12),
+                  probabilityField,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: orderField),
+                const SizedBox(width: 12),
+                Expanded(child: probabilityField),
+              ],
+            );
+          },
         ),
       ],
     ),
@@ -431,6 +458,7 @@ class WorldbookAdvancedFields extends StatelessWidget {
             labelText: '互斥分组',
             helperText: '同组词条同时触发时只发送一条，多个分组用逗号分隔',
             helperMaxLines: 2,
+            errorMaxLines: 2,
           ),
           validator: (value) =>
               (value ?? '').contains(_controls) ? '分组包含无效字符' : null,

@@ -72,6 +72,7 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return SafeArea(
+      top: false,
       child: Padding(
         padding: EdgeInsets.fromLTRB(
           20,
@@ -101,10 +102,14 @@ class _ThemeTokenExchangeSheetState extends State<ThemeTokenExchangeSheet> {
                 controller: _inputController,
                 maxLines: 5,
                 minLines: 3,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
                 decoration: InputDecoration(
                   labelText: '粘贴外观配置',
                   hintText: '{"schema":"nyx.theme.tokens","version":1,...}',
                   errorText: _error,
+                  errorMaxLines: 3,
                 ),
               ),
               FilledButton(

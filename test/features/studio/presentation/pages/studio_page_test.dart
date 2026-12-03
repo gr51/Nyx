@@ -5,8 +5,46 @@ import 'package:nyx/app/theme/app_theme.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 import 'package:nyx/features/studio/presentation/pages/studio_page.dart';
 import 'package:nyx/features/studio/presentation/widgets/studio_model_summary.dart';
+import 'package:nyx/features/studio/presentation/widgets/studio_module_navigation.dart';
+import 'package:nyx/features/studio/presentation/widgets/studio_module_tile.dart';
 
 void main() {
+  testWidgets('窄屏大字号下长模型和资源名称不挤占入口标题', (tester) async {
+    const label = '很长的模型或资源名称 very-long-model-name';
+    await _pumpPage(
+      tester,
+      Scaffold(
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              StudioModelSummary(
+                configured: true,
+                modelLabel: label,
+                onOpenModelSettings: () {},
+              ),
+              StudioModuleNavigation(
+                modules: [
+                  StudioModuleTile(
+                    title: '默认外观',
+                    value: label,
+                    icon: Icons.palette_outlined,
+                    onTap: () {},
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      textScale: 2,
+    );
+    for (final title in ['模型配置', '默认外观']) {
+      final text = tester.renderObject<RenderBox>(find.text(title));
+      expect(text.size.width, greaterThanOrEqualTo(136));
+    }
+  });
+
   testWidgets('320dp 与两倍字体下所有入口可滚动触达且没有状态占位', (tester) async {
     final calls = <String>[];
     VoidCallback callback(String name) =>

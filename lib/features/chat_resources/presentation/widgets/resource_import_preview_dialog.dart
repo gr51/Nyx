@@ -55,123 +55,179 @@ class _ResourceImportPreviewDialogState
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _model,
-    builder: (context, _) => PopScope(
-      canPop: !_model.busy,
-      child: AlertDialog(
-        title: Text('导入${resourceKindTitle(widget.kind)}'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('已选 ${_model.selectedCount} 项 · 可追加 ${_model.room} 项'),
-              const SizedBox(height: 8),
-              const Text('作为新资源追加，不改变默认或会话选择。'),
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 360),
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _model.drafts.length + widget.skipped.length,
-                    itemBuilder: (context, index) {
-                      if (index >= _model.drafts.length) {
-                        return ListTile(
-                          leading: const Icon(Icons.block_outlined),
-                          title: Text(
-                            widget.skipped[index - _model.drafts.length],
-                          ),
-                        );
-                      }
-                      final value = _model.drafts[index];
-                      if (value is QuickPhrase) {
-                        return Column(
-                          children: [
-                            CheckboxListTile(
-                              title: Text(value.name),
-                              subtitle: Text(value.actionName),
-                              value: _model.selected(value),
-                              onChanged: _model.busy
-                                  ? null
-                                  : (selected) =>
-                                        _model.select(value, selected ?? false),
-                            ),
-                            ExpansionTile(
-                              title: const Text('查看正文'),
-                              children: [SelectableText(value.text)],
-                            ),
-                          ],
-                        );
-                      }
-                      if (value is Preset && value.stSource != null) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            CheckboxListTile(
-                              title: Text(value.name),
-                              value: _model.selected(value),
-                              onChanged: _model.busy ? null : (selected) =>
-                                  _model.select(value, selected ?? false),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                              child: PresetCompatibilityNotice(
-                                key: ValueKey(value.id),
-                                preset: value,
-                                showOrder: true,
-                              ),
-                            ),
-                          ],
-                        );
-                      }
-                      return CheckboxListTile(
-                        title: Text(value.name),
-                        subtitle: switch (_regexProblems[value.id]) {
-                          final problem? => Text(
-                            regexImportPatternNotice(problem),
-                          ),
-                          null => null,
-                        },
-                        value: _model.selected(value),
-                        onChanged: _model.busy
-                            ? null
-                            : (selected) =>
-                                  _model.select(value, selected ?? false),
-                      );
-                    },
+    builder: (context, _) {
+      final theme = Theme.of(context);
+      final colors = theme.colorScheme;
+      final maxListHeight = (MediaQuery.sizeOf(context).height * 0.45)
+          .clamp(160.0, 360.0);
+      return PopScope(
+        canPop: !_model.busy,
+        child: AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          title: Text('导入${resourceKindTitle(widget.kind)}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '已选 ${_model.selectedCount} 项 · 可追加 ${_model.room} 项',
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '作为新资源追加，不改变默认或会话选择。',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
-              ),
-              if (_model.error case final error?)
-                Semantics(
-                  liveRegion: true,
-                  child: Text(
-                    error,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: maxListHeight),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: _model.drafts.length + widget.skipped.length,
+                      itemBuilder: (context, index) {
+                        if (index >= _model.drafts.length) {
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.block_outlined),
+                            title: Text(
+                              widget.skipped[index - _model.drafts.length],
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }
+                        final value = _model.drafts[index];
+                        if (value is QuickPhrase) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  value.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  value.actionName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                value: _model.selected(value),
+                                onChanged: _model.busy
+                                    ? null
+                                    : (selected) => _model.select(
+                                        value,
+                                        selected ?? false,
+                                      ),
+                              ),
+                              ExpansionTile(
+                                tilePadding: EdgeInsets.zero,
+                                childrenPadding: const EdgeInsets.only(
+                                  bottom: 12,
+                                ),
+                                expandedAlignment: Alignment.centerLeft,
+                                shape: const Border(),
+                                collapsedShape: const Border(),
+                                title: const Text('查看正文'),
+                                children: [SelectableText(value.text)],
+                              ),
+                            ],
+                          );
+                        }
+                        if (value is Preset && value.stSource != null) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              CheckboxListTile(
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  value.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                value: _model.selected(value),
+                                onChanged: _model.busy
+                                    ? null
+                                    : (selected) => _model.select(
+                                        value,
+                                        selected ?? false,
+                                      ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: PresetCompatibilityNotice(
+                                  key: ValueKey(value.id),
+                                  preset: value,
+                                  showOrder: true,
+                                ),
+                              ),
+                            ],
+                          );
+                        }
+                        return CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            value.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: switch (_regexProblems[value.id]) {
+                            final problem? => Text(
+                              regexImportPatternNotice(problem),
+                            ),
+                            null => null,
+                          },
+                          value: _model.selected(value),
+                          onChanged: _model.busy
+                              ? null
+                              : (selected) =>
+                                    _model.select(value, selected ?? false),
+                        );
+                      },
                     ),
                   ),
                 ),
-            ],
+                if (_model.error case final error?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        error,
+                        style: TextStyle(color: colors.error),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: _model.busy ? null : () => Navigator.pop(context, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: _model.busy || _model.selectedCount == 0
+                  ? null
+                  : () async {
+                      if (await _model.confirm() && context.mounted) {
+                        Navigator.pop(context, true);
+                      }
+                    },
+              child: const Text('确认导入'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: _model.busy ? null : () => Navigator.pop(context, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: _model.busy || _model.selectedCount == 0
-                ? null
-                : () async {
-                    if (await _model.confirm() && context.mounted) {
-                      Navigator.pop(context, true);
-                    }
-                  },
-            child: const Text('确认导入'),
-          ),
-        ],
-      ),
-    ),
+      );
+    },
   );
 }

@@ -154,7 +154,7 @@ class _MenuLabel extends StatelessWidget {
     final colors = theme.colorScheme;
     final nyx = context.nyx;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 34, maxWidth: 180),
+      constraints: const BoxConstraints(minHeight: 40, maxWidth: 200),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: active ? colors.primaryContainer : colors.surface,
@@ -164,7 +164,7 @@ class _MenuLabel extends StatelessWidget {
           ),
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [

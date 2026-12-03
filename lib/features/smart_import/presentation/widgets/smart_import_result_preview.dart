@@ -92,7 +92,7 @@ class SmartImportResultPreview extends StatelessWidget {
               ],
             ),
           )
-        else
+        else if (!preview.canImport)
           Text(switch (preview.kind) {
             SmartImportKind.chatHistory => '请在聊天页的导入聊天记录入口选择此文件。',
             SmartImportKind.plugin => '请在插件页安装；这里只识别，不执行插件。',

@@ -104,7 +104,8 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
             ? widget.onChanged != null
             : controller.canSelectDefault);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 8,
       children: [
         AppearanceSectionHeading(
           '自定义背景图',
@@ -141,7 +142,7 @@ class _BackgroundImageControlsState extends State<BackgroundImageControls> {
           ),
         Wrap(
           spacing: 8,
-          runSpacing: 4,
+          runSpacing: 8,
           children: [
             OutlinedButton.icon(
               onPressed: enabled && controller.canPickImage

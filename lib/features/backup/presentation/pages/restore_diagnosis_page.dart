@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/backup_section.dart';
 import '../../domain/restore_diagnosis.dart';
@@ -61,11 +62,11 @@ class _RestoreDiagnosisPageState extends State<RestoreDiagnosisPage> {
     }
     if (_model.loadFailed && diagnosis == null) {
       return [
-        Text('无法读取恢复状态', style: TextStyle(color: colors.error)),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(onPressed: _model.load, child: const Text('重试')),
+        NyxNoticeBanner(
+          message: '无法读取恢复状态',
+          actions: [
+            TextButton(onPressed: _model.load, child: const Text('重试')),
+          ],
         ),
       ];
     }
@@ -190,29 +191,43 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    final valueStyle = theme.textTheme.bodyMedium?.copyWith(
+      color: emphasize ? colors.error : colors.onSurface,
+    );
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
     return MergeSemantics(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 16,
-          children: [
-            Text(
-              label,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            Expanded(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: emphasize ? colors.error : colors.onSurface,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (largeText || constraints.maxWidth < 260) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 4,
+                children: [
+                  Text(label, style: labelStyle),
+                  Text(value, style: valueStyle),
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 16,
+              children: [
+                Flexible(child: Text(label, style: labelStyle)),
+                Expanded(
+                  child: Text(
+                    value,
+                    textAlign: TextAlign.end,
+                    style: valueStyle,
+                  ),
                 ),
-              ),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       ),
     );

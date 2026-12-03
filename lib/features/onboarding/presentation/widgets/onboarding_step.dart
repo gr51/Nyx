@@ -28,8 +28,8 @@ class OnboardingStep extends StatelessWidget {
       children: [
         ExcludeSemantics(
           child: Container(
-            width: 32,
-            height: 32,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            padding: const EdgeInsets.all(6),
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: nyx.surfaceAlt,
@@ -50,10 +50,7 @@ class OnboardingStep extends StatelessWidget {
                 child: Text(title, style: theme.textTheme.titleMedium),
               ),
               const SizedBox(height: 4),
-              Text(
-                summary,
-                style: theme.textTheme.bodyMedium,
-              ),
+              Text(summary, style: theme.textTheme.bodyMedium),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: actions),
             ],

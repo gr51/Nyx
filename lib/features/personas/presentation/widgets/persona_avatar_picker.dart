@@ -38,7 +38,10 @@ class PersonaAvatarPicker extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.accent,
           shape: BoxShape.circle,
-          border: Border.all(color: Theme.of(context).colorScheme.surface, width: 2),
+          border: Border.all(
+            color: Theme.of(context).scaffoldBackgroundColor,
+            width: 2,
+          ),
         ),
         child: busy
             ? Padding(
@@ -78,12 +81,14 @@ class PersonaAvatarPicker extends StatelessWidget {
               ),
             ),
           ),
-          if (onRemove != null)
+          if (onRemove != null) ...[
+            const SizedBox(height: 6),
             TextButton(
               key: const Key('persona-avatar-remove'),
               onPressed: onRemove,
               child: const Text('移除头像'),
             ),
+          ],
         ],
       ),
     );

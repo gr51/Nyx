@@ -467,7 +467,14 @@ class _GreetingCarouselCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text('开场白', style: theme.textTheme.titleSmall),
+                Flexible(
+                  child: Text(
+                    '开场白',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -492,9 +499,9 @@ class _GreetingCarouselCard extends StatelessWidget {
                   onPressed: activeIndex > 0
                       ? () => onSelect(activeIndex - 1)
                       : null,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 34,
-                    height: 34,
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
                   ),
                   padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_left_rounded, size: 20),
@@ -504,9 +511,9 @@ class _GreetingCarouselCard extends StatelessWidget {
                   onPressed: activeIndex + 1 < total
                       ? () => onSelect(activeIndex + 1)
                       : null,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 34,
-                    height: 34,
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
                   ),
                   padding: EdgeInsets.zero,
                   icon: const Icon(Icons.chevron_right_rounded, size: 20),

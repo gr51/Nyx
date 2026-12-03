@@ -182,133 +182,186 @@ class _PresetPromptEditorPageState extends State<PresetPromptEditorPage> {
         autovalidateMode: AutovalidateMode.onUserInteraction,
         child: FormScrollView(
           children: [
-            const NyxFieldLabel('名称', required: true),
-            TextFormField(
-              key: const Key('preset-prompt-name'),
-              controller: _name,
-              maxLength: ResourceCatalogLimits.name,
-              textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                hintText: '为这条提示词命名',
-                counterText: '',
-              ),
-              validator: checkResourceName,
-            ),
-            const SizedBox(height: 14),
-            if (_initial.hasContent) ...[
-              const NyxFieldLabel('正文'),
-              TextFormField(
-                key: const Key('preset-prompt-content'),
-                controller: _content,
-                focusNode: _contentFocus,
-                minLines: 3,
-                maxLines: 9,
-                maxLength: ResourceCatalogLimits.promptContent,
-                keyboardType: TextInputType.multiline,
-                decoration: const InputDecoration(
-                  hintText: '编写系统或上下文提示词…',
-                  counterText: '',
-                ),
-                validator: (value) =>
-                    (value ?? '').contains('\u0000') ? '正文包含无效字符' : null,
-              ),
-            ],
-            if (_initial.hasContent)
-              MacroInsertionButton(
-                controller: _content,
-                focusNode: _contentFocus,
-                maxLength: widget.contentLimit,
-              ),
-            if (slot != null && !slot.hasContent)
-              Text(
-                presetSlotSource(slot),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            if (slot != null && slot.hasContent)
-              SwitchListTile(
-                key: const Key('preset-prompt-card-override'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('允许角色卡替换'),
-                subtitle: Text(presetSlotSource(slot)),
-                value: _cardOverride,
-                onChanged: (value) => setState(() => _cardOverride = value),
-              ),
-            // The history is sent as it was said; every other prompt, the
-            // examples included, is sent as the role chosen here.
-            if (_slot != PresetSlot.history) ...[
-              const SizedBox(height: 20),
-              PromptRoleSelector(
-                role: _role,
-                onChanged: (value) => setState(() => _role = value),
-              ),
-            ],
-            if (slot != PresetSlot.history && widget.canEditGeneration) ...[
-              const SizedBox(height: 20),
-              Text('生成时机', style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  ChoiceChip(
-                    key: const Key('preset-prompt-trigger-any'),
-                    label: const Text('不限'),
-                    selected: _generationTriggers.isUnrestricted,
-                    onSelected: (selected) {
-                      if (selected) {
-                        setState(() {
-                          _generationTriggers =
-                              const PresetGenerationTriggers.unrestricted();
-                        });
-                      }
-                    },
-                  ),
-                  for (final mode in PromptGenerationMode.values)
-                    FilterChip(
-                      key: Key('preset-prompt-trigger-${mode.externalName}'),
-                      label: Text(presetGenerationModeLabel(mode)),
-                      selected: _generationTriggers.modes.contains(mode),
-                      onSelected: (selected) => _toggleGenerationMode(mode, selected),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const NyxFieldLabel('名称', required: true),
+                    TextFormField(
+                      key: const Key('preset-prompt-name'),
+                      controller: _name,
+                      maxLength: ResourceCatalogLimits.name,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        hintText: '为这条提示词命名',
+                        counterText: '',
+                        errorMaxLines: 2,
+                      ),
+                      validator: checkResourceName,
                     ),
-                ],
+                    if (_initial.hasContent) ...[
+                      const SizedBox(height: 14),
+                      const NyxFieldLabel('正文'),
+                      TextFormField(
+                        key: const Key('preset-prompt-content'),
+                        controller: _content,
+                        focusNode: _contentFocus,
+                        minLines: 3,
+                        maxLines: 9,
+                        maxLength: ResourceCatalogLimits.promptContent,
+                        keyboardType: TextInputType.multiline,
+                        decoration: const InputDecoration(
+                          hintText: '编写系统或上下文提示词…',
+                          counterText: '',
+                          errorMaxLines: 2,
+                        ),
+                        validator: (value) =>
+                            (value ?? '').contains('\u0000')
+                            ? '正文包含无效字符'
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      MacroInsertionButton(
+                        controller: _content,
+                        focusNode: _contentFocus,
+                        maxLength: widget.contentLimit,
+                      ),
+                    ],
+                    if (slot != null && !slot.hasContent) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        presetSlotSource(slot),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (slot != null && slot.hasContent) ...[
+                      const SizedBox(height: 4),
+                      SwitchListTile(
+                        key: const Key('preset-prompt-card-override'),
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('允许角色卡替换'),
+                        subtitle: Text(presetSlotSource(slot)),
+                        value: _cardOverride,
+                        onChanged: (value) =>
+                            setState(() => _cardOverride = value),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ],
-            if (_placeable) ...[
-              const SizedBox(height: 20),
-              Text('位置', style: theme.textTheme.labelLarge),
-              const SizedBox(height: 8),
-              SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: false, label: Text('按列表顺序')),
-                  ButtonSegment(value: true, label: Text('插入对话')),
-                ],
-                selected: {_inChat},
-                onSelectionChanged: (value) =>
-                    setState(() => _inChat = value.single),
-              ),
-              RevealedFields(
-                visible: _inChat,
+            ),
+            if (_slot != PresetSlot.history || _placeable) ...[
+              const SizedBox(height: 14),
+              Card(
+                margin: EdgeInsets.zero,
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 20),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      PromptNumberField(
-                        key: const Key('preset-prompt-depth'),
-                        controller: _depth,
-                        max: PresetPrompt.maxDepth,
-                      ),
-                      const SizedBox(height: 16),
-                      PromptNumberField(
-                        key: const Key('preset-prompt-order'),
-                        controller: _order,
-                        max: PresetPrompt.maxOrder,
-                        label: '次序',
-                        helper: '同一深度内，数值大的更靠后',
-                      ),
+                      // The history is sent as it was said; every other prompt,
+                      // the examples included, is sent as the role chosen here.
+                      if (_slot != PresetSlot.history)
+                        PromptRoleSelector(
+                          role: _role,
+                          onChanged: (value) => setState(() => _role = value),
+                        ),
+                      if (slot != PresetSlot.history &&
+                          widget.canEditGeneration) ...[
+                        const SizedBox(height: 16),
+                        Text('生成时机', style: theme.textTheme.labelLarge),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              key: const Key('preset-prompt-trigger-any'),
+                              label: const Text('不限'),
+                              selected: _generationTriggers.isUnrestricted,
+                              onSelected: (selected) {
+                                if (selected) {
+                                  setState(() {
+                                    _generationTriggers =
+                                        const PresetGenerationTriggers.unrestricted();
+                                  });
+                                }
+                              },
+                            ),
+                            for (final mode in PromptGenerationMode.values)
+                              FilterChip(
+                                key: Key(
+                                  'preset-prompt-trigger-${mode.externalName}',
+                                ),
+                                label: Text(presetGenerationModeLabel(mode)),
+                                selected: _generationTriggers.modes.contains(
+                                  mode,
+                                ),
+                                onSelected: (selected) =>
+                                    _toggleGenerationMode(mode, selected),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (_placeable) ...[
+                        if (_slot != PresetSlot.history)
+                          const SizedBox(height: 16),
+                        Text('位置', style: theme.textTheme.labelLarge),
+                        const SizedBox(height: 8),
+                        SegmentedButton<bool>(
+                          showSelectedIcon: false,
+                          segments: const [
+                            ButtonSegment(
+                              value: false,
+                              label: Text(
+                                '按列表顺序',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            ButtonSegment(
+                              value: true,
+                              label: Text(
+                                '插入对话',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                          selected: {_inChat},
+                          onSelectionChanged: (value) =>
+                              setState(() => _inChat = value.single),
+                        ),
+                        RevealedFields(
+                          visible: _inChat,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                PromptNumberField(
+                                  key: const Key('preset-prompt-depth'),
+                                  controller: _depth,
+                                  max: PresetPrompt.maxDepth,
+                                ),
+                                const SizedBox(height: 14),
+                                PromptNumberField(
+                                  key: const Key('preset-prompt-order'),
+                                  controller: _order,
+                                  max: PresetPrompt.maxOrder,
+                                  label: '次序',
+                                  helper: '同一深度内，数值大的更靠后',
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

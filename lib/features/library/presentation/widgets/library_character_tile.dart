@@ -99,16 +99,17 @@ class LibraryCharacterTile extends StatelessWidget {
                         ),
                       ),
                       if (meta.isNotEmpty)
-                        Row(
+                        Wrap(
                           spacing: 10,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            for (final (index, (icon, text)) in meta.indexed)
+                            for (final (icon, text) in meta)
                               _Meta(
                                 icon: icon,
                                 text: text,
                                 style: small,
                                 color: nyx.muted,
-                                flexible: index == meta.length - 1,
                               ),
                           ],
                         ),
@@ -158,33 +159,29 @@ class _Meta extends StatelessWidget {
     required this.text,
     required this.style,
     required this.color,
-    required this.flexible,
   });
 
   final IconData icon;
   final String text;
   final TextStyle? style;
   final Color color;
-  final bool flexible;
 
   @override
-  Widget build(BuildContext context) {
-    final label = Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: style,
-    );
-    final row = Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 3,
-      children: [
-        Icon(icon, size: 14, color: color),
-        flexible ? Flexible(child: label) : label,
-      ],
-    );
-    return flexible ? Flexible(child: row) : row;
-  }
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 3,
+    children: [
+      Icon(icon, size: 14, color: color),
+      Flexible(
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        ),
+      ),
+    ],
+  );
 }
 
 enum _TileAction { tags, edit, export, remove }

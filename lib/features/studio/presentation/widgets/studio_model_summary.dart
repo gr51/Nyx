@@ -2,6 +2,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/theme/nyx_theme.dart';
 
+import 'studio_entry_title.dart';
+
 /// Navigation to model management with the current model as trailing value.
 class StudioModelSummary extends StatelessWidget {
   const StudioModelSummary({
@@ -29,29 +31,18 @@ class StudioModelSummary extends StatelessWidget {
         key: const Key('studio-model'),
         minTileHeight: 56,
         leading: Icon(Icons.memory_outlined, size: 22, color: nyx.muted),
-        title: const Text('模型配置'),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            if (value != null)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 160),
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: needsSetup ? nyx.accent : nyx.muted,
-                    fontWeight: needsSetup ? FontWeight.w600 : null,
-                  ),
-                ),
-              ),
-            Icon(
-              Icons.chevron_right_rounded,
-              color: needsSetup ? nyx.accent : nyx.muted,
-            ),
-          ],
+        titleAlignment: ListTileTitleAlignment.center,
+        title: StudioEntryTitle(
+          title: '模型配置',
+          value: value,
+          valueStyle: theme.textTheme.bodyMedium?.copyWith(
+            color: needsSetup ? nyx.accent : nyx.muted,
+            fontWeight: needsSetup ? FontWeight.w600 : null,
+          ),
+        ),
+        trailing: Icon(
+          Icons.chevron_right_rounded,
+          color: needsSetup ? nyx.accent : nyx.muted,
         ),
         onTap: onOpenModelSettings,
       ),

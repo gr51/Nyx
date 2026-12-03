@@ -65,27 +65,32 @@ class CharacterExpressionField extends StatelessWidget {
       showDragHandle: true,
       isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  '选择表情',
-                  style: Theme.of(context).textTheme.titleMedium,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    '选择表情',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
                 ),
               ),
-            ),
-            for (final label in unused)
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
-                title: Text(characterExpressionName(label)),
-                subtitle: Text(label),
-                onTap: () => Navigator.of(context).pop(label),
-              ),
-          ],
+              for (final label in unused)
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+                  title: Text(characterExpressionName(label)),
+                  subtitle: Text(label),
+                  onTap: () => Navigator.of(context).pop(label),
+                ),
+            ],
+          ),
         ),
       ),
     );

@@ -19,12 +19,9 @@ class BubbleLayoutControls extends StatelessWidget {
       children: [
         const AppearancePreview(),
         if (appearance.failure.value != null)
-          ListTile(
-            title: const Text('外观设置未能保存，请重试'),
-            trailing: TextButton(
-              onPressed: appearance.retrySave,
-              child: const Text('重试'),
-            ),
+          AppearanceErrorBanner(
+            message: '外观设置未能保存，请重试',
+            onRetry: appearance.retrySave,
           ),
         AppearanceControlPanel(
           children: [
@@ -78,23 +75,29 @@ class ComposerAppearanceControls extends StatelessWidget {
     children: [
       const AppearanceSectionHeading('输入区样式'),
       LayoutBuilder(
-        builder: (context, constraints) => SegmentedButton<ComposerStyle>(
-          direction:
+        builder: (context, constraints) {
+          final vertical =
               constraints.maxWidth <
-                  3 * (MediaQuery.textScalerOf(context).scale(14) * 5 + 32)
-              ? Axis.vertical
-              : Axis.horizontal,
-          showSelectedIcon: false,
-          segments: const [
-            ButtonSegment(value: ComposerStyle.floating, label: Text('悬浮胶囊')),
-            ButtonSegment(value: ComposerStyle.standard, label: Text('常规贴底')),
-            ButtonSegment(value: ComposerStyle.toolbar, label: Text('独立工具带')),
-          ],
-          selected: {composerStyle},
-          onSelectionChanged: onComposerStyleChanged == null
-              ? null
-              : (selection) => onComposerStyleChanged!(selection.single),
-        ),
+              3 * (MediaQuery.textScalerOf(context).scale(14) * 5 + 32);
+          return SegmentedButton<ComposerStyle>(
+            direction: vertical ? Axis.vertical : Axis.horizontal,
+            expandedInsets: vertical ? null : EdgeInsets.zero,
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.standard,
+              tapTargetSize: MaterialTapTargetSize.padded,
+            ),
+            segments: const [
+              ButtonSegment(value: ComposerStyle.floating, label: Text('悬浮胶囊')),
+              ButtonSegment(value: ComposerStyle.standard, label: Text('常规贴底')),
+              ButtonSegment(value: ComposerStyle.toolbar, label: Text('独立工具带')),
+            ],
+            selected: {composerStyle},
+            onSelectionChanged: onComposerStyleChanged == null
+                ? null
+                : (selection) => onComposerStyleChanged!(selection.single),
+          );
+        },
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,

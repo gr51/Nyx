@@ -95,6 +95,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
         builder: (context, value, _) => TextField(
           controller: _controller,
           focusNode: _focus,
+          textAlignVertical: TextAlignVertical.center,
           textInputAction: TextInputAction.search,
           onChanged: widget.onQueryChanged,
           onSubmitted: (_) {

@@ -55,7 +55,7 @@ Future<TranslationLanguage?> pickTranslationLanguage(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                 title: Text(language.label),
               ),
-            const SizedBox(height: 12),
+            SizedBox(height: MediaQuery.paddingOf(context).bottom + 12),
           ],
         ),
       ),

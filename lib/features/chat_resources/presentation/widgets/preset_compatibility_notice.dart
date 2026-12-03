@@ -66,10 +66,15 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
   Widget _content(BuildContext context) {
     final editable = widget.onOrderChanged != null && _model.canSelectOrder;
     final messages = _model.messages;
-    if (_model.error == null && messages.isEmpty &&
-        !editable && (!widget.showOrder || _model.orderLabel == null)) {
+    if (_model.error == null &&
+        messages.isEmpty &&
+        !editable &&
+        (!widget.showOrder || _model.orderLabel == null)) {
       return const SizedBox.shrink();
     }
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasOrder = editable || (widget.showOrder && _model.orderLabel != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -80,35 +85,78 @@ class _PresetCompatibilityNoticeState extends State<PresetCompatibilityNotice> {
             initialValue: _model.selectedOrder,
             isExpanded: true,
             borderRadius: BorderRadius.circular(14),
+            dropdownColor: colors.surface,
+            iconEnabledColor: colors.onSurfaceVariant,
+            iconDisabledColor: colors.onSurfaceVariant.withValues(alpha: 0.38),
+            style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
             icon: const Icon(Icons.keyboard_arrow_down_rounded),
             decoration: const InputDecoration(labelText: '提示词顺序'),
+            selectedItemBuilder: (context) => [
+              for (final owner in _model.owners)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    _model.orderChoiceLabel(owner),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
             items: [
               for (final (index, owner) in _model.owners.indexed)
                 DropdownMenuItem(
                   value: index,
-                  child: Text(_model.orderChoiceLabel(owner),
-                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(
+                    _model.orderChoiceLabel(owner),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
             ],
             onChanged: (index) {
               if (index == null) return;
               _orderAttempt++;
               final draft = _model.selectOrder(
-                widget.readDraft?.call() ?? widget.preset, index,
+                widget.readDraft?.call() ?? widget.preset,
+                index,
               );
               if (draft != null) widget.onOrderChanged!(draft);
             },
           )
         else if (widget.showOrder && _model.orderLabel != null)
-          Text(_model.orderLabel!, style: Theme.of(context).textTheme.bodySmall),
-        if (_model.error case final error?)
-          Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          Text(
+            _model.orderLabel!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        if (_model.error case final error?) ...[
+          if (hasOrder) const SizedBox(height: 8),
+          Text(
+            error,
+            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+          ),
+        ],
         if (messages.isNotEmpty) ...[
-          Text(messages.first, style: Theme.of(context).textTheme.bodySmall),
+          if (hasOrder || _model.error != null) const SizedBox(height: 8),
+          Text(
+            messages.first,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
+          ),
           if (messages.length > 1)
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () => _showMessages(context, messages),
                 child: Text('查看 ${messages.length} 项兼容提示'),
               ),

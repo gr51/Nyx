@@ -11,6 +11,7 @@ class EditableItemTile extends StatelessWidget {
     this.enabled = true,
     this.index,
     this.onToggle,
+    this.contentPadding,
   });
 
   final String title;
@@ -26,6 +27,7 @@ class EditableItemTile extends StatelessWidget {
 
   /// Null leaves out the switch, for an item that is always on.
   final ValueChanged<bool>? onToggle;
+  final EdgeInsetsGeometry? contentPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -34,10 +36,9 @@ class EditableItemTile extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: ListTile(
-        contentPadding: EdgeInsets.only(
-          left: index == null ? 20 : 4,
-          right: 12,
-        ),
+        contentPadding:
+            contentPadding ??
+            EdgeInsets.only(left: index == null ? 20 : 4, right: 12),
         horizontalTitleGap: 4,
         leading: index == null
             ? null
@@ -62,7 +63,16 @@ class EditableItemTile extends StatelessWidget {
         ),
         subtitle: summary.isEmpty
             ? null
-            : Text(summary, maxLines: 1, overflow: TextOverflow.ellipsis),
+            : AnimatedOpacity(
+                opacity: enabled ? 1 : 0.6,
+                duration: NyxMotion.duration(context),
+                curve: NyxMotion.curve,
+                child: Text(
+                  summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
         onTap: onTap,
         trailing: onToggle == null
             ? null

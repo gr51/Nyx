@@ -176,6 +176,9 @@ class _TrashPageState extends State<TrashPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(context, true),
+              style: TextButton.styleFrom(
+                foregroundColor: Theme.of(context).colorScheme.error,
+              ),
               child: const Text('永久删除'),
             ),
           ],
@@ -247,11 +250,12 @@ class _TrashPageState extends State<TrashPage> {
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
             child: Row(
+              spacing: 8,
               children: [
                 for (final category in <TrashItemCategory?>[
                   null,
                   ...TrashItemCategory.values,
-                ]) ...[
+                ])
                   ChoiceChip(
                     key: Key('trash-filter-${category?.name ?? 'all'}'),
                     label: Text(_categoryLabel(category)),
@@ -264,8 +268,6 @@ class _TrashPageState extends State<TrashPage> {
                             unawaited(_load());
                           },
                   ),
-                  const SizedBox(width: 8),
-                ],
               ],
             ),
           ),
@@ -284,30 +286,15 @@ class _TrashPageState extends State<TrashPage> {
                         const SizedBox(height: 12),
                       ],
                       if (error != null) ...[
-                        Card(
-                          color: colors.errorContainer,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    error,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: colors.onErrorContainer,
-                                    ),
-                                  ),
-                                ),
-                                if (canRetry)
-                                  TextButton(
-                                    onPressed: _busy || _loading
-                                        ? null
-                                        : _retry,
-                                    child: const Text('重试'),
-                                  ),
-                              ],
-                            ),
-                          ),
+                        NyxNoticeBanner(
+                          message: error,
+                          actions: [
+                            if (canRetry)
+                              TextButton(
+                                onPressed: _busy || _loading ? null : _retry,
+                                child: const Text('重试'),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 12),
                       ],
@@ -345,6 +332,7 @@ class _TrashPageState extends State<TrashPage> {
                         Card(
                           clipBehavior: Clip.antiAlias,
                           child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               for (final (index, item) in _items.indexed) ...[
                                 if (index > 0) const Divider(height: 1),
@@ -367,12 +355,14 @@ class _TrashPageState extends State<TrashPage> {
                                   ),
                                 ),
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
+                                  padding: const EdgeInsets.fromLTRB(
+                                    12,
+                                    0,
+                                    12,
+                                    4,
                                   ),
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.end,
-                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
                                         key: Key('trash-restore-${item.id}'),
@@ -383,7 +373,9 @@ class _TrashPageState extends State<TrashPage> {
                                             : () => _restore(item.id),
                                         icon: Icon(
                                           Icons.restore_rounded,
-                                          color: canRestore
+                                          color:
+                                              !_itemActionsDisabled &&
+                                                  canRestore
                                               ? colors.primary
                                               : colors.onSurface.withValues(
                                                   alpha: 0.38,
@@ -398,7 +390,11 @@ class _TrashPageState extends State<TrashPage> {
                                             : () => _permanentDelete(item),
                                         icon: Icon(
                                           Icons.delete_forever_outlined,
-                                          color: colors.error,
+                                          color: _itemActionsDisabled
+                                              ? colors.onSurface.withValues(
+                                                  alpha: 0.38,
+                                                )
+                                              : colors.error,
                                         ),
                                       ),
                                     ],

@@ -136,6 +136,8 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                       labelText: '名称',
                       floatingLabelBehavior: FloatingLabelBehavior.always,
                       helperText: '只用于列表，不发送',
+                      helperMaxLines: 2,
+                      errorMaxLines: 2,
                       counterText: '',
                     ),
                     validator: (value) =>
@@ -157,6 +159,7 @@ class _WorldbookEntryEditorPageState extends State<WorldbookEntryEditorPage> {
                       floatingLabelBehavior: FloatingLabelBehavior.always,
                       alignLabelWithHint: true,
                       hintText: '触发时注入到对话中的世界设定内容…',
+                      errorMaxLines: 2,
                       counterText: '',
                     ),
                     validator: (value) {

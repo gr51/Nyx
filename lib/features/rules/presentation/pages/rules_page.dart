@@ -1,6 +1,8 @@
 // 展示并管理当前会话的规则变量模式、内置模板、规则 DSL 和静态导入草稿。
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/rule_definition.dart';
 import '../../domain/models/variable_schema.dart';
@@ -154,18 +156,6 @@ class _RulesPageState extends State<RulesPage> {
           onPressed: _canEdit ? _import : null,
           icon: const Icon(Icons.file_upload_outlined),
         ),
-        IconButton(
-          key: const Key('rules_add_field_button'),
-          tooltip: '新增变量',
-          onPressed: _canEdit ? _addField : null,
-          icon: const Icon(Icons.data_object),
-        ),
-        IconButton(
-          key: const Key('rules_add_button'),
-          tooltip: '新增规则',
-          onPressed: _canEdit ? () => _editRule() : null,
-          icon: const Icon(Icons.add),
-        ),
       ],
       body: _buildBody(context),
     ),
@@ -175,151 +165,228 @@ class _RulesPageState extends State<RulesPage> {
     final theme = Theme.of(context);
     final result = _viewModel.dryRunResult;
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
-        if (_viewModel.error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
+        if (_viewModel.error case final error?) ...[
+          NyxNoticeBanner(
+            message: error,
+            actions: [
+              if (widget.repository != null)
+                TextButton(
+                  onPressed: _viewModel.busy || _applyingTemplate
+                      ? null
+                      : _viewModel.load,
+                  child: const Text('重新加载'),
                 ),
-                if (widget.repository != null)
-                  TextButton(
-                    onPressed: _viewModel.busy || _applyingTemplate
-                        ? null
-                        : _viewModel.load,
-                    child: const Text('重新加载'),
-                  ),
-              ],
-            ),
+            ],
           ),
+          const SizedBox(height: 12),
+        ],
         Row(
           children: [
             Expanded(child: Text('变量模式', style: theme.textTheme.titleMedium)),
             IconButton(
+              key: const Key('rules_add_field_button'),
               tooltip: '新增变量',
               onPressed: _canEdit ? _addField : null,
               icon: const Icon(Icons.add),
             ),
           ],
         ),
+        const SizedBox(height: 4),
         if (_viewModel.schemaFields.isEmpty)
-          const ListTile(title: Text('暂无变量字段'))
-        else
-          for (final field in _viewModel.schemaFields)
-            ListTile(
-              title: Text('${field.label} (${field.key})'),
-              subtitle: Text(
-                [
-                  field.type.name,
-                  if (field.defaultValue != null) '默认 ${field.defaultValue}',
-                  if (field.minValue != null || field.maxValue != null)
-                    '范围 ${field.minValue ?? '−∞'} 至 ${field.maxValue ?? '+∞'}',
-                  if (field.isDerived) '派生 ${field.derivedExpression}',
-                  if (field.readOnly) '只读',
-                ].join(' · '),
-              ),
-              onTap: _canEdit ? () => _editField(field) : null,
+          const Card(
+            child: NyxEmptyNote(
+              '暂无变量字段',
+              hint: '点击右上角 + 添加变量字段',
+              padding: EdgeInsets.all(20),
             ),
+          )
+        else
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, field) in _viewModel.schemaFields.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    title: Text(
+                      '${field.label} (${field.key})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      [
+                        field.type.name,
+                        if (field.defaultValue != null)
+                          '默认 ${field.defaultValue}',
+                        if (field.minValue != null || field.maxValue != null)
+                          '范围 ${field.minValue ?? '−∞'} 至 ${field.maxValue ?? '+∞'}',
+                        if (field.isDerived) '派生 ${field.derivedExpression}',
+                        if (field.readOnly) '只读',
+                      ].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: _canEdit ? () => _editField(field) : null,
+                  ),
+                ],
+              ],
+            ),
+          ),
         const SizedBox(height: 18),
         Row(
           children: [
             Expanded(child: Text('规则列表', style: theme.textTheme.titleMedium)),
             IconButton(
+              key: const Key('rules_add_button'),
               tooltip: '新增规则',
               onPressed: _canEdit ? () => _editRule() : null,
               icon: const Icon(Icons.add),
             ),
           ],
         ),
+        const SizedBox(height: 4),
         if (_viewModel.rules.isEmpty)
-          const ListTile(title: Text('暂无规则'))
+          const Card(
+            child: NyxEmptyNote(
+              '暂无规则',
+              hint: '点击右上角 + 添加规则，或从页头套用模板',
+              padding: EdgeInsets.all(20),
+            ),
+          )
         else
-          for (final rule in _viewModel.rules)
-            ListTile(
-              key: Key('rule_tile_${rule.id}'),
-              title: Text(rule.name),
-              subtitle: Text(
-                '${_eventName(rule.trigger)} · ${rule.conditions.length} 条件 · ${rule.actions.length} 动作 · ${rule.priority}',
-              ),
-              onTap: _canEdit ? () => _editRule(rule) : null,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Switch(
-                    key: Key('rule_switch_${rule.id}'),
-                    value: rule.enabled,
-                    onChanged: _canEdit
-                        ? (value) => _viewModel.toggleRule(rule.id, value)
-                        : null,
-                  ),
-                  IconButton(
-                    tooltip: '删除规则',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: _canEdit
-                        ? () => _viewModel.deleteRule(rule.id)
-                        : null,
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final (index, rule) in _viewModel.rules.indexed) ...[
+                  if (index > 0) const Divider(height: 1),
+                  ListTile(
+                    key: Key('rule_tile_${rule.id}'),
+                    contentPadding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+                    title: Text(
+                      rule.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${_eventName(rule.trigger)} · ${rule.conditions.length} 条件 · ${rule.actions.length} 动作 · ${rule.priority}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: _canEdit ? () => _editRule(rule) : null,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Switch(
+                          key: Key('rule_switch_${rule.id}'),
+                          value: rule.enabled,
+                          onChanged: _canEdit
+                              ? (value) => _viewModel.toggleRule(rule.id, value)
+                              : null,
+                        ),
+                        IconButton(
+                          tooltip: '删除规则',
+                          icon: Icon(
+                            Icons.delete_outline,
+                            color: theme.colorScheme.error,
+                          ),
+                          onPressed: _canEdit
+                              ? () => _viewModel.deleteRule(rule.id)
+                              : null,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
-              ),
+              ],
             ),
+          ),
         const SizedBox(height: 18),
         Text('空跑', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
-        RuleFormFields.choice(
-          '触发事件',
-          _dryRunEvent,
-          RuleTriggerEvent.values,
-          (value) => setState(() => _dryRunEvent = value),
-          itemLabel: _eventName,
-        ),
-        TextField(
-          key: const Key('rules_dry_run_input'),
-          controller: _dryRunController,
-          decoration: const InputDecoration(
-            labelText: '测试消息',
-            border: OutlineInputBorder(),
-          ),
-          minLines: 1,
-          maxLines: 3,
-        ),
-        const SizedBox(height: 8),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            key: const Key('rules_dry_run_button'),
-            onPressed: _applyingTemplate
-                ? null
-                : () => _viewModel.runDryTest(
-                    event: _dryRunEvent,
-                    messageText: _dryRunController.text,
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                RuleFormFields.choice(
+                  '触发事件',
+                  _dryRunEvent,
+                  RuleTriggerEvent.values,
+                  (value) => setState(() => _dryRunEvent = value),
+                  itemLabel: _eventName,
+                ),
+                TextField(
+                  key: const Key('rules_dry_run_input'),
+                  controller: _dryRunController,
+                  decoration: InputDecoration(
+                    labelText: '测试消息',
+                    border:
+                        theme.inputDecorationTheme.border ??
+                        const OutlineInputBorder(),
                   ),
-            icon: const Icon(Icons.play_arrow),
-            label: const Text('空跑'),
+                  minLines: 1,
+                  maxLines: 3,
+                ),
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.icon(
+                    key: const Key('rules_dry_run_button'),
+                    onPressed: _applyingTemplate
+                        ? null
+                        : () => _viewModel.runDryTest(
+                            event: _dryRunEvent,
+                            messageText: _dryRunController.text,
+                          ),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('空跑'),
+                  ),
+                ),
+                if (result != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          '命中：${result.matchedRuleIds.isEmpty ? '无' : result.matchedRuleIds.join('、')}',
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        Text(
+                          '变量：${result.variables}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        for (final contribution in result.promptContributions)
+                          Text(
+                            '提示词 ${contribution.position.name} · 深度 ${contribution.depth} · 顺序 ${contribution.order}：${contribution.content}',
+                          ),
+                        for (final notice in result.notices)
+                          Text('提醒：$notice'),
+                        for (final request in result.generationRequests)
+                          Text(
+                            '生成意图 ${request.mode.name} · ${request.output.name}${request.stream ? ' · 流式' : ''}',
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
-        if (result != null) ...[
-          const Divider(),
-          Text(
-            '命中：${result.matchedRuleIds.join('、')}',
-            style: theme.textTheme.bodyMedium,
-          ),
-          Text('变量：${result.variables}'),
-          for (final contribution in result.promptContributions)
-            Text(
-              '提示词 ${contribution.position.name} · 深度 ${contribution.depth} · 顺序 ${contribution.order}：${contribution.content}',
-            ),
-          for (final notice in result.notices) Text('提醒：$notice'),
-          for (final request in result.generationRequests)
-            Text(
-              '生成意图 ${request.mode.name} · ${request.output.name}${request.stream ? ' · 流式' : ''}',
-            ),
-        ],
       ],
     );
   }
@@ -338,37 +405,45 @@ class _RuleTemplateDialog extends StatelessWidget {
   const _RuleTemplateDialog();
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    key: const Key('rules_template_dialog'),
-    scrollable: true,
-    title: const Text('选择模板'),
-    content: SizedBox(
-      width: 420,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('加入当前会话，保留已有同名变量和相同标识的规则。'),
-          const SizedBox(height: 8),
-          for (final template in RulePresetTemplates.all)
-            ListTile(
-              key: Key('rules_template_${template.id}'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(template.name),
-              subtitle: Text(template.description),
-              trailing: const Icon(Icons.add),
-              onTap: () => Navigator.pop(context, template),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      key: const Key('rules_template_dialog'),
+      scrollable: true,
+      title: const Text('选择模板'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '加入当前会话，保留已有同名变量和相同标识的规则。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-        ],
+            const SizedBox(height: 8),
+            for (final template in RulePresetTemplates.all)
+              ListTile(
+                key: Key('rules_template_${template.id}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(template.name),
+                subtitle: Text(template.description),
+                trailing: const Icon(Icons.add),
+                onTap: () => Navigator.pop(context, template),
+              ),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
 }
 
 class _RuleStaticImportDialog extends StatefulWidget {
@@ -389,29 +464,38 @@ class _RuleStaticImportDialogState extends State<_RuleStaticImportDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('静态导入'),
-    content: SizedBox(
-      width: 560,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _fields.field('source', 'JSON、YAML initvar、世界书或酒馆元数据', lines: 8),
-          const Text('外部脚本不会运行。导入内容只生成待检查的变量和停用规则。'),
-        ],
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('静态导入'),
+      content: SizedBox(
+        width: 560,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _fields.field('source', 'JSON、YAML initvar、世界书或酒馆元数据', lines: 8),
+            Text(
+              '仅解析变量与停用规则，不执行外部脚本。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      FilledButton(
-        key: const Key('rules_import_detect_btn'),
-        onPressed: () => Navigator.pop(context, _fields.rawText('source')),
-        child: const Text('识别'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('rules_import_detect_btn'),
+          onPressed: () => Navigator.pop(context, _fields.rawText('source')),
+          child: const Text('识别'),
+        ),
+      ],
+    );
+  }
 }

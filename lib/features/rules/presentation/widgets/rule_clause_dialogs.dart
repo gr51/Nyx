@@ -50,6 +50,7 @@ class _RuleConditionDialogState extends State<RuleConditionDialog> {
     title: const Text('规则条件'),
     content: Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _fields.field(
           'path',
@@ -69,9 +70,15 @@ class _RuleConditionDialogState extends State<RuleConditionDialog> {
             initial: RuleFormFields.valueText(widget.condition?.value),
           ),
         if (_error case final error?)
-          Text(
-            error,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                error,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           ),
       ],
     ),
@@ -193,6 +200,7 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
       title: const Text('规则动作'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           RuleFormFields.choice(
             '动作',
@@ -247,6 +255,7 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
               initial: action?.tokenBudget?.toString() ?? '',
             ),
             SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('仅一次'),
               value: _once,
               onChanged: (value) => setState(() => _once = value),
@@ -275,15 +284,22 @@ class _RuleActionDialogState extends State<RuleActionDialog> {
                     : jsonEncode(action!.generationSchema),
               ),
             SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('流式'),
               value: _stream,
               onChanged: (value) => setState(() => _stream = value),
             ),
           ],
           if (_error case final error?)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             ),
         ],
       ),

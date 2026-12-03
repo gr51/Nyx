@@ -29,10 +29,7 @@ class CanvasSettingsControls extends StatelessWidget {
       const AppearancePreview(),
       const BackgroundImageControls(),
       if (error != null)
-        ListTile(
-          title: Text(error!),
-          trailing: TextButton(onPressed: onRetry, child: const Text('重试')),
-        ),
+        AppearanceErrorBanner(message: error!, onRetry: onRetry),
       CanvasControlPanel(
         onBackgroundChanged: onBackgroundChanged,
         onDimChanged: onDimChanged,
@@ -58,7 +55,7 @@ class CanvasControlPanel extends StatelessWidget {
       const AppearanceSectionHeading('背景预设'),
       Wrap(
         spacing: 8,
-        runSpacing: 4,
+        runSpacing: 8,
         children: [
           for (final background in AppearanceBackground.values)
             ChoiceChip(

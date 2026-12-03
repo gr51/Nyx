@@ -191,94 +191,107 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
             for (final column in _columns)
               Padding(
                 key: ObjectKey(column),
-                padding: const EdgeInsets.only(top: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TextField(
-                      controller: column.name,
-                      enabled: !_saving,
-                      decoration: InputDecoration(
-                        labelText: '列名',
-                        suffixIcon: _columns.length == 1
-                            ? null
-                            : IconButton(
-                                tooltip: '移除第 ${_columns.indexOf(column) + 1} 列',
-                                onPressed: _saving
-                                    ? null
-                                    : () {
-                                        setState(() {
-                                          _columns.remove(column);
-                                          if (_primaryKey == column.id) {
-                                            _primaryKey = null;
-                                          }
-                                        });
-                                        WidgetsBinding.instance
-                                            .addPostFrameCallback(
-                                              (_) => column.name.dispose(),
-                                            );
-                                      },
-                                icon: const Icon(Icons.close),
-                              ),
+                padding: const EdgeInsets.only(top: 12),
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: column.name,
+                        enabled: !_saving,
+                        decoration: InputDecoration(
+                          labelText: '列名',
+                          suffixIcon: _columns.length == 1
+                              ? null
+                              : IconButton(
+                                  tooltip:
+                                      '移除第 ${_columns.indexOf(column) + 1} 列',
+                                  onPressed: _saving
+                                      ? null
+                                      : () {
+                                          setState(() {
+                                            _columns.remove(column);
+                                            if (_primaryKey == column.id) {
+                                              _primaryKey = null;
+                                            }
+                                          });
+                                          WidgetsBinding.instance
+                                              .addPostFrameCallback(
+                                                (_) => column.name.dispose(),
+                                              );
+                                        },
+                                  icon: const Icon(Icons.close),
+                                ),
+                        ),
                       ),
-                    ),
-                    DropdownButtonFormField<TableColumnType>(
-                      initialValue: column.type,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: '列类型'),
-                      items: [
-                        for (final type in TableColumnType.values)
-                          DropdownMenuItem(
-                            value: type,
-                            child: Text(_typeLabel(type)),
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<TableColumnType>(
+                        initialValue: column.type,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: '列类型'),
+                        items: [
+                          for (final type in TableColumnType.values)
+                            DropdownMenuItem(
+                              value: type,
+                              child: Text(_typeLabel(type)),
+                            ),
+                        ],
+                        onChanged: _saving
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setState(() {
+                                    if (column.type != value) {
+                                      column.type = value;
+                                      column.defaultValue = null;
+                                    }
+                                  });
+                                }
+                              },
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          FilterChip(
+                            label: const Text('必填'),
+                            selected:
+                                column.required || _primaryKey == column.id,
+                            onSelected: _saving || _primaryKey == column.id
+                                ? null
+                                : (value) =>
+                                      setState(() => column.required = value),
                           ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  if (column.type != value) {
-                                    column.type = value;
-                                    column.defaultValue = null;
-                                  }
-                                });
-                              }
-                            },
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        FilterChip(
-                          label: const Text('必填'),
-                          selected: column.required || _primaryKey == column.id,
-                          onSelected: _saving || _primaryKey == column.id
-                              ? null
-                              : (value) =>
-                                    setState(() => column.required = value),
-                        ),
-                        FilterChip(
-                          label: const Text('唯一'),
-                          selected: column.unique || _primaryKey == column.id,
-                          onSelected: _saving || _primaryKey == column.id
-                              ? null
-                              : (value) =>
-                                    setState(() => column.unique = value),
-                        ),
-                        FilterChip(
-                          label: const Text('主键'),
-                          selected: _primaryKey == column.id,
-                          onSelected: _saving
-                              ? null
-                              : (value) => setState(() {
-                                  _primaryKey = value ? column.id : null;
-                                }),
-                        ),
-                      ],
-                    ),
-                  ],
+                          FilterChip(
+                            label: const Text('唯一'),
+                            selected: column.unique || _primaryKey == column.id,
+                            onSelected: _saving || _primaryKey == column.id
+                                ? null
+                                : (value) =>
+                                      setState(() => column.unique = value),
+                          ),
+                          FilterChip(
+                            label: const Text('主键'),
+                            selected: _primaryKey == column.id,
+                            onSelected: _saving
+                                ? null
+                                : (value) => setState(() {
+                                    _primaryKey = value ? column.id : null;
+                                  }),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            const SizedBox(height: 8),
             TextButton.icon(
               onPressed: _saving || _columns.length >= 64
                   ? null
@@ -294,6 +307,7 @@ class _CreateTableDialogState extends State<_CreateTableDialog> {
               label: const Text('表 ID 与提示词'),
             ),
             if (_showSettings) ...[
+              const SizedBox(height: 8),
               TextField(
                 controller: _id,
                 enabled: !_saving,
@@ -563,9 +577,12 @@ class _DialogError extends StatelessWidget {
     liveRegion: true,
     child: message == null
         ? const SizedBox.shrink()
-        : Text(
-            message!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+        : Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              message!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
           ),
   );
 }

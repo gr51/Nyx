@@ -108,7 +108,11 @@ class _RegexRuleEditorPageState extends State<RegexRuleEditorPage>
                     controller: _draft.name,
                     maxLength: ResourceCatalogLimits.name,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(hintText: '为这条正则规则命名'),
+                    decoration: const InputDecoration(
+                      hintText: '为这条正则规则命名',
+                      counterText: '',
+                      errorMaxLines: 2,
+                    ),
                     validator: checkResourceName,
                   ),
                   const SizedBox(height: 12),

@@ -155,7 +155,9 @@ class _CustomStyleEditorState extends State<CustomStyleEditor> {
                 controller == null
                     ? '仅供预览，不运行脚本。'
                     : '只在气泡模式下生效，不运行脚本。会话自定义配色与圆角优先。',
-                style: theme.textTheme.bodySmall,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const NyxFieldLabel('气泡 CSS'),
               TextField(

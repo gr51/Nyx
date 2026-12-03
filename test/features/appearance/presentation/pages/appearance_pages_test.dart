@@ -10,6 +10,8 @@ import 'package:nyx/features/appearance/presentation/pages/canvas_settings_page.
 import 'package:nyx/features/appearance/presentation/pages/custom_style_page.dart';
 import 'package:nyx/features/appearance/presentation/pages/typography_settings_page.dart';
 import 'package:nyx/features/appearance/presentation/widgets/appearance_preview.dart';
+import 'package:nyx/features/appearance/presentation/widgets/appearance_quick_controls.dart';
+import 'package:nyx/features/appearance/presentation/widgets/theme_token_exchange_sheet.dart';
 import 'package:nyx/features/appearance/domain/models/appearance_defaults.dart';
 import 'package:nyx/features/stories/presentation/widgets/galgame_dialogue_box.dart';
 
@@ -198,5 +200,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(draft(), isEmpty);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('320dp 窄屏与两倍字号下各外观页面与弹窗无溢出且深浅主题正常渲染', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final appearance = NyxAppearanceController();
+    addTearDown(appearance.dispose);
+
+    Future<void> pumpCompact(Widget child, {required NyxTheme tokens}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildNyxTheme(tokens),
+          themeAnimationDuration: Duration.zero,
+          builder: (context, widget) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(2.0),
+              padding: const EdgeInsets.only(bottom: 24),
+            ),
+            child: widget!,
+          ),
+          home: child,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    for (final tokens in [NyxTheme.paperInk, NyxTheme.darkStar]) {
+      await pumpCompact(
+        AppearanceHubPage(
+          onSelectTheme: (_) {},
+          onOpenCanvas: () {},
+          onOpenLocalAssets: () {},
+          onOpenBubbleLayout: () {},
+          onOpenTypography: () {},
+          onOpenCustomStyle: () {},
+          onOpenTokenExchange: () {},
+        ),
+        tokens: tokens,
+      );
+      await pumpCompact(BubbleLayoutPage(appearance: appearance), tokens: tokens);
+      await pumpCompact(
+        CanvasSettingsPage(
+          onBackgroundChanged: (_) {},
+          onDimChanged: (_) {},
+          onBlurChanged: (_) {},
+          error: '外观设置未能保存，请重试',
+          onRetry: () {},
+        ),
+        tokens: tokens,
+      );
+      await pumpCompact(
+        TypographySettingsPage(
+          onReadingSizeChanged: (_) {},
+          onLineHeightChanged: (_) {},
+          onReadingFontChanged: (_) {},
+          onResetLineHeight: () {},
+          error: '外观设置未能保存，请重试',
+          onRetry: () {},
+        ),
+        tokens: tokens,
+      );
+      await pumpCompact(const CustomStylePage(), tokens: tokens);
+      await pumpCompact(
+        Scaffold(
+          body: SingleChildScrollView(
+            padding: const EdgeInsets.all(12),
+            child: AppearanceQuickControls(
+              onOpen: () {},
+              onSelectTheme: (_) {},
+              onLayoutChanged: (_) {},
+              onReadingSizeChanged: (_) {},
+            ),
+          ),
+        ),
+        tokens: tokens,
+      );
+      await pumpCompact(
+        Scaffold(
+          body: ThemeTokenExchangeSheet(
+            currentDefaults: appearance.settings.defaults,
+            onApplyTokens: (_) {},
+          ),
+        ),
+        tokens: tokens,
+      );
+    }
   });
 }

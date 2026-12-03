@@ -66,16 +66,16 @@ class AppearanceQuickControls extends StatelessWidget {
                 ),
                 _QuickControlRow(
                   label: '正文字号',
-                  minimumControlWidth: 122,
+                  minimumControlWidth: _ReadingSizeStepper.minimumWidth(context),
                   child: _ReadingSizeStepper(onChanged: onReadingSizeChanged),
                 ),
                 FilledButton(
                   onPressed: onOpen,
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
-                      vertical: 8,
+                      vertical: 10,
                     ),
                     backgroundColor: colors.surfaceContainerHigh,
                     foregroundColor: nyx.text,
@@ -158,15 +158,24 @@ class _ReadingSizeStepper extends StatelessWidget {
 
   final ValueChanged<double>? onChanged;
 
+  static double minimumWidth(BuildContext context) {
+    final textSize = MediaQuery.textScalerOf(context).scale(12);
+    return 2 * 40 + 4 * textSize + 28;
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = context.nyx.readingSize;
+    final nyx = context.nyx;
     final colors = Theme.of(context).colorScheme;
     final style = IconButton.styleFrom(
       backgroundColor: colors.surface,
-      minimumSize: const Size(32, 32),
-      fixedSize: const Size(32, 32),
+      foregroundColor: nyx.text,
+      disabledForegroundColor: nyx.muted.withValues(alpha: 0.38),
+      minimumSize: const Size(40, 40),
+      fixedSize: const Size(40, 40),
       padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.padded,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     );
     return Align(
@@ -176,7 +185,7 @@ class _ReadingSizeStepper extends StatelessWidget {
           color: colors.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(11),
           border: Border.all(
-            color: context.nyx.border.withValues(alpha: 0.85),
+            color: nyx.border.withValues(alpha: 0.85),
             width: 0.8,
           ),
         ),
@@ -193,15 +202,20 @@ class _ReadingSizeStepper extends StatelessWidget {
                 style: style,
                 icon: const Icon(Icons.remove_rounded, size: 16),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  '${(size / nyxDefaultReadingSize * 100).round()}%',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    '${(size / nyxDefaultReadingSize * 100).round()}%',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: nyx.text,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
                 ),
               ),
               IconButton(

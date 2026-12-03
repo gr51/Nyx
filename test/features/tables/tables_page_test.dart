@@ -8,6 +8,7 @@ import 'package:nyx/features/tables/domain/models/table_schema.dart';
 import 'package:nyx/features/tables/domain/services/table_extraction_service.dart';
 import 'package:nyx/features/tables/presentation/pages/tables_page.dart';
 import 'package:nyx/features/tables/presentation/view_models/tables_view_model.dart';
+import 'package:nyx/features/tables/presentation/widgets/table_rows_view.dart';
 
 import 'in_memory_sqlite_document_store.dart';
 
@@ -332,5 +333,88 @@ void main() {
       '并发修改',
     );
     expect(store.writeAttempts, 2);
+  });
+
+  testWidgets('宽列表格支持横向滚动、数值右对齐，且放大字号下不纵向溢出', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final columns = [
+      for (var i = 0; i < 6; i++)
+        TableColumn(
+          id: 'col_$i',
+          name: '很长的第${i + 1}列标题名称',
+          type: i == 5 ? TableColumnType.number : TableColumnType.text,
+        ),
+    ];
+    final rows = [
+      TableRowRecord(
+        rowId: 'r1',
+        cells: {
+          for (var i = 0; i < 5; i++) 'col_$i': '单元格内容_$i 较长文本测试换行表现',
+          'col_5': 42,
+        },
+        updatedAt: DateTime.utc(2026, 12, 1),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+          child: Scaffold(
+            body: ListView(
+              children: [
+                TableRowsGrid(
+                  rows: rows,
+                  columns: columns,
+                  onCellPressed: (_, _) {},
+                  onDelete: (_) {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final numericCell = tester.widget<Text>(find.text('42'));
+    expect(numericCell.textAlign, TextAlign.end);
+
+    final horizontalScroll = find.byWidgetPredicate(
+      (widget) =>
+          widget is SingleChildScrollView &&
+          widget.scrollDirection == Axis.horizontal,
+    );
+    expect(horizontalScroll, findsOneWidget);
+    await tester.drag(horizontalScroll, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏行卡片触控热区不小于 48dp 且审阅弹窗在横屏矮屏下不溢出', (tester) async {
+    await repository.insertRow(_session, _inventory, {
+      'name': '便携提灯',
+      'quantity': 1,
+    }, expectedRevision: 1);
+    await _pumpPage(tester, repository, extractor: _extract, width: 320);
+
+    final cellFinder = find.ancestor(
+      of: find.text('便携提灯'),
+      matching: find.byType(InkWell),
+    );
+    expect(tester.getSize(cellFinder.first).height, greaterThanOrEqualTo(48));
+
+    await _tap(tester, find.text('提取数据'));
+    tester.view.physicalSize = const Size(640, 360);
+    await tester.pumpAndSettle();
+
+    await _tap(tester, find.text('2 项待审阅'));
+    expect(find.text('审阅提取 · 背包'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

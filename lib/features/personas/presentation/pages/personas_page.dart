@@ -194,26 +194,28 @@ class _PersonasPageState extends State<PersonasPage> {
                       )
                     : ListView.separated(
                         key: const ValueKey('list'),
-                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 32),
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
                         itemCount: personas.length,
-                        separatorBuilder: (_, _) =>
-                            const Divider(height: 1, indent: 72, endIndent: 12),
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
                           final persona = personas[index];
                           final isDefault =
                               persona.id == library.defaultPersonaId;
-                          return PersonaTile(
+                          return Card(
                             key: ValueKey(persona.id),
-                            persona: persona,
-                            isDefault: isDefault,
-                            canExport: widget.exchange != null,
-                            onAction: usable
-                                ? (action) => _act(
-                                    persona,
-                                    action,
-                                    isDefault: isDefault,
-                                  )
-                                : null,
+                            clipBehavior: Clip.antiAlias,
+                            child: PersonaTile(
+                              persona: persona,
+                              isDefault: isDefault,
+                              canExport: widget.exchange != null,
+                              onAction: usable
+                                  ? (action) => _act(
+                                      persona,
+                                      action,
+                                      isDefault: isDefault,
+                                    )
+                                  : null,
+                            ),
                           );
                         },
                       ),
@@ -221,8 +223,11 @@ class _PersonasPageState extends State<PersonasPage> {
             ),
             if (personas.length >= PersonaLimits.personas)
               const Padding(
-                padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Text('已达 ${PersonaLimits.personas} 个上限，可编辑或删除现有人设。'),
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: NyxNoticeBanner(
+                  informational: true,
+                  message: '已达 ${PersonaLimits.personas} 个上限，可编辑或删除现有人设。',
+                ),
               ),
           ],
         )),

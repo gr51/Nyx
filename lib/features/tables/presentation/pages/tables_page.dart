@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 
 import '../../domain/models/table_approval.dart';
 import '../../domain/models/table_row.dart';
@@ -44,6 +46,7 @@ enum _ExchangeAction { importJson, exportJson, importCsv, exportCsv }
 
 class _TablesPageState extends State<TablesPage> {
   late TablesViewModel _model;
+  final _searchController = TextEditingController();
 
   @override
   void initState() {
@@ -60,6 +63,7 @@ class _TablesPageState extends State<TablesPage> {
         !identical(oldWidget.captureApprovalGuard, widget.captureApprovalGuard) ||
         !identical(oldWidget.sourceChanges, widget.sourceChanges)) {
       _model.dispose();
+      _searchController.clear();
       _bindModel();
     }
   }
@@ -77,6 +81,7 @@ class _TablesPageState extends State<TablesPage> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _model.dispose();
     super.dispose();
   }
@@ -170,6 +175,8 @@ class _TablesPageState extends State<TablesPage> {
                   Expanded(
                     child: Text(
                       '结构化记忆表格 · 随本会话保存并按需注入',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -222,15 +229,10 @@ class _TablesPageState extends State<TablesPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (error != null)
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    children: [
-                      Text(
-                        error,
-                        style: TextStyle(color: theme.colorScheme.error),
-                      ),
+                if (error != null) ...[
+                  NyxNoticeBanner(
+                    message: error,
+                    actions: [
                       if (model.readError != null)
                         TextButton(
                           onPressed: model.load,
@@ -238,11 +240,15 @@ class _TablesPageState extends State<TablesPage> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                ],
                 if (table != null) ...[
                   InputDecorator(
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: '当前表格',
-                      border: OutlineInputBorder(),
+                      border:
+                          theme.inputDecorationTheme.border ??
+                          const OutlineInputBorder(),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
@@ -269,11 +275,29 @@ class _TablesPageState extends State<TablesPage> {
                   ),
                   const SizedBox(height: 12),
                   TextField(
-                    onChanged: model.setSearch,
-                    decoration: const InputDecoration(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    onChanged: (value) {
+                      model.setSearch(value);
+                      setState(() {});
+                    },
+                    decoration: InputDecoration(
                       hintText: '搜索表格内容',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: '清空搜索',
+                              onPressed: () {
+                                _searchController.clear();
+                                model.setSearch('');
+                                setState(() {});
+                              },
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                            ),
+                      border:
+                          theme.inputDecorationTheme.border ??
+                          const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -307,7 +331,16 @@ class _TablesPageState extends State<TablesPage> {
                     ],
                   ),
                 ] else if (model.readError == null)
-                  const Text('暂无表格。可以新建表格或导入 JSON。'),
+                  const SizedBox(
+                    width: double.infinity,
+                    child: Card(
+                      child: NyxEmptyNote(
+                        '暂无表格',
+                        hint: '点击右上角 + 新建表格或导入 JSON',
+                        padding: EdgeInsets.all(20),
+                      ),
+                    ),
+                  ),
                 if (drafts.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 16, bottom: 8),
@@ -335,9 +368,15 @@ class _TablesPageState extends State<TablesPage> {
           ),
         if (table != null && rows.isEmpty)
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
             sliver: SliverToBoxAdapter(
-              child: Text(table.rows.isEmpty ? '此表还没有数据。' : '没有符合搜索条件的行。'),
+              child: Card(
+                child: NyxEmptyNote(
+                  table.rows.isEmpty ? '此表还没有数据。' : '没有符合搜索条件的行。',
+                  hint: table.rows.isEmpty ? '点击「添加行」录入第一条数据' : null,
+                  padding: const EdgeInsets.all(20),
+                ),
+              ),
             ),
           ),
         if (table != null && rows.isNotEmpty) ...[
@@ -346,7 +385,14 @@ class _TablesPageState extends State<TablesPage> {
             sliver: SliverToBoxAdapter(
               child: Row(
                 children: [
-                  Expanded(child: Text('${model.filteredCount} 行')),
+                  Expanded(
+                    child: Text(
+                      '${model.filteredCount} 行',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
                   if (model.pageCount > 1) ...[
                     IconButton(
                       tooltip: '上一页',
@@ -369,7 +415,7 @@ class _TablesPageState extends State<TablesPage> {
             ),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
             sliver: grid
                 ? SliverToBoxAdapter(
                     child: TableRowsGrid(

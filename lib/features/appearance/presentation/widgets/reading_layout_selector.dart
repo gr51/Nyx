@@ -15,7 +15,7 @@ class ReadingLayoutSelector extends StatelessWidget {
 
   static double horizontalWidth(BuildContext context, {required bool compact}) {
     final textSize = MediaQuery.textScalerOf(context).scale(12);
-    return 3 * ((compact ? 4 : 6) * textSize + 14);
+    return 3 * ((compact ? 4 : 6) * textSize + 18);
   }
 
   @override
@@ -35,6 +35,7 @@ class ReadingLayoutSelector extends StatelessWidget {
                 NyxLayoutMode.novel => compact ? '小说' : '小说模式',
                 NyxLayoutMode.galgame => compact ? '视觉小说' : '视觉小说模式',
               },
+              compact: compact,
               selected: nyx.layoutMode == mode,
               duration: duration,
               onTap: onChanged == null ? null : () => onChanged!(mode),
@@ -73,12 +74,14 @@ class ReadingLayoutSelector extends StatelessWidget {
 class _LayoutOption extends StatelessWidget {
   const _LayoutOption({
     required this.label,
+    required this.compact,
     required this.selected,
     required this.duration,
     required this.onTap,
   });
 
   final String label;
+  final bool compact;
   final bool selected;
   final Duration duration;
   final VoidCallback? onTap;
@@ -120,17 +123,23 @@ class _LayoutOption extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontSize: 12,
-                  color: selected ? nyx.text : nyx.muted,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: compact ? 40 : 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                child: Center(
+                  widthFactor: 1,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontSize: 12,
+                      color: selected ? nyx.text : nyx.muted,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ),

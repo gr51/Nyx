@@ -88,8 +88,17 @@ class AppearancePreview extends StatelessWidget {
                 child: BackdropFilter(
                   enabled: blur > 0,
                   filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-                  child: ColoredBox(
-                    color: nyx.bubbleAi.withValues(alpha: 0.94),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: nyx.bubbleAi.withValues(
+                        alpha: blur > 0 ? 0.82 : 0.94,
+                      ),
+                      borderRadius: BorderRadius.circular(radius),
+                      border: Border.all(
+                        color: nyx.border.withValues(alpha: 0.85),
+                        width: 0.8,
+                      ),
+                    ),
                     child: Padding(
                       padding: const EdgeInsets.all(12),
                       child: sample,

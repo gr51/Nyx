@@ -35,40 +35,48 @@ class ModelConnectionTestPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '发送一次真实请求，可能产生计费'
-                '${model == null ? '' : ' · 模型 $model'}',
-                style: theme.textTheme.bodySmall?.copyWith(color: muted),
-              ),
-            ),
-            const SizedBox(width: 8),
-            if (testing)
-              TextButton.icon(
-                key: const Key('provider-test-cancel'),
-                onPressed: viewModel.cancelConnectionTest,
-                icon: const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+        Text(
+          '测试会发送真实请求，可能计费',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+        ),
+        if (model != null)
+          Text(
+            '模型 $model',
+            style: theme.textTheme.bodySmall?.copyWith(color: muted),
+          ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: testing
+              ? TextButton.icon(
+                  key: const Key('provider-test-cancel'),
+                  onPressed: viewModel.cancelConnectionTest,
+                  icon: const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  label: const Text('取消'),
+                )
+              : OutlinedButton(
+                  key: const Key('provider-test-connection'),
+                  onPressed: viewModel.saving
+                      ? null
+                      : () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          viewModel.testConnection();
+                        },
+                  child: const Text('测试连接'),
                 ),
-                label: const Text('取消'),
-              )
-            else
-              OutlinedButton(
-                key: const Key('provider-test-connection'),
-                onPressed: viewModel.saving ? null : viewModel.testConnection,
-                child: const Text('测试连接'),
-              ),
-          ],
         ),
         Semantics(
           container: true,
           liveRegion: true,
           child: switch (viewModel.testResult) {
             null => const SizedBox.shrink(),
-            ModelConnectionTestSuccess(:final firstTokenLatency, :final excerpt) =>
+            ModelConnectionTestSuccess(
+              :final firstTokenLatency,
+              :final excerpt,
+            ) =>
               _ResultText(
                 [
                   '连接成功',
@@ -108,8 +116,6 @@ class _ResultText extends StatelessWidget {
     padding: const EdgeInsets.only(top: 8),
     child: Text(
       text,
-      maxLines: 4,
-      overflow: TextOverflow.ellipsis,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
     ),
   );

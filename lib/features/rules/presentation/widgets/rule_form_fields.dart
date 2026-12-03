@@ -148,7 +148,7 @@ class _RuleChoiceField<T extends Enum> extends StatelessWidget {
                               color: nyx.border.withValues(alpha: 0.45),
                             ),
                           ListTile(
-                            dense: true,
+                            minTileHeight: 48,
                             selected: values[i] == selected,
                             selectedTileColor: nyx.accent.withValues(alpha: 0.10),
                             title: Text(
@@ -193,24 +193,17 @@ class _RuleChoiceField<T extends Enum> extends StatelessWidget {
     final nyx = context.nyx;
     return InkWell(
       onTap: () => _pick(context),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
-          filled: true,
-          fillColor: theme.colorScheme.surfaceContainerLowest,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 14,
-            vertical: 12,
+            vertical: 11,
           ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: nyx.border),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: nyx.border.withValues(alpha: 0.8)),
-          ),
+          border:
+              theme.inputDecorationTheme.border ??
+              const OutlineInputBorder(),
           suffixIcon: Icon(
             Icons.unfold_more_rounded,
             size: 18,

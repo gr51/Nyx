@@ -1,12 +1,14 @@
 // 组装工坊记忆默认设置及会话的注入覆盖、条目、手动摘要与自动摘要。
 import 'dart:async';
-import 'package:nyx/core/widgets/nyx_empty_note.dart';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
 import 'package:nyx/core/storage/backup_writer_lifecycle.dart';
 import 'package:nyx/core/widgets/confirm_delete.dart';
 import 'package:nyx/core/widgets/confirm_discard.dart';
+import 'package:nyx/core/widgets/nyx_empty_note.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
+import 'package:nyx/core/widgets/nyx_motion.dart';
 import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/domain/services/opaque_id.dart';
 
@@ -281,31 +283,16 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
             children: [
               if (error != null) ...[
-                Card(
-                  color: theme.colorScheme.errorContainer,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            error,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onErrorContainer,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: model.hasPendingRetry
-                              ? model.retry
-                              : model.load,
-                          child: Text(
-                            model.hasPendingRetry ? '重试保存' : '重新读取',
-                          ),
-                        ),
-                      ],
+                NyxNoticeBanner(
+                  message: error,
+                  actions: [
+                    TextButton(
+                      onPressed: model.hasPendingRetry
+                          ? model.retry
+                          : model.load,
+                      child: Text(model.hasPendingRetry ? '重试保存' : '重新读取'),
                     ),
-                  ),
+                  ],
                 ),
                 if (model.hasData) const SizedBox(height: 12),
               ],
@@ -367,16 +354,28 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
                   child: SizedBox(
                     width: double.infinity,
                     child: SegmentedButton<int>(
+                      showSelectedIcon: false,
+                      style: const ButtonStyle(
+                        padding: WidgetStatePropertyAll(
+                          EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                      ),
                       segments: const [
                         ButtonSegment<int>(
                           value: 0,
                           icon: Icon(Icons.psychology_outlined, size: 18),
-                          label: Text('摘要记忆'),
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('摘要记忆'),
+                          ),
                         ),
                         ButtonSegment<int>(
                           value: 1,
                           icon: Icon(Icons.table_chart_outlined, size: 18),
-                          label: Text('记忆表格'),
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text('记忆表格'),
+                          ),
                         ),
                       ],
                       selected: {_tabIndex},
@@ -494,9 +493,20 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
             SegmentedButton<PromptRole>(
               key: const Key('memory-injection-role'),
               showSelectedIcon: false,
+              style: const ButtonStyle(
+                padding: WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 8),
+                ),
+              ),
               segments: [
                 for (final role in PromptRole.values)
-                  ButtonSegment<PromptRole>(value: role, label: Text(_roleLabel(role))),
+                  ButtonSegment<PromptRole>(
+                    value: role,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(_roleLabel(role)),
+                    ),
+                  ),
               ],
               selected: {settings.injectionRole},
               onSelectionChanged: editable
@@ -602,73 +612,95 @@ class _MemorySettingsPageState extends State<MemorySettingsPage> {
               children: [
                 for (final (index, entry) in entries.indexed) ...[
                   if (index > 0) const Divider(height: 1),
-                  ListTile(
-                    title: Text(
-                      entry.content,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    leading: Switch(
-                      value: entry.enabled,
-                      onChanged: editable
-                          ? (enabled) {
-                              final next = [...model.entries];
-                              final entryIndex = next.indexWhere(
-                                (item) => item.id == entry.id,
-                              );
-                              if (entryIndex < 0) return;
-                              next[entryIndex] = next[entryIndex].copyWith(
-                                enabled: enabled,
-                              );
-                              unawaited(model.saveEntries(next));
-                            }
-                          : null,
-                    ),
-                    onTap: editable ? () => _editEntry(model, existing: entry) : null,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          key: Key('memory-entry-pin-${entry.id}'),
-                          tooltip: entry.pinned ? '取消固定' : '固定条目',
-                          isSelected: entry.pinned,
-                          icon: const Icon(Icons.push_pin_outlined),
-                          selectedIcon: const Icon(Icons.push_pin),
-                          onPressed: editable
-                              ? () {
-                                  final next = [...model.entries];
-                                  final entryIndex = next.indexWhere(
-                                    (item) => item.id == entry.id,
-                                  );
-                                  if (entryIndex < 0) return;
-                                  next[entryIndex] = next[entryIndex].copyWith(
-                                    pinned: !entry.pinned,
-                                  );
-                                  unawaited(model.saveEntries(next));
-                                }
-                              : null,
-                        ),
-                        IconButton(
-                          tooltip: '删除条目',
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            color: theme.colorScheme.error,
+                  InkWell(
+                    onTap: editable
+                        ? () => _editEntry(model, existing: entry)
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          AnimatedOpacity(
+                            opacity: entry.enabled ? 1 : 0.55,
+                            duration: NyxMotion.duration(context),
+                            curve: NyxMotion.curve,
+                            child: Text(
+                              entry.content,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                height: 1.5,
+                              ),
+                            ),
                           ),
-                          onPressed: editable
-                              ? () async {
-                                  final confirmed = await confirmDelete(
-                                    context,
-                                    '这条记忆条目',
-                                    message: '将永久删除这条会话记忆，此操作无法撤销。',
-                                  );
-                                  if (!confirmed || !mounted) return;
-                                  final next = [...model.entries]
-                                    ..removeWhere((item) => item.id == entry.id);
-                                  unawaited(model.saveEntries(next));
-                                }
-                              : null,
-                        ),
-                      ],
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Semantics(
+                                label: '启用记忆条目',
+                                child: Switch(
+                                  value: entry.enabled,
+                                  onChanged: editable
+                                      ? (enabled) {
+                                          final next = [...model.entries];
+                                          final entryIndex = next.indexWhere(
+                                            (item) => item.id == entry.id,
+                                          );
+                                          if (entryIndex < 0) return;
+                                          next[entryIndex] = next[entryIndex]
+                                              .copyWith(enabled: enabled);
+                                          unawaited(model.saveEntries(next));
+                                        }
+                                      : null,
+                                ),
+                              ),
+                              const Spacer(),
+                              IconButton(
+                                key: Key('memory-entry-pin-${entry.id}'),
+                                tooltip: entry.pinned ? '取消固定' : '固定条目',
+                                isSelected: entry.pinned,
+                                icon: const Icon(Icons.push_pin_outlined),
+                                selectedIcon: const Icon(Icons.push_pin),
+                                onPressed: editable
+                                    ? () {
+                                        final next = [...model.entries];
+                                        final entryIndex = next.indexWhere(
+                                          (item) => item.id == entry.id,
+                                        );
+                                        if (entryIndex < 0) return;
+                                        next[entryIndex] = next[entryIndex]
+                                            .copyWith(pinned: !entry.pinned);
+                                        unawaited(model.saveEntries(next));
+                                      }
+                                    : null,
+                              ),
+                              IconButton(
+                                tooltip: '删除条目',
+                                icon: Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: theme.colorScheme.error,
+                                ),
+                                onPressed: editable
+                                    ? () async {
+                                        final confirmed = await confirmDelete(
+                                          context,
+                                          '这条记忆条目',
+                                          message: '将永久删除这条会话记忆，此操作无法撤销。',
+                                        );
+                                        if (!confirmed || !mounted) return;
+                                        final next = [...model.entries]
+                                          ..removeWhere(
+                                            (item) => item.id == entry.id,
+                                          );
+                                        unawaited(model.saveEntries(next));
+                                      }
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -699,6 +731,7 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
   late final _controller = TextEditingController(
     text: widget.initialText ?? '',
   );
+  String? _validationError;
 
   @override
   void dispose() {
@@ -709,54 +742,70 @@ class _MemoryEntryDialogState extends State<_MemoryEntryDialog> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: widget.model,
-    builder: (context, _) => AlertDialog(
-      title: Text(widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            key: const Key('memory-entry-editor'),
-            controller: _controller,
-            maxLines: 5,
-            minLines: 3,
-            autofocus: true,
-            decoration: const InputDecoration(hintText: '记录关键人物关系、伏笔或世界状态…'),
-          ),
-          if (widget.model.error case final error?) ...[
-            const SizedBox(height: 12),
-            Text(
-              error,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        if (widget.model.hasPendingRetry)
-          TextButton(
-            onPressed: widget.model.hasWritesInFlight
-                ? null
-                : () => unawaited(widget.model.retry()),
-            child: const Text('重试保存'),
-          ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const Key('memory-entry-save'),
-          onPressed: widget.model.canEditEntries
-              ? () {
-                  final content = _controller.text.trim();
-                  if (content.isEmpty || !widget.onSubmit(content)) return;
-                  Navigator.pop(context);
+    builder: (context, _) {
+      final error = _validationError ?? widget.model.error;
+      return AlertDialog(
+        scrollable: true,
+        title: Text(widget.initialText == null ? '添加记忆条目' : '编辑记忆条目'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              key: const Key('memory-entry-editor'),
+              controller: _controller,
+              maxLines: 5,
+              minLines: 3,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: '记录关键人物关系、伏笔或世界状态…'),
+              onChanged: (_) {
+                if (_validationError != null) {
+                  setState(() => _validationError = null);
                 }
-              : null,
-          child: const Text('保存'),
+              },
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 12),
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            ],
+          ],
         ),
-      ],
-    ),
+        actions: [
+          if (widget.model.hasPendingRetry)
+            TextButton(
+              onPressed: widget.model.hasWritesInFlight
+                  ? null
+                  : () => unawaited(widget.model.retry()),
+              child: const Text('重试保存'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('memory-entry-save'),
+            onPressed: widget.model.canEditEntries
+                ? () {
+                    final content = _controller.text.trim();
+                    if (content.isEmpty) {
+                      setState(() => _validationError = '请填写记忆内容');
+                      return;
+                    }
+                    if (!widget.onSubmit(content)) return;
+                    Navigator.pop(context);
+                  }
+                : null,
+            child: const Text('保存'),
+          ),
+        ],
+      );
+    },
   );
 }

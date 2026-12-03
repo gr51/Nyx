@@ -52,6 +52,7 @@ class RegexReplaceFields extends StatelessWidget {
           helperText: '斜杠后可写 g、i、m、s、u；不加 g 只替换第一处',
           helperMaxLines: 2,
           errorMaxLines: 2,
+          counterText: '',
         ),
         validator: _checkPattern,
       ),
@@ -71,6 +72,8 @@ class RegexReplaceFields extends StatelessWidget {
           hintText: r'例：$1 或留空删除匹配内容',
           helperText: r'$1、$<名称> 代入分组，{{match}} 代入整段；留空即删除',
           helperMaxLines: 2,
+          errorMaxLines: 2,
+          counterText: '',
         ),
         validator: (value) =>
             (value ?? '').contains('\u0000') ? '替换文本包含无效字符' : null,
@@ -115,6 +118,7 @@ class RegexTargetFields extends StatelessWidget {
             children: [
               Wrap(
                 spacing: 8,
+                runSpacing: 6,
                 children: [
                   for (final (placement, label) in regexPlacementOptions)
                     FilterChip(
@@ -175,31 +179,44 @@ class RegexAdvancedFields extends StatelessWidget {
     builder: (context, chosen, _) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: PromptNumberField(
-                key: const Key('regex-min-depth'),
-                controller: draft.minDepth,
-                max: ResourceCatalogLimits.regexDepth,
-                optional: true,
-                label: '最小深度',
-                helper: '最新一条为 0，留空不限',
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: PromptNumberField(
-                key: const Key('regex-max-depth'),
-                controller: draft.maxDepth,
-                max: ResourceCatalogLimits.regexDepth,
-                optional: true,
-                label: '最大深度',
-                helper: null,
-              ),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final textScale = MediaQuery.textScalerOf(
+              context,
+            ).scale(1).clamp(1.0, 1.5);
+            final singleColumn =
+                (constraints.maxWidth - 12) / 2 < 140 * textScale;
+            final minField = PromptNumberField(
+              key: const Key('regex-min-depth'),
+              controller: draft.minDepth,
+              max: ResourceCatalogLimits.regexDepth,
+              optional: true,
+              label: '最小深度',
+              helper: '最新一条为 0，留空不限',
+            );
+            final maxField = PromptNumberField(
+              key: const Key('regex-max-depth'),
+              controller: draft.maxDepth,
+              max: ResourceCatalogLimits.regexDepth,
+              optional: true,
+              label: '最大深度',
+              helper: null,
+            );
+            if (singleColumn) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [minField, const SizedBox(height: 12), maxField],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: minField),
+                const SizedBox(width: 12),
+                Expanded(child: maxField),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 16),
         TextFormField(
@@ -214,6 +231,8 @@ class RegexAdvancedFields extends StatelessWidget {
           decoration: const InputDecoration(
             labelText: '从分组中剔除',
             helperText: '每行一段文字，代入分组前先删去',
+            helperMaxLines: 2,
+            errorMaxLines: 2,
             alignLabelWithHint: true,
           ),
           validator: (value) =>

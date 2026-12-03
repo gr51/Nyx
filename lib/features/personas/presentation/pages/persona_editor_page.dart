@@ -89,13 +89,13 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
               PersonaAvatarScope(
                 repository: avatars,
                 child: PersonaAvatarPicker(
-                name: _model.name.text,
-                avatarId: _model.avatarId,
-                busy: _model.pickingAvatar,
-                onPick: _model.canPickAvatar ? _pickAvatar : null,
-                onRemove: _model.avatarId != null && _model.canPickAvatar
-                    ? _model.removeAvatar
-                    : null,
+                  name: _model.name.text,
+                  avatarId: _model.avatarId,
+                  busy: _model.pickingAvatar,
+                  onPick: _model.canPickAvatar ? _pickAvatar : null,
+                  onRemove: _model.avatarId != null && _model.canPickAvatar
+                      ? _model.removeAvatar
+                      : null,
                 ),
               ),
               const SizedBox(height: 16),
@@ -106,9 +106,11 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
               controller: _model.name,
               maxLength: PersonaLimits.name,
               textInputAction: TextInputAction.next,
+              scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
               decoration: const InputDecoration(
                 hintText: '如 旅人 / 侦探 / 自己',
                 counterText: '',
+                errorMaxLines: 2,
               ),
               validator: _model.checkName,
             ),
@@ -121,9 +123,11 @@ class _PersonaEditorPageState extends State<PersonaEditorPage> with DraftSave {
               maxLines: 8,
               maxLength: PersonaLimits.description,
               keyboardType: TextInputType.multiline,
+              scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
               decoration: const InputDecoration(
                 hintText: '描述角色外貌、性格、身份与和角色的关系…',
                 counterText: '',
+                errorMaxLines: 2,
               ),
               validator: _model.checkDescription,
             ),

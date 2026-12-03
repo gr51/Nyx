@@ -1,10 +1,12 @@
 // 验证 RulesPage 显示变量模式字段、切换规则启用状态及静态导入规则草稿的界面交互。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:nyx/features/mvu_plugin/domain/mvu_rule_import_interpreter.dart';
-import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:nyx/app/theme/app_theme.dart';
+import 'package:nyx/app/theme/nyx_theme.dart';
+import 'package:nyx/features/mvu_plugin/domain/mvu_rule_import_interpreter.dart';
 import 'package:nyx/features/rules/domain/models/rule_definition.dart';
 import 'package:nyx/features/rules/domain/models/variable_schema.dart';
+import 'package:nyx/features/rules/domain/services/rule_import_detector.dart';
 import 'package:nyx/features/rules/presentation/pages/rules_page.dart';
 
 void main() {
@@ -84,5 +86,34 @@ void main() {
     }
 
     expect(find.text('mana (mana)'), findsOneWidget);
+  });
+
+  testWidgets('empty and dry-run states fit 320dp dark theme without overflow', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 720);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.darkStar),
+        home: const RulesPage(sessionId: 'session_empty'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无变量字段'), findsOneWidget);
+    expect(find.text('暂无规则'), findsOneWidget);
+    expect(find.byKey(const Key('rules_add_field_button')), findsOneWidget);
+    expect(find.byKey(const Key('rules_add_button')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('rules_dry_run_button')));
+    await tester.tap(find.byKey(const Key('rules_dry_run_button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('命中：无'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

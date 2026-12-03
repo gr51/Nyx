@@ -64,11 +64,15 @@ class _Swatch extends StatelessWidget {
   const _Swatch({required this.ink});
   final PreviewInk ink;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      color: ink.resolve(Theme.of(context).colorScheme),
-    ),
-    child: const SizedBox.square(dimension: 18),
-  );
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: ink.resolve(colors),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: const SizedBox.square(dimension: 18),
+    );
+  }
 }

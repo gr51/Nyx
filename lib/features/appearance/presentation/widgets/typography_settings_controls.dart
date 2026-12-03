@@ -47,13 +47,7 @@ class _TypographySettingsControlsState
           actionColor: _action.resolve(colors),
         ),
         if (widget.error != null)
-          ListTile(
-            title: Text(widget.error!),
-            trailing: TextButton(
-              onPressed: widget.onRetry,
-              child: const Text('重试'),
-            ),
-          ),
+          AppearanceErrorBanner(message: widget.error!, onRetry: widget.onRetry),
         AppearanceControlPanel(
           children: [
             AppearanceSlider(
@@ -76,18 +70,18 @@ class _TypographySettingsControlsState
               onChanged: widget.onLineHeightChanged,
             ),
             if (context.nyx.lineHeight != null)
-              TextButton(
-                onPressed: widget.onResetLineHeight,
-                child: const Text('恢复排版默认行高'),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: widget.onResetLineHeight,
+                  child: const Text('恢复排版默认行高'),
+                ),
               ),
             ReadingFontSelector(
               selected: context.nyx.readingFont,
               onChanged: widget.onReadingFontChanged,
             ),
-            const AppearanceSectionHeading(
-              '预览配色',
-              detail: '只影响本页预览，对话配色跟随主题',
-            ),
+            const AppearanceSectionHeading('预览配色', detail: '仅影响本页预览'),
             PreviewColorControl(
               label: '引号对话高亮色 (“…”)',
               selected: _quote,

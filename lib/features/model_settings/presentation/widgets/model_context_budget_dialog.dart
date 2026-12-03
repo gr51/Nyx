@@ -11,13 +11,16 @@ class ModelContextBudgetDialog extends StatefulWidget {
   final ModelSettingsViewModel model;
 
   @override
-  State<ModelContextBudgetDialog> createState() => _ModelContextBudgetDialogState();
+  State<ModelContextBudgetDialog> createState() =>
+      _ModelContextBudgetDialogState();
 }
 
 class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
   final _form = GlobalKey<FormState>();
   late final _expected = widget.model.configuration;
-  late final _controller = TextEditingController(text: '${_expected.contextTokens ?? ''}');
+  late final _controller = TextEditingController(
+    text: '${_expected.contextTokens ?? ''}',
+  );
 
   @override
   void dispose() {
@@ -28,7 +31,8 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
     final result = await widget.model.setContextTokens(
-      int.tryParse(_controller.text.trim()), expected: _expected,
+      int.tryParse(_controller.text.trim()),
+      expected: _expected,
     );
     if (result != null && mounted) Navigator.of(context).pop(result);
   }
@@ -40,6 +44,7 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
       canPop: !widget.model.saving,
       child: AlertDialog(
         title: const Text('默认上下文窗口'),
+        scrollable: true,
         content: Form(
           key: _form,
           child: SizedBox(
@@ -55,7 +60,12 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
                 ),
                 if (widget.model.error case final message?) ...[
                   const SizedBox(height: 12),
-                  Text(message, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                  Text(
+                    message,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -63,7 +73,9 @@ class _ModelContextBudgetDialogState extends State<ModelContextBudgetDialog> {
         ),
         actions: [
           TextButton(
-            onPressed: widget.model.busy ? null : () => Navigator.of(context).pop(),
+            onPressed: widget.model.busy
+                ? null
+                : () => Navigator.of(context).pop(),
             child: const Text('取消'),
           ),
           FilledButton(

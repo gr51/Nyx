@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:nyx/app/widgets/nyx_page_scaffold.dart';
+import 'package:nyx/core/widgets/nyx_form_chrome.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_query.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_record.dart';
 import 'package:nyx/features/usage_stats/domain/models/usage_report.dart';
@@ -50,8 +51,6 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final report = _model.report;
     return NyxPageScaffold(
       title: '用量统计',
@@ -100,24 +99,11 @@ class _UsageStatsPageState extends State<UsageStatsPage> {
               child: Center(child: CircularProgressIndicator()),
             )
           else if (_model.error != null)
-            Card(
-              color: colors.errorContainer,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _model.error!,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colors.onErrorContainer,
-                        ),
-                      ),
-                    ),
-                    TextButton(onPressed: _model.load, child: const Text('重试')),
-                  ],
-                ),
-              ),
+            NyxNoticeBanner(
+              message: _model.error!,
+              actions: [
+                TextButton(onPressed: _model.load, child: const Text('重试')),
+              ],
             )
           else if (report != null)
             ..._reportBody(context, report),

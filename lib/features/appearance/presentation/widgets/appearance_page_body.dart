@@ -7,7 +7,12 @@ class AppearancePageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 34),
+    padding: EdgeInsets.fromLTRB(
+      16,
+      16,
+      16,
+      34 + MediaQuery.paddingOf(context).bottom,
+    ),
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 620),

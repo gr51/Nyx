@@ -72,6 +72,7 @@ class _VariableFieldDialogState extends State<VariableFieldDialog> {
       title: Text(field == null ? '新增变量字段' : '编辑变量字段'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _fields.field(
             'key',
@@ -110,14 +111,21 @@ class _VariableFieldDialogState extends State<VariableFieldDialog> {
             initial: field?.derivedExpression ?? '',
           ),
           SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('只读'),
             value: _readOnly,
             onChanged: (value) => setState(() => _readOnly = value),
           ),
           if (_error case final error?)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             ),
         ],
       ),

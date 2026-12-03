@@ -88,7 +88,12 @@ class _BackupPageState extends State<BackupPage> {
                   const SizedBox(height: 20),
                   Text('从备份恢复', style: Theme.of(context).textTheme.titleMedium),
                   const SizedBox(height: 8),
-                  const Text('先查看内容，再选择需要替换的类别。'),
+                  Text(
+                    '先查看内容，再选择需要替换的类别。',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   const SizedBox(height: 16),
                   OutlinedButton.icon(
                     key: const Key('backup-pick'),

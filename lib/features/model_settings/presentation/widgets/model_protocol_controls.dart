@@ -5,6 +5,28 @@ import '../../domain/models/model_protocol.dart';
 import '../../domain/models/provider_presets.dart';
 import '../view_models/model_provider_view_model.dart';
 
+// 等宽分段按最长标签的实际缩放宽度决定排列，避免压缩或隐藏协议名称。
+Axis _segmentDirection(
+  BuildContext context,
+  double width,
+  Iterable<String> labels,
+) {
+  final style = Theme.of(context).textTheme.labelLarge;
+  var longest = 0.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    if (painter.width > longest) longest = painter.width;
+    painter.dispose();
+  }
+  return width < (longest + 32) * labels.length
+      ? Axis.vertical
+      : Axis.horizontal;
+}
+
 String protocolDisplayName(ModelProtocol protocol) => switch (protocol) {
   ModelProtocol.openAiChat => 'OpenAI 兼容',
   ModelProtocol.anthropicMessages => 'Anthropic',
@@ -49,7 +71,11 @@ class ModelProviderPresetStrip extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              for (var index = 0; index < ProviderPresets.all.length; index++) ...[
+              for (
+                var index = 0;
+                index < ProviderPresets.all.length;
+                index++
+              ) ...[
                 if (index > 0) const SizedBox(width: 8),
                 Builder(
                   builder: (context) {
@@ -97,24 +123,31 @@ class ModelProtocolSelector extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        SegmentedButton<ModelProtocol>(
-          key: const Key('provider-protocol-selector'),
-          showSelectedIcon: false,
-          segments: [
-            for (final protocol in ModelProtocol.values)
-              ButtonSegment<ModelProtocol>(
-                value: protocol,
-                label: Text(
-                  protocolDisplayName(protocol),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        LayoutBuilder(
+          builder: (context, constraints) => SegmentedButton<ModelProtocol>(
+            key: const Key('provider-protocol-selector'),
+            direction: _segmentDirection(
+              context,
+              constraints.maxWidth,
+              ModelProtocol.values.map(protocolDisplayName),
+            ),
+            showSelectedIcon: false,
+            segments: [
+              for (final protocol in ModelProtocol.values)
+                ButtonSegment<ModelProtocol>(
+                  value: protocol,
+                  label: Text(
+                    protocolDisplayName(protocol),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-          ],
-          selected: {viewModel.protocol},
-          onSelectionChanged: viewModel.saving
-              ? null
-              : (selection) => viewModel.setProtocol(selection.first),
+            ],
+            selected: {viewModel.protocol},
+            onSelectionChanged: viewModel.saving
+                ? null
+                : (selection) => viewModel.setProtocol(selection.first),
+          ),
         ),
       ],
     );
@@ -140,20 +173,27 @@ class ModelThinkingControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        SegmentedButton<ThinkingMode>(
-          key: const Key('provider-thinking-mode'),
-          showSelectedIcon: false,
-          segments: [
-            for (final mode in ThinkingMode.values)
-              ButtonSegment<ThinkingMode>(
-                value: mode,
-                label: Text(thinkingModeDisplayName(mode)),
-              ),
-          ],
-          selected: {viewModel.thinkingMode},
-          onSelectionChanged: viewModel.saving
-              ? null
-              : (selection) => viewModel.setThinkingMode(selection.first),
+        LayoutBuilder(
+          builder: (context, constraints) => SegmentedButton<ThinkingMode>(
+            key: const Key('provider-thinking-mode'),
+            direction: _segmentDirection(
+              context,
+              constraints.maxWidth,
+              ThinkingMode.values.map(thinkingModeDisplayName),
+            ),
+            showSelectedIcon: false,
+            segments: [
+              for (final mode in ThinkingMode.values)
+                ButtonSegment<ThinkingMode>(
+                  value: mode,
+                  label: Text(thinkingModeDisplayName(mode)),
+                ),
+            ],
+            selected: {viewModel.thinkingMode},
+            onSelectionChanged: viewModel.saving
+                ? null
+                : (selection) => viewModel.setThinkingMode(selection.first),
+          ),
         ),
         const SizedBox(height: 16),
         Text(

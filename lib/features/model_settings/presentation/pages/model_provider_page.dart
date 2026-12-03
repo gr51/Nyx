@@ -222,29 +222,26 @@ class _ModelProviderPageState extends State<ModelProviderPage> {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.end,
+            spacing: 8,
+            overflowSpacing: 4,
             children: [
-              Expanded(
-                child: Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  runSpacing: 2,
-                  children: [
-                    Text(
-                      '已添加模型',
-                      style: Theme.of(context).textTheme.titleMedium,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 2,
+                children: [
+                  Text('已添加模型', style: Theme.of(context).textTheme.titleMedium),
+                  Text(
+                    '${_model.modelIds.length}/${ModelConfigurationValidation.maxModels}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
-                    Text(
-                      '${_model.modelIds.length}/${ModelConfigurationValidation.maxModels}',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
               TextButton.icon(
                 key: const Key('provider-add-models'),
                 onPressed: _model.saving ? null : _add,

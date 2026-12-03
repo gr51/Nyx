@@ -42,13 +42,19 @@ class _BackupExportPanelState extends State<BackupExportPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final enabled = !widget.busy && !_exporting;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('导出副本', style: Theme.of(context).textTheme.titleMedium),
+        Text('导出副本', style: theme.textTheme.titleMedium),
         const SizedBox(height: 8),
-        const Text('API Key 不会导出。备份包含聊天内容，请妥善保管。'),
+        Text(
+          'API Key 不会导出。备份包含聊天内容，请妥善保管。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
         const SizedBox(height: 12),
         ExpansionTile(
           tilePadding: EdgeInsets.zero,

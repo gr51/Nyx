@@ -12,7 +12,7 @@ class AppearanceThemeGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       const gap = 8.0;
-      final minimum = 42 + 4 * MediaQuery.textScalerOf(context).scale(12);
+      final minimum = 76 + 4 * MediaQuery.textScalerOf(context).scale(12);
       final width = constraints.maxWidth >= 2 * minimum + gap
           ? (constraints.maxWidth - gap) / 2
           : constraints.maxWidth;

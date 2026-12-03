@@ -427,21 +427,22 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
                                       children: [
-                                        Expanded(
-                                          child: Text(
-                                            resource.name,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: theme.textTheme.titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
+                                        Text(
+                                          resource.name,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                         ),
-                                        if (isDefaultPreset) ...[
-                                          const SizedBox(width: 8),
+                                        if (isDefaultPreset)
                                           Container(
                                             padding: const EdgeInsets.symmetric(
                                               horizontal: 8,
@@ -462,7 +463,6 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                                   ),
                                             ),
                                           ),
-                                        ],
                                       ],
                                     ),
                                     const SizedBox(height: 4),
@@ -484,8 +484,7 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
                                         style: theme.textTheme.bodySmall
                                             ?.copyWith(
                                               fontFamily: 'monospace',
-                                              color: colors.onSurfaceVariant
-                                                  .withValues(alpha: 0.78),
+                                              color: colors.onSurfaceVariant,
                                             ),
                                       ),
                                     ],
@@ -540,8 +539,14 @@ class _WorkshopResourcesPageState extends State<WorkshopResourcesPage> {
             if (values.length >= ResourceCatalogLimits.resourcesPerKind)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                child: Text(
-                  '已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，可编辑或删除现有资源。',
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    '已达 ${ResourceCatalogLimits.resourcesPerKind} 项上限，可编辑或删除现有资源。',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
           ],

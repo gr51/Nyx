@@ -204,10 +204,11 @@ class _ManagementTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Text(name, maxLines: 1, overflow: TextOverflow.ellipsis);
     if (!active) return text;
-    return Row(
+    return OverflowBar(
+      spacing: 8,
+      overflowSpacing: 4,
       children: [
-        Flexible(child: text),
-        const SizedBox(width: 8),
+        text,
         const ModelStatusBadge(label: '使用中', highlighted: true),
       ],
     );

@@ -182,9 +182,8 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             icon: const Icon(Icons.play_arrow_outlined, size: 18),
             label: const Text('试算'),
             style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 36),
+              minimumSize: const Size(0, 40),
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
           ),
       ],
@@ -223,22 +222,27 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
             SliverToBoxAdapter(
               child: FormSectionHeader(
                 '词条',
-                action: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (!_model.selecting)
-                      TextButton(
-                        onPressed: _model.entries.isEmpty
-                            ? null
-                            : () => _model.setSelecting(true),
-                        child: const Text('多选'),
+                action: Flexible(
+                  flex: 0,
+                  child: Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      if (!_model.selecting)
+                        TextButton(
+                          onPressed: _model.entries.isEmpty
+                              ? null
+                              : () => _model.setSelecting(true),
+                          child: const Text('多选'),
+                        ),
+                      TextButton.icon(
+                        onPressed: _model.addProblem == null ? _add : null,
+                        icon: const Icon(Icons.add),
+                        label: const Text('添加'),
                       ),
-                    TextButton.icon(
-                      onPressed: _model.addProblem == null ? _add : null,
-                      icon: const Icon(Icons.add),
-                      label: const Text('添加'),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -322,6 +326,10 @@ class _WorldbookEditorPageState extends State<WorldbookEditorPage>
                               title: worldbookEntryTitle(entry),
                               summary: worldbookEntrySummary(entry),
                               enabled: entry.enabled,
+                              contentPadding: EdgeInsets.only(
+                                left: _model.selecting ? 4 : 16,
+                                right: _model.selecting ? 12 : 4,
+                              ),
                               onTap: () => _model.selecting
                                   ? _model.toggleSelection(entry.id)
                                   : _edit(entry.id),

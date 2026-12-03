@@ -7,9 +7,12 @@ import 'package:nyx/domain/models/prompt_role.dart';
 import 'package:nyx/features/personas/domain/models/persona.dart';
 import 'package:nyx/features/personas/domain/models/persona_library.dart';
 import 'package:nyx/features/personas/domain/models/persona_limits.dart';
+import 'package:nyx/features/personas/domain/repositories/persona_exchange_repository.dart';
 import 'package:nyx/features/personas/domain/repositories/persona_repository.dart';
 import 'package:nyx/features/personas/presentation/pages/persona_editor_page.dart';
+import 'package:nyx/features/personas/presentation/pages/persona_import_page.dart';
 import 'package:nyx/features/personas/presentation/pages/personas_page.dart';
+import 'package:nyx/features/personas/presentation/view_models/personas_view_model.dart';
 
 import '../../../../support/memory_persona_repository.dart';
 
@@ -313,4 +316,54 @@ void main() {
     expect(find.byKey(const Key('persona-depth')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('import preview fits 320dp dark theme with long text', (
+    tester,
+  ) async {
+    final repository = MemoryPersonaRepository();
+    final exchange = _FakePersonaExchangeRepository(
+      PersonaImportPreview(
+        [
+          Persona(
+            id: 'imported-1',
+            name: '非常长的导入人设名称' * 6,
+            description: '非常长的导入人设描述。' * 40,
+          ),
+        ],
+        notice: '已自动忽略不支持的扩展字段',
+      ),
+    );
+    final model = PersonasViewModel(repository, exchange: exchange);
+    addTearDown(model.dispose);
+    await model.load();
+    await model.pickImport();
+
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildNyxTheme(NyxTheme.darkStar),
+        home: PersonaImportPage(model: model),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('待导入 (1) · 作为新条目添加'), findsOneWidget);
+    expect(find.text('已自动忽略不支持的扩展字段'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+final class _FakePersonaExchangeRepository implements PersonaExchangeRepository {
+  _FakePersonaExchangeRepository(this.preview);
+  final PersonaImportPreview preview;
+
+  @override
+  Future<PersonaImportPreview?> pick() async => preview;
+
+  @override
+  Future<void> export(List<Persona> personas) async {}
 }

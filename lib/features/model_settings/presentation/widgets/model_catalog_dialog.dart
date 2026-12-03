@@ -198,7 +198,10 @@ class _ModelPickerState<T> extends State<_ModelPicker<T>> {
                         key: const Key('model-picker-fetch'),
                         onPressed:
                             current && !provider.fetching && !provider.saving
-                            ? () => provider.fetchModels(refresh: true)
+                            ? () {
+                                FocusManager.instance.primaryFocus?.unfocus();
+                                provider.fetchModels(refresh: true);
+                              }
                             : null,
                         icon: const Icon(Icons.refresh_rounded, size: 18),
                         label: Text(provider.hasCatalog ? '刷新目录' : '获取目录'),

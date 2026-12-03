@@ -96,6 +96,10 @@ class ModelConnectionForm extends StatelessWidget {
             errorMaxLines: 4,
             suffixIcon: IconButton(
               tooltip: viewModel.showKey ? '隐藏 API Key' : '显示 API Key',
+              style: IconButton.styleFrom(
+                minimumSize: const Size.square(kMinInteractiveDimension),
+                visualDensity: VisualDensity.standard,
+              ),
               onPressed: viewModel.saving
                   ? null
                   : viewModel.toggleKeyVisibility,
@@ -138,8 +142,9 @@ class _GetKeyButton extends StatelessWidget {
       key: const Key('connection-get-key'),
       onPressed: () => _open(context, link),
       style: TextButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        minimumSize: const Size.square(kMinInteractiveDimension),
+        visualDensity: VisualDensity.standard,
+        tapTargetSize: MaterialTapTargetSize.padded,
         padding: const EdgeInsets.symmetric(horizontal: 8),
       ),
       icon: const Icon(Icons.open_in_new_rounded, size: 16),
@@ -170,14 +175,12 @@ class _LabeledConnectionField extends StatelessWidget {
       if (trailing == null)
         ExcludeSemantics(child: NyxFieldLabel(label, required: isRequired))
       else
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+        OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
           children: [
-            Expanded(
-              child: ExcludeSemantics(
-                child: NyxFieldLabel(label, required: isRequired),
-              ),
-            ),
+            ExcludeSemantics(child: NyxFieldLabel(label, required: isRequired)),
             Padding(padding: const EdgeInsets.only(bottom: 2), child: trailing),
           ],
         ),

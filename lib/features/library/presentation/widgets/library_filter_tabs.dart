@@ -64,7 +64,7 @@ class LibraryFilterTabs extends StatelessWidget {
           ),
       ],
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 34, maxWidth: 160),
+        constraints: const BoxConstraints(minHeight: 40, maxWidth: 200),
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: active ? colors.primaryContainer : colors.surface,
@@ -76,7 +76,7 @@ class LibraryFilterTabs extends StatelessWidget {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+            padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

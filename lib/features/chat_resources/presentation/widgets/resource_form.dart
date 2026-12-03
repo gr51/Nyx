@@ -69,6 +69,8 @@ class ResourceFormDialog extends StatelessWidget {
               const SizedBox(height: 20),
               Flexible(
                 child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
                   child: ExcludeFocus(
                     excluding: busy,
                     child: AbsorbPointer(
@@ -99,14 +101,15 @@ class ResourceFormDialog extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   TextButton(
                     onPressed: busy ? null : () => Navigator.pop(context),
                     child: const Text('取消'),
                   ),
-                  const SizedBox(width: 8),
                   FilledButton(
                     onPressed: busy ? null : onSave,
                     child: const Text('保存'),
@@ -160,6 +163,7 @@ class ResourceTextField extends StatelessWidget {
             decoration: InputDecoration(
               hintText: '填写$label',
               counterText: '',
+              errorMaxLines: 2,
             ),
           validator: (value) {
             final text = value ?? '';

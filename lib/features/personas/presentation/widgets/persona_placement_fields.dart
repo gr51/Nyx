@@ -29,10 +29,22 @@ class PersonaPlacementFields extends StatelessWidget {
       const SizedBox(height: 8),
       SegmentedButton<PersonaPlacement>(
         showSelectedIcon: false,
+        style: const ButtonStyle(
+          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+        ),
         segments: const [
-          ButtonSegment(value: PersonaPlacement.inPrompt, label: Text('随角色设定')),
-          ButtonSegment(value: PersonaPlacement.atDepth, label: Text('插入对话')),
-          ButtonSegment(value: PersonaPlacement.none, label: Text('不发送')),
+          ButtonSegment(
+            value: PersonaPlacement.inPrompt,
+            label: FittedBox(fit: BoxFit.scaleDown, child: Text('随角色设定')),
+          ),
+          ButtonSegment(
+            value: PersonaPlacement.atDepth,
+            label: FittedBox(fit: BoxFit.scaleDown, child: Text('插入对话')),
+          ),
+          ButtonSegment(
+            value: PersonaPlacement.none,
+            label: FittedBox(fit: BoxFit.scaleDown, child: Text('不发送')),
+          ),
         ],
         selected: {placement},
         onSelectionChanged: (value) => onPlacementChanged(value.single),

@@ -268,6 +268,10 @@ void main() {
       navigator.pushNamed(NyxRoutes.trash);
       final button = find.byKey(Key('trash-restore-${fixture.item.id}'));
       await _pumpIoUntil(tester, () => button.evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(button);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       await tester.tap(button);
       await _pumpIoUntil(tester, () => find.text(
         failCleanup ? '恢复失败，请重试' : '回收站为空',
@@ -285,6 +289,10 @@ void main() {
       await tester.pumpAndSettle();
       navigator.pushNamed(NyxRoutes.trash);
       await _pumpIoUntil(tester, () => button.evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(button);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
       await tester.tap(button);
       await _pumpIoUntil(tester, () => find.text('回收站为空').evaluate().isNotEmpty);
       await tester.runAsync(() async {

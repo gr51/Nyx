@@ -21,16 +21,20 @@ class TableReviewCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final name = model.tableFor(draft.tableId)?.schema.name ?? '表格';
+    final stale = model.isDraftStale(draft.id);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: ListTile(
         leading: const Icon(Icons.rate_review_outlined),
-        title: Text(name),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(
-          model.isDraftStale(draft.id)
+          stale
               ? '${draft.operations.length} 项待复核'
               : '${draft.operations.length} 项待审阅',
+          style: stale ? TextStyle(color: theme.colorScheme.error) : null,
         ),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => showDialog<void>(
@@ -108,55 +112,66 @@ class _TableReviewDialogState extends State<_TableReviewDialog> {
           : revisionStale
           ? '表格已变更，请丢弃草稿后重新提取。'
           : _error;
+      final maxDialogHeight = (MediaQuery.sizeOf(context).height * 0.55).clamp(
+        180.0,
+        380.0,
+      );
       return PopScope(
         canPop: !_submitting,
         child: AlertDialog(
           title: Text('审阅提取 · ${table?.schema.name ?? '表格'}'),
-          content: SizedBox(
-            width: 440,
-            height: 340,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (source != null && widget.onJumpToMessageId != null)
-                  TextButton.icon(
-                    onPressed: _submitting
-                        ? null
-                        : () {
-                            Navigator.of(context).pop();
-                            widget.onJumpToMessageId!(source);
-                          },
-                    icon: const Icon(Icons.link),
-                    label: const Text('来源消息'),
-                  ),
-                Semantics(
-                  liveRegion: true,
-                  child: error == null
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Text(
-                            error,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
+          content: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 440,
+              maxHeight: maxDialogHeight,
+            ),
+            child: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (source != null && widget.onJumpToMessageId != null)
+                    TextButton.icon(
+                      onPressed: _submitting
+                          ? null
+                          : () {
+                              Navigator.of(context).pop();
+                              widget.onJumpToMessageId!(source);
+                            },
+                      icon: const Icon(Icons.link),
+                      label: const Text('来源消息'),
+                    ),
+                  Semantics(
+                    liveRegion: true,
+                    child: error == null
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              error,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                             ),
                           ),
-                        ),
-                ),
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: steps.length,
-                    separatorBuilder: (_, _) => const Divider(),
-                    itemBuilder: (context, index) {
-                      return _DraftOperation(
-                        index: index,
-                        step: steps[index],
-                        schema: table?.schema,
-                      );
-                    },
                   ),
-                ),
-              ],
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: steps.length,
+                      separatorBuilder: (_, _) => const Divider(),
+                      itemBuilder: (context, index) {
+                        return _DraftOperation(
+                          index: index,
+                          step: steps[index],
+                          schema: table?.schema,
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: [

@@ -29,8 +29,9 @@ class ModelRequestTimeoutField extends StatelessWidget {
       labelText: '请求超时（秒）',
       hintText: '默认 $defaultSeconds',
       helperText: '单次请求从发出到收完回复的最长时间',
+      helperMaxLines: 4,
       errorText: viewModel.timeoutError,
-      errorMaxLines: 2,
+      errorMaxLines: 4,
     ),
   );
 }

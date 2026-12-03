@@ -106,6 +106,7 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
       title: Text(old == null ? '新增规则' : '编辑规则'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (old == null) _fields.field('id', '规则标识'),
           _fields.field('name', '规则名称', initial: old?.name ?? ''),
@@ -129,6 +130,7 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
             },
           ),
           SwitchListTile(
+            contentPadding: EdgeInsets.zero,
             title: const Text('启用'),
             value: _enabled,
             onChanged: (value) => setState(() => _enabled = value),
@@ -146,9 +148,11 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
           ),
           for (var index = 0; index < _conditions.length; index++)
             ListTile(
-              dense: true,
+              contentPadding: EdgeInsets.zero,
               title: Text(
                 '${_conditions[index].path} ${_conditions[index].operator.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               onTap: () => _editCondition(index),
               trailing: IconButton(
@@ -170,14 +174,19 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
           ),
           for (var index = 0; index < _actions.length; index++)
             ListTile(
-              dense: true,
-              title: Text(_actions[index].type.name),
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                _actions[index].type.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
               subtitle: Text(
                 _actions[index].target ??
                     _actions[index].value?.toString() ??
                     '',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
-              isThreeLine: true,
               onTap: () => _editAction(index),
               trailing: IconButton(
                 tooltip: '删除动作',
@@ -186,9 +195,15 @@ class _RuleDefinitionDialogState extends State<RuleDefinitionDialog> {
               ),
             ),
           if (_error case final error?)
-            Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  error,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
             ),
         ],
       ),

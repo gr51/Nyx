@@ -107,10 +107,14 @@ class _CharacterDetailHeaderState extends State<CharacterDetailHeader> {
                           spacing: 4,
                           children: [
                             Icon(icon, size: 16, color: nyx.muted),
-                            Text(
-                              value,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: nyx.muted,
+                            Flexible(
+                              child: Text(
+                                value,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: nyx.muted,
+                                ),
                               ),
                             ),
                           ],

@@ -58,65 +58,91 @@ class _QuickPhraseExportDialogState extends State<QuickPhraseExportDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_busy,
-    child: AlertDialog(
-      title: const Text('选择导出的快捷短语'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('正文以明文保存，仅选要分享的短语。'),
-            Flexible(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 360),
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: widget.phrases.length,
-                  itemBuilder: (context, index) {
-                    final value = widget.phrases[index];
-                    return CheckboxListTile(
-                      title: Text(value.name),
-                      subtitle: Text(value.actionName),
-                      value: _selected.contains(value.id),
-                      onChanged: _busy
-                          ? null
-                          : (checked) => setState(() {
-                              if (checked == true) {
-                                _selected.add(value.id);
-                              } else {
-                                _selected.remove(value.id);
-                              }
-                              _error = null;
-                            }),
-                    );
-                  },
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final listMaxHeight = (MediaQuery.sizeOf(context).height * 0.45).clamp(
+      160.0,
+      360.0,
+    );
+    return PopScope(
+      canPop: !_busy,
+      child: AlertDialog(
+        title: const Text('选择导出的快捷短语'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '正文以明文保存，仅选要分享的短语。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-            ),
-            if (_error case final error?)
-              Semantics(
-                liveRegion: true,
-                child: Text(
-                  error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: listMaxHeight),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: widget.phrases.length,
+                    itemBuilder: (context, index) {
+                      final value = widget.phrases[index];
+                      return CheckboxListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          value.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          value.actionName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        value: _selected.contains(value.id),
+                        onChanged: _busy
+                            ? null
+                            : (checked) => setState(() {
+                                if (checked == true) {
+                                  _selected.add(value.id);
+                                } else {
+                                  _selected.remove(value.id);
+                                }
+                                _error = null;
+                              }),
+                      );
+                    },
+                  ),
                 ),
               ),
-          ],
+              if (_error case final error?) ...[
+                const SizedBox(height: 8),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    error,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _busy ? null : () => Navigator.of(context).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _busy || _selected.isEmpty ? null : _save,
+            child: Text('导出 ${_selected.length} 项'),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _busy || _selected.isEmpty ? null : _save,
-          child: Text('导出 ${_selected.length} 项'),
-        ),
-      ],
-    ),
-  );
+    );
+  }
 }

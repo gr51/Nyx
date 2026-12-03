@@ -83,77 +83,110 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
     await _model.run(widget.book, character: character);
   }
 
-  Widget _inputs() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextField(
-        key: const Key('worldbook-trial-sample'),
-        controller: _sample,
-        onChanged: _model.setSample,
-        minLines: 3,
-        maxLines: 6,
-        maxLength: ResourceCatalogLimits.sample,
-        keyboardType: TextInputType.multiline,
-        decoration: const InputDecoration(
-          labelText: '最近对话',
-          helperText: '每行一条消息，从旧到新',
-          alignLabelWithHint: true,
+  Widget _inputs(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final mutedStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          key: const Key('worldbook-trial-sample'),
+          controller: _sample,
+          onChanged: _model.setSample,
+          minLines: 3,
+          maxLines: 6,
+          maxLength: ResourceCatalogLimits.sample,
+          keyboardType: TextInputType.multiline,
+          decoration: const InputDecoration(
+            labelText: '最近对话',
+            helperText: '每行一条消息，从旧到新',
+            helperMaxLines: 2,
+            alignLabelWithHint: true,
+          ),
         ),
-      ),
-      if (_showCharacter) ...[
-        const SizedBox(height: 12),
-        _characterFields(),
-      ],
-      ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        title: const Text('试算范围'),
-        children: [
-          if (_showCharacter)
-            const Text('不填角色时，跳过限定了角色的词条。'),
+        if (_showCharacter) ...[
+          const SizedBox(height: 12),
+          _characterFields(),
+        ],
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 8),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          expandedAlignment: Alignment.centerLeft,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: const Text('试算范围'),
+          children: [
+            if (_showCharacter)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text('不填角色时，跳过限定了角色的词条。', style: mutedStyle),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                switch (widget.book.source?.bookSettings.scanDepth) {
+                  final depth? => '在最近 $depth 条消息里找关键词。',
+                  null => '扫描范围使用默认值。',
+                },
+                style: mutedStyle,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                switch (widget.book.source?.bookSettings.recursiveScanning) {
+                  true => '词条可以触发其他词条。',
+                  false => '词条不会触发其他词条。',
+                  null => '词条连锁触发使用默认设置。',
+                },
+                style: mutedStyle,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                switch (widget.book.source?.bookSettings.tokenBudget) {
+                  final budget? => '长度上限 $budget Token。',
+                  null => '未设长度上限。',
+                },
+                style: mutedStyle,
+              ),
+            ),
+            Text('试算不保存、不联网，只扫描上面填写的对话。', style: mutedStyle),
+          ],
+        ),
+        if (_unavailableReason case final reason?) ...[
+          const SizedBox(height: 8),
           Text(
-            switch (widget.book.source?.bookSettings.scanDepth) {
-              final depth? => '在最近 $depth 条消息里找关键词。',
-              null => '扫描范围使用默认值。',
-            },
-          ),
-          Text(
-            switch (widget.book.source?.bookSettings.recursiveScanning) {
-              true => '词条可以触发其他词条。',
-              false => '词条不会触发其他词条。',
-              null => '词条连锁触发使用默认设置。',
-            },
-          ),
-          Text(
-            switch (widget.book.source?.bookSettings.tokenBudget) {
-              final budget? => '长度上限 $budget Token。',
-              null => '未设长度上限。',
-            },
-          ),
-          const Text(
-            '试算不保存、不联网，只扫描上面填写的对话。',
+            reason,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant,
+            ),
           ),
         ],
-      ),
-      if (_unavailableReason case final reason?) ...[
         const SizedBox(height: 12),
-        Text(reason),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            FilledButton.icon(
+              key: const Key('worldbook-trial-run'),
+              onPressed: _canRun ? _run : null,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(_model.busy ? '重新试算' : '开始试算'),
+            ),
+            if (_model.busy)
+              TextButton(onPressed: _model.cancel, child: const Text('取消试算')),
+          ],
+        ),
       ],
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 12,
-        children: [
-          FilledButton.icon(
-            key: const Key('worldbook-trial-run'),
-            onPressed: _canRun ? _run : null,
-            icon: const Icon(Icons.play_arrow),
-            label: Text(_model.busy ? '重新试算' : '开始试算'),
-          ),
-          if (_model.busy)
-            TextButton(onPressed: _model.cancel, child: const Text('取消试算')),
-        ],
-      ),
-    ],
-  );
+    );
+  }
 
   Widget _characterFields() => Form(
     key: _characterForm,
@@ -164,7 +197,10 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           key: const Key('worldbook-trial-character-name'),
           controller: _characterName,
           onChanged: (_) => _model.cancel(),
-          decoration: const InputDecoration(labelText: '角色名'),
+          decoration: const InputDecoration(
+            labelText: '角色名',
+            errorMaxLines: 2,
+          ),
           validator: _characterLabelProblem,
         ),
         const SizedBox(height: 12),
@@ -175,6 +211,8 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           decoration: const InputDecoration(
             labelText: '头像文件名',
             helperText: '不含后缀',
+            helperMaxLines: 2,
+            errorMaxLines: 2,
           ),
           validator: _characterLabelProblem,
         ),
@@ -189,6 +227,9 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
           decoration: const InputDecoration(
             labelText: '角色标签',
             helperText: '每行一个',
+            helperMaxLines: 2,
+            errorMaxLines: 2,
+            alignLabelWithHint: true,
           ),
           validator: (value) => worldbookFilterSelectorsProblem(
             worldbookFilterSelectorsFromText(value ?? ''),
@@ -209,7 +250,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+            padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
             child: Row(
               children: [
                 Expanded(
@@ -226,6 +267,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
               ],
             ),
           ),
+          const Divider(height: 1),
           Expanded(
             child: ListenableBuilder(
               listenable: _model,
@@ -234,7 +276,7 @@ class _WorldbookTrialSheetState extends State<WorldbookTrialSheet> {
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 children: [
-                  _inputs(),
+                  _inputs(context),
                   if (_model.busy)
                     const Padding(
                       padding: EdgeInsets.only(top: 12),
@@ -298,81 +340,112 @@ class _TrialResult extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 20),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            '已激活 ${result.entries.length} 个词条',
-            style: Theme.of(context).textTheme.titleSmall,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '共 ${result.usedCharacters} 字',
-        ),
-        Text('扫描最近 $_scanDepth 条消息（$_scanDepthSource）'),
-        Text('连锁触发：$_recursion'),
-        if (!result.tokenizerAvailable) const Text('当前模型无法计算 Token 数。'),
-        Text(_tokenBudgetStatus),
-        if (result.unappliedBookSettings.any(
-          (setting) => setting != WorldbookBookSetting.tokenBudget,
-        ))
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final metaStyle = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            liveRegion: true,
             child: Text(
-              '原书的${result.unappliedBookSettings
-                  .where((setting) => setting != WorldbookBookSetting.tokenBudget)
-                  .map((setting) => switch (setting) {
-                    WorldbookBookSetting.scanDepth => '扫描范围',
-                    WorldbookBookSetting.recursiveScanning => '连锁触发',
-                    WorldbookBookSetting.tokenBudget => '长度上限',
-                  }).join('、')}设置无效，已按上方设置试算。',
+              '已激活 ${result.entries.length} 个词条',
+              style: theme.textTheme.titleSmall,
             ),
           ),
-        for (final entry in result.entries)
-          Text(
-            '${entry.name.isEmpty ? '未命名词条' : entry.name} · '
-            '扫描最近 ${entry.scanDepth ?? _scanDepth} 条'
-            '${entry.ignoreBudget ? ' · 不受长度上限' : ''}',
-          ),
-        if (result.entries.isEmpty)
-          const Text('没有词条被触发，可修改对话或调整关键词。'),
-        for (final (title, text) in [
-          ('角色设定之前', result.lore.before.join('\n')),
-          ('角色设定之后', result.lore.after.join('\n')),
-          ('示例对话之前', result.lore.examplesTop.join('\n')),
-          ('示例对话之后', result.lore.examplesBottom.join('\n')),
-          ('作者注释之前', result.lore.beforeAuthorNote.join('\n')),
-          ('作者注释之后', result.lore.afterAuthorNote.join('\n')),
-          for (final outlet in result.lore.outlets.entries)
-            ('插槽 · ${outlet.key}', outlet.value.join('\n')),
-          for (final block in result.lore.atDepth)
-            (
-              '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {
-                'user' => '用户',
-                'assistant' => '角色',
-                _ => '系统',
-              }}',
-              block.text,
-            ),
-        ])
-          if (text.isNotEmpty)
+          const SizedBox(height: 6),
+          Text('共 ${result.usedCharacters} 字', style: metaStyle),
+          const SizedBox(height: 2),
+          Text('扫描最近 $_scanDepth 条消息（$_scanDepthSource）', style: metaStyle),
+          const SizedBox(height: 2),
+          Text('连锁触发：$_recursion', style: metaStyle),
+          if (!result.tokenizerAvailable) ...[
+            const SizedBox(height: 2),
+            Text('当前模型无法计算 Token 数。', style: metaStyle),
+          ],
+          const SizedBox(height: 2),
+          Text(_tokenBudgetStatus, style: metaStyle),
+          if (result.unappliedBookSettings.any(
+            (setting) => setting != WorldbookBookSetting.tokenBudget,
+          ))
             Padding(
-              padding: const EdgeInsets.only(top: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(title, style: Theme.of(context).textTheme.titleSmall),
-                  const SizedBox(height: 8),
-                  SelectableText(text),
-                ],
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                '原书的${result.unappliedBookSettings.where((setting) => setting != WorldbookBookSetting.tokenBudget).map((setting) => switch (setting) {
+                  WorldbookBookSetting.scanDepth => '扫描范围',
+                  WorldbookBookSetting.recursiveScanning => '连锁触发',
+                  WorldbookBookSetting.tokenBudget => '长度上限',
+                }).join('、')}设置无效，已按上方设置试算。',
+                style: metaStyle,
               ),
             ),
-      ],
-    ),
-  );
+          if (result.entries.isNotEmpty) const SizedBox(height: 10),
+          for (final entry in result.entries)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                '${entry.name.isEmpty ? '未命名词条' : entry.name} · '
+                '扫描最近 ${entry.scanDepth ?? _scanDepth} 条'
+                '${entry.ignoreBudget ? ' · 不受长度上限' : ''}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          if (result.entries.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '没有词条被触发，可修改对话或调整关键词。',
+                style: metaStyle,
+              ),
+            ),
+          for (final (title, text) in [
+            ('角色设定之前', result.lore.before.join('\n')),
+            ('角色设定之后', result.lore.after.join('\n')),
+            ('示例对话之前', result.lore.examplesTop.join('\n')),
+            ('示例对话之后', result.lore.examplesBottom.join('\n')),
+            ('作者注释之前', result.lore.beforeAuthorNote.join('\n')),
+            ('作者注释之后', result.lore.afterAuthorNote.join('\n')),
+            for (final outlet in result.lore.outlets.entries)
+              ('插槽 · ${outlet.key}', outlet.value.join('\n')),
+            for (final block in result.lore.atDepth)
+              (
+                '插入对话 · 深度 ${block.depth} · ${switch (block.role.name) {
+                  'user' => '用户',
+                  'assistant' => '角色',
+                  _ => '系统',
+                }}',
+                block.text,
+              ),
+          ])
+            if (text.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(title, style: theme.textTheme.titleSmall),
+                    const SizedBox(height: 6),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.outlineVariant),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: SelectableText(text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    );
+  }
 }

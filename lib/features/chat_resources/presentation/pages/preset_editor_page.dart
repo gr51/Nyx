@@ -215,8 +215,11 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                           key: const Key('preset-name'),
                           controller: _name,
                           maxLength: ResourceCatalogLimits.name,
+                          textInputAction: TextInputAction.next,
                           decoration: const InputDecoration(
                             hintText: '为这套预设命名',
+                            counterText: '',
+                            errorMaxLines: 2,
                           ),
                           validator: checkResourceName,
                         ),
@@ -326,30 +329,45 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
               onReorderItem: _prompts.reorder,
               itemBuilder: (context, index) {
                 final prompt = _prompts.visiblePrompts[index];
-                return Row(
+                final custom = prompt.slot == null;
+                return Padding(
                   key: ValueKey(prompt.id),
-                  children: [
-                    Expanded(
-                      child: EditableItemTile(
-                        title: prompt.name,
-                        summary: presetPromptSummary(prompt),
-                        enabled: prompt.enabled,
-                        index: _prompts.isSearching ? null : index,
-                        onTap: () => _editPrompt(prompt.id),
-                        onToggle: prompt.slot == PresetSlot.history
-                            ? null
-                            : (enabled) => _prompts.toggle(prompt.id, enabled),
-                      ),
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Card(
+                    margin: EdgeInsets.zero,
+                    clipBehavior: Clip.antiAlias,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: EditableItemTile(
+                            title: prompt.name,
+                            summary: presetPromptSummary(prompt),
+                            enabled: prompt.enabled,
+                            index: _prompts.isSearching ? null : index,
+                            contentPadding: EdgeInsets.only(
+                              left: _prompts.isSearching ? 16 : 4,
+                              right: custom ? 4 : 12,
+                            ),
+                            onTap: () => _editPrompt(prompt.id),
+                            onToggle: prompt.slot == PresetSlot.history
+                                ? null
+                                : (enabled) => _prompts.toggle(prompt.id, enabled),
+                          ),
+                        ),
+                        if (custom)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: IconButton(
+                              tooltip: '复制提示词',
+                              onPressed: canAdd
+                                  ? () => _report(_prompts.duplicate(prompt.id))
+                                  : null,
+                              icon: const Icon(Icons.copy_outlined, size: 20),
+                            ),
+                          ),
+                      ],
                     ),
-                    if (prompt.slot == null)
-                      IconButton(
-                        tooltip: '复制提示词',
-                        onPressed: canAdd
-                            ? () => _report(_prompts.duplicate(prompt.id))
-                            : null,
-                        icon: const Icon(Icons.copy_outlined),
-                      ),
-                  ],
+                  ),
                 );
               },
             ),
@@ -413,6 +431,9 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                           decoration: const InputDecoration(
                             hintText: '可选',
                             helperText: '作为系统消息放在对话记录之前，留空不发送',
+                            helperMaxLines: 2,
+                            errorMaxLines: 2,
+                            counterText: '',
                           ),
                           validator: _checkHeading,
                         ),
@@ -425,9 +446,13 @@ class _PresetEditorPageState extends State<PresetEditorPage> with DraftSave {
                           decoration: const InputDecoration(
                             hintText: '可选',
                             helperText: '放在每段示例对话之前，留空不添加',
+                            helperMaxLines: 2,
+                            errorMaxLines: 2,
+                            counterText: '',
                           ),
                           validator: _checkHeading,
                         ),
+                        const SizedBox(height: 8),
                         SwitchListTile(
                           key: const Key('preset-squash'),
                           contentPadding: EdgeInsets.zero,

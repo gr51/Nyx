@@ -136,10 +136,11 @@ class ModelChoiceTile<T> extends StatelessWidget {
         ),
         contentPadding: contentPadding,
         title: showBadge
-            ? Row(
+            ? OverflowBar(
+                spacing: 8,
+                overflowSpacing: 4,
                 children: [
-                  Flexible(child: titleText),
-                  const SizedBox(width: 8),
+                  titleText,
                   const ModelStatusBadge(label: '路由'),
                 ],
               )
@@ -165,9 +166,9 @@ class ModelChoiceTile<T> extends StatelessWidget {
             ? TextButton(
                 onPressed: onTap,
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(52, 36),
+                  minimumSize: const Size(52, kMinInteractiveDimension),
                   padding: const EdgeInsets.symmetric(horizontal: 10),
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: VisualDensity.standard,
                 ),
                 child: Text(useActionLabel!),
               )

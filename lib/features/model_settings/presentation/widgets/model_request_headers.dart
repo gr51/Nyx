@@ -24,25 +24,26 @@ class ModelRequestHeaders extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
+        OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 8,
+          overflowSpacing: 4,
           children: [
-            Expanded(
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 8,
-                runSpacing: 2,
-                children: [
-                  Text('请求头', style: theme.textTheme.labelLarge),
-                  Text(
-                    '${headers.length}/${ModelProvider.maxHeaders}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 2,
+              children: [
+                Text('请求头', style: theme.textTheme.labelLarge),
+                Text(
+                  '${headers.length}/${ModelProvider.maxHeaders}',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
             TextButton.icon(
               key: const Key('provider-header-add'),
               onPressed: locked || headers.length >= ModelProvider.maxHeaders

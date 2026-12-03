@@ -14,12 +14,13 @@ class ReadingFontSelector extends StatelessWidget {
   final ValueChanged<ReadingFont>? onChanged;
   @override
   Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
     children: [
       const AppearanceSectionHeading('正文字体'),
       Wrap(
         spacing: 8,
-        runSpacing: 4,
+        runSpacing: 8,
         children: [
           for (final font in ReadingFont.values)
             ChoiceChip(
